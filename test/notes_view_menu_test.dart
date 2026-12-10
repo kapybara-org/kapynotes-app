@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -8,6 +10,7 @@ import 'package:kapy_notes/data/layout_prefs.dart';
 import 'package:kapy_notes/data/note.dart';
 import 'package:kapy_notes/data/note_attachment.dart';
 import 'package:kapy_notes/ui/back_forward.dart';
+import 'package:kapy_notes/ui/context_menu.dart' show PopoverAtSpot;
 import 'package:kapy_notes/ui/notes_grouping.dart';
 import 'package:kapy_notes/ui/notes_list.dart';
 import 'package:kapy_notes/ui/tag_colours.dart';
@@ -40,11 +43,9 @@ void main() {
     ValueChanged<NotesShow>? onShowChanged,
     NotesGrouping grouping = NotesGrouping.byDate,
     ValueChanged<NotesGrouping>? onGroupingChanged,
-    bool cards = false,
-    ValueChanged<bool>? onCardsChanged,
     ValueChanged<NotesWhen>? onWhenChanged,
     Size window = const Size(1200, 800),
-    double listWidth = 336,
+    double listWidth = LayoutPrefs.defaultSidebarWidth,
   }) async {
     tester.view.physicalSize = window;
     tester.view.devicePixelRatio = 1;
@@ -72,8 +73,6 @@ void main() {
                   onWhenChanged: onWhenChanged ?? (_) {},
                   grouping: grouping,
                   onGroupingChanged: onGroupingChanged ?? (_) {},
-                  cards: cards,
-                  onCardsChanged: onCardsChanged ?? (_) {},
                 ),
               ),
             ),
@@ -91,12 +90,12 @@ void main() {
     TargetPlatform.windows,
     TargetPlatform.linux,
   ]) {
-    testWidgets('${platform.name}: the View icon is a 32 pt sliders button '
-        "named View, and its menu holds Show with When, Media, Group by and "
-        'Layout, in that order', (tester) async {
+    testWidgets('${platform.name}: the View icon is a 28 pt sliders button '
+        "named View, and its menu holds Show with When, Media and Group by, "
+        'in that order', (tester) async {
       desktop(platform);
       await pumpView(tester);
-      expect(tester.getSize(view), const Size(32, 32));
+      expect(tester.getSize(view), const Size(28, 28));
       expect(find.byTooltip('View'), findsOneWidget);
       expect(find.text('All notes'), findsNothing);
 
@@ -121,9 +120,6 @@ void main() {
         'By date',
         'By tag',
         'A–Z',
-        'Layout',
-        'List',
-        'Grid',
       ];
       for (var i = 1; i < order.length; i++) {
         expect(
@@ -132,6 +128,7 @@ void main() {
           reason: '${order[i]} after ${order[i - 1]}',
         );
       }
+      expect(find.text('Layout'), findsNothing);
       expect(find.descendant(of: menu, matching: find.text('12')), findsOne);
       // Right-aligned under the icon, inside the list.
       expect(tester.getRect(menu).right, tester.getRect(view).right);
@@ -140,17 +137,10 @@ void main() {
     });
   }
 
-  testWidgets('Grid and By tag are ticked choices that close the menu', (
-    tester,
-  ) async {
+  testWidgets('By tag is a ticked choice that closes the menu', (tester) async {
     desktop(TargetPlatform.macOS);
-    bool? cards;
     NotesGrouping? grouping;
-    await pumpView(
-      tester,
-      onCardsChanged: (value) => cards = value,
-      onGroupingChanged: (value) => grouping = value,
-    );
+    await pumpView(tester, onGroupingChanged: (value) => grouping = value);
     await tester.tap(view);
     await tester.pump();
     Finder tick(String key) => find.descendant(
@@ -159,17 +149,9 @@ void main() {
         (widget) => widget is KapyIcon && widget.icon == KapyIcons.checkRounded,
       ),
     );
-    expect(tick('notes-layout-list'), findsOneWidget);
-    expect(tick('notes-layout-grid'), findsNothing);
     expect(tick('notes-grouping-byDate'), findsOneWidget);
+    expect(tick('notes-grouping-byTag'), findsNothing);
 
-    await tester.tap(find.byKey(const ValueKey('notes-layout-grid')));
-    await tester.pump();
-    expect(cards, isTrue);
-    expect(menu, findsNothing);
-
-    await tester.tap(view);
-    await tester.pump();
     await tester.tap(find.byKey(const ValueKey('notes-grouping-byTag')));
     await tester.pump();
     expect(grouping, NotesGrouping.byTag);
@@ -186,7 +168,7 @@ void main() {
     expect(find.text('Media'), findsNothing);
     expect(find.text('All media'), findsNothing);
     expect(find.text('Group by'), findsOneWidget);
-    expect(find.text('Layout'), findsOneWidget);
+    expect(find.text('Layout'), findsNothing);
     debugDefaultTargetPlatformOverride = null;
   });
 
@@ -196,11 +178,11 @@ void main() {
   ) async {
     desktop(TargetPlatform.macOS);
     NotesShow? shown;
-    bool? cards;
+    NotesGrouping? grouping;
     await pumpView(
       tester,
       onShowChanged: (show) => shown = show,
-      onCardsChanged: (value) => cards = value,
+      onGroupingChanged: (value) => grouping = value,
     );
     await tester.sendKeyEvent(LogicalKeyboardKey.tab);
     await tester.pump();
@@ -222,12 +204,12 @@ void main() {
     await tester.pump();
     await tester.pump();
     expect(menu, findsOneWidget, reason: 'focus came back to the icon');
-    // Up from the top wraps round to the last row, Grid.
+    // Up from the top wraps round to the last row, A–Z.
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
     await tester.pump();
     await tester.sendKeyEvent(LogicalKeyboardKey.space);
     await tester.pump();
-    expect(cards, isTrue);
+    expect(grouping, NotesGrouping.aToZ);
 
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     await tester.pump();
@@ -239,12 +221,11 @@ void main() {
     debugDefaultTargetPlatformOverride = null;
   });
 
-  testWidgets('When opens beside the menu where there is room, and in its '
-      'place with a row back to it in a 400 px window', (tester) async {
+  testWidgets('When opens beside the menu where there is room, and over '
+      'part of it in a 400 px window, never in its place', (tester) async {
     desktop(TargetPlatform.macOS);
     NotesWhen? when;
     final whenMenu = find.byKey(const ValueKey('notes-when-menu'));
-    final back = find.byKey(const ValueKey('notes-view-back'));
 
     await pumpView(tester, onWhenChanged: (value) => when = value);
     await tester.tap(view);
@@ -253,11 +234,12 @@ void main() {
     await tester.pump();
     expect(menu, findsOneWidget);
     expect(whenMenu, findsOneWidget);
-    expect(back, findsNothing);
     expect(
       tester.getRect(whenMenu).left,
       greaterThan(tester.getRect(menu).right),
     );
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pump();
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pump();
 
@@ -269,42 +251,46 @@ void main() {
     );
     await tester.tap(view);
     await tester.pump();
-    await tester.tap(find.byKey(const ValueKey('notes-filter-when')));
+    final whenRow = find.byKey(const ValueKey('notes-filter-when'));
+    final rowTop = tester.getRect(whenRow).top;
+    await tester.tap(whenRow);
     await tester.pump();
-    expect(menu, findsNothing);
+    expect(menu, findsOneWidget, reason: 'the menu stays under it');
     expect(whenMenu, findsOneWidget);
-    expect(back, findsOneWidget);
-    expect(tester.getRect(whenMenu).right, lessThanOrEqualTo(400));
-    expect(tester.getRect(whenMenu).left, greaterThanOrEqualTo(0));
+    final placed = tester.getRect(whenMenu);
+    final under = tester.getRect(menu);
+    expect(placed.right, lessThanOrEqualTo(392));
+    expect(placed.left, greaterThanOrEqualTo(8));
+    expect(placed.top, rowTop - PopoverAtSpot.besideInset);
+    expect(
+      math.max(placed.left - under.left, under.right - placed.right),
+      greaterThanOrEqualTo(PopoverAtSpot.besidePeek),
+      reason: 'some of the menu shows beside it',
+    );
 
-    await tester.tap(back);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pump();
-    expect(menu, findsOneWidget);
+    expect(menu, findsOneWidget, reason: 'esc comes back to the menu');
     expect(whenMenu, findsNothing);
 
-    await tester.tap(find.byKey(const ValueKey('notes-filter-when')));
+    await tester.tap(whenRow);
     await tester.pump();
     await stepOver(tester, whenMenu, BackForwardStep.back, StepBy.button);
     expect(menu, findsOneWidget, reason: "the mouse's Back goes back too");
     expect(whenMenu, findsNothing);
     await stepOver(tester, menu, BackForwardStep.forward, StepBy.button);
-    expect(menu, findsNothing);
     expect(whenMenu, findsOneWidget);
-    await tester.tap(back);
-    await tester.pump();
 
-    await tester.tap(find.byKey(const ValueKey('notes-filter-when')));
-    await tester.pump();
     await tester.tap(find.byKey(const ValueKey('notes-filter-when-thisWeek')));
     await tester.pump();
     expect(when, NotesWhen.thisWeek);
     debugDefaultTargetPlatformOverride = null;
   });
 
-  testWidgets('in a 400 px window the keyboard goes into When in the '
-      "menu's place and back out of it", (tester) async {
+  testWidgets('in a 400 px window the keyboard goes into When beside the '
+      'menu and back out of it', (tester) async {
     desktop(TargetPlatform.macOS);
-    final back = find.byKey(const ValueKey('notes-view-back'));
+    final whenMenu = find.byKey(const ValueKey('notes-when-menu'));
     final whenRow = find.byKey(const ValueKey('notes-filter-when'));
     bool focused(Finder finder) {
       final at = FocusManager.instance.primaryFocus?.context;
@@ -330,25 +316,27 @@ void main() {
     }
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     await tester.pump();
-    expect(back, findsOneWidget);
+    await tester.pump();
+    expect(whenMenu, findsOneWidget);
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
     await tester.pump();
     expect(
-      focused(back),
+      focused(
+        find.byKey(
+          ValueKey('notes-filter-when-${NotesWhen.values.first.name}'),
+        ),
+      ),
       isTrue,
       reason: 'the submenu starts at its first row',
     );
 
-    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pump();
+    expect(whenMenu, findsNothing);
     expect(menu, findsOneWidget);
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
     await tester.pump();
-    expect(
-      focused(find.byKey(const ValueKey('notes-filter-all'))),
-      isTrue,
-      reason: 'the menu starts again at its first row',
-    );
+    expect(focused(menu), isTrue, reason: 'the keyboard is back in the menu');
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pump();
     expect(menu, findsNothing);
@@ -359,11 +347,11 @@ void main() {
   testWidgets('in a short window the menu scrolls, and its last row is still '
       'reached', (tester) async {
     desktop(TargetPlatform.macOS);
-    bool? cards;
+    NotesGrouping? grouping;
     await pumpView(
       tester,
       window: const Size(1200, 360),
-      onCardsChanged: (value) => cards = value,
+      onGroupingChanged: (value) => grouping = value,
     );
     await tester.tap(view);
     await tester.pump();
@@ -389,11 +377,11 @@ void main() {
       closeTo(0.5, 0.1),
       reason: 'the menu ends halfway down a row',
     );
-    final grid = find.byKey(const ValueKey('notes-layout-grid'));
-    await tester.ensureVisible(grid);
+    final last = find.byKey(const ValueKey('notes-grouping-aToZ'));
+    await tester.ensureVisible(last);
     await tester.pump();
-    await tester.tap(grid);
-    expect(cards, isTrue);
+    await tester.tap(last);
+    expect(grouping, NotesGrouping.aToZ);
     debugDefaultTargetPlatformOverride = null;
   });
 
@@ -412,12 +400,12 @@ void main() {
       return row.top >= box.top && row.bottom <= box.bottom;
     }
 
-    // Up from the top wraps round to Grid, at the foot.
+    // Up from the top wraps round to A–Z, at the foot.
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
     await tester.pumpAndSettle();
-    expect(inSight('notes-layout-grid'), isTrue);
+    expect(inSight('notes-grouping-aToZ'), isTrue);
 
-    // Down from Grid wraps round to All notes, at the top.
+    // Down from A–Z wraps round to All notes, at the top.
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
     await tester.pumpAndSettle();
     expect(inSight('notes-filter-all'), isTrue);
@@ -425,33 +413,22 @@ void main() {
   });
 
   testWidgets("an iPad's View icon opens the touch popover, which adds "
-      'Group by and Layout', (tester) async {
+      'Group by', (tester) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
     AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
-    bool? cards;
     NotesGrouping? grouping;
-    await pumpView(
-      tester,
-      onCardsChanged: (value) => cards = value,
-      onGroupingChanged: (value) => grouping = value,
-    );
+    await pumpView(tester, onGroupingChanged: (value) => grouping = value);
     await tester.tap(view);
     await tester.pumpAndSettle();
     expect(find.text('Group by'), findsOneWidget);
-    expect(find.text('Layout'), findsOneWidget);
+    expect(find.text('Layout'), findsNothing);
     await tester.tap(find.byKey(const ValueKey('notes-grouping-aToZ')));
     await tester.pumpAndSettle();
     expect(grouping, NotesGrouping.aToZ);
-
-    await tester.tap(view);
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('notes-layout-grid')));
-    await tester.pumpAndSettle();
-    expect(cards, isTrue);
     debugDefaultTargetPlatformOverride = null;
   });
 
-  testWidgets("a phone's filter row has no Group by or Layout", (tester) async {
+  testWidgets("a phone's filter row has no Group by", (tester) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
     AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
     await tester.pumpWidget(
@@ -676,18 +653,23 @@ void main() {
       (widget) => widget is KapyIcon && widget.icon == NoteMedia.image.icon,
     );
 
-    testWidgets('shows what the note holds only while hovered or open', (
-      tester,
-    ) async {
+    testWidgets('shows what the note holds just before its time, at rest, '
+        'hovered and open (E3)', (tester) async {
       desktop(TargetPlatform.macOS);
       final note = withPicture('Moodboard\nWarm light, linen');
-      await pumpRow(tester, note);
-      expect(picture, findsNothing);
-      expect(find.text('Warm light, linen'), findsOneWidget);
-      await pumpRow(tester, note, hovering: true);
-      expect(picture, findsOneWidget);
-      await pumpRow(tester, note, selected: true);
-      expect(picture, findsOneWidget);
+      for (final (hovering, selected) in [
+        (false, false),
+        (true, false),
+        (false, true),
+      ]) {
+        await pumpRow(tester, note, hovering: hovering, selected: selected);
+        expect(picture, findsOneWidget);
+        expect(find.text('Warm light, linen'), findsOneWidget);
+        final mark = tester.getRect(picture);
+        final time = tester.getRect(find.text('11:15'));
+        expect(mark.right, lessThanOrEqualTo(time.left));
+        expect(mark.center.dy, closeTo(time.center.dy, 2));
+      }
       debugDefaultTargetPlatformOverride = null;
     });
 
@@ -715,13 +697,26 @@ void main() {
           ),
         ),
       );
-      expect(picture, findsNothing);
+      final lock = find.byWidgetPredicate(
+        (widget) => widget is KapyIcon && widget.icon == KapyIcons.lockRounded,
+      );
+      expect(lock, findsOneWidget);
+      final title = tester.getRect(find.text('Moodboard'));
+      final lockRect = tester.getRect(lock);
       expect(
-        find.byWidgetPredicate(
-          (widget) =>
-              widget is KapyIcon && widget.icon == KapyIcons.lockRounded,
-        ),
-        findsOneWidget,
+        lockRect.center.dy,
+        moreOrLessEquals(title.center.dy, epsilon: 1),
+        reason: 'it sits on the title line',
+      );
+      expect(
+        lockRect.right,
+        lessThanOrEqualTo(tester.getRect(find.text('11:15')).left),
+        reason: 'before the time',
+      );
+      expect(
+        tester.getRect(find.text('Warm light, linen')).left,
+        title.left,
+        reason: 'so the preview starts on the title edge',
       );
       debugDefaultTargetPlatformOverride = null;
     });

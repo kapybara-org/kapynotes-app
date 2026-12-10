@@ -1,7 +1,16 @@
 import 'dart:async';
 import 'dart:math' as math;
 
-import 'package:flutter/gestures.dart' show kSecondaryButton;
+import 'package:flutter/gestures.dart'
+    show
+        GestureBinding,
+        PointerDeviceKind,
+        PointerEvent,
+        PointerHoverEvent,
+        PointerRemovedEvent,
+        kPrimaryButton,
+        kSecondaryButton,
+        kTouchSlop;
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -9,6 +18,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/platform.dart';
 import '../../core/theme.dart';
 import '../context_menu.dart';
+import '../touch_sheet.dart';
 import 'markdown_syntax.dart';
 
 /// One table where it is drawn now, in global coordinates: the top of every
@@ -20,6 +30,8 @@ class TableFrame {
     required this.table,
     required this.rowEdges,
     required this.columnEdges,
+    required this.columnLimits,
+    this.view,
   });
 
   /// Where the table's source starts, which is how the editor finds it again.
@@ -27,35 +39,52 @@ class TableFrame {
   final List<double> rowEdges;
   final List<double> columnEdges;
 
+  /// How narrow and how wide each column may be dragged: its longest word
+  /// whole, and the room the other columns' longest words leave.
+  final List<({double min, double max})> columnLimits;
+
+  /// The part of a grid wider than its frame that shows, scrolled inside it,
+  /// left to right; null when the whole grid shows.
+  final ({double left, double right})? view;
+
   int get rows => rowEdges.length - 1;
   int get columns => columnEdges.length - 1;
+
+  /// Whether [x] is on the part of the grid that shows.
+  bool shows(double x) =>
+      view == null || (x >= view!.left - 0.5 && x <= view!.right + 0.5);
 
   /// The row [y] is in, or null off the grid.
   int? rowAt(double y) => _indexIn(rowEdges, y);
 
-  /// The column [x] is in, or null off the grid.
-  int? columnAt(double x) => _indexIn(columnEdges, x);
+  /// The column [x] is in, or null off the grid or the part of it that shows.
+  int? columnAt(double x) => shows(x) ? _indexIn(columnEdges, x) : null;
 
+  /// The grid as it shows.
   Rect get grid => Rect.fromLTRB(
-    columnEdges.first,
+    math.max(columnEdges.first, view?.left ?? double.negativeInfinity),
     rowEdges.first,
-    columnEdges.last,
+    math.min(columnEdges.last, view?.right ?? double.infinity),
     rowEdges.last,
   );
 
-  Rect band(TableAxis axis, int index) => axis == TableAxis.row
-      ? Rect.fromLTRB(
-          columnEdges.first,
-          rowEdges[index],
-          columnEdges.last,
-          rowEdges[index + 1],
-        )
-      : Rect.fromLTRB(
-          columnEdges[index],
-          rowEdges.first,
-          columnEdges[index + 1],
-          rowEdges.last,
-        );
+  /// A row or column as it shows, empty when a column is scrolled out of sight.
+  Rect band(TableAxis axis, int index) {
+    final shown = grid;
+    return axis == TableAxis.row
+        ? Rect.fromLTRB(
+            shown.left,
+            rowEdges[index],
+            shown.right,
+            rowEdges[index + 1],
+          )
+        : Rect.fromLTRB(
+            math.min(math.max(columnEdges[index], shown.left), shown.right),
+            rowEdges.first,
+            math.max(math.min(columnEdges[index + 1], shown.right), shown.left),
+            rowEdges.last,
+          );
+  }
 }
 
 int? _indexIn(List<double> edges, double at) {
@@ -246,10 +275,10 @@ Future<TableCommand?> _showTableSheet(
   MarkdownCellAlign? alignment,
 ) {
   final palette = context.palette;
-  return showModalBottomSheet<TableCommand>(
-    context: context,
-    isScrollControlled: true,
+  return showTouchSheet<TableCommand>(
+    context,
     backgroundColor: palette.surfaceBackground,
+    barrierColor: Colors.black54,
     shape: const RoundedRectangleBorder(
       borderRadius: BorderRadius.vertical(
         top: Radius.circular(AppRadii.surface),
@@ -262,17 +291,18 @@ Future<TableCommand?> _showTableSheet(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Center(
-              child: Container(
-                width: 34,
-                height: 4,
-                margin: const EdgeInsets.only(bottom: 4),
-                decoration: BoxDecoration(
-                  color: palette.controlBorder,
-                  borderRadius: BorderRadius.circular(2),
+            if (!inTouchCard(sheetContext))
+              Center(
+                child: Container(
+                  width: 34,
+                  height: 4,
+                  margin: const EdgeInsets.only(bottom: 4),
+                  decoration: BoxDecoration(
+                    color: palette.controlBorder,
+                    borderRadius: BorderRadius.circular(2),
+                  ),
                 ),
               ),
-            ),
             for (final (index, section) in sections.indexed) ...[
               if (index > 0) Divider(height: 9, color: palette.separator),
               if (section.first.align != null)
@@ -339,7 +369,10 @@ class _MenuHeadingState extends State<_MenuHeading> {
       style: TextStyle(
         fontSize: AppTypeScale.caption,
         fontWeight: AppWeight.font(AppWeight.regular),
-        fontVariations: AppWeight.wght(AppWeight.regular),
+        fontVariations: AppWeight.wght(
+          AppWeight.regular,
+          size: AppTypeScale.caption,
+        ),
         color: context.palette.textTertiary,
       ),
     ),
@@ -481,9 +514,11 @@ class TableControlsLayer extends StatefulWidget {
     required this.controller,
     required this.editing,
     required this.touch,
+    required this.ground,
     required this.onInsert,
     required this.onMove,
     required this.onResize,
+    required this.onBorderClick,
     required this.onMenu,
   });
 
@@ -501,6 +536,10 @@ class TableControlsLayer extends StatefulWidget {
   final ({int table, int row, int column})? editing;
   final bool touch;
 
+  /// What the note is written on, which a grip's chip and a "+" are filled
+  /// with so they sit on the page rather than over it.
+  final Color ground;
+
   /// Adds an empty row or column so that it becomes number [at].
   final void Function(TableFrame frame, TableAxis axis, int at) onInsert;
 
@@ -510,6 +549,10 @@ class TableControlsLayer extends StatefulWidget {
 
   /// Sets [column] to [width] pixels, or back to fitting its words when null.
   final void Function(TableFrame frame, int column, double? width) onResize;
+
+  /// A click on a column's border that didn't drag it, at [global], which
+  /// belongs to the cell it landed in. [time] is when it went down.
+  final void Function(Offset global, Duration time) onBorderClick;
 
   /// Opens the table's menu for a row, a column, or a cell when both are
   /// given.
@@ -536,14 +579,29 @@ class TableControlsLayer extends StatefulWidget {
 }
 
 typedef _Drag = ({int table, TableAxis axis, int from, Offset pointer});
-typedef _Resize = ({int table, int column, double start, double width});
+typedef _Resize = ({
+  int table,
+  int column,
+  double start,
+  double width,
+  double min,
+  double max,
+});
 
 class _TableControlsLayerState extends State<TableControlsLayer> {
   Offset? _pointer;
+
+  /// Where the mouse is over the layer. Over the open cell it stands in for
+  /// [_pointer], since the cell's field is drawn above this layer and keeps
+  /// the pointer's hover from reaching it.
+  Offset? _mouse;
   bool _rebuildScheduled = false;
   _Drag? _drag;
   _Resize? _resize;
   double _resizeDelta = 0;
+
+  /// A primary press on a column's border, until it moves as far as a drag.
+  PointerDownEvent? _borderPress;
   Timer? _autoScroll;
 
   @override
@@ -551,6 +609,7 @@ class _TableControlsLayerState extends State<TableControlsLayer> {
     super.initState();
     widget.repaint.addListener(_afterLayout);
     widget.controller.addListener(_afterLayout);
+    GestureBinding.instance.pointerRouter.addGlobalRoute(_followOverCell);
   }
 
   @override
@@ -568,6 +627,7 @@ class _TableControlsLayerState extends State<TableControlsLayer> {
 
   @override
   void dispose() {
+    GestureBinding.instance.pointerRouter.removeGlobalRoute(_followOverCell);
     _clearGesture();
     widget.repaint.removeListener(_afterLayout);
     widget.controller.removeListener(_afterLayout);
@@ -584,6 +644,50 @@ class _TableControlsLayerState extends State<TableControlsLayer> {
       if (mounted) setState(() {});
     });
     SchedulerBinding.instance.ensureVisualUpdate();
+  }
+
+  /// Follows the mouse over the layer, so that the open cell knows where it
+  /// rests: after the click that opened the cell, too, which lands before the
+  /// cell is open.
+  void _followOverCell(PointerEvent event) {
+    if (widget.touch || event.kind != PointerDeviceKind.mouse) return;
+    if (event is! PointerHoverEvent &&
+        event is! PointerDownEvent &&
+        event is! PointerUpEvent &&
+        event is! PointerRemovedEvent) {
+      return;
+    }
+    final box = context.findRenderObject() as RenderBox?;
+    final inside =
+        event is! PointerRemovedEvent &&
+        box != null &&
+        box.attached &&
+        box.hasSize &&
+        box.size.contains(box.globalToLocal(event.position));
+    final at = inside ? event.position : null;
+    if (at == _mouse) return;
+    _mouse = at;
+    if (widget.editing != null && mounted) setState(() {});
+  }
+
+  /// [_mouse] when it is over the open cell, read once the grid is laid out.
+  Offset? _mouseOverOpenCell() {
+    final at = _mouse;
+    final editing = widget.editing;
+    if (at == null || editing == null) return null;
+    final frame = _frame(editing.table);
+    if (frame == null ||
+        editing.row >= frame.rows ||
+        editing.column >= frame.columns) {
+      return null;
+    }
+    final cell = Rect.fromLTRB(
+      frame.columnEdges[editing.column],
+      frame.rowEdges[editing.row],
+      frame.columnEdges[editing.column + 1],
+      frame.rowEdges[editing.row + 1],
+    );
+    return cell.contains(at) ? at : null;
   }
 
   TableFrame? _frame(int table) {
@@ -681,6 +785,8 @@ class _TableControlsLayerState extends State<TableControlsLayer> {
         column: column,
         start: x,
         width: frame.columnEdges[column + 1] - frame.columnEdges[column],
+        min: frame.columnLimits[column].min,
+        max: frame.columnLimits[column].max,
       );
       _resizeDelta = 0;
     });
@@ -703,7 +809,7 @@ class _TableControlsLayerState extends State<TableControlsLayer> {
   }
 
   static double _resizedWidth(_Resize resize, double delta) =>
-      (resize.width + delta).clamp(48, double.infinity);
+      (resize.width + delta).clamp(resize.min, resize.max);
 
   /// Escape lets go of a drag or a resize, leaving the table as it was.
   bool _escape(KeyEvent event) {
@@ -797,11 +903,10 @@ class _TableControlsLayerState extends State<TableControlsLayer> {
 
   List<Widget> _controls(BuildContext context, Offset origin) {
     final palette = context.palette;
-    final accent = Theme.of(context).colorScheme.primary;
     final selected = widget.controller.selected;
     final drag = _drag;
     final resize = _resize;
-    final pointer = _pointer;
+    final pointer = _pointer ?? _mouseOverOpenCell();
     final children = <Widget>[];
     final handles = <Rect>[];
     widget.controller._handles = handles;
@@ -814,7 +919,7 @@ class _TableControlsLayerState extends State<TableControlsLayer> {
 
     Widget rule(Rect rect) => Positioned.fromRect(
       rect: local(rect),
-      child: IgnorePointer(child: ColoredBox(color: accent)),
+      child: IgnorePointer(child: ColoredBox(color: palette.selectedBorder)),
     );
 
     Widget tint(TableFrame frame, TableAxis axis, int index) =>
@@ -853,6 +958,7 @@ class _TableControlsLayerState extends State<TableControlsLayer> {
             minHeight: rect.height,
             maxHeight: rect.height,
             child: _Grip(
+              ground: widget.ground,
               chip: widget.touch
                   ? Alignment(
                       (_chipCenter(frame, axis, band).dx - rect.left) /
@@ -964,14 +1070,20 @@ class _TableControlsLayerState extends State<TableControlsLayer> {
           hovered &&
           (pointer.dy - grid.top).abs() <= TableControlsLayer.gripReach;
       final rowGap = atLeft ? _gap(frame.rowEdges, pointer.dy) : null;
-      final columnGap = atTop ? _gap(frame.columnEdges, pointer.dx) : null;
+      final gap = atTop ? _gap(frame.columnEdges, pointer.dx) : null;
+      final columnGap = gap != null && frame.shows(frame.columnEdges[gap])
+          ? gap
+          : null;
       int? border;
       if (hovered &&
           !atTop &&
           pointer.dy > grid.top &&
           pointer.dy < grid.bottom) {
         for (var i = 1; i < frame.columnEdges.length; i++) {
-          if ((pointer.dx - frame.columnEdges[i]).abs() <= 4) border = i;
+          if ((pointer.dx - frame.columnEdges[i]).abs() <= 4 &&
+              frame.shows(frame.columnEdges[i])) {
+            border = i;
+          }
         }
       }
 
@@ -990,6 +1102,7 @@ class _TableControlsLayerState extends State<TableControlsLayer> {
         );
       }
       for (var c = 0; c < frame.columns; c++) {
+        if (frame.band(TableAxis.column, c).width <= 0) continue;
         if (!_isPicked(frame, TableAxis.column, c) &&
             (c != column || columnGap != null || border != null)) {
           continue;
@@ -1020,6 +1133,7 @@ class _TableControlsLayerState extends State<TableControlsLayer> {
                 ),
               ),
               child: _Plus(
+                ground: widget.ground,
                 key: ValueKey('table-row-gap-$rowGap'),
                 label: 'Insert row here',
                 onTap: () => widget.onInsert(frame, TableAxis.row, rowGap),
@@ -1041,6 +1155,7 @@ class _TableControlsLayerState extends State<TableControlsLayer> {
                 ),
               ),
               child: _Plus(
+                ground: widget.ground,
                 key: ValueKey('table-column-gap-$columnGap'),
                 label: 'Insert column here',
                 onTap: () =>
@@ -1054,7 +1169,9 @@ class _TableControlsLayerState extends State<TableControlsLayer> {
         children.add(rule(Rect.fromLTRB(x - 1, grid.top, x + 1, grid.bottom)));
       }
       for (var i = 1; i < frame.columnEdges.length; i++) {
-        children.add(_resizeStrip(frame, i, handle));
+        if (frame.shows(frame.columnEdges[i])) {
+          children.add(_resizeStrip(frame, i, handle));
+        }
       }
 
       children
@@ -1121,18 +1238,24 @@ class _TableControlsLayerState extends State<TableControlsLayer> {
           : Offset(math.max(0.0, _left - target.left), 0);
       return target.shift(inset);
     }
+    // Only around its chip: the rest of the edge is the cells', and a click
+    // there goes into the cell under it.
     return axis == TableAxis.row
         ? Rect.fromCenter(
             center: Offset(grid.left, band.center.dy),
             width: 18,
-            height: band.height,
+            height: math.min(band.height, _gripReach),
           )
         : Rect.fromCenter(
             center: Offset(band.center.dx, grid.top),
-            width: band.width,
+            width: math.min(band.width, _gripReach),
             height: 18,
           );
   }
+
+  /// How long a pointer's grip answers along the edge, a little past its
+  /// 20 px chip.
+  static const double _gripReach = 28;
 
   static const double _touchOutset = 11;
 
@@ -1169,15 +1292,41 @@ class _TableControlsLayerState extends State<TableControlsLayer> {
       ),
       child: MouseRegion(
         cursor: SystemMouseCursors.resizeColumn,
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onHorizontalDragStart: (details) =>
-              _startResize(frame, edge - 1, details.globalPosition.dx),
-          onHorizontalDragUpdate: (details) =>
-              _updateResize(details.globalPosition.dx),
-          onHorizontalDragEnd: (_) => _endResize(),
-          onHorizontalDragCancel: _endGesture,
-          onDoubleTap: () => widget.onResize(frame, edge - 1, null),
+        child: Listener(
+          onPointerDown: (event) =>
+              _borderPress = event.buttons == kPrimaryButton ? event : null,
+          onPointerMove: (event) {
+            final press = _borderPress;
+            if (press != null &&
+                (event.position - press.position).distance > kTouchSlop) {
+              _borderPress = null;
+            }
+          },
+          onPointerUp: (event) {
+            final press = _borderPress;
+            _borderPress = null;
+            if (press?.pointer == event.pointer) {
+              widget.onBorderClick(event.position, press!.timeStamp);
+            }
+          },
+          onPointerCancel: (_) => _borderPress = null,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onHorizontalDragStart: (details) {
+              // A mouse drags its border sooner than a click is let go of.
+              _borderPress = null;
+              _startResize(frame, edge - 1, details.globalPosition.dx);
+            },
+            onHorizontalDragUpdate: (details) =>
+                _updateResize(details.globalPosition.dx),
+            onHorizontalDragEnd: (_) => _endResize(),
+            onHorizontalDragCancel: _endGesture,
+            onDoubleTap: () => widget.onResize(frame, edge - 1, null),
+            // Takes the click from the note under the border, whose own tap
+            // would take the keyboard from the cell the click has just opened
+            // (see onBorderClick) once the double tap gave up waiting.
+            onTap: () {},
+          ),
         ),
       ),
     );
@@ -1208,6 +1357,7 @@ class _Grip extends StatefulWidget {
     required this.chip,
     required this.selected,
     required this.touch,
+    required this.ground,
     required this.label,
     required this.onTap,
     required this.onDragStart,
@@ -1223,6 +1373,7 @@ class _Grip extends StatefulWidget {
   final Alignment chip;
   final bool selected;
   final bool touch;
+  final Color ground;
   final String label;
   final VoidCallback onTap;
   final ValueChanged<Offset>? onDragStart;
@@ -1254,7 +1405,7 @@ class _GripState extends State<_Grip> {
             ? palette.selectedBackground
             : _hovered
             ? palette.hover
-            : palette.paperColor,
+            : widget.ground,
         border: Border.all(
           color: widget.selected
               ? palette.selectedBorder
@@ -1285,6 +1436,15 @@ class _GripState extends State<_Grip> {
         onExit: (_) => setState(() => _hovered = false),
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
+          // Two fingers on a trackpad over a grip scroll the note: only a
+          // press drags a row or a column.
+          supportedDevices: const {
+            PointerDeviceKind.mouse,
+            PointerDeviceKind.touch,
+            PointerDeviceKind.stylus,
+            PointerDeviceKind.invertedStylus,
+            PointerDeviceKind.unknown,
+          },
           onTap: widget.onTap,
           onPanStart: widget.touch || start == null
               ? null
@@ -1322,14 +1482,19 @@ class _GripState extends State<_Grip> {
 
 /// The "+" where two rows or two columns meet.
 class _Plus extends StatelessWidget {
-  const _Plus({super.key, required this.label, required this.onTap});
+  const _Plus({
+    super.key,
+    required this.ground,
+    required this.label,
+    required this.onTap,
+  });
 
+  final Color ground;
   final String label;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    final palette = context.palette;
     final accent = Theme.of(context).colorScheme.primary;
     return Semantics(
       button: true,
@@ -1341,9 +1506,9 @@ class _Plus extends StatelessWidget {
           onTap: onTap,
           child: Container(
             decoration: BoxDecoration(
-              color: palette.paperColor,
+              color: ground,
               shape: BoxShape.circle,
-              border: Border.all(color: accent),
+              border: Border.all(color: context.palette.controlBorder),
             ),
             alignment: Alignment.center,
             child: KapyIcon(KapyIcons.addRounded, size: 12, color: accent),

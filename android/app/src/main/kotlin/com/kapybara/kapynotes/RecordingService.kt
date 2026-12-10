@@ -188,7 +188,7 @@ class RecordingService : Service() {
             }
             val builder = NotificationCompat.Builder(context, CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_dictate)
-                .setColor(ContextCompat.getColor(context, R.color.recording_clay))
+                .setColor(ContextCompat.getColor(context, R.color.recording_orange))
                 .setContentTitle(context.getString(title))
                 .setContentIntent(openIntent(context))
                 .setOngoing(true)
@@ -227,7 +227,7 @@ class RecordingService : Service() {
         private fun showPhrase(context: Context, builder: NotificationCompat.Builder, phrase: String, heard: String?) {
             val hidden = NotificationCompat.Builder(context, CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_dictate)
-                .setColor(ContextCompat.getColor(context, R.color.recording_clay))
+                .setColor(ContextCompat.getColor(context, R.color.recording_orange))
                 .setContentTitle(context.getString(R.string.recording_title))
                 .setContentText(context.getString(R.string.recording_live_hidden))
                 .setOngoing(true)

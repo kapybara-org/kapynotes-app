@@ -150,4 +150,25 @@ void main() {
     expect(image.image, isA<MemoryImage>());
     expect(find.text('S'), findsNothing);
   });
+
+  testWidgets('the initial is 12 on a 28, 16 when told, and has no tracking', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _harness(
+        const Column(
+          children: [
+            ProfileAvatar(name: 'Sam', extent: 28),
+            ProfileAvatar(name: 'Priya', extent: 44, letterSize: 16),
+          ],
+        ),
+      ),
+    );
+    final sam = tester.widget<Text>(find.text('S')).style!;
+    final priya = tester.widget<Text>(find.text('P')).style!;
+    expect(sam.fontSize, 12);
+    expect(priya.fontSize, 16);
+    expect(sam.letterSpacing, 0);
+    expect(priya.letterSpacing, 0);
+  });
 }

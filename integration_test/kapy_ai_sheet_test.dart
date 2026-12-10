@@ -10,11 +10,12 @@
 // a sheet resting over the note, with the note's header and title still in
 // view. A question is typed and sent, the answer lands once the sheet says it
 // is reading, and with the keyboard down the shot is taken dark, at 1× and 2×
-// text, with the sheet back at its rest and the answer on screen. Each is a
+// text, with the sheet back at its rest and the answer on screen. At 1×, a
+// change follows: the note behind the sheet washed where Kapy AI wrote, and
+// the change card under the answer. Each is a
 // screenshot in build/screenshots, and a device shot where
 // tool/ci/phone_screenshots.sh names the device.
 import 'package:flutter_test/flutter_test.dart';
-import 'package:integration_test/integration_test.dart';
 import 'package:kapy_notes/ai/kapy_ai.dart';
 import 'package:kapy_notes/app.dart';
 import 'package:kapy_notes/core/appearance.dart';
@@ -24,13 +25,16 @@ import 'package:kapy_notes/data/notes_store.dart';
 import 'package:kapy_notes/data/onboarding.dart';
 import 'package:kapy_notes/data/shortcut_prefs.dart';
 import 'package:kapy_notes/data/tags.dart';
+import 'package:kapy_notes/ui/editor/change_wash.dart';
 import 'package:kapy_notes/ui/editor/note_field.dart';
 import 'package:kapy_notes/ui/kapy_ai/kapy_ai_panel.dart';
 import 'package:kapy_notes/ui/sidebar.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../test/fake_kapy_ai.dart';
+import '../test/support/store_updates.dart';
 import 'keyboard_support.dart';
+import 'offline_binding.dart';
 import 'rates_support.dart';
 import 'screenshot.dart';
 
@@ -48,7 +52,7 @@ class _MemoryStore extends LocalStore {
 }
 
 void main() {
-  final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  final binding = offlineBinding();
 
   const question = 'What is left on this note?';
   const answer =
@@ -73,14 +77,13 @@ void main() {
       prefs.appearance = AppearanceMode.dark;
       await notes.load();
       await tags.load();
-      final call = notes.create(
-        body:
-            'Call with Arjun\n'
-            'Acme renewal, 40 seats from January\n'
-            '☑ Share the new seat count\n'
-            '☐ Send the deck this morning\n'
-            'Pricing page due Friday',
-      );
+      const body =
+          'Call with Arjun\n'
+          'Acme renewal, 40 seats from January\n'
+          '☑ Share the new seat count\n'
+          '☐ Send the deck this morning\n'
+          'Pricing page due Friday';
+      final call = notes.create(body: body);
       for (final name in ['Work', 'Acme']) {
         tags.addTag(call.id, tags.create(name)!.id);
       }
@@ -105,6 +108,7 @@ void main() {
       await tester.pumpWidget(
         KapyNotesApp(
           store: store,
+          storeUpdates: quietStoreUpdates(store),
           notes: notes,
           rates: offlineRates(store),
           prefs: prefs,
@@ -229,6 +233,70 @@ void main() {
         'kapy-ai-sheet-${scale.toInt()}x-answer-dark',
         device: true,
       );
+      if (scale != 1.0) return;
+
+      // A change made from the sheet: the note behind it is washed where
+      // Kapy AI wrote, and the card under the answer says what it did.
+      const asks = 'Make the pricing page a task';
+      const changed =
+          'Call with Arjun\n'
+          'Acme renewal, 40 seats from January\n'
+          '☑ Share the new seat count\n'
+          '☐ Send the deck this morning\n'
+          '☐ Pricing page due Friday';
+      notes.updateBody(call.id, changed);
+      ai.undoable.add('a2');
+      ai.set(
+        current: chat([
+          questionMessage,
+          KapyMessage(
+            id: 'a',
+            role: KapyRole.assistant,
+            text: answer,
+            at: asked,
+            model: KapyModel.cloud,
+          ),
+          KapyMessage(id: 'q2', role: KapyRole.user, text: asks, at: asked),
+          KapyMessage(
+            id: 'a2',
+            role: KapyRole.assistant,
+            text: 'The pricing page line is a task now.',
+            at: asked,
+            model: KapyModel.cloud,
+            act: KapyAct(
+              status: KapyActStatus.applied,
+              changed: 1,
+              tasks: 1,
+              noteId: call.id,
+              lines: const [
+                (added: false, text: 'Pricing page due Friday'),
+                (added: true, text: 'Pricing page due Friday'),
+              ],
+            ),
+          ),
+        ]),
+      );
+      ChangeWash.show(call.id, changed, [
+        TextRange(start: changed.lastIndexOf('☐'), end: changed.length),
+      ]);
+      final card = find.byKey(const ValueKey('kapy-ai-change'));
+      for (var i = 0; i < 30 && card.evaluate().isEmpty; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      expect(card, findsOneWidget);
+      expect(find.text('Turned 1 line into tasks'), findsOneWidget);
+      expect(resting(), isTrue, reason: 'the sheet stays at its rest');
+      await tester.pump(const Duration(milliseconds: 300));
+      final washed = tester
+          .state<NoteFieldState>(find.byType(NoteField))
+          .caretRectAt(TextPosition(offset: changed.length))!
+          .shift(tester.getTopLeft(find.byType(NoteField)));
+      expect(
+        washed.bottom,
+        lessThan(tester.getRect(sheet).top),
+        reason: 'the changed line shows above the sheet',
+      );
+      await screenshot('kapy-ai-sheet-1x-change-dark', device: true);
     });
   }
 }

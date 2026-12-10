@@ -1,9 +1,9 @@
-
 import 'package:flutter_test/flutter_test.dart';
-import 'package:integration_test/integration_test.dart';
 import 'package:kapy_notes/speech/gemma_summarizer.dart';
 import 'package:kapy_notes/speech/local_model_store.dart';
 import 'package:kapy_notes/speech/local_models.dart';
+
+import 'offline_binding.dart';
 
 /// The only test that can answer "does the local summariser actually work".
 ///
@@ -16,7 +16,7 @@ import 'package:kapy_notes/speech/local_models.dart';
 /// that has not downloaded it — including CI. Install it by pressing Download
 /// in Settings, or by dropping the file into the store's directory.
 void main() {
-  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  offlineBinding();
 
   test('Gemma writes a summary of a transcript, on this machine', () async {
     final models = LocalModelStore(catalogue: localSummaryModels);

@@ -4,30 +4,20 @@ import '../core/platform.dart';
 import '../core/theme.dart';
 import '../core/toast.dart';
 import 'safety_dialogs.dart';
+import 'touch_sheet.dart';
 
-/// Opens [build] as a bottom sheet on a phone, and as a centred dialog on a
+/// Opens [build] as a sheet on a touch screen, and as a centred dialog on a
 /// Mac or a PC. Every sharing surface opens through here, so a phone gets one
 /// kind of sheet for all of them.
 Future<T?> showSharingSheet<T>(
   BuildContext context,
   Widget Function(bool asSheet) build,
-) {
-  if (!AppPlatform.isMobile) {
-    return showDialog<T>(context: context, builder: (context) => build(false));
-  }
-  return showModalBottomSheet<T>(
-    context: context,
-    isScrollControlled: true,
-    backgroundColor: Colors.transparent,
-    elevation: 0,
-    barrierColor: Theme.of(context).drawerTheme.scrimColor,
-    builder: (context) => build(true),
-  );
-}
+) => showSheetOrDialog<T>(context, builder: build);
 
 /// A phone sheet's surface: rounded top corners, a hairline along the top,
 /// the grabber, and room at the foot for a notice and the home indicator.
-/// It sizes to [child] and rides up over the keyboard.
+/// It sizes to [child] and rides up over the keyboard. In a card it is only
+/// the surface and the room at the foot, as the card has its own corners.
 class SharingSheetFrame extends StatelessWidget {
   const SharingSheetFrame({super.key, required this.child});
 
@@ -37,35 +27,41 @@ class SharingSheetFrame extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = context.palette;
     final media = MediaQuery.of(context);
+    final card = inTouchCard(context);
     return Padding(
       padding: EdgeInsets.only(bottom: media.viewInsets.bottom),
       child: Container(
         constraints: BoxConstraints(maxHeight: media.size.height * 0.92),
         decoration: BoxDecoration(
           color: palette.cardBackground,
-          borderRadius: const BorderRadius.vertical(
-            top: Radius.circular(AppRadii.surface),
-          ),
-          border: Border(
-            top: BorderSide(
-              color: palette.textPrimary.withValues(alpha: 0.08),
-              width: AppHairline.of(context),
-            ),
-          ),
+          borderRadius: card
+              ? null
+              : const BorderRadius.vertical(
+                  top: Radius.circular(AppRadii.surface),
+                ),
+          border: card
+              ? null
+              : Border(
+                  top: BorderSide(
+                    color: palette.textPrimary.withValues(alpha: 0.08),
+                    width: AppHairline.of(context),
+                  ),
+                ),
         ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Padding(
-              padding: const EdgeInsets.only(top: 6, bottom: 3),
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  color: palette.textPrimary.withValues(alpha: 0.2),
-                  borderRadius: BorderRadius.circular(3),
+            if (!card)
+              Padding(
+                padding: const EdgeInsets.only(top: 6, bottom: 3),
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: palette.textPrimary.withValues(alpha: 0.2),
+                    borderRadius: BorderRadius.circular(3),
+                  ),
+                  child: const SizedBox(width: 36, height: 5),
                 ),
-                child: const SizedBox(width: 36, height: 5),
               ),
-            ),
             Flexible(child: child),
             const ToastClearance.room(),
             SizedBox(
@@ -111,16 +107,9 @@ Future<bool?> askFirst(
     action: action,
     option: option,
   );
-  if (!AppPlatform.isMobile) {
-    return showDialog<bool>(context: context, builder: (context) => ask);
-  }
-  return showModalBottomSheet<bool>(
-    context: context,
-    isScrollControlled: true,
-    backgroundColor: Colors.transparent,
-    elevation: 0,
-    barrierColor: Theme.of(context).drawerTheme.scrimColor,
-    builder: (context) => SharingSheetFrame(child: ask),
+  return showSheetOrDialog<bool>(
+    context,
+    builder: (asSheet) => asSheet ? SharingSheetFrame(child: ask) : ask,
   );
 }
 
@@ -151,9 +140,10 @@ class _AskFirstState extends State<_AskFirst> {
     final palette = context.palette;
     final option = widget.option;
     if (!AppPlatform.isMobile) {
-      final style = TextStyle(
-        fontSize: AppTypeScale.control,
-        height: 1.4,
+      final style = chromeStyle(
+        size: AppTypeScale.control,
+        line: AppTypeScale.control * 1.4,
+        weight: AppWeight.regular,
         color: palette.textPrimary,
       );
       return AlertDialog(
@@ -184,7 +174,7 @@ class _AskFirstState extends State<_AskFirst> {
             onPressed: () => Navigator.of(context).pop(),
             child: const Text('Cancel'),
           ),
-          TextButton(
+          FilledButton(
             key: const ValueKey('sharing-ask-ok'),
             onPressed: _answer,
             child: Text(widget.action),
@@ -212,20 +202,20 @@ class _AskFirstState extends State<_AskFirst> {
         children: [
           Text(
             widget.title,
-            style: TextStyle(
-              fontSize: 17,
-              height: 22 / 17,
-              fontWeight: AppWeight.font(AppWeight.regular),
-              fontVariations: AppWeight.wght(AppWeight.regular),
+            style: chromeStyle(
+              size: 17,
+              line: 22,
+              weight: AppWeight.regular,
               color: palette.textPrimary,
             ),
           ),
           const SizedBox(height: 10),
           Text(
             widget.body,
-            style: TextStyle(
-              fontSize: 15,
-              height: 22 / 15,
+            style: chromeStyle(
+              size: 15,
+              line: 22,
+              weight: AppWeight.regular,
               color: palette.textSecondary,
             ),
           ),

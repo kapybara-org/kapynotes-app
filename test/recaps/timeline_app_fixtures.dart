@@ -48,19 +48,8 @@ class TimelineApp {
 
   static final DateTime now = DateTime(2026, 11, 19, 9, 41);
 
-  /// 8–14 Nov, the week before this one.
-  static final RecapPeriod lastWeek = week(DateTime(2026, 11, 8));
-
-  /// 1–7 Nov.
-  static final RecapPeriod firstWeek = week(DateTime(2026, 11, 1));
-
-  static RecapPeriod week(DateTime day) => RecapPeriod.containing(
-    day,
-    RecapKind.week,
-    firstWeekday: DateTime.sunday,
-  );
-
   final store = TimelineStore();
+  late final tags = TagStore(store);
   late NotesStore notes;
   late KapyChatBook book;
   late RecapAi ai;
@@ -179,7 +168,6 @@ class TimelineApp {
       madeAt: at,
       numbers: const RecapNumbers(
         counts: RecapCounts(notes: 7),
-        tasksOpen: 0,
         chart: [1, 1, 1, 1, 1, 1, 1],
         longestRun: 7,
         topics: [],
@@ -194,12 +182,11 @@ class TimelineApp {
 
   /// The app over the notes given, in [appearance], with recaps of [made]
   /// already made. [opened] is the note open at launch. On a desktop the
-  /// list beside the rail is shown, as rows unless [rows] is false.
+  /// list beside the rail is shown.
   Future<KapyNotesApp> app({
     required bool phone,
     AppearanceMode appearance = AppearanceMode.system,
     List<RecapPeriod> made = const [],
-    bool rows = true,
     String? opened,
     RatesRepository? rates,
   }) async {
@@ -215,7 +202,6 @@ class TimelineApp {
     final prefs = LayoutPrefs(store)..load();
     prefs.appearance = appearance;
     if (!phone && !prefs.sidebarVisible) prefs.toggleSidebar();
-    prefs.noteCards = !rows;
     if (opened != null) prefs.lastOpenedNoteId = opened;
     return KapyNotesApp(
       store: store,
@@ -225,7 +211,7 @@ class TimelineApp {
       shortcuts: ShortcutPrefs(store)..load(),
       kapyAi: ai,
       chats: book,
-      tags: TagStore(store),
+      tags: tags,
       folders: FolderStore(store),
     );
   }
@@ -242,7 +228,6 @@ class TimelineApp {
     required bool phone,
     Brightness brightness = Brightness.light,
     bool kapyAi = true,
-    bool rows = true,
     List<RecapPeriod> made = const [],
     String? opened,
   }) async {
@@ -269,12 +254,7 @@ class TimelineApp {
           const MethodChannel('kapynotes/window_material'),
           (call) async => false,
         );
-    final app = await this.app(
-      phone: phone,
-      made: made,
-      rows: rows,
-      opened: opened,
-    );
+    final app = await this.app(phone: phone, made: made, opened: opened);
     addTearDown(ai.dispose);
     await tester.pumpWidget(app);
     await tester.pumpAndSettle();

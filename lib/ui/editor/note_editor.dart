@@ -2,18 +2,28 @@ import 'dart:async';
 import 'dart:convert' show utf8;
 import 'dart:io' show Directory, File;
 import 'dart:math' as math;
+import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart'
     show
+        Drag,
+        GestureBinding,
+        HitTestResult,
         PointerDeviceKind,
+        PointerPanZoomStartEvent,
+        PointerScrollEvent,
+        PointerSignalEvent,
+        VerticalDragGestureRecognizer,
         computeHitSlop,
+        kDoubleTapSlop,
         kDoubleTapTimeout,
         kLongPressTimeout,
         kPrimaryButton,
         kSecondaryButton,
         kTouchSlop;
-import 'package:flutter/rendering.dart' show RenderProxyBox;
+import 'package:flutter/rendering.dart'
+    show RenderAbstractViewport, RenderProxyBox;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -48,6 +58,8 @@ import '../page_turn.dart' show HiddenWhileTurning, PageTurn;
 import '../celebrate.dart';
 import '../kapy_cursor_peek.dart';
 import '../kapy_page_peek.dart';
+import 'card_mover.dart';
+import 'change_wash.dart';
 import 'editor_formatting.dart';
 import 'highlighting_controller.dart';
 import 'link_popover.dart';
@@ -81,6 +93,7 @@ import '../../sync/aead.dart' show randomKey;
 import '../../images/image_codec.dart';
 import '../../images/image_ingest.dart';
 import '../../images/image_picker.dart';
+import '../../audio/microphone_settings.dart';
 import '../../audio/voice_player.dart';
 import '../../data/blob_store.dart';
 import '../../images/note_image_provider.dart';
@@ -106,8 +119,9 @@ import 'video_shrink_card.dart';
 import 'paste_feedback.dart';
 import 'remote_carets.dart';
 import 'note_field.dart';
+import 'note_gestures.dart';
 import 'note_sliver.dart'
-    show LineSpan, LineTrailing, NoteFound, lineTrailingGap;
+    show LineSpan, LineTrailing, NoteFound, NoteWash, lineTrailingGap;
 import 'task_details_chrome.dart';
 import 'task_details_editing.dart';
 import 'results_gutter.dart';
@@ -207,6 +221,9 @@ class NoteEditor extends StatefulWidget {
     this.cramped = false,
     this.phone = false,
     required this.resultsVisible,
+    this.calculationsHidden = false,
+    this.keyboardLearns = true,
+    this.onCalculations,
     required this.onDocumentChanged,
     this.storedDocument,
     required this.onSettingsPressed,
@@ -221,14 +238,16 @@ class NoteEditor extends StatefulWidget {
     this.namedByPerson = true,
     this.onDefaultTitleEntered,
     this.initialCaret,
+    this.initialScroll,
+    this.onScrolled,
     this.onCaretChanged,
     this.keyboardRoom,
     this.onKeyboardRoom,
     this.ensureKeyboardVisible = false,
     this.lastUpdatedAt,
-    this.createdAt,
     this.dailySeparatorsEnabled = false,
     this.paperStyle = PaperStyle.notepad,
+    this.pageWidth = PageWidth.standard,
     this.now,
     this.displayTime,
   });
@@ -391,6 +410,18 @@ class NoteEditor extends StatefulWidget {
   /// from More rather than from a + Tag of their own.
   final bool phone;
   final bool resultsVisible;
+
+  /// This note's own switch, on top of [resultsVisible]: its answers and its
+  /// total stay out of sight while the words stay as they are.
+  final bool calculationsHidden;
+
+  /// Whether an Android keyboard may learn words typed in the note: not in a
+  /// hidden note.
+  final bool keyboardLearns;
+
+  /// Says whether the note has a calculation, answered or hidden, whenever
+  /// that changes, so the switch for it shows only where it does something.
+  final ValueChanged<bool>? onCalculations;
   final NoteDocumentChanged onDocumentChanged;
 
   /// The note as the store holds it this instant, which can be a frame ahead
@@ -448,20 +479,24 @@ class NoteEditor extends StatefulWidget {
   /// to be written through a coalescing store rather than straight to disk.
   final ValueChanged<int>? onCaretChanged;
 
+  /// Where the note was scrolled to when it was last open, which it opens at
+  /// rather than at the caret, and [onScrolled] reports as it moves.
+  final ScrollSpot? initialScroll;
+  final ValueChanged<ScrollSpot>? onScrolled;
+
   /// See [NoteField.keyboardRoom] and [NoteField.onKeyboardRoom].
   final double? Function(double width)? keyboardRoom;
   final void Function(double width, double room)? onKeyboardRoom;
   final bool ensureKeyboardVisible;
   final DateTime? lastUpdatedAt;
-
-  /// When the note was written, which a phone's line under the title gives
-  /// rather than the last edit, so typing leaves the line as it was.
-  final DateTime? createdAt;
   final bool dailySeparatorsEnabled;
 
   /// The sheet behind the writing. Only [PaperStyle.ruled] needs anything of
   /// the editor, and only because its lines have to land under the rows.
   final PaperStyle paperStyle;
+
+  /// How wide the writing runs on a computer's page.
+  final PageWidth pageWidth;
   final DateTime Function()? now;
   final DateTime Function(DateTime)? displayTime;
 
@@ -554,6 +589,10 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
   final TableGeometryCache _tableGeometry = TableGeometryCache();
   Map<MarkdownTable, TableGeometry> _tableGrids = const {};
 
+  /// How far each of the note's tables, by its place among them, is scrolled
+  /// sideways inside its frame.
+  final Map<int, double> _tableScrolls = {};
+
   /// The field that opens over a cell, and which cell it is over.
   ///
   /// While it is open the note is still being edited, even though the main field
@@ -571,6 +610,14 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
   /// The find in this note, kept from the first time its bar opened so that
   /// it opens again on the same words, and whether the bar is open.
   NoteFind? _find;
+
+  /// An assistant's change to this note that the editor hasn't taken yet.
+  ChangeWashMark? _washPending;
+
+  /// Text an assistant just wrote here, washed while [_washLeft] lasts.
+  List<TextRange> _washRanges = const [];
+  double _washLeft = 0;
+  Timer? _washTimer;
   bool _findOpen = false;
 
   /// Whether this note is being written in; see [_editingNote].
@@ -604,6 +651,9 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
   final ValueNotifier<Offset?> _remoteHover = ValueNotifier<Offset?>(null);
 
   Map<int, LineResult> _results = const {};
+
+  /// The last [NoteEditor.onCalculations] answer, for the note it was about.
+  (String, bool)? _calculationsSaid;
   String? _totalText;
   String Function()? _describeTotal;
   bool _totalLeavesOut = false;
@@ -621,6 +671,26 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
   /// [_collapseLineTerminatorSelection].
   int? _stillPress;
 
+  /// A mouse press that opened a table's cell where it went down, while it is
+  /// held: its drag selects in the cell, and its release is not a tap on the
+  /// note. See [_handlePointerDown].
+  int? _cellPress;
+
+  /// The end of the table whose room under its grid the press that is held
+  /// went down in: the caret it puts there goes to the line of words below,
+  /// as it would on the blank line that room stands for. See [_roomUnder].
+  int? _pressUnder;
+
+  /// Where the last finger's tap went down and when it lifted, which a quick
+  /// tap close by makes a double tap of.
+  ({Offset at, Duration up})? _lastTouchTap;
+
+  /// Whether the finger that is down, or was last, came straight after a tap
+  /// nearby and landed on a table. The note under the table counts the two
+  /// as a double tap, though they only went from one cell to another or into
+  /// the table, and the menu that brings is not the table's.
+  bool _doubleTapOnTable = false;
+
   Set<NoteFormat>? _nextInsertedFormats;
   bool _imageActionBusy = false;
   bool _videoActionBusy = false;
@@ -635,6 +705,11 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
   TextEditingValue? _manualSlashMenuValue;
   int? _dismissedSlashStart;
   bool _slashMenuSyncScheduled = false;
+
+  /// Where a `/` typed to open the menu starts, and what it was typed over,
+  /// until what follows it stops being a search for a command. See
+  /// [_heldSlash].
+  ({int start, String replaced})? _typedSlash;
 
   /// The attachment list a programmatic edit has already worked out.
   ///
@@ -680,6 +755,30 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
   /// since retyped.
   final List<({String textBefore, NoteAttachmentRef ref})> _removedRefs = [];
   static const int _maxRemovedRefs = 20;
+
+  /// Card moves, kept so Undo and Redo can carry the attachments and styles
+  /// across them. A move rewrites every line between where the card was and
+  /// where it went, and a diff of that drops every card in between; two cards
+  /// that trade places leave the text as it was, so only these say which
+  /// went where.
+  final List<_CardMove> _cardMoves = [];
+
+  /// Moves Undo took back here rather than in the field's history, for Redo.
+  final List<_CardMove> _cardMovesUndone = [];
+  static const int _maxCardMoves = 20;
+
+  /// Set for an edit that carries its own styles, so the line the caret is
+  /// on keeps its paragraph style.
+  bool _keepParagraphs = false;
+
+  /// The card being held, while it is.
+  _CardDrag? _cardDrag;
+  OverlayEntry? _cardLayer;
+  Timer? _cardScroll;
+  double _cardScrollSpeed = 0;
+
+  /// How wide the writing column is, which a dragged card's drop line spans.
+  double _cardColumn = 0;
 
   /// The last converted paste, until the note holds anything else: its wash
   /// fades over what it wrote, and while [_pasteChipShown] its chip offers
@@ -746,6 +845,8 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     }
     _lastValue = _controller.value;
     _controller.addListener(_onControllerChanged);
+    ChangeWash.latest.addListener(_onChangeWash);
+    ChangeWash.sheetCover.addListener(_onSheetCover);
     _focusNode.addListener(_handleFocusChanged);
     // Anchored to a rect that scrolling invalidates, so it goes rather than
     // drifts away from the link it points at.
@@ -786,6 +887,10 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     }
     if (oldWidget.writingFont != widget.writingFont) {
       _controller.writingFont = widget.writingFont;
+    }
+    if (oldWidget.resultsVisible != widget.resultsVisible ||
+        oldWidget.calculationsHidden != widget.calculationsHidden) {
+      _colourCalculations();
     }
     if (oldWidget.markdownEnabled != widget.markdownEnabled) {
       _controller.markdown = widget.markdownEnabled;
@@ -864,6 +969,10 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    _releaseCardDrag();
+    ChangeWash.latest.removeListener(_onChangeWash);
+    ChangeWash.sheetCover.removeListener(_onSheetCover);
+    _washTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     _lineMarkSources.removeListener(_scheduleLineMarks);
     _lineMarks.dispose();
@@ -1033,6 +1142,10 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
   /// back to this editor.
   void releaseKeyboard() => _focusNode.unfocus();
 
+  /// Whether what is typed comes here: the note's text has the keyboard, and
+  /// with it the platform's text input.
+  bool get hasKeyboard => mounted && _focusNode.hasPrimaryFocus;
+
   /// Places the caret after the note's final character and brings it on
   /// screen. A new note the person names opens with its title selected.
   void focusAtEnd() {
@@ -1053,9 +1166,10 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     _focusNode.requestFocus();
     _recordKapyPeekActivity();
     _scheduleKeyboardRetry();
+    if (widget.initialScroll != null) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || !_scrollController.hasClients) return;
-      _scrollController.jumpTo(_scrollController.position.maxScrollExtent);
+      if (!mounted) return;
+      _field?.bringIntoView(TextPosition(offset: _controller.text.length));
     });
   }
 
@@ -1135,12 +1249,34 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
   /// would delete them, and the sync layer would send those deletions to
   /// every device. The edit is merged onto the store's text instead, and the
   /// editor takes the result as soon as the keyboard allows.
+  ///
+  /// A `/` typed for the menu, and its search, stay out of it: see
+  /// [_heldSlash].
   void _commit(
     String text,
     List<NoteFormatRange> formats,
     List<NoteAttachmentRef> attachments, {
     TextEdit? edit,
   }) {
+    if (_heldSlash case final held? when text == _controller.text) {
+      final range = held.range;
+      final kept = text.replaceRange(range.start, range.end, held.replaced);
+      formats = rebaseNoteFormats(
+        oldText: text,
+        newText: kept,
+        formats: formats,
+        insertedFormats: const {},
+      );
+      attachments = rebaseNoteAttachments(
+        oldText: text,
+        newText: kept,
+        attachments: attachments,
+        selectionStart: range.start,
+        selectionEnd: range.end,
+      );
+      text = kept;
+      edit = null;
+    }
     final stored = _stored.body;
     if (stored == _storeBase) {
       _storeBase = text;
@@ -1270,6 +1406,18 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
       _applyingRemote = false;
     }
     _lastValue = _controller.value;
+    if (_washPending case final mark? when mark.body == stored.body) {
+      _washPending = null;
+      _startWash([
+        for (final range in mark.ranges)
+          TextRange(
+            start: merge.mapRemoteStart(range.start),
+            end: merge.mapRemoteEnd(range.end),
+          ),
+      ]);
+    } else {
+      _endWash();
+    }
     if (editingCell != null && mappedTableProbe != null) {
       final table = markdownTableAt(
         _controller.markdownFor(newText),
@@ -1316,6 +1464,22 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
   /// up within a round trip to the platform; this is generous for a slow one.
   static const _staleInputWindow = Duration(seconds: 2);
 
+  /// Whether [newValue] reads as typing over the selection [oldValue] shows,
+  /// which only an edit built on what is shown can know of: a title chosen
+  /// to type over as New note starts the blank note open over (KAP-761).
+  static bool _typesOverSelection(
+    TextEditingValue oldValue,
+    TextEditingValue newValue,
+  ) {
+    final selection = oldValue.selection;
+    if (!selection.isValid || selection.isCollapsed) return false;
+    final before = oldValue.text.substring(0, selection.start);
+    final after = oldValue.text.substring(selection.end);
+    return newValue.text.length >= before.length + after.length &&
+        newValue.text.startsWith(before) &&
+        newValue.text.endsWith(after);
+  }
+
   /// The first input formatter: an edit from the keyboard built on the text
   /// the editor showed before it last took the store's.
   ///
@@ -1335,12 +1499,16 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     // of yet. A table cell's edits, and its undo, are this editor's, made on
     // the text as it stands; taken for stale, deleting in a cell what just
     // arrived would be put back, and the note would stop matching the cell.
-    if (!_focusNode.hasFocus || _editingCell != null) {
+    // An undo puts back what was there on purpose, the take included.
+    if (!_focusNode.hasFocus ||
+        _editingCell != null ||
+        (_field?.restoring ?? false)) {
       _lastTake = null;
       return newValue;
     }
     if (oldValue.text != take.to ||
-        DateTime.now().difference(take.at) > _staleInputWindow) {
+        DateTime.now().difference(take.at) > _staleInputWindow ||
+        _typesOverSelection(oldValue, newValue)) {
       _lastTake = null;
       return newValue;
     }
@@ -1437,13 +1605,18 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
       });
     }
     _scheduleSlashCommandMenuSync();
-    _reportCaret(value.selection);
+    if (value.selection != _lastValue.selection) _reportCaret(value.selection);
+    if (_cardDrag != null && value.text != _lastValue.text) {
+      _endCardDrag(drop: false);
+    }
     final previous = _lastValue;
+    _followTypedSlash(previous, value);
     if (_applyingRemote) {
       _lastValue = value;
       return;
     }
     _reportDefaultTitleEntered();
+    if (value.text != previous.text) _endWash();
     // The composition that held the store's text back has ended, with a
     // keystroke or without one. The keystroke is written below; the store's
     // text is taken after it.
@@ -1458,6 +1631,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
       // Tables draw as a grid with the setting off too, so this is not
       // inside the markdown branch below.
       if (_keepCaretOutOfTable(previous.selection, value.selection)) return;
+      if (_selectWholeTables(previous.selection, value.selection)) return;
       if (widget.markdownEnabled) {
         if (_keepCaretOutOfMarkdown(previous.selection, value.selection)) {
           return;
@@ -1509,6 +1683,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     if (insertedText.contains('\n')) {
       insertedFormats.removeWhere((format) => format.isParagraph);
     }
+    if (_nextAttachments == null) _takeCardMove(previous.text, value.text);
     final forcedAttachments = _nextAttachments;
     _nextAttachments = null;
     var updatedAttachments =
@@ -1528,6 +1703,8 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     updatedAttachments = _restoreUndone(value.text, updatedAttachments);
     final forcedFormats = _nextFormats;
     _nextFormats = null;
+    final keepParagraphs = _keepParagraphs;
+    _keepParagraphs = false;
     var updatedFormats =
         forcedFormats ??
         rebaseNoteFormats(
@@ -1540,6 +1717,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     // heading applied before markdown was switched on still draws, but no
     // longer hands a subtitle to the line after it.
     if (!widget.markdownEnabled &&
+        !keepParagraphs &&
         insertedText.contains('\n') &&
         value.selection.isValid) {
       // A heading naturally introduces a subtitle. That new style remains
@@ -1668,6 +1846,16 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     return session != null && session.noteId == widget.noteId ? session : null;
   }
 
+  /// Where a silent microphone is fixed, from the bar that asks about it.
+  Future<void> _chooseMicrophone() async {
+    if (await openMicrophoneSettings() || !mounted) return;
+    Toast.show(
+      context,
+      'Choose a microphone in your sound settings',
+      isError: true,
+    );
+  }
+
   NoteVoiceChip _voiceChip(NoteVoiceRef ref) {
     final player = widget.player;
     return NoteVoiceChip(
@@ -1686,6 +1874,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
           : () => widget.onOpenVoiceNote!(ref),
       onRemove: widget.readOnly ? null : () => removeAttachment(ref.offset),
       onSeekFraction: player == null ? null : (f) => _seekVoice(ref, f),
+      moves: _cardMovesFor(ref),
     );
   }
 
@@ -2917,6 +3106,458 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     _commit(_controller.text, _formats, _attachments);
   }
 
+  /// How a card that has its line to itself moves, or null for one that
+  /// shares its line, as pictures side by side do, and in a note that is
+  /// only read.
+  CardMoves? _cardMovesFor(NoteAttachmentRef ref) {
+    if (widget.readOnly) return null;
+    final text = _controller.text;
+    final line = cardLineOf(text, ref.offset);
+    if (line == null) return null;
+    return CardMoves(
+      lift: (lift) => _liftCard(ref.offset, lift),
+      up: line > _firstCardGap(text) ? () => _moveCardBy(ref.offset, -1) : null,
+      down: line + 2 <= lastCardGap(text)
+          ? () => _moveCardBy(ref.offset, 1)
+          : null,
+    );
+  }
+
+  /// Moves the card at [anchor] one line up or down: past the line above it,
+  /// or the line below.
+  void _moveCardBy(int anchor, int lines) {
+    final line = cardLineOf(_controller.text, anchor);
+    if (line == null) return;
+    _moveCard(line, lines < 0 ? line - 1 : line + 2);
+  }
+
+  /// Moves the card alone on [line] to [gap], the gap above that line, as
+  /// one edit that Undo takes back whole. Everything else keeps its words,
+  /// its styles and its place among the other lines.
+  void _moveCard(int line, int gap) {
+    if (widget.readOnly) return;
+    final before = _controller.value;
+    final moved = moveCardLine(before.text, _attachments, line: line, gap: gap);
+    if (moved == null) return;
+    final formats = normalizeNoteFormats([
+      for (final range in _formats)
+        NoteFormatRange(
+          start: moved.map(range.start),
+          end: moved.map(range.end - 1) + 1,
+          format: range.format,
+        ),
+    ], moved.body.length);
+    // The field's history keeps only values with a caret, so a move in a note
+    // that has none yet, and one that leaves the text as it was, are taken
+    // back here rather than by it.
+    final own = moved.body == before.text || !before.selection.isValid;
+    _cardMoves.add((
+      own: own,
+      before: before.text,
+      after: moved.body,
+      refsBefore: _attachments,
+      refsAfter: moved.attachments,
+      formatsBefore: _formats,
+      formatsAfter: formats,
+    ));
+    if (_cardMoves.length > _maxCardMoves) _cardMoves.removeAt(0);
+    _cardMovesUndone.clear();
+    if (moved.body == before.text) {
+      _placeCards(moved.attachments);
+    } else {
+      _nextAttachments = moved.attachments;
+      _nextFormats = formats;
+      _nextInsertedFormats = const {};
+      _keepParagraphs = true;
+      final selection = before.selection;
+      _controller.value = TextEditingValue(
+        text: moved.body,
+        selection: selection.isValid
+            ? TextSelection(
+                baseOffset: moved.map(selection.baseOffset),
+                extentOffset: moved.map(selection.extentOffset),
+              )
+            : selection,
+      );
+    }
+    // With a keyboard, so Undo is a keystroke away. A phone's keyboard stays
+    // as it was.
+    if (AppPlatform.hasPointer) _focusNode.requestFocus();
+  }
+
+  /// Undo or Redo stepping over a card's move: the attachments and styles
+  /// go back to where that side of the move had them.
+  void _takeCardMove(String from, String to) {
+    for (final move in _cardMoves.reversed) {
+      final (refs, formats) = from == move.after && to == move.before
+          ? (move.refsBefore, move.formatsBefore)
+          : from == move.before && to == move.after
+          ? (move.refsAfter, move.formatsAfter)
+          : (null, null);
+      if (refs == null || formats == null) continue;
+      _nextAttachments = _carryRefs(refs, to);
+      _nextFormats = formats;
+      _keepParagraphs = true;
+      return;
+    }
+  }
+
+  /// Undo, or Redo, for a card move the field's history doesn't hold: two
+  /// cards that traded places, which leaves the text as it was, or a move in
+  /// a note that had no caret yet.
+  bool _undoCardMove({required bool redo}) {
+    if (widget.readOnly) return false;
+    final text = _controller.text;
+    final from = redo ? _cardMovesUndone : _cardMoves;
+    final index = from.lastIndexWhere(
+      (move) =>
+          move.own &&
+          (redo ? move.before : move.after) == text &&
+          _samePlaces(_attachments, redo ? move.refsBefore : move.refsAfter),
+    );
+    if (index < 0) return false;
+    final move = from.removeAt(index);
+    (redo ? _cardMoves : _cardMovesUndone).add(move);
+    final to = redo ? move.after : move.before;
+    final refs = _carryRefs(redo ? move.refsAfter : move.refsBefore, to);
+    if (to == text) {
+      _placeCards(refs);
+    } else {
+      _nextAttachments = refs;
+      _nextFormats = redo ? move.formatsAfter : move.formatsBefore;
+      _nextInsertedFormats = const {};
+      _keepParagraphs = true;
+      _controller.value = TextEditingValue(
+        text: to,
+        selection: const TextSelection.collapsed(offset: -1),
+      );
+    }
+    return true;
+  }
+
+  static bool _samePlaces(
+    List<NoteAttachmentRef> a,
+    List<NoteAttachmentRef> b,
+  ) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i].offset != b[i].offset || a[i].hash != b[i].hash) return false;
+    }
+    return true;
+  }
+
+  /// The attachments as [placed] has them, each as it is now: a recording
+  /// transcribed since it moved keeps its words.
+  List<NoteAttachmentRef> _carryRefs(
+    List<NoteAttachmentRef> placed,
+    String text,
+  ) {
+    final now = [..._attachments];
+    return normalizeNoteAttachments([
+      for (final ref in placed)
+        switch (now.indexWhere(
+          (current) =>
+              current.hash == ref.hash &&
+              current.runtimeType == ref.runtimeType,
+        )) {
+          -1 => ref,
+          final index => now.removeAt(index).copyWith(offset: ref.offset),
+        },
+    ], text);
+  }
+
+  /// Cards that changed places without the text changing.
+  void _placeCards(List<NoteAttachmentRef> attachments) {
+    setState(() => _attachments = attachments);
+    _commit(_controller.text, _formats, attachments);
+  }
+
+  /// Picks up the card at [anchor]. From here the pointer that holds it is
+  /// followed wherever it goes, even off the card, until it lets go.
+  void _liftCard(int anchor, CardLift lift) {
+    final line = cardLineOf(_controller.text, anchor);
+    final overlay = Overlay.maybeOf(context, rootOverlay: true);
+    if (_cardDrag != null || line == null || overlay == null) {
+      lift.picture.dispose();
+      lift.settled();
+      return;
+    }
+    ContextMenuController.removeAny();
+    _cardDrag = _CardDrag(line, lift);
+    GestureBinding.instance.pointerRouter.addRoute(lift.pointer, _followCard);
+    unawaited(HapticFeedback.mediumImpact());
+    overlay.insert(_cardLayer = OverlayEntry(builder: _cardDragLayer));
+    _placeCard();
+  }
+
+  void _followCard(PointerEvent event) {
+    final drag = _cardDrag;
+    if (drag == null) return;
+    switch (event) {
+      case PointerMoveEvent(:final position):
+        drag.position = position;
+        drag.moved =
+            drag.moved || (position - drag.lift.position).distance > kTouchSlop;
+        _placeCard();
+      case PointerUpEvent():
+        _endCardDrag(drop: true);
+      case PointerCancelEvent():
+        _endCardDrag(drop: false);
+      default:
+    }
+  }
+
+  /// Works out where the held card would land, and scrolls the note while
+  /// it is held near the top or the bottom.
+  void _placeCard() {
+    final drag = _cardDrag;
+    final field = _field;
+    final box = field?.box;
+    if (drag == null || field == null || box == null) return;
+    if (drag.moved) {
+      final y = box.globalToLocal(drag.position).dy;
+      final line = field.lines.lineAt(field.positionAt(drag.position).offset);
+      final top = field.lineTop(line);
+      final bottom = field.lineTop(line + 1);
+      final below = top != null && bottom != null && y > (top + bottom) / 2;
+      final text = field.lines.text;
+      final gap = math.max(
+        _firstCardGap(text),
+        math.min(below ? line + 1 : line, lastCardGap(text)),
+      );
+      final next = gap == drag.line || gap == drag.line + 1 || _splitsBlock(gap)
+          ? null
+          : gap;
+      if (next != drag.gap) {
+        drag.gap = next;
+        if (next != null) unawaited(HapticFeedback.selectionClick());
+      }
+      _scrollForCard(y, box.size.height);
+    }
+    _cardLayer?.markNeedsBuild();
+  }
+
+  /// Whether a card put at [gap] would cut a table or a code block in two.
+  bool _splitsBlock(int gap) {
+    final lines = _field?.lines;
+    if (lines == null || gap <= 0 || gap >= lines.length) return false;
+    final at = lines.startOf(gap);
+    final markdown = _controller.markdownFor(_controller.text);
+    return markdown.tables.any(
+          (table) => table.start < at && at <= table.end,
+        ) ||
+        markdown.blocks.any(
+          (block) =>
+              block.kind == MarkdownBlockKind.code &&
+              block.start < at &&
+              at <= block.end,
+        );
+  }
+
+  /// Scrolls the note under a card held within reach of its top or bottom
+  /// edge, faster the closer it is.
+  void _scrollForCard(double y, double height) {
+    const edge = 56.0;
+    const fastest = 16.0;
+    _cardScrollSpeed = y < edge
+        ? -fastest * math.min(1, (edge - y) / edge)
+        : y > height - edge
+        ? fastest * math.min(1, (y - height + edge) / edge)
+        : 0;
+    if (_cardScrollSpeed == 0) {
+      _cardScroll?.cancel();
+      _cardScroll = null;
+      return;
+    }
+    _cardScroll ??= Timer.periodic(const Duration(milliseconds: 16), (_) {
+      if (_cardDrag == null || !_scrollController.hasClients) return;
+      final position = _scrollController.position;
+      final to = (position.pixels + _cardScrollSpeed).clamp(
+        position.minScrollExtent,
+        position.maxScrollExtent,
+      );
+      if (to == position.pixels) return;
+      position.jumpTo(to);
+      _placeCard();
+    });
+  }
+
+  /// Puts the held card down: where it was dragged to when [drop], and back
+  /// where it was otherwise. One let go without moving opens its menu.
+  void _endCardDrag({required bool drop}) {
+    final drag = _cardDrag;
+    if (drag == null) return;
+    _releaseCardDrag();
+    drag.lift.settled();
+    if (!drop) return;
+    if (!drag.moved) {
+      drag.lift.menu?.call(drag.lift.position);
+      return;
+    }
+    final gap = drag.gap;
+    if (gap != null) _moveCard(drag.line, gap);
+  }
+
+  void _releaseCardDrag() {
+    final drag = _cardDrag;
+    if (drag == null) return;
+    _cardDrag = null;
+    GestureBinding.instance.pointerRouter.removeRoute(
+      drag.lift.pointer,
+      _followCard,
+    );
+    _cardScroll?.cancel();
+    _cardScroll = null;
+    _cardLayer
+      ?..remove()
+      ..dispose();
+    _cardLayer = null;
+    drag.lift.picture.dispose();
+  }
+
+  /// How far a held card keeps from the line where it would land, so the
+  /// line shows at its edge and never across it.
+  static const double _cardLineClear = 6;
+
+  /// The held card over the note, under the finger or the pointer, and the
+  /// line where it would land.
+  Widget _cardDragLayer(BuildContext context) {
+    final drag = _cardDrag;
+    final field = _field;
+    final box = field?.box;
+    final layer = Overlay.of(
+      context,
+      rootOverlay: true,
+    ).context.findRenderObject();
+    if (drag == null || field == null || box == null || layer is! RenderBox) {
+      return const SizedBox.shrink();
+    }
+    final palette = context.palette;
+    final rect = drag.lift.rect;
+    final held = layer.globalToLocal(
+      drag.position - (drag.lift.position - rect.topLeft),
+    );
+    final gap = drag.gap;
+    final gapTop = gap == null ? null : field.lineTop(gap);
+    final line = gapTop == null || gapTop < 0 || gapTop > box.size.height
+        ? null
+        : layer.globalToLocal(box.localToGlobal(Offset(0, gapTop)));
+    final picture = RawImage(
+      image: drag.lift.picture,
+      width: rect.width,
+      height: rect.height,
+      fit: BoxFit.fill,
+    );
+    var top = held.dy;
+    if (line != null &&
+        line.dy > top - _cardLineClear &&
+        line.dy < top + rect.height + _cardLineClear) {
+      top = line.dy - top < rect.height / 2
+          ? line.dy + _cardLineClear
+          : line.dy - rect.height - _cardLineClear;
+    }
+    return IgnorePointer(
+      child: Stack(
+        children: [
+          Positioned(
+            left: held.dx,
+            top: top,
+            width: rect.width,
+            height: rect.height,
+            child: Transform.scale(
+              scale: 1.02,
+              child: Stack(
+                key: const ValueKey('card-lifted'),
+                clipBehavior: Clip.none,
+                children: [
+                  Transform.translate(
+                    offset: const Offset(0, 6),
+                    child: ImageFiltered(
+                      imageFilter: ImageFilter.blur(
+                        sigmaX: Shadow.convertRadiusToSigma(18),
+                        sigmaY: Shadow.convertRadiusToSigma(18),
+                      ),
+                      child: ColorFiltered(
+                        colorFilter: ColorFilter.mode(
+                          palette.shadow,
+                          BlendMode.srcIn,
+                        ),
+                        child: picture,
+                      ),
+                    ),
+                  ),
+                  picture,
+                ],
+              ),
+            ),
+          ),
+          if (line != null)
+            Positioned(
+              left: line.dx,
+              top: line.dy - 1,
+              width: _cardColumn,
+              height: 2,
+              child: DecoratedBox(
+                key: const ValueKey('card-drop-line'),
+                decoration: BoxDecoration(
+                  color: palette.selectedBorder,
+                  borderRadius: BorderRadius.circular(1),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  /// The highest gap a card can move to: over the first line only when that
+  /// line holds cards too, and never over a title.
+  static int _firstCardGap(String text) => _cardsOnLine(text, 0) > 0 ? 0 : 1;
+
+  /// How many cards make up the line of [text] at [start], or 0 when it
+  /// holds anything else or nothing.
+  static int _cardsOnLine(String text, int start) {
+    final end = text.indexOf('\n', start);
+    final line = text.substring(start, end < 0 ? text.length : end);
+    return line.runes.every((rune) => rune == 0xFFFC) ? line.length : 0;
+  }
+
+  /// Whether the note's first line is a table's header: its grid is drawn
+  /// where a title would be.
+  bool get _opensWithTable =>
+      markdownTableAt(_controller.markdownFor(_controller.text), 0)?.start == 0;
+
+  /// Whether the note opens with cards, or with an empty line over them:
+  /// where its title goes, which says so until it is written.
+  bool get _titleOverCards {
+    if (widget.readOnly) return false;
+    final text = _controller.text;
+    return _cardsOnLine(text, 0) > 0 ||
+        (text.startsWith('\n') && _cardsOnLine(text, 1) > 0);
+  }
+
+  /// Opens an empty first line above the card a note starts with, for its
+  /// title, and puts the caret in it.
+  void _openTitleAboveCard() {
+    if (widget.readOnly) return;
+    _nextAttachments = [
+      for (final ref in _attachments) ref.copyWith(offset: ref.offset + 1),
+    ];
+    _nextInsertedFormats = const {};
+    _keepParagraphs = true;
+    final value = TextEditingValue(
+      text: '\n${_controller.text}',
+      selection: const TextSelection.collapsed(offset: 0),
+    );
+    final field = _field;
+    if (field != null) {
+      field.userUpdateTextEditingValue(value, SelectionChangedCause.keyboard);
+    } else {
+      _controller.value = value;
+    }
+    focusHere();
+  }
+
   /// Removes the image anchored at [offset], placeholder and all.
   ///
   /// The character is what an image *is*, so this is a text edit and takes the
@@ -2946,11 +3587,34 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     );
     final field = _field;
     if (field != null) {
-      field.userUpdateTextEditingValue(value, SelectionChangedCause.toolbar);
+      // A keyboard cause, not the toolbar's: it puts the caret where the
+      // picture was without the teardrop handle Android draws for any other
+      // cause. The focus is asked for just below.
+      field.userUpdateTextEditingValue(value, SelectionChangedCause.keyboard);
     } else {
       _controller.value = value;
     }
     _focusNode.requestFocus();
+  }
+
+  /// Points at [range] of the note, as a list that names a line of it asks:
+  /// brings it into view and washes it for a moment. With [select] it is
+  /// selected too, and the note takes the keyboard to change it.
+  void point(TextRange range, {bool select = false}) {
+    if (!mounted) return;
+    final length = _controller.text.length;
+    final shown = TextRange(
+      start: range.start.clamp(0, length),
+      end: range.end.clamp(0, length),
+    );
+    if (select && !widget.readOnly) {
+      _controller.selection = TextSelection(
+        baseOffset: shown.start,
+        extentOffset: shown.end,
+      );
+      _focusNode.requestFocus();
+    }
+    _startWash([shown]);
   }
 
   /// Scrolls the note until the line holding the attachment at [offset] is
@@ -3033,7 +3697,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
           libraryFailedMessage(what),
           icon: KapyIcons.errorOutlined,
           isError: true,
-          duration: Toast.longLifetime,
+          long: true,
         );
       }
       return const [];
@@ -3182,13 +3846,13 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
       if (added == 0) {
         progress.error(
           why == null ? 'Could not add that file' : '$why$rest',
-          duration: Toast.longLifetime,
+          long: true,
         );
       } else if (rejected > 0) {
         progress.success(
           'Added $added ${added == 1 ? 'file' : 'files'}. $why$rest',
           icon: KapyIcons.warningRounded,
-          duration: Toast.longLifetime,
+          long: true,
         );
       } else {
         progress.success(added == 1 ? 'File added' : '$added files added');
@@ -3298,6 +3962,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
         files,
         attachmentMaxBytes: attachmentMaxBytes,
         metadataReader: shrinks.metadataReader,
+        canShrink: shrinks.shrinker.canShrink,
       );
       if (!mounted) return;
       if (attachmentMaxBytes >= proAttachmentMaxBytes) {
@@ -3308,6 +3973,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
         proCopies = {
           for (final video in sorted.long)
             if (video.bytes > maxVideoSourceBytesFor(pro) &&
+                video.phoneCanShrink &&
                 planShrink(
                       durationMs: video.metadata.durationMs,
                       attachmentMaxBytes: pro,
@@ -3334,27 +4000,31 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     int attachmentMaxBytes,
   ) async {
     final shrinks = widget.videoShrinks!;
-    final tooLong = [
+    final refused = [
       for (final video in long)
-        if (video.plan == null) video,
+        if (!video.canOffer) video,
     ];
-    if (tooLong.isNotEmpty) {
+    if (refused.isNotEmpty) {
+      final first = refused.first;
+      final words = first.plan == null
+          ? tooLongToShrinkMessage
+          : cannotShrinkMessage;
       Toast.show(
         context,
-        tooLongToShrinkMessage(
-          tooLong.first,
+        words(
+          first,
           attachmentMaxBytes: attachmentMaxBytes,
-          others: tooLong.length - 1,
+          others: refused.length - 1,
         ),
         icon: KapyIcons.errorOutlined,
         isError: true,
-        duration: Toast.longLifetime,
+        long: true,
       );
     }
     final jobs = await shrinks.prepare(
       [
         for (final video in long)
-          if (video.plan != null) video,
+          if (video.canOffer) video,
       ],
       noteId: widget.noteId,
       store: store,
@@ -3434,13 +4104,13 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
       if (added == 0) {
         progress.error(
           why == null ? 'Could not add that video' : '$why$rest',
-          duration: Toast.longLifetime,
+          long: true,
         );
       } else if (rejected > 0) {
         progress.success(
           'Added $added ${added == 1 ? 'video' : 'videos'}. $why$rest',
           icon: KapyIcons.warningRounded,
-          duration: Toast.longLifetime,
+          long: true,
         );
       } else {
         progress.success(added == 1 ? 'Video added' : '$added videos added');
@@ -3763,7 +4433,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
           (SlashCommandType.file, ShortcutAction.insertFile),
         ])
           if (widget.shortcuts.hintFor(action) case final binding?)
-            command: binding.displayLabel,
+            command: binding.keycapLabel,
       },
       lastCommand: widget.lastSlashCommand,
       search: search,
@@ -3801,8 +4471,86 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     WidgetsBinding.instance.ensureVisualUpdate();
   }
 
+  /// The `/` just typed to open the menu and the search typed after it, while
+  /// the menu is still searching for it.
+  ///
+  /// It is the editor's alone, so the note in the store and in the list reads
+  /// as it did before the `/`. Picking a command replaces it and dismissing
+  /// the menu takes it back out; written on into something that is not a
+  /// command, as `/usr/bin`, it is ordinary text and goes to the store.
+  /// A `/` typed over a selection, such as a new note's taken title, holds
+  /// what it replaced, so both read as they did before it. One typed over a
+  /// card is ordinary text, as the store cannot hold the card's place
+  /// without the card.
+  ({TextRange range, String replaced})? get _heldSlash {
+    final typed = _typedSlash;
+    final invocation = slashCommandInvocation(_controller.value);
+    return typed != null &&
+            invocation != null &&
+            invocation.range.start == typed.start &&
+            _slashCommandMenu.finds(invocation.query, _availableSlashCommands)
+        ? (range: invocation.range, replaced: typed.replaced)
+        : null;
+  }
+
+  void _followTypedSlash(TextEditingValue previous, TextEditingValue value) {
+    final held = _typedSlash;
+    final invocation = slashCommandInvocation(value);
+    final over = previous.selection;
+    final typed =
+        !_applyingRemote &&
+        invocation != null &&
+        invocation.query.isEmpty &&
+        over.isValid &&
+        invocation.range.start == over.start &&
+        value.text == previous.text.replaceRange(over.start, over.end, '/') &&
+        !over.textInside(previous.text).contains(NoteAttachmentRef.placeholder);
+    final replaced = typed ? over.textInside(previous.text) : held?.replaced;
+    _typedSlash = invocation != null && replaced != null
+        ? (start: invocation.range.start, replaced: replaced)
+        : null;
+    // The caret left the line: what it held is the note's now. A change to
+    // the text is written by the edit itself.
+    if (held != null &&
+        _typedSlash == null &&
+        !_applyingRemote &&
+        value.text == previous.text) {
+      _commit(value.text, _formats, _attachments);
+    }
+  }
+
+  /// Takes back out what [_heldSlash] holds, as one edit, so the note reads
+  /// as it did before the `/` and one Undo brings it back.
+  bool _dropTypedSlash() {
+    final held = _heldSlash;
+    _typedSlash = null;
+    if (held == null || widget.readOnly) return false;
+    _nextInsertedFormats = const {};
+    final start = held.range.start;
+    final value = replaceSlashCommandRange(
+      _controller.value,
+      held.range,
+      held.replaced,
+      selection: TextSelection(
+        baseOffset: start,
+        extentOffset: start + held.replaced.length,
+      ),
+    );
+    final field = _field;
+    if (field == null) {
+      _controller.value = value;
+    } else {
+      // A keyboard cause, so the field does not ask for the keyboard back
+      // when the menu was dismissed by leaving the note.
+      field.userUpdateTextEditingValue(value, SelectionChangedCause.keyboard);
+    }
+    return true;
+  }
+
   void _slashCommandMenuDismissed(bool userInitiated) {
-    if (userInitiated && _slashCommandWasTyped) {
+    final dropped =
+        (userInitiated || !_focusNode.hasFocus) && _dropTypedSlash();
+    if (userInitiated && _slashCommandWasTyped && !dropped) {
       _dismissedSlashStart = _slashCommandRange?.start;
     }
     // Closing the menu the "+" opened gives the keyboard back to the note.
@@ -3898,7 +4646,9 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     if (_requiresMarkdown(choice.type) && !markdown) {
       markdown = await _confirmMarkdown(_markdownFeatureName(choice.type));
       if (!markdown || !mounted) {
-        if (typed) _dismissedSlashStart = range.start;
+        if (mounted && typed && !_dropTypedSlash()) {
+          _dismissedSlashStart = range.start;
+        }
         return;
       }
     }
@@ -3919,15 +4669,11 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
           rows: choice.tableRows ?? 2,
           columns: choice.tableColumns ?? 2,
         );
-        final firstHeader = table.indexOf('Column 1');
         final inserted = replaceWithSlashCommandBlock(
           _controller.value,
           range,
           table,
-          selectionInBlock: TextSelection(
-            baseOffset: firstHeader,
-            extentOffset: firstHeader + 'Column 1'.length,
-          ),
+          selectionInBlock: const TextSelection.collapsed(offset: 2),
         );
         _replaceCommandValue(inserted);
         _openNewTable(inserted.selection.baseOffset);
@@ -4043,9 +4789,22 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     }
   }
 
+  /// Takes a typed command's words out once it has run. One typed over a new
+  /// note's title, as a "/" typed into its selected [Note.untitled] is, gives
+  /// the title back and leaves the caret on the line below for what it
+  /// inserts: an empty first line shows no title at all, so without it the
+  /// note was left a blank page.
   void _consumeSlashCommand(TextRange range) {
+    final value = replaceSlashCommandRange(_controller.value, range, '');
     _replaceCommandValue(
-      replaceSlashCommandRange(_controller.value, range, ''),
+      range.start == 0 && value.text.startsWith('\n')
+          ? TextEditingValue(
+              text: '${Note.untitled}${value.text}',
+              selection: const TextSelection.collapsed(
+                offset: Note.untitled.length + 1,
+              ),
+            )
+          : value,
     );
   }
 
@@ -4218,18 +4977,25 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
   }
 
   /// Scrolls the match the find is on to the middle of the note, unless it
-  /// shows already, and again on the frame after while the lines measured
-  /// on the way move it. Folded details that hold it unfold first.
-  void _revealFound([int attempts = 3]) {
+  /// shows already.
+  void _revealFound() {
     final match = _find?.currentMatch;
-    if (match == null || attempts == 0) return;
-    _openFoldAt(match.start);
+    if (match == null) return;
+    _reveal(match.start, () => _findOpen && _find?.currentMatch == match);
+  }
+
+  /// Scrolls [offset] to the middle of the note, unless it shows already,
+  /// and again on the frame after while the lines measured on the way move
+  /// it, as long as [wanted]. Folded details that hold it unfold first.
+  void _reveal(int offset, bool Function() wanted, [int attempts = 3]) {
+    if (attempts == 0) return;
+    _openFoldAt(offset);
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || !_findOpen || _find?.currentMatch != match) return;
-      final rect = _field?.caretRectAt(TextPosition(offset: match.start));
+      if (!mounted || !wanted()) return;
+      final rect = _field?.caretRectAt(TextPosition(offset: offset));
       if (rect == null || !_scrollController.hasClients) return;
       final position = _scrollController.position;
-      final view = position.viewportDimension;
+      final view = _uncovered(position);
       if (rect.top >= 0 && rect.bottom <= view) return;
       final target = clampDouble(
         position.pixels + rect.center.dy - view / 2,
@@ -4238,8 +5004,89 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
       );
       if ((target - position.pixels).abs() < 1) return;
       _scrollController.jumpTo(target);
-      _revealFound(attempts - 1);
+      _reveal(offset, wanted, attempts - 1);
     });
+  }
+
+  /// How much of the note's height, from its top, shows above an
+  /// assistant's sheet resting over it: all of it with no sheet up.
+  double _uncovered(ScrollPosition position) {
+    final view = position.viewportDimension;
+    final cover = ChangeWash.sheetCover.value;
+    final box = position.context.notificationContext?.findRenderObject();
+    if (cover <= 0 || box is! RenderBox || !box.hasSize) return view;
+    final top = box.localToGlobal(Offset.zero).dy;
+    return clampDouble(
+      MediaQuery.sizeOf(context).height - cover - top,
+      0,
+      view,
+    );
+  }
+
+  void _onSheetCover() => setState(() {});
+
+  /// Washes what an assistant just wrote in this note once the editor holds
+  /// it: at once when it already does, or as it takes the store's text.
+  void _onChangeWash() {
+    final mark = ChangeWash.latest.value;
+    if (mark == null || mark.noteId != widget.noteId) return;
+    if (_storeBase != mark.body) {
+      _washPending = mark;
+      return;
+    }
+    if (_controller.text == mark.body) _startWash(mark.ranges);
+  }
+
+  /// Washes [ranges] in the accent, fading over 4 seconds or gone at the
+  /// next keystroke, and brings the first into view.
+  void _startWash(List<TextRange> ranges) {
+    final shown = [
+      for (final range in ranges)
+        if (range.isValid && range.end > range.start) range,
+    ]..sort((a, b) => a.start.compareTo(b.start));
+    _washTimer?.cancel();
+    if (shown.isEmpty) return;
+    setState(() {
+      _washRanges = shown;
+      _washLeft = 1;
+    });
+    _washTimer = Timer.periodic(_washStep, (_) {
+      if (_washLeft <= _washStep.inMilliseconds / _washFade.inMilliseconds) {
+        _endWash();
+      } else {
+        setState(
+          () =>
+              _washLeft -= _washStep.inMilliseconds / _washFade.inMilliseconds,
+        );
+      }
+    });
+    _reveal(shown.first.start, () => identical(_washRanges, shown));
+  }
+
+  static const _washFade = Duration(seconds: 4);
+  static const _washStep = Duration(milliseconds: 250);
+
+  void _endWash() {
+    if (_washRanges.isEmpty) return;
+    _washTimer?.cancel();
+    _washTimer = null;
+    setState(() {
+      _washRanges = const [];
+      _washLeft = 0;
+    });
+  }
+
+  /// The wash over what an assistant just wrote, in the accent at 11 % on
+  /// light and 13 % on dark, as it fades.
+  NoteWash? _wash() {
+    if (_washRanges.isEmpty) return null;
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    return (
+      ranges: _washRanges,
+      color: context.palette.accent.withValues(
+        alpha: (dark ? 0.13 : 0.11) * _washLeft,
+      ),
+    );
   }
 
   /// What the find found, for the field to fill, while its bar is open: the
@@ -4403,6 +5250,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
         row: span.row,
         inset: span.inset,
         hang: span.hang,
+        scrolls: span.scrolls,
       );
     }
     return (
@@ -4412,6 +5260,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
       row: EditorMetrics.page ? 22 : 44,
       inset: span.inset,
       hang: 0,
+      scrolls: null,
     );
   }
 
@@ -4548,7 +5397,41 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
       selection: _controller.selection,
       text: _controller.text,
     );
+    final lastTap = _lastTouchTap;
+    _doubleTapOnTable =
+        touch &&
+        lastTap != null &&
+        event.timeStamp - lastTap.up <= kDoubleTapTimeout &&
+        (event.position - lastTap.at).distance <= kDoubleTapSlop &&
+        !_tableControls.claims(event.position) &&
+        _tableFrames().any((frame) => frame.grid.contains(event.position));
     _stillPress = event.pointer;
+    _cellPress = null;
+    _pressUnder = _field == null
+        ? null
+        : _tableEndAbove(_field!, event.position);
+    // With a mouse a cell opens as the button goes down, with the caret where
+    // it went down, so a drag from there selects in the cell as it would in
+    // the note's own words. A finger waits for the tap, as a swipe over a
+    // table scrolls the note.
+    final field = _field;
+    if (touch ||
+        _rightClicked ||
+        event.buttons & kPrimaryButton == 0 ||
+        field == null ||
+        field.box == null ||
+        _tableControls.claims(event.position) ||
+        _belowWriting(field, event.position)) {
+      return;
+    }
+    if (_openTableCellAt(
+      field,
+      event.position,
+      field.positionAt(event.position).offset,
+      event.timeStamp,
+    )) {
+      _cellPress = event.pointer;
+    }
   }
 
   /// A press that moves as far as the field's own drag threshold is a drag,
@@ -4558,12 +5441,16 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
   /// they are fed by the pointer router, after the hit-test path — so the
   /// mark is gone before the drag's first selection lands.
   void _handlePointerMove(PointerMoveEvent event) {
-    if (_stillPress != event.pointer) return;
-    final down = _pointerDownDetails[event.pointer];
-    if (down == null ||
-        (event.position - down.position).distance >
-            computeHitSlop(event.kind, null)) {
-      _stillPress = null;
+    if (_stillPress == event.pointer) {
+      final down = _pointerDownDetails[event.pointer];
+      if (down == null ||
+          (event.position - down.position).distance >
+              computeHitSlop(event.kind, null)) {
+        _stillPress = null;
+      }
+    }
+    if (_cellPress == event.pointer && _stillPress != event.pointer) {
+      _cellEditor.extendTo(event.position);
     }
   }
 
@@ -4590,11 +5477,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
   /// Returns whether the click was in that empty region, in which case there
   /// is nothing below it to be a checkbox, a link or a calculator word.
   bool _clickedBelowWriting(NoteFieldState field, Offset globalPosition) {
-    if (widget.readOnly) return false;
-    final box = field.box;
-    final end = field.lineTop(field.lines.length);
-    if (box == null || end == null) return false;
-    if (globalPosition.dy <= box.localToGlobal(Offset(0, end)).dy) return false;
+    if (widget.readOnly || !_belowWriting(field, globalPosition)) return false;
     final text = _controller.text;
     if (_endsInBlock(text)) {
       _controller.value = TextEditingValue(
@@ -4603,6 +5486,35 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
       );
     }
     return true;
+  }
+
+  /// The end of the table whose room under its grid [globalPosition] is in,
+  /// if it is in one. See [_roomUnder].
+  int? _tableEndAbove(NoteFieldState field, Offset globalPosition) {
+    final box = field.box;
+    if (box == null) return null;
+    final text = _controller.text;
+    for (final table in _controller.markdownFor(text).tables) {
+      if (!markdownTableMeetsText(text, table)) continue;
+      final band = _tableRowBand(field, table, table.rows.length - 1);
+      final below = field.lineTop(field.lines.lineAt(table.end) + 1);
+      if (band == null || below == null) continue;
+      final y = globalPosition.dy;
+      if (y >= band.bottom && y < box.localToGlobal(Offset(0, below)).dy) {
+        return table.end;
+      }
+    }
+    return null;
+  }
+
+  /// Whether [globalPosition] is below everything the note has been written
+  /// into.
+  bool _belowWriting(NoteFieldState field, Offset globalPosition) {
+    final box = field.box;
+    final end = field.lineTop(field.lines.length);
+    return box != null &&
+        end != null &&
+        globalPosition.dy > box.localToGlobal(Offset(0, end)).dy;
   }
 
   /// Whether [text]'s last line is a block rather than a line of words.
@@ -4707,6 +5619,30 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
   void _handlePointerCancel(PointerCancelEvent event) {
     _pointerDownDetails.remove(event.pointer);
     if (_stillPress == event.pointer) _stillPress = null;
+    if (_cellPress == event.pointer) _endCellPress();
+  }
+
+  /// The mouse press that opened a cell has lifted. The note's own field saw
+  /// it too and may have taken focus for it, so the cell takes it back.
+  void _endCellPress() {
+    _cellPress = null;
+    _cellEditor.endPress();
+    _keepCellFocus();
+  }
+
+  /// A click on a column's border that didn't drag it opens the cell under
+  /// it with the caret there, as a click anywhere else in the cell does.
+  void _clickCellUnderBorder(Offset global, Duration time) {
+    final field = _field;
+    if (field == null || field.box == null) return;
+    if (_openTableCellAt(
+      field,
+      global,
+      field.positionAt(global).offset,
+      time,
+    )) {
+      _cellEditor.endPress();
+    }
   }
 
   /// What the editor claims about itself under the pointer. An I-beam over
@@ -4715,8 +5651,17 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
   MouseCursor _hoverCursor = _textCursor;
 
   void _handlePointerUp(PointerUpEvent event) {
+    // After the field's own tap, which lands later in this same event.
+    scheduleMicrotask(() => _pressUnder = null);
     final down = _pointerDownDetails.remove(event.pointer);
     _releaseStillPress(event.pointer);
+    _lastTouchTap = down != null && down.wasTouch
+        ? (at: down.position, up: event.timeStamp)
+        : null;
+    if (_cellPress == event.pointer) {
+      _endCellPress();
+      return;
+    }
     if (down == null ||
         !down.wasPrimary ||
         event.timeStamp - down.timeStamp >= kLongPressTimeout ||
@@ -4771,7 +5716,9 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
 
     // Before links: a link inside a cell is reached by editing the cell, not
     // instead of it.
-    if (_openTableCellAt(field, event.position, offset)) return;
+    if (_openTableCellAt(field, event.position, offset, down.timeStamp)) {
+      return;
+    }
 
     final hit = _linkAtPoint(field, event.position, offset);
     if (hit != null) {
@@ -4843,25 +5790,12 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     field.showToolbar();
   }
 
-  /// Ticked boxes, and every box in the note.
-  ///
-  /// Markdown tasks count alongside the app's own boxes: a list is finished
-  /// when neither kind has anything left open. With markdown off there are
-  /// none, the way the old null was: a table is all that view holds. See
-  /// HighlightingController.markdownFor.
+  /// Ticked tasks, and every task in the note, as [taskLines] reads them for
+  /// the notes list and Tasks: one per line, the app's own boxes and markdown
+  /// ones alike, and only a box with words after it.
   ({int done, int total}) _checklist() {
-    final text = _controller.text;
-    final tasks = _controller.markdownFor(text).tasks;
-    final done =
-        checkedPrefix.allMatches(text).length +
-        tasks.where((task) => task.checked).length;
-    return (
-      done: done,
-      total:
-          done +
-          uncheckedPrefix.allMatches(text).length +
-          tasks.where((task) => !task.checked).length,
-    );
+    final tasks = taskLines(_controller.text);
+    return (done: tasks.where((task) => task.done).length, total: tasks.length);
   }
 
   /// Confetti over the box just ticked, with a fuller burst for the last one.
@@ -5007,7 +5941,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     final selection = _controller.selection;
     if (!selection.isValid || !selection.isCollapsed) return;
     final field = _field;
-    if (field == null) return;
+    if (field == null || field.floating) return;
     final caret = _caretGlobalCenter(field);
     if (caret == null) return;
 
@@ -5303,8 +6237,10 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
         final column = frame.columnAt(anchor.dx);
         if (row == null || column == null) continue;
         if (touch) {
+          final tapped = _doubleTapOnTable;
           WidgetsBinding.instance.addPostFrameCallback((_) {
             ContextMenuController.removeAny();
+            if (tapped) return;
             _showTableMenu(
               frame,
               row: row,
@@ -5949,6 +6885,11 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
       now.baseOffset,
     );
     if (table == null) return false;
+    if (now.baseOffset == table.end && _pressUnder == table.end) {
+      _pressUnder = null;
+      _controller.selection = TextSelection.collapsed(offset: table.end + 1);
+      return true;
+    }
     final fromBelow = previous.isValid && previous.baseOffset >= table.end;
     final keys = HardwareKeyboard.instance.logicalKeysPressed;
     final arrowed =
@@ -5973,6 +6914,87 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     );
     return true;
   }
+
+  /// Takes in the whole of a table that a selection reaches into from outside
+  /// it, the way a selection takes in a picture: half a table is no table to
+  /// copy, cut or delete, and the grid has no hidden text to highlight a run
+  /// of. A selection with both ends in the same table is left alone.
+  ///
+  /// A drag or a Shift-click into a table takes all of it. The keyboard walks
+  /// over it as one line: Shift with an arrow into a table takes it in, and
+  /// the opposite arrow from its far edge lets go of it again, so each key
+  /// undoes the step before.
+  ///
+  /// Not while a cell is open: its field keeps its own selection.
+  bool _selectWholeTables(TextSelection previous, TextSelection now) {
+    if (_editingCell != null) return false;
+    if (!now.isValid || now.isCollapsed) return false;
+    final markdown = _controller.markdownFor(_controller.text);
+    if (markdown.tables.isEmpty) return false;
+    MarkdownTable? within(int offset) {
+      final table = markdownTableAt(markdown, offset);
+      return table != null && offset > table.start && offset < table.end
+          ? table
+          : null;
+    }
+
+    var base = now.baseOffset;
+    var extent = now.extentOffset;
+    final forward = extent > base;
+    final keyed = HardwareKeyboard.instance.logicalKeysPressed.any(
+      _selectionKeys.contains,
+    );
+    final moved = previous.isValid ? extent - previous.extentOffset : 0;
+    // A key that lands exactly on a table's first character from above, or
+    // its last from below, has walked into it rather than up to it.
+    MarkdownTable? walkedOnto() {
+      if (!keyed || moved == 0) return null;
+      final table = markdownTableAt(markdown, extent);
+      if (table == null) return null;
+      return (moved > 0 && extent == table.start) ||
+              (moved < 0 && extent == table.end)
+          ? table
+          : null;
+    }
+
+    final baseTable = within(base);
+    final extentTable = within(extent) ?? walkedOnto();
+    if (baseTable == null && extentTable == null) return false;
+    if (baseTable != null && identical(baseTable, extentTable)) return false;
+    if (baseTable != null) base = forward ? baseTable.start : baseTable.end;
+    if (extentTable != null) {
+      // Stepping back from the table's far edge lets go of it; stepping back
+      // from past it only reaches that edge.
+      final from = previous.extentOffset;
+      extent = forward
+          ? (keyed && moved < 0 && from <= extentTable.end
+                ? extentTable.start
+                : extentTable.end)
+          : (keyed && moved > 0 && from >= extentTable.start
+                ? extentTable.end
+                : extentTable.start);
+    }
+    final whole = TextSelection(baseOffset: base, extentOffset: extent);
+    if (whole == now) return false;
+    // A drag keeps following its pointer, not the table's far edge.
+    if (!keyed) {
+      _field?.revealInstead(whole, TextPosition(offset: now.extentOffset));
+    }
+    // Re-enters this listener, where neither end is inside a table any more.
+    _controller.selection = whole;
+    return true;
+  }
+
+  static final _selectionKeys = {
+    LogicalKeyboardKey.arrowUp,
+    LogicalKeyboardKey.arrowDown,
+    LogicalKeyboardKey.arrowLeft,
+    LogicalKeyboardKey.arrowRight,
+    LogicalKeyboardKey.pageUp,
+    LogicalKeyboardKey.pageDown,
+    LogicalKeyboardKey.home,
+    LogicalKeyboardKey.end,
+  };
 
   /// Formatting appears once a selection settles, so a drag across a
   /// paragraph never flickers it: the bubble where there is a pointer, the
@@ -6036,7 +7058,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
       return;
     }
     String? key(ShortcutAction action) =>
-        widget.shortcuts.hintFor(action)?.displayLabel;
+        widget.shortcuts.hintFor(action)?.keycapLabel;
     final markdown = widget.markdownEnabled
         ? _controller.markdownFor(_controller.text)
         : null;
@@ -6642,11 +7664,33 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
       _controller.calculatorTextFor(_controller.text),
       titled: true,
     );
-    _results = evaluation.results;
+    _results = {
+      for (final MapEntry(key: line, value: result)
+          in evaluation.results.entries)
+        if (result.shows) line: result,
+    };
+    _colourCalculations();
+    final calculates = _results.isNotEmpty || evaluation.totalText != null;
+    if (_calculationsSaid != (widget.noteId, calculates)) {
+      _calculationsSaid = (widget.noteId, calculates);
+      final onCalculations = widget.onCalculations;
+      if (onCalculations != null) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) onCalculations(calculates);
+        });
+      }
+    }
     _totalText = evaluation.totalText;
     _describeTotal = evaluation.describeTotal;
     _totalLeavesOut = evaluation.totalLeavesOut;
   }
+
+  /// Draws the lines whose results show in the calculator's colours, and
+  /// none while the results are hidden.
+  void _colourCalculations() => _controller.calculating =
+      widget.resultsVisible && !widget.calculationsHidden
+      ? _results.keys.toSet()
+      : const {};
 
   static DateTime _localTime(DateTime value) => value.toLocal();
 
@@ -6670,8 +7714,9 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
   /// The header keeps the `|---|` line underneath it, which is a line of the
   /// note in its own right and already as tall as a row, so the header asks only
   /// for whatever it needs beyond that.
-  /// Opens the cell editor over the cell under [globalPosition], and says
-  /// whether there was one.
+  /// Opens the cell editor over the cell under [globalPosition], with the
+  /// caret there, and says whether there was one. [time] is when the press
+  /// went down, which a double click is counted from.
   ///
   /// The row comes from the text offset and the column from where the press
   /// landed: a table's own text is hidden, so every glyph of a row sits at the
@@ -6682,6 +7727,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     NoteFieldState field,
     Offset globalPosition,
     int textOffset,
+    Duration time,
   ) {
     if (widget.readOnly) return false;
     final markdown = _controller.markdownFor(_controller.text);
@@ -6710,17 +7756,183 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     if (column == null) return false;
 
     final rect = _cellRect(field, table, where.row, column);
-    if (rect == null) return false;
+    if (rect == null || globalPosition.dy >= rect.bottom) return false;
     _showCellEditor(table, where.row, column, rect);
-    // The note's own field handles the same tap after this does, and on a
-    // touch screen it asks for the keyboard as it does — taking focus from the
-    // cell that was just opened. Once the tap is over, the cell takes it back.
-    final opened = _editingCell;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || _editingCell != opened || !_cellEditor.isVisible) return;
-      if (!_cellEditor.focus.hasFocus) _cellEditor.focus.requestFocus();
-    });
+    _cellEditor.pressAt(globalPosition, time);
+    _keepCellFocus();
     return true;
+  }
+
+  /// The table wider than its frame whose frame [position] is over, by its
+  /// place among the note's tables.
+  int? _scrollableTableAt(Offset position) {
+    final field = _field;
+    final box = field?.box;
+    if (field == null || box == null || !box.attached) return null;
+    final left = box.localToGlobal(Offset.zero).dx;
+    final tables = _controller.markdownFor(_controller.text).tables;
+    for (final (i, table) in tables.indexed) {
+      final geometry = _tableGrids[table];
+      if (geometry == null || geometry.maxScroll <= 0) continue;
+      final first = _tableRowBand(field, table, 0);
+      final last = _tableRowBand(field, table, table.rows.length - 1);
+      if (first == null || last == null) continue;
+      final frame = Rect.fromLTRB(
+        left + geometry.frameLeft,
+        first.top,
+        left + geometry.frameLeft + geometry.frameWidth,
+        last.bottom,
+      );
+      if (frame.contains(position)) return i;
+    }
+    return null;
+  }
+
+  /// Scrolls the [index]th table sideways by [delta] inside its frame.
+  void _scrollTable(int index, double delta) {
+    final tables = _controller.markdownFor(_controller.text).tables;
+    if (index >= tables.length) return;
+    final geometry = _tableGrids[tables[index]];
+    if (geometry == null) return;
+    final before = geometry.scroll;
+    geometry.scroll = before + delta;
+    if (geometry.scroll == before) return;
+    setState(() => _tableScrolls[index] = geometry.scroll);
+  }
+
+  /// A wheel's sideways turn, or Shift with an upright one, over a table wider
+  /// than its frame scrolls the table rather than the note.
+  void _handlePointerSignal(PointerSignalEvent event) {
+    if (event is! PointerScrollEvent) return;
+    final delta = event.scrollDelta.dx != 0
+        ? event.scrollDelta.dx
+        : HardwareKeyboard.instance.isShiftPressed
+        ? event.scrollDelta.dy
+        : 0.0;
+    if (delta == 0) return;
+    final index = _scrollableTableAt(event.position);
+    if (index == null) return;
+    GestureBinding.instance.pointerSignalResolver.register(
+      event,
+      (_) => _scrollTable(index, delta),
+    );
+  }
+
+  /// The table a finger or a trackpad is dragging sideways.
+  int? _draggedTable;
+
+  /// The note scrolls under a wheel, a trackpad or a finger anywhere over
+  /// it, not only over its field: in the margins, over a table grown into
+  /// them, and over a table's grips and buttons, which sit above the field.
+  /// Wherever a scroll view is under the pointer, the field's own or one
+  /// inside the note, that one scrolls instead.
+  Widget _scrollsThePage(Widget note) {
+    final view = View.of(context).viewId;
+    // Flung as the field's own scroll flings.
+    final behavior = ScrollConfiguration.of(context);
+    final physics = behavior.getScrollPhysics(context);
+    return Listener(
+      behavior: HitTestBehavior.translucent,
+      onPointerSignal: _scrollPageBy,
+      child: RawGestureDetector(
+        behavior: HitTestBehavior.translucent,
+        gestures: {
+          _PageDragRecognizer:
+              GestureRecognizerFactoryWithHandlers<_PageDragRecognizer>(
+                () => _PageDragRecognizer(
+                  allowed: (position) => !_scrollViewAt(position, view),
+                ),
+                (recognizer) => recognizer
+                  ..velocityTrackerBuilder = behavior.velocityTrackerBuilder(
+                    context,
+                  )
+                  ..minFlingDistance = physics.minFlingDistance
+                  ..minFlingVelocity = physics.minFlingVelocity
+                  ..maxFlingVelocity = physics.maxFlingVelocity
+                  ..gestureSettings = MediaQuery.maybeGestureSettingsOf(context)
+                  ..onStart = (details) {
+                    if (!_scrollController.hasClients) return;
+                    _pageDrag = _scrollController.position.drag(
+                      details,
+                      () => _pageDrag = null,
+                    );
+                  }
+                  ..onUpdate = (details) {
+                    _pageDrag?.update(details);
+                  }
+                  ..onEnd = (details) {
+                    _pageDrag?.end(details);
+                  }
+                  ..onCancel = () {
+                    _pageDrag?.cancel();
+                  },
+              ),
+        },
+        child: note,
+      ),
+    );
+  }
+
+  /// The note's scroll, while a finger or a trackpad drags it from outside
+  /// the field.
+  Drag? _pageDrag;
+
+  /// An upright wheel turn no scroll view under the pointer has taken. Like
+  /// the field's own scroll view, it asks for the turn only when the note can
+  /// move that way, so a sideways swipe at either end still steps back or
+  /// forward.
+  void _scrollPageBy(PointerSignalEvent event) {
+    if (event is! PointerScrollEvent || event.scrollDelta.dy == 0) return;
+    if (!_scrollController.hasClients) return;
+    final position = _scrollController.position;
+    final target = (position.pixels + event.scrollDelta.dy).clamp(
+      position.minScrollExtent,
+      position.maxScrollExtent,
+    );
+    if (target == position.pixels) return;
+    GestureBinding.instance.pointerSignalResolver.register(event, (event) {
+      if (!_scrollController.hasClients) return;
+      _scrollController.position.pointerScroll(
+        (event as PointerScrollEvent).scrollDelta.dy,
+      );
+    });
+  }
+
+  /// Whether a scroll view is what [position] is over.
+  static bool _scrollViewAt(Offset position, int view) {
+    final result = HitTestResult();
+    WidgetsBinding.instance.hitTestInView(result, position, view);
+    return result.path.any((entry) => entry.target is RenderAbstractViewport);
+  }
+
+  /// Presses that went down on a table where it has grown into the margin
+  /// left of the field, which the field's own listener never hears.
+  final Set<int> _marginPointers = {};
+
+  /// Whether [position] is on a table, left of the field.
+  bool _inTableMargin(Offset position) {
+    final field = _field;
+    final box = field?.box;
+    if (field == null || box == null || !box.attached) return false;
+    final left = box.localToGlobal(Offset.zero).dx;
+    if (position.dx >= left) return false;
+    return _tableFrames().any((frame) => frame.grid.contains(position));
+  }
+
+  /// The note's own field handles a press on a cell after this editor does,
+  /// and on a touch screen it asks for the keyboard as it does, taking focus
+  /// from the cell that was just opened. Once the press is over, the cell
+  /// takes it back.
+  void _keepCellFocus() {
+    final opened = _editingCell;
+    WidgetsBinding.instance
+      ..addPostFrameCallback((_) {
+        if (!mounted || _editingCell != opened || !_cellEditor.isVisible) {
+          return;
+        }
+        if (!_cellEditor.focus.hasFocus) _cellEditor.focus.requestFocus();
+      })
+      ..ensureVisualUpdate();
   }
 
   /// Where one cell is drawn, in global coordinates.
@@ -6746,6 +7958,34 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     );
   }
 
+  /// How far below [rect]'s top, the cell's band, the grid draws the cell's
+  /// words.
+  double _cellWordsTop(MarkdownTable table, int row, int column, Rect rect) {
+    final geometry = _tableGrids[table];
+    final painter = geometry?.cell(table.rows[row], column);
+    if (geometry == null || painter == null) return 0;
+    return (rect.height - geometry.rowHeight(table.rows[row])) / 2 +
+        geometry.wordsTop(table.rows[row], painter.height);
+  }
+
+  /// Kapy's peek at the page's bottom-right corner.
+  final GlobalKey _peekKey = GlobalKey();
+
+  /// Whether a table grown into the right margin covers the corner Kapy
+  /// peeks from, so that Kapy waits rather than sit on it.
+  bool _tableUnderPeek() {
+    final box = _peekKey.currentContext?.findRenderObject() as RenderBox?;
+    if (box == null || !box.attached) return false;
+    final corner = box.localToGlobal(box.size.bottomRight(Offset.zero));
+    final spot = Rect.fromLTRB(
+      corner.dx - KapyPagePeek.width,
+      corner.dy - KapyPagePeek.height,
+      corner.dx,
+      corner.dy,
+    );
+    return _tableFrames().any((frame) => frame.grid.overlaps(spot));
+  }
+
   /// Every table on screen where it is drawn, for the controls over it.
   List<TableFrame> _tableFrames() {
     final field = _field;
@@ -6762,7 +8002,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
         rowEdges.add(band.bottom);
       }
       if (rowEdges.length != table.rows.length + 1) continue;
-      var x = left;
+      var x = left + geometry.left;
       final columnEdges = [x];
       for (final width in geometry.columns) {
         columnEdges.add(x += width);
@@ -6772,6 +8012,19 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
           table: table.start,
           rowEdges: rowEdges,
           columnEdges: columnEdges,
+          columnLimits: [
+            for (var c = 0; c < geometry.columns.length; c++)
+              (
+                min: geometry.minimums[c],
+                max: geometry.maximumWidth(c) ?? double.infinity,
+              ),
+          ],
+          view: geometry.maxScroll > 0
+              ? (
+                  left: left + geometry.frameLeft,
+                  right: left + geometry.frameLeft + geometry.frameWidth,
+                )
+              : null,
         ),
       );
     }
@@ -6784,15 +8037,28 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
   MarkdownTable? _tableAt(int start) =>
       markdownTableAt(_controller.markdownFor(_controller.text), start);
 
-  void _insertTableLine(TableFrame frame, TableAxis axis, int at) => unawaited(
-    axis == TableAxis.row
-        ? _runTableCommand(frame.table, TableCommand.rowBelow, row: at - 1)
-        : _runTableCommand(
-            frame.table,
-            TableCommand.columnRight,
-            column: at - 1,
-          ),
-  );
+  /// A "+" adds an empty row or column as number [at], and a cell open in
+  /// the table goes on into it: the new row's first cell, or the new
+  /// column's cell in the open cell's row.
+  void _insertTableLine(TableFrame frame, TableAxis axis, int at) {
+    final table = _tableAt(frame.table);
+    if (table == null || widget.readOnly) return;
+    final row = axis == TableAxis.row;
+    if (at < 1 ||
+        at > (row ? table.rows.length : markdownTableColumnCount(table))) {
+      return;
+    }
+    _applyTableEdit(
+      row
+          ? insertMarkdownTableRow(_controller.value, table, after: at - 1)
+          : insertMarkdownTableColumn(_controller.value, table, after: at - 1),
+    );
+    _followTableEdit(
+      table.start,
+      rows: row ? (_) => at : null,
+      columns: row ? (_) => 0 : (_) => at,
+    );
+  }
 
   void _moveTableLine(TableFrame frame, TableAxis axis, int from, int to) {
     final table = _tableAt(frame.table);
@@ -7063,7 +8329,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     }
     final cells = table.rows[row].cells;
     final words = column < cells.length
-        ? _controller.text.substring(cells[column].start, cells[column].end)
+        ? _cellLines(cells[column].start, cells[column].end)
         : '';
     if (command != TableCommand.paste) {
       await Clipboard.setData(ClipboardData(text: words));
@@ -7200,7 +8466,23 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     );
     if (top == null || bottom == null || bottom <= top) return null;
     final origin = box.localToGlobal(Offset.zero).dy;
-    return (top: origin + top, bottom: origin + bottom);
+    return (
+      top: origin + top,
+      bottom: origin + bottom - _roomUnder(field, table, line),
+    );
+  }
+
+  /// The blank line's room the last row of [table] keeps under the grid when
+  /// a line of words follows the table straight on, or 0.
+  double _roomUnder(
+    NoteFieldState field,
+    MarkdownTable table,
+    MarkdownTableRow row,
+  ) {
+    return row == table.rows.last &&
+            markdownTableMeetsText(_controller.text, table)
+        ? field.layout.rowHeight
+        : 0;
   }
 
   /// Where a collaborator's caret sits inside the painted grid.
@@ -7226,8 +8508,8 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     final cellRect = _cellRect(field, table, where.row, where.column);
     final inCell = geometry.caretRectInCell(row, where.column, offset);
     if (cellRect == null || inCell == null) return null;
-    // Centred in the row's own height by the geometry; the painted band can be
-    // taller — a header's takes in the `|---|` line too — and the words are
+    // Placed in the row's own height by the geometry; the painted band can be
+    // taller — a header's takes in the `|---|` line too — and the row is
     // centred in that.
     return inCell.shift(
       cellRect.topLeft +
@@ -7260,14 +8542,25 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
   /// in place of its hidden text: across a row while all of it is selected,
   /// over each cell selected whole, and over the words selected in a cell.
   /// Null on a line outside a table.
+  ///
+  /// A blank line between a table and the rest of the selection shows nothing:
+  /// the grid's own highlight stands for the gap, where a sliver of selected
+  /// line break beside it would only look like a stray line.
   List<Rect>? _tableSelectionOf(int line, TextRange selected) {
     final field = _field;
     if (field == null) return null;
     final lineStart = field.lines.startOf(line);
-    final table = markdownTableAt(
-      _controller.markdownFor(_controller.text),
-      lineStart,
-    );
+    final markdown = _controller.markdownFor(_controller.text);
+    if (selected.isCollapsed) {
+      final selection = _controller.selection;
+      final borders = markdown.tables.any(
+        (table) =>
+            (table.start == lineStart + 1 && selection.end > table.start) ||
+            (table.end == lineStart - 1 && selection.start < table.end),
+      );
+      return borders && field.lines[line].isEmpty ? const [] : null;
+    }
+    final table = markdownTableAt(markdown, lineStart);
     final geometry = table == null ? null : _tableGrids[table];
     if (table == null || geometry == null) return null;
     final row = table.rows.where((row) => row.start == lineStart).firstOrNull;
@@ -7280,12 +8573,19 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     final last = lines.lineAt(
       math.max(row.start, (row.header ? table.delimiterEnd : row.end) - 1),
     );
-    final height = heights.topOf(last + 1) - heights.topOf(line);
+    final height =
+        heights.topOf(last + 1) -
+        heights.topOf(line) -
+        _roomUnder(field, table, row);
     final words = Offset(0, (height - geometry.rowHeight(row)) / 2);
-    if (start <= row.start && end >= row.end) {
-      return [Rect.fromLTWH(0, 0, geometry.width, height)];
-    }
-    return [
+    final frame = Rect.fromLTWH(
+      geometry.frameLeft,
+      0,
+      geometry.frameWidth,
+      height,
+    );
+    if (start <= row.start && end >= row.end) return [frame];
+    final shown = [
       for (
         var column = 0;
         column < row.cells.length && column < geometry.columns.length;
@@ -7309,6 +8609,69 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
             ))
               rect.shift(words + Offset(geometry.columnLeft(column), 0)),
     ];
+    return [
+      for (final rect in shown)
+        if (rect.intersect(frame) case final part when part.width > 0) part,
+    ];
+  }
+
+  /// The grid's rounded edge, in the coordinates of [line], one of its rows:
+  /// the selection over the grid is cut to it, as the grid itself is.
+  RRect? _tableOutlineOf(int line) {
+    final field = _field;
+    final box = field?.box;
+    if (field == null || box == null) return null;
+    final table = markdownTableAt(
+      _controller.markdownFor(_controller.text),
+      field.lines.startOf(line),
+    );
+    final geometry = table == null ? null : _tableGrids[table];
+    final top = field.lineTop(line);
+    if (table == null || geometry == null || top == null) return null;
+    final first = _tableRowBand(field, table, 0);
+    final last = _tableRowBand(field, table, table.rows.length - 1);
+    if (first == null || last == null) return null;
+    final origin = box.localToGlobal(Offset.zero).dy + top;
+    return RRect.fromLTRBR(
+      geometry.left,
+      first.top - origin,
+      geometry.left + geometry.width,
+      last.bottom - origin,
+      const Radius.circular(10),
+    );
+  }
+
+  /// Where a selection handle points at a table's edge, which has no writing
+  /// to stand under, in the coordinates of the line holding [offset]: the end
+  /// handle hangs from the grid's bottom right, as it hangs under a last line,
+  /// and the start handle stands on its top left, each on a line of writing's
+  /// stem.
+  Offset? _tableHandleAt(int offset, {required bool start}) {
+    final field = _field;
+    final box = field?.box;
+    if (field == null || box == null) return null;
+    final markdown = _controller.markdownFor(_controller.text);
+    final table = markdown.tables
+        .where((table) => start ? table.start == offset : table.end == offset)
+        .firstOrNull;
+    final geometry = table == null ? null : _tableGrids[table];
+    final top = field.lineTop(field.lines.lineAt(offset));
+    if (table == null || geometry == null || top == null) return null;
+    final origin = box.localToGlobal(Offset.zero).dy + top;
+    if (start) {
+      final band = _tableRowBand(field, table, 0);
+      if (band == null) return null;
+      return Offset(
+        math.max(geometry.frameLeft, -box.localToGlobal(Offset.zero).dx),
+        band.top - origin + field.writingLineHeight,
+      );
+    }
+    final band = _tableRowBand(field, table, table.rows.length - 1);
+    if (band == null) return null;
+    return Offset(
+      math.min(geometry.frameLeft + geometry.frameWidth, box.size.width),
+      band.bottom - origin,
+    );
   }
 
   ({MarkdownTable table, int row, int column})? _activeTableCell() {
@@ -7326,10 +8689,34 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     return (table: table, row: cell.row, column: cell.column);
   }
 
+  /// Backspace at the start of the paragraph after [table]: the caret goes to
+  /// the end of its last cell. See [backspaceIntoTable].
+  void _openLastCell(MarkdownTable table) {
+    if (widget.readOnly) return;
+    _scheduleTableCell(
+      table.start,
+      table.rows.length - 1,
+      markdownTableColumnCount(table) - 1,
+    );
+  }
+
   void _scheduleTableCell(int tableStart, int row, int column) {
     setState(() {
       _editingCell = (tableStart: tableStart, row: row, column: column);
     });
+    // An open field still holds the cell it is leaving until the frame moves
+    // it, and the next keys, typed onto what it holds, would carry those words
+    // into this cell. So it takes this cell's words now.
+    if (_cellEditor.isVisible) {
+      final active = _activeTableCell();
+      final words = active == null
+          ? ''
+          : _cellSource(active.table, active.row, active.column);
+      _cellEditor.field.value = TextEditingValue(
+        text: words,
+        selection: TextSelection.collapsed(offset: words.length),
+      );
+    }
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       _restoreTableCellEditor();
@@ -7359,7 +8746,10 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     if (active == null || field == null || box == null) return;
     final rect = _cellRect(field, active.table, active.row, active.column);
     if (rect == null) return;
-    _cellEditor.moveTo(rect);
+    _cellEditor.moveTo(
+      rect,
+      top: _cellWordsTop(active.table, active.row, active.column, rect),
+    );
   }
 
   /// Tab: on to the next cell, or into a new row when there is no next one.
@@ -7414,27 +8804,6 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     // rebuilt and laid out the note. Record the destination immediately, both
     // to schedule that frame and so key repeat cannot act on the old cell.
     _scheduleTableCell(table.start, next.row, next.column);
-  }
-
-  /// Return moves down in the same column, adding a row at the bottom just as
-  /// Tab does. A cell is one source line no matter how many painted lines it
-  /// wraps onto, so Return is navigation rather than a newline.
-  void _moveDownTable() {
-    final active = _activeTableCell();
-    if (active == null || widget.readOnly) return;
-    final nextRow = active.row + 1;
-    if (nextRow < active.table.rows.length) {
-      final field = _field;
-      final rect = field == null
-          ? null
-          : _cellRect(field, active.table, nextRow, active.column);
-      if (rect != null) {
-        _showCellEditor(active.table, nextRow, active.column, rect);
-      }
-      return;
-    }
-    _applyTableEdit(appendMarkdownTableRow(_controller.value, active.table));
-    _scheduleTableCell(active.table.start, nextRow, active.column);
   }
 
   /// The arrow keys at the edge of a cell's words: on to the neighbouring
@@ -7519,6 +8888,39 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     });
   }
 
+  /// What the page is written on: the pane on a desktop, and on a phone the
+  /// window's canvas, as the phone boards draw the note page.
+  Color _ground(CalcPalette palette) =>
+      widget.phone ? palette.sidebarColor : palette.paperColor;
+
+  /// Paper's cells are 15px words on 20px lines in rows of 36 against Clean's
+  /// writing, and a number in one is set in the mono face at 14. A cell being
+  /// typed in is set the same, so it wraps where the grid does.
+  static TextStyle _cellStyle(TextStyle writing) => writing.copyWith(
+    fontSize: writing.fontSize! * 15 / WritingFont.clean.editorSize,
+    height: 20 / 15,
+  );
+
+  /// The words of the cell [start, end) of the note with its line breaks as
+  /// lines, as its field shows them and the clipboard takes them.
+  String _cellLines(int start, int end) {
+    final text = _controller.text;
+    return markdownCellLines(
+      text,
+      start,
+      end,
+      _controller.markdownFor(text).lineBreaks,
+    );
+  }
+
+  /// What the field over the cell at [row] and [column] of [table] holds.
+  String _cellSource(MarkdownTable table, int row, int column) {
+    final cells = table.rows[row].cells;
+    return column < cells.length
+        ? _cellLines(cells[column].start, cells[column].end)
+        : '';
+  }
+
   void _showCellEditor(
     MarkdownTable table,
     int row,
@@ -7526,10 +8928,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     Rect rect, {
     bool caretAtStart = false,
   }) {
-    final cells = table.rows[row].cells;
-    final source = column < cells.length
-        ? _controller.text.substring(cells[column].start, cells[column].end)
-        : '';
+    final source = _cellSource(table, row, column);
     final target = (tableStart: table.start, row: row, column: column);
     final moved = _editingCell != target;
     if (moved) setState(() => _editingCell = target);
@@ -7537,10 +8936,12 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     final accent = Theme.of(context).colorScheme.primary;
     final alignment = _tableColumnAlignment(table, column);
     final header = table.rows[row].header;
-    final base = EditorMetrics.textStyle(
-      palette.textPrimary,
-      widget.writingFont,
-      editorScale: widget.editorTextScale,
+    final base = _cellStyle(
+      EditorMetrics.textStyle(
+        palette.textPrimary,
+        widget.writingFont,
+        editorScale: widget.editorTextScale,
+      ),
     );
     _cellEditor.show(
       context,
@@ -7553,21 +8954,23 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
               MarkdownStyle.tableHeader,
             }, accent)
           : base,
+      hint: header && !widget.readOnly ? TableGeometry.hintFor(column) : null,
+      hintColor: palette.textTertiary,
       textAlign: switch (alignment) {
         MarkdownCellAlign.start => TextAlign.left,
         MarkdownCellAlign.center => TextAlign.center,
         MarkdownCellAlign.end => TextAlign.right,
       },
       padding: TableGeometry.padding,
+      top: _cellWordsTop(table, row, column, rect),
       cursorColor: accent,
-      background: header ? palette.controlBackground : palette.paperColor,
-      border: accent,
+      background: header ? palette.controlBackground : _ground(palette),
+      border: palette.focusRing,
       onChanged: _commitCellText,
-      onDone: _closeCellEditor,
+      onDone: () => _closeCellEditor(inPlace: true),
       onTapOutside: _cellTappedOutside,
-      passThrough: AppPlatform.isMobile ? _tableControls.claims : null,
+      passThrough: _tableControls.claims,
       onTab: (backwards) => _moveToCell(backwards: backwards),
-      onEnter: _moveDownTable,
       onArrow: _moveByArrow,
       onCommand: (command) => unawaited(
         _runTableCommand(table.start, command, row: row, column: column),
@@ -7583,12 +8986,23 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
       ),
       onUndo: () => _undoTableEdit(redo: false),
       onRedo: () => _undoTableEdit(redo: true),
+      intoNote: [
+        for (final action in const [
+          ShortcutAction.insertImage,
+          ShortcutAction.insertVideo,
+          ShortcutAction.insertFile,
+          ShortcutAction.openCamera,
+          ShortcutAction.recordVoiceNote,
+        ])
+          ?widget.shortcuts.bindingFor(action)?.activator,
+      ],
     );
     if (moved) _ensureCellVisible();
   }
 
-  /// Opens the table the slash menu has just written on its first cell, with
-  /// the placeholder selected to type over, as a tapped cell is opened.
+  /// Opens the table the slash menu has just written on its first cell, as a
+  /// tapped cell is opened. Its header cells are empty, and show what they are
+  /// for in grey until something is typed in them.
   void _openNewTable(int offset) {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final field = _field;
@@ -7600,11 +9014,6 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
       final rect = table == null ? null : _cellRect(field, table, 0, 0);
       if (table == null || rect == null) return;
       _showCellEditor(table, 0, 0, rect);
-      final cell = _cellEditor.field;
-      cell.selection = TextSelection(
-        baseOffset: 0,
-        extentOffset: cell.text.length,
-      );
     });
   }
 
@@ -7684,17 +9093,35 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
       final first = _tableRowBand(field, table, 0);
       final last = _tableRowBand(field, table, table.rows.length - 1);
       if (geometry != null && first != null && last != null) {
-        final left = box.localToGlobal(Offset.zero).dx;
+        final left = box.localToGlobal(Offset.zero).dx + geometry.frameLeft;
         final grid = Rect.fromLTRB(
           left,
           first.top,
-          left + geometry.width,
+          left + geometry.frameWidth,
           last.bottom,
         );
         if (grid.contains(position)) return;
       }
     }
-    _closeCellEditor();
+    _closeCellEditor(inPlace: true, caret: _caretBeside(position));
+  }
+
+  /// Where a press beside the note's writing, in its margin, puts the caret:
+  /// on the line it is level with, at its near end. Null for a press above
+  /// or below the field, or level with a table, where the caret cannot go.
+  int? _caretBeside(Offset position) {
+    final field = _field;
+    final box = field?.box;
+    if (field == null || box == null || !box.attached) return null;
+    final rect = box.localToGlobal(Offset.zero) & box.size;
+    if (position.dy < rect.top || position.dy >= rect.bottom) return null;
+    final offset = field
+        .positionAt(
+          Offset(position.dx.clamp(rect.left, rect.right - 1), position.dy),
+        )
+        .offset;
+    final markdown = _controller.markdownFor(_controller.text);
+    return markdownTableAt(markdown, offset) == null ? offset : null;
   }
 
   /// Finishes editing a cell and gives the note its caret back.
@@ -7702,8 +9129,17 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
   /// The caret has been parked on the row, among the table's hidden text, and
   /// cannot stay there: whatever was typed next would land between pipes. It
   /// goes to the line after the table, or to the one before it when [before],
-  /// which is where Up out of the header or Left out of the first cell lead.
-  void _closeCellEditor({bool before = false}) {
+  /// which is where Up out of the header or Left out of the first cell lead,
+  /// or to [caret] when the cell was left by a press beside the writing.
+  ///
+  /// [inPlace] when the cell is left by Escape or a press elsewhere: the note
+  /// stays just where it is on screen. The arrows and Tab bring the caret into
+  /// view, as far as it takes and no further.
+  void _closeCellEditor({
+    bool before = false,
+    bool inPlace = false,
+    int? caret,
+  }) {
     if (_editingCell == null && !_cellEditor.isVisible) return;
     final active = _activeTableCell();
     _cellEditor.hide();
@@ -7711,12 +9147,19 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     if (active != null) {
       final text = _controller.text;
       final table = active.table;
-      final offset = before
-          ? math.max(0, table.start - 1)
-          : math.min(text.length, table.end + 1);
+      final offset =
+          caret ??
+          (before
+              ? math.max(0, table.start - 1)
+              : math.min(text.length, table.end + 1));
       _controller.selection = TextSelection.collapsed(offset: offset);
     }
-    _focusNode.requestFocus();
+    final field = _field;
+    if (inPlace && field != null) {
+      field.focusInPlace();
+    } else {
+      _focusNode.requestFocus();
+    }
   }
 
   /// One undoable change that also carries the note's own formats and
@@ -7790,7 +9233,13 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     final newline = text.indexOf('\n');
     final end = newline < 0 ? text.length : newline;
     final words = text.substring(0, end);
-    if (words.trim().isEmpty || pictures.any((offset) => offset < end)) {
+    if (_titleOverCards) {
+      _titleKey = null;
+      return _title = _untitledTitle(style, strut, width, scaler);
+    }
+    if (words.trim().isEmpty ||
+        pictures.any((offset) => offset < end) ||
+        _opensWithTable) {
       _titleKey = null;
       return _title = null;
     }
@@ -7810,9 +9259,63 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
       at += run.text?.length ?? 0;
     }
     if (at != trimmed.length) return _title = null;
+    return _title = _measureTitle(
+      full.style,
+      runs,
+      trimmed,
+      strut,
+      scaler,
+      width,
+      room,
+    );
+  }
 
+  Object? _untitledKey;
+  _TitleLayout? _untitled;
+
+  /// Where an unwritten title over the cards a note opens with falls: laid
+  /// out as [Note.untitled], which stands in for it until it is written, so
+  /// nothing moves when its first letter is.
+  _TitleLayout _untitledTitle(
+    TextStyle style,
+    StrutStyle strut,
+    double width,
+    TextScaler scaler,
+  ) {
+    final room = _titleRoom(scaler);
+    final key = (style, strut, width, scaler, widget.writingFont, room);
+    if ((_untitled, _untitledKey == key) case (final title?, true)) {
+      return title;
+    }
+    _untitledKey = key;
+    return _untitled = _measureTitle(
+      style,
+      [
+        TextSpan(
+          text: Note.untitled,
+          style: noteTitleStyle(style, writingFont: widget.writingFont),
+        ),
+      ],
+      Note.untitled,
+      strut,
+      scaler,
+      width,
+      room,
+    );
+  }
+
+  /// The title laid out from [runs], the text of its first line.
+  static _TitleLayout _measureTitle(
+    TextStyle? style,
+    List<TextSpan> runs,
+    String trimmed,
+    StrutStyle strut,
+    TextScaler scaler,
+    double width,
+    double room,
+  ) {
     final measured = TextSpan(
-      style: full.style,
+      style: style,
       children: [
         ...runs,
         const WidgetSpan(
@@ -7868,9 +9371,11 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
           ),
         )
         .where((box) => box.bottom > row.top);
+    final height = painter.height;
     painter.dispose();
-    return _title = (
+    return (
       row: row,
+      height: height,
       below: below,
       word: wordBoxes.isEmpty
           ? null
@@ -7888,6 +9393,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     List<PagePlace> folders,
     void Function(String folderId, {required bool behind})? onOpenFolder,
     EdgeInsets padding,
+    double metaAbove,
   ) => ClipRect(
     child: ListenableBuilder(
       listenable: _scrollController,
@@ -7898,6 +9404,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
             right: padding.right,
             top:
                 padding.top -
+                metaAbove -
                 EditorMetrics.pathRow -
                 EditorMetrics.pathGap -
                 (_scrollController.hasClients ? _scrollController.offset : 0),
@@ -7909,14 +9416,13 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     ),
   );
 
-  /// The title's underline and the meta row under it, scrolled with the
-  /// text they belong to.
-  Widget _titleMarks(_TitleLayout title, EdgeInsets padding, double column) {
+  /// The meta row, [top] below the top of the writing: under the title, or
+  /// above a table the note opens with. Scrolled with the text it belongs to.
+  Widget _metaRow(double top, EdgeInsets padding, double column) {
     final checklist = _checklist();
     final now = (widget.now ?? DateTime.now)();
     final displayTime = widget.displayTime ?? (time) => time.toLocal();
     final shelved = TagShelf.maybeOf(context) != null;
-    final scale = title.row.height / EditorMetrics.titleRow;
     return ClipRect(
       child: ListenableBuilder(
         listenable: _scrollController,
@@ -7929,7 +9435,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
               Positioned(
                 left: padding.left,
                 right: AppPlatform.isMobile ? padding.right : null,
-                top: y + title.row.bottom + EditorMetrics.metaGap * scale,
+                top: y + top,
                 child: meta!,
               ),
             ],
@@ -7938,16 +9444,12 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
         child: _ReportsHeight(
           onHeight: widget.phone ? _onPhoneMetaHeight : null,
           child: NoteMetaRow(
-            day: NoteDayScope.maybeOf(context)?.dayOf(widget.noteId),
-            edited: displayTime(
-              (widget.phone ? widget.createdAt : null) ??
-                  widget.lastUpdatedAt ??
-                  now,
-            ),
+            day: NoteDayScope.maybeOf(context)?.shownDayOf(widget.noteId),
+            edited: displayTime(widget.lastUpdatedAt ?? now),
             today: displayTime(now),
             done: checklist.done,
             tasks: checklist.total,
-            total: _totalText,
+            total: widget.calculationsHidden ? null : _totalText,
             describeTotal: _describeTotal,
             totalLeavesOut: _totalLeavesOut,
             typing: widget.typing,
@@ -8006,7 +9508,10 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
             for (final mark in _lineMarks.value) ...[
               if (AppPlatform.hasPointer)
                 Positioned(
-                  left: padding.left - _lineCommandsExtent - 12,
+                  left: math.max(
+                    padding.left - _lineCommandsExtent - 12,
+                    (padding.left - _lineCommandsExtent) / 2,
+                  ),
                   top: y + mark.middle - _lineCommandsExtent / 2,
                   child: Semantics(
                     button: true,
@@ -8189,6 +9694,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     double drawnWidth,
     double viewportHeight,
     double inline,
+    double titleRoom,
   ) {
     final store = widget.images;
     if (_attachments.isEmpty || store == null) return const {};
@@ -8239,6 +9745,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
               onRemove: widget.readOnly
                   ? null
                   : () => removeAttachment(ref.offset),
+              moves: _cardMovesFor(ref),
             ),
           ),
         );
@@ -8285,6 +9792,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
                   onRemove: widget.readOnly
                       ? null
                       : () => removeAttachment(ref.offset),
+                  moves: _cardMovesFor(ref),
                 ),
         );
         continue;
@@ -8293,7 +9801,13 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
         spans[ref.offset] = (
           width: columnWidth,
           height: _UnknownChip.height + noteImageGap,
-          child: SizedBox(width: columnWidth, child: const _UnknownChip()),
+          child: SizedBox(
+            width: columnWidth,
+            child: CardMover(
+              moves: _cardMovesFor(ref),
+              child: const _UnknownChip(),
+            ),
+          ),
         );
         continue;
       }
@@ -8346,21 +9860,54 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
           onRetry: widget.readOnly || ref.src == null
               ? null
               : () => _retryPastedImage(ref),
+          moves: _cardMovesFor(ref),
         ),
       );
     }
+    // A note that opens with cards keeps a line's room over them for its
+    // title, where a tap opens that line.
+    final leading = widget.readOnly ? 0 : _cardsOnLine(body, 0);
+    final room = titleRoom / inline;
     return {
       for (final MapEntry(key: offset, value: span) in spans.entries)
-        offset: (
-          width: span.width * inline,
-          height: span.height * inline,
-          child: span.child,
-        ),
+        offset: offset < leading
+            ? (
+                width: span.width * inline,
+                height: (span.height + room) * inline,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (offset == 0)
+                      Semantics(
+                        button: true,
+                        label: 'Add a title',
+                        onTap: _openTitleAboveCard,
+                        excludeSemantics: true,
+                        child: GestureDetector(
+                          key: const ValueKey('title-above-card'),
+                          behavior: HitTestBehavior.opaque,
+                          onTap: _openTitleAboveCard,
+                          child: SizedBox(width: span.width, height: room),
+                        ),
+                      )
+                    else
+                      SizedBox(height: room),
+                    span.child,
+                  ],
+                ),
+              )
+            : (
+                width: span.width * inline,
+                height: span.height * inline,
+                child: span.child,
+              ),
     };
   }
 
   @override
   Widget build(BuildContext context) {
+    _cellEditor.keyboardLearns = widget.keyboardLearns;
     final palette = context.palette;
     // No home indicator inset here: the footer below runs under it and keeps
     // its own controls clear of it, so an inset on the text would only open a
@@ -8394,6 +9941,13 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
       editorScale: widget.editorTextScale,
     );
     final textScaler = MediaQuery.textScalerOf(context);
+    // A note that opens with a table has no title line for the meta row to
+    // sit under, so it gets a room of its own above the table.
+    final metaAbove = _opensWithTable
+        ? _titleRoom(textScaler) -
+              textScaler.scale(EditorMetrics.metaGap * widget.editorTextScale)
+        : 0.0;
+    basePadding = basePadding.copyWith(top: basePadding.top + metaAbove);
     final writingSize = textStyle.fontSize ?? kDefaultFontSize;
     final mobileTableCell = AppPlatform.isMobile ? _activeTableCell() : null;
     final statusShown = widget.readOnly || widget.typing.isNotEmpty;
@@ -8402,7 +9956,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     // picture over a note and having to aim at the caret would be worse than
     // useless. Where it goes is decided by the caret already in the note.
     final page = Container(
-      color: palette.paperColor,
+      color: _ground(palette),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -8422,13 +9976,15 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
                 // Results take width only from their own lines, so prose,
                 // checklists, and journals keep the full writing width.
                 final resultsVisible =
-                    widget.resultsVisible && _results.isNotEmpty;
+                    widget.resultsVisible &&
+                    !widget.calculationsHidden &&
+                    _results.isNotEmpty;
                 final textPaneWidth = constraints.maxWidth;
 
-                // The page centres a column of [EditorMetrics.columnWidth].
+                // The page centres a column of the page width chosen.
                 final side = math.max(
                   basePadding.left,
-                  (textPaneWidth - EditorMetrics.columnWidth) / 2,
+                  (textPaneWidth - widget.pageWidth.column) / 2,
                 );
                 final padding = basePadding.copyWith(left: side, right: side);
 
@@ -8456,6 +10012,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
                 // told of them stays [attachmentWidth] wide, so the line under
                 // one survives; the attachment itself is drawn the column wide.
                 final drawnWidth = contentWidth;
+                _cardColumn = drawnWidth;
 
                 final markdown = _controller.markdownFor(_controller.text);
                 // Markdown is shown as written only in a note being edited:
@@ -8471,19 +10028,16 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
                 final concealment = _controller.markdownConcealment();
                 if (_findOpen) _refreshFind(_find!);
 
-                // Every table's grid, fitted to the writing column so that a
-                // wide one shrinks and wraps rather than running off the side of
-                // a phone. Worked out here for the same reason images are sized
-                // here: it is the first point at which the width is known.
+                // Every table's grid, fitted to the writing column, or wider
+                // than it into the margins up to the page's own, so that a wide
+                // one grows, then wraps, then scrolls rather than running off the
+                // side of the window or a phone. Worked out here for the same
+                // reason images are sized here: it is the first point at which
+                // the width is known.
                 final rowHeight = textScaler.scale(
                   EditorMetrics.lineHeight * widget.editorTextScale,
                 );
-                // Paper's cells are 15px words on 20px lines in rows of 36,
-                // and a number in one is set in the mono face at 14.
-                final cellStyle = textStyle.copyWith(
-                  fontSize: textStyle.fontSize! * 15 / 16,
-                  height: 20 / 15,
-                );
+                final cellStyle = _cellStyle(textStyle);
                 _tableGrids = {
                   for (final table in markdown.tables)
                     table: _tableGeometry.of(
@@ -8492,11 +10046,20 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
                       base: cellStyle,
                       scaler: textScaler,
                       fitToWidth: drawnWidth,
+                      reach: math.max(
+                        drawnWidth,
+                        textPaneWidth - basePadding.horizontal,
+                      ),
                       fill: true,
                       minRowHeight: textScaler.scale(
                         EditorMetrics.tableRow * widget.editorTextScale,
                       ),
-                      style: (palette, Theme.of(context).colorScheme.primary),
+                      hintColor: widget.readOnly ? null : palette.textTertiary,
+                      style: (
+                        palette,
+                        Theme.of(context).colorScheme.primary,
+                        widget.readOnly,
+                      ),
                       runStyle: (base, styles, words) {
                         var drawn = _controller.markdownRunStyle(
                           base,
@@ -8530,6 +10093,24 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
                       },
                     ),
                 };
+                for (final (i, table) in markdown.tables.indexed) {
+                  final grid = _tableGrids[table]!
+                    ..scroll = _tableScrolls[i] ?? 0;
+                  // The cell being edited is kept in sight as it is opened and
+                  // typed in, its start first where it is wider than the frame.
+                  if (_editingCell case final cell?
+                      when cell.tableStart == table.start &&
+                          cell.column < grid.columns.length) {
+                    final start = grid.columnLeft(cell.column) - grid.left;
+                    final end = start + grid.columns[cell.column];
+                    if (start < grid.scroll || end - start > grid.frameWidth) {
+                      grid.scroll = start;
+                    } else if (end > grid.scroll + grid.frameWidth) {
+                      grid.scroll = end - grid.frameWidth;
+                    }
+                  }
+                  _tableScrolls[i] = grid.scroll;
+                }
 
                 _controller.setMathWidthDuringLayout(attachmentWidth);
                 _controller.setTableRowsDuringLayout({
@@ -8538,13 +10119,28 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
                       if (_tableGrids[table] case final grid?)
                         row.start:
                             grid.rowHeight(row) /
-                            textScaler.scale(widget.editorTextScale),
+                                textScaler.scale(widget.editorTextScale) +
+                            (row == table.rows.last &&
+                                    markdownTableMeetsText(markdown.text, table)
+                                ? EditorMetrics.lineHeight
+                                : 0),
                 });
                 final spacers = {
                   for (final MapEntry(:key, :value) in _buildAttachmentSpans(
                     drawnWidth,
                     constraints.maxHeight,
                     textScaler.scale(writingSize) / writingSize,
+                    switch (_titleOverCards
+                        ? _untitledTitle(
+                            textStyle,
+                            strut,
+                            contentWidth,
+                            textScaler,
+                          )
+                        : null) {
+                      final title? => title.height + title.below,
+                      null => 0,
+                    },
                   ).entries)
                     key: (
                       width: math.min(value.width, attachmentWidth),
@@ -8571,7 +10167,12 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
                 );
                 // The title's line keeps the room under it, so the line
                 // under the title starts below the room.
-                final titleRoom = title?.below;
+                final text = _controller.text;
+                final titleRoom = title == null || _cardsOnLine(text, 0) > 0
+                    ? null
+                    : text.startsWith('\n')
+                    ? title.below + title.height - rowHeight
+                    : title.below;
                 if (_editingCell != null) {
                   WidgetsBinding.instance.addPostFrameCallback((_) {
                     if (mounted) _syncTableCellEditorPosition();
@@ -8610,6 +10211,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
                               width: textPaneWidth,
                               child: NotebookPaper(
                                 style: widget.paperStyle,
+                                canvas: widget.phone,
                                 lineHeight: rowHeight,
                                 topInset:
                                     padding.top +
@@ -8762,9 +10364,11 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
                               null => null,
                             },
                             touch: !AppPlatform.hasPointer,
+                            ground: _ground(palette),
                             onInsert: _insertTableLine,
                             onMove: _moveTableLine,
                             onResize: _resizeTableColumn,
+                            onBorderClick: _clickCellUnderBorder,
                             onMenu: _showTableMenu,
                           ),
                         ),
@@ -8774,18 +10378,53 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
                             folders,
                             noteFolders.onOpenFolder,
                             padding,
+                            metaAbove,
                           ),
                         ),
-                      if (title != null)
+                      if (title != null || metaAbove > 0)
                         Positioned.fill(
-                          child: _titleMarks(
-                            title,
+                          child: _metaRow(
+                            title == null
+                                ? -metaAbove
+                                : title.row.bottom +
+                                      EditorMetrics.metaGap *
+                                          title.row.height /
+                                          EditorMetrics.titleRow,
                             padding,
                             textPaneWidth - padding.horizontal,
                           ),
                         ),
                       if (!widget.readOnly)
                         Positioned.fill(child: _emptyLineMarks(padding)),
+                      if (_titleOverCards)
+                        Positioned.fill(
+                          child: IgnorePointer(
+                            child: ListenableBuilder(
+                              listenable: _scrollController,
+                              builder: (context, _) => Stack(
+                                children: [
+                                  Positioned(
+                                    left: padding.left,
+                                    top:
+                                        padding.top -
+                                        (_scrollController.hasClients
+                                            ? _scrollController.offset
+                                            : 0),
+                                    child: Text(
+                                      Note.untitled,
+                                      key: const ValueKey('title-over-card'),
+                                      style: noteTitleStyle(
+                                        textStyle,
+                                        writingFont: widget.writingFont,
+                                      ).copyWith(color: palette.textTertiary),
+                                      strutStyle: strut,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
                       if (widget.markdownEnabled)
                         Positioned.fill(
                           child: _codeHeaders(
@@ -8809,12 +10448,15 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
                           ),
                         ),
                       // Only where there is room for it beside the writing.
-                      if (textPaneWidth >= EditorMetrics.columnWidth + 120)
+                      if (side >= 60)
                         Positioned(
                           right: -6,
                           bottom: 0,
                           child: KapyPagePeek(
-                            held: widget.idlePeekHeld,
+                            key: _peekKey,
+                            held: () =>
+                                (widget.idlePeekHeld?.call() ?? false) ||
+                                _tableUnderPeek(),
                             activity: _controller,
                           ),
                         ),
@@ -8854,7 +10496,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
                         onPrevious: () => _stepFind(back: true),
                         onClose: _closeFind,
                       ),
-                    Expanded(child: note),
+                    Expanded(child: _scrollsThePage(note)),
                   ],
                 );
               },
@@ -8874,6 +10516,8 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
               onResume: widget.recording?.resume,
               onStop: widget.onRecordVoice,
               onCancel: () => unawaited(widget.recording!.cancel()),
+              onKeep: widget.recording?.keepThroughSilence,
+              onChooseMicrophone: () => unawaited(_chooseMicrophone()),
             ),
           ] else if (!AppPlatform.isMobile)
             SizedBox(height: MediaQuery.paddingOf(context).bottom)
@@ -8936,23 +10580,79 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     return Stack(
       clipBehavior: Clip.none,
       children: [
-        Padding(
-          padding: EdgeInsets.only(
-            left: padding.left,
-            top: padding.top,
-            bottom: padding.bottom,
-          ),
-          child: Focus(
-            // Not a focus stop of its own; it only watches the field below for Tab
-            // before the app's traversal shortcuts can claim it.
-            canRequestFocus: false,
-            skipTraversal: true,
-            onKeyEvent: _handleEditorKey,
-            child: Actions(
-              actions: {
-                UndoTextIntent: _ShortcutUndoAction(_undoMarkdownShortcut),
-              },
-              child: _textField(textStyle, strut, columnWidth, trailingOf),
+        // A table grown into the margin left of the field is the note's there
+        // too: a press on it, a wheel over it, a finger dragging it.
+        Listener(
+          behavior: HitTestBehavior.translucent,
+          onPointerDown: (event) {
+            if (!_inTableMargin(event.position)) return;
+            _marginPointers.add(event.pointer);
+            _handlePointerDown(event);
+          },
+          onPointerMove: (event) {
+            if (_marginPointers.contains(event.pointer)) {
+              _handlePointerMove(event);
+            }
+          },
+          onPointerUp: (event) {
+            if (_marginPointers.remove(event.pointer)) _handlePointerUp(event);
+          },
+          onPointerCancel: (event) {
+            if (_marginPointers.remove(event.pointer)) {
+              _handlePointerCancel(event);
+            }
+          },
+          onPointerSignal: (event) {
+            if (_inTableMargin(event.position)) _handlePointerSignal(event);
+          },
+          child: RawGestureDetector(
+            behavior: HitTestBehavior.translucent,
+            gestures: {
+              SidewaysDragRecognizer:
+                  GestureRecognizerFactoryWithHandlers<SidewaysDragRecognizer>(
+                    () => SidewaysDragRecognizer(
+                      over: (position) => _scrollableTableAt(position) != null,
+                    ),
+                    (recognizer) => recognizer
+                      ..onStart = ((details) {
+                        _draggedTable = _scrollableTableAt(
+                          details.globalPosition,
+                        );
+                      })
+                      ..onUpdate = ((details) {
+                        if (_draggedTable case final index?) {
+                          _scrollTable(index, -details.delta.dx);
+                        }
+                      })
+                      ..onEnd = ((_) => _draggedTable = null)
+                      ..onCancel = (() => _draggedTable = null),
+                  ),
+            },
+            child: Padding(
+              padding: EdgeInsets.only(
+                left: padding.left,
+                top: padding.top,
+                bottom: padding.bottom,
+              ),
+              child: Focus(
+                // Not a focus stop of its own; it only watches the field below
+                // for Tab before the app's traversal shortcuts can claim it.
+                canRequestFocus: false,
+                skipTraversal: true,
+                onKeyEvent: _handleEditorKey,
+                child: Actions(
+                  actions: {
+                    UndoTextIntent: _UndoFirstAction<UndoTextIntent>(
+                      () =>
+                          _undoMarkdownShortcut() || _undoCardMove(redo: false),
+                    ),
+                    RedoTextIntent: _UndoFirstAction<RedoTextIntent>(
+                      () => _undoCardMove(redo: true),
+                    ),
+                  },
+                  child: _textField(textStyle, strut, columnWidth, trailingOf),
+                ),
+              ),
             ),
           ),
         ),
@@ -8996,6 +10696,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
           onPointerMove: _handlePointerMove,
           onPointerUp: _handlePointerUp,
           onPointerCancel: _handlePointerCancel,
+          onPointerSignal: _handlePointerSignal,
           // The field builds its copy and paste with `Action.overridable`, so
           // these take their place: the rich copy, and the paste that brings
           // pictures along.
@@ -9106,6 +10807,8 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
               },
               child: NoteField(
                 key: _fieldKey,
+                keyboardLearns: widget.keyboardLearns,
+                onFloatingCursor: _recordKapyPeekActivity,
                 mouseCursor: _hoverCursor,
                 controller: _controller,
                 focusNode: _focusNode,
@@ -9113,16 +10816,22 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
                 autofocus: !widget.readOnly && widget.autofocus,
                 revealOnOpen:
                     AppPlatform.isMobile && widget.ensureKeyboardVisible,
+                initialScroll: widget.initialScroll,
+                onScrolled: widget.onScrolled,
                 readOnly: widget.readOnly,
                 style: textStyle,
                 strut: strut,
                 columnWidth: columnWidth,
                 trailingOf: trailingOf,
                 selectionOf: _tableSelectionOf,
+                selectionClipOf: _tableOutlineOf,
+                handleAt: _tableHandleAt,
                 adjustSpan: _adjustTaskFold,
                 found: _found(),
+                wash: _wash(),
                 keyboardRoom: widget.keyboardRoom,
                 onKeyboardRoom: widget.onKeyboardRoom,
+                coveredBelow: ChangeWash.sheetCover.value,
                 cursorWidth: EditorMetrics.cursorWidth,
                 cursorHeight: EditorMetrics.cursorHeight(
                   widget.writingFont,
@@ -9134,6 +10843,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
                 inputFormatters: [
                   _StaleInputFormatter(_rebaseStaleInput),
                   _dailySeparatorFormatter,
+                  const _OneBoxFormatter(),
                   if (widget.markdownEnabled) ...[
                     _MarkdownShortcutFormatter(
                       _controller.markdownFor,
@@ -9165,6 +10875,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
                     _controller.markdownFor,
                     staged: () =>
                         _nextAttachments != null || _nextFormats != null,
+                    intoTable: _openLastCell,
                   ),
                   // Last, so it sees whatever the others made of the edit: a
                   // continuation or a shorthand landing on a picture's line
@@ -9342,9 +11053,15 @@ class _Placeholder extends StatelessWidget {
                         ),
                         const TextSpan(text: 'Try a few things\n'),
                         const TextSpan(text: 'Make text '),
-                        const TextSpan(
+                        TextSpan(
                           text: 'bold',
-                          style: TextStyle(fontWeight: FontWeight.w700),
+                          style: TextStyle(
+                            fontWeight: FontWeight.w700,
+                            fontVariations: EditorMetrics.writingWeight(
+                              writingFont,
+                              FontWeight.w700,
+                            ),
+                          ),
                         ),
                         const TextSpan(text: ' or '),
                         const TextSpan(
@@ -9406,6 +11123,42 @@ class _ImageLineFormatter extends TextInputFormatter {
   ) => keepImageLinesToThemselves(oldValue, newValue);
 }
 
+/// A box's shorthand typed on a row that already has a box, as "- [ ] " on
+/// the row Enter makes in a checklist: the space that completes it spends
+/// the shorthand, so the row keeps its one box and takes only the words.
+class _OneBoxFormatter extends TextInputFormatter {
+  const _OneBoxFormatter();
+
+  static final _shorthandAfterBox = RegExp(
+    r'^[ \t]*(?:[☐☑] |[-*+] \[[ xX]\] )((?:[-*+] )?\[[ xX]?\])$',
+  );
+
+  @override
+  TextEditingValue formatEditUpdate(
+    TextEditingValue oldValue,
+    TextEditingValue newValue,
+  ) {
+    final selection = oldValue.selection;
+    if (!selection.isValid || !selection.isCollapsed) return newValue;
+    final caret = selection.extentOffset;
+    if (newValue.text != oldValue.text.replaceRange(caret, caret, ' ')) {
+      return newValue;
+    }
+    final text = oldValue.text;
+    final lineStart = caret == 0 ? 0 : text.lastIndexOf('\n', caret - 1) + 1;
+    final match = _shorthandAfterBox.firstMatch(
+      text.substring(lineStart, caret),
+    );
+    if (match == null) return newValue;
+    final shorthand = caret - match.group(1)!.length;
+    return TextEditingValue(
+      text: text.replaceRange(shorthand, caret, ''),
+      selection: TextSelection.collapsed(offset: shorthand),
+      composing: TextRange.empty,
+    );
+  }
+}
+
 class _ListShorthandFormatter extends TextInputFormatter {
   const _ListShorthandFormatter();
 
@@ -9456,14 +11209,22 @@ class _ListShorthandFormatter extends TextInputFormatter {
   }
 }
 
-/// See [separateTypingFromTables].
+/// Keeps the writing after a table out of it: see [separateTypingFromTables],
+/// [backspaceIntoTable] and [separateTextFromTables].
 class _TableEdgeFormatter extends TextInputFormatter {
-  const _TableEdgeFormatter(this.markdown, {required this.staged});
+  const _TableEdgeFormatter(
+    this.markdown, {
+    required this.staged,
+    required this.intoTable,
+  });
 
   final MarkdownAnalysis Function(String text) markdown;
 
   /// Whether the edit on its way carries formats or pictures of its own.
   final bool Function() staged;
+
+  /// Takes the caret to the end of [table]'s last cell.
+  final ValueChanged<MarkdownTable> intoTable;
 
   @override
   TextEditingValue formatEditUpdate(
@@ -9471,12 +11232,14 @@ class _TableEdgeFormatter extends TextInputFormatter {
     TextEditingValue newValue,
   ) {
     if (staged()) return newValue;
-    return separateTypingFromTables(
-          oldValue,
-          newValue,
-          markdown(oldValue.text),
-        ) ??
-        newValue;
+    final before = markdown(oldValue.text);
+    if (backspaceIntoTable(oldValue, newValue, before) case final table?) {
+      intoTable(table);
+      return oldValue;
+    }
+    final typed = separateTypingFromTables(oldValue, newValue, before);
+    final value = typed ?? newValue;
+    return separateTextFromTables(value, markdown(value.text)) ?? value;
   }
 }
 
@@ -9516,18 +11279,44 @@ class _MarkdownShortcutFormatter extends TextInputFormatter {
   ) => markdownShortcutEdit(oldValue, newValue, markdown, shortcut) ?? newValue;
 }
 
-/// Undo, unless a markdown shortcut was the last thing typed: then what was
-/// typed comes back as plain text, as Backspace would give it.
-class _ShortcutUndoAction extends ContextAction<UndoTextIntent> {
-  _ShortcutUndoAction(this.undoShortcut);
+/// Undo or Redo, unless [first] takes it: a markdown shortcut that was the
+/// last thing typed comes back as plain text, as Backspace would give it, and
+/// a card move the field's history doesn't hold goes back.
+class _UndoFirstAction<T extends Intent> extends ContextAction<T> {
+  _UndoFirstAction(this.first);
 
-  final bool Function() undoShortcut;
+  final bool Function() first;
 
   @override
-  Object? invoke(UndoTextIntent intent, [BuildContext? context]) {
-    if (undoShortcut()) return null;
+  Object? invoke(T intent, [BuildContext? context]) {
+    if (first()) return null;
     return callingAction?.invoke(intent);
   }
+}
+
+/// A card move as Undo and Redo see it: the note on either side of it, and
+/// whether they take it back themselves rather than the field's history.
+typedef _CardMove = ({
+  bool own,
+  String before,
+  String after,
+  List<NoteAttachmentRef> refsBefore,
+  List<NoteAttachmentRef> refsAfter,
+  List<NoteFormatRange> formatsBefore,
+  List<NoteFormatRange> formatsAfter,
+});
+
+/// A card being held: the line it came from and where it would land.
+class _CardDrag {
+  _CardDrag(this.line, this.lift)
+    : position = lift.position,
+      moved = lift.dragging;
+
+  final int line;
+  final CardLift lift;
+  Offset position;
+  bool moved;
+  int? gap;
 }
 
 /// Keystrokes that act on a line's hidden markdown as one piece: Backspace
@@ -9861,7 +11650,7 @@ class _UnknownChip extends StatelessWidget {
 /// The note's title as laid out on the page: [row] is its last row and
 /// [word] its last word on that row. [below] is how far the title's line
 /// reaches past its last row to keep the room for the meta row.
-typedef _TitleLayout = ({Rect row, double below, Rect? word});
+typedef _TitleLayout = ({Rect row, double height, double below, Rect? word});
 
 /// An empty line with a "+" beside it: where it starts, its middle in the
 /// field, and whether the caret or the pointer is on it.
@@ -9897,7 +11686,7 @@ class _CodeBlockHeader extends StatelessWidget {
                 fontFamilyFallback: AppFonts.monoFallback,
                 fontSize: 11.5,
                 fontWeight: AppWeight.font(AppWeight.regular),
-                fontVariations: AppWeight.wght(AppWeight.regular),
+                fontVariations: AppWeight.wght(AppWeight.regular, size: 11.5),
                 color: quiet,
               ),
             ),
@@ -9924,7 +11713,10 @@ class _CodeBlockHeader extends StatelessWidget {
                         fontFamily: AppFonts.ui,
                         fontSize: 12,
                         fontWeight: AppWeight.font(AppWeight.regular),
-                        fontVariations: AppWeight.wght(AppWeight.regular),
+                        fontVariations: AppWeight.wght(
+                          AppWeight.regular,
+                          size: 12,
+                        ),
                         color: quiet,
                       ),
                     ),
@@ -9972,4 +11764,28 @@ class _RenderReportsHeight extends RenderProxyBox {
     _reported = height;
     WidgetsBinding.instance.addPostFrameCallback((_) => onHeight(height));
   }
+}
+
+/// An upright drag by a finger or on a trackpad that starts where no scroll
+/// view is under it, which scrolls the note. See [NoteEditorState._scrollsThePage].
+class _PageDragRecognizer extends VerticalDragGestureRecognizer {
+  _PageDragRecognizer({required this.allowed})
+    : super(
+        supportedDevices: const {
+          PointerDeviceKind.touch,
+          PointerDeviceKind.stylus,
+          PointerDeviceKind.invertedStylus,
+          PointerDeviceKind.trackpad,
+        },
+      );
+
+  final bool Function(Offset position) allowed;
+
+  @override
+  bool isPointerAllowed(PointerEvent event) =>
+      super.isPointerAllowed(event) && allowed(event.position);
+
+  @override
+  bool isPointerPanZoomAllowed(PointerPanZoomStartEvent event) =>
+      super.isPointerPanZoomAllowed(event) && allowed(event.position);
 }

@@ -1,31 +1,46 @@
 import 'dart:async';
-import 'dart:io' show Platform;
+import 'dart:io' show Directory, Platform;
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart' show TextRange;
+import 'package:flutter/widgets.dart' show StringCharacters;
 import 'package:http/http.dart' as http;
+import 'package:path_provider/path_provider.dart';
 
 import '../billing/billing.dart';
 import '../core/platform.dart';
 import '../data/local_store.dart';
+import '../calc/engine.dart';
 import '../data/note.dart';
+import '../data/shown_results.dart';
 import '../data/note_attachment.dart';
 import '../data/notes_store.dart';
+import '../mcp/mcp_library.dart';
 import '../recaps/recap_lines.dart' show recapTitle;
 import '../recaps/recap_period.dart';
 import '../recaps/recap_record.dart' show recapChatOf;
 import '../recaps/recap_story.dart';
 import '../speech/languages.dart';
 import '../speech/live_translation.dart';
+import '../speech/transcriber.dart';
 import '../sync/config.dart';
 import '../sync/key_store.dart';
+import '../ui/editor/change_wash.dart';
 import 'answer_engine.dart';
 import 'cloud_client.dart';
 import 'device_model.dart';
 import 'kapy_ai.dart';
 import 'kapy_ai_store.dart';
 import 'kapy_chat_book.dart';
+import 'kapy_memory.dart';
 import 'local_tools.dart';
+import 'media_native.dart';
+import 'memory_words.dart';
+import 'kapy_actions.dart';
+import 'kapy_facts.dart';
+import 'note_actions.dart';
+import 'note_media.dart';
 import 'open_router.dart';
 import 'period_scope.dart';
 import 'recording_context.dart';
@@ -74,6 +89,7 @@ class KapyAiController extends KapyAi {
     LiveTranslationEngine? translator,
     Billing? billing,
     KapyChatBook? chats,
+    KapyMemories? memories,
     String? Function()? token,
     http.Client? client,
     SecureStore? secrets,
@@ -83,9 +99,28 @@ class KapyAiController extends KapyAi {
     DateTime Function()? now,
     Map<String, String>? environment,
     ToolHelper? toolHelper,
+    NoteMediaReader? media,
+    Transcriber? Function()? transcriber,
+    McpLibrary? library,
+    bool Function()? markdownNote,
+    CalcEngine? Function()? calculator,
   }) : _store = KapyAiStore(store),
+       _library = library,
+       _calculator = calculator,
+       _markdownNote = markdownNote ?? (() => true),
+       _media =
+           media ??
+           NoteMediaReader(
+             blobs: notes.blobs,
+             native: const PlatformMediaNative(),
+             cache: () async => Directory(
+               '${(await getApplicationSupportDirectory()).path}/ai-media',
+             ),
+             transcriber: transcriber,
+           ),
        _book =
            chats ?? KapyChatBook(store, ready: () => notes.isLoaded, now: now),
+       _memories = memories ?? KapyMemories(store, now: now),
        _notes = notes,
        _device = device,
        _translator = translator,
@@ -95,7 +130,7 @@ class KapyAiController extends KapyAi {
        _sandboxed = (environment ?? Platform.environment).containsKey(
          appSandboxVariable,
        ),
-       _toolHelper = toolHelper ?? const MacToolHelper() {
+       _toolHelper = toolHelper ?? MacToolHelper() {
     final helper = _sandboxed ? _toolHelper : null;
     _codex = codex ?? CodexCli(helper: helper);
     _claudeCode = claudeCode ?? ClaudeCodeCli(helper: helper);
@@ -115,10 +150,16 @@ class KapyAiController extends KapyAi {
     _notes.addListener(_onNotes);
     _billing?.addListener(_onBilling);
     _book.addListener(_notify);
+    _memories.addListener(_notify);
+    unawaited(_memories.load());
   }
 
   final KapyAiStore _store;
+
+  /// Reads the pictures, videos and files of the notes a question reads.
+  final NoteMediaReader _media;
   final KapyChatBook _book;
+  final KapyMemories _memories;
   final NotesStore _notes;
   final DeviceModel _device;
 
@@ -130,6 +171,15 @@ class KapyAiController extends KapyAi {
   final DateTime Function() _now;
   final bool _sandboxed;
   final ToolHelper _toolHelper;
+
+  /// What changes notes for an answer. Without it, a question that asks
+  /// for a change gets words, as every question did before.
+  final McpLibrary? _library;
+
+  /// The calculator the notes show their results with, so a question reads
+  /// them too.
+  final CalcEngine? Function()? _calculator;
+  final bool Function() _markdownNote;
 
   /// A sandboxed macOS app's helper answered: Codex and Claude Code run
   /// through it.
@@ -160,6 +210,19 @@ class KapyAiController extends KapyAi {
 
   /// The held question's "This note" chip, kept for Try again.
   String? _heldNoteId;
+  String? _heldOnScreen;
+
+  /// The latest answer being written again, after it, as another version
+  /// of it, until one is written.
+  String? _again;
+
+  /// This session's Undo for each answer that changed the notes, and the
+  /// suggestions held for the person's Apply, by answer id.
+  final _undos = <String, McpUndo>{};
+  final _suggestions = <String, _Suggestion>{};
+
+  /// The question to change without looking anything up, though it asks to.
+  String? _withoutLookup;
 
   /// Seen moving since the download ask, so a download that has not begun
   /// yet is not mistaken for one that failed.
@@ -186,6 +249,7 @@ class KapyAiController extends KapyAi {
       );
     }
     unawaited(_refreshUsage());
+    unawaited(_media.warm());
     if (_sandboxed && AppPlatform.isMacOS) {
       _helperReady = await _toolHelper.available();
     }
@@ -456,6 +520,7 @@ class KapyAiController extends KapyAi {
           ? check!.models
           : const [],
       enabled: allowed,
+      trouble: check?.trouble,
     );
   }
 
@@ -526,6 +591,7 @@ class KapyAiController extends KapyAi {
     _currentId = null;
     _next = null;
     _pending = null;
+    _again = null;
     _notify();
   }
 
@@ -534,6 +600,7 @@ class KapyAiController extends KapyAi {
     if (!_all.any((chat) => chat.id == id)) return;
     _currentId = id;
     _pending = null;
+    _again = null;
     _notify();
   }
 
@@ -592,13 +659,19 @@ class KapyAiController extends KapyAi {
     );
   }
 
-  /// A chat is named by its first question, on one line and no longer than
-  /// a note's title.
+  /// A chat is named by its first question on one line, cut after its last
+  /// whole word that fits, or within the word when one word alone runs past
+  /// the limit, and never inside a character.
   static String _titleFor(String question) {
-    final line = _oneLine(question);
-    return line.length > _titleLimit
-        ? '${line.substring(0, _titleLimit).trimRight()}…'
-        : line;
+    final shown = _oneLine(question).characters.toList();
+    if (shown.length <= _titleLimit) return shown.join();
+    var cut = _titleLimit;
+    if (shown[cut] != ' ') {
+      final space = shown.sublist(0, cut).lastIndexOf(' ');
+      if (space >= _titleLimit ~/ 2) cut = space;
+    }
+    final head = shown.take(cut).join().trimRight();
+    return '${head.replaceFirst(RegExp(r'[\s,;:–—-]+$'), '')}…';
   }
 
   static const int _titleLimit = 60;
@@ -622,11 +695,14 @@ class KapyAiController extends KapyAi {
   Future<void> ask(
     String question, {
     String? noteId,
+    String? onScreen,
     KapyRecordingRef? recording,
     RecapPeriod? period,
+    List<KapyMention> mentions = const [],
   }) async {
     final text = question.trim();
     if (text.isEmpty || _answering) return;
+    if (!_memories.loaded) await _memories.load();
     final asked = KapyMessage(
       id: NotesStore.newId(),
       role: KapyRole.user,
@@ -634,6 +710,9 @@ class KapyAiController extends KapyAi {
           ? text.substring(0, AnswerRequest.maxQuestionChars)
           : text,
       at: _now(),
+      mentions: recording == null && period == null
+          ? _sentWith(noteId, mentions)
+          : const [],
     );
     final chat = recording != null
         ? (current?.recording == recording ? current : null)
@@ -662,9 +741,209 @@ class KapyAiController extends KapyAi {
       _replace(_edit(chat, messages: [...chat.messages, asked]));
     }
     _heldNoteId = noteId;
+    _heldOnScreen = onScreen;
     _pending = null;
+    _again = null;
+    final said =
+        recording != null && parseTranslationRequest(asked.text) != null
+        ? null
+        : _rememberFrom(asked);
+    if (said != null) {
+      _replace(
+        _edit(
+          current!,
+          messages: [
+            ...current!.messages,
+            KapyMessage(
+              id: NotesStore.newId(),
+              role: KapyRole.assistant,
+              text: said,
+              at: _now(),
+            ),
+          ],
+        ),
+      );
+      _notify();
+      return;
+    }
     _notify();
     await _answer();
+  }
+
+  // -------------------------------------------------------------------------
+  // Memory
+
+  @override
+  KapyMemories get memories => _memories;
+
+  /// This session's line under each message that remembered or forgot
+  /// something, with what Undo takes back, by message id.
+  final _memoryNotes =
+      <
+        String,
+        ({KapyMemoryNote note, List<KapyMemory> saved, List<KapyMemory> gone})
+      >{};
+
+  @override
+  KapyMemoryNote? memoryNote(String messageId) => _memoryNotes[messageId]?.note;
+
+  @override
+  void undoMemory(String messageId) {
+    final done = _memoryNotes[messageId];
+    if (done == null || done.note.undone) return;
+    _memoryNotes[messageId] = (
+      note: done.note.undo,
+      saved: const [],
+      gone: const [],
+    );
+    _memories
+      ..forget([for (final memory in done.saved) memory.id])
+      ..bringBack(done.gone);
+    _notify();
+  }
+
+  /// Remembers and forgets what [asked] says to, and while memory is on,
+  /// what it says that lasts. Returns the reply when that was all it said,
+  /// so no model is asked, or null when the question is still to answer.
+  String? _rememberFrom(KapyMessage asked) {
+    final ask = parseMemoryAsk(asked.text);
+    final saved = <KapyMemory>[];
+    final gone = <KapyMemory>[];
+    var known = false;
+    if (_memories.on) {
+      for (final fact in [
+        ...?ask?.remember,
+        ...noticeMemories(ask?.rest ?? asked.text),
+      ]) {
+        final save = _memories.remember(fact);
+        if (save.saved case final memory?) saved.add(memory);
+        gone.addAll(save.replaced);
+        known = known || save.saved == null;
+      }
+    }
+    if (ask != null) {
+      final forgetting = ask.forgetAll
+          ? _memories.all
+          : {
+              for (final about in ask.forget)
+                ...forgetMatches(_memories.all, about),
+            }.toList();
+      _memories.forget([for (final memory in forgetting) memory.id]);
+      gone.addAll(forgetting);
+    }
+    if (saved.isNotEmpty || gone.isNotEmpty) {
+      final forgot = {
+        for (final memory in gone) memory.text.v,
+      }.difference({for (final memory in saved) memory.text.v});
+      _memoryNotes[asked.id] = (
+        note: KapyMemoryNote(
+          remembered: [for (final memory in saved) memory.text.v],
+          forgot: saved.isEmpty ? forgot.toList() : const [],
+        ),
+        saved: saved,
+        gone: gone,
+      );
+    }
+    if (ask == null || ask.rest.isNotEmpty) return null;
+    if (ask.remember.isNotEmpty && !_memories.on) {
+      return 'Memory is off, so I can’t remember that. You can turn it on '
+          'in Settings, under Kapy AI.';
+    }
+    if (saved.isNotEmpty) return 'Got it. I’ll remember that.';
+    if (ask.forgetAll && gone.isNotEmpty) {
+      return 'Done. I’ve forgotten everything you asked me to remember.';
+    }
+    if (gone.length == 1) return 'Done. I’ve forgotten that.';
+    if (gone.isNotEmpty) {
+      return 'Done. I’ve forgotten those ${gone.length} things.';
+    }
+    if (known) return 'I already remember that.';
+    return 'I don’t have anything like that remembered.';
+  }
+
+  /// What the person asked Kapy AI to remember that goes with [question],
+  /// while memory is on.
+  List<String> _memoriesFor(String question) => !_memories.on
+      ? const []
+      : [
+          for (final memory in pickMemories(_memories.all, question))
+            memory.text.v,
+        ];
+
+  /// What a question carries: "This note" first, so the question shows
+  /// every note it was sent with, then the picks.
+  List<KapyMention> _sentWith(String? noteId, List<KapyMention> mentions) {
+    final chip = noteId == null ? null : _notes.byId(noteId);
+    return [
+      if (chip != null)
+        KapyMention(kind: KapyMentionKind.note, id: chip.id, label: chip.title),
+      ...mentions
+          .where((mention) => mention.id != noteId)
+          .take(KapyMention.perQuestion),
+    ];
+  }
+
+  @override
+  bool canTryAgain(KapyChat chat, KapyMessage answer) =>
+      !_answering &&
+      _pending == null &&
+      chat.id == _currentId &&
+      chat.recording == null &&
+      chat.recap == null &&
+      answer.role == KapyRole.assistant &&
+      answer.act == null &&
+      answer.model != null &&
+      chat.messages.length > 1 &&
+      chat.messages.last.id == answer.id;
+
+  @override
+  Future<void> tryAgain({KapyModel? model}) async {
+    final chat = current;
+    final last = chat?.messages.lastOrNull;
+    if (chat == null || last == null || !canTryAgain(chat, last)) return;
+    if (model != null) pickModel(model);
+    _again = last.id;
+    await _answer();
+  }
+
+  @override
+  bool canSaveAsNote(KapyMessage answer) =>
+      _library != null &&
+      answer.role == KapyRole.assistant &&
+      answer.act == null &&
+      answer.shown.trim().isNotEmpty;
+
+  @override
+  ({String? noteId, String? refused}) saveAsNote(
+    KapyChat chat,
+    KapyMessage answer,
+  ) {
+    final library = _library;
+    if (library == null || !canSaveAsNote(answer)) {
+      return (noteId: null, refused: null);
+    }
+    final at = chat.messages.indexWhere((message) => message.id == answer.id);
+    final asked = [
+      for (final message in chat.messages.take(max(0, at)))
+        if (message.role == KapyRole.user) message.text,
+    ].lastOrNull;
+    final made = noteTextOf(
+      keepLinks(answer.shown, linksIn(linkSources(chat, answer))),
+      markdownNote: _markdownNote(),
+    );
+    if (made.text.length > McpLibrary.maxNoteText) {
+      return (noteId: null, refused: 'This answer is too long for a note.');
+    }
+    try {
+      final note = library.create(
+        title: noteTitleOf(asked ?? chat.title),
+        body: made.text,
+        formats: made.formats,
+      );
+      return (noteId: note.id, refused: null);
+    } on McpRefusal catch (refusal) {
+      return (noteId: null, refused: refusal.message);
+    }
   }
 
   /// [linkSources] and [readWhole] by answer id, until a note changes.
@@ -682,6 +961,25 @@ class KapyAiController extends KapyAi {
   /// What each period held when last read, until a note, a tag or a folder
   /// changes.
   final _periodReads = <RecapPeriod, KapyPeriodRead?>{};
+
+  @override
+  KapyHost? get host => _host;
+  KapyHost? _host;
+
+  @override
+  set host(KapyHost? host) => _host = host;
+
+  /// Whether Hidden Notes is open, so Kapy AI may read what is in it.
+  bool get _hiddenOpen => _host?.hiddenOpen ?? false;
+
+  /// A step on a note that has gone behind locked Hidden Notes since the
+  /// answer made it ready does nothing.
+  @override
+  void takeStep(KapyStep step) {
+    final note = _notes.byId(step.id);
+    if (note != null && note.isHidden && !_hiddenOpen) return;
+    super.takeStep(step);
+  }
 
   @override
   KapyPeriodReader? get periods => _periods;
@@ -716,26 +1014,53 @@ class KapyAiController extends KapyAi {
       }();
 
   @override
+  String noteText(String noteId) => _notes.byId(noteId)?.body ?? '';
+
+  @override
   String linkSources(KapyChat chat, KapyMessage answer) =>
       _linkSources[answer.id] ??= () {
         final at = chat.messages.indexWhere(
           (message) => message.id == answer.id,
         );
         final read = {for (final ref in answer.read) ref.noteId};
+        final asked = [
+          for (final message in chat.messages.take(max(0, at)))
+            if (message.role == KapyRole.user) message.text,
+        ].lastOrNull;
         return [
-          if (at > 0) chat.messages[at - 1].text,
+          ?asked,
           for (final note in _notes.allNotes)
             if (read.contains(note.id) && !note.isHidden && !note.isTrashed)
               note.body,
         ].join('\n');
       }();
 
+  @override
+  Map<String, String> mediaLines(KapyMessage answer) => {
+    for (final ref in answer.read)
+      if (ref.media case final media?)
+        ref.noteId: kapyMediaLine(media, {
+          if (_notes.byId(ref.noteId) case final note?
+              when !note.isHidden && !note.isTrashed)
+            for (final file in note.attachments.whereType<NoteFileRef>())
+              KapyMediaRead.fileKey(file.hash): file.name,
+        }),
+  };
+
   /// Answers the current chat's last question, if nothing holds it up.
   Future<void> _answer() async {
     await _ready();
     final chat = current;
     if (_answering || chat == null || chat.messages.isEmpty) return;
-    final question = chat.messages.last;
+    // An answer cut off partway is answered again after it, since a message
+    // is never taken back from the other devices.
+    final last = chat.messages.last;
+    final question = last.end == KapyEnd.cut || last.id == _again
+        ? chat.messages.lastWhere(
+            (message) => message.role == KapyRole.user,
+            orElse: () => last,
+          )
+        : last;
     if (question.role != KapyRole.user) return;
 
     final recording = chat.recording;
@@ -777,6 +1102,16 @@ class KapyAiController extends KapyAi {
       _notify();
       return;
     }
+    if (translation == null &&
+        chat.scope == null &&
+        _researches(question, using) &&
+        !_store.researchConsent) {
+      _pending = KapyResearchConsent(
+        own: using.kind == KapyModelKind.openRouter,
+      );
+      _notify();
+      return;
+    }
 
     _answering = true;
     _pending = null;
@@ -790,9 +1125,16 @@ class KapyAiController extends KapyAi {
       }
     } on _DeviceDeclined {
       _declinedOnDevice = question.id;
+    } on _Stopped {
+      // Stopped before a word was written: nothing to keep, nothing wrong.
     } on AnswerOffline {
       failed = KapyOffline(
         fallback: cloudOnly ? null : _otherDeviceModel(using),
+      );
+    } on AnswerUnreachable {
+      failed = KapyUnreachable(
+        model: using,
+        fallbacks: _alternativesTo(using, device: !cloudOnly),
       );
     } on AnswerLimitReached catch (limit) {
       failed = KapyLimitReached(
@@ -800,14 +1142,22 @@ class KapyAiController extends KapyAi {
         fallback: cloudOnly ? null : _otherDeviceModel(using),
       );
     } on AnswerAccountRejected catch (rejected) {
-      if (_isTool(rejected.account)) {
-        _checks[rejected.account] = (
-          status: KapyAccountStatus.error,
-          models: const <KapyModel>[],
-        );
+      final account = rejected.account;
+      if (_isTool(account)) {
+        if (rejected.trouble case final trouble?) {
+          _checks[account] = (
+            status: KapyAccountStatus.error,
+            trouble: trouble,
+            models: const <KapyModel>[],
+          );
+        } else {
+          unawaited(
+            _check(account == KapyAccountKind.codex ? _codex : _claudeCode),
+          );
+        }
       }
       failed = KapyAccountError(
-        account: rejected.account,
+        account: account,
         model: using,
         fallbacks: _alternativesTo(using, device: !cloudOnly),
       );
@@ -826,10 +1176,12 @@ class KapyAiController extends KapyAi {
       failed = const KapyFailed('Something went wrong. Try again.');
     } finally {
       _answering = false;
+      _working = null;
       _draft = null;
     }
     // The device's translator couldn't after all: the cloud makes it.
     if (_declinedOnDevice == question.id && pair != null) return _answer();
+    if (failed == null && _again == last.id) _again = null;
     if (_currentId == chat.id) _pending = failed;
     _notify();
   }
@@ -842,7 +1194,14 @@ class KapyAiController extends KapyAi {
     ({Note note, NoteVoiceRef ref})? voice,
     KapyModel using,
   ) async {
-    final budget = _budgetFor(using);
+    final memories = _memoriesFor(question.text);
+    final facts = await _factsFor(question, voice: voice, chat: chat);
+    var budget = memories.isEmpty
+        ? _budgetFor(using)
+        : _budgetFor(
+            using,
+          ).less(notes: 1, chars: memoriesNote(memories).length);
+    if (facts != null) budget = budget.less(notes: 1, chars: facts.length);
     final heard = voice == null
         ? null
         : readRecording(voice.note, voice.ref, budget);
@@ -851,12 +1210,32 @@ class KapyAiController extends KapyAi {
     if (period != null && gathered == null) {
       throw AnswerFailed(_unread(period), retry: false);
     }
+    // A change quotes the note's own words back, so it reads them as they are
+    // written, without the results beside them.
+    final changes =
+        _library != null &&
+        voice == null &&
+        period == null &&
+        asksForChange(question.text);
     final retrieval = heard == null
         ? retrieve(
             store: _notes,
             question: question.text,
             noteId: period == null ? _heldNoteId : null,
+            onScreen: period == null ? _heldOnScreen : null,
+            hidden: _hiddenOpen,
+            mentioned: period == null
+                ? [
+                    for (final mention in question.mentions)
+                      ...switch (mention.kind) {
+                        KapyMentionKind.note => [mention.id],
+                        _ => mention.noteIds,
+                      },
+                  ]
+                : const [],
             budget: budget,
+            mediaWords: _media.wordsFor,
+            results: changes ? null : _shownResults,
             scope: gathered == null
                 ? null
                 : RetrievalScope(
@@ -868,37 +1247,197 @@ class KapyAiController extends KapyAi {
         : Retrieval(notes: heard.parts, matching: 0);
     // A period's tasks and its recap go as notes of no note of their own,
     // made from what the period holds this moment.
-    final readable = readableNotes(_notes, retrieval.notes).toSet();
+    final readable = readableNotes(
+      _notes,
+      retrieval.notes,
+      hidden: _hiddenOpen,
+    ).toSet();
     final read = [
       for (final note in retrieval.notes)
         if (readable.contains(note) || (gathered != null && note.id.isEmpty))
           note,
     ];
+    final held = voice == null && period == null && _heldNoteId != null
+        ? read.firstOrNull
+        : null;
+    final media = _stillReadable(
+      voice != null
+          ? GatheredMedia(
+              notes: read,
+              images: const [],
+              leftOut: const [],
+              read: const {},
+            )
+          : await _media.gather(
+              notes: read,
+              store: _notes,
+              budget: budget,
+              pictures: _seesPictures(using),
+            ),
+      keepUnnamed: gathered != null,
+    );
+    final chip = held != null && media.notes.any((note) => note.id == held.id)
+        ? held
+        : null;
     final hidden = {
       for (final note in _notes.allNotes)
-        if (note.isHidden || note.isTrashed) note.id,
+        if ((note.isHidden && !_hiddenOpen) || note.isTrashed) note.id,
     };
-    final before = chat.messages.sublist(0, chat.messages.length - 1);
+    final before = chat.messages.sublist(0, chat.messages.indexOf(question));
     final cut = before.indexWhere(
       (message) => message.read.any((ref) => hidden.contains(ref.noteId)),
     );
-    final earlier = cut < 0 ? before : before.sublist(0, cut);
-    final text = await _engineFor(using).answer(
-      using,
-      AnswerRequest(
-        question: period == null
-            ? question.text
-            : kapyPeriodQuestion(period, question.text),
-        notes: read,
-        history: [
-          for (final message in earlier.sublist(
-            max(0, earlier.length - AnswerRequest.maxHistory),
-          ))
-            _clipped(message),
-        ],
-        today: _now(),
-      ),
+    final earlier = _latestVersions(cut < 0 ? before : before.sublist(0, cut));
+    var looked = media.read;
+    final unpicked =
+        retrieval.leftOver +
+        question.mentions.fold(0, (sum, mention) => sum + mention.beyond);
+    final unread = [
+      if (memories.isEmpty) ?_lookedFor(question.text, retrieval),
+      for (final title in retrieval.partly) 'Read the first part of “$title”.',
+      if (unpicked == 1)
+        'Left out 1 note you picked. Kapy AI reads up to '
+            '${budget.notes} at once.'
+      else if (unpicked > 1)
+        'Left out $unpicked notes you picked. Kapy AI reads up '
+            'to ${budget.notes} at once.',
+      ...media.leftOut,
+    ].take(NoteMediaCaps.leftOut).toList();
+    var leftOut = unread;
+    // A question that asks for a change gets one, to the open note or as a
+    // new note. The device's model only adds; only Kapy AI Cloud and the
+    // person's own account look things up.
+    var act = changes
+        ? (
+            target: chip == null
+                ? null
+                : media.notes.indexWhere((note) => note.id == chip.id),
+            markdownNote: _markdownNote(),
+            research: _researches(question, using),
+            actions: using.kind == KapyModelKind.device
+                ? const <KapyActionSpec>[]
+                : kapyActionSpecs(
+                    settings: _library.settings,
+                    host: _host != null,
+                  ),
+          )
+        : null;
+    void notLookedUp(String line) =>
+        leftOut = [line, ...leftOut].take(NoteMediaCaps.leftOut).toList();
+    if (using.kind == KapyModelKind.device && asksForAppAction(question.text)) {
+      notLookedUp(_deviceCannot);
+    }
+    if (act != null &&
+        !act.research &&
+        asksForResearch(question.text) &&
+        question.id != _withoutLookup) {
+      notLookedUp(
+        kapyAiResearch
+            ? 'Looking things up needs Kapy AI Cloud or your own account. '
+                  'Here, Kapy AI can only use your notes.'
+            : _knownOnly,
+      );
+    }
+    if (act != null) {
+      _working = act.research
+          ? 'Looking things up…'
+          : 'Writing it into the note…';
+      _notify();
+    }
+    AnswerRequest request() => AnswerRequest(
+      question: period != null
+          ? kapyPeriodQuestion(period, question.text)
+          : chip != null
+          ? kapyAboutQuestion(kapyNoteLine(chip.title), question.text)
+          : question.text,
+      notes: [
+        ...media.notes,
+        if (facts != null)
+          ReadNote(id: '', title: kapyFactsTitle, text: facts, edited: _now()),
+      ],
+      images: media.images,
+      leftOut: unread,
+      history: [
+        for (final message in earlier.sublist(
+          max(0, earlier.length - AnswerRequest.maxHistory),
+        ))
+          _clipped(message),
+      ],
+      today: _now(),
+      act: act,
+      memories: act?.research ?? false ? const [] : memories,
     );
+    String text;
+    KapyEnd? end;
+    Object? failure;
+    final engine = _engineFor(using);
+    try {
+      if (act == null && engine is StreamingAnswerEngine) {
+        (text, end, failure) = await _written(
+          chat.id,
+          engine.stream(using, request()),
+        );
+      } else {
+        text = await engine.answer(using, request());
+      }
+    } on AnswerResearchUnavailable {
+      // Kapy AI Cloud won't look things up: the same change, from what the
+      // model already knows.
+      act = (
+        target: act!.target,
+        markdownNote: act.markdownNote,
+        research: false,
+        actions: act.actions,
+      );
+      notLookedUp(_knownOnly);
+      _working = 'Writing it into the note…';
+      _notify();
+      text = await _engineFor(using).answer(using, request());
+    }
+    final id = NotesStore.newId();
+    var said = text;
+    KapyAct? changed;
+    if (act != null) {
+      final reply = parseActReply(text);
+      if (reply == null) {
+        throw const AnswerFailed(
+          "Kapy AI couldn't make that change. Try again.",
+        );
+      }
+      said = reply.reply;
+      if (reply.doesSomething) {
+        final attached = chip != null || question.mentions.isNotEmpty;
+        final made = await _make(id, (
+          reply: reply,
+          question: question.text,
+          targetId: chip?.id,
+          markdownNote: act.markdownNote,
+          rewrites: using.kind != KapyModelKind.device,
+          offered: {for (final action in act.actions) action.name},
+          within: attached
+              ? {
+                  for (final note in media.notes)
+                    if (note.id.isNotEmpty) note.id,
+                }
+              : null,
+        ));
+        said = made.refused ?? reply.reply;
+        changed = made.act;
+      }
+    }
+    final cloud = using.kind == KapyModelKind.cloud;
+    if (cloud && media.images.isNotEmpty && !_cloud.sawPictures) {
+      looked = {
+        for (final MapEntry(:key, :value) in looked.entries)
+          if (KapyMediaRead(videos: value.videos, files: value.files)
+              case final words when !words.isEmpty)
+            key: words,
+      };
+      leftOut = [
+        "Left out the pictures. Kapy AI Cloud couldn't look at them just now.",
+        ...leftOut,
+      ].take(NoteMediaCaps.leftOut).toList();
+    }
     final now = _chat(chat.id);
     if (now != null) {
       _replace(
@@ -907,29 +1446,335 @@ class KapyAiController extends KapyAi {
           messages: [
             ...now.messages,
             KapyMessage(
-              id: NotesStore.newId(),
+              id: id,
               role: KapyRole.assistant,
-              text: text,
+              text: said,
               at: _now(),
               read: [
                 for (final note in {
-                  for (final note in read)
+                  for (final note in media.notes)
                     if (note.id.isNotEmpty) note.id: note,
                 }.values)
                   KapyNoteRef(
                     noteId: note.id,
                     title: note.title,
                     edited: note.edited,
+                    media: looked[note.id],
                   ),
               ],
               matching: retrieval.matching,
               model: using,
               readTo: heard?.readTo,
+              leftOut: leftOut,
+              credits: cloud ? _cloud.credits : null,
+              act: changed,
+              end: end,
             ),
           ],
         ),
       );
     }
+    if (cloud && end != null) unawaited(_refreshUsage());
+    if (failure != null) throw failure;
+  }
+
+  /// Reads [pieces], the answer for [chatId] as it is written, into
+  /// [streamed] for the panel to show, until it ends, the person stops it,
+  /// or it fails. An answer that failed with nothing written yet fails as a
+  /// whole; one that failed partway is kept, cut off, with why, for the panel
+  /// to offer Try again.
+  Future<(String, KapyEnd?, Object?)> _written(
+    String chatId,
+    Stream<String> pieces,
+  ) {
+    final said = StringBuffer();
+    final done = Completer<(String, KapyEnd?, Object?)>();
+    _streamed = (chatId: chatId, text: '');
+    late final StreamSubscription<String> listening;
+    void finish(KapyEnd? end, [Object? error, StackTrace? stack]) {
+      if (done.isCompleted) return;
+      _stop = null;
+      _streamed = null;
+      _soon?.cancel();
+      _soon = null;
+      final text = said.toString().trim();
+      if (text.isEmpty) {
+        done.completeError(
+          error ?? const AnswerFailed("Kapy AI couldn't answer. Try again."),
+          stack,
+        );
+      } else {
+        done.complete((text, end, error));
+      }
+    }
+
+    listening = pieces.listen(
+      (piece) {
+        said.write(piece);
+        _streamed = (chatId: chatId, text: said.toString().trimLeft());
+        _soon ??= Timer(_frame, () {
+          _soon = null;
+          _notify();
+        });
+      },
+      onError: (Object error, StackTrace stack) {
+        unawaited(listening.cancel());
+        finish(KapyEnd.cut, error, stack);
+      },
+      onDone: () => finish(null),
+      cancelOnError: true,
+    );
+    _stop = () {
+      unawaited(listening.cancel());
+      if (said.toString().trim().isEmpty) {
+        finish(KapyEnd.stopped, const _Stopped());
+      } else {
+        finish(KapyEnd.stopped);
+      }
+    };
+    return done.future;
+  }
+
+  /// How often the panel is told the answer grew: no more than a screen can
+  /// show, so a fast model doesn't rebuild it for every word.
+  static const Duration _frame = Duration(milliseconds: 32);
+
+  ({String chatId, String text})? _streamed;
+  VoidCallback? _stop;
+  Timer? _soon;
+
+  @override
+  ({String chatId, String text})? get streamed => _streamed;
+
+  @override
+  void stopAnswer() => _stop?.call();
+
+  /// Makes [suggestion], the change answer [id] asks for, unless it is held
+  /// for the person's Apply, which sets [confirmed]. Returns what to record
+  /// on the answer, or why it couldn't be made.
+  /// Makes what [suggestion] asks: its changes to notes, as one step, and
+  /// then its actions, each on its own, with one Undo for everything. The
+  /// whole of it waits as a suggestion when the changes do.
+  ///
+  /// Made at once when there are no actions to take, so a suggestion with
+  /// only changes is applied the moment Apply is pressed.
+  FutureOr<_Made> _make(
+    String id,
+    _Suggestion suggestion, {
+    bool confirmed = false,
+  }) {
+    final reply = suggestion.reply;
+    final outcome = reply.changesSomething
+        ? applyActReply(
+            _library!,
+            reply,
+            question: suggestion.question,
+            targetId: suggestion.targetId,
+            markdownNote: suggestion.markdownNote,
+            sources: reply.sources,
+            rewrites: suggestion.rewrites,
+            confirmed: confirmed,
+          )
+        : null;
+    if (outcome case ActHeld(:final reason, :final lines)) {
+      _suggestions[id] = suggestion;
+      return (
+        act: KapyAct(
+          status: KapyActStatus.suggested,
+          removesMost: reason == ActHold.removesMost,
+          noteId: suggestion.targetId,
+          lines: lines,
+          sources: [...reply.sources],
+        ),
+        refused: null,
+      );
+    }
+    _suggestions.remove(id);
+    if (reply.actions.isEmpty) {
+      return _made(id, reply, outcome, const KapyActionsDone());
+    }
+    return takeKapyActions(
+      reply.actions,
+      library: _library!,
+      offered: suggestion.offered,
+      host: _host,
+      within: suggestion.within,
+    ).then((taken) => _made(id, reply, outcome, taken));
+  }
+
+  /// What [outcome], the changes to notes, and [taken], the actions, came
+  /// to together, with one Undo for both.
+  _Made _made(
+    String id,
+    ActReply reply,
+    ActOutcome? outcome,
+    KapyActionsDone taken,
+  ) {
+    final refused = switch (outcome) {
+      ActRefused(:final message) => message,
+      _ => null,
+    };
+    final applied = outcome is ActApplied ? outcome : null;
+    if (applied == null && taken.isEmpty) return (act: null, refused: refused);
+    final undo = McpLibrary.both([applied?.undo, taken.undo]);
+    if (undo != null) _undos[id] = undo;
+    if (applied?.written case final written?) {
+      ChangeWash.show(written.note.id, written.note.body, [
+        for (final range in written.changed)
+          TextRange(start: range.start, end: range.end),
+      ]);
+    }
+    return (
+      act: KapyAct(
+        status: KapyActStatus.applied,
+        added: applied?.counts.added ?? 0,
+        changed: applied?.counts.changed ?? 0,
+        removed: applied?.counts.removed ?? 0,
+        tasks: applied?.counts.tasks ?? 0,
+        noteId: applied?.written?.note.id,
+        newNoteId: applied?.created?.id,
+        lines: applied?.lines ?? const [],
+        sources: [...reply.sources],
+        done: taken.done,
+        steps: taken.steps,
+        refused: [?refused, ...taken.refused],
+      ),
+      refused: null,
+    );
+  }
+
+  /// Said under an answer from the device's model when the question asks
+  /// the app to do something it can't do there.
+  static const _deviceCannot =
+      'Kapy AI on this device can add to notes and answer questions. To '
+      'change settings or organise notes, pick Kapy AI Cloud.';
+
+  /// What the app knows of the person's own notes and setup that [question]
+  /// asks about, with nothing attached: none for a recording's or a
+  /// period's chat, or for one about notes the person picked.
+  Future<String?> _factsFor(
+    KapyMessage question, {
+    required Object? voice,
+    required KapyChat chat,
+  }) async {
+    final library = _library;
+    if (library == null ||
+        voice != null ||
+        chat.scope != null ||
+        _heldNoteId != null ||
+        question.mentions.isNotEmpty) {
+      return null;
+    }
+    final topics = kapyFactTopics(question.text);
+    if (topics.isEmpty) return null;
+    return kapyFacts(
+      topics: topics,
+      question: question.text,
+      library: library,
+      today: _now(),
+      streak: _notes.streak.days,
+      hiddenOpen: _hiddenOpen,
+      account: topics.contains(KapyFactTopic.account)
+          ? await _host?.accountFacts() ?? const []
+          : const [],
+    );
+  }
+
+  /// Said under a change that was asked to look something up and didn't.
+  static const _knownOnly =
+      'Nothing was looked up online. This comes from what Kapy AI already '
+      'knows.';
+
+  /// Whether [question] looks things up on the way to its change: it asks
+  /// to, with [using] one of the routes that can, and the person hasn't
+  /// chosen to go without.
+  bool _researches(KapyMessage question, KapyModel using) =>
+      kapyAiResearch &&
+      _library != null &&
+      question.id != _withoutLookup &&
+      asksForChange(question.text) &&
+      asksForResearch(question.text) &&
+      (using.kind == KapyModelKind.cloud ||
+          using.kind == KapyModelKind.openRouter);
+
+  @override
+  Future<void> withoutLookingUp() async {
+    if (_pending is! KapyResearchConsent) return;
+    _withoutLookup = current?.messages.lastOrNull?.id;
+    await _answer();
+  }
+
+  /// Puts [act] on the answer with [id], wherever its chat is.
+  void _record(String id, KapyAct act) {
+    for (final chat in _book.chats) {
+      final at = chat.messages.indexWhere((message) => message.id == id);
+      if (at < 0) continue;
+      _replace(
+        _edit(
+          chat,
+          messages: [...chat.messages]..[at] = chat.messages[at].withAct(act),
+        ),
+      );
+      return;
+    }
+  }
+
+  @override
+  String? get working => _working;
+  String? _working;
+
+  @override
+  bool canUndo(KapyMessage answer) =>
+      answer.act?.status == KapyActStatus.applied &&
+      _undos.containsKey(answer.id);
+
+  @override
+  void undo(KapyMessage answer) {
+    final undo = _undos.remove(answer.id);
+    final act = answer.act;
+    if (undo == null || act == null) return;
+    if (!undo.possible()) {
+      _pending = const KapyFailed(
+        'This can’t be undone here any more, because those lines have '
+        'changed since.',
+        retry: false,
+      );
+      _notify();
+      return;
+    }
+    undo.run();
+    _record(answer.id, act.copyWith(status: KapyActStatus.undone));
+  }
+
+  @override
+  bool canApply(KapyMessage answer) =>
+      answer.act?.status == KapyActStatus.suggested &&
+      _suggestions.containsKey(answer.id);
+
+  @override
+  void applySuggestion(KapyMessage answer) =>
+      unawaited(_applySuggestion(answer));
+
+  Future<void> _applySuggestion(KapyMessage answer) async {
+    final suggestion = _suggestions[answer.id];
+    if (suggestion == null || _library == null) return;
+    final making = _make(answer.id, suggestion, confirmed: true);
+    final made = making is _Made ? making : await making;
+    if (made.act case final act?) {
+      _record(answer.id, act);
+      return;
+    }
+    _suggestions.remove(answer.id);
+    _record(answer.id, answer.act!.copyWith(status: KapyActStatus.dismissed));
+    _pending = KapyFailed(made.refused!, retry: false);
+    _notify();
+  }
+
+  @override
+  void dismissSuggestion(KapyMessage answer) {
+    final act = answer.act;
+    if (act == null || _suggestions.remove(answer.id) == null) return;
+    _record(answer.id, act.copyWith(status: KapyActStatus.dismissed));
   }
 
   /// Translates [voice] as [asked] says, a part at a time with [using], or
@@ -1186,6 +2031,24 @@ class KapyAiController extends KapyAi {
       'Kapy AI can’t read ${period.label} here. Remove it to ask about all '
       'your notes.';
 
+  /// What the calculator shows beside each line of [note], by line from 0:
+  /// what the person reads there, so a total is read as the note shows it.
+  /// A line still waiting on exchange rates shows nothing, and so says
+  /// nothing.
+  Map<int, String> _shownResults(Note note) {
+    final calculator = _calculator?.call();
+    if (calculator == null) return const {};
+    return {
+      for (final MapEntry(key: line, value: result) in shownResults(
+        note,
+        noteAnalysis(note, markdown: _markdownNote()),
+        engine: calculator,
+        calculationsHidden: _notes.calculationsHidden(note.id),
+      ).entries)
+        line: result.text,
+    };
+  }
+
   /// Why [_recording] found nothing to read for [link].
   String _refusal(KapyRecordingRef link) {
     final note = _notes.byId(link.noteId);
@@ -1195,6 +2058,50 @@ class KapyAiController extends KapyAi {
     }
     return 'This recording has no transcript to read.';
   }
+
+  /// [media] with the notes hidden or deleted while it was gathered taken
+  /// out, and their pictures with them: a video written out can take
+  /// minutes, and nothing of a hidden note may reach a model. A note of no
+  /// note of its own, a period's tasks or recap, stays when [keepUnnamed].
+  GatheredMedia _stillReadable(
+    GatheredMedia media, {
+    required bool keepUnnamed,
+  }) {
+    final readable = readableNotes(
+      _notes,
+      media.notes,
+      hidden: _hiddenOpen,
+    ).toSet();
+    final kept = [
+      for (final (index, note) in media.notes.indexed)
+        if (readable.contains(note) || (keepUnnamed && note.id.isEmpty)) index,
+    ];
+    if (kept.length == media.notes.length) return media;
+    return GatheredMedia(
+      notes: [for (final index in kept) media.notes[index]],
+      images: [
+        for (final image in media.images)
+          if (kept.indexOf(image.note) case final at when at >= 0)
+            AnswerImage(note: at, kind: image.kind, jpeg: image.jpeg),
+      ],
+      leftOut: media.leftOut,
+      read: {
+        for (final note in kept.map((index) => media.notes[index]))
+          note.id: ?media.read[note.id],
+      },
+    );
+  }
+
+  /// Whether [model] is sent a question's pictures: Kapy AI Cloud, and the
+  /// person's own key for a model that sees them. The device's model, Codex
+  /// and Claude Code read words alone.
+  bool _seesPictures(KapyModel model) => switch (model.kind) {
+    KapyModelKind.cloud => true,
+    KapyModelKind.openRouter => _openRouter.seesPictures(model),
+    KapyModelKind.device ||
+    KapyModelKind.codex ||
+    KapyModelKind.claudeCode => false,
+  };
 
   /// What [model] reads of the notes, or of a recording.
   RetrievalBudget _budgetFor(KapyModel model) =>
@@ -1262,6 +2169,10 @@ class KapyAiController extends KapyAi {
     };
   }
 
+  @override
+  KapyCloudLocked? get lockedUpFront =>
+      model.kind == KapyModelKind.cloud && !isPro ? _cloudLocked(model) : null;
+
   /// Kapy AI Cloud refused [model]'s question: [signIn] when the server said
   /// the session ended, [upgrade] when it said there's no Pro, and either
   /// whenever this device already knows it. [device] offers the device's
@@ -1316,6 +2227,53 @@ class KapyAiController extends KapyAi {
     return device == using ? null : device;
   }
 
+  /// When no note held the question's words or anything they mean: what
+  /// the search looked for, as the question wrote it, and @ to pick notes
+  /// instead.
+  String? _lookedFor(String question, Retrieval retrieval) {
+    final words = retrieval.lookedFor;
+    if (words == null) return null;
+    final named = [
+      for (final word in words)
+        if (!_vagueWords.contains(word))
+          '“${RegExp(RegExp.escape(word), caseSensitive: false).firstMatch(question)?[0] ?? word}”',
+    ].take(3).toList();
+    final looked = switch (named) {
+      [] => 'Kapy AI couldn’t tell which notes you mean',
+      [final one] => 'No note mentions $one',
+      [...final rest, final last] =>
+        'No note mentions ${rest.join(', ')} or $last',
+    };
+    return '$looked. Type @ to pick the notes to ask about.';
+  }
+
+  /// Words a question asks with that no note is about.
+  static const _vagueWords = {
+    'much',
+    'many',
+    'far',
+    'way',
+    'lot',
+    'lots',
+    'stuff',
+    'info',
+    'information',
+    'details',
+    'anything',
+    'everything',
+  };
+
+  /// [messages] with each answer that was written again left out, so the
+  /// chat so far reads as the person sees it: each question, and the last
+  /// version of its answer.
+  static List<KapyMessage> _latestVersions(List<KapyMessage> messages) => [
+    for (final (i, message) in messages.indexed)
+      if (message.role == KapyRole.user ||
+          i == messages.length - 1 ||
+          messages[i + 1].role == KapyRole.user)
+        message,
+  ];
+
   static KapyMessage _clipped(KapyMessage message) =>
       message.text.length <= AnswerRequest.maxHistoryChars
       ? message
@@ -1339,6 +2297,9 @@ class KapyAiController extends KapyAi {
       case KapyAccountConsent(:final account):
         _store.giveAccountConsent(account);
         await _answer();
+      case KapyResearchConsent():
+        _store.researchConsent = true;
+        await _answer();
       case KapyDownloadAsk():
         _downloadMoved = false;
         _device.download();
@@ -1355,7 +2316,10 @@ class KapyAiController extends KapyAi {
         if (_checks[account]?.status == KapyAccountStatus.connected) {
           await _answer();
         }
-      case KapyAccountError() || KapyOffline() || KapyFailed():
+      case KapyAccountError() ||
+          KapyOffline() ||
+          KapyUnreachable() ||
+          KapyFailed():
         await _answer();
       case KapyDownloading() || KapyLimitReached() || KapyCloudLocked() || null:
         return;
@@ -1371,23 +2335,7 @@ class KapyAiController extends KapyAi {
         chat != null &&
         chat.messages.length > 1 &&
         chat.messages.last.role == KapyRole.assistant) {
-      final question = chat.messages.lastWhere(
-        (message) => message.role == KapyRole.user,
-      );
-      _replace(
-        _edit(
-          chat,
-          messages: [
-            ...chat.messages,
-            KapyMessage(
-              id: NotesStore.newId(),
-              role: KapyRole.user,
-              text: question.text,
-              at: _now(),
-            ),
-          ],
-        ),
-      );
+      _again = chat.messages.last.id;
     }
     _pending = null;
     await _answer();
@@ -1402,13 +2350,33 @@ class KapyAiController extends KapyAi {
 
   @override
   void dispose() {
+    _stop?.call();
     _disposed = true;
     _device.removeListener(_onDevice);
     _notes.removeListener(_onNotes);
     _billing?.removeListener(_onBilling);
     _book.removeListener(_notify);
+    _memories.removeListener(_notify);
     super.dispose();
   }
+}
+
+/// A change an answer asks for, with what applying it needs.
+typedef _Made = ({KapyAct? act, String? refused});
+
+typedef _Suggestion = ({
+  ActReply reply,
+  String question,
+  String? targetId,
+  bool markdownNote,
+  bool rewrites,
+  Set<String> offered,
+  Set<String>? within,
+});
+
+/// The person stopped an answer before it said anything.
+class _Stopped implements Exception {
+  const _Stopped();
 }
 
 /// The device's translator couldn't make a translation it said it could.

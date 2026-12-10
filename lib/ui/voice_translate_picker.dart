@@ -7,6 +7,7 @@ import 'editor/editor_context_menu.dart';
 import 'kapy_ai/kapy_ai_parts.dart';
 import 'settings_rows.dart' show SettingsSegmented;
 import 'sharing_sheet.dart' show SharingSheetFrame;
+import 'touch_sheet.dart';
 
 /// What Translate to… was asked for.
 typedef TranslatePick = ({TranslateScope scope, Language language});
@@ -36,12 +37,8 @@ Future<TranslatePick?> showTranslatePicker(
       ),
     );
   }
-  return showModalBottomSheet<TranslatePick>(
-    context: context,
-    isScrollControlled: true,
-    backgroundColor: Colors.transparent,
-    elevation: 0,
-    barrierColor: Theme.of(context).drawerTheme.scrimColor,
+  return showTouchSheet<TranslatePick>(
+    context,
     builder: (context) => SharingSheetFrame(
       child: SizedBox(
         height: MediaQuery.sizeOf(context).height * 0.72,
@@ -118,22 +115,13 @@ class _TranslatePickerState extends State<TranslatePicker> {
           child: Row(
             children: [
               Expanded(
-                child: Text(
-                  'Translate to…',
-                  style: kapyText(
-                    15,
-                    20,
-                    palette.textPrimary,
-                    weight: FontWeight.w600,
-                  ),
-                ),
+                child: Text('Translate to…', style: surfaceTitleStyle(palette)),
               ),
               SizedBox(
                 width: 176,
                 child: SettingsSegmented<TranslateScope>(
                   options: TranslateScope.values,
                   selected: _scope,
-                  width: 176,
                   labelFor: (scope) => switch (scope) {
                     TranslateScope.summary => 'Summary',
                     TranslateScope.transcript => 'Transcript',
@@ -171,7 +159,7 @@ class _TranslatePickerState extends State<TranslatePicker> {
                     key: const ValueKey('voice-translate-search'),
                     contextMenuBuilder: kapyTextFieldMenu,
                     controller: _query,
-                    cursorColor: palette.selectedBorder,
+                    cursorColor: palette.accent,
                     style: kapyText(13.5, 20, palette.textPrimary),
                     decoration: InputDecoration.collapsed(
                       hintText: 'Search every language',

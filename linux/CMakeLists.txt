@@ -70,9 +70,15 @@ set_target_properties(${BINARY_NAME}
 )
 
 
+# The printing plugin downloads PDFium while configuring: pin its build before
+# the plugin is added, and check the archive after.
+include("${CMAKE_CURRENT_SOURCE_DIR}/../packaging/pdfium.cmake")
+
 # Generated plugin build rules, which manage building the plugins and adding
 # them to the application.
 include(flutter/generated_plugins.cmake)
+
+kapy_verify_pdfium(linux)
 
 
 # === Installation ===
@@ -156,6 +162,13 @@ foreach(icon_size 16 24 32 48 64 128 256 512)
     RENAME "${APPLICATION_ID}.png"
     COMPONENT Runtime)
 endforeach(icon_size)
+
+# PDFium's licence and those of the libraries built into it, which its
+# archive carries and a binary copy has to keep.
+install(FILES "${KAPY_PDFIUM_LICENSE}"
+  DESTINATION "${CMAKE_INSTALL_PREFIX}/share/doc/kapynotes"
+  RENAME "pdfium-LICENSE"
+  COMPONENT Runtime)
 
 # Install the AOT library on non-Debug builds only.
 if(NOT CMAKE_BUILD_TYPE MATCHES "Debug")

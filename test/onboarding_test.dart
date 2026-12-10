@@ -1,0 +1,840 @@
+import 'package:flutter/services.dart' show LogicalKeyboardKey;
+import 'package:flutter_test/flutter_test.dart';
+import 'package:kapy_notes/ai/kapy_ai.dart';
+import 'package:kapy_notes/app.dart';
+import 'package:kapy_notes/core/appearance.dart';
+import 'package:kapy_notes/core/platform.dart';
+import 'package:kapy_notes/core/theme.dart';
+import 'package:kapy_notes/data/layout_prefs.dart';
+import 'package:kapy_notes/data/note.dart';
+import 'package:kapy_notes/data/notes_store.dart';
+import 'package:kapy_notes/data/onboarding.dart';
+import 'package:kapy_notes/data/rates.dart';
+import 'package:kapy_notes/data/shortcut_prefs.dart';
+import 'package:kapy_notes/sync/account.dart';
+import 'package:kapy_notes/import/import_model.dart' show ImportApp;
+import 'package:kapy_notes/ui/import/import_notes.dart'
+    show ImportNotes, importAppsHere;
+import 'package:kapy_notes/ui/import/import_parts.dart' show ImportAppWords;
+import 'package:kapy_notes/ui/onboarding/onboarding_art.dart';
+import 'package:kapy_notes/ui/onboarding/onboarding_flow.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'app_test.dart' show DeferredMemoryStore, MemoryStore;
+import 'billing/billing_fakes.dart';
+import 'fake_kapy_ai.dart';
+import 'support/onboarding_account.dart';
+import 'test_fonts.dart';
+
+const _iPhone = Size(390, 844);
+
+/// Launches the app over [store] the way a real install does, and returns
+/// its layout prefs. With [settle] false the clock is left where the first
+/// frame put it, for the tests that time the motion.
+Future<LayoutPrefs> _launch(
+  WidgetTester tester,
+  MemoryStore store, {
+  Size size = const Size(1200, 800),
+  TargetPlatform? platform,
+  Account Function(NotesStore notes)? account,
+  KapyAi? kapyAi,
+  bool signedIn = false,
+  bool reduceMotion = false,
+  bool settle = true,
+}) async {
+  if (platform != null) {
+    AppPlatform.debugTargetPlatformOverride = platform;
+    addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+  }
+  tester.view.physicalSize = size;
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+  if (reduceMotion) {
+    tester.platformDispatcher.accessibilityFeaturesTestValue =
+        const FakeAccessibilityFeatures(disableAnimations: true);
+    addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+  }
+
+  final notes = NotesStore(store);
+  final prefs = LayoutPrefs(store);
+  final shortcuts = ShortcutPrefs(store);
+  await notes.load();
+  prefs.load();
+  shortcuts.load();
+  final made = account?.call(notes);
+  if (signedIn) {
+    await tester.runAsync(() async {
+      await made!.restore();
+      await made.signIn(email: 'someone@example.com', password: 'x');
+      await made.createPassphrase('a good passphrase');
+      await made.billing!.refresh();
+    });
+  }
+  await tester.pumpWidget(
+    KapyNotesApp(
+      store: store,
+      notes: notes,
+      rates: RatesRepository(store),
+      prefs: prefs,
+      shortcuts: shortcuts,
+      account: made,
+      kapyAi: kapyAi,
+    ),
+  );
+  if (settle) {
+    await tester.pumpAndSettle();
+  } else {
+    for (
+      var i = 0;
+      i < 20 && find.byType(OnboardingVisual).evaluate().isEmpty;
+      i++
+    ) {
+      await tester.pump();
+    }
+  }
+  return prefs;
+}
+
+Account Function(NotesStore notes) _signedOut(
+  MemoryStore store, {
+  FakePurchaseStore? purchases,
+}) =>
+    (notes) => signedOutAccount(store, notes, purchases: purchases);
+
+Finder get _flow => find.byType(OnboardingFlow);
+Finder get _primary => find.byKey(const ValueKey('onboarding-primary'));
+
+Future<void> _tap(WidgetTester tester, Finder finder) async {
+  await tester.tap(finder);
+  await tester.pumpAndSettle();
+}
+
+/// Presses whatever moves the step on: the quiet choice where the step has
+/// one, else the primary button.
+Future<void> _onward(WidgetTester tester) {
+  for (final key in ['onboarding-no-account', 'onboarding-not-now']) {
+    final quiet = find.byKey(ValueKey(key));
+    if (quiet.evaluate().isNotEmpty) return _tap(tester, quiet);
+  }
+  return _tap(tester, _primary);
+}
+
+Future<void> _skip(WidgetTester tester) =>
+    _tap(tester, find.byKey(const ValueKey('onboarding-skip')));
+
+int _dots(WidgetTester tester) => find
+    .byWidgetPredicate(
+      (widget) =>
+          widget.key is ValueKey<String> &&
+          (widget.key! as ValueKey<String>).value.startsWith('onboarding-dot-'),
+    )
+    .evaluate()
+    .length;
+
+/// Every transform the visual side applies, as matrices.
+Iterable<Matrix4> _transforms(WidgetTester tester) => tester
+    .widgetList<Transform>(
+      find.descendant(
+        of: find.byType(OnboardingVisual),
+        matching: find.byType(Transform),
+      ),
+    )
+    .map((transform) => transform.transform);
+
+/// The figures on the welcome card that are none of its three sums.
+Iterable<double> _totals(WidgetTester tester) => tester
+    .widgetList<Text>(
+      find.descendant(
+        of: find.byType(OnboardingVisual),
+        matching: find.byType(Text),
+      ),
+    )
+    .map((text) => double.tryParse(text.data ?? ''))
+    .whereType<double>()
+    .where((value) => ![12.40, 3.99, 6.50].contains(value));
+
+void main() {
+  setUpAll(loadTestFonts);
+
+  group('runs once per device', () {
+    testWidgets('a new install opens on the steps, over the welcome note', (
+      tester,
+    ) async {
+      final store = MemoryStore();
+      await _launch(tester, store);
+      expect(_flow, findsOneWidget);
+      expect(store.data[Onboarding.setupKey], isFalse);
+      expect(
+        find.byKey(const ValueKey('onboarding-back')),
+        findsNothing,
+        reason: 'the first step has nothing to go back to',
+      );
+
+      await _skip(tester);
+      expect(_flow, findsNothing);
+      expect(store.data[Onboarding.setupKey], isTrue);
+      expect(
+        find.textContaining('This note is also a calculator'),
+        findsWidgets,
+      );
+
+      await tester.pumpWidget(const SizedBox());
+      await _launch(tester, store);
+      expect(_flow, findsNothing, reason: 'skipped means done for good');
+    });
+
+    testWidgets('steps left unfinished come back on the next launch', (
+      tester,
+    ) async {
+      final store = MemoryStore();
+      await _launch(tester, store);
+      await _tap(tester, _primary);
+      await tester.pumpWidget(const SizedBox());
+
+      await _launch(tester, store);
+      expect(_flow, findsOneWidget);
+    });
+
+    testWidgets('a launch that starts with typing keeps them for the next', (
+      tester,
+    ) async {
+      final store = DeferredMemoryStore();
+      final notes = NotesStore(store);
+      await tester.pumpWidget(
+        KapyNotesApp(
+          store: store,
+          notes: notes,
+          rates: RatesRepository(store),
+          prefs: LayoutPrefs(store),
+          shortcuts: ShortcutPrefs(store),
+        ),
+      );
+      await tester.pump();
+      await tester.enterText(
+        find.byKey(const ValueKey('instant-capture-editor')),
+        'Call the dentist at 9',
+      );
+      store.completeLoad();
+      await tester.pumpAndSettle();
+      expect(_flow, findsNothing);
+      expect(store.data[Onboarding.setupKey], isFalse);
+
+      await tester.pumpWidget(const SizedBox());
+      await _launch(tester, store);
+      expect(_flow, findsOneWidget);
+    });
+
+    testWidgets('an install that met the welcome note never sees them', (
+      tester,
+    ) async {
+      final store = MemoryStore()
+        ..data[Onboarding.storeKey] = Onboarding.welcomeRevision;
+      await _launch(tester, store);
+      expect(_flow, findsNothing);
+      expect(store.data[Onboarding.setupKey], isNull);
+    });
+
+    testWidgets('a device that already holds notes never sees them', (
+      tester,
+    ) async {
+      final store = MemoryStore()
+        ..data['notes.v1'] = [
+          Note(
+            id: 'mine',
+            body: 'Groceries\nmilk 2.50',
+            createdAt: DateTime(2026, 11, 1),
+            updatedAt: DateTime(2026, 11, 1),
+          ).toJson(),
+        ];
+      await _launch(tester, store);
+      expect(_flow, findsNothing);
+      expect(store.data[Onboarding.setupKey], isNull);
+    });
+  });
+
+  group('moving through the steps', () {
+    testWidgets('Get started, Back, Not now and Start writing', (tester) async {
+      final store = MemoryStore();
+      await _launch(tester, store);
+      expect(_dots(tester), 4, reason: 'no account, Kapy AI or Pro here');
+      expect(find.text('Get started'), findsOneWidget);
+
+      await _tap(tester, _primary);
+      expect(find.text('Make it yours'), findsOneWidget);
+      await _tap(tester, find.byKey(const ValueKey('onboarding-back')));
+      expect(find.text('Get started'), findsOneWidget);
+
+      await _tap(tester, _primary);
+      await _tap(tester, _primary);
+      expect(find.text('Bring your notes'), findsOneWidget);
+      await _tap(tester, find.byKey(const ValueKey('onboarding-not-now')));
+      expect(find.text('You’re all set'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('onboarding-skip')),
+        findsNothing,
+        reason: 'the last step has one way out',
+      );
+      expect(find.byKey(const ValueKey('onboarding-back')), findsOneWidget);
+      await _tap(tester, find.byKey(const ValueKey('onboarding-back')));
+      expect(find.text('Bring your notes'), findsOneWidget);
+      await _tap(tester, find.byKey(const ValueKey('onboarding-not-now')));
+
+      await _tap(tester, find.text('Start writing'));
+      expect(_flow, findsNothing);
+      expect(store.data[Onboarding.setupKey], isTrue);
+    });
+
+    testWidgets('Choose an app… opens Import, with the apps the step drew', (
+      tester,
+    ) async {
+      await _launch(tester, MemoryStore());
+      await _tap(tester, _primary);
+      await _tap(tester, _primary);
+      expect(find.text('Bring your notes'), findsOneWidget);
+      final drawn = onboardingImportApps.take(3).map((app) => app.label);
+      expect(
+        find.text(
+          'Bring in notes from ${drawn.join(', ')} and more, with their '
+          'folders and tags.',
+        ),
+        findsOneWidget,
+      );
+      for (final app in onboardingImportApps) {
+        expect(
+          find.descendant(
+            of: find.byType(OnboardingVisual),
+            matching: find.text(ImportAppWords.of(app).subtitle),
+          ),
+          findsOneWidget,
+        );
+      }
+
+      await _tap(tester, find.text('Choose an app…'));
+      expect(find.byType(ImportNotes), findsOneWidget);
+      expect(find.textContaining('Kapy Notes export'), findsNothing);
+    });
+
+    test('the import step leaves out Reminders, which holds to-dos', () {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      expect(importAppsHere, contains(ImportApp.reminders));
+      expect(onboardingImportApps, [
+        ImportApp.evernote,
+        ImportApp.appleNotes,
+        ImportApp.keep,
+        ImportApp.todoist,
+      ]);
+    });
+
+    testWidgets('Esc ends them from any step', (tester) async {
+      final store = MemoryStore();
+      await _launch(tester, store);
+      await _tap(tester, _primary);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(_flow, findsNothing);
+      expect(store.data[Onboarding.setupKey], isTrue);
+    });
+
+    testWidgets('Esc ends them where they are, and never moves a step on', (
+      tester,
+    ) async {
+      for (var steps = 0; steps < 3; steps++) {
+        final store = MemoryStore();
+        await _launch(tester, store);
+        for (var i = 0; i < steps; i++) {
+          await _tap(tester, _primary);
+        }
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+        expect(_flow, findsNothing, reason: 'step ${steps + 1}');
+        expect(find.text('You’re all set'), findsNothing);
+        expect(store.data[Onboarding.setupKey], isTrue);
+        await tester.pumpWidget(const SizedBox());
+      }
+    });
+
+    testWidgets('Skip on a later step ends them too', (tester) async {
+      final store = MemoryStore();
+      await _launch(tester, store);
+      await _tap(tester, _primary);
+      await _tap(tester, _primary);
+      await _skip(tester);
+      expect(_flow, findsNothing);
+      expect(store.data[Onboarding.setupKey], isTrue);
+    });
+
+    testWidgets('Make it yours sets the look the whole app uses', (
+      tester,
+    ) async {
+      final prefs = await _launch(tester, MemoryStore());
+      await _tap(tester, _primary);
+      await _tap(tester, find.byKey(const ValueKey('appearance-light')));
+      await _tap(tester, find.byKey(const ValueKey('theme-fjord')));
+      expect(prefs.appearance, AppearanceMode.light);
+      expect(prefs.theme, AppTheme.fjord);
+      expect(
+        Theme.of(tester.element(_primary)).brightness,
+        Brightness.light,
+        reason: 'the steps show the pick at once',
+      );
+    });
+
+    testWidgets('Kapy AI can be turned off before it is ever seen', (
+      tester,
+    ) async {
+      final ai = FakeKapyAi();
+      await _launch(tester, MemoryStore(), kapyAi: ai);
+      expect(_dots(tester), 5);
+      await _tap(tester, _primary);
+      await _tap(tester, _primary);
+      await _tap(tester, find.byKey(const ValueKey('onboarding-not-now')));
+      expect(find.text('Ask your notes'), findsOneWidget);
+      expect(find.text('Turn it off any time in Settings'), findsOneWidget);
+
+      await _tap(tester, find.byKey(const ValueKey('onboarding-kapy-ai')));
+      expect(ai.enabled, isFalse);
+    });
+
+    testWidgets('with nothing here to answer, Kapy AI says what would', (
+      tester,
+    ) async {
+      final ai = FakeKapyAi(
+        deviceState: const DeviceModelState(
+          status: DeviceModelStatus.unavailable,
+        ),
+      );
+      await _launch(tester, MemoryStore(), kapyAi: ai);
+      await _tap(tester, _primary);
+      await _tap(tester, _primary);
+      await _tap(tester, find.byKey(const ValueKey('onboarding-not-now')));
+      expect(
+        find.text(
+          'No model on this device. Kapy AI Cloud on Pro still answers, '
+          'and so does a key you add',
+        ),
+        findsOneWidget,
+      );
+    });
+  });
+
+  group('account and Pro', () {
+    testWidgets('a desktop offers sign-in, then Pro paid on the web', (
+      tester,
+    ) async {
+      final store = MemoryStore();
+      await _launch(tester, store, account: _signedOut(store));
+      expect(_dots(tester), 6);
+      await _tap(tester, _primary);
+      expect(find.text('Your notes, everywhere'), findsOneWidget);
+      // Email and password first, filled by the password manager, with the
+      // one-time code as the other way.
+      final email = tester.widget<TextField>(
+        find.byKey(const ValueKey('onboarding-email')),
+      );
+      final password = tester.widget<TextField>(
+        find.byKey(const ValueKey('onboarding-password')),
+      );
+      expect(email.autofillHints, [
+        AutofillHints.email,
+        AutofillHints.username,
+      ]);
+      expect(password.autofillHints, [AutofillHints.password]);
+      const byCode = 'New here, or no password? Email me a code';
+      expect(find.text(byCode), findsOneWidget);
+      await _tap(tester, find.text(byCode));
+      expect(find.text('Email me a code'), findsOneWidget);
+      expect(find.byKey(const ValueKey('onboarding-password')), findsNothing);
+      await _tap(tester, find.text('Sign in with your password'));
+
+      await _tap(tester, find.byKey(const ValueKey('onboarding-no-account')));
+      await _tap(tester, _primary);
+      await _tap(tester, find.byKey(const ValueKey('onboarding-not-now')));
+      expect(find.text('Write without limits'), findsOneWidget);
+      expect(find.text('Price shown at checkout'), findsOneWidget);
+      expect(
+        find.text(
+          'Paid once, not a subscription. Payment opens in your browser, '
+          'and you’ll sign in first.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.byKey(const ValueKey('onboarding-restore')), findsNothing);
+      final notNow = find.byKey(const ValueKey('onboarding-not-now'));
+      final buy = find.byKey(const ValueKey('onboarding-buy'));
+      expect(tester.getSize(notNow), tester.getSize(buy));
+
+      await _tap(tester, buy);
+      expect(
+        find.text('Your notes, everywhere'),
+        findsOneWidget,
+        reason: 'buying on the web needs an account first',
+      );
+      await _tap(tester, find.byKey(const ValueKey('onboarding-no-account')));
+      expect(find.text('Write without limits'), findsOneWidget);
+
+      await _tap(tester, notNow);
+      expect(find.text('You’re all set'), findsOneWidget);
+    });
+
+    testWidgets('a phone shows the store’s own price, and Restore', (
+      tester,
+    ) async {
+      final store = MemoryStore();
+      await _launch(
+        tester,
+        store,
+        size: _iPhone,
+        platform: TargetPlatform.iOS,
+        account: _signedOut(store, purchases: FakePurchaseStore()),
+      );
+      expect(
+        tester.getSize(_flow).width,
+        _iPhone.width,
+        reason: 'a phone gets the whole screen',
+      );
+      await _tap(tester, _primary);
+      await _tap(tester, find.byKey(const ValueKey('onboarding-no-account')));
+      await _tap(tester, _primary);
+      await _tap(tester, find.byKey(const ValueKey('onboarding-not-now')));
+      expect(find.text('Write without limits'), findsOneWidget);
+      expect(find.text(r'$24.00 once'), findsOneWidget);
+      expect(find.text('Paid once. Not a subscription.'), findsOneWidget);
+      expect(find.byKey(const ValueKey('onboarding-restore')), findsOneWidget);
+      expect(
+        tester.getSize(find.byKey(const ValueKey('onboarding-not-now'))),
+        tester.getSize(find.byKey(const ValueKey('onboarding-buy'))),
+      );
+    });
+
+    testWidgets('a device already signed in gets the short version', (
+      tester,
+    ) async {
+      final store = MemoryStore();
+      await _launch(
+        tester,
+        store,
+        account: _signedOut(store),
+        signedIn: true,
+        kapyAi: FakeKapyAi(),
+      );
+      expect(_flow, findsOneWidget);
+      expect(_dots(tester), 4, reason: 'Welcome, Make it yours, Pro, Done');
+      await _tap(tester, _primary);
+      expect(find.text('Make it yours'), findsOneWidget);
+      await _tap(tester, _primary);
+      expect(find.text('Write without limits'), findsOneWidget);
+      expect(
+        find.text(
+          'Paid once, not a subscription. Payment opens in your browser.',
+        ),
+        findsOneWidget,
+      );
+      await _tap(tester, find.byKey(const ValueKey('onboarding-not-now')));
+      expect(find.text('Welcome back'), findsOneWidget);
+      expect(
+        find.text(
+          'Your notes are on their way to this computer. They’ll appear as '
+          'they arrive.',
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('signing in to an account that exists cuts it short', (
+      tester,
+    ) async {
+      final store = MemoryStore();
+      late Account account;
+      await _launch(
+        tester,
+        store,
+        account: (notes) => account = _signedOut(store)(notes),
+        kapyAi: FakeKapyAi(),
+      );
+      await _tap(tester, _primary);
+      expect(find.text('Your notes, everywhere'), findsOneWidget);
+      await tester.runAsync(
+        () => account.signIn(email: 'someone@example.com', password: 'x'),
+      );
+      await tester.pumpAndSettle();
+      expect(account.state, isNot(AccountState.needsProfile));
+      expect(find.text('Make it yours'), findsOneWidget);
+      expect(_dots(tester), 5, reason: 'Import and Kapy AI drop out');
+      await _tap(tester, _primary);
+      expect(find.text('Write without limits'), findsOneWidget);
+    });
+  });
+
+  group('motion', () {
+    testWidgets('the welcome total counts up once, then rests at 22.89', (
+      tester,
+    ) async {
+      await _launch(tester, MemoryStore(), settle: false);
+      await tester.pump(const Duration(milliseconds: 800));
+      final mid = _totals(tester).single;
+      expect(mid, greaterThan(0));
+      expect(mid, lessThan(welcomeNoteTotal));
+
+      await tester.pumpAndSettle();
+      expect(_totals(tester).single, welcomeNoteTotal);
+      expect(_transforms(tester).every((m) => m.isIdentity()), isTrue);
+      expect(
+        tester.binding.hasScheduledFrame,
+        isFalse,
+        reason: 'nothing loops',
+      );
+    });
+
+    testWidgets('a step change slides in from the side and stretches its dot', (
+      tester,
+    ) async {
+      await _launch(tester, MemoryStore());
+      double dot(int i) =>
+          tester.getSize(find.byKey(ValueKey('onboarding-dot-$i'))).width;
+      final small = dot(1);
+
+      await tester.tap(_primary);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 160));
+      final moving = tester
+          .widgetList<Transform>(
+            find.ancestor(
+              of: find.text('Make it yours'),
+              matching: find.byType(Transform),
+            ),
+          )
+          .map((t) => t.transform.getTranslation().x)
+          .where((x) => x != 0);
+      expect(
+        moving.single,
+        greaterThan(0),
+        reason: 'forward comes from the right',
+      );
+      expect(dot(1), greaterThan(small));
+      expect(dot(1), lessThan(dot(0) + 10));
+
+      await tester.pumpAndSettle();
+      expect(dot(1) - dot(0), 10, reason: '16 points against 6');
+      expect(
+        tester
+            .widgetList<Transform>(
+              find.ancestor(
+                of: find.text('Make it yours'),
+                matching: find.byType(Transform),
+              ),
+            )
+            .every((t) => t.transform.getTranslation().x == 0),
+        isTrue,
+      );
+    });
+
+    testWidgets('the step leaving fades out as it was, without replaying', (
+      tester,
+    ) async {
+      await _launch(tester, MemoryStore());
+      final leaving = tester.state(find.byType(OnboardingVisual));
+      await tester.tap(_primary);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(
+        tester.stateList(find.byType(OnboardingVisual)),
+        contains(leaving),
+      );
+      expect(_totals(tester), contains(welcomeNoteTotal));
+    });
+
+    testWidgets(
+      'Reduce Motion shows the finished picture with nothing moving',
+      (tester) async {
+        await _launch(tester, MemoryStore(), reduceMotion: true, settle: false);
+        await tester.pump();
+        expect(_totals(tester).single, welcomeNoteTotal);
+        expect(_transforms(tester).every((m) => m.isIdentity()), isTrue);
+
+        await tester.pumpAndSettle();
+        await tester.tap(_primary);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 60));
+        expect(
+          tester
+              .widgetList<Transform>(
+                find.ancestor(
+                  of: find.text('Make it yours'),
+                  matching: find.byType(Transform),
+                ),
+              )
+              .every((t) => t.transform.getTranslation().x == 0),
+          isTrue,
+          reason: 'a crossfade, with no slide',
+        );
+      },
+    );
+  });
+
+  group('the dialogs the steps open', () {
+    Future<void> toImport(WidgetTester tester) async {
+      await _tap(tester, _primary);
+      await _tap(tester, _primary);
+      expect(find.text('Bring your notes'), findsOneWidget);
+      await _tap(tester, find.text('Choose an app…'));
+      expect(find.byType(ImportNotes), findsOneWidget);
+    }
+
+    void expectStillOnImport(WidgetTester tester) {
+      expect(find.byType(ImportNotes), findsNothing);
+      expect(_flow, findsOneWidget, reason: 'Esc closes only the dialog');
+      expect(find.text('Bring your notes'), findsOneWidget);
+      expect(find.text('You’re all set'), findsNothing);
+      expect(find.byKey(const ValueKey('onboarding-not-now')), findsOneWidget);
+    }
+
+    testWidgets('Esc on Import closes it and stays on the same step', (
+      tester,
+    ) async {
+      final store = MemoryStore();
+      await _launch(tester, store);
+      await toImport(tester);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expectStillOnImport(tester);
+      expect(store.data[Onboarding.setupKey], isFalse);
+
+      await _tap(tester, find.text('Choose an app…'));
+      expect(find.byType(ImportNotes), findsOneWidget, reason: 'and reopens');
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expectStillOnImport(tester);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(_flow, findsNothing, reason: 'the next Esc is onboarding’s own');
+    });
+
+    testWidgets('closing Import with its own close button stays too', (
+      tester,
+    ) async {
+      await _launch(tester, MemoryStore());
+      await toImport(tester);
+      await _tap(tester, find.byKey(const ValueKey('import-close')));
+      expectStillOnImport(tester);
+    });
+
+    testWidgets('Esc and Back on a phone’s Import sheet stay on the step', (
+      tester,
+    ) async {
+      final store = MemoryStore();
+      await _launch(
+        tester,
+        store,
+        size: _iPhone,
+        platform: TargetPlatform.iOS,
+        account: _signedOut(store, purchases: FakePurchaseStore()),
+      );
+      await _tap(tester, _primary);
+      await _tap(tester, find.byKey(const ValueKey('onboarding-no-account')));
+      await _tap(tester, _primary);
+      expect(find.text('Bring your notes'), findsOneWidget);
+
+      await _tap(tester, find.text('Choose an app…'));
+      expect(find.byType(ImportNotes), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(_flow, findsOneWidget);
+      expect(find.text('You’re all set'), findsNothing);
+      if (find.byType(ImportNotes).evaluate().isNotEmpty) {
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+      }
+      expectStillOnImport(tester);
+
+      await _tap(tester, find.text('Choose an app…'));
+      expect(find.byType(ImportNotes), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expectStillOnImport(tester);
+    });
+
+    testWidgets('only Done on Import moves on to the next step', (
+      tester,
+    ) async {
+      var result = false;
+      var opened = 0;
+      tester.view.physicalSize = const Size(1200, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final store = MemoryStore();
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: KapyTheme.dark(),
+          home: OnboardingFlow(
+            prefs: LayoutPrefs(store),
+            onFinish: () {},
+            onImport: (_) async {
+              opened++;
+              return result;
+            },
+          ),
+        ),
+      );
+      await _tap(tester, _primary);
+      await _tap(tester, _primary);
+      await _tap(tester, find.text('Choose an app…'));
+      expect(opened, 1);
+      expect(find.text('Bring your notes'), findsOneWidget);
+
+      result = true;
+      await _tap(tester, find.text('Choose an app…'));
+      expect(opened, 2);
+      expect(find.text('You’re all set'), findsOneWidget);
+    });
+  });
+
+  group('Back on the last step', () {
+    testWidgets('a phone has it, and the system’s back takes it too', (
+      tester,
+    ) async {
+      final store = MemoryStore();
+      await _launch(
+        tester,
+        store,
+        size: _iPhone,
+        platform: TargetPlatform.iOS,
+        account: _signedOut(store, purchases: FakePurchaseStore()),
+      );
+      while (find.text('You’re all set').evaluate().isEmpty) {
+        await _onward(tester);
+      }
+      expect(find.byKey(const ValueKey('onboarding-skip')), findsNothing);
+      expect(find.byKey(const ValueKey('onboarding-back')), findsOneWidget);
+
+      await _tap(tester, find.byKey(const ValueKey('onboarding-back')));
+      expect(find.text('You’re all set'), findsNothing);
+      expect(_flow, findsOneWidget);
+
+      await _onward(tester);
+      expect(find.text('You’re all set'), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(_flow, findsOneWidget, reason: 'back is a step, not the end');
+      expect(find.text('You’re all set'), findsNothing);
+    });
+
+    testWidgets('the short version’s last step has it too', (tester) async {
+      final store = MemoryStore();
+      await _launch(
+        tester,
+        store,
+        account: _signedOut(store),
+        signedIn: true,
+        kapyAi: FakeKapyAi(),
+      );
+      while (find.text('Welcome back').evaluate().isEmpty) {
+        await _onward(tester);
+      }
+      expect(find.byKey(const ValueKey('onboarding-back')), findsOneWidget);
+      await _tap(tester, find.byKey(const ValueKey('onboarding-back')));
+      expect(find.text('Welcome back'), findsNothing);
+    });
+  });
+}

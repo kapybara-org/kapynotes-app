@@ -3,12 +3,10 @@ import 'package:material_ui/material_ui.dart';
 import '../core/appearance.dart';
 import '../core/platform.dart';
 import '../core/theme.dart';
-import 'tag_colours.dart';
 
-/// Appearance's mode as three small windows: System, half light and half
-/// dark, then Light and Dark, each in the chosen theme's own colours. A
-/// pointer names each in its tooltip; a phone, which has none, writes the
-/// name under it.
+/// Onboarding's appearance step: Auto, half light and half dark, then Light
+/// and Dark, each a window in the chosen theme's own colours with its name
+/// under it.
 class AppearanceModes extends StatelessWidget {
   const AppearanceModes({
     super.key,
@@ -28,15 +26,11 @@ class AppearanceModes extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ground = context.palette;
-    final pointer = AppPlatform.hasPointer;
     final light = KapyTheme.palette(theme, Brightness.light);
     final dark = KapyTheme.palette(theme, Brightness.dark);
-    final lights = [
-      Theme.of(context).colorScheme.error,
-      TagColour.mustard.dot(ground),
-      TagColour.sage.dot(ground),
-    ];
-    final (width, height) = pointer ? (36.0, 24.0) : (48.0, 32.0);
+    const lights = [Color(0xFFFF5F57), Color(0xFFFEBC2E), Color(0xFF28C840)];
+    const width = 92.0;
+    const height = 60.0;
 
     Widget window(AppearanceMode mode) {
       final chosen = mode == selected;
@@ -64,7 +58,7 @@ class AppearanceModes extends StatelessWidget {
         foregroundDecoration: BoxDecoration(
           borderRadius: BorderRadius.circular(5),
           border: Border.all(
-            color: chosen ? ground.accent : ground.switchTrackOff,
+            color: chosen ? ground.selectedBorder : ground.switchTrackOff,
             width: chosen ? _ring : 1,
             strokeAlign: BorderSide.strokeAlignOutside,
           ),
@@ -96,7 +90,7 @@ class AppearanceModes extends StatelessWidget {
           ),
         ),
       );
-      final button = Semantics(
+      return Semantics(
         button: true,
         selected: chosen,
         inMutuallyExclusiveGroup: true,
@@ -107,31 +101,26 @@ class AppearanceModes extends StatelessWidget {
           borderRadius: BorderRadius.circular(7),
           child: Padding(
             padding: const EdgeInsets.all(_ring),
-            child: pointer
-                ? preview
-                : Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      preview,
-                      const SizedBox(height: 6),
-                      ExcludeSemantics(
-                        child: Text(
-                          mode.label,
-                          style: TextStyle(
-                            fontSize: 12,
-                            height: 16 / 12,
-                            color: chosen
-                                ? ground.textPrimary
-                                : ground.textSecondary,
-                          ),
-                        ),
-                      ),
-                    ],
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                preview,
+                const SizedBox(height: 6),
+                ExcludeSemantics(
+                  child: Text(
+                    mode.label,
+                    style: TextStyle(
+                      fontSize: 12,
+                      height: 16 / 12,
+                      color: chosen ? ground.textPrimary : ground.textSecondary,
+                    ),
                   ),
+                ),
+              ],
+            ),
           ),
         ),
       );
-      return pointer ? Tooltip(message: mode.label, child: button) : button;
     }
 
     return Row(
@@ -140,10 +129,154 @@ class AppearanceModes extends StatelessWidget {
       children: [
         for (final mode in AppearanceMode.values) ...[
           if (mode != AppearanceMode.values.first)
-            SizedBox(width: (pointer ? 8 : 14) - 2 * _ring),
+            const SizedBox(width: 14 - 2 * _ring),
           window(mode),
         ],
       ],
+    );
+  }
+}
+
+/// Kapy Notes as a small window in [palette]'s colours: the notes list with
+/// its traffic lights, and a page with a few lines and a result. With
+/// [right], its right half is drawn in that palette instead, as Auto is.
+class KapyWindowPicture extends StatelessWidget {
+  const KapyWindowPicture(this.palette, {super.key, this.right});
+
+  final CalcPalette palette;
+  final CalcPalette? right;
+
+  static const _lights = [
+    Color(0xFFFF5F57),
+    Color(0xFFFEBC2E),
+    Color(0xFF28C840),
+  ];
+
+  static Widget _window(CalcPalette p) {
+    final line = Color.alphaBlend(
+      p.textTertiary.withValues(alpha: 0.3),
+      p.editorBackground,
+    );
+    Widget bar(double width, double height, {double opacity = 1}) =>
+        FractionallySizedBox(
+          widthFactor: width,
+          alignment: Alignment.centerLeft,
+          child: Container(
+            height: height,
+            decoration: BoxDecoration(
+              color: line.withValues(alpha: opacity),
+              borderRadius: BorderRadius.circular(2),
+            ),
+          ),
+        );
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Expanded(
+          flex: 3,
+          child: ColoredBox(
+            color: p.sidebarBackground,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 5),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SizedBox(
+                    height: 3,
+                    child: ClipRect(
+                      child: OverflowBox(
+                        alignment: Alignment.centerLeft,
+                        maxWidth: double.infinity,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            for (final colour in _lights) ...[
+                              if (colour != _lights.first)
+                                const SizedBox(width: 2),
+                              DecoratedBox(
+                                decoration: BoxDecoration(
+                                  color: colour,
+                                  shape: BoxShape.circle,
+                                ),
+                                child: const SizedBox.square(dimension: 3),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 5),
+                  bar(0.8, 3),
+                  const SizedBox(height: 3),
+                  bar(0.6, 3),
+                ],
+              ),
+            ),
+          ),
+        ),
+        Expanded(
+          flex: 7,
+          child: ColoredBox(
+            color: p.editorBackground,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  bar(0.6, 4),
+                  const SizedBox(height: 4),
+                  bar(0.85, 3, opacity: 0.7),
+                  const SizedBox(height: 4),
+                  Row(
+                    children: [
+                      Expanded(flex: 3, child: bar(1, 3, opacity: 0.7)),
+                      const SizedBox(width: 3),
+                      Container(
+                        width: 12,
+                        height: 5,
+                        decoration: BoxDecoration(
+                          color: p.accent,
+                          borderRadius: BorderRadius.circular(9),
+                        ),
+                      ),
+                      const Spacer(),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final right = this.right;
+    if (right == null) return _window(palette);
+    return LayoutBuilder(
+      builder: (context, box) => Stack(
+        fit: StackFit.expand,
+        children: [
+          _window(palette),
+          Positioned(
+            top: 0,
+            bottom: 0,
+            right: 0,
+            width: box.maxWidth / 2,
+            child: ClipRect(
+              child: OverflowBox(
+                alignment: Alignment.centerRight,
+                minWidth: box.maxWidth,
+                maxWidth: box.maxWidth,
+                child: _window(right),
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -213,13 +346,14 @@ class ThemeSwatches extends StatelessWidget {
             onTap: () => onSelected(theme),
             customBorder: const CircleBorder(),
             child: Container(
-              width: size + 8,
-              height: size + 8,
+              width: size + 6,
+              height: size + 6,
+              margin: const EdgeInsets.symmetric(horizontal: 1),
               alignment: Alignment.center,
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
                 border: Border.all(
-                  color: chosen ? palette.accent : Colors.transparent,
+                  color: chosen ? palette.selectedBorder : Colors.transparent,
                   width: 1.5,
                 ),
               ),
@@ -240,9 +374,10 @@ class ThemeSwatches extends StatelessWidget {
               selected.label,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: pointer ? 13 : 15,
-                height: 18 / (pointer ? 13 : 15),
+              style: chromeStyle(
+                size: pointer ? 13 : 15,
+                line: pointer ? 15 : 20,
+                weight: AppWeight.regular,
                 color: palette.textSecondary,
               ),
             ),

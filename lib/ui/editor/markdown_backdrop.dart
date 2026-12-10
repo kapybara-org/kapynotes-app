@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/iconography.dart';
 import '../../core/theme.dart' show EditorMetrics;
+import 'markdown_editing.dart' show markdownTableMeetsText;
 import 'markdown_syntax.dart';
 import 'note_field.dart';
 import 'table_geometry.dart';
@@ -270,11 +271,7 @@ class RenderMarkdownBackdrop extends RenderBox {
     // Across the writing and the room its rows keep for the caret. On the
     // page, the column: the field runs on past it for attachments.
     final width = field.layout.width;
-    final right =
-        origin.dx +
-        (width == null
-            ? box.size.width
-            : math.min(width, EditorMetrics.columnWidth));
+    final right = origin.dx + (width ?? box.size.width);
     for (final block in _analysis.blocks) {
       if (!onScreen(block.start, block.end)) continue;
       if (block.kind == MarkdownBlockKind.quote && block.depth > 1) continue;
@@ -478,9 +475,9 @@ class RenderMarkdownBackdrop extends RenderBox {
   }
 
   /// A task's box: how far in from where its item starts, and how big.
-  /// The page's is Paper's 20px box with a 6px corner.
+  /// A 16px ring, as 2KEM-0 and 2IW2-0 draw it on the page and on a phone.
   static const double _boxInset = 0;
-  static const double _boxSide = 20;
+  static const double _boxSide = 16;
 
   /// Paper's link chip is 28 tall.
   static const double _chipHeight = 28;
@@ -613,19 +610,50 @@ class RenderMarkdownBackdrop extends RenderBox {
       bands.add((top: rowY(rows.$1), bottom: rowY(rows.$2), row: row));
     }
     if (bands.isEmpty) return;
+    // A line of words straight under the table sits a blank line below it,
+    // in room its last row's line keeps under the grid.
+    if (bands.last.row == table.rows.last &&
+        markdownTableMeetsText(_analysis.text, table)) {
+      final last = bands.removeLast();
+      bands.add((
+        top: last.top,
+        bottom: last.bottom - field.layout.rowHeight,
+        row: last.row,
+      ));
+    }
 
     // Paper's table: rows ruled across with no lines between columns, the
     // header on a panel, all in a rounded edge.
+    // A grid wider than its frame is seen through it, scrolled, and cut off at
+    // its edges, which is what shows there is more of it.
     final top = bands.first.top;
     final bottom = bands.last.bottom;
-    final width = geometry.width;
-    final grid = Rect.fromLTRB(left, top, left + width, bottom);
+    final frameLeft = left + geometry.frameLeft;
+    final grid = Rect.fromLTRB(
+      left + geometry.left,
+      top,
+      left + geometry.left + geometry.width,
+      bottom,
+    );
     final outline = RRect.fromRectAndRadius(grid, const Radius.circular(10));
     final lines = Paint()
       ..color = colors.panelBorder
       ..strokeWidth = 1;
 
+    final frame = Rect.fromLTRB(
+      frameLeft,
+      top - 1,
+      frameLeft + geometry.frameWidth,
+      bottom + 1,
+    );
+    final scrolls = geometry.maxScroll > 0;
+    if (scrolls) {
+      canvas.saveLayer(frame, Paint());
+    } else {
+      canvas.save();
+    }
     canvas
+      ..clipRect(frame)
       ..save()
       ..clipRRect(outline);
     for (final band in bands) {
@@ -656,20 +684,51 @@ class RenderMarkdownBackdrop extends RenderBox {
             canvas,
             Offset(
               x + TableGeometry.padding + math.max(0, dx),
-              band.top + (band.bottom - band.top - painter.height) / 2,
+              band.top +
+                  (band.bottom - band.top - geometry.rowHeight(band.row)) / 2 +
+                  geometry.wordsTop(band.row, painter.height),
             ),
           );
         }
         x += cellWidth;
       }
     }
+    canvas
+      ..restore()
+      ..drawRRect(
+        outline.deflate(0.5),
+        Paint()
+          ..color = colors.panelBorder
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1,
+      );
+    // A soft edge on each side the grid goes on past, so there is plainly
+    // more of it to scroll to.
+    if (scrolls) {
+      const fade = 28.0;
+      final gone = Paint()..blendMode = BlendMode.dstOut;
+      void soften(Rect edge, Alignment from) => canvas.drawRect(
+        edge,
+        gone
+          ..shader = LinearGradient(
+            begin: from,
+            end: -from,
+            colors: const [Color(0xFF000000), Color(0x00000000)],
+          ).createShader(edge),
+      );
+      if (geometry.scroll > 0) {
+        soften(
+          Rect.fromLTWH(frame.left, frame.top, fade, frame.height),
+          Alignment.centerLeft,
+        );
+      }
+      if (geometry.scroll < geometry.maxScroll) {
+        soften(
+          Rect.fromLTWH(frame.right - fade, frame.top, fade, frame.height),
+          Alignment.centerRight,
+        );
+      }
+    }
     canvas.restore();
-    canvas.drawRRect(
-      outline.deflate(0.5),
-      Paint()
-        ..color = colors.panelBorder
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1,
-    );
   }
 }

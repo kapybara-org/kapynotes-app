@@ -17,6 +17,9 @@ import 'note_lines.dart';
 /// line with an [inset] starts that far in from the column, and ends as far
 /// short of it. A line that wraps starts its later rows under its character
 /// at [hang], where its words begin after a list's marker or an indent.
+/// A line with [scrolls] is a code block's, whose opening fence's line
+/// starts at that offset: it runs on without wrapping, and the block's lines
+/// scroll sideways together when they run past the column (KAP-739).
 typedef LineSpan = ({
   InlineSpan span,
   List<PlaceholderDimensions> placeholders,
@@ -24,6 +27,7 @@ typedef LineSpan = ({
   double? row,
   double inset,
   int hang,
+  int? scrolls,
 });
 
 /// How the field draws its caret: [width] wide, [height] tall or a row of
@@ -41,7 +45,8 @@ typedef NoteCaret = ({
 
 /// What the lines draw besides their text: the selection, in
 /// [selectionColor] while it shows, the caret, in [caretColor] while it
-/// shows, and what a find in the note [found]. While [handles] are given, the
+/// shows, what a find in the note [found], and the [wash] over text an
+/// assistant just wrote. While [handles] are given, the
 /// lines holding the selection's ends lead them, for the selection handles to
 /// follow.
 typedef NoteMarks = ({
@@ -51,7 +56,13 @@ typedef NoteMarks = ({
   NoteCaret caret,
   ({LayerLink start, LayerLink end})? handles,
   NoteFound? found,
+  NoteWash? wash,
 });
+
+/// Text an assistant just wrote: [ranges], sorted and apart, each line of
+/// them filled in [color] under the writing, as a rounded band reaching a
+/// little past the words on either side.
+typedef NoteWash = ({List<TextRange> ranges, Color color});
 
 /// What a find in the note found: [ranges], sorted and apart, each filled
 /// in [color] under the writing, and the one at [current] in [currentColor],
@@ -233,6 +244,17 @@ class NoteLayout {
   /// offsets. Null, or null for a line, to fill the writing's own boxes.
   List<Rect>? Function(int line, TextRange selected)? selectionOf;
 
+  /// The shape the rects [selectionOf] gives for a line are cut to, in the
+  /// line's coordinates, such as a table's rounded edge; null for none.
+  RRect? Function(int line)? selectionClipOf;
+
+  /// Where a selection handle points, in the coordinates of the line holding
+  /// [offset], when its end of the selection is somewhere the writing doesn't
+  /// show, such as a table's edge: the start handle when [start], the end
+  /// handle otherwise. Null, or null for an offset, to point under the
+  /// writing as usual.
+  Offset? Function(int offset, {required bool start})? handleAt;
+
   /// Paragraphs of lines shown before, by what they draw, so that a line
   /// scrolled back into view, or moved by an edit above it, isn't laid out
   /// again. The least recently used go first.
@@ -267,11 +289,165 @@ class NoteLayout {
     ),
     handles: null,
     found: null,
+    wash: null,
   );
   set marks(NoteMarks value) {
     if (value == _marks) return;
+    final moved = value.selection.extent != _marks.selection.extent;
     _marks = value;
+    if (moved) revealSideways(value.selection.extentOffset);
     _sliver?.markNeedsPaint();
+  }
+
+  // Code blocks scrolled sideways (KAP-739).
+
+  /// How far each code block is scrolled sideways, by its first line.
+  final Map<int, double> _sideScroll = {};
+
+  /// How far each code block can scroll sideways, by its first line, until
+  /// the next edit, restyle or width.
+  final Map<int, double> _sideExtents = {};
+
+  /// The block the pointer is over, whose scrollbar shows.
+  int? _sideHovered;
+
+  /// The block whose scrollbar is being dragged, which shows its scrollbar
+  /// wherever the pointer goes.
+  int? get sideDragged => _sideDragged;
+  int? _sideDragged;
+  set sideDragged(int? block) {
+    if (block == _sideDragged) return;
+    _sideDragged = block;
+    _sliver?.markNeedsPaint();
+  }
+
+  /// Where the scrollbar painted last, in the coordinates of the line it
+  /// was painted with, for a pointer to find.
+  ({int block, RenderNoteLine line, Rect thumb, Rect track})? _sideBar;
+
+  /// The scrollbar's colour and thickness, as the app's scrollbars have them.
+  Color sideBarColor = const Color(0x66000000);
+  double sideBarThickness = 4;
+
+  /// Told when a block scrolls sideways, as what follows the caret must be.
+  VoidCallback? onSideScrolled;
+
+  /// The code block [line] belongs to, by its opening fence's line, when its
+  /// lines scroll sideways; see [LineSpan.scrolls].
+  int? sideBlockOf(int line) => switch (spanAt(line).scrolls) {
+    final from? => lines.lineAt(from),
+    null => null,
+  };
+
+  /// How far [block] is scrolled sideways.
+  double sideScrolled(int block) => _sideScroll[block] ?? 0;
+
+  /// How far [block] can scroll sideways: how much wider than the column
+  /// its widest line runs, its inset on both sides included.
+  double sideExtent(int block) {
+    final width = _width;
+    if (width == null) return 0;
+    return _sideExtents[block] ??= () {
+      final from = lines.startOf(block);
+      var widest = 0.0;
+      // From the opening fence's line, or the code under it while the fence
+      // is hidden.
+      var line = spanAt(block).scrolls == from ? block : block + 1;
+      for (; line < length && spanAt(line).scrolls == from; line++) {
+        if (paragraphOf(line) case final SideScrollTextPainter painter) {
+          widest = math.max(widest, painter.contentWidth);
+        }
+      }
+      return math.max(0.0, widest - width);
+    }();
+  }
+
+  /// Scrolls [block] sideways [by] pixels, as far as it goes, and says
+  /// whether it moved.
+  bool scrollSideways(int block, double by) =>
+      _scrollSidewaysTo(block, sideScrolled(block) + by);
+
+  bool _scrollSidewaysTo(int block, double to) {
+    final clamped = to.clamp(0.0, sideExtent(block));
+    if (clamped == sideScrolled(block)) return false;
+    _sideScroll[block] = clamped;
+    _sliver?.markNeedsPaint();
+    onSideScrolled?.call();
+    return true;
+  }
+
+  /// Scrolls the code block holding [offset] sideways, if one does, as
+  /// little as brings the caret at [offset] inside its panel.
+  void revealSideways(int offset) {
+    final width = _width;
+    if (width == null || offset < 0 || offset > lines.textLength) return;
+    final line = lines.lineAt(offset);
+    final block = sideBlockOf(line);
+    if (block == null) return;
+    final painter = paragraphOf(line);
+    if (painter is! SideScrollTextPainter) return;
+    final scrolled = sideScrolled(block);
+    final x =
+        painter
+            .getOffsetForCaret(
+              TextPosition(offset: offset - lines.startOf(line)),
+              Rect.zero,
+            )
+            .dx +
+        scrolled;
+    final room = painter.inset;
+    if (x < scrolled + room) {
+      _scrollSidewaysTo(block, x - room);
+    } else if (x > scrolled + width - room) {
+      _scrollSidewaysTo(block, x - width + room);
+    }
+  }
+
+  /// The code block that runs past the column under [global], a point on
+  /// screen, by its first line; null where there is none.
+  int? sideBlockAt(Offset global) {
+    final sliver = _sliver;
+    if (sliver == null || !sliver.attached || _width == null) return null;
+    for (var child = sliver.firstChild; child != null;) {
+      if (child is RenderNoteLine && child.hasSize) {
+        final local = child.globalToLocal(global);
+        if (local.dy >= 0 && local.dy < child.size.height) {
+          if (local.dx < 0 || local.dx > _width!) return null;
+          final block = sideBlockOf(child.line);
+          return block != null && sideExtent(block) > 0 ? block : null;
+        }
+      }
+      child = sliver.childAfter(child);
+    }
+    return null;
+  }
+
+  /// Shows the scrollbar of the code block under [global], a point on
+  /// screen, or none for null.
+  void hoverSideways(Offset? global) {
+    final block = global == null ? null : sideBlockAt(global);
+    if (block == _sideHovered) return;
+    _sideHovered = block;
+    _sliver?.markNeedsPaint();
+  }
+
+  /// The scrollbar under [global], a point on screen, with its block and
+  /// how far the block scrolls for each pixel the thumb moves; null where
+  /// there is none.
+  ({int block, double ratio})? sideBarAt(Offset global) {
+    final bar = _sideBar;
+    if (bar == null ||
+        !bar.line.attached ||
+        (bar.block != _sideHovered && bar.block != sideDragged)) {
+      return null;
+    }
+    final local = bar.line.globalToLocal(global);
+    if (!bar.track.inflate(4).contains(local)) return null;
+    final travel = bar.track.width - bar.thumb.width;
+    return (
+      block: bar.block,
+      ratio: travel <= 0 ? 0 : sideExtent(bar.block) / travel,
+    );
   }
 
   /// How wide the writing runs, once the sliver has been laid out.
@@ -315,31 +491,64 @@ class NoteLayout {
         (trailing?.below ?? 0);
   }
 
-  void edited(LineEdit edit) {
+  /// Where each scrolled code block's first line starts once `[start,
+  /// oldEnd)` of the text is `[start, newEnd)`, with how far it is
+  /// scrolled; asked before [lines] takes the edit, for [edited]. A block
+  /// whose first line the edit reaches into is left out.
+  Map<int, double> sideScrollAfter(int start, int oldEnd, int newEnd) => {
+    for (final MapEntry(key: block, value: by) in _sideScroll.entries)
+      if (lines.startOf(block) case final at when at < start || at >= oldEnd)
+        (at < start ? at : at - oldEnd + newEnd): by,
+  };
+
+  /// [sideScroll] is what [sideScrollAfter] said before the edit.
+  void edited(LineEdit edit, Map<int, double> sideScroll) {
     _spans.clear();
     _paragraphs.clear();
     _under.clear();
+    _sideExtents.clear();
+    // A block keeps its place sideways while it's written in, and follows
+    // its first line when lines above it come or go.
+    _sideScroll
+      ..clear()
+      ..addAll({
+        for (final MapEntry(key: at, value: by) in sideScroll.entries)
+          lines.lineAt(at): by,
+      });
+    if (_sideHovered case final hovered? when hovered > edit.line) {
+      _sideHovered = null;
+    }
     _heights?.apply(edit, _estimate);
     _sliver?._edited(edit);
   }
+
+  /// Lays the lines out again, as they stand.
+  void relayout() => _sliver?.markNeedsLayout();
 
   void restyled() {
     _spans.clear();
     _paragraphs.clear();
     _under.clear();
+    _sideExtents.clear();
     _sliver?.markNeedsLayout();
   }
 
   /// Scrolls [position] so that the note's last line ends at the bottom of
   /// the viewport, exactly, or [below] above it, measuring the last
-  /// screenful first. It scrolls as a jump does, so what follows the scroll
-  /// offset follows this too.
-  void jumpToEnd(ScrollPosition position, {double below = 0}) {
+  /// screenful first, and says whether it scrolled. It scrolls only when the
+  /// last line ends lower than that: scrolled further, into the room after
+  /// the note, the last line already shows. It scrolls as a jump does, so
+  /// what follows the scroll offset follows this too.
+  bool jumpToEnd(ScrollPosition position, {double below = 0}) {
     final sliver = _sliver;
-    if (_heights == null || sliver == null) return;
-    final end = endOffset(sliver.constraints, below: below);
+    if (_heights == null || sliver == null) return false;
+    final end =
+        sliver.constraints.precedingScrollExtent +
+        endOffset(sliver.constraints, below: below);
+    if (position.pixels >= end - precisionErrorTolerance) return false;
     sliver._anchor = null;
-    position.jumpTo(sliver.constraints.precedingScrollExtent + end);
+    position.jumpTo(end);
+    return true;
   }
 
   /// How far into the note it is scrolled when its last line ends at the
@@ -359,12 +568,28 @@ class NoteLayout {
   /// already there, rather than the one after.
   double? Function(SliverConstraints constraints)? revealOnLayout;
 
+  /// A line [revealOnLayout] placed by its estimated top, and that top: the
+  /// lines above it are still to be measured, and the scroll offset follows
+  /// them so the line stays where it was placed.
+  ({int line, double top})? revealAnchor;
+
+  /// How much of a viewport that tall is covered over its bottom, such as by
+  /// a keyboard on its way: the note's end shows on the bottom of what is
+  /// left above it.
+  double Function(double viewport)? coveredBelow;
+
+  /// Hears that the sliver moved the scroll offset itself while laying out,
+  /// to keep the note's end on the bottom, which a [ScrollPosition] makes
+  /// without telling its listeners.
+  VoidCallback? onEndKept;
+
   void _setWidth(double width) {
     if (width == _width) return;
     _width = width;
     _kept.clear();
     _paragraphs.clear();
     _under.clear();
+    _sideExtents.clear();
     final heights = _heights;
     if (heights == null) {
       _heights = LineHeights([
@@ -387,6 +612,7 @@ class NoteLayout {
   /// [line]'s paragraph laid out [width] wide, kept for the next time.
   TextPainter _laidOut(int line, double width) {
     final drawn = spanAt(line);
+    final block = sideBlockOf(line);
     final key = _Drawn(
       drawn.span,
       drawn.placeholders,
@@ -394,6 +620,7 @@ class NoteLayout {
       drawn.inset,
       drawn.hang,
       width,
+      block,
     );
     final kept = _kept.remove(key);
     if (kept != null) return _kept[key] = kept;
@@ -405,7 +632,21 @@ class NoteLayout {
         : drawn.span;
     final strutStyle = drawn.row == null ? strut : _forced(drawn.row!);
     final painter =
-        (drawn.inset == 0 && drawn.hang == 0
+        (block != null
+              ? SideScrollTextPainter(
+                  scrolled: () => sideScrolled(block),
+                  inset: scaler.scale(
+                    drawn.inset *
+                        strut.fontSize! *
+                        strut.height! /
+                        EditorMetrics.lineHeight,
+                  ),
+                  text: text,
+                  textDirection: TextDirection.ltr,
+                  strutStyle: strutStyle,
+                  textScaler: scaler,
+                )
+              : drawn.inset == 0 && drawn.hang == 0
               ? TextPainter(
                   text: text,
                   textDirection: TextDirection.ltr,
@@ -484,6 +725,7 @@ class _Drawn {
     this.inset,
     this.hang,
     this.width,
+    this.block,
   );
 
   final InlineSpan span;
@@ -493,6 +735,10 @@ class _Drawn {
   final int hang;
   final double width;
 
+  /// The code block whose sideways scroll the line follows, by its first
+  /// line; null for a line that wraps.
+  final int? block;
+
   @override
   bool operator ==(Object other) =>
       other is _Drawn &&
@@ -501,11 +747,19 @@ class _Drawn {
       other.inset == inset &&
       other.hang == hang &&
       other.width == width &&
+      other.block == block &&
       listEquals(other.placeholders, placeholders);
 
   @override
-  int get hashCode =>
-      Object.hash(span, row, inset, hang, width, Object.hashAll(placeholders));
+  int get hashCode => Object.hash(
+    span,
+    row,
+    inset,
+    hang,
+    width,
+    block,
+    Object.hashAll(placeholders),
+  );
 }
 
 /// A line's paragraph set [inset] in from both edges of its column: it wraps
@@ -637,6 +891,101 @@ class InsetTextPainter extends TextPainter {
   ];
 }
 
+/// A code block's line: laid out on one row however long it runs, and
+/// moved left by how far its block is [scrolled] sideways, everywhere it is
+/// drawn or asked about, so that it answers in its column's coordinates as
+/// a line that wraps does. It is as wide as its column; [contentWidth] is
+/// how far its writing runs.
+class SideScrollTextPainter extends InsetTextPainter {
+  SideScrollTextPainter({
+    required this.scrolled,
+    super.inset,
+    super.text,
+    super.textDirection,
+    super.strutStyle,
+    super.textScaler,
+  });
+
+  /// How far the line's block is scrolled sideways now.
+  final double Function() scrolled;
+
+  double _column = 0;
+
+  Offset get _by => Offset(-scrolled(), 0);
+
+  TextBox _moved(TextBox box) {
+    final dx = _by.dx;
+    return TextBox.fromLTRBD(
+      box.left + dx,
+      box.top,
+      box.right + dx,
+      box.bottom,
+      box.direction,
+    );
+  }
+
+  /// How wide the writing runs on its one row, its inset on both sides
+  /// included.
+  double get contentWidth => super.width;
+
+  @override
+  void layout({double minWidth = 0.0, double maxWidth = double.infinity}) {
+    _column = maxWidth;
+    super.layout();
+  }
+
+  @override
+  double get width => _column;
+
+  @override
+  Size get size => Size(width, height);
+
+  @override
+  List<TextBox>? get inlinePlaceholderBoxes =>
+      super.inlinePlaceholderBoxes?.map(_moved).toList();
+
+  @override
+  void paint(Canvas canvas, Offset offset) => super.paint(canvas, offset + _by);
+
+  @override
+  TextPosition getPositionForOffset(Offset offset) =>
+      super.getPositionForOffset(offset - _by);
+
+  @override
+  Offset getOffsetForCaret(TextPosition position, Rect caretPrototype) =>
+      super.getOffsetForCaret(position, caretPrototype) + _by;
+
+  @override
+  List<TextBox> getBoxesForSelection(
+    TextSelection selection, {
+    BoxHeightStyle boxHeightStyle = BoxHeightStyle.tight,
+    BoxWidthStyle boxWidthStyle = BoxWidthStyle.tight,
+  }) => [
+    for (final box in super.getBoxesForSelection(
+      selection,
+      boxHeightStyle: boxHeightStyle,
+      boxWidthStyle: boxWidthStyle,
+    ))
+      _moved(box),
+  ];
+
+  @override
+  List<LineMetrics> computeLineMetrics() => [
+    for (final line in super.computeLineMetrics())
+      LineMetrics(
+        hardBreak: line.hardBreak,
+        ascent: line.ascent,
+        descent: line.descent,
+        unscaledAscent: line.unscaledAscent,
+        height: line.height,
+        width: line.width,
+        left: line.left + _by.dx,
+        baseline: line.baseline,
+        lineNumber: line.lineNumber,
+      ),
+  ];
+}
+
 /// The note's lines in a scroll view, each one a widget of its own, laid
 /// out only where they show: in the viewport and its cache extent.
 class NoteSliver extends SliverMultiBoxAdaptorWidget {
@@ -696,6 +1045,13 @@ class RenderNoteSliver extends RenderSliverMultiBoxAdaptor {
   /// The first line in view at the last layout, and its top then.
   ({int line, double top})? _anchor;
 
+  /// How far into the note it was scrolled at the last layout with its end
+  /// on the bottom. A view no further than that was no view into the room
+  /// after the note, and the note getting shorter or the viewport taller
+  /// doesn't put it there: it keeps the end on the bottom, as before there
+  /// was room past it. Null after a reveal, which places the view itself.
+  double? _lastEnd;
+
   @override
   void attach(PipelineOwner owner) {
     super.attach(owner);
@@ -752,11 +1108,14 @@ class RenderNoteSliver extends RenderSliverMultiBoxAdaptor {
     if (target != null) {
       final moved = target - constraints.scrollOffset;
       if (moved.abs() > precisionErrorTolerance) {
-        _anchor = null;
+        _anchor = layout.revealAnchor;
+        _lastEnd = null;
         geometry = SliverGeometry(scrollOffsetCorrection: moved);
+        layout.revealAnchor = null;
         return;
       }
     }
+    layout.revealAnchor = null;
 
     final anchor = _anchor;
     if (anchor != null && anchor.line < count) {
@@ -769,6 +1128,22 @@ class RenderNoteSliver extends RenderSliverMultiBoxAdaptor {
     }
 
     final scrollOffset = constraints.scrollOffset;
+    final below =
+        layout.coveredBelow?.call(constraints.viewportMainAxisExtent) ?? 0;
+    final shown = constraints.viewportMainAxisExtent - below;
+    final lastEnd = _lastEnd;
+    if (lastEnd != null &&
+        scrollOffset <= lastEnd + precisionErrorTolerance &&
+        scrollOffset + 2 * shown >= heights.total) {
+      final end = layout.endOffset(constraints, below: below);
+      if (scrollOffset > end + precisionErrorTolerance) {
+        _anchor = null;
+        layout.onEndKept?.call();
+        geometry = SliverGeometry(scrollOffsetCorrection: end - scrollOffset);
+        return;
+      }
+    }
+
     final first = heights.lineAt(scrollOffset);
     final firstTop = heights.topOf(first);
     final cacheStart = scrollOffset + constraints.cacheOrigin;
@@ -865,6 +1240,7 @@ class RenderNoteSliver extends RenderSliverMultiBoxAdaptor {
       hasVisualOverflow: true,
     );
     _anchor = (line: first, top: firstTop);
+    _lastEnd = math.max(0, total - shown);
     childManager.didFinishLayout();
   }
 }
@@ -1056,6 +1432,56 @@ class RenderNoteLine extends RenderBox
     );
   }
 
+  /// Under a code block's last line, while the pointer is over a block that
+  /// runs past the column: a thin scrollbar in the panel's foot, as Kapy
+  /// AI's answers show one.
+  void _paintSideBar(Canvas canvas, Offset offset) {
+    final layout = _noteLayout;
+    final block = layout.sideBlockOf(_line);
+    if (block == null ||
+        (block != layout._sideHovered && block != layout.sideDragged)) {
+      return;
+    }
+    final last =
+        _line + 1 >= layout.length ||
+        layout.spanAt(_line + 1).scrolls != _span.scrolls;
+    if (!last) return;
+    final extent = layout.sideExtent(block);
+    if (extent <= 0) return;
+    final width = layout.width!;
+    // A hidden closing fence keeps a row of the panel's foot and the gap
+    // after it; the panel's foot is the room for the bar.
+    var bottom = size.height;
+    if (_line + 1 < layout.length) {
+      final next = layout.spanAt(_line + 1);
+      if (next.scrolls == null && next.row == EditorMetrics.codeCloseRow) {
+        final row = layout.paragraphOf(_line + 1).height;
+        bottom += EditorMetrics.codePanelBottom * row / next.row!;
+      }
+    }
+    final thickness = layout.sideBarThickness;
+    const margin = 10.0;
+    final track = Rect.fromLTRB(
+      margin,
+      bottom - 3 - thickness,
+      width - margin,
+      bottom - 3,
+    );
+    final length = math.max(24.0, track.width * width / (width + extent));
+    final left =
+        track.left +
+        (track.width - length) * layout.sideScrolled(block) / extent;
+    final thumb = Rect.fromLTWH(left, track.top, length, thickness);
+    layout._sideBar = (block: block, line: this, thumb: thumb, track: track);
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        thumb.shift(offset),
+        Radius.circular(thickness / 2),
+      ),
+      Paint()..color = layout.sideBarColor,
+    );
+  }
+
   @override
   void paint(PaintingContext context, Offset offset) {
     if (_span.folded) return;
@@ -1066,6 +1492,24 @@ class RenderNoteLine extends RenderBox
     final end = start + layout.lines[_line].length;
     final selection = marks.selection;
     final inked = <Rect>[];
+    // A code block's line scrolled sideways shows its writing only between
+    // the panel's paddings, which stay where they are as it goes under them.
+    final sideways = paragraph is SideScrollTextPainter;
+    if (sideways) {
+      context.canvas
+        ..save()
+        ..clipRect(
+          Rect.fromLTWH(
+            offset.dx + paragraph.inset,
+            offset.dy,
+            math.max(0.0, layout.width! - 2 * paragraph.inset),
+            size.height,
+          ),
+        );
+    }
+    if (marks.wash case final wash?) {
+      _paintWash(context.canvas, offset, wash, start, end);
+    }
     if (marks.found case final found?) {
       _paintFound(context.canvas, offset, found, start, end, inked);
     }
@@ -1101,7 +1545,7 @@ class RenderNoteLine extends RenderBox
             layout.width!,
           )
         : null;
-    if (caret != null && !marks.caret.aboveText) {
+    if (caret != null && !marks.caret.aboveText && !sideways) {
       _paintCaret(context.canvas, caret, offset, marks.caret, caretColor!);
     }
     if (inked.isEmpty) {
@@ -1131,6 +1575,10 @@ class RenderNoteLine extends RenderBox
       canvas.restore();
       canvas.restore();
     }
+    if (sideways) {
+      context.canvas.restore();
+      _paintSideBar(context.canvas, offset);
+    }
     paintInlineChildren(context, offset);
     // A widget draws over whatever is under it, so the selection over one
     // is drawn after it, as far as the widget reaches: no taller than its
@@ -1157,8 +1605,18 @@ class RenderNoteLine extends RenderBox
         fill!,
       );
     }
-    if (caret != null && marks.caret.aboveText) {
+    if (caret != null && (marks.caret.aboveText || sideways)) {
+      // A caret at either end of a code line sits in its padding, so it is
+      // clipped to the column rather than to the writing's room.
+      if (sideways) {
+        context.canvas
+          ..save()
+          ..clipRect(
+            Rect.fromLTWH(offset.dx, offset.dy, layout.width!, size.height),
+          );
+      }
       _paintCaret(context.canvas, caret, offset, marks.caret, caretColor!);
+      if (sideways) context.canvas.restore();
     }
     if (_leaderChild case final leader?) {
       context.paintChild(leader, offset + _leaderAt!);
@@ -1174,17 +1632,22 @@ class RenderNoteLine extends RenderBox
         extentOffset: math.min(selection.end, end) - start,
         affinity: selection.affinity,
       );
+      final at = layout.handleAt?.call(
+        first ? selection.start : selection.end,
+        start: first,
+      );
       context.pushLayer(
         LeaderLayer(
           link: link,
           offset:
               offset +
-              handlePointIn(
-                paragraph,
-                range,
-                start: first,
-                width: layout.width!,
-              ),
+              (at ??
+                  handlePointIn(
+                    paragraph,
+                    range,
+                    start: first,
+                    width: layout.width!,
+                  )),
         ),
         (context, offset) {},
         Offset.zero,
@@ -1196,6 +1659,58 @@ class RenderNoteLine extends RenderBox
     }
     if (selection.end >= start && selection.end <= end) {
       lead(handles.end, first: false);
+    }
+  }
+
+  /// Fills what [wash] covers on this line, [start] to [end] in the note,
+  /// a rounded band to a row, 8 px past the words on either side.
+  void _paintWash(
+    Canvas canvas,
+    Offset offset,
+    NoteWash wash,
+    int start,
+    int end,
+  ) {
+    final fill = Paint()..color = wash.color;
+    for (final range in wash.ranges) {
+      final from = math.max(range.start, start) - start;
+      final to = math.min(range.end, end) - start;
+      if (from >= to) continue;
+      final rows = <Rect>[];
+      final drawn =
+          _noteLayout.selectionOf?.call(
+            _line,
+            TextRange(start: from, end: to),
+          ) ??
+          [
+            for (final box in _paragraph!.getBoxesForSelection(
+              TextSelection(baseOffset: from, extentOffset: to),
+              boxHeightStyle: BoxHeightStyle.strut,
+            ))
+              box.toRect(),
+          ];
+      for (final rect in drawn) {
+        final row = rows.indexWhere((row) => (row.top - rect.top).abs() < 0.5);
+        if (row < 0) {
+          rows.add(rect);
+        } else {
+          rows[row] = rows[row].expandToInclude(rect);
+        }
+      }
+      for (final row in rows) {
+        canvas.drawRRect(
+          RRect.fromRectAndRadius(
+            Rect.fromLTRB(
+              row.left - 8,
+              row.top,
+              row.right + 8,
+              row.bottom,
+            ).shift(offset),
+            const Radius.circular(8),
+          ),
+          fill,
+        );
+      }
     }
   }
 
@@ -1257,8 +1772,15 @@ class RenderNoteLine extends RenderBox
     final length = layout.lines[_line].length;
     if (from == to) {
       // A blank line shows its line break selected as a selected space,
-      // which is how its paragraph is laid out.
+      // which is how its paragraph is laid out, unless the layout draws it.
       if (length == 0 && _line < layout.length - 1) {
+        final drawn = layout.selectionOf?.call(_line, TextRange.collapsed(0));
+        if (drawn != null) {
+          for (final rect in drawn) {
+            fillRect(rect.shift(offset));
+          }
+          return const [];
+        }
         for (final box in paragraph.getBoxesForSelection(
           const TextSelection(baseOffset: 0, extentOffset: 1),
           boxHeightStyle: BoxHeightStyle.strut,
@@ -1273,9 +1795,16 @@ class RenderNoteLine extends RenderBox
       TextRange(start: from, end: to),
     );
     if (drawn != null) {
+      final clip = layout.selectionClipOf?.call(_line);
+      if (clip != null) {
+        canvas
+          ..save()
+          ..clipRRect(clip.shift(offset));
+      }
       for (final rect in drawn) {
         fillRect(rect.shift(offset));
       }
+      if (clip != null) canvas.restore();
       return const [];
     }
     final widgets = _widgetOffsets;

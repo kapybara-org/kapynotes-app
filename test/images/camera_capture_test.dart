@@ -4,6 +4,7 @@ import 'package:camera_platform_interface/camera_platform_interface.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/core/platform.dart';
+import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/images/camera_capture.dart';
 import 'package:kapy_notes/images/image_picker.dart' show libraryFailedMessage;
 import 'package:material_ui/material_ui.dart';
@@ -49,6 +50,8 @@ void main() {
     List<XFile>? result;
     await tester.pumpWidget(
       MaterialApp(
+        // Its notices are the app's toasts, which take the app's palette.
+        theme: KapyTheme.light(),
         home: Builder(
           builder: (context) => Center(
             child: TextButton(

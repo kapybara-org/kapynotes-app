@@ -121,7 +121,7 @@ static void my_application_activate(GApplication* application) {
   g_autoptr(FlStandardMethodCodec) codec = fl_standard_method_codec_new();
   self->links_channel = fl_method_channel_new(messenger, "gtk/application",
                                               FL_METHOD_CODEC(codec));
-  self->session = desktop_session_new(messenger);
+  self->session = desktop_session_new(messenger, GTK_WIDGET(view));
   self->clipboard = rich_clipboard_new(messenger);
   self->region = system_region_new(messenger);
   self->shutdown = system_shutdown_new(messenger, application, window);

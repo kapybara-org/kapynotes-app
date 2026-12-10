@@ -44,6 +44,7 @@ class VoicePrefs extends ChangeNotifier {
   static const String _liveFoldedKey = 'voice.liveTextFolded.v1';
   static const String _removeNoiseKey = 'voice.removeNoise.v1';
   static const String _noiseOffKey = 'voice.noiseOff.v1';
+  static const String _noisePendingKey = 'voice.noisePending.v1';
 
   String? _language;
   bool _summarize = true;
@@ -74,6 +75,7 @@ class VoicePrefs extends ChangeNotifier {
   bool get liveTextFolded => _liveTextFolded;
   bool _removeNoise = false;
   Set<String> _noiseOff = const {};
+  Set<String> _noisePending = const {};
 
   /// ISO-639-1, or null for "let the provider work it out".
   ///
@@ -126,6 +128,10 @@ class VoicePrefs extends ChangeNotifier {
   /// is instant, and this is what says which of the two plays.
   bool isNoiseOff(String hash) => _noiseOff.contains(hash);
 
+  /// The recordings whose noise was being removed when the app last went
+  /// away, which the next launch carries on with.
+  Set<String> get noisePending => _noisePending;
+
   /// The consent version the user last said no to.
   ///
   /// Kept so the sheet is not put in front of them again on every recording.
@@ -168,6 +174,11 @@ class VoicePrefs extends ChangeNotifier {
     final noiseOff = _store.data[_noiseOffKey];
     _noiseOff = noiseOff is List ? {...noiseOff.whereType<String>()} : const {};
 
+    final pending = _store.data[_noisePendingKey];
+    _noisePending = pending is List
+        ? {...pending.whereType<String>()}
+        : const {};
+
     final terms = _store.data[_modelTermsKey];
     _modelTerms = terms is Map
         ? {
@@ -203,6 +214,16 @@ class VoicePrefs extends ChangeNotifier {
     _noiseOff = off ? {..._noiseOff, hash} : ({..._noiseOff}..remove(hash));
     _store.putNow(_noiseOffKey, _noiseOff.toList());
     notifyListeners();
+  }
+
+  /// Written at once, because what it is for is a launch after the app was
+  /// killed.
+  void setNoisePending(String hash, bool pending) {
+    if (pending == _noisePending.contains(hash)) return;
+    _noisePending = pending
+        ? {..._noisePending, hash}
+        : ({..._noisePending}..remove(hash));
+    _store.putNow(_noisePendingKey, _noisePending.toList());
   }
 
   set language(String? value) {

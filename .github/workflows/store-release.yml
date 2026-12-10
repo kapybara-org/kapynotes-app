@@ -21,6 +21,16 @@
 # ios_submit_only, which skips the build and upload (a build number can be
 # uploaded only once) and prepares and submits the build already there.
 #
+# With ios_hold_submit, the iOS job prepares the version (build attached,
+# What's New set, no phased release) and stops before review, leaving it in
+# Prepare for Submission so the listing can be edited by hand in App Store
+# Connect. It never swaps out an earlier version waiting for review: then it
+# defers, changing nothing. Once the listing is done, run this workflow again
+# with stores ios and ios_submit_only to send the version to review; that
+# re-attaches the same build and What's New and leaves the rest as edited.
+# ios_hold_submit with ios_submit_only prepares and holds a build that is
+# already uploaded.
+#
 # With android_upload_only, the Android build stops on Play's internal testing
 # track and is not sent to production. That is for a build that needs a Play
 # Console declaration first, such as a new foreground service permission: Play
@@ -101,6 +111,11 @@ on:
         required: false
         type: boolean
         default: false
+      ios_hold_submit:
+        description: iOS only. Prepare the version and stop before review, leaving it in Prepare for Submission for hand edits; submit later with ios_submit_only. Never swaps out a version waiting for review
+        required: false
+        type: boolean
+        default: false
       android_upload_only:
         description: Android only. Upload to internal testing and stop, without sending the build to production (for a build that needs a Play Console declaration first)
         required: false
@@ -137,7 +152,7 @@ jobs:
   # Cheap gate, with no secrets and no approval: a typo in the inputs fails
   # here, before anyone is asked to approve a run.
   verify:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -147,6 +162,7 @@ jobs:
         env:
           STORES: ${{ inputs.stores }}
           SUBMIT_ONLY: ${{ inputs.ios_submit_only }}
+          HOLD: ${{ inputs.ios_hold_submit }}
           UPLOAD_ONLY: ${{ inputs.android_upload_only }}
           PROMOTE_ONLY: ${{ inputs.android_promote_only }}
           DRY_RUN: ${{ inputs.android_promote_dry_run }}
@@ -154,6 +170,10 @@ jobs:
           set -euo pipefail
           if [ "$SUBMIT_ONLY" = true ] && [ "$STORES" != ios ]; then
             echo "::error::ios_submit_only needs stores set to ios"
+            exit 1
+          fi
+          if [ "$HOLD" = true ] && [ "$STORES" != ios ]; then
+            echo "::error::ios_hold_submit needs stores set to ios"
             exit 1
           fi
           if [ "$UPLOAD_ONLY" = true ] && [ "$STORES" != android ]; then
@@ -345,6 +365,7 @@ jobs:
           ASC_ISSUER_ID: ${{ secrets.ASC_APPSTORE_ISSUER_ID }}
           VER: ${{ inputs.version }}
           NOTES_FILE: ${{ inputs.ios_notes_file }}
+          HOLD: ${{ inputs.ios_hold_submit }}
         run: ASC_KEY_PATH="$KEY_DIR/AuthKey_$ASC_KEY_ID.p8" "$RUNNER_TEMP/asc/bin/python" packaging/asc_submit.py build
 
       # Exit 3 means an earlier version is in review or later, so nothing was
@@ -360,18 +381,21 @@ jobs:
           set -e
           if [ "$code" -eq 3 ]; then
             echo "deferred=true" >> "$GITHUB_OUTPUT"
-            echo "::warning title=Submission deferred::Build $BUILD of $VER is uploaded, but an earlier version is in review or later, so nothing was submitted. Once it is released, run Store release again with stores ios and ios_submit_only."
+            again="ios_submit_only"
+            where="in review or later"
+            if [ "$HOLD" = true ]; then again="ios_submit_only and ios_hold_submit"; where="waiting for review or later"; fi
+            echo "::warning title=Submission deferred::Build $BUILD of $VER is uploaded, but an earlier version is $where, so nothing was changed. Once it is released, run Store release again with stores ios and $again."
             {
               echo "### App Store submission deferred"
               echo
-              echo "Build $BUILD of $VER is uploaded and processed. An earlier version is in review or later, so nothing was changed in App Store Connect. Once that version is released, run Store release again from this branch with stores \`ios\` and \`ios_submit_only\` checked."
+              echo "Build $BUILD of $VER is uploaded and processed. An earlier version is $where, so nothing was changed in App Store Connect. Once that version is released, run Store release again from this branch with stores \`ios\` and $again checked."
             } >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
           exit "$code"
 
       - name: Submit for review
-        if: steps.prepare.outputs.deferred != 'true'
+        if: steps.prepare.outputs.deferred != 'true' && !inputs.ios_hold_submit
         env: *asc
         run: ASC_KEY_PATH="$KEY_DIR/AuthKey_$ASC_KEY_ID.p8" "$RUNNER_TEMP/asc/bin/python" packaging/asc_submit.py submit
 
@@ -379,6 +403,15 @@ jobs:
         if: steps.prepare.outputs.deferred != 'true'
         env: *asc
         run: ASC_KEY_PATH="$KEY_DIR/AuthKey_$ASC_KEY_ID.p8" "$RUNNER_TEMP/asc/bin/python" packaging/asc_submit.py status
+
+      - name: Say the version is held
+        if: steps.prepare.outputs.deferred != 'true' && inputs.ios_hold_submit
+        run: |
+          {
+            echo "### $VERSION ($BUILD) is held in Prepare for Submission"
+            echo
+            echo "The build is attached, What's New is set and there is no phased release. Nothing was sent for review. Once the listing is edited in App Store Connect, run Store release again from this branch with stores \`ios\` and \`ios_submit_only\` checked."
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Remove the API key
         if: always()
@@ -388,7 +421,7 @@ jobs:
     needs: verify
     if: inputs.stores != 'ios'
     environment: store-release
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -409,11 +442,16 @@ jobs:
           cache: false
 
       - run: flutter pub get --enforce-lockfile
+
+      # The NDK Flutter asks for, with retries, before Gradle fetches it once
+      # with none (KAP-832).
+      - run: bash tool/ci/android_ndk.sh
         if: ${{ !inputs.android_promote_only }}
 
       # flutter_gemma's build hook fetches its native libraries from GitHub
       # once, with no retry; this fetches them first, with retries (KAP-320).
       - run: bash tool/ci/gemma_natives.sh android_arm64
+        if: ${{ !inputs.android_promote_only }}
 
       # key.properties is gitignored and read by android/app/build.gradle.kts.
       # The alias is fixed at "upload", the alias of the Mac's keystore.

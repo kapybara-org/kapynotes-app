@@ -17,6 +17,7 @@ VoiceRecordingSession session({
   bool finishing = false,
   bool starting = false,
   bool silent = false,
+  Duration? heldAt,
 }) => VoiceRecordingSession(
   noteId: 'note-1',
   level: level,
@@ -27,11 +28,15 @@ VoiceRecordingSession session({
   finishing: finishing,
   starting: starting,
   silent: silent,
+  heldAt: heldAt,
 );
 
 Widget harness(
   VoiceRecordingSession value, {
   Brightness brightness = Brightness.dark,
+  VoidCallback? onCancel,
+  VoidCallback? onKeep,
+  VoidCallback? onChooseMicrophone,
 }) => MaterialApp(
   theme: brightness == Brightness.dark ? KapyTheme.dark() : KapyTheme.light(),
   home: Scaffold(
@@ -41,8 +46,10 @@ Widget harness(
         session: value,
         onPause: () {},
         onResume: () {},
-        onCancel: () {},
+        onCancel: onCancel ?? () {},
         onStop: () {},
+        onKeep: onKeep ?? () {},
+        onChooseMicrophone: onChooseMicrophone ?? () {},
       ),
     ),
   ),
@@ -141,9 +148,66 @@ void main() {
 
   group('a silent microphone (KAP-424)', () {
     for (final width in [600.0, 320.0]) {
-      testWidgets('is told in words, whole, at ${width.toInt()} px', (
+      testWidgets('stops the clock and asks, whole, at ${width.toInt()} px', (
         tester,
       ) async {
+        tester.view.physicalSize = Size(width, 200);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        final chosen = <String>[];
+
+        await tester.pumpWidget(
+          harness(
+            session(
+              elapsed: const Duration(seconds: 40),
+              silent: true,
+              heldAt: const Duration(seconds: 5),
+            ),
+            onCancel: () => chosen.add('discard'),
+            onKeep: () => chosen.add('keep'),
+            onChooseMicrophone: () => chosen.add('microphone'),
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 200));
+
+        final status = find.text('No sound coming in');
+        expect(status, findsOneWidget);
+        expect(
+          tester.renderObject<RenderParagraph>(status).didExceedMaxLines,
+          isFalse,
+          reason: 'cut short to an ellipsis',
+        );
+        // The clock stays where the silence was found, not where the
+        // recording underneath has got to.
+        expect(find.text('0:05'), findsOneWidget);
+        expect(find.text('0:40'), findsNothing);
+        expect(find.byKey(const ValueKey('recording-stop')), findsNothing);
+        expect(find.byKey(const ValueKey('recording-waveform')), findsNothing);
+        expect(tester.takeException(), isNull);
+        expect(
+          tester
+              .getSemantics(find.byType(VoiceRecordingBar))
+              .getSemanticsData()
+              .flagsCollection
+              .isLiveRegion,
+          isTrue,
+        );
+        expect(
+          tester
+              .getSemantics(find.byType(VoiceRecordingBar))
+              .getSemanticsData()
+              .label,
+          'No sound coming in, 0:05',
+        );
+
+        await tester.tap(find.text('Keep recording'));
+        await tester.tap(find.text('Choose microphone'));
+        await tester.tap(find.text('Discard'));
+        expect(chosen, ['keep', 'microphone', 'discard']);
+      });
+
+      testWidgets('kept on, is still told in words, whole, at '
+          '${width.toInt()} px', (tester) async {
         tester.view.physicalSize = Size(width, 100);
         tester.view.devicePixelRatio = 1;
         addTearDown(tester.view.reset);
@@ -153,7 +217,7 @@ void main() {
         );
         await tester.pump(const Duration(milliseconds: 200));
 
-        final status = find.text('Microphone is silent');
+        final status = find.text('No sound coming in');
         expect(status, findsOneWidget);
         expect(find.text('Recording'), findsNothing);
         expect(
@@ -163,16 +227,69 @@ void main() {
         );
         expect(find.text('0:04'), findsOneWidget);
         expect(find.byKey(const ValueKey('recording-stop')), findsOneWidget);
+        // Told once, as the clock stopped: kept on, it would be spoken again
+        // with every second.
         expect(
           tester
               .getSemantics(find.byType(VoiceRecordingBar))
               .getSemanticsData()
               .flagsCollection
               .isLiveRegion,
-          isTrue,
+          isFalse,
         );
       });
     }
+
+    testWidgets('says the same while held, however long the silence', (
+      tester,
+    ) async {
+      String label() => tester
+          .getSemantics(find.byType(VoiceRecordingBar))
+          .getSemanticsData()
+          .label;
+      for (final seconds in [5, 6, 30]) {
+        await tester.pumpWidget(
+          harness(
+            session(
+              elapsed: Duration(seconds: seconds),
+              silent: true,
+              heldAt: const Duration(seconds: 5),
+            ),
+          ),
+        );
+        expect(label(), 'No sound coming in, 0:05');
+      }
+    });
+
+    testWidgets('on a phone, the choices share one line and open Settings', (
+      tester,
+    ) async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
+      tester.view.physicalSize = const Size(390, 200);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+
+      await tester.pumpWidget(
+        harness(
+          session(
+            elapsed: const Duration(seconds: 9),
+            silent: true,
+            heldAt: const Duration(seconds: 5),
+          ),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 200));
+
+      expect(tester.takeException(), isNull);
+      expect(find.text('Choose microphone'), findsNothing);
+      final discard = tester.getCenter(find.text('Discard'));
+      final settings = tester.getCenter(find.text('Open Settings'));
+      final keep = tester.getCenter(find.text('Keep recording'));
+      expect(settings.dy, discard.dy);
+      expect(keep.dy, discard.dy);
+      expect(discard.dx, lessThan(settings.dx));
+      expect(settings.dx, lessThan(keep.dx));
+    });
   });
 
   testWidgets('says nothing of recording until the microphone has started', (

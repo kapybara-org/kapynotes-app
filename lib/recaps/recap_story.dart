@@ -1,6 +1,4 @@
 import '../ai/kapy_ai.dart';
-import '../data/note_attachment.dart';
-import '../speech/moments.dart';
 import '../ui/sidebar_timestamp.dart';
 import 'recap_lines.dart';
 import 'recap_material.dart';
@@ -11,12 +9,8 @@ import 'recap_record.dart';
 enum RecapCard {
   cover,
   numbers,
-  week,
   calendar,
-  highlights,
   topics,
-  tasks,
-  voice,
   months,
   moments,
   line,
@@ -49,7 +43,6 @@ class RecapStory {
     required this.lines,
     this.done = const [],
     this.open = const [],
-    this.voice,
     this.wordsGone = false,
     this.chat,
     this.dropped = false,
@@ -57,20 +50,18 @@ class RecapStory {
   });
 
   /// The recap [chat] holds, its newest answer read again against [now], the
-  /// period's material as it is today: a highlight or a quote of a note that
+  /// period's material as it is today: a highlight of a note that
   /// has been hidden, archived or deleted since is dropped, and so is a task
   /// in one, and so is every other line of Kapy AI's that names one: [gone] holds
   /// the titles of the period's notes hidden or archived since, and the
-  /// titles its highlights and quote name that [now] no longer holds are
-  /// added to it.
+  /// titles its highlights name that [now] no longer holds are added to it.
   ///
   /// A line can tell of a note without naming it, so where a note one of
   /// the recap's parts may have read was hidden or deleted after it was
   /// made, or less than [recapHideGrace] before, every
   /// line no part can be told from is dropped too: the title, the topics,
   /// the line of the year and what's next. So are a year's moments of that
-  /// part's months, and the highlights and the quote of any note that part
-  /// may have read. Archiving a note takes nothing out this way.
+  /// part's months, and the highlights of any note that part may have read. Archiving a note takes nothing out this way.
   ///
   /// Which parts may have read such a note, the record's filters alone
   /// say, whatever day the note shows on now: first the one of every note
@@ -93,9 +84,7 @@ class RecapStory {
         if (_named.firstMatch(recapShown(line).replaceAll('**', ''))
             case final match?)
           if (match[1]!.trim().replaceAll(_quotes, '').toLowerCase()
-              case final title
-              when !readable.notes.containsKey(title) &&
-                  !readable.voices.containsKey(title))
+              case final title when !readable.notes.containsKey(title))
             title,
     }..remove('');
     final lines = readRecapLines(
@@ -151,17 +140,12 @@ class RecapStory {
               for (final it in lines.highlights)
                 if (!drops(it.noteId)) it,
             ],
-            quote: switch (lines.quote) {
-              final quote? when !drops(quote.noteId) => quote,
-              _ => null,
-            },
             moments: [
               for (final moment in lines.moments)
                 if (!dropsMonth(moment.month)) moment,
             ],
           );
 
-    final quote = kept.quote;
     int worded(Iterable<String> lines) => lines
         .where(
           (line) => _worded.hasMatch(recapShown(line).replaceAll('**', '')),
@@ -188,14 +172,6 @@ class RecapStory {
               pruned.any((answer) => worded(answer.text.split('\n')) > 0)),
       done: words(RecapSource.taskDone, record.numbers.done),
       open: words(RecapSource.taskOpen, record.numbers.open),
-      voice: quote == null
-          ? null
-          : [
-              for (final item in now.items)
-                if (item.note.id == quote.noteId &&
-                    item.voice?.hash == quote.hash)
-                  item.voice!,
-            ].firstOrNull,
     );
   }
 
@@ -205,9 +181,6 @@ class RecapStory {
   /// The words of the tasks done and still open that the recap lists.
   final List<String> done;
   final List<String> open;
-
-  /// The recording [RecapLines.quote] is from.
-  final NoteVoiceRef? voice;
 
   /// Whether every word Kapy AI wrote was left out because notes it may
   /// have come from are hidden or gone now, here or when an earlier opening
@@ -233,36 +206,17 @@ class RecapStory {
   RecapNumbers get numbers => record.numbers;
   RecapKind get kind => period.kind;
 
-  /// "Recap · Wed 19", "Recap · 17–23 Nov", "Recap · November", "Recap ·
-  /// 2026".
+  /// "Recap · November" or "Recap · 2026".
   String get name => recapTitle(period);
 
   /// The cover's title: Kapy AI's, or a plain one where it gave none.
   String get title =>
-      lines.title ??
-      switch (kind) {
-        RecapKind.day => 'Your day',
-        RecapKind.week => 'Your week',
-        RecapKind.month => 'Your month',
-        RecapKind.year => 'Your year',
-      };
+      lines.title ?? (kind == RecapKind.year ? 'Your year' : 'Your month');
 
   /// The cards, in order, leaving out any with nothing to show.
   List<RecapCard> get cards => [
     RecapCard.cover,
     ...switch (kind) {
-      RecapKind.day => [
-        RecapCard.numbers,
-        if (lines.highlights.isNotEmpty) RecapCard.highlights,
-        if (done.isNotEmpty || open.isNotEmpty) RecapCard.tasks,
-        if (lines.quote != null) RecapCard.voice,
-      ],
-      RecapKind.week => [
-        RecapCard.week,
-        if (topics.isNotEmpty || lines.highlights.isNotEmpty)
-          RecapCard.highlights,
-      ],
-      RecapKind.month => [RecapCard.calendar, RecapCard.topics],
       RecapKind.year => [
         RecapCard.numbers,
         RecapCard.months,
@@ -270,6 +224,7 @@ class RecapStory {
         if (lines.moments.isNotEmpty) RecapCard.moments,
         if (lines.line != null) RecapCard.line,
       ],
+      _ => [RecapCard.calendar, RecapCard.topics],
     },
     RecapCard.closing,
   ];
@@ -318,26 +273,12 @@ class RecapStory {
     return null;
   }
 
-  /// The day's numbers set beside the day before's: "2 more notes than Tue
-  /// 18".
-  String get comparison {
-    final notes = numbers.counts.notes;
-    final before = numbers.previous.notes;
-    final label = SidebarTimestamp.weekdayAndDay(period.previous.first);
-    final diff = notes - before;
-    if (diff == 0) return 'As many notes as $label.';
-    final count = diff.abs();
-    return '$count ${diff > 0 ? 'more' : 'fewer'} '
-        '${count == 1 ? 'note' : 'notes'} than $label.';
-  }
-
   /// One normal note holding the recap's words, and the notes it names. It
   /// is read from this story, so a note hidden since it was made is never in
   /// it.
   RecapNote get note {
     final counts = numbers.counts;
     final topics = this.topics;
-    final quote = lines.quote;
     String topic(RecapTopicRow row) => [
       '- ${_plainLine(row.name)}',
       if (row.notes case final notes?) ' (${_count(notes, 'note', 'notes')})',
@@ -366,11 +307,6 @@ class RecapStory {
             '- ${SidebarTimestamp.monthName(DateTime(2000, moment.month))}: '
                 '${_plainLine(moment.line)}',
         ]),
-        ...part('From a voice note', [
-          if (quote != null)
-            '- ${_plainLine(quote.title)}, at '
-                '${formatVoiceDuration(quote.at)}: “${_plainLine(quote.line)}”',
-        ]),
         ...part('Line of the year', [
           if (lines.line case final line?) '- ${_plainLine(line)}',
         ]),
@@ -382,20 +318,14 @@ class RecapStory {
           if (lines.next case final next?) '- ${_plainLine(next)}',
         ]),
       ].join('\n'),
-      names: {
-        for (final it in lines.highlights) it.noteId,
-        ?quote?.noteId,
-      }.toList(),
+      names: {for (final it in lines.highlights) it.noteId}.toList(),
     );
   }
 
   /// What the closing card's line is about.
-  String get closingLabel => switch (kind) {
-    RecapKind.day => 'What’s next',
-    RecapKind.week => 'Next week',
-    RecapKind.month => SidebarTimestamp.monthName(period.next.first),
-    RecapKind.year => 'Into ${period.first.year + 1}',
-  };
+  String get closingLabel => kind == RecapKind.year
+      ? 'Into ${period.first.year + 1}'
+      : SidebarTimestamp.monthName(period.next.first);
 }
 
 /// [story]'s chat with what it shows now as its newest answer, when it left
@@ -428,22 +358,30 @@ class RecapNote {
   final List<String> names;
 }
 
-/// [minutes] as a recap says it: "12 minutes", "3 h 20", "31 hours".
+/// [minutes] as a recap says it: "12 minutes", "3 h 20", "31 hours", each
+/// number held to its unit by a no-break space so a line never splits it.
 String recapDuration(int minutes) {
-  if (minutes < 60) return _count(minutes, 'minute', 'minutes');
+  if (minutes < 60) return _joined(minutes, 'minute', 'minutes');
   final hours = minutes ~/ 60;
   final rest = minutes % 60;
-  if (rest == 0) return _count(hours, 'hour', 'hours');
-  return '$hours h $rest';
+  if (rest == 0) return _joined(hours, 'hour', 'hours');
+  return recapHoursAndMinutes(hours, rest);
 }
 
+/// "3 h 20", with no-break spaces.
+String recapHoursAndMinutes(int hours, int minutes) =>
+    '$hours\u00A0h\u00A0$minutes';
+
+String _joined(int n, String one, String many) =>
+    '${_figures(n)}\u00A0${n == 1 ? one : many}';
+
 final RegExp _named = RegExp(
-  r'^(?:[-*•]|\d+[.)])?\s*(?:HIGHLIGHT|QUOTE)\s*:([^|]*)\|',
+  r'^(?:[-*•]|\d+[.)])?\s*HIGHLIGHT\s*:([^|]*)\|',
   caseSensitive: false,
 );
 
 final RegExp _worded = RegExp(
-  r'^(?:[-*•]|\d+[.)])?\s*(?:TITLE|HIGHLIGHT|QUOTE|TOPIC|MOMENT|LINE|NEXT)\s*:',
+  r'^(?:[-*•]|\d+[.)])?\s*(?:TITLE|HIGHLIGHT|TOPIC|MOMENT|LINE|NEXT)\s*:',
   caseSensitive: false,
 );
 

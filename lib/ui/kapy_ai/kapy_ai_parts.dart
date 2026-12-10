@@ -4,6 +4,7 @@ import '../../ai/kapy_ai.dart';
 import '../../core/platform.dart';
 import '../../core/theme.dart';
 import '../compact_icon_button.dart';
+import '../side_panel.dart';
 
 /// The pieces every part of Kapy AI is drawn with: the few colours the
 /// palette does not already name in both themes, its type, its buttons and
@@ -19,10 +20,39 @@ extension KapyAiColors on CalcPalette {
   /// The question bubble, the chip, a pressed button and the open chat.
   Color get kapyHighlight => _dark ? separator : controlBackground;
 
+  /// A card's half-point ring: #FFFFFF12 dark and #0000000F light.
+  Color get kapyCardEdge =>
+      _dark ? const Color(0x12FFFFFF) : const Color(0x0F000000);
+
   /// Errors and Delete: the design's red, #EB534E dark and #C0332E light.
   Color get kapyRed =>
       _dark ? const Color(0xFFEB534E) : const Color(0xFFC0332E);
 }
+
+/// What a question's bubble and a picked chip are filled with: the raised
+/// grey beside the page, and the card's colour on the floating panel, whose
+/// well is that same grey.
+Color kapyRaisedFill(BuildContext context) => SidePanelDock.floats(context)
+    ? context.palette.cardBackground
+    : context.palette.controlBackground;
+
+/// Refine D's card: the card colour, a half-point ring and, in light, a
+/// soft shadow under it. The notes an answer read, the composer, and a
+/// phone's groups of chats and its ask box.
+BoxDecoration kapyCard(CalcPalette palette, {double radius = AppRadii.card}) =>
+    BoxDecoration(
+      color: palette.cardBackground,
+      borderRadius: BorderRadius.circular(radius),
+      boxShadow: [
+        if (palette.brightness == Brightness.light)
+          const BoxShadow(
+            color: Color(0x0A000000),
+            offset: Offset(0, 1),
+            blurRadius: 2,
+          ),
+        BoxShadow(color: palette.kapyCardEdge, spreadRadius: 0.5),
+      ],
+    );
 
 /// The interface face at [size] on a [line] px line.
 TextStyle kapyText(
@@ -50,6 +80,10 @@ String get kapyDeviceWord => AppPlatform.isMacOS
     ? 'phone'
     : 'computer';
 
+/// "this Mac", "this PC": how a sentence names the computer or phone.
+String get kapyThisDevice =>
+    AppPlatform.isWindows ? 'this PC' : 'this $kapyDeviceWord';
+
 /// Gigabytes to one decimal, the way the download is spoken of: "2.6".
 String kapyGigabytes(int bytes) => (bytes / 1000000000).toStringAsFixed(1);
 
@@ -76,16 +110,63 @@ const kapyAiExamples = [
   'Summarise what I wrote yesterday',
 ];
 
-/// [chats] whose title holds [query], newest first.
+/// [chats] that hold every word of [query], in the title or anywhere in a
+/// question or an answer, newest first.
 List<KapyChat> kapyChatsMatching(List<KapyChat> chats, String query) {
-  final words = query.trim().toLowerCase();
-  return chats
-      .where((chat) => chat.title.toLowerCase().contains(words))
-      .toList()
+  final words = _searchWords(query);
+  bool holds(KapyChat chat) {
+    final title = chat.title.toLowerCase();
+    final said = [
+      for (final message in chat.messages) message.text.toLowerCase(),
+    ];
+    return words.every(
+      (word) => title.contains(word) || said.any((text) => text.contains(word)),
+    );
+  }
+
+  return chats.where(holds).toList()
     ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
 }
 
-/// [chats] whose title holds [query], newest first, under Today, Yesterday,
+/// Where [chat] says what was searched for, when its title doesn't: the
+/// first question or answer that holds a word of [query], on one line and cut
+/// to the words around it. Null without a search, or when the title matches.
+String? kapyChatMatchLine(KapyChat chat, String query) {
+  final words = _searchWords(query);
+  if (words.isEmpty) return null;
+  final title = chat.title.toLowerCase();
+  if (words.every(title.contains)) return null;
+  for (final message in chat.messages) {
+    final text = message.text
+        .replaceAllMapped(RegExp(r'\[([^\]]*)\]\([^)]*\)'), (link) => link[1]!)
+        .replaceAll(RegExp(r'^\s*(?:[-+]|\d+[.)])\s+', multiLine: true), '')
+        .replaceAll(RegExp(r'[*_#>`|]+'), '')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+    final lower = text.toLowerCase();
+    for (final word in words) {
+      final at = lower.indexOf(word);
+      if (at < 0) continue;
+      var start = 0;
+      if (at > _matchLead) {
+        final space = text.indexOf(' ', at - _matchLead);
+        start = space < 0 || space >= at ? at - _matchLead : space + 1;
+      }
+      return [if (start > 0) '…', text.substring(start)].join();
+    }
+  }
+  return null;
+}
+
+/// How much of what comes before a match its line keeps.
+const _matchLead = 24;
+
+List<String> _searchWords(String query) => [
+  for (final word in query.toLowerCase().split(RegExp(r'\s+')))
+    if (word.isNotEmpty) word,
+];
+
+/// [chats] that match [query], newest first, under Today, Yesterday,
 /// Previous 7 days and then each month, with its year when it is not this
 /// one, as the panel lists them.
 Map<String, List<KapyChat>> kapyChatGroups(
@@ -93,10 +174,10 @@ Map<String, List<KapyChat>> kapyChatGroups(
   required String query,
   required DateTime now,
 }) {
-  final today = DateTime(now.year, now.month, now.day);
+  final today = DateTime.utc(now.year, now.month, now.day);
   String groupOf(DateTime when) {
     final days = today
-        .difference(DateTime(when.year, when.month, when.day))
+        .difference(DateTime.utc(when.year, when.month, when.day))
         .inDays;
     if (days <= 0) return 'Today';
     if (days == 1) return 'Yesterday';
@@ -112,8 +193,11 @@ Map<String, List<KapyChat>> kapyChatGroups(
   return groups;
 }
 
-/// "9 Oct", with the year only when it is not this one.
-String kapyDay(DateTime day, DateTime now) => [
+/// "Today", or "9 Oct" with the year only when it is not this one.
+String kapyDay(DateTime day, DateTime now) =>
+    DateUtils.isSameDay(day, now) ? 'Today' : _kapyDate(day, now);
+
+String _kapyDate(DateTime day, DateTime now) => [
   '${day.day} ${kapyMonths[day.month - 1].substring(0, 3)}',
   if (day.year != now.year) '${day.year}',
 ].join(' ');
@@ -139,8 +223,15 @@ String kapyAccountName(KapyAccountKind kind) => switch (kind) {
   KapyAccountKind.openRouter => 'Your key',
 };
 
+/// The account's name in Settings, where a key is "Your own AI account".
+String kapyAccountTitle(KapyAccountKind kind) =>
+    kind == KapyAccountKind.openRouter
+    ? 'Your own AI account'
+    : kapyAccountName(kind);
+
 /// The 28 px button of a notice, a confirmation and the key field: sage when
-/// it is the one thing to do, a red tint for Delete, an outline otherwise.
+/// it is the one thing to do, a red tint for Delete, an outline otherwise, and
+/// plain words when it is one way among several beside the main one.
 class KapyAiButton extends StatelessWidget {
   const KapyAiButton(
     this.label, {
@@ -148,12 +239,14 @@ class KapyAiButton extends StatelessWidget {
     required this.onPressed,
     this.filled = false,
     this.destructive = false,
+    this.quiet = false,
   });
 
   final String label;
   final VoidCallback? onPressed;
   final bool filled;
   final bool destructive;
+  final bool quiet;
 
   @override
   Widget build(BuildContext context) {
@@ -173,7 +266,7 @@ class KapyAiButton extends StatelessWidget {
             tapTargetSize: MaterialTapTargetSize.shrinkWrap,
             foregroundColor: foreground,
             disabledForegroundColor: palette.textTertiary,
-            side: filled || destructive
+            side: filled || destructive || quiet
                 ? null
                 : BorderSide(color: palette.separator),
             shape: RoundedRectangleBorder(

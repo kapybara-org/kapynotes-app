@@ -1434,6 +1434,19 @@ final _shortcutMarker = RegExp(
   r'^[ \t]*(?:> ?)*(#{1,6}|[-*+]|[0-9]{1,9}[.)]|>|\[[ xX]?\])$',
 );
 
+/// A bullet or a number typed at the start of a list item: `- -`, `2. -`,
+/// `- 1.`. It turns the item into one of its own kind, at the same depth,
+/// rather than nesting a list inside it; Tab is how an item goes deeper.
+final _markerInItem = RegExp(
+  r'^([ \t]*(?:> ?)*)(?:[-*+]|[0-9]{1,9}[.)]) ([-*+]|[0-9]{1,9}[.)])$',
+);
+
+/// A task's box typed at the start of a numbered item, or of a bullet typed
+/// at the start of a bulleted one: `2. [ ]`, `2. - [x]`, `- - [ ]`.
+final _taskInItem = RegExp(
+  r'^([ \t]*(?:> ?)*)(?:[-*+] [-*+]|[0-9]{1,9}[.)](?: [-*+])?) (\[[ xX]?\])$',
+);
+
 /// A line that opens a fenced code block, from its first column.
 final _fenceLine = RegExp(r'^ {0,3}(?:`{3,}[^`]*|~{3,}.*)$');
 
@@ -1452,6 +1465,11 @@ String _escaped(String marker) {
 /// * A space after a marker at the start of a line — `# `, `- `, `* `,
 ///   `+ `, `1. `, `> ` — is left as typed, since markdown already reads it
 ///   as structure. `[] `, `[ ] ` and `[x] ` become a task, ticked for `x`.
+///   Typed at the start of a list item, as `- [ ] ` is on the line Return
+///   continued a list with, they make that item the task, in place of its
+///   bullet or number, rather than a task inside it. A bullet or a number
+///   typed there does the same: `- ` on the empty item Return left keeps it
+///   one bullet at its own depth, and `1. ` makes it a numbered one.
 /// * Return at the end of a code fence the writer has just typed writes the
 ///   closing fence too, with the caret between, so the rest of the note does
 ///   not turn into code.
@@ -1545,17 +1563,31 @@ TextEditingValue? _markerTyped(
   MarkdownShortcut shortcut,
 ) {
   final old = oldValue.text;
-  final marker = _shortcutMarker.firstMatch(
-    old.substring(lineStart, caret),
-  )?[1];
+  final line = old.substring(lineStart, caret);
+  final typedInItem =
+      _taskInItem.firstMatch(line) ?? _markerInItem.firstMatch(line);
+  // Only an item markdown reads as one: in a code block the line is words.
+  final item =
+      typedInItem != null &&
+          markdown(old).listItems.any((each) => each.lineStart == lineStart)
+      ? typedInItem
+      : null;
+  final marker = item?[2] ?? _shortcutMarker.firstMatch(line)?[1];
   if (marker == null) return null;
   final markerStart = caret - marker.length;
+  final from = item == null ? markerStart : lineStart + item[1]!.length;
+  final replacement = marker.startsWith('[')
+      ? (marker.length == 3 && marker[1] != ' ' ? '- [x] ' : '- [ ] ')
+      : item == null
+      ? null
+      : _isDigit(marker.codeUnitAt(0))
+      ? '$marker '
+      : '- ';
   var made = newValue;
-  if (marker.startsWith('[')) {
-    final task = marker.length == 3 && marker[1] != ' ' ? '- [x] ' : '- [ ] ';
+  if (replacement != null) {
     made = TextEditingValue(
-      text: old.replaceRange(markerStart, caret, task),
-      selection: TextSelection.collapsed(offset: markerStart + task.length),
+      text: old.replaceRange(from, caret, replacement),
+      selection: TextSelection.collapsed(offset: from + replacement.length),
     );
   }
   final at = made.selection.baseOffset;
@@ -1744,6 +1776,92 @@ TextEditingValue? separateTypingFromTables(
         selection: newValue.selection,
         composing: newValue.composing,
       );
+    }
+  }
+  return null;
+}
+
+/// Whether a line of words follows [table] straight on in [text], with no
+/// blank line between. The editor shows a blank line's room under such a
+/// table all the same, so writing that blank line moves nothing.
+bool markdownTableMeetsText(String text, MarkdownTable table) =>
+    table.end < text.length - 1 &&
+    text.codeUnitAt(table.end) == 0x0A &&
+    text.codeUnitAt(table.end + 1) != 0x0A;
+
+/// [value] with a blank line written after every table that a line of words
+/// follows straight on, or null when none does.
+///
+/// This version reads such a line as the paragraph after the table, but GFM,
+/// and every version before this one, reads it as one more row. A blank line
+/// between them makes both agree.
+TextEditingValue? separateTextFromTables(
+  TextEditingValue value,
+  MarkdownAnalysis analysis,
+) {
+  final text = value.text;
+  final gaps = [
+    for (final table in analysis.tables)
+      if (markdownTableMeetsText(text, table)) table.end,
+  ];
+  if (gaps.isEmpty) return null;
+  int moved(int offset) =>
+      offset < 0 ? offset : offset + gaps.where((at) => at < offset).length;
+  final out = StringBuffer();
+  var from = 0;
+  for (final at in gaps) {
+    out
+      ..write(text.substring(from, at))
+      ..write('\n');
+    from = at;
+  }
+  out.write(text.substring(from));
+  final selection = value.selection;
+  final composing = value.composing;
+  return TextEditingValue(
+    text: out.toString(),
+    selection: selection.copyWith(
+      baseOffset: moved(selection.baseOffset),
+      extentOffset: moved(selection.extentOffset),
+    ),
+    composing: composing.isValid
+        ? TextRange(start: moved(composing.start), end: moved(composing.end))
+        : composing,
+  );
+}
+
+/// The table whose last cell Backspace at the start of the paragraph after it
+/// should go to, when [newValue] is [oldValue] with that Backspace done.
+///
+/// Taking away the line break there would join the paragraph to the table:
+/// in GFM, and so in every version before this one, a line straight after a
+/// table is one more row of it. So the paragraph stays where it is and the
+/// caret goes back into the table, as Backspace after a table in Word does.
+/// An empty line there is simply taken away, which joins nothing, and so is
+/// one of two or more blank lines between them.
+MarkdownTable? backspaceIntoTable(
+  TextEditingValue oldValue,
+  TextEditingValue newValue,
+  MarkdownAnalysis analysis,
+) {
+  final selection = oldValue.selection;
+  if (!selection.isValid || !selection.isCollapsed) return null;
+  final old = oldValue.text;
+  final at = selection.baseOffset;
+  if (at < 1 ||
+      at > old.length ||
+      old.codeUnitAt(at - 1) != 0x0A ||
+      newValue.text != old.replaceRange(at - 1, at, '')) {
+    return null;
+  }
+  final lineEnd = old.indexOf('\n', at);
+  if (old.substring(at, lineEnd < 0 ? old.length : lineEnd).trim().isEmpty) {
+    return null;
+  }
+  for (final table in analysis.tables) {
+    if (table.end < at &&
+        RegExp(r'^\n\n?$').hasMatch(old.substring(table.end, at))) {
+      return table;
     }
   }
   return null;
@@ -2189,12 +2307,40 @@ String _alignSource(MarkdownCellAlign align, int dashes) {
   };
 }
 
-/// Words as they can live inside a cell: no line breaks, and a pipe escaped so
-/// it stays in the words instead of becoming another divider.
+/// Words as they can live inside a cell: each line break written as the
+/// `<br>` a cell draws as one, since a row is one line of the note, and a pipe
+/// escaped so it stays in the words instead of becoming another divider.
+///
+/// `<br>` because every reader of a note already knows it: the grid has drawn
+/// it as a line break since 1.15, and GitHub, Word and Google Docs read it the
+/// same way in a markdown table.
 ///
 /// Deliberately not trimmed. This runs on every keystroke of a cell being
 /// edited, and dropping a trailing space would stop a second word being typed.
 String _cellWords(String text) => text
-    .replaceAll('\r\n', ' ')
-    .replaceAll('\n', ' ')
+    .replaceAll(RegExp(r'\r\n?|\n'), '<br>')
     .replaceAll(RegExp(r'(?<!\\)\|'), r'\|');
+
+/// The words of the cell [start, end) of [source] as its field shows them:
+/// each of [breaks], the `<br>` tags the grid draws as line breaks, is a line
+/// break, which [setMarkdownTableCell] writes back as `<br>`.
+///
+/// Only those tags: one inside a code span is words, shown as written.
+String markdownCellLines(
+  String source,
+  int start,
+  int end,
+  Iterable<TextRange> breaks,
+) {
+  final out = StringBuffer();
+  var at = start;
+  for (final tag in breaks) {
+    if (tag.start < at || tag.end > end) continue;
+    out
+      ..write(source.substring(at, tag.start))
+      ..write('\n');
+    at = tag.end;
+  }
+  out.write(source.substring(at, end));
+  return out.toString();
+}

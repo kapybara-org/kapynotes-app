@@ -12,6 +12,7 @@ import '../sync/spaces.dart';
 import 'compact_icon_button.dart';
 import 'context_menu.dart';
 import 'day_strip.dart' show PlaceDays;
+import 'kapy_ai/kapy_ai_panel.dart' show KapyAiDock;
 import 'member_avatars.dart';
 import 'note_tabs.dart' show clickOpensTabBehind;
 import 'save_status.dart';
@@ -78,9 +79,11 @@ class PageToolbar extends StatelessWidget {
     this.present = const [],
     this.currentUserId = '',
     this.onShare,
+    this.calculations,
     this.assistant,
     this.moreActions = const [],
     this.onMore,
+    this.onSubmenu,
     this.updates,
     this.actions,
   }) : assert(path != null || crumb != null || days != null);
@@ -107,7 +110,8 @@ class PageToolbar extends StatelessWidget {
   final String? showListShortcut;
 
   /// The list's New, as a + beside the way back to the list while the list
-  /// and its New are hidden: [label] is what a screen reader hears.
+  /// and its New are hidden: [label] is what a screen reader hears. Left out
+  /// while Kapy AI's panel is open beside the page, as D10 draws the bar.
   final ({String label, String tooltip, VoidCallback onPressed})? create;
 
   /// Whether the list lies open over the page. The band keeps its hairline:
@@ -135,6 +139,10 @@ class PageToolbar extends StatelessWidget {
   /// with. Share itself is the first of More's actions.
   final VoidCallback? onShare;
 
+  /// The open note's calculations switch, before Kapy AI, while the note has
+  /// a calculation (KAP-601).
+  final Widget? calculations;
+
   /// Kapy AI's button, before More. It hides while Kapy AI is off.
   final Widget? assistant;
 
@@ -142,6 +150,10 @@ class PageToolbar extends StatelessWidget {
   /// page with no onMore has nothing to put there and shows no More at all.
   final List<KapyMenuAction> moreActions;
   final void Function(String value, MenuSpot at)? onMore;
+
+  /// Opens the list of a More line that has one, such as Move to…, beside
+  /// More's menu while it stays open, and says whether the menu closes.
+  final Future<bool> Function(String value, MenuSpot beside)? onSubmenu;
 
   /// Offers "Update and restart" once a release has downloaded. Null where
   /// the app does not update itself.
@@ -160,7 +172,8 @@ class PageToolbar extends StatelessWidget {
 
   /// Where the top left's words start, and where the actions end.
   static const double _start = 18;
-  static const double _end = 12;
+  static const double _monthStart = 22;
+  static const double _end = 10;
 
   /// Narrower than this, a path with levels to fold keeps its icon, a fold
   /// and its last level, and the days give way to one button for the day. A
@@ -192,10 +205,13 @@ class PageToolbar extends StatelessWidget {
 
   /// What the + beside the way back to the list takes from the band: its
   /// button and the 4 before it.
-  static double get _newRoom => _extent + 4;
+  static double get _newRoom => buttonExtent + 4;
 
-  static double get _extent =>
-      AppPlatform.hasPointer ? 32.0 : AppControlMetrics.iconButtonExtent;
+  /// The bar's icon buttons, Kapy AI's among them: 28 beside a pointer,
+  /// 4 apart, as Refine D v2 draws them.
+  static double get buttonExtent =>
+      AppPlatform.hasPointer ? 28.0 : AppControlMetrics.iconButtonExtent;
+  static const double buttonRadius = 6;
 
   /// Narrower than this, "Update and restart" shortens to "Update".
   static const double _updateLabelWidth = 680;
@@ -203,30 +219,38 @@ class PageToolbar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
-    final extent = _extent;
+    final extent = buttonExtent;
     final showListShortcut = this.showListShortcut;
     final days = this.days;
-    final create = listVisible || underList ? null : this.create;
+    final create = listVisible || underList || KapyAiDock.isOpenBeside(context)
+        ? null
+        : this.create;
     return Container(
       key: const ValueKey('page-toolbar'),
       height: AppControlMetrics.scaleBar(context, height),
       color: palette.isGlass ? palette.paperColor : null,
       foregroundDecoration: BoxDecoration(
-        border: Border(bottom: BorderSide(color: palette.railBorder)),
+        border: Border(
+          bottom: BorderSide(
+            color: palette.railBorder,
+            width: AppHairline.of(context),
+          ),
+        ),
       ),
       child: LayoutBuilder(
         builder: (context, constraints) {
           final width = constraints.maxWidth;
           final room = width - (create == null ? 0 : _newRoom);
-          // The month's button starts 8 before its words, and the way back
-          // to the list sits 8 in.
+          // The month's button starts 8 before its words, which are 22 in
+          // as 2KEM-0 draws them (E18), and the way back to the list sits
+          // 8 in.
           Widget band(Widget lead, [Widget? week]) => CustomMultiChildLayout(
             delegate: _Band(
               start: !listVisible
                   ? 8
                   : days == null
                   ? _start
-                  : _start - 8,
+                  : _monthStart - 8,
             ),
             children: [
               LayoutId(
@@ -239,7 +263,7 @@ class PageToolbar extends StatelessWidget {
                         key: const ValueKey('page-show-list'),
                         tooltip: ['Show notes', ?showListShortcut].join('  '),
                         extent: extent,
-                        radius: 8,
+                        radius: buttonRadius,
                         onPressed: onShowList,
                         icon: const KapyIcon(
                           KapyIcons.menuOpenRounded,
@@ -253,7 +277,7 @@ class PageToolbar extends StatelessWidget {
                           tooltip: create.tooltip,
                           semanticLabel: create.label,
                           extent: extent,
-                          radius: 8,
+                          radius: buttonRadius,
                           onPressed: create.onPressed,
                           icon: KapyIcon(
                             KapyIcons.addRounded,
@@ -307,16 +331,31 @@ class PageToolbar extends StatelessWidget {
     );
   }
 
-  /// The collaborators, giving way first, then the save status, Kapy AI
-  /// behind its hairline, and More last.
+  /// The save status, then the collaborators, giving way first, the
+  /// calculations switch, Kapy AI behind its hairline, and More last. The
+  /// save status keeps its width while its words come and go, so it goes
+  /// before the collaborators, and its empty room never opens between them
+  /// and the buttons.
   List<Widget> _actions(double width, double extent) {
     final updates = this.updates;
     final actions = this.actions;
     final onMore = this.onMore;
+    final calculations = this.calculations;
     final assistant = this.assistant;
     final save = this.save;
     return [
-      if (actions == null && members.isNotEmpty)
+      if (actions == null &&
+          noteOpen &&
+          savedFits(width, unloadedPictures: unloadedPictures)) ...[
+        if (unloadedPictures > 0)
+          UnloadedPicturesStatus(
+            count: unloadedPictures,
+            onPressed: onShowUnloadedPicture,
+          )
+        else if (save != null)
+          _Saved(save),
+      ],
+      if (actions == null && members.any((m) => m.userId != currentUserId))
         Flexible(
           child: ConstrainedBox(
             constraints: BoxConstraints(maxWidth: width / 3),
@@ -337,23 +376,11 @@ class PageToolbar extends StatelessWidget {
           wide: width >= _updateLabelWidth,
           gap: 8,
         ),
-      if (actions != null)
-        ...actions
-      else ...[
-        if (noteOpen &&
-            savedFits(width, unloadedPictures: unloadedPictures)) ...[
-          if (unloadedPictures > 0)
-            UnloadedPicturesStatus(
-              count: unloadedPictures,
-              onPressed: onShowUnloadedPicture,
-            )
-          else if (save != null)
-            _Saved(save),
-        ],
-      ],
+      ...?actions,
+      if (calculations != null) ...[calculations, const SizedBox(width: 4)],
       ?assistant,
       if (onMore != null) ...[
-        if (assistant != null)
+        if (assistant != null || calculations != null)
           const SizedBox(width: 4)
         else if (actions?.isNotEmpty ?? false)
           const SizedBox(width: 8),
@@ -362,7 +389,7 @@ class PageToolbar extends StatelessWidget {
             key: const ValueKey('page-more'),
             tooltip: 'More',
             extent: extent,
-            radius: 8,
+            radius: buttonRadius,
             onPressed: moreActions.isEmpty
                 ? null
                 : () => _showMore(buttonContext, onMore),
@@ -388,6 +415,8 @@ class PageToolbar extends StatelessWidget {
         context: context,
         globalPosition: at,
         onClosed: (placed) => spot = placed,
+        submenus: submenusOf(moreActions),
+        onSubmenu: onSubmenu,
         items: [
           for (final action in moreActions)
             PopupMenuItem(
@@ -521,10 +550,17 @@ class _PathState extends State<_Path> {
     final light = form == _PathForm.line;
     final keyName = light ? 'note-path' : 'page-path';
     final cap = form == _PathForm.full || light ? 200.0 : 160.0;
-    final above = light
+    // In the bar the levels before the page are 12 / 16 in the tertiary
+    // grey and the page 13 / 18 in the primary (1UHJ-0, D4). Above a note's
+    // title the folders are 12 / 14 in the secondary grey beside a pointer
+    // (E7) and 13 / 16 in the tertiary on a phone (N10).
+    final pointer = AppPlatform.hasPointer;
+    final above = !light
         ? _chrome(12, 16, FontWeight.w400, palette.textTertiary)
+        : pointer
+        ? _chrome(12, 14, FontWeight.w400, palette.textSecondary)
         : _chrome(13, 16, FontWeight.w400, palette.textTertiary);
-    final here = _chrome(13, 16, FontWeight.w400, palette.textPrimary);
+    final here = _chrome(13, 18, FontWeight.w400, palette.textPrimary);
     final last = levels.lastOrNull;
     final base = DefaultTextStyle.of(context).style;
     final painter = TextPainter(
@@ -533,19 +569,19 @@ class _PathState extends State<_Path> {
       maxLines: 1,
     );
     var long = false;
-    var fixed = 24.0;
+    var fixed = 20.0;
     var line = 0.0;
 
     Widget icon(KapyIconData data) =>
-        KapyIcon(data, size: 16, color: palette.textSecondary);
+        KapyIcon(data, size: 14, color: palette.textTertiary);
     Widget chevron() {
-      fixed += light ? 24 : 20;
+      fixed += 24;
       return Padding(
-        padding: EdgeInsets.symmetric(horizontal: light ? 6 : 4),
+        padding: const EdgeInsets.symmetric(horizontal: 6),
         child: KapyIcon(
           KapyIcons.chevronRightRounded,
-          size: 12,
-          color: palette.textTertiary,
+          size: light && pointer ? 11 : 12,
+          color: light && pointer ? palette.textDivider : palette.textTertiary,
         ),
       );
     }
@@ -582,7 +618,7 @@ class _PathState extends State<_Path> {
     final children = switch (form) {
       _PathForm.last => [
         icon(last?.folderId == null ? path.icon : KapyIcons.folderOutlined),
-        const SizedBox(width: 8),
+        const SizedBox(width: 6),
         if (last != null)
           level(last.name, here, last.folderId)
         else
@@ -590,7 +626,7 @@ class _PathState extends State<_Path> {
       ],
       _PathForm.short => [
         icon(path.icon),
-        const SizedBox(width: 8),
+        const SizedBox(width: 6),
         if (levels.length > 1) ...[
           fold(levels.take(levels.length - 1)),
           chevron(),
@@ -602,7 +638,7 @@ class _PathState extends State<_Path> {
       ],
       _PathForm.full => [
         icon(path.icon),
-        const SizedBox(width: 8),
+        const SizedBox(width: 6),
         level(path.root, levels.isEmpty ? here : above),
         if (levels.length > 2) ...[
           chevron(),
@@ -687,8 +723,8 @@ class _PathState extends State<_Path> {
                 : BorderSide(color: palette.controlBorder),
           ),
           textStyle: light
-              ? _chrome(12, 16, FontWeight.w600, palette.textSecondary)
-              : _chrome(13, 16, FontWeight.w600, palette.textSecondary),
+              ? _chrome(12, 16, FontWeight.w400, palette.textSecondary)
+              : _chrome(13, 16, FontWeight.w400, palette.textSecondary),
         ),
         child: const Text('…', semanticsLabel: 'Folders in between'),
       ),
@@ -802,11 +838,11 @@ class _Level extends StatelessWidget {
   }
 }
 
-/// The save status in the bar, 12 before Kapy AI or More, so the tonal box
-/// Kapy AI takes while its panel is open, or on hover, never crowds the
-/// words. The slot is always the widest notice, so Saving and Saved coming
-/// and going never move the week or the avatars. The words sit on the right
-/// of that slot, which keeps them 12 before what follows.
+/// The save status in the bar, 12 before the collaborators, Kapy AI or More,
+/// so the tonal box Kapy AI takes while its panel is open, or on hover, never
+/// crowds the words. The slot is always the widest notice, so Saving and
+/// Saved coming and going never move the week or the avatars. The words sit
+/// on the right of that slot, which keeps them 12 before what follows.
 class _Saved extends StatelessWidget {
   const _Saved(this.save);
 

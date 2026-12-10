@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../core/theme.dart';
 import '../data/editor_workspace.dart';
 import 'note_picks.dart';
+import 'empty_state.dart';
 
 /// A note on its way to a pane or a folder: out of a notes list, or by a
 /// pane's title.
@@ -16,6 +17,7 @@ class NoteDragData {
     required this.title,
     this.together = const [],
     this.fileable = const [],
+    this.beside = false,
   });
 
   /// The note grabbed, which a pane opens.
@@ -29,6 +31,10 @@ class NoteDragData {
   /// The notes a folder files from this drag: none where a folder takes
   /// none, as with a drawing or someone else's note.
   final List<String> fileable;
+
+  /// Lands only beside a pane, never in its place: a tab's note, which in a
+  /// pane's place would close the note there and the tab in front with it.
+  final bool beside;
 
   /// Every note the drag carries.
   List<String> get notes => together.isEmpty ? [noteId] : together;
@@ -260,8 +266,10 @@ class EditorPaneFrame extends StatefulWidget {
   ///
   /// The outer part of each side means "beside this note", the middle means
   /// "in its place". Capped, so on a wide pane the middle stays the larger
-  /// target rather than a sliver between two vast edges.
-  static PaneDropZone zoneAt(double dx, double width) {
+  /// target rather than a sliver between two vast edges. A note that only
+  /// lands [NoteDragData.beside] a pane has no middle: each half is a side.
+  static PaneDropZone zoneAt(double dx, double width, {bool beside = false}) {
+    if (beside) return dx < width / 2 ? PaneDropZone.left : PaneDropZone.right;
     final edge = math.min(width * 0.3, 180.0);
     if (dx < edge) return PaneDropZone.left;
     if (dx > width - edge) return PaneDropZone.right;
@@ -292,16 +300,20 @@ class _EditorPaneFrameState extends State<EditorPaneFrame> {
   /// The last plan shown, kept while its highlight fades out.
   PaneDropPlan? _shown;
 
-  PaneDropZone? _zoneAt(Offset globalPosition) {
+  PaneDropZone? _zoneAt(DragTargetDetails<NoteDragData> details) {
     final box = context.findRenderObject();
     if (box is! RenderBox || !box.hasSize) return null;
-    final local = box.globalToLocal(globalPosition);
-    return EditorPaneFrame.zoneAt(local.dx, box.size.width);
+    // With the pointer as the drag anchor, the offset is the pointer.
+    final local = box.globalToLocal(details.offset);
+    return EditorPaneFrame.zoneAt(
+      local.dx,
+      box.size.width,
+      beside: details.data.beside,
+    );
   }
 
   void _hover(DragTargetDetails<NoteDragData> details) {
-    // With the pointer as the drag anchor, the offset is the pointer.
-    final zone = _zoneAt(details.offset);
+    final zone = _zoneAt(details);
     final plan = zone == null ? null : widget.planDrop(details.data, zone);
     if (plan == _plan) return;
     setState(() {
@@ -315,7 +327,7 @@ class _EditorPaneFrameState extends State<EditorPaneFrame> {
   }
 
   void _accept(DragTargetDetails<NoteDragData> details) {
-    final zone = _zoneAt(details.offset);
+    final zone = _zoneAt(details);
     // Straight away rather than faded: the panes are about to change under
     // the highlight, and a label left over would describe the old ones.
     setState(() {
@@ -401,7 +413,7 @@ class _EditorPaneFrameState extends State<EditorPaneFrame> {
                   decoration: BoxDecoration(
                     color: scheme.primary.withValues(alpha: 0.10),
                     border: Border.all(
-                      color: scheme.primary.withValues(alpha: 0.55),
+                      color: context.palette.selectedBorder,
                       width: 1.5,
                     ),
                     borderRadius: BorderRadius.circular(AppRadii.control),
@@ -426,7 +438,10 @@ class _EditorPaneFrameState extends State<EditorPaneFrame> {
                             style: TextStyle(
                               fontSize: AppTypeScale.small,
                               fontWeight: AppWeight.font(AppWeight.regular),
-                              fontVariations: AppWeight.wght(AppWeight.regular),
+                              fontVariations: AppWeight.wght(
+                                AppWeight.regular,
+                                size: AppTypeScale.small,
+                              ),
                               color: scheme.onPrimary,
                             ),
                           ),
@@ -554,7 +569,10 @@ class _PaneHeaderState extends State<_PaneHeader> {
                             fontSize: AppTypeScale.small,
                             height: 1,
                             fontWeight: AppWeight.font(AppWeight.regular),
-                            fontVariations: AppWeight.wght(AppWeight.regular),
+                            fontVariations: AppWeight.wght(
+                              AppWeight.regular,
+                              size: AppTypeScale.small,
+                            ),
                             fontStyle: title == null ? FontStyle.italic : null,
                             color: widget.active
                                 ? palette.textPrimary
@@ -658,78 +676,29 @@ class _EmptyPaneState extends State<EmptyPane> {
 
   @override
   Widget build(BuildContext context) {
-    final palette = context.palette;
     final onShowNotes = widget.onShowNotes;
     return Focus(
       focusNode: _focusNode,
-      child: ColoredBox(
-        color: palette.paperColor,
-        child: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(24),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                KapyIcon(
-                  KapyIcons.viewColumnOutlined,
-                  size: 30,
-                  color: palette.textTertiary,
-                ),
-                const SizedBox(height: 12),
-                Text(
-                  'Choose a note',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    fontSize: AppTypeScale.title,
-                    fontWeight: AppWeight.font(AppWeight.regular),
-                    fontVariations: AppWeight.wght(AppWeight.regular),
-                    color: palette.textPrimary,
-                  ),
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  // Broken by hand, so a narrow pane shows two even halves
-                  // rather than a word left alone on the second line.
-                  onShowNotes == null
-                      ? 'Pick one from the list,\nor drag one here.'
-                      : 'Open the list to pick one,\nor drag one here.',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    fontSize: AppTypeScale.body,
-                    height: 1.45,
-                    color: palette.textSecondary,
-                  ),
-                ),
-                const SizedBox(height: 14),
-                Wrap(
-                  alignment: WrapAlignment.center,
-                  spacing: 8,
-                  runSpacing: 6,
-                  children: [
-                    if (onShowNotes != null)
-                      TextButton.icon(
-                        onPressed: onShowNotes,
-                        icon: KapyIcon(
-                          KapyIcons.menuOpenRounded,
-                          size: AppControlMetrics.iconControl,
-                        ),
-                        label: const Text('Show notes'),
-                      ),
-                    TextButton.icon(
-                      key: const ValueKey('empty-pane-new-note'),
-                      onPressed: widget.onCreate,
-                      icon: KapyIcon(
-                        KapyIcons.addRounded,
-                        size: AppControlMetrics.iconControl,
-                      ),
-                      label: const Text('New note here'),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
+      child: EmptyState(
+        title: 'Choose a note',
+        // Broken by hand, so a narrow pane shows two even halves rather
+        // than a word left alone on the second line.
+        detail: onShowNotes == null
+            ? 'Pick one from the list,\nor drag one here.'
+            : 'Show the list to pick one,\nor drag one here.',
+        action: EmptyAction(
+          key: const ValueKey('empty-pane-new-note'),
+          label: 'New note here',
+          onPressed: widget.onCreate,
         ),
+        showList: onShowNotes == null
+            ? null
+            : EmptyAction(
+                key: const ValueKey('empty-pane-show-list'),
+                icon: KapyIcons.menuOpenRounded,
+                label: 'Show notes',
+                onPressed: onShowNotes,
+              ),
       ),
     );
   }

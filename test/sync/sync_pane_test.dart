@@ -21,7 +21,9 @@ import 'package:kapy_notes/sync/sync_api.dart';
 import 'package:kapy_notes/sync/sync_state.dart';
 import 'package:kapy_notes/ui/account/password_row.dart';
 import 'package:kapy_notes/ui/account/recovery_key_dialog.dart';
+import 'package:kapy_notes/ui/account/sign_out_others_row.dart';
 import 'package:kapy_notes/ui/account/sync_pane.dart';
+import 'package:kapy_notes/ui/settings_rows.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'fake_server.dart';
@@ -74,11 +76,29 @@ class MemoryStore extends LocalStore {
   );
 }
 
+/// The pane, and once the account is ready, the rows Settings keeps one
+/// level in under Sign-in and security.
 Widget harness(Account account, {TextFileSaver? saveTextFile}) => MaterialApp(
   theme: KapyTheme.dark(),
   home: Scaffold(
     body: SingleChildScrollView(
-      child: SyncPane(account: account, saveTextFile: saveTextFile),
+      child: ListenableBuilder(
+        listenable: account,
+        builder: (context, _) => Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            SyncPane(account: account, saveTextFile: saveTextFile),
+            if (account.state == AccountState.ready) ...[
+              KeyedSubtree(
+                key: const ValueKey('password-row'),
+                child: PasswordRow(account: account),
+              ),
+              SettingsNote(passwordNote(account.hasPassword)),
+              SignOutOthersRow(account: account),
+            ],
+          ],
+        ),
+      ),
     ),
   ),
 );
@@ -138,11 +158,13 @@ void main() {
 
     expect(find.text(KeyringNotice.signIn), findsOneWidget);
 
+    await tester.tap(find.text('Use a one-time code instead'));
+    await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField), 'someone@example.com');
-    await tester.tap(find.text('Email me a code'));
+    await tester.tap(find.byKey(const ValueKey('sign-in-continue')));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField), '123456');
-    await tester.tap(find.widgetWithText(FilledButton, 'Sign in'));
+    await tester.tap(find.byKey(const ValueKey('sign-in-continue')));
     await tester.pumpAndSettle();
 
     expect(find.text('Save your passphrase'), findsOneWidget);
@@ -158,8 +180,79 @@ void main() {
     await tester.pumpWidget(harness(app.account));
     await tester.pumpAndSettle();
 
-    expect(find.text('Email me a code'), findsOneWidget);
-    expect(find.text('Use a password'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('sign-in-continue')),
+        matching: find.text('Sign in'),
+      ),
+      findsOneWidget,
+    );
+    expect(find.byKey(const ValueKey('sign-in-email')), findsOneWidget);
+    expect(find.byKey(const ValueKey('sign-in-password')), findsOneWidget);
+    expect(find.text('Use a one-time code instead'), findsOneWidget);
+    expect(find.text('Forgot password?'), findsOneWidget);
+    app.account.dispose();
+  });
+
+  testWidgets('a refused password is never offered to the password manager, '
+      'even as the form goes', (tester) async {
+    final auth = FakeAuth()
+      ..nextResult = const AuthRejected('Wrong email or password.');
+    final app = build(auth: auth);
+    await app.notes.load();
+    await app.account.restore();
+    await tester.pumpWidget(harness(app.account));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byType(TextField).first, 'someone@example.com');
+    await tester.enterText(find.byType(TextField).last, 'a wrong password');
+    tester.testTextInput.log.clear();
+    await tester.tap(find.byKey(const ValueKey('sign-in-continue')));
+    await tester.pumpAndSettle();
+    expect(app.account.lastError, isNotNull);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpAndSettle();
+
+    expect(
+      tester.testTextInput.log.where(
+        (call) =>
+            call.method == 'TextInput.finishAutofillContext' &&
+            call.arguments == true,
+      ),
+      isEmpty,
+    );
+    app.account.dispose();
+  });
+
+  testWidgets('email and password sign in, filled and saved by the password '
+      'manager', (tester) async {
+    final app = build();
+    await app.notes.load();
+    await app.account.restore();
+    await tester.pumpWidget(harness(app.account));
+    await tester.pumpAndSettle();
+
+    final fields = tester
+        .widgetList<TextField>(find.byType(TextField))
+        .toList();
+    expect(fields.first.autofillHints, [
+      AutofillHints.email,
+      AutofillHints.username,
+    ]);
+    expect(fields.last.autofillHints, [AutofillHints.password]);
+    expect(find.byType(AutofillGroup), findsOneWidget);
+
+    await tester.enterText(find.byType(TextField).first, 'someone@example.com');
+    await tester.enterText(find.byType(TextField).last, 'a password');
+    tester.testTextInput.log.clear();
+    await tester.tap(find.byKey(const ValueKey('sign-in-continue')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Save your passphrase'), findsOneWidget);
+    expect(
+      tester.testTextInput.log.map((call) => call.method),
+      contains('TextInput.finishAutofillContext'),
+    );
     app.account.dispose();
   });
 
@@ -172,18 +265,23 @@ void main() {
     await tester.pumpWidget(harness(app.account));
     await tester.pumpAndSettle();
 
+    await tester.tap(find.text('Use a one-time code instead'));
+    await tester.pumpAndSettle();
+    expect(find.text('Email me a code'), findsOneWidget);
+    expect(find.text('Sign in with your password'), findsOneWidget);
     await tester.enterText(find.byType(TextField), 'someone@example.com');
-    await tester.tap(find.text('Email me a code'));
+    await tester.tap(find.byKey(const ValueKey('sign-in-continue')));
     await tester.pumpAndSettle();
 
     expect(
       find.textContaining('Enter the 6-digit code sent to someone@example.com'),
       findsOneWidget,
     );
-    expect(find.text('Send another'), findsOneWidget);
+    expect(find.text('Send another code'), findsOneWidget);
+    expect(find.text('Sign in with your password'), findsOneWidget);
+    expect(find.text('Start over'), findsNothing);
 
-    // "Sign in" is also the panel's title, so aim at the button.
-    final signIn = find.widgetWithText(FilledButton, 'Sign in');
+    final signIn = find.byKey(const ValueKey('sign-in-continue'));
 
     // A wrong code is refused without losing the screen.
     await tester.enterText(find.byType(TextField), '000000');
@@ -209,8 +307,6 @@ void main() {
     await tester.pumpWidget(harness(app.account));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('Use a password'));
-    await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField).first, 'someone@example.com');
 
     await tester.tap(find.text('Forgot password?'));
@@ -222,12 +318,12 @@ void main() {
       findsOneWidget,
     );
 
-    await tester.tap(find.widgetWithText(FilledButton, 'Email me a code'));
+    await tester.tap(find.byKey(const ValueKey('sign-in-continue')));
     await tester.pumpAndSettle();
 
     await tester.enterText(find.byType(TextField).first, '123456');
     await tester.enterText(find.byType(TextField).last, 'a new password');
-    await tester.tap(find.widgetWithText(FilledButton, 'Set new password'));
+    await tester.tap(find.byKey(const ValueKey('sign-in-continue')));
     await tester.pumpAndSettle();
 
     expect(find.textContaining('Password changed'), findsOneWidget);
@@ -266,8 +362,8 @@ void main() {
 
     expect(find.text(libraryFailedMessage('photo')), findsOneWidget);
     expect(find.text('Preparing profile photo…'), findsNothing);
-    expect(find.text('Add photo'), findsOneWidget);
-    await tester.pump(Toast.longLifetime);
+    expect(find.text('Add photo…'), findsOneWidget);
+    await tester.pump(Toast.actionLifetime);
     await tester.pumpAndSettle();
     app.account.dispose();
   });
@@ -291,7 +387,10 @@ void main() {
       List.filled(70, 'A').join(),
     );
     final field = tester.widget<TextField>(
-      find.byKey(const ValueKey('profile-name')),
+      find.descendant(
+        of: find.byKey(const ValueKey('profile-name')),
+        matching: find.byType(TextField),
+      ),
     );
     expect(field.controller!.text, hasLength(50));
 
@@ -323,7 +422,7 @@ void main() {
     expect(find.byKey(const ValueKey('copy-passphrase')), findsOneWidget);
     expect(find.byKey(const ValueKey('download-passphrase')), findsOneWidget);
     expect(
-      find.widgetWithText(FilledButton, "I've saved my passphrase"),
+      find.byKey(const ValueKey('confirm-passphrase-saved')),
       findsOneWidget,
     );
     expect(find.text('Set passphrase'), findsNothing);
@@ -540,9 +639,7 @@ void main() {
     // Argon2id runs in a real isolate, which the fake clock inside
     // testWidgets cannot advance. runAsync hands back the real one.
     await tester.runAsync(() async {
-      await tester.tap(
-        find.widgetWithText(FilledButton, "I've saved my passphrase"),
-      );
+      await tester.tap(find.byKey(const ValueKey('confirm-passphrase-saved')));
       await Future<void>.delayed(const Duration(seconds: 2));
     });
     await tester.pumpAndSettle();
@@ -702,7 +799,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text(Account.sessionEndedReason), findsOneWidget);
-    expect(find.text('Email me a code'), findsOneWidget);
+    expect(find.byKey(const ValueKey('sign-in-continue')), findsOneWidget);
     app.account.dispose();
   }, timeout: const Timeout(Duration(minutes: 2)));
 
@@ -779,15 +876,15 @@ void main() {
       expect(find.byKey(const ValueKey('password')), findsNothing);
       await tester.pumpAndSettle();
 
-      expect(inRow("Couldn't check right now"), findsOneWidget);
-      expect(inRow('Signs you in without an emailed code'), findsNothing);
+      expect(inRow("Couldn't check"), findsOneWidget);
+      expect(inRow('Change…'), findsNothing);
       expect(find.byKey(const ValueKey('password')), findsNothing);
 
       auth.reachable = true;
       await tester.tap(find.byKey(const ValueKey('password-retry')));
       await tester.pumpAndSettle();
       expect(
-        inRow('Not set. You sign in with an emailed code'),
+        find.text('Not set. You sign in with an emailed code.'),
         findsOneWidget,
       );
       expect(inRow('Create…'), findsOneWidget);
@@ -795,13 +892,57 @@ void main() {
       account.dispose();
     }, timeout: const Timeout(Duration(minutes: 2)));
 
+    for (final (name, failure, says) in [
+      (
+        'the server not answering',
+        const SyncTransientException('server returned 503', answered: true),
+        'Can’t reach sync. Will retry',
+      ),
+      (
+        'no network',
+        const SyncTransientException(
+          "Failed host lookup: 'sync.test'",
+          offline: true,
+        ),
+        'Offline. Will retry',
+      ),
+    ]) {
+      testWidgets('Sync now with $name says what the status line says, not '
+          'what the connection said', (tester) async {
+        final app = build();
+        await tester.runAsync(() async {
+          await app.notes.load();
+          await app.account.restore();
+          await app.account.signIn(email: 'someone@example.com', password: 'x');
+          await app.account.createPassphrase('a good passphrase');
+        });
+        await tester.pumpWidget(harness(app.account));
+        await tester.pumpAndSettle();
+        app.server.failNext = failure;
+
+        final syncNow = find.text('Sync now');
+        await tester.ensureVisible(syncNow);
+        await tester.pumpAndSettle();
+        await tester.tap(syncNow);
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 300)),
+        );
+        await tester.pump();
+
+        expect(find.text(says), findsWidgets);
+        expect(find.textContaining(failure.message), findsNothing);
+        await tester.pump(const Duration(seconds: 10));
+        app.account.dispose();
+      }, timeout: const Timeout(Duration(minutes: 2)));
+    }
+
     testWidgets('an account without one is offered a password', (tester) async {
       final account = await signedIn(tester, FakeAuth());
       await tester.pumpWidget(harness(account));
       await tester.pumpAndSettle();
 
       expect(
-        inRow('Not set. You sign in with an emailed code'),
+        find.text('Not set. You sign in with an emailed code.'),
         findsOneWidget,
       );
       expect(inRow('Create…'), findsOneWidget);
@@ -813,7 +954,10 @@ void main() {
       await tester.pumpWidget(harness(account));
       await tester.pumpAndSettle();
 
-      expect(inRow('Signs you in without an emailed code'), findsOneWidget);
+      expect(
+        find.text('For signing in without an emailed code.'),
+        findsOneWidget,
+      );
       expect(inRow('Change…'), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('password')));
       await tester.pumpAndSettle();

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:kapy_notes/ai/answer_engine.dart';
 import 'package:kapy_notes/ai/device_model.dart';
 import 'package:kapy_notes/ai/kapy_ai.dart';
@@ -34,6 +36,7 @@ Map<String, Object?> noteJson(
   DateTime? updated,
   bool hidden = false,
   bool archived = false,
+  bool trashed = false,
 }) {
   final at = (updated ?? testNow).millisecondsSinceEpoch;
   return {
@@ -43,6 +46,7 @@ Map<String, Object?> noteJson(
     'updatedAt': at,
     if (hidden) 'hiddenAt': at,
     if (archived) 'archivedAt': at,
+    if (trashed) 'trashedAt': at,
   };
 }
 
@@ -94,6 +98,7 @@ class FakeDeviceModel extends DeviceModel {
 
   final List<AnswerRequest> asked = [];
   Object? failure;
+  String reply = 'device answer';
   int downloads = 0;
   int cancels = 0;
 
@@ -131,7 +136,23 @@ class FakeDeviceModel extends DeviceModel {
     asked.add(request);
     final failure = this.failure;
     if (failure != null) throw failure;
-    return 'device answer';
+    return reply;
+  }
+
+  /// Where set, an answer is written as what a test adds to it.
+  StreamController<String>? writing;
+
+  /// Whether the last answer written was stopped.
+  bool stopped = false;
+
+  @override
+  Stream<String> stream(KapyModel model, AnswerRequest request) {
+    final writing = this.writing;
+    if (writing == null) return Stream.fromFuture(answer(model, request));
+    asked.add(request);
+    stopped = false;
+    writing.onCancel = () => stopped = true;
+    return writing.stream;
   }
 }
 
@@ -142,6 +163,7 @@ class FakeLocalTool implements LocalTool {
   @override
   final KapyAccountKind kind;
   KapyAccountStatus status;
+  KapyToolTrouble trouble = KapyToolTrouble.signedOut;
   final List<AnswerRequest> asked = [];
   Object? failure;
 
@@ -156,6 +178,7 @@ class FakeLocalTool implements LocalTool {
   @override
   Future<LocalToolCheck> check() async => (
     status: status,
+    trouble: status == KapyAccountStatus.error ? trouble : null,
     models: status == KapyAccountStatus.connected ? [model] : <KapyModel>[],
   );
 
@@ -166,6 +189,10 @@ class FakeLocalTool implements LocalTool {
     if (failure != null) throw failure;
     return 'tool answer';
   }
+
+  @override
+  Stream<String> stream(KapyModel model, AnswerRequest request) =>
+      Stream.fromFuture(answer(model, request));
 }
 
 /// Lets microtasks and listeners settle.

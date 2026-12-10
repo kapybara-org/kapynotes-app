@@ -19,7 +19,7 @@ class DrawingPainter extends CustomPainter {
     required this.zoom,
     required this.ink,
     required this.grid,
-    required this.accent,
+    required this.edge,
     required this.textStyle,
   });
 
@@ -37,7 +37,7 @@ class DrawingPainter extends CustomPainter {
   final double zoom;
   final Color ink;
   final Color grid;
-  final Color accent;
+  final Color edge;
   final TextStyle textStyle;
 
   /// D08's grid: a 2 px dot every 22.
@@ -61,7 +61,7 @@ class DrawingPainter extends CustomPainter {
     final outline = Paint()
       ..style = PaintingStyle.stroke
       ..strokeWidth = 1.2 / zoom
-      ..color = accent;
+      ..color = edge;
     for (final box in selection) {
       canvas.drawRRect(
         RRect.fromRectAndRadius(
@@ -73,7 +73,7 @@ class DrawingPainter extends CustomPainter {
     }
     final area = marquee;
     if (area != null) {
-      canvas.drawRect(area, Paint()..color = accent.withValues(alpha: 0.08));
+      canvas.drawRect(area, Paint()..color = edge.withValues(alpha: 0.08));
       canvas.drawRect(area, outline);
     }
     canvas.restore();
@@ -195,7 +195,7 @@ class DrawingPainter extends CustomPainter {
       old.zoom != zoom ||
       old.ink != ink ||
       old.grid != grid ||
-      old.accent != accent ||
+      old.edge != edge ||
       old.textStyle != textStyle;
 
   static bool _sameElements(List<DrawElement> a, List<DrawElement> b) {

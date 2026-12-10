@@ -8,6 +8,7 @@ import 'package:kapy_notes/mcp/mcp_clients.dart';
 import 'package:kapy_notes/mcp/mcp_library.dart';
 import 'package:kapy_notes/mcp/mcp_server.dart';
 import 'package:kapy_notes/mcp/mcp_service.dart';
+import 'package:kapy_notes/mcp/mcp_tools.dart';
 
 import 'mcp_test_helpers.dart';
 
@@ -318,11 +319,18 @@ void main() {
       expect(status, 202);
     });
 
-    test('write tools are offered only while changes are allowed', () async {
+    test('tools that change notes are offered only to an app that may '
+        'change them', () async {
       List<Object?> names(Map<String, Object?> listed) => [
         for (final tool in (listed['result']! as Map)['tools'] as List)
           (tool as Map)['name'],
       ];
+      expect(
+        service.connections[McpClientKind.claudeCode]!.level,
+        McpLevel.change,
+      );
+      expect(names(await rpc('tools/list')), hasLength(26));
+      service.setLevel(McpClientKind.claudeCode, McpLevel.read);
       expect(names(await rpc('tools/list')), [
         'list_notes',
         'read_note',
@@ -330,9 +338,9 @@ void main() {
         'list_tasks',
         'list_tags',
         'list_folders',
+        'read_settings',
+        'read_attachment',
       ]);
-      service.setAllowWrites(true);
-      expect(names(await rpc('tools/list')), hasLength(18));
     });
 
     test('an unknown method is a JSON-RPC error', () async {
@@ -362,6 +370,29 @@ void main() {
       expect(note['snippet'], '☐ Book taxi');
       expect(note['open_tasks'], 1);
       expect(note['done_tasks'], 1);
+    });
+
+    test('read_note gives the results the note shows, as Print and Kapy AI '
+        'read them: none on a list item, in code, or with calculations '
+        'hidden', () async {
+      Future<List<Object?>> resultsOf(String id) async =>
+          output(await call('read_note', {'id': id}))['results']! as List;
+      final budget = f.notes
+          .create(
+            body:
+                'Budget\n- 200 + 50\n```\nx = 2 * 3\n```\nHotel 100\n'
+                'Food 250\ntotal',
+            authored: false,
+          )
+          .id;
+      expect(await resultsOf(budget), [
+        {'line': 6, 'value': '100'},
+        {'line': 7, 'value': '250'},
+        {'line': 8, 'value': '350'},
+      ]);
+
+      f.notes.setCalculationsHidden(budget, hidden: true);
+      expect(await resultsOf(budget), isEmpty);
     });
 
     test(
@@ -418,17 +449,17 @@ void main() {
       expect(await texts('all'), ['Book taxi', 'Pack bag']);
     });
 
-    test('writes are refused while changes are off, and say so', () async {
+    test('a read-only app’s changes are refused, and say so', () async {
+      service.setLevel(McpClientKind.claudeCode, McpLevel.read);
       final message = error(
         await call('append_to_note', {'id': f.plain, 'text': 'sneaky'}),
       );
-      expect(message, contains('Allow changes'));
+      expect(message, contains('can only read'));
       expect(f.notes.byId(f.plain)!.body, isNot(contains('sneaky')));
       expect(service.activity.first.refused, isTrue);
     });
 
     test('every write tool lands in the note as typed', () async {
-      service.setAllowWrites(true);
       final created = output(
         await call('create_note', {'title': 'Groceries', 'body': '☐ Milk'}),
       );
@@ -454,7 +485,6 @@ void main() {
     });
 
     test('a change can be undone once from Recent activity', () async {
-      service.setAllowWrites(true);
       await call('update_note', {'id': f.plain, 'archived': true});
       final entry = service.activity.first;
       expect(entry.text, 'Archived “Trip budget”');
@@ -467,11 +497,14 @@ void main() {
       expect(service.canUndo(service.activity.first), isFalse);
     });
 
-    test('Recent activity holds titles, never note text, and clears', () async {
+    test('Recent changes holds titles, never note text, and clears', () async {
       await call('read_note', {'id': f.plain});
+      expect(service.activity, isEmpty);
+      await call('update_note', {'id': f.plain, 'pinned': true});
       final entry = service.activity.first;
-      expect(entry.client, McpClientKind.claudeCode);
-      expect(entry.text, 'Read “Trip budget”');
+      expect(entry.client, 'claudeCode');
+      expect(entry.app, 'Claude Code');
+      expect(entry.text, 'Pinned “Trip budget”');
       expect(
         jsonEncode(f.store.data['mcp.activity.v1']),
         isNot(contains('flights')),

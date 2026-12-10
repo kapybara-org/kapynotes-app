@@ -51,8 +51,8 @@ void main() {
     addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
     store = MemoryStore()
       ..data['kapyAi.v1'] = {
-        'cloudConsent': true,
-        'accountConsent': ['codex', 'claudeCode', 'openRouter'],
+        'cloudMediaConsent': true,
+        'accountConsent': ['codex', 'claudeCode', 'openRouterMedia'],
       };
     web = [];
   });
@@ -222,7 +222,9 @@ void main() {
   });
 
   test('Claude Code: the bytes on stdin', () async {
-    final cli = await FakeCli.create(reply: '{"result":"the answer"}');
+    final cli = await FakeCli.create(
+      reply: '{"type":"result","is_error":false,"result":"the answer"}',
+    );
     addTearDown(cli.dispose);
     final ai = await build(
       pro: false,
@@ -235,6 +237,22 @@ void main() {
     expect(ai.current!.messages.last.text, 'the answer');
     final run = cli.answers().single;
     expectOnlyTheOpenNote(run.stdin + run.argv.join(' '));
+  });
+
+  test('Claude Code through the Mac helper: the bytes it is sent', () async {
+    final helper = FakeToolHelper();
+    final claude = ClaudeCodeCli(helper: helper);
+    await claude.check();
+    final ai = await build(pro: false, claudeCode: claude);
+    ai.pickModel(
+      const KapyModel(kind: KapyModelKind.claudeCode, id: 'sonnet', label: 'S'),
+    );
+    await ai.ask(_question);
+    expect(ai.current!.messages.last.text, FakeToolHelper.streamedAnswer);
+    final run = helper.requests.last;
+    expect(run.stream, isTrue);
+    expect(run.arguments, contains('stream-json'));
+    expectOnlyTheOpenNote('${run.stdin}${run.arguments.join(' ')}');
   });
 
   test(
@@ -250,13 +268,24 @@ void main() {
             return 'ready';
           case 'physicalMemory':
             return 8 * 1000 * 1000 * 1000;
-          case 'answer':
-            seen.add(call.arguments as Map);
-            return 'apple answer';
         }
         return null;
       });
       addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      const answers = EventChannel('${AppleSummarizer.channelName}/answer');
+      messenger.setMockStreamHandler(
+        answers,
+        MockStreamHandler.inline(
+          onListen: (arguments, events) {
+            seen.add(arguments as Map);
+            events
+              ..success('apple')
+              ..success('apple answer')
+              ..endOfStream();
+          },
+        ),
+      );
+      addTearDown(() => messenger.setMockStreamHandler(answers, null));
       final temp = Directory.systemTemp.createTempSync('kapy-ai-models');
       addTearDown(() => temp.deleteSync(recursive: true));
       final models = LocalModelStore(

@@ -93,8 +93,14 @@ void main() {
         sanjay.sync.resume();
         priya.sync.resume();
         await settle(server);
+        // Her frame waits out the presence throttle and is sealed, relayed
+        // and opened on real timers, after the server has gone quiet, so
+        // settle alone can return before it lands (KAP-661).
         priya.sync.reportTyping(note.id);
-        await settle(server);
+        await until(
+          () => sanjay.sync.typingNamesFor(note.id).isNotEmpty,
+          reason: 'Sanjay never saw Priya typing',
+        );
       });
       await showSheet(tester, note, sanjay, size: size, platform: platform);
       expect(find.text('Typing…'), findsOneWidget);

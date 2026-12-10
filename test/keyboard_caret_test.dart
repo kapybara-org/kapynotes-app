@@ -185,7 +185,13 @@ void main() {
       // A phone writes the first line as the page's title, Newsreader 28/36
       // with its underline, so the note keeps two rows of room for it.
       await open(tester, _lines(rows - 4), markdown: markdown);
-      expect(_scroll(tester).position.maxScrollExtent, 0);
+      final field = NoteDriver(tester).state;
+      expect(
+        field.lineTop(field.lines.length),
+        lessThanOrEqualTo(_scroll(tester).position.viewportDimension),
+        reason: 'every line shows',
+      );
+      expect(_scroll(tester).offset, 0);
 
       await tapWithKeyboardDown(tester, nearTheBottom(tester));
       expect(_caret(tester).top, greaterThan(_keyboardTop));
@@ -199,7 +205,8 @@ void main() {
   }
 
   testWidgets('a cell low in a note stays above the keyboard as it is typed '
-      'in', (tester) async {
+      'in, set in the 15 on 20 its row is drawn in, so it wraps where the '
+      'row does', (tester) async {
     final body = [
       _lines(14),
       '',
@@ -226,6 +233,13 @@ void main() {
     await _keyboardTo(tester, _keyboard);
     final cell = find.byKey(_cell);
     expect(cell, findsOneWidget);
+    final typed = tester
+        .widget<EditableText>(
+          find.descendant(of: cell, matching: find.byType(EditableText)),
+        )
+        .style;
+    expect(typed.fontSize, 15);
+    expect(typed.fontSize! * typed.height!, closeTo(20, 0.01));
     expect(
       tester.getRect(cell).bottom,
       lessThanOrEqualTo(_shownBottom(tester)),
@@ -233,7 +247,8 @@ void main() {
 
     await tester.enterText(
       cell,
-      'A long cell that wraps onto a second row, and then onto a third',
+      'A long cell that wraps onto a second row, then a third, and on '
+      'past that to a fourth row and a fifth one too, so it keeps growing',
     );
     await tester.pumpAndSettle();
     expect(tester.getRect(cell).height, greaterThan(60));
@@ -296,18 +311,12 @@ void main() {
           )
           .controller
           .value;
-      expect(typing.text, 'Column 1');
-      expect(
-        typing.selection,
-        const TextSelection(baseOffset: 0, extentOffset: 8),
-      );
+      expect(typing.text, isEmpty);
+      expect(tester.widget<TextField>(cell).decoration!.hintText, 'Column 1');
 
       await tester.enterText(cell, 'cell one');
       await tester.pumpAndSettle();
-      expect(
-        NoteDriver(tester).value.text,
-        contains('| cell one | Column 2 |'),
-      );
+      expect(NoteDriver(tester).value.text, contains('| cell one |  |'));
       expect(
         tester.getRect(cell).bottom,
         lessThanOrEqualTo(_shownBottom(tester)),

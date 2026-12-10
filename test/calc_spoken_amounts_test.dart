@@ -97,6 +97,29 @@ void main() {
       ).evaluateDocument('Distance 5 km\n2 lakh steps');
       expect(results[1], isNull);
     });
+
+    test('count as rupees when they are converted to another currency', () {
+      expect(_line('₹2 lakh in usd'), '2,500.00 USD');
+      expect(_line('2 lakh in usd'), '2,500.00 USD');
+      expect(_line('2 lakhs in usd'), '2,500.00 USD');
+      expect(_line('2 lac in usd'), '2,500.00 USD');
+      expect(_line('2 lacs to usd'), '2,500.00 USD');
+      expect(_line('2.5 crore to eur'), '156,250.00 EUR');
+      expect(_line('1 crore in usd'), '125,000.00 USD');
+      expect(_line('rent 2 lakh in usd'), '2,500.00 USD');
+      expect(_line('2 लाख in usd'), '2,500.00 USD');
+      expect(_line('1 करोड in usd'), '125,000.00 USD');
+      expect(_line('5 हजार in usd'), '62.50 USD');
+      expect(_line('2 lakh in inr'), '200,000.00 INR');
+    });
+
+    test('stay a plain scale where nothing converts them', () {
+      expect(_line('2 lakh'), '200,000');
+      expect(_line('2 lakh people in usd'), isNull);
+      expect(_line('2 lakh in kg'), isNull);
+      expect(_line('2 lakh in all'), isNull);
+      expect(_line('2 lakh in words'), isNull);
+    });
   });
 
   group('the figures MAI writes', () {

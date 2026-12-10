@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="launch_background">#181817</color>
-    <color name="widget_background">#23201C</color>
-    <color name="widget_text">#E2DCCF</color>
-    <color name="widget_primary">#7D9468</color>
-    <color name="widget_on_primary">#1C1A17</color>
-    <color name="widget_tonal">#2E3828</color>
-    <color name="widget_on_tonal">#C2D6AC</color>
+    <color name="widget_background">#131313</color>
+    <color name="widget_text">#DBDBDB</color>
+    <color name="widget_primary">#E8772E</color>
+    <color name="widget_on_primary">#1A0E06</color>
+    <color name="widget_tonal">#1C1C1B</color>
+    <color name="widget_on_tonal">#DBDBDB</color>
 </resources>

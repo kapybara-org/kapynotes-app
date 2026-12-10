@@ -8,16 +8,20 @@
 // 5,000-line note typed into at its end.
 import 'package:flutter/semantics.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:integration_test/integration_test.dart';
 import 'package:kapy_notes/main.dart' as app;
 import 'package:kapy_notes/ui/editor/note_field.dart';
 import 'package:kapy_notes/ui/keycap.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../test/support/no_network.dart';
+import 'offline_binding.dart';
 import 'screenshot.dart';
 
 void main() {
-  final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  final binding = offlineBinding();
+  // This runs the app's own main(), whose rates, update check and changelog
+  // have no fake to hand over; the network is off and the app copes.
+  refuseQuietly();
 
   Future<void> tap(WidgetTester tester, String key) async {
     await tester.tap(find.byKey(ValueKey(key)));
@@ -88,6 +92,9 @@ void main() {
       if (rootNode != null) walk(rootNode);
     }
 
+    // A fresh install opens on the first-run steps, over the welcome note.
+    await check('first run steps');
+    await tap(tester, 'onboarding-skip');
     await check('first launch page');
     await tap(tester, 'note-back');
     await check('notes home');
@@ -114,15 +121,21 @@ void main() {
       tester,
       cancel.evaluate().isEmpty ? 'command-menu-back' : 'command-menu-cancel',
     );
-    await tap(tester, 'home-title-tasks');
+    await tap(tester, 'bar-tasks');
     await check('tasks');
-    await tap(tester, 'bar-folders');
+    await tap(tester, 'bar-notes');
+    await tap(tester, 'home-title-folders');
     await check('folders');
     await tap(tester, 'folders-drawings-tile');
     await check('drawings');
     await tap(tester, 'phone-account');
     await check('settings');
-    await tap(tester, 'settings-sheet-done');
+    if (find.byKey(const ValueKey('settings-sheet-done')).evaluate().isEmpty) {
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+    } else {
+      await tap(tester, 'settings-sheet-done');
+    }
     await tap(tester, 'bar-notes');
     // The menu's route cancels the press it opens under, and the live
     // binding hands that cancel to its finder printer unless device pointer
@@ -136,6 +149,7 @@ void main() {
     await tap(tester, 'phone-new-close');
     binding.shouldPropagateDevicePointerEvents = false;
     await tap(tester, 'phone-new');
+    await tap(tester, 'phone-new-note');
     await check('new note', keyboard: true);
     // A device with a hardware keyboard attached raises no software one, so
     // the note asks for the keyboard and takes the caret rather than reading
@@ -158,13 +172,20 @@ void main() {
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
     await app.main();
     await tester.pumpAndSettle(const Duration(seconds: 1));
+    // The first-run steps, when this test runs on its own.
+    final skip = find.byKey(const ValueKey('onboarding-skip'));
+    if (skip.evaluate().isNotEmpty) await tap(tester, 'onboarding-skip');
     for (final key in [
       'note-back',
+      // Notes' tab opens on the heading it was left on.
+      'home-title-notes',
       'phone-filters',
-      'home-title-tasks',
-      'bar-folders',
+      'bar-tasks',
+      'bar-notes',
+      'home-title-folders',
       'folders-drawings-tile',
       'bar-notes',
+      'home-title-notes',
       'sidebar-search-field',
     ]) {
       await tap(tester, key);

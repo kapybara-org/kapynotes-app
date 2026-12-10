@@ -88,6 +88,14 @@ jobs:
       # See dart_size_flags in packaging/release.sh.
       - run: flutter build windows --release --obfuscate --split-debug-info=build/symbols/windows --dart-define=KAPYNOTES_KAPY_AI=true
 
+      # Where the runner puts the window, on the monitor layouts that once put
+      # it past every screen (KAPY-176).
+      - name: Window placement
+        run: |
+          cmake -S tool/ci/window_bounds -B build/window_bounds
+          cmake --build build/window_bounds --config Release
+          build/window_bounds/Release/window_bounds_test.exe
+
       # Flutter's native host uses the Visual C++ runtime. Put the matching
       # app-local DLLs beside it so the installer also works on a clean PC,
       # without a prerequisite download or an administrator prompt.
@@ -127,10 +135,31 @@ jobs:
       - run: flutter test integration_test/voice_recording_test.dart -d windows
         timeout-minutes: 20
 
+      # The release build opens a visible window on a monitor from every saved
+      # state that once left only a taskbar button, on a 150% primary beside a
+      # 100% monitor (KAPY-176). A driver that cannot be downloaded leaves the
+      # runner's one display, with a warning, and the check still runs there.
+      - name: A second monitor at another scale
+        timeout-minutes: 8
+        run: .\tool\ci\windows_mixed_scale.ps1
+
+      - name: A visible window at start-up
+        timeout-minutes: 10
+        run: .\tool\ci\windows_startup.ps1 -Exe build\windows\x64\runner\Release\kapy_notes.exe
+
   macos:
-    runs-on: macos-latest
+    runs-on: xcode-27
     steps:
       - uses: actions/checkout@v4
+
+      # The newest Xcode on the image, not its default, so the DMG is built with
+      # the same Xcode as Store release's iOS build (27.2).
+      - name: Select the newest Xcode
+        run: |
+          set -euo pipefail
+          xcode="$(find /Applications -maxdepth 1 -name 'Xcode_*.app' -type d | sort -V | tail -1)"
+          echo "DEVELOPER_DIR=$xcode/Contents/Developer" >> "$GITHUB_ENV"
+          DEVELOPER_DIR="$xcode/Contents/Developer" xcodebuild -version
 
       - uses: ./.github/actions/flutter
         with:
@@ -298,6 +327,7 @@ jobs:
           done
           dpkg-deb -c "$deb" > deb-contents.txt
           for path in ./usr/bin/kapynotes ./usr/lib/kapynotes/kapynotes ./usr/lib/kapynotes/lib/libapp.so \
+            ./usr/lib/kapynotes/lib/libpdfium.so \
             ./usr/lib/kapynotes/libexec/ffmpeg \
             ./usr/share/applications/com.kapybara.kapynotes.desktop \
             ./usr/share/metainfo/com.kapybara.kapynotes.metainfo.xml \
@@ -308,6 +338,8 @@ jobs:
           ! grep -q 'libdartjni.so' deb-contents.txt
           tar -tzf "$tarball" | grep -qx 'kapynotes/kapynotes'
           tar -tzf "$tarball" | grep -qx 'kapynotes/libexec/ffmpeg'
+          # printing's PDFium, which the plugin cannot load without.
+          tar -tzf "$tarball" | grep -qx 'kapynotes/lib/libpdfium.so'
           # Every package's notice gives the app's source at the tag and the
           # archive holding the source of its GPL and LGPL parts, and ships
           # those licences in full; the portable ones list each library they
@@ -317,6 +349,8 @@ jobs:
           tar -xzf "$tarball" -C notices kapynotes/share/doc/kapynotes
           dpkg-deb --fsys-tarfile "$deb" | tar -x -C notices ./usr/share/doc/kapynotes
           (cd notices && "../$appimage" --appimage-extract 'usr/share/doc/kapynotes/*' >/dev/null)
+          (cd notices && "../$appimage" --appimage-extract 'usr/lib/kapynotes/lib/libpdfium.so' >/dev/null)
+          test -f notices/squashfs-root/usr/lib/kapynotes/lib/libpdfium.so
           for doc in notices/kapynotes/share/doc/kapynotes notices/usr/share/doc/kapynotes notices/squashfs-root/usr/share/doc/kapynotes; do
             cat "$doc/SOURCE"
             for licence in GPL-3 LGPL-2.1 LGPL-3; do

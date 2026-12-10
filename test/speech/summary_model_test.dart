@@ -112,7 +112,7 @@ void main() {
         prefs: VoicePrefs(store)..load(),
       );
 
-      expect(find.text('Summary model · 2.6 GB download'), findsOneWidget);
+      expect(find.text('2.6 GB download'), findsOneWidget);
       // The licence has to be named and reachable, not merely implied.
       expect(find.text('Apache-2.0'), findsOneWidget);
       expect(
@@ -270,7 +270,7 @@ void main() {
         models.stateOf(gemma4E2bIt).status,
         LocalModelStatus.waitingForWifi,
       );
-      expect(find.text('Summary model · waiting for Wi-Fi'), findsOneWidget);
+      expect(find.text('Waiting for Wi-Fi'), findsOneWidget);
     });
 
     testWidgets('dismissing the question downloads nothing', (tester) async {
@@ -375,7 +375,7 @@ void main() {
 
       // The reason takes the subtitle, where the model's name and size would
       // otherwise be: what matters is why this will not happen here.
-      expect(find.textContaining('This device has 2.0 GB'), findsOneWidget);
+      expect(find.textContaining(' has 2.0 GB'), findsOneWidget);
       // Nothing to press: the point is that the download never starts.
       expect(find.text('Download'), findsNothing);
     });

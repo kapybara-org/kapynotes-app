@@ -236,7 +236,8 @@ List<String> _seen(DocumentEvaluation evaluation) => [
 String _result(int index, LineResult result) =>
     '$index: line ${result.line}, ${result.text} | ${result.copyText} | '
     '${result.grouping} | total ${result.isTotal} | ${result.kind} | '
-    '${result.tooltipText} | ${result.count?.mark} | ${_value(result.value)}';
+    '${result.words} | ${result.count?.text} | ${result.count?.mark} | '
+    'shows ${result.shows} | ${_value(result.value)}';
 
 String _value(CalcValue? value) => switch (value) {
   null => 'none',
@@ -406,8 +407,10 @@ void main() {
       ('rent = 1200\nrent 1200\ntotal', {0: '1,200', 2: '1,200'}),
       ('w = 1.375 kg\nw', {0: '1.375 kg', 1: '1.375 kg'}),
       ('w = 10 kg\nw / 3', {0: '10 kg', 1: '3.33 kg'}),
-      ('w = 10.0000 kg\nw / 3', {0: '10 kg', 1: '3.3333 kg'}),
+      ('w = 10.0000 kg\nw / 3', {0: '10.0000 kg', 1: '3.3333 kg'}),
       ('w = 10 kg\nw / 3', {0: '10 kg', 1: '3.33 kg'}),
+      ('w = 2.50 ^ 1\nw', {0: '2.5', 1: '2.5'}),
+      ('w = 2.50\nw', {0: '2.50', 1: '2.50'}),
     ]) {
       expect(_texts(engine, body), texts, reason: body);
     }

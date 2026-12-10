@@ -71,7 +71,6 @@ Widget harness(
   bool resultsVisible = true,
   double? width,
   DateTime? lastUpdatedAt,
-  DateTime? createdAt,
   bool dailySeparatorsEnabled = false,
   DateTime Function()? now,
   DateTime Function(DateTime)? displayTime,
@@ -91,6 +90,8 @@ Widget harness(
   ShortcutPrefs? shortcuts,
   bool markdown = false,
   Brightness brightness = Brightness.dark,
+  bool calculationsHidden = false,
+  ValueChanged<int>? onCaretChanged,
 }) {
   final editor = NoteEditor(
     // Keyed by body so re-pumping with different text remounts the editor,
@@ -104,8 +105,8 @@ Widget harness(
     keepResultRoom: keepResultRoom,
     phone: phone,
     resultsVisible: resultsVisible,
+    calculationsHidden: calculationsHidden,
     lastUpdatedAt: lastUpdatedAt,
-    createdAt: createdAt,
     dailySeparatorsEnabled: dailySeparatorsEnabled,
     now: now,
     displayTime: displayTime,
@@ -113,6 +114,7 @@ Widget harness(
     autofocus: autofocus,
     ensureKeyboardVisible: ensureKeyboardVisible,
     readOnly: readOnly,
+    onCaretChanged: onCaretChanged,
     onDocumentChanged: (body, formats, attachments, edit) {
       onBodyChanged?.call(body);
       onFormatsChanged?.call(formats);
@@ -961,10 +963,9 @@ void main() {
   testWidgets('keeps alignment when a wrapping line carries a comment', (
     tester,
   ) async {
-    // Comments render in italic. Measuring the plain string instead of the
-    // span the field paints put the wrap in the wrong place and shifted
-    // every result below it up by one row.
-    // Long enough to wrap, with the wrap falling inside the italic comment.
+    // Measuring the plain string instead of the span the field paints put
+    // the wrap in the wrong place and shifted every result below it up by
+    // one row. Long enough to wrap, with the wrap falling inside the comment.
     const body =
         'Food and getting around town for the week // only a rough guess\n'
         'daily = 55\n'
@@ -989,24 +990,27 @@ void main() {
     }
   });
 
-  testWidgets('dims only the slash comment portion of a line', (tester) async {
-    const body = 'Trip\n  // travel assumptions\n2 + 2';
+  testWidgets('draws a comment as the plain text it is (KAP-604)', (
+    tester,
+  ) async {
+    const body = 'Trip\n  // travel assumptions\n2 + 2 // rough\n#Check 100A';
     await tester.pumpWidget(harness(body));
     await tester.pumpAndSettle();
 
-    final rendered = NoteDriver(tester).span;
-    final comment = rendered.children!.whereType<TextSpan>().firstWhere(
-      (span) => span.text?.contains('//') ?? false,
+    final spans = NoteDriver(tester).span.children!.whereType<TextSpan>();
+    for (final span in spans.where(
+      (span) =>
+          (span.text?.contains('//') ?? false) ||
+          (span.text?.contains('#') ?? false),
+    )) {
+      expect(span.style?.color, isNot(KapyTheme.darkPalette.comment));
+      expect(span.style?.fontStyle, isNot(FontStyle.italic));
+    }
+    expect(
+      spans.firstWhere((span) => span.text == '+').style!.color,
+      KapyTheme.darkPalette.operator,
+      reason: 'the sum that answers keeps its colours',
     );
-    final indentation = rendered.children!.whereType<TextSpan>().firstWhere(
-      (span) => span.text?.endsWith('  ') ?? false,
-    );
-
-    expect(comment.text, '// travel assumptions');
-    expect(comment.style!.color, KapyTheme.darkPalette.comment);
-    expect(comment.style!.fontStyle, FontStyle.italic);
-    expect(indentation.style!.color, isNot(KapyTheme.darkPalette.comment));
-    expect(find.byType(ResultChip), findsOneWidget);
     expect(chipWithText('4'), findsOneWidget);
   });
 
@@ -1036,7 +1040,7 @@ void main() {
       });
 
       // Under a blank first line, so this is not the note's title.
-      await tester.pumpWidget(harness('\nsmple + 2', autofocus: true));
+      await tester.pumpWidget(harness('\nsmple: 2 + 2', autofocus: true));
       await tester.pump(const Duration(milliseconds: 181));
       await tester.pump();
 
@@ -1357,7 +1361,7 @@ void main() {
       (span) => span.text == 'example.com/docs?q=notes',
     );
     expect(address.style!.fontFamily, AppFonts.ui);
-    expect(address.style!.fontSize, 12.5);
+    expect(address.style!.fontSize, 15 * 12.5 / 16);
     expect(address.style!.decoration, TextDecoration.none);
     // The full stop after it is the sentence's, not the address's.
     final period = runs.firstWhere((span) => span.text == '.');
@@ -1794,7 +1798,7 @@ void main() {
   testWidgets(
     'calculator keywords explain themselves without changing the text',
     (tester) async {
-      const body = '12 km to miles\n20 over 4';
+      const body = 'Units\n12 km to miles\n20 over 4';
       await tester.pumpWidget(harness(body, autofocus: true));
       await tester.pumpAndSettle();
 
@@ -2761,7 +2765,7 @@ void main() {
     expect(heading.style?.fontFamily, WritingFont.handwritten.fontFamily);
     expect(
       heading.style?.fontVariations,
-      WritingFont.handwritten.fontVariations,
+      EditorMetrics.writingWeight(WritingFont.handwritten, FontWeight.w600),
     );
     expect(heading.style?.fontSize, EditorMetrics.titleFontSize);
     expect(bodyText.style?.fontFamily, WritingFont.mixed.fontFamily);
@@ -3057,6 +3061,62 @@ void main() {
     expect(target.height, greaterThanOrEqualTo(44));
   });
 
+  testWidgets("a phone's result pill takes the raised fill of the canvas it "
+      "lies on, and a desktop's keeps the pane's chip (2J0E-0)", (
+    tester,
+  ) async {
+    final results = CalcEngine().evaluateDocument('a = 12\nb = 30\ntotal');
+    for (final theme in [KapyTheme.light(), KapyTheme.dark()]) {
+      for (final look in ResultChipLook.values) {
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: theme,
+            home: Scaffold(
+              body: Column(
+                children: [
+                  for (final line in [0, 2])
+                    ResultChip(
+                      result: results[line]!,
+                      collapsedWidth: 200,
+                      look: look,
+                    ),
+                ],
+              ),
+            ),
+          ),
+        );
+        final palette = tester.element(find.byType(Scaffold)).palette;
+        Color fillOf(String text) =>
+            (tester
+                        .widget<AnimatedContainer>(
+                          find.descendant(
+                            of: find.ancestor(
+                              of: find.text(text),
+                              matching: find.byType(ResultChip),
+                            ),
+                            matching: find.byType(AnimatedContainer),
+                          ),
+                        )
+                        .decoration!
+                    as BoxDecoration)
+                .color!;
+        expect(
+          fillOf('12'),
+          look == ResultChipLook.rail
+              ? palette.controlBackground
+              : palette.resultPillBackground,
+          reason: '$look ${palette.brightness}',
+        );
+        expect(fillOf('42'), palette.totalPillBackground);
+      }
+    }
+    expect(
+      KapyTheme.lightPalette.controlBackground,
+      const Color(0xFFEDEDED),
+      reason: "2J0E-0's fill on #F4F4F4",
+    );
+  });
+
   for (final platform in [TargetPlatform.iOS, TargetPlatform.android]) {
     testWidgets('a phone on ${platform.name} draws results in the desktop\'s '
         'pills, with a total in the strong one', (tester) async {
@@ -3083,7 +3143,7 @@ void main() {
       expect(decorationOf('42').color, palette.totalPillBackground);
       expect(styleOf('42').color, palette.totalPillText);
       for (final text in ['12', '30']) {
-        expect(decorationOf(text).color, palette.resultPillBackground);
+        expect(decorationOf(text).color, palette.controlBackground);
         expect(styleOf(text).color, palette.resultPillText);
       }
       for (final text in ['12', '30', '42']) {
@@ -3471,8 +3531,8 @@ void main() {
     }
   }
 
-  testWidgets('the line under a desktop title starts where it always has, '
-      '82 pt down at 1× text (KAP-450)', (tester) async {
+  testWidgets('the line under a desktop title starts where 2KEM-0 puts it, '
+      '86.5 pt down at 1× text (KAP-450, KAP-515)', (tester) async {
     tester.view.physicalSize = const Size(760, 900);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -3482,7 +3542,7 @@ void main() {
     final body = NoteDriver(
       tester,
     ).boxesFor(const TextSelection(baseOffset: 19, extentOffset: 20)).first;
-    expect(body.top, closeTo(82, 0.01));
+    expect(body.top, closeTo(86.5, 0.5));
   });
 
   for (final (phone, scale, width, title) in [
@@ -3562,7 +3622,8 @@ void main() {
     for (final scale in [1.0, 1.5, 2.0]) {
       testWidgets(
         'a phone header Total at ${width.round()} pt and $scale× text '
-        'fits the line or wraps, and the other facts stay (KAP-449)',
+        'fits the line or wraps, and the other facts stay, with no tally of '
+        'the ticks, which 2IW2-0 leaves off (KAP-449, KAP-515)',
         (tester) async {
           AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
           addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
@@ -3583,7 +3644,8 @@ void main() {
           await tester.pumpAndSettle();
 
           expect(tester.takeException(), isNull);
-          for (final key in ['note-edited', 'note-progress', 'note-total']) {
+          expect(find.byKey(const ValueKey('note-progress')), findsNothing);
+          for (final key in ['note-edited', 'note-total']) {
             final rect = tester.getRect(find.byKey(ValueKey(key)));
             expect(rect.width, greaterThan(0), reason: '$key is shown');
             expect(rect.left, greaterThanOrEqualTo(0), reason: key);
@@ -3900,7 +3962,7 @@ total to usd''';
         null,
       ),
     );
-    await tester.pumpWidget(harness('Flat\n5000 eur\nrent: 1200'));
+    await tester.pumpWidget(harness('Flat\ndeposit = 5000 eur\nrent: 1200'));
     await tester.pumpAndSettle();
 
     final chip = chipWithText('5,000.00 EUR');
@@ -3992,8 +4054,8 @@ total to usd''';
       await pumpAt(tester, 'Flat\n5000 eur\nrent: 1200\nfood: 300');
       expect(headerTotal(tester), 'Total: 6,500.00\u00A0EUR');
       expect(headerMark(tester), isNot(isA<DashedOutline>()));
-      expect(countOn(tester, '1,200'), isNull, reason: 'rent is counted');
-      expect(countOn(tester, '300'), isNull, reason: 'food is counted');
+      expect(chipWithText('1,200'), findsNothing, reason: 'rent states it');
+      expect(chipWithText('300'), findsNothing, reason: 'food states it');
 
       await tester.enterNote('Flat\n5000 eur\nrent 1200\nfood 300\ntotal');
       await tester.pumpAndSettle();
@@ -4179,7 +4241,7 @@ total to usd''';
     expect(subtitle.style!.fontStyle, FontStyle.italic);
     expect(find.byKey(const ValueKey('note-total')), findsNothing);
 
-    await tester.enterNote('Sums\n1');
+    await tester.enterNote('Sums\n1 * 1');
     await tester.pumpAndSettle();
     expect(find.textContaining('Start typing'), findsNothing);
     expect(
@@ -4215,23 +4277,24 @@ total to usd''';
     expect(field.controller.text, isNot(contains('// ─')));
   });
 
-  testWidgets("off a phone the meta line keeps the note's last edit, not the "
-      'time it was written (D01)', (tester) async {
-    await tester.pumpWidget(
-      harness(
-        'Plan\nCall Ana',
-        createdAt: DateTime(2026, 9, 1, 8, 55),
-        lastUpdatedAt: DateTime(2026, 9, 1, 9, 30),
-        now: () => DateTime(2026, 9, 1, 10),
-      ),
-    );
-    await tester.pumpAndSettle();
-    final line = tester
-        .widget<Text>(find.byKey(const ValueKey('note-edited')))
-        .data!;
-    expect(line, contains('9:30'));
-    expect(line, isNot(contains('8:55')));
-  });
+  for (final phone in [false, true]) {
+    testWidgets("${phone ? "a phone's" : "a Mac's"} meta line gives the note's "
+        'last edit, as the list and its tab do (D01, KAP-820)', (tester) async {
+      await tester.pumpWidget(
+        harness(
+          'Plan\nCall Ana',
+          lastUpdatedAt: DateTime(2026, 9, 1, 9, 30),
+          now: () => DateTime(2026, 9, 1, 10),
+          phone: phone,
+        ),
+      );
+      await tester.pumpAndSettle();
+      final line = tester
+          .widget<Text>(find.byKey(const ValueKey('note-edited')))
+          .data!;
+      expect(line, contains('9:30'));
+    });
+  }
 
   testWidgets('same-day reopen starts after one empty line', (tester) async {
     final now = DateTime(2026, 9, 1, 22, 15);
@@ -4738,7 +4801,7 @@ total to usd''';
   testWidgets('shows a result in words when its chip is hovered', (
     tester,
   ) async {
-    await tester.pumpWidget(harness('Big\n12345678'));
+    await tester.pumpWidget(harness('Big\n12345677 + 1'));
     await tester.pumpAndSettle();
 
     final chip = chipWithText('12,345,678');
@@ -4749,13 +4812,7 @@ total to usd''';
     await tester.pump(const Duration(milliseconds: 700));
     await tester.pumpAndSettle();
 
-    expect(
-      find.text(
-        'Twelve million three hundred forty-five thousand six hundred '
-        'seventy-eight\n12.345678 million\nClick to copy',
-      ),
-      findsOneWidget,
-    );
+    expect(find.text('12.35 million\nClick to copy'), findsOneWidget);
   });
 
   group('pointer affordances', () {
@@ -5572,6 +5629,163 @@ total to usd''';
       tester.state<NoteEditorState>(find.byType(NoteEditor)).openFind();
       await tester.pumpAndSettle();
       expect(bar, findsNothing);
+    });
+  });
+
+  group('a note looks clean unless a line calculates (KAP-604)', () {
+    const electrician =
+        'My vs electrician requirements\n'
+        '- **UECO box:** 1, next to the meter, where the service cable lands.\n'
+        '- 1 x 100A 4-pole isolator\n'
+        '- 3 x 100A kit-kat fuses: #Check that 100A matches your load\n'
+        '- 6mm 4-core 3-Phase Wire: 20m #Confirm it is enough\n'
+        '- 1 x Clips & Fastners: 25mm\n'
+        '- 4 x Pipes: 1inch\n'
+        '- Earthing: 2 pits, 30 to 40m of 6 sq mm copper earth wire, 2 bars';
+
+    Iterable<String> colouredWords(WidgetTester tester, String body) {
+      final controller = tester.widget<NoteField>(noteField).controller;
+      return [
+        for (final span in controller.spansFor(body))
+          body.substring(span.start, span.end),
+      ];
+    }
+
+    testWidgets("Sanjay's note reads as plain markdown", (tester) async {
+      await tester.pumpWidget(harness(electrician, markdown: true));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(ResultChip), findsNothing);
+      expect(find.byKey(const ValueKey('note-total')), findsNothing);
+      expect(colouredWords(tester, electrician), isEmpty);
+    });
+
+    testWidgets('only the sum that answers is coloured, not its label', (
+      tester,
+    ) async {
+      const body = 'Trip\nfood 300 + 50 // cable car\nhotel: 7 * 128';
+      await tester.pumpWidget(harness(body));
+      await tester.pumpAndSettle();
+
+      expect(chipWithText('350'), findsOneWidget);
+      expect(chipWithText('896'), findsOneWidget);
+      expect(colouredWords(tester, body), ['300', '+', '50', '7', '*', '128']);
+    });
+
+    testWidgets('hiding the calculations draws them as plain text', (
+      tester,
+    ) async {
+      const body = 'Trip\nfood 300 + 50\nhotel = 7 * 128';
+      await tester.pumpWidget(harness(body, calculationsHidden: true));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(ResultChip), findsNothing);
+      expect(colouredWords(tester, body), isEmpty);
+    });
+
+    testWidgets('opening a note that calculates leaves no caret to resume', (
+      tester,
+    ) async {
+      final carets = <int>[];
+      const body = 'Trip\nfood 300 + 50\nhotel = 7 * 128';
+      await tester.pumpWidget(
+        harness(
+          body,
+          startAtEnd: true,
+          autofocus: true,
+          onCaretChanged: carets.add,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(chipWithText('350'), findsOneWidget);
+      expect(carets, isEmpty);
+
+      tester.widget<NoteField>(noteField).controller.selection =
+          const TextSelection.collapsed(offset: 4);
+      await tester.pump();
+      expect(carets, [4]);
+    });
+
+    Tooltip hintOn(WidgetTester tester, String chip) => tester.widget<Tooltip>(
+      find.descendant(of: chipWithText(chip), matching: find.byType(Tooltip)),
+    );
+
+    testWidgets('a big result says its amount in words once', (tester) async {
+      await tester.pumpWidget(harness('Wire\nmetres = 2000 * 10000'));
+      await tester.pumpAndSettle();
+
+      final hint = hintOn(tester, '20,000,000').richMessage! as TextSpan;
+      expect(hint.toPlainText(), '20 million\nClick to copy');
+      final lines = hint.children!.cast<TextSpan>();
+      expect(lines.first.style, isNull, reason: 'the main text');
+      expect(lines.last.style!.color, KapyTheme.darkPalette.textSecondary);
+    });
+
+    testWidgets('a small result only says what a click does', (tester) async {
+      await tester.pumpWidget(harness('Sums\n2 + 2'));
+      await tester.pumpAndSettle();
+
+      expect(hintOn(tester, '4').richMessage!.toPlainText(), 'Click to copy');
+    });
+
+    testWidgets('a result the total leaves out says the total is in', (
+      tester,
+    ) async {
+      await tester.pumpWidget(harness('Parts\nclips = 25 mm\nbox = 2 kg'));
+      await tester.pumpAndSettle();
+
+      final hint = hintOn(tester, '2 kg').richMessage! as TextSpan;
+      expect(
+        hint.toPlainText(),
+        'Click to copy\nNot added to the total, which is in mm',
+      );
+      expect(
+        (hint.children!.last as TextSpan).style!.color,
+        KapyTheme.darkPalette.textSecondary,
+      );
+    });
+  });
+
+  group('one box per row, and one count per task (KAP-644)', () {
+    Future<String> typeEach(WidgetTester tester, String typed) async {
+      final field = tester.widget<NoteField>(noteField);
+      var text = field.controller.text;
+      for (final character in typed.split('')) {
+        await tester.enterNote(text + character);
+        await tester.pump();
+        text = field.controller.text;
+      }
+      await tester.pumpAndSettle();
+      return text;
+    }
+
+    for (final (markdown, box) in [(true, '- [ ] '), (false, '☐ ')]) {
+      testWidgets('a box typed on the row Enter makes adds only the words, '
+          'markdown ${markdown ? 'on' : 'off'}', (tester) async {
+        await tester.pumpWidget(
+          harness('Tasks\n${box}alpha', markdown: markdown),
+        );
+        await tester.pumpAndSettle();
+        await tester.enterNote('Tasks\n${box}alpha\n');
+        await tester.pumpAndSettle();
+
+        expect(
+          await typeEach(tester, '- [ ] beta'),
+          'Tasks\n${box}alpha\n${box}beta',
+        );
+        expect(find.text('0 of 2 done'), findsOneWidget);
+      });
+    }
+
+    testWidgets('each task counts once, and an empty box not at all', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        harness('Tasks\n- [x] alpha\n- [ ] - [ ] beta\n☐ gamma\n- [ ] \n☐ '),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('1 of 3 done'), findsOneWidget);
     });
   });
 }

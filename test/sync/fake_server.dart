@@ -168,6 +168,11 @@ class FakeServer {
   /// The protocol each device last spoke, as the device registry keeps it.
   final Map<String, int> deviceProtocols = {};
 
+  /// What `GET /keys/devices` answers, by account; an account not in here
+  /// gets its devices as named, the asking one first. Null is a server from
+  /// before the list.
+  final Map<String, List<SyncDevice>?> deviceLists = {};
+
   /// Sockets that asked to connect while [socketsAllowed] was false, or whose
   /// connection was dropped, and are waiting to try again.
   final Set<FakeSocket> _parked = {};
@@ -618,6 +623,15 @@ class FakeServer {
   OpsPushResult pushOps(String userId, String device, OpsPush push) {
     final refusal = refusePushes;
     if (refusal != null) _refuse(413, refusal);
+    // `OP_MAX_BYTES` and `SNAPSHOT_MAX_BYTES`, on the sealed bytes.
+    for (final op in push.ops) {
+      if (op.payload.cipherText.length > 64 * 1024) {
+        _refuse(413, 'op too large');
+      }
+    }
+    if ((push.snapshot?.payload.cipherText.length ?? 0) > 4 * 1024 * 1024) {
+      _refuse(413, 'snapshot too large');
+    }
     if (push.from == push.spaceId) {
       _refuse(400, 'a move names two different spaces');
     }
@@ -2412,6 +2426,31 @@ class FakeApi implements SyncApi {
   }) async {
     _gate(keys: true);
     server.user(userId).devices[device] = name;
+  }
+
+  @override
+  Future<List<SyncDevice>?> fetchDevices() async {
+    _gate(keys: true);
+    _record('fetchDevices');
+    if (server.deviceLists.containsKey(userId)) {
+      return server.deviceLists[userId];
+    }
+    final named = server.user(userId).devices;
+    return [
+      SyncDevice(
+        name: named[device],
+        platform: 'macos',
+        lastSeenAt: DateTime.now(),
+        current: true,
+      ),
+      for (final entry in named.entries)
+        if (entry.key != device)
+          SyncDevice(
+            name: entry.value,
+            platform: 'macos',
+            lastSeenAt: DateTime.now(),
+          ),
+    ];
   }
 
   @override

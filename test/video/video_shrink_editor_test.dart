@@ -255,6 +255,27 @@ void main() {
   );
 
   testWidgets(
+    'Pro: a video this phone cannot convert is refused at once, with the limit',
+    (tester) async {
+      shrinker.canShrinkResult = false;
+      final desk = await open(tester, [clip('IMG_0042.MOV', 312 * mb)]);
+      await pick(tester, desk);
+
+      expect(find.text('Add a smaller copy?'), findsNothing);
+      expect(
+        find.text(
+          'IMG_0042.MOV is too big to add, and this phone can\'t make a '
+          'smaller copy of it. Try a shorter clip, under 100 MB.',
+        ),
+        findsOneWidget,
+      );
+      expect(shrinker.calls, isEmpty);
+      expect(desk.attachments, isEmpty);
+      await tester.pump(const Duration(seconds: 7));
+    },
+  );
+
+  testWidgets(
     'Pro: two long videos share one question, and the second waits its turn',
     (tester) async {
       final desk = await open(tester, [
@@ -306,6 +327,28 @@ void main() {
         ),
         findsOneWidget,
       );
+      await tester.pump(const Duration(seconds: 7));
+    });
+
+    testWidgets('a video this phone cannot convert gets no Pro line', (
+      tester,
+    ) async {
+      shrinker.canShrinkResult = false;
+      final desk = await open(
+        tester,
+        [clip('IMG_0042.MOV', 312 * mb)],
+        plan: freeAttachmentMaxBytes,
+        rejections: [
+          (
+            name: 'IMG_0042.MOV',
+            reason: VideoRejection.tooLarge,
+            bytes: 312 * mb,
+          ),
+        ],
+      );
+      await pick(tester, desk);
+
+      expect(find.text(tooBig), findsOneWidget);
       await tester.pump(const Duration(seconds: 7));
     });
 

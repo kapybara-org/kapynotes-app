@@ -859,7 +859,9 @@ class Parser {
         final scale = numberScaleNames[_current.text.toLowerCase()];
         if (scale != null) {
           _advance();
-          node = BinaryNode('*', node, NumberNode(scale));
+          node = node is NumberNode
+              ? NumberNode(node.value * scale)
+              : BinaryNode('*', node, NumberNode(scale));
           continue;
         }
       }
@@ -944,7 +946,7 @@ class Parser {
       if (token.number == null) throw const CalcError('bad number');
       return NumberNode(
         token.number!,
-        RegExp(r'\.(\d+)').firstMatch(token.text)?[1]!.length ?? 0,
+        RegExp(r'\.(\d+)$').firstMatch(token.text)?[1]!.length ?? 0,
       );
     }
 

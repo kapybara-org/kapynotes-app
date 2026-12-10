@@ -22,7 +22,6 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hotkey_manager/hotkey_manager.dart';
-import 'package:integration_test/integration_test.dart';
 import 'package:kapy_notes/core/app_tray.dart';
 import 'package:kapy_notes/core/appearance.dart';
 import 'package:kapy_notes/core/menu_bar_panel.dart';
@@ -37,6 +36,8 @@ import 'package:kapy_notes/ui/menu_bar_panel.dart';
 import 'package:kapy_notes/ui/tasks/tasks_controller.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:window_manager/window_manager.dart';
+
+import 'offline_binding.dart';
 
 const _driven = bool.fromEnvironment('MENUBAR_DRIVEN');
 
@@ -101,9 +102,9 @@ Future<_Panel> _pumpPanel(WidgetTester tester, {required bool takesKey}) async {
     ViewAnchor(
       view: MenuBarPanelView(
         controller: controller,
-        look: () => (
-          light: KapyTheme.light(),
-          dark: KapyTheme.dark(),
+        look: ({ratio}) => (
+          light: KapyTheme.light(ratio: ratio),
+          dark: KapyTheme.dark(ratio: ratio),
           mode: prefs.appearance.themeMode,
         ),
         lookChanges: prefs.appearanceListenable,
@@ -116,6 +117,7 @@ Future<_Panel> _pumpPanel(WidgetTester tester, {required bool takesKey}) async {
           canEdit: (_) => true,
           inWindow: (act) async => act((
             openNote: (id) => opened.add('note $id'),
+            openNewNote: (id) => opened.add('new note $id'),
             openTasks: () => opened.add('tasks'),
             find: () => opened.add('find'),
             newTask: () => opened.add('new task'),
@@ -166,7 +168,7 @@ Future<void> pressReturn(WidgetTester tester) async {
 }
 
 void main() {
-  final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  final binding = offlineBinding();
   binding.framePolicy = LiveTestWidgetsFlutterBindingFramePolicy.fullyLive;
 
   testWidgets('the menu bar panel opens, captures and checks in place', (
@@ -240,7 +242,7 @@ void main() {
     expect(opened, isEmpty, reason: 'nothing asked for the window');
 
     // Whether ⇧⌥⌘Space is free on this Mac, registered the way the app does.
-    final shortcut = ShortcutPrefs.defaultFor(ShortcutAction.openMenuBarPanel);
+    final shortcut = ShortcutPrefs.defaultFor(ShortcutAction.openMenuBarPanel)!;
     final hotKey = HotKey(
       identifier: 'kapynotes.openMenuBarPanel',
       key: shortcut.physicalKey,

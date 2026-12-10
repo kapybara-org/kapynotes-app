@@ -13,7 +13,10 @@ const _base = TextStyle(fontSize: 14);
 TableGeometry geometryFor(
   String note, {
   double? fitToWidth,
+  double? reach,
+  bool fill = false,
   double minRowHeight = 0,
+  Color? hintColor,
 }) {
   final analysis = MarkdownAnalyzer.analyzeWhole(note);
   final geometry = TableGeometry(
@@ -23,7 +26,10 @@ TableGeometry geometryFor(
     scaler: TextScaler.noScaling,
     runStyle: (base, styles, words) => base,
     fitToWidth: fitToWidth,
+    reach: reach,
+    fill: fill,
     minRowHeight: minRowHeight,
+    hintColor: hintColor,
   );
   addTearDown(geometry.dispose);
   return geometry;
@@ -111,14 +117,25 @@ void main() {
       }
     });
 
+    /// Less room than [note] wants, and more than its readable minimum.
+    double squeezed(String note) {
+      final floor = geometryFor(
+        note,
+        fitToWidth: 1,
+      ).readable.fold<double>(0, (sum, width) => sum + width);
+      return (geometryFor(note).width + floor) / 2;
+    }
+
     test('a table too wide is brought inside the width given', () {
-      final fitted = geometryFor(lopsided, fitToWidth: 200);
-      expect(fitted.width, lessThanOrEqualTo(200.001));
+      final room = squeezed(lopsided);
+      final fitted = geometryFor(lopsided, fitToWidth: room);
+      expect(fitted.width, lessThanOrEqualTo(room + 0.001));
+      expect(fitted.maxScroll, 0);
     });
 
     test('the widest column gives up the room, not the narrow one', () {
       final natural = geometryFor(lopsided);
-      final fitted = geometryFor(lopsided, fitToWidth: 200);
+      final fitted = geometryFor(lopsided, fitToWidth: squeezed(lopsided));
       final wideLoss = natural.columns[0] - fitted.columns[0];
       final narrowLoss = natural.columns[1] - fitted.columns[1];
       expect(wideLoss, greaterThan(narrowLoss));
@@ -129,10 +146,22 @@ void main() {
       );
     });
 
-    test('an impossibly narrow width is shared equally', () {
+    test('too narrow for a readable measure, a table keeps it and scrolls '
+        'inside a frame the width given', () {
       final fitted = geometryFor(lopsided, fitToWidth: 40);
-      expect(fitted.width, lessThanOrEqualTo(40.001));
-      expect(fitted.columns[0], closeTo(fitted.columns[1], 0.001));
+      for (var c = 0; c < fitted.columns.length; c++) {
+        expect(fitted.columns[c], closeTo(fitted.readable[c], 0.001));
+        expect(fitted.readable[c], greaterThanOrEqualTo(fitted.minimums[c]));
+      }
+      expect(
+        fitted.readable[0],
+        closeTo(TableGeometry.readableEms * 14 + TableGeometry.padding * 2, 1),
+        reason: 'long words keep a readable measure, not one word a line',
+      );
+      expect(fitted.width, greaterThan(40));
+      expect(fitted.frameWidth, 40);
+      expect(fitted.frameLeft, 0);
+      expect(fitted.maxScroll, closeTo(fitted.width - 40, 0.001));
     });
 
     test('words wrap instead of being cut short', () {
@@ -158,6 +187,165 @@ void main() {
         narrow.cell(row, 0)!.width,
         lessThanOrEqualTo(narrow.innerWidth(0) + 0.001),
       );
+    });
+  });
+
+  group('reaching past the writing column', () {
+    test('a table that fits the column keeps to it', () {
+      final natural = geometryFor(simple);
+      final reached = geometryFor(
+        simple,
+        fitToWidth: natural.width + 100,
+        reach: 2000,
+      );
+      expect(reached.width, closeTo(natural.width, 0.001));
+      expect(reached.frameLeft, 0);
+      expect(reached.left, 0);
+      expect(reached.maxScroll, 0);
+    });
+
+    test('a table that wants more room takes it, as much on either side', () {
+      final natural = geometryFor(lopsided);
+      final reached = geometryFor(
+        lopsided,
+        fitToWidth: 200,
+        reach: natural.width + 300,
+      );
+      expect(reached.width, closeTo(natural.width, 0.001));
+      expect(reached.frameWidth, closeTo(natural.width, 0.001));
+      expect(reached.frameLeft, closeTo(-(natural.width - 200) / 2, 0.001));
+      expect(reached.columnLeft(0), reached.frameLeft);
+      expect(reached.maxScroll, 0);
+    });
+
+    test('it grows only as far as its reach, and wraps inside that', () {
+      final natural = geometryFor(lopsided);
+      final reach = (natural.width + 200) / 2;
+      final reached = geometryFor(lopsided, fitToWidth: 200, reach: reach);
+      expect(reached.width, closeTo(reach, 0.5));
+      expect(reached.frameLeft, closeTo(-(reach - 200) / 2, 0.5));
+      expect(reached.maxScroll, closeTo(0, 0.001));
+      final row = reached.table.rows.last;
+      expect(
+        reached.cell(row, 0)!.width,
+        lessThanOrEqualTo(reached.innerWidth(0) + 0.001),
+      );
+    });
+
+    test('a table whose longest words need more than its reach scrolls in a '
+        'frame the reach wide, centred on the column', () {
+      final reached = geometryFor(lopsided, fitToWidth: 30, reach: 60);
+      expect(reached.frameWidth, 60);
+      expect(reached.frameLeft, -15);
+      expect(reached.maxScroll, closeTo(reached.width - 60, 0.001));
+
+      reached.scroll = 1e6;
+      expect(reached.scroll, reached.maxScroll);
+      reached.scroll = -5;
+      expect(reached.scroll, 0);
+
+      reached.scroll = 20;
+      expect(reached.left, -35);
+      expect(reached.columnLeft(1), closeTo(-35 + reached.columns[0], 0.001));
+      expect(reached.columnAt(-15.5), isNull, reason: 'left of the frame');
+      expect(reached.columnAt(45), isNull, reason: 'right of the frame');
+      expect(reached.columnAt(-15), 0);
+    });
+
+    test('a column may be dragged as wide as the reach leaves it', () {
+      final reached = geometryFor(lopsided, fitToWidth: 200, reach: 700);
+      expect(
+        reached.maximumWidth(0),
+        closeTo(700 - reached.minimums[1], 0.001),
+      );
+    });
+  });
+
+  group('filling the page', () {
+    const fresh =
+        '| Column 1 | Column 2 | Column 3 |\n'
+        '| --- | --- | --- |\n'
+        '|  |  |  |';
+
+    test('a new table\'s columns share the page evenly', () {
+      final geometry = geometryFor(fresh, fitToWidth: 600, fill: true);
+      for (final width in geometry.columns) {
+        expect(width, closeTo(200, 0.001));
+      }
+    });
+
+    test('so does a table with nothing in it', () {
+      final geometry = geometryFor(
+        '|  |  |\n| --- | --- |\n|  |  |',
+        fitToWidth: 500,
+        fill: true,
+      );
+      expect(geometry.columns, [250, 250]);
+    });
+
+    test('a column that wants more than its share keeps it, and the rest '
+        'share what is left evenly', () {
+      final natural = geometryFor(lopsided);
+      final width = natural.width + 100;
+      expect(natural.columns[0], greaterThan(width / 2));
+      final geometry = geometryFor(lopsided, fitToWidth: width, fill: true);
+      expect(geometry.columns[0], closeTo(natural.columns[0], 0.001));
+      expect(geometry.columns[1], closeTo(natural.columns[1] + 100, 0.001));
+      expect(geometry.width, closeTo(width, 0.001));
+    });
+
+    test('columns that grow past their share wrap and fit as before', () {
+      final natural = geometryFor(lopsided);
+      final fitted = geometryFor(lopsided, fitToWidth: natural.width - 60);
+      final filled = geometryFor(
+        lopsided,
+        fitToWidth: natural.width - 60,
+        fill: true,
+      );
+      for (var c = 0; c < fitted.columns.length; c++) {
+        expect(filled.columns[c], closeTo(fitted.columns[c], 0.001));
+      }
+    });
+
+    test('a table someone sized keeps its widths', () {
+      const sized =
+          '| Item | Cost |\n'
+          '| ---------- | --- |\n'
+          '| Tea | 4 |';
+      final kept = geometryFor(sized, fitToWidth: 600);
+      final filled = geometryFor(sized, fitToWidth: 600, fill: true);
+      expect(filled.columns, kept.columns);
+      expect(filled.width, lessThan(600));
+    });
+  });
+
+  group('an empty header cell', () {
+    const grey = Color(0xFF888888);
+    const note = '| Item |  |\n| --- | --- |\n|  | 4 |';
+
+    test('shows what it is for in grey, and only a header does', () {
+      final geometry = geometryFor(note, hintColor: grey);
+      final header = geometry.table.rows[0];
+      final body = geometry.table.rows[1];
+      final hint = geometry.cell(header, 1)!;
+      expect(hint.plainText, 'Column 2');
+      expect((hint.text! as TextSpan).style!.color, grey);
+      expect(geometry.cell(header, 0)!.plainText, 'Item');
+      expect(geometry.cell(body, 0)!.plainText, isEmpty);
+      expect(geometry.columns[1], greaterThanOrEqualTo(hint.width));
+    });
+
+    test('shows nothing where no grey is given, as in a note only read', () {
+      final geometry = geometryFor(note);
+      expect(geometry.cell(geometry.table.rows[0], 1)!.plainText, isEmpty);
+    });
+
+    test('puts a collaborator\'s caret at its start', () {
+      final geometry = geometryFor(note, hintColor: grey);
+      final header = geometry.table.rows[0];
+      final caret = geometry.caretRectInCell(header, 1, header.cells[1].start);
+      expect(caret, isNotNull);
+      expect(caret!.left, closeTo(TableGeometry.padding, 0.5));
     });
   });
 
@@ -368,6 +556,7 @@ void main() {
       TableGeometryCache cache,
       MarkdownAnalysis analysis, {
       double? fitToWidth,
+      double? reach,
       TextStyle base = _base,
     }) => cache.of(
       table: analysis.tables.single,
@@ -376,12 +565,14 @@ void main() {
       scaler: TextScaler.noScaling,
       runStyle: (base, styles, words) => base,
       fitToWidth: fitToWidth,
+      reach: reach,
     );
 
     test('typing in one cell measures only that row again', () {
       final cache = TableGeometryCache();
       addTearDown(cache.dispose);
-      const before = '| Item | Cost |\n| --- | --- |\n| Tea | 4 |\n| Cake | 5 |';
+      const before =
+          '| Item | Cost |\n| --- | --- |\n| Tea | 4 |\n| Cake | 5 |';
       final first = ask(cache, MarkdownAnalyzer.analyzeWhole(before));
       final tea = first.cell(first.table.rows[1], 0);
       final cake = first.cell(first.table.rows[2], 0);
@@ -412,6 +603,16 @@ void main() {
       expect(identical(ask(cache, analysis), ask(cache, analysis)), isTrue);
     });
 
+    test('measures again when the room it may reach into changes', () {
+      final cache = TableGeometryCache();
+      addTearDown(cache.dispose);
+      final analysis = MarkdownAnalyzer.analyzeWhole(lopsided);
+      final narrow = ask(cache, analysis, fitToWidth: 200, reach: 260);
+      final wide = ask(cache, analysis, fitToWidth: 200, reach: 900);
+      expect(identical(narrow, wide), isFalse);
+      expect(wide.width, greaterThan(narrow.width));
+    });
+
     test('measures again when the width it is fitted into changes', () {
       final cache = TableGeometryCache();
       addTearDown(cache.dispose);
@@ -419,7 +620,7 @@ void main() {
       expect(
         identical(
           ask(cache, analysis, fitToWidth: 600),
-          ask(cache, analysis, fitToWidth: 300),
+          ask(cache, analysis, fitToWidth: 400),
         ),
         isFalse,
         reason: 'a narrower column cannot reuse a wider answer',
@@ -494,13 +695,14 @@ void main() {
       return painter.width + TableGeometry.padding * 2;
     }
 
-    test('no column is narrower than its longest word while they all fit', () {
+    test('no column is narrower than its readable minimum while they all '
+        'fit', () {
       final natural = geometryFor(budget);
-      final needed =
-          longestWord('Flights') +
-          longestWord('420') +
-          longestWord('breakfast');
-      // Room for every longest word, but nowhere near the natural width.
+      final needed = geometryFor(
+        budget,
+        fitToWidth: 1,
+      ).readable.fold<double>(0, (sum, width) => sum + width);
+      // Room for every readable minimum, but short of the natural width.
       final width = needed + 30;
       expect(natural.width, greaterThan(width));
       final fitted = geometryFor(budget, fitToWidth: width);
@@ -516,9 +718,88 @@ void main() {
       );
     });
 
-    test('too narrow even for that, it still fits the width it is given', () {
+    test('too narrow even for that, every word stays whole, every header on '
+        'one line, and the table scrolls', () {
       final fitted = geometryFor(budget, fitToWidth: 120);
-      expect(fitted.width, closeTo(120, 0.5));
+      expect(fitted.width, greaterThan(120));
+      expect(fitted.frameWidth, 120);
+      expect(
+        fitted.columns[2],
+        greaterThanOrEqualTo(longestWord('breakfast') - 0.5),
+      );
+      final header = fitted.table.rows.first;
+      for (var c = 0; c < 3; c++) {
+        expect(fitted.cell(header, c)!.computeLineMetrics(), hasLength(1));
+      }
+    });
+
+    test('a long code breaks only where it has a hyphen, never mid-word', () {
+      const code =
+          '| Model | Notes |\n'
+          '| --- | --- |\n'
+          '| SUN-5K-G06P3-EU-CM2-P1 | flash-test reports and DCR certificate |';
+      final fitted = geometryFor(code, fitToWidth: 60);
+      final row = fitted.table.rows.last;
+      for (var c = 0; c < 2; c++) {
+        final cell = fitted.cell(row, c)!;
+        final words = cell.plainText;
+        for (final line in cell.computeLineMetrics().skip(1)) {
+          final start = cell
+              .getPositionForOffset(Offset(0, line.baseline - line.ascent / 2))
+              .offset;
+          expect(
+            ' -/'.contains(words[start - 1]),
+            isTrue,
+            reason: 'a line of "$words" starts after "${words[start - 1]}"',
+          );
+        }
+      }
+    });
+  });
+
+  group('a column someone widened', () {
+    final dashes = '-' * 60;
+    final widened =
+        '| Item | Who | Cost |\n'
+        '| $dashes | --- | --- |\n'
+        '| Tickets | Sanjay | 896 |';
+
+    test('leaves every other column room for its longest word', () {
+      final natural = geometryFor(widened.replaceFirst(dashes, '---'));
+      final fitted = geometryFor(widened, fitToWidth: 400);
+      expect(fitted.width, lessThanOrEqualTo(400.001));
+      expect(
+        fitted.columns[1],
+        greaterThanOrEqualTo(natural.columns[1] - 0.001),
+      );
+      expect(
+        fitted.columns[2],
+        greaterThanOrEqualTo(natural.columns[2] - 0.001),
+      );
+      expect(fitted.columns[0], greaterThan(natural.columns[0]));
+    });
+
+    test('is brought up to its own longest word, whatever was set', () {
+      final narrow = widened.replaceFirst(dashes, '----');
+      final fitted = geometryFor(narrow, fitToWidth: 400);
+      expect(
+        fitted.columns[0],
+        greaterThanOrEqualTo(fitted.minimums[0] - 0.001),
+      );
+    });
+
+    test('has a drag limit that keeps the others at their minimum', () {
+      final fitted = geometryFor(widened, fitToWidth: 400);
+      expect(
+        fitted.maximumWidth(0),
+        closeTo(400 - fitted.minimums[1] - fitted.minimums[2], 0.001),
+      );
+      expect(geometryFor(widened).maximumWidth(0), isNull);
+    });
+
+    test('is limited by its own minimum when the table cannot fit', () {
+      final fitted = geometryFor(widened, fitToWidth: 120);
+      expect(fitted.maximumWidth(0), fitted.minimums[0]);
     });
   });
 
@@ -551,6 +832,25 @@ void main() {
       expect(lines.last, 'short');
       expect(cell.computeLineMetrics(), hasLength(2));
       expect(cell.width, lessThanOrEqualTo(TableGeometry.maxCellWidth));
+    });
+
+    test('puts every cell of a taller row at its top, and still centres a '
+        'row of one line', () {
+      final geometry = geometryFor(
+        '| a | b |\n| --- | --- |\n| one<br>two<br>three | x |\n| y | z |',
+        minRowHeight: 36,
+      );
+      final [_, tall, short] = geometry.table.rows;
+      double top(MarkdownTableRow row, int column) =>
+          geometry.caretRectInCell(row, column, row.cells[column].start)!.top;
+
+      expect(geometry.rowHeight(tall), greaterThan(geometry.rowHeight(short)));
+      expect(top(tall, 0), closeTo(TableGeometry.verticalPadding, 0.01));
+      expect(top(tall, 1), closeTo(top(tall, 0), 0.01));
+      expect(
+        top(short, 1),
+        closeTo((36 - geometry.cell(short, 1)!.height) / 2, 0.01),
+      );
     });
   });
 }

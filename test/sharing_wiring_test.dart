@@ -1,10 +1,13 @@
+import 'package:flutter/gestures.dart';
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kapy_notes/ai/kapy_ai.dart';
 import 'package:kapy_notes/app.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/toast.dart';
 import 'package:kapy_notes/data/layout_prefs.dart';
+import 'package:kapy_notes/data/editor_workspace.dart';
 import 'package:kapy_notes/data/local_store.dart';
 import 'package:kapy_notes/data/note_days.dart';
 import 'package:kapy_notes/data/notes_store.dart';
@@ -13,22 +16,29 @@ import 'package:kapy_notes/data/rates.dart';
 import 'package:kapy_notes/data/shortcut_prefs.dart';
 import 'package:kapy_notes/data/tags.dart';
 import 'package:kapy_notes/data/task_library.dart';
+import 'package:kapy_notes/data/writing_streak.dart';
 import 'package:kapy_notes/sync/account.dart';
 import 'package:kapy_notes/sync/doc_store.dart';
 import 'package:kapy_notes/sync/key_store.dart';
 import 'package:kapy_notes/sync/spaces.dart';
 import 'package:kapy_notes/sync/sync_api.dart';
 import 'package:kapy_notes/sync/sync_state.dart';
-import 'package:kapy_notes/ui/notes_list.dart' show NoteCardFace, NotesShow;
+import 'package:kapy_notes/ui/editor/note_field.dart';
+import 'package:kapy_notes/ui/member_avatars.dart' show AvatarStack;
+import 'package:kapy_notes/ui/note_tabs.dart' show NoteTabRow, TabRowReveal;
+import 'package:kapy_notes/ui/notes_list.dart'
+    show NoteCardFace, NoteListRowFace, NotesShow;
 import 'package:kapy_notes/ui/phone_home_header.dart';
 import 'package:kapy_notes/ui/phone_note_header.dart';
 import 'package:kapy_notes/ui/settings/sharing_section.dart';
 import 'package:kapy_notes/ui/settings_dialog.dart';
 import 'package:kapy_notes/ui/sidebar.dart';
 import 'package:kapy_notes/ui/spaces_rail.dart';
-import 'package:kapy_notes/core/theme.dart' show waitingMarker;
+import 'package:kapy_notes/core/theme.dart'
+    show CalcPaletteAccess, waitingMarker;
 import 'package:material_ui/material_ui.dart';
 
+import 'fake_kapy_ai.dart';
 import 'support/sharing_devices.dart' show Device;
 import 'sync/fake_server.dart';
 import 'sync/sharing_section_test.dart' show namePeople;
@@ -126,6 +136,7 @@ void main() {
     WidgetTester tester, {
     required bool phone,
     NoteDayStore? days,
+    KapyAi? kapyAi,
   }) async {
     AppPlatform.debugTargetPlatformOverride = phone
         ? TargetPlatform.iOS
@@ -148,6 +159,7 @@ void main() {
         shortcuts: shortcuts,
         account: account,
         days: days,
+        kapyAi: kapyAi,
       ),
     );
     await tester.pumpAndSettle();
@@ -171,8 +183,11 @@ void main() {
     required bool phone,
   }) async {
     final keys = switch ((phone, tab)) {
-      (true, SidebarTab.mine) => ['bar-notes'],
-      (true, SidebarTab.shared) => ['bar-folders', 'folders-shared-tile'],
+      (true, SidebarTab.mine) => ['bar-notes', 'home-title-notes'],
+      (true, SidebarTab.shared) => [
+        'home-title-folders',
+        'folders-shared-tile',
+      ],
       (false, SidebarTab.mine) => ['rail-notes'],
       (false, SidebarTab.shared) => ['rail-shared'],
     };
@@ -183,7 +198,8 @@ void main() {
   }
 
   final sharedTile = find.byKey(const ValueKey('folders-shared-tile'));
-  final foldersDot = find.byKey(const ValueKey('bar-folders-dot'));
+  final foldersDot = find.byKey(const ValueKey('home-title-folders-dot'));
+  final barNotesDot = find.byKey(const ValueKey('bar-notes-dot'));
   bool lit(WidgetTester tester, String key) =>
       'bar-${tester.widget<PhoneSpaces>(find.byType(PhoneSpaces)).tab.name}' ==
       key;
@@ -193,11 +209,69 @@ void main() {
       .evaluate()
       .isNotEmpty;
 
-  testWidgets("a phone's Shared is rows between hairlines even with cards "
-      'chosen on the Mac', (tester) async {
+  testWidgets('beside a window, Shared is cards two to a row, 8 apart and 8 '
+      "in from the list's edges, as board 1WZ9-0 draws them (KAP-526)", (
+    tester,
+  ) async {
     await signIn(tester);
     await shareWithPriya(tester);
-    prefs.noteCards = true;
+    await pumpApp(tester, phone: false);
+    await openTab(tester, SidebarTab.shared, phone: false);
+
+    final cards = find.descendant(
+      of: find.byType(Sidebar),
+      matching: find.byType(NoteCardFace),
+    );
+    expect(cards, findsWidgets);
+    expect(
+      tester.widgetList<NoteCardFace>(cards).every((card) => card.small),
+      isTrue,
+    );
+    expect(
+      find.descendant(
+        of: find.byType(Sidebar),
+        matching: find.byType(NoteListRowFace),
+      ),
+      findsNothing,
+    );
+    final list = tester.getRect(find.byType(Sidebar));
+    final first = tester.getRect(cards.first);
+    expect(first.left, list.left + 8);
+    expect(first.width, (list.width - 3 * 8) / 2);
+    expect(first.height, NoteCardFace.smallHeight);
+
+    final heading = find
+        .descendant(
+          of: find.byType(Sidebar),
+          matching: find.byWidgetPredicate(
+            (widget) =>
+                widget.key is ValueKey<String> &&
+                (widget.key! as ValueKey<String>).value.startsWith(
+                  'share-group-',
+                ) &&
+                !(widget.key! as ValueKey<String>).value.startsWith(
+                  'share-group-avatar-',
+                ),
+          ),
+        )
+        .first;
+    final faces = find.descendant(
+      of: heading,
+      matching: find.byType(AvatarStack),
+    );
+    final words = find.descendant(of: heading, matching: find.byType(Text));
+    expect(tester.getSize(faces).height, 20);
+    expect(
+      tester.getRect(faces).right,
+      lessThan(tester.getRect(words.last).left),
+      reason: 'the faces lead the heading (L6)',
+    );
+  });
+
+  testWidgets("a phone's Shared puts each person's notes in a card, as "
+      'Notes puts a day’s', (tester) async {
+    await signIn(tester);
+    await shareWithPriya(tester);
     await pumpApp(tester, phone: true);
     await showList(tester, phone: true);
     await openTab(tester, SidebarTab.shared, phone: true);
@@ -209,17 +283,56 @@ void main() {
     expect(rows.every((row) => row.style == NoteRowStyle.touch), isTrue);
     expect(find.byType(NoteCardFace), findsNothing);
     final width = tester.getSize(find.byType(Sidebar)).width - 2 * 20;
+    final card = tester.element(find.byType(Sidebar)).palette.cardBackground;
     for (final row in rows) {
       expect(
         tester.getSize(find.byWidget(row)).width,
         width,
-        reason: 'a row across the list card',
+        reason: 'a row in the card, 20 in from each edge, as Notes has',
+      );
+      expect(
+        find.ancestor(
+          of: find.byWidget(row),
+          matching: find.byWidgetPredicate(
+            (widget) => widget is ColoredBox && widget.color == card,
+          ),
+        ),
+        findsOne,
       );
     }
-    expect(
-      find.descendant(of: find.byType(Sidebar), matching: find.byType(Divider)),
-      findsAtLeastNWidgets(rows.length - 1),
-    );
+  });
+
+  testWidgets("beside a window, empty Shared's page says what sharing is and "
+      'offers Share with someone, with the list shown or hidden, and the '
+      'list back while it is hidden, while the list keeps one quiet line', (
+    tester,
+  ) async {
+    await signIn(tester);
+    await tester.runAsync(() async => notes.create(body: 'Just mine'));
+    await pumpApp(tester, phone: false);
+    await openTab(tester, SidebarTab.shared, phone: false);
+
+    expect(find.text('Share notes with people'), findsOneWidget);
+    expect(find.text('Nothing shared yet'), findsOneWidget);
+    expect(find.byKey(const ValueKey('sidebar-empty-share')), findsNothing);
+    expect(find.byKey(const ValueKey('empty-share')), findsOneWidget);
+    expect(find.byKey(const ValueKey('empty-show-list')), findsNothing);
+
+    prefs.toggleSidebar();
+    await tester.pumpAndSettle();
+    expect(prefs.sidebarVisible, isFalse);
+    expect(find.text('Show shared notes'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('empty-show-list')));
+    await tester.pumpAndSettle();
+    expect(prefs.sidebarVisible, isTrue);
+    expect(find.text('Nothing shared yet'), findsOneWidget);
+
+    prefs.toggleSidebar();
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('empty-share')));
+    await tester.pumpAndSettle();
+    expect(find.byType(SharingSection), findsOneWidget);
+    expect(find.byKey(const ValueKey('picker-email')), findsOneWidget);
   });
 
   for (final phone in [false, true]) {
@@ -240,12 +353,14 @@ void main() {
       expect(find.byType(SettingsDialog), findsOneWidget);
       expect(find.byType(SharingSection), findsOneWidget);
       expect(find.byKey(const ValueKey('person-header')), findsOneWidget);
+      // Their page is titled by name, and says their address under it.
+      expect(find.text('Priya Nair'), findsWidgets);
       expect(
         find.descendant(
           of: find.byKey(const ValueKey('person-header')),
-          matching: find.textContaining('Priya'),
+          matching: find.textContaining(priya.email),
         ),
-        findsWidgets,
+        findsOneWidget,
       );
     });
 
@@ -381,6 +496,123 @@ void main() {
       await tester.pump(const Duration(seconds: 2));
     });
   }
+
+  testWidgets("a shared note's faces sit with the buttons on the right, in "
+      'Shared and My notes, with one tab and several (KAP-606)', (
+    tester,
+  ) async {
+    await signIn(tester);
+    await shareWithPriya(tester);
+    await priyaShares(tester);
+    await pumpApp(tester, phone: false);
+
+    final avatars = find.byKey(const ValueKey('toolbar-members'));
+    final more = find.byKey(const ValueKey('page-more'));
+    bool tabsShown() =>
+        tester.widget<TabRowReveal>(find.byType(TabRowReveal)).shown;
+    void flushRight(String where) {
+      expect(avatars, findsOneWidget, reason: where);
+      expect(
+        tester.getTopLeft(more).dx - tester.getTopRight(avatars).dx,
+        closeTo(8, 0.01),
+        reason: where,
+      );
+    }
+
+    Future<void> open(String title, {bool newTab = false}) async {
+      await tester.tap(
+        find.descendant(of: find.byType(Sidebar), matching: find.text(title)),
+        buttons: newTab ? kMiddleMouseButton : kPrimaryButton,
+        kind: PointerDeviceKind.mouse,
+      );
+      await tester.pumpAndSettle();
+    }
+
+    await openTab(tester, SidebarTab.shared, phone: false);
+    await open('Packing list');
+    expect(tabsShown(), isTrue);
+    flushRight('Shared, one tab');
+
+    await openTab(tester, SidebarTab.mine, phone: false);
+    await open('Trip budget');
+    flushRight('My notes, one tab');
+
+    await open('Bank details', newTab: true);
+    expect(tabsShown(), isTrue);
+    flushRight('My notes, two tabs');
+
+    await openTab(tester, SidebarTab.shared, phone: false);
+    await open('Packing list');
+    expect(tabsShown(), isTrue);
+    flushRight('Shared, three tabs');
+    await tester.pump(const Duration(seconds: 2));
+  });
+
+  testWidgets(
+    'a note Kapy AI read from Shared opens in Shared, from My notes',
+    (tester) async {
+      final wasAvailable = kapyAiAvailable;
+      kapyAiAvailable = true;
+      addTearDown(() => kapyAiAvailable = wasAvailable);
+      await signIn(tester);
+      await priyaShares(tester);
+      final packing = notes.allNotes.firstWhere(
+        (note) => note.title == 'Packing list',
+      );
+      final at = DateTime(2026, 11, 17, 16, 41);
+      final ai = FakeKapyAi()
+        ..set(
+          current: KapyChat(
+            id: 'c',
+            title: 'Packing?',
+            createdAt: at,
+            updatedAt: at,
+            model: KapyModel.cloud,
+            messages: [
+              KapyMessage(
+                id: 'q',
+                role: KapyRole.user,
+                text: 'Packing?',
+                at: at,
+              ),
+              KapyMessage(
+                id: 'a',
+                role: KapyRole.assistant,
+                text: 'Socks.',
+                at: at,
+                model: KapyModel.cloud,
+                matching: 1,
+                read: [
+                  KapyNoteRef(
+                    noteId: packing.id,
+                    title: 'Packing list',
+                    edited: at,
+                  ),
+                ],
+              ),
+            ],
+          ),
+        );
+      addTearDown(ai.dispose);
+      await pumpApp(tester, phone: false, kapyAi: ai);
+      await openTab(tester, SidebarTab.mine, phone: false);
+      await tester.tap(find.byKey(const ValueKey('sidebar-ask-kapy')));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(ValueKey('kapy-ai-read-${packing.id}')));
+      await tester.pumpAndSettle();
+      expect(find.text('No note selected'), findsNothing);
+      expect(listed(tester, 'Packing list'), isTrue, reason: 'Shared is open');
+      expect(
+        find.byWidgetPredicate(
+          (widget) =>
+              widget is NoteField && widget.controller.text.contains('Packing'),
+        ),
+        findsOneWidget,
+      );
+      await tester.pump(const Duration(seconds: 2));
+    },
+  );
 
   /// Opens Packing list from Shared on a phone, so its page is on screen.
   Future<String> openPackingPage(WidgetTester tester) async {
@@ -597,7 +829,7 @@ void main() {
         tester.getTopLeft(find.byKey(const ValueKey('phone-bar'))).dy,
       ),
     );
-    await tester.pump(const Duration(seconds: 8));
+    await tester.pump(const Duration(seconds: 9));
     await tester.runAsync(
       () => Future<void>.delayed(const Duration(milliseconds: 200)),
     );
@@ -631,6 +863,58 @@ void main() {
     await tester.pump(const Duration(seconds: 2));
   });
 
+  for (final phone in [false, true]) {
+    testWidgets('a shared note opened from Shared opens alone, never with the '
+        "other notes of its day, ${phone ? 'on a phone' : 'beside a window'} "
+        '(KAP-671)', (tester) async {
+      await signIn(tester);
+      await priyaShares(tester);
+      final days = NoteDayStore(store);
+      await tester.runAsync(days.load);
+      final now = notes.now();
+      final yesterday = DateTime(now.year, now.month, now.day - 1);
+      final packing = notes.allNotes.singleWhere(
+        (note) => note.body == 'Packing list',
+      );
+      final groceries = notes.create(body: 'Groceries').id;
+      final ideas = notes.create(body: 'Ideas').id;
+      for (final id in [packing.id, groceries, ideas]) {
+        days.setDay(id, yesterday);
+      }
+      // Today shown with no tab, so launch opens nothing of yesterday's.
+      store.data[EditorWorkspace.storeKey] = {
+        'shown': WritingStreak.dayOf(now),
+        'tabs': const <Object?>[],
+      };
+      await pumpApp(tester, phone: phone, days: days);
+      await showList(tester, phone: phone);
+      await openTab(tester, SidebarTab.shared, phone: phone);
+      await tester.tap(
+        find.descendant(
+          of: find.byType(Sidebar),
+          matching: find.text('Packing list'),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      if (!phone) {
+        expect(
+          [
+            for (final tab
+                in tester.widget<NoteTabRow>(find.byType(NoteTabRow)).tabs)
+              tab.title,
+          ],
+          ['Packing list'],
+        );
+      }
+      for (final id in [groceries, ideas]) {
+        expect(find.byKey(ValueKey('phone-tab-$id')), findsNothing);
+      }
+      expect(find.text('Groceries'), findsNothing);
+      expect(find.text('Ideas'), findsNothing);
+    });
+  }
+
   testWidgets('beside a window, the list follows the selection to My notes '
       'when Leave takes away the shared note it was on', (tester) async {
     await signIn(tester);
@@ -648,8 +932,8 @@ void main() {
   });
 
   testWidgets('on a phone, a shared note opened from outside the list, by '
-      'Quick find, moves the bar to Folders, and Back from its page is '
-      'Shared', (tester) async {
+      "Quick find, opens on Notes' Folders heading, and Back from its page "
+      'is Shared', (tester) async {
     await signIn(tester);
     await shareWithPriya(tester);
     await priyaShares(tester);
@@ -678,20 +962,20 @@ void main() {
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('shared-page')), findsOneWidget);
-    expect(lit(tester, 'bar-folders'), isTrue);
+    expect(lit(tester, 'bar-notes'), isTrue);
     expect(listed(tester, 'Packing list'), isTrue);
     await tester.pump(const Duration(seconds: 2));
   });
 
   testWidgets('on a phone, Shared opens from its tile on Folders with '
-      'Folders chosen in the bar, and Back goes to Folders, then Home', (
+      "the bar's Notes still chosen, and Back goes to Folders, then Home", (
     tester,
   ) async {
     await signIn(tester);
     await shareWithPriya(tester);
     await pumpApp(tester, phone: true);
     await showList(tester, phone: true);
-    await tester.tap(find.byKey(const ValueKey('bar-folders')));
+    await tester.tap(find.byKey(const ValueKey('home-title-folders')));
     await tester.pumpAndSettle();
     expect(
       find.descendant(of: sharedTile, matching: find.text('1')),
@@ -709,14 +993,13 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('shared-page')), findsOneWidget);
     expect(sharedTile, findsNothing);
-    expect(lit(tester, 'bar-folders'), isTrue);
-    expect(lit(tester, 'bar-notes'), isFalse);
+    expect(lit(tester, 'bar-notes'), isTrue);
 
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('shared-page')), findsNothing);
     expect(sharedTile, findsOneWidget);
-    expect(lit(tester, 'bar-folders'), isTrue);
+    expect(lit(tester, 'bar-notes'), isTrue);
 
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
@@ -725,9 +1008,8 @@ void main() {
     expect(listed(tester, 'Bank details'), isTrue);
   });
 
-  testWidgets('on a phone, Notes in the bar leaves Shared for Home', (
-    tester,
-  ) async {
+  testWidgets("on a phone, Notes in the bar leaves Shared for Folders' "
+      'tree, and again for Home', (tester) async {
     await signIn(tester);
     await shareWithPriya(tester);
     await pumpApp(tester, phone: true);
@@ -736,35 +1018,58 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('bar-notes')));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('shared-page')), findsNothing);
-    expect(find.byKey(const ValueKey('home-title-notes')), findsOneWidget);
+    expect(sharedTile, findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('home-title-notes')));
+    await tester.pumpAndSettle();
+    expect(sharedTile, findsNothing);
+    expect(listed(tester, 'Bank details'), isTrue);
   });
 
-  testWidgets("on a phone, Folders in the bar carries a red dot on every tab "
-      'while invitations wait, and loses it once none do', (tester) async {
+  testWidgets("on a phone, Shared's red dot waits on the next thing to tap, "
+      "the Folders heading on Notes and the bar's Notes elsewhere, and goes "
+      'once nothing waits', (tester) async {
     final semantics = tester.ensureSemantics();
     await signIn(tester);
     await shareWithPriya(tester);
     await pumpApp(tester, phone: true);
     await showList(tester, phone: true);
     expect(foldersDot, findsNothing, reason: 'nothing waits');
+    expect(barNotesDot, findsNothing, reason: 'nothing waits');
     expect(find.bySemanticsLabel('Folders'), findsOneWidget);
 
     final token = await priyaInvites(tester);
     await tester.pumpAndSettle();
-    for (final tab in ['bar-notes', 'bar-folders', 'bar-kapyAi']) {
-      if (find.byKey(ValueKey(tab)).evaluate().isEmpty) continue;
-      await tester.tap(find.byKey(ValueKey(tab)));
-      await tester.pumpAndSettle();
-      expect(foldersDot, findsOneWidget, reason: tab);
-    }
+    expect(foldersDot, findsOneWidget);
+    expect(barNotesDot, findsNothing, reason: 'one dot at a time');
     expect(
       (tester.widget<Container>(foldersDot).decoration! as BoxDecoration).color,
       waitingMarker,
     );
-    expect(tester.getSize(foldersDot), const Size.square(6));
+    expect(tester.getSize(foldersDot), const Size.square(7));
     expect(find.bySemanticsLabel('Folders, new in Shared'), findsOneWidget);
-    await tester.tap(find.byKey(const ValueKey('bar-folders')));
+
+    final kapyAi = find.byKey(const ValueKey('bar-kapyAi'));
+    if (kapyAi.evaluate().isNotEmpty) {
+      await tester.tap(kapyAi);
+      await tester.pumpAndSettle();
+      expect(barNotesDot, findsOneWidget);
+      expect(foldersDot, findsNothing, reason: 'one dot at a time');
+      expect(
+        (tester.widget<Container>(barNotesDot).decoration! as BoxDecoration)
+            .color,
+        waitingMarker,
+      );
+      expect(tester.getSize(barNotesDot), const Size.square(6));
+      await tester.tap(find.byKey(const ValueKey('bar-notes')));
+      await tester.pumpAndSettle();
+      expect(foldersDot, findsOneWidget);
+      expect(barNotesDot, findsNothing);
+    }
+
+    await tester.tap(find.byKey(const ValueKey('home-title-folders')));
     await tester.pumpAndSettle();
+    expect(foldersDot, findsNothing, reason: "Shared's tile has it now");
+    expect(barNotesDot, findsNothing);
     final badge = find.byKey(const ValueKey('folders-shared-invitations'));
     expect(find.descendant(of: badge, matching: find.text('1')), findsOne);
 
@@ -921,7 +1226,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('shared-page')), findsNothing);
     expect(sharedTile, findsOneWidget);
-    expect(lit(tester, 'bar-folders'), isTrue);
+    expect(lit(tester, 'bar-notes'), isTrue);
   });
 
   for (final phone in [false, true]) {

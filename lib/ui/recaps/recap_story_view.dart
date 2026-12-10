@@ -8,29 +8,20 @@ import 'package:material_ui/material_ui.dart';
 import '../../ai/kapy_ai.dart';
 import '../../core/platform.dart';
 import '../../core/theme.dart';
-import '../../recaps/recap_lines.dart';
 import '../../recaps/recap_story.dart';
+import '../regular_width.dart';
 import 'recap_cards.dart';
 
-/// What the viewer hands to the app: opening a note, playing a recording
-/// from a moment, saving the recap as a note, sharing a card's image and
-/// making the recap again.
+/// What the viewer hands to the app: saving the recap as a note, sharing a
+/// card's image and making the recap again.
 class RecapStoryActions {
   const RecapStoryActions({
-    required this.openNote,
-    required this.play,
     required this.saveAsNote,
     required this.shareImage,
     required this.onRemake,
     required this.remakeCredits,
     this.onPruned,
   });
-
-  /// Opens the note a highlight is about, once the viewer has closed.
-  final void Function(String noteId) openNote;
-
-  /// Starts the quote's recording at its moment.
-  final void Function(RecapQuote quote) play;
 
   /// Makes one normal note of the recap.
   final void Function(RecapNote note) saveAsNote;
@@ -56,7 +47,10 @@ const Color recapScrim = Color(0xBD000000);
 
 /// Opens [story]: full screen on a phone, and on a desktop a 393 × 740
 /// frame centred over the dimmed window, which keeps the keyboard's focus
-/// while it is open.
+/// while it is open. A touch screen at least [kRegularWidth] each way gets
+/// the frame too, shrunk to fit, so a phone on its side keeps the full
+/// screen, and a phone that unfolds or folds with it open changes between
+/// the two on the same card.
 Future<void> showRecapStory(
   BuildContext context, {
   required RecapStory story,
@@ -75,14 +69,32 @@ Future<void> showRecapStory(
           RecapStoryView(story: story, actions: actions, desktop: true),
     );
   }
-  return Navigator.of(context).push<void>(
-    PageRouteBuilder<void>(
-      transitionDuration: fade,
-      reverseTransitionDuration: fade,
-      pageBuilder: (_, _, _) =>
-          RecapStoryView(story: story, actions: actions, desktop: false),
-      transitionsBuilder: (_, animation, _, child) =>
-          FadeTransition(opacity: animation, child: child),
+  final view = GlobalKey();
+  return showGeneralDialog<void>(
+    context: context,
+    useRootNavigator: false,
+    barrierColor: Colors.transparent,
+    transitionDuration: fade,
+    transitionBuilder: (_, animation, _, child) =>
+        FadeTransition(opacity: animation, child: child),
+    pageBuilder: (_, _, _) => Builder(
+      builder: (context) {
+        final framed =
+            windowLayout(context) != WindowLayout.phone &&
+            MediaQuery.sizeOf(context).shortestSide >= kRegularWidth;
+        final page = RecapStoryView(
+          key: view,
+          story: story,
+          actions: actions,
+          desktop: framed,
+        );
+        if (!framed) return page;
+        return GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () => Navigator.of(context).maybePop(),
+          child: ColoredBox(color: recapScrim, child: page),
+        );
+      },
     ),
   );
 }
@@ -215,20 +227,9 @@ class _RecapStoryViewState extends State<RecapStoryView>
     return KeyEventResult.handled;
   }
 
-  void _openNote(RecapHighlight highlight) {
-    _close();
-    widget.actions.openNote(highlight.noteId);
-  }
-
   void _remake() {
     _close();
     widget.actions.onRemake();
-  }
-
-  void _play(RecapQuote quote) {
-    setState(() => _paused = true);
-    _run();
-    widget.actions.play(quote);
   }
 
   Future<void> _share() async {
@@ -343,11 +344,13 @@ class _RecapStoryViewState extends State<RecapStoryView>
                   ),
                 ],
               ),
-              const SizedBox(height: 22),
-              Text(
-                '← and → to move · Space to pause · Esc to close',
-                style: recapText(12.5, 16, 400, const Color(0x8CFFFFFF)),
-              ),
+              if (AppPlatform.hasPointer) ...[
+                const SizedBox(height: 22),
+                Text(
+                  '← and → to move · Space to pause · Esc to close',
+                  style: recapText(12.5, 16, 400, const Color(0x8CFFFFFF)),
+                ),
+              ],
             ],
           ),
         ),
@@ -371,12 +374,7 @@ class _RecapStoryViewState extends State<RecapStoryView>
         color: tones.surface(card),
         child: Padding(
           padding: EdgeInsets.fromLTRB(28, top + 76, 28, bottom),
-          child: RecapCardBody(
-            story: widget.story,
-            card: card,
-            tones: tones,
-            actions: RecapCardActions(openNote: _openNote, play: _play),
-          ),
+          child: RecapCardBody(story: widget.story, card: card, tones: tones),
         ),
       ),
     );

@@ -1,73 +1,42 @@
-# Store screenshot artwork
+# Store listing art
 
-`../store_screenshots.mjs` turns authentic captures into a bold, flat-color
-store story using the final Kapy mascot system. Product UI and all numbers
-stay untouched. Short benefit copy is added to every App Store and Play
-canvas, with a dedicated top band on tablet art. Every export is an opaque PNG
-at the corresponding upload size.
+The approved App Store and Google Play graphics. Each one is an opaque sRGB PNG
+at its exact upload size, and each folder is in upload order.
 
-The renderer trims transparent padding from each mascot in memory and anchors
-the visible feet to the device edge. Phone compositions use a controlled corner
-overlap, while tablet compositions stay nearly flush so system chrome remains
-clear.
+| Folder or file | Size | Store slot |
+|---|---|---|
+| `app-store/iphone-6.9/01–08.png` | 1320 × 2868 | iPhone 6.9" (`APP_IPHONE_67`) |
+| `app-store/ipad-13/01–04.png` | 2064 × 2752 | iPad 13" (`APP_IPAD_PRO_3GEN_129`) |
+| `play-store/phone/01–08.png` | 1080 × 1920 | Phone screenshots |
+| `play-store/tablet-10/01–04.png`, `play-store/tablet-7/01–04.png` | 1920 × 1080 (16:9) | 10-inch and 7-inch tablets |
+| `play-store/feature-graphic.png` | 1024 × 500, no alpha | Feature graphic |
+| `play-store/icon-512.png` | 512 × 512, with alpha | Store icon, `assets/branding/kapynotes_app_icon.png` downscaled |
 
-## What comes from the kapynotes repository
+The Store listing workflow uploads these with the copy:
+`packaging/upload_play.py listing` pushes `play-store/` with
+`packaging/play_listing.json`, and `packaging/asc_listing.py version` pushes
+`app-store/` with `metadata/` to an App Store version in Prepare for
+Submission. Each replaces a set only when it differs from these files, keeps
+the order of the filenames, and leaves a slot alone while its folder doesn't
+exist. `packaging/preflight_android.sh --submission` checks the Play sizes,
+alpha channel and counts, and `packaging/asc_listing.py check` the App Store's.
 
-The mascot PNGs (`design/mascot/final/png`) and the website's `playwright` and
-`sharp` live in the kapybara-org/kapynotes repository, not in this one.
-`store_screenshots.mjs` and `play_graphics.mjs` look for a kapynotes clone in
-this order and use the first one that has all three:
+## Where they come from
 
-1. the folder named by `KAPYNOTES_REPO_ROOT`
-2. a sibling folder named `kapynotes`
-3. a sibling folder named `KapyNotes`
+The screenshots are designed in Paper, in "Kapy Notes — Final designs", page
+"Store screenshots · 6 Dec". Each board puts a real capture of the app under a
+short headline: dark ground, a Geist eyebrow in the accent orange, a Shantell
+Sans headline and a "With Pro" line on paid features.
 
-Install the website dependencies in that clone first:
+The captures come from an integration test that seeds one realistic account
+and takes each scene through the Phones workflow's device screenshots, on an
+iPhone 17 Pro Max simulator, an iPad Pro 13-inch simulator and Android
+emulators. It lives on the `kapy183/store-shots` branch, because it runs only
+when the listing changes.
 
-```sh
-cd ../kapynotes
-npm install
-```
-
-To use a clone somewhere else, point the scripts at it:
-
-```sh
-export KAPYNOTES_REPO_ROOT=/path/to/kapynotes
-```
-
-The mascot web exports and the contact sheets are rebuilt from that clone with
-`design/mascot/prepare_mascot_assets.mjs`; nothing in this repository does it.
-
-## Capturing
-
-Run everything below from the root of this repository.
-
-Generate the raw iPhone and iPad captures first:
-
-```sh
-packaging/screenshots.sh all
-```
-
-The renderer also expects Android captures in these folders:
-
-- `build/screenshots/android-phone`
-- `build/screenshots/android-tablet-7`
-- `build/screenshots/android-tablet-10`
-
-With a debug APK and Android emulator available, regenerate those captures
-with:
-
-```sh
-packaging/android_screenshots.sh
-```
-
-## Rendering
-
-Then render every upload-ready set:
-
-```sh
-node packaging/store_screenshots.mjs
-```
-
-Final files and a machine-readable dimension/alpha/alt-text manifest are
-written to `build/store-listing/`.
+To change a shot:
+1. Recapture the scene.
+2. Swap the capture into its Paper board.
+3. Export the board at 1×.
+4. Convert it to sRGB with no alpha.
+5. Replace the file here under the same name.

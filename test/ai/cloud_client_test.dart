@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -39,6 +41,12 @@ void main() {
     ],
     today: DateTime(2026, 11, 17),
   );
+
+  // ENETUNREACH and ECONNREFUSED as the test's own system numbers them.
+  final windows = Platform.isWindows;
+  final apple = Platform.isMacOS;
+  final noRoute = windows ? 10051 : (apple ? 51 : 101);
+  final refused = windows ? 10061 : (apple ? 61 : 111);
 
   KapyCloudClient client(
     http.Response Function(http.Request) answer, {
@@ -193,11 +201,41 @@ void main() {
     }
   });
 
-  test('no connection is offline', () async {
-    final cloud = client((_) => throw http.ClientException('down'));
+  test('no network is offline', () async {
+    for (final error in [
+      const SocketException("Failed host lookup: 'api.test'"),
+      SocketException('No route', osError: OSError('No route', noRoute)),
+    ]) {
+      final cloud = client((_) => throw error);
+      await expectLater(
+        cloud.answer(KapyModel.cloud, request),
+        throwsA(isA<AnswerOffline>()),
+      );
+    }
+  });
+
+  test('a server that refuses, drops or is too slow is unreachable, '
+      'not offline', () async {
+    for (final error in [
+      SocketException('Refused', osError: OSError('Refused', refused)),
+      http.ClientException('Connection closed before full header was received'),
+      const HandshakeException('bad certificate'),
+    ]) {
+      final cloud = client((_) => throw error);
+      await expectLater(
+        cloud.answer(KapyModel.cloud, request),
+        throwsA(isA<AnswerUnreachable>()),
+      );
+    }
+    final slow = KapyCloudClient(
+      baseUrl: Uri.parse('https://api.test/'),
+      token: () => 'tok',
+      client: MockClient((_) => Completer<http.Response>().future),
+      timeout: const Duration(milliseconds: 10),
+    );
     await expectLater(
-      cloud.answer(KapyModel.cloud, request),
-      throwsA(isA<AnswerOffline>()),
+      slow.answer(KapyModel.cloud, request),
+      throwsA(isA<AnswerUnreachable>()),
     );
   });
 
@@ -213,5 +251,92 @@ void main() {
       throwsA(isA<AnswerSignInNeeded>()),
     );
     expect(log, isEmpty);
+  });
+
+  group('a change', () {
+    final acting = AnswerRequest(
+      question: 'Add a packing list',
+      notes: request.notes,
+      history: const [],
+      today: request.today,
+      act: (target: 0, markdownNote: true, research: true, actions: const []),
+    );
+
+    test(
+      'goes to ai/act with what it may do, and reads the change back',
+      () async {
+        final log = <http.Request>[];
+        final cloud = client(
+          (_) => http.Response(
+            jsonEncode({
+              'reply': 'Added.',
+              'changes': [
+                {'op': 'append', 'text': 'Passport'},
+              ],
+              'sources': ['https://example.org/'],
+              'credits': 4,
+              'usage': usage,
+              'answer': 'not read',
+            }),
+            200,
+          ),
+          log: log,
+        );
+        final text = await cloud.answer(KapyModel.cloud, acting);
+        expect(log.single.url.toString(), 'https://api.test/ai/act');
+        final sent = jsonDecode(log.single.body) as Map;
+        expect(sent['target'], 0);
+        expect(sent['markdownNote'], isTrue);
+        expect(sent['research'], isTrue);
+        expect(sent['question'], 'Add a packing list');
+        expect(jsonDecode(text), {
+          'reply': 'Added.',
+          'changes': [
+            {'op': 'append', 'text': 'Passport'},
+          ],
+          'sources': ['https://example.org/'],
+        });
+        expect(cloud.credits, 4);
+      },
+    );
+
+    test('too few credits to look things up is its own failure, with the '
+        'usage', () async {
+      final cloud = client(
+        (_) => http.Response(
+          jsonEncode({'error': 'research needs credits', 'usage': usage}),
+          429,
+        ),
+      );
+      await expectLater(
+        cloud.answer(KapyModel.cloud, acting),
+        throwsA(isA<AnswerResearchUnavailable>()),
+      );
+      expect(cloud.usage, isNotNull);
+    });
+
+    test(
+      'looking things up turned off on the server is the same failure',
+      () async {
+        final cloud = client(
+          (_) => http.Response(jsonEncode({'error': 'research off'}), 503),
+        );
+        await expectLater(
+          cloud.answer(KapyModel.cloud, acting),
+          throwsA(isA<AnswerResearchUnavailable>()),
+        );
+      },
+    );
+
+    test('without a reply is a broken answer', () async {
+      final cloud = client(
+        (_) =>
+            http.Response(jsonEncode({'answer': 'Yes', 'usage': usage}), 200),
+      );
+      expect(
+        cloud.answer(KapyModel.cloud, acting),
+        throwsA(isA<AnswerFailed>()),
+      );
+    });
   });
 }

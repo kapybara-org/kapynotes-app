@@ -7,8 +7,10 @@ import 'package:kapy_notes/core/editor_font.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/appearance.dart';
 import 'package:material_ui/material_ui.dart' show TextScaler, ThemeMode;
+import 'package:kapy_notes/data/engine_provider.dart';
 import 'package:kapy_notes/data/layout_prefs.dart';
 import 'package:kapy_notes/data/local_store.dart';
+import 'package:kapy_notes/data/rates.dart';
 import 'package:kapy_notes/data/time_zones.dart';
 import 'package:kapy_notes/data/shortcut_prefs.dart';
 
@@ -88,6 +90,24 @@ void main() {
     expect(restored.transparencyEnabled, isTrue);
   });
 
+  test('the cursor is put back on open by default except on a phone, and a '
+      'choice made either way holds on both (KAPY-192)', () {
+    final store = _MemoryStore();
+    final prefs = LayoutPrefs(store)..load();
+    expect(prefs.readyToTypeOnOpenFor(phone: false), isTrue);
+    expect(prefs.readyToTypeOnOpenFor(phone: true), isFalse);
+
+    prefs.readyToTypeOnOpen = true;
+    final on = LayoutPrefs(store)..load();
+    expect(on.readyToTypeOnOpenFor(phone: true), isTrue);
+    expect(on.readyToTypeOnOpenFor(phone: false), isTrue);
+
+    on.readyToTypeOnOpen = false;
+    final off = LayoutPrefs(store)..load();
+    expect(off.readyToTypeOnOpenFor(phone: true), isFalse);
+    expect(off.readyToTypeOnOpenFor(phone: false), isFalse);
+  });
+
   test('the smallest window is 400 wide by 520, and a window saved smaller '
       'comes back to it', () {
     expect(LayoutPrefs.minimumWindowSize, const Size(400, 520));
@@ -162,9 +182,9 @@ void main() {
     expect(store.persisted['appTextSize.v1'], 'large');
   });
 
-  test('sidebar visibility resets on every launch', () {
+  test('the notes list remembers whether it was shown, and ignores the '
+      'value older builds left behind', () {
     final store = _MemoryStore();
-    // Older builds persisted this. The launch rule deliberately ignores it.
     store.data['sidebarVisible.v1'] = true;
     final prefs = LayoutPrefs(store)..load();
     expect(prefs.sidebarVisible, isFalse);
@@ -174,7 +194,9 @@ void main() {
 
     // A second instance over the same storage is the next launch.
     final restarted = LayoutPrefs(store)..load();
-    expect(restarted.sidebarVisible, isFalse);
+    expect(restarted.sidebarVisible, isTrue);
+    restarted.toggleSidebar();
+    expect((LayoutPrefs(store)..load()).sidebarVisible, isFalse);
   });
 
   test('the Hidden Notes folder visibility survives a launch', () {
@@ -254,7 +276,7 @@ void main() {
     final indian = prefsIn(const Locale('en', 'IN'));
     expect(indian.numberSystem, NumberSystem.auto);
     expect(indian.digitGrouping, DigitGrouping.indian);
-    expect(indian.exampleFor(NumberSystem.auto), '1,23,45,678');
+    expect(indian.exampleFor(NumberSystem.auto), '12,34,567');
 
     // A South Asian language with no region attached still means lakh.
     expect(prefsIn(const Locale('hi')).digitGrouping, DigitGrouping.indian);
@@ -268,7 +290,7 @@ void main() {
     final restored = prefsIn(const Locale('en', 'IN'));
     expect(restored.numberSystem, NumberSystem.international);
     expect(restored.digitGrouping, DigitGrouping.international);
-    expect(restored.exampleFor(NumberSystem.indian), '1,23,45,678');
+    expect(restored.exampleFor(NumberSystem.indian), '12,34,567');
   });
 
   test('the device region outranks the language it is read in', () async {
@@ -287,7 +309,7 @@ void main() {
     expect(prefs.digitGrouping, DigitGrouping.international);
     await pumpEventQueue();
     expect(prefs.digitGrouping, DigitGrouping.indian);
-    expect(prefs.exampleFor(NumberSystem.auto), '1,23,45,678');
+    expect(prefs.exampleFor(NumberSystem.auto), '12,34,567');
   });
 
   test(
@@ -316,6 +338,42 @@ void main() {
     await pumpEventQueue();
 
     expect(prefs.digitGrouping, DigitGrouping.international);
+  });
+
+  // KAP-828: a plain number is in the device region's currency, read the way
+  // the number system reads the region, with no setting of its own.
+  test('a plain number is in the device region\'s currency, which outranks '
+      'the language', () async {
+    final prefs = LayoutPrefs(
+      _MemoryStore(),
+      locale: () => const Locale('en', 'US'),
+      region: () async => 'IN',
+    )..load();
+    var told = 0;
+    prefs.addListener(() => told++);
+    expect(prefs.defaultCurrency, 'USD');
+    await pumpEventQueue();
+    expect(prefs.defaultCurrency, 'INR');
+    expect(told, 1);
+
+    final rates = RatesRepository(_MemoryStore());
+    final engines = EngineProvider(rates, prefs, DateTime.now);
+    addTearDown(engines.dispose);
+    expect(engines.engine.defaultCurrency, 'INR');
+
+    for (final (locale, currency) in [
+      (const Locale('en', 'GB'), 'GBP'),
+      (const Locale('de', 'DE'), 'EUR'),
+      (const Locale('hi'), 'USD'),
+    ]) {
+      final other = LayoutPrefs(
+        _MemoryStore(),
+        locale: () => locale,
+        region: () async => null,
+      )..load();
+      await pumpEventQueue();
+      expect(other.defaultCurrency, currency, reason: '$locale');
+    }
   });
 
   test('an unreadable stored number system falls back to the region', () {
@@ -686,13 +744,13 @@ void main() {
     addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
 
     AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
-    final mac = ShortcutPrefs.defaultFor(ShortcutAction.openApp);
-    expect(mac.displayLabel, 'Cmd + Option + Shift + L');
+    final mac = ShortcutPrefs.defaultFor(ShortcutAction.openApp)!;
+    expect(mac.keycapLabel, '⌥⇧⌘L');
     expect(mac.control, isFalse, reason: 'Control+Option is VoiceOver');
 
     AppPlatform.debugTargetPlatformOverride = TargetPlatform.windows;
-    final windows = ShortcutPrefs.defaultFor(ShortcutAction.openApp);
-    expect(windows.displayLabel, 'Alt + Shift + L');
+    final windows = ShortcutPrefs.defaultFor(ShortcutAction.openApp)!;
+    expect(windows.keycapLabel, 'Alt+Shift+L');
     expect(
       windows.control,
       isFalse,
@@ -709,21 +767,21 @@ void main() {
     addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
 
     AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
-    final mac = ShortcutPrefs.defaultFor(ShortcutAction.newNoteAnywhere);
-    expect(mac.displayLabel, 'Cmd + Option + Shift + N');
+    final mac = ShortcutPrefs.defaultFor(ShortcutAction.newNoteAnywhere)!;
+    expect(mac.keycapLabel, '⌥⇧⌘N');
 
     AppPlatform.debugTargetPlatformOverride = TargetPlatform.windows;
-    final windows = ShortcutPrefs.defaultFor(ShortcutAction.newNoteAnywhere);
+    final windows = ShortcutPrefs.defaultFor(ShortcutAction.newNoteAnywhere)!;
     expect(
-      windows.displayLabel,
-      'Alt + Shift + N',
+      windows.keycapLabel,
+      'Alt+Shift+N',
       reason: "Ctrl+Shift+N is Explorer's New folder",
     );
 
     for (final platform in [TargetPlatform.macOS, TargetPlatform.windows]) {
       AppPlatform.debugTargetPlatformOverride = platform;
-      final summon = ShortcutPrefs.defaultFor(ShortcutAction.openApp);
-      final newNote = ShortcutPrefs.defaultFor(ShortcutAction.newNoteAnywhere);
+      final summon = ShortcutPrefs.defaultFor(ShortcutAction.openApp)!;
+      final newNote = ShortcutPrefs.defaultFor(ShortcutAction.newNoteAnywhere)!;
       expect(
         [newNote.meta, newNote.control, newNote.alt, newNote.shift],
         [summon.meta, summon.control, summon.alt, summon.shift],
@@ -739,23 +797,23 @@ void main() {
     addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
 
     AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
-    final mac = ShortcutPrefs.defaultFor(ShortcutAction.deleteNote);
+    final mac = ShortcutPrefs.defaultFor(ShortcutAction.deleteNote)!;
     expect(mac.logicalKey, LogicalKeyboardKey.backspace);
     expect(
       [mac.meta, mac.control, mac.alt, mac.shift],
       [true, false, false, false],
     );
-    expect(mac.displayLabel, 'Cmd + Delete');
+    expect(mac.keycapLabel, '⌘⌫');
     expect(mac.keycapLabel, '⌘⌫');
 
     AppPlatform.debugTargetPlatformOverride = TargetPlatform.windows;
-    final windows = ShortcutPrefs.defaultFor(ShortcutAction.deleteNote);
+    final windows = ShortcutPrefs.defaultFor(ShortcutAction.deleteNote)!;
     expect(windows.logicalKey, LogicalKeyboardKey.delete);
     expect(
       [windows.meta, windows.control, windows.alt, windows.shift],
       [false, false, false, true],
     );
-    expect(windows.displayLabel, 'Shift + Delete');
+    expect(windows.keycapLabel, 'Shift+Delete');
     expect(windows.keycapLabel, 'Shift+Delete');
   });
 
@@ -776,14 +834,13 @@ void main() {
 
     AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
     expect(forward.keycapLabel, '⌥⌘⌦');
-    expect(forward.displayLabel, 'Cmd + Option + Forward Delete');
     expect(back.keycapLabel, '⌃⌫');
-    expect(back.displayLabel, 'Ctrl + Delete');
+    expect(forward.keyLabel, 'Forward Delete');
+    expect(back.keyLabel, 'Delete');
 
     for (final platform in [TargetPlatform.windows, TargetPlatform.linux]) {
       AppPlatform.debugTargetPlatformOverride = platform;
       expect(back.keycapLabel, 'Ctrl+Backspace', reason: platform.name);
-      expect(back.displayLabel, 'Ctrl + Backspace', reason: platform.name);
     }
   });
 
@@ -800,24 +857,110 @@ void main() {
 
     AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
     expect(
-      ShortcutPrefs.defaultFor(ShortcutAction.findNotes).keycapLabel,
-      '⇧⌘F',
+      ShortcutPrefs.defaultFor(ShortcutAction.findNotes)!.keycapLabel,
+      '⌘K',
     );
     // The order a Mac's own menus print modifiers in.
     expect(everything.keycapLabel, '⌃⌥⇧⌘K');
 
     AppPlatform.debugTargetPlatformOverride = TargetPlatform.windows;
     expect(
-      ShortcutPrefs.defaultFor(ShortcutAction.findNotes).keycapLabel,
-      'Ctrl+Shift+F',
+      ShortcutPrefs.defaultFor(ShortcutAction.findNotes)!.keycapLabel,
+      'Ctrl+K',
     );
     expect(everything.keycapLabel, 'Ctrl+Alt+Shift+Win+K');
 
     // The same key is Super on a Linux desktop, which is what its own
     // keyboard settings, and this app's recorder, call it.
     AppPlatform.debugTargetPlatformOverride = TargetPlatform.linux;
-    expect(everything.displayLabel, 'Ctrl + Alt + Shift + Super + K');
     expect(everything.keycapLabel, 'Ctrl+Alt+Shift+Super+K');
+  });
+
+  // Search has K wherever the caret is, Link is Shift+K, and Shift+F is
+  // Search's second key, on every platform, so the keycaps in Settings, the
+  // sidebar and the menu bar read the same chord the site and the README name.
+  test('Search is Cmd or Ctrl+K and Shift+F too, Link is Shift+K, and Find '
+      'in note is F', () {
+    addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+
+    const expected = {
+      TargetPlatform.macOS: (
+        search: '⌘K',
+        alias: '⇧⌘F',
+        link: '⇧⌘K',
+        find: '⌘F',
+      ),
+      TargetPlatform.windows: (
+        search: 'Ctrl+K',
+        alias: 'Ctrl+Shift+F',
+        link: 'Ctrl+Shift+K',
+        find: 'Ctrl+F',
+      ),
+      TargetPlatform.linux: (
+        search: 'Ctrl+K',
+        alias: 'Ctrl+Shift+F',
+        link: 'Ctrl+Shift+K',
+        find: 'Ctrl+F',
+      ),
+    };
+    for (final MapEntry(key: platform, value: keys) in expected.entries) {
+      AppPlatform.debugTargetPlatformOverride = platform;
+      final prefs = ShortcutPrefs(_MemoryStore())..load();
+      expect(
+        ShortcutPrefs.defaultFor(ShortcutAction.findNotes)!.keycapLabel,
+        keys.search,
+        reason: platform.name,
+      );
+      expect(
+        prefs.findNotesAlias!.keycapLabel,
+        keys.alias,
+        reason: platform.name,
+      );
+      expect(
+        ShortcutPrefs.defaultFor(ShortcutAction.formatLink)!.keycapLabel,
+        keys.link,
+        reason: platform.name,
+      );
+      expect(
+        ShortcutPrefs.defaultFor(ShortcutAction.findInNote)!.keycapLabel,
+        keys.find,
+        reason: platform.name,
+      );
+      expect(
+        prefs.conflictFor(
+          ShortcutAction.findNotes,
+          prefs.bindingFor(ShortcutAction.findNotes)!,
+        ),
+        isNull,
+        reason: platform.name,
+      );
+    }
+  });
+
+  test('a chord can be found by the modifier words a person types', () {
+    addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+    final chord = ShortcutBinding(
+      logicalKey: LogicalKeyboardKey.keyL,
+      physicalKey: PhysicalKeyboardKey.keyL,
+      meta: true,
+      alt: true,
+      shift: true,
+    );
+
+    AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
+    expect(
+      chord.modifierWords,
+      containsAll(['Cmd', 'Command', 'Option', 'Shift']),
+    );
+    AppPlatform.debugTargetPlatformOverride = TargetPlatform.windows;
+    expect(chord.modifierWords, containsAll(['Alt', 'Shift', 'Win']));
+    expect(chord.modifierWords, isNot(contains('Cmd')));
+    AppPlatform.debugTargetPlatformOverride = TargetPlatform.linux;
+    expect(chord.modifierWords, contains('Super'));
+    expect(
+      ShortcutPrefs.defaultFor(ShortcutAction.findNotes)!.modifierWords,
+      contains('Ctrl'),
+    );
   });
 
   test('Hidden Notes uses Cmd or Ctrl H', () {
@@ -825,14 +968,14 @@ void main() {
 
     AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
     expect(
-      ShortcutPrefs.defaultFor(ShortcutAction.toggleHiddenFolder).displayLabel,
-      'Cmd + H',
+      ShortcutPrefs.defaultFor(ShortcutAction.toggleHiddenFolder)!.keycapLabel,
+      '⌘H',
     );
 
     AppPlatform.debugTargetPlatformOverride = TargetPlatform.windows;
     expect(
-      ShortcutPrefs.defaultFor(ShortcutAction.toggleHiddenFolder).displayLabel,
-      'Ctrl + H',
+      ShortcutPrefs.defaultFor(ShortcutAction.toggleHiddenFolder)!.keycapLabel,
+      'Ctrl+H',
     );
   });
 
@@ -864,7 +1007,7 @@ void main() {
       final reloaded = ShortcutPrefs(store)..load();
       expect(
         reloaded.bindingFor(ShortcutAction.deleteNote),
-        ShortcutPrefs.defaultFor(ShortcutAction.deleteNote),
+        ShortcutPrefs.defaultFor(ShortcutAction.deleteNote)!,
         reason: 'deleteNote on $platform',
       );
     }
@@ -898,11 +1041,12 @@ void main() {
       final claimed = <ShortcutBinding, ShortcutAction>{};
       for (final action in ShortcutAction.values) {
         final binding = ShortcutPrefs.defaultFor(action);
+        if (binding == null) continue;
         expect(
           claimed[binding],
           isNull,
           reason:
-              '${action.name} ships on ${binding.displayLabel}, which '
+              '${action.name} ships on ${binding.keycapLabel}, which '
               '${claimed[binding]?.name} already has on $platform',
         );
         claimed[binding] = action;
@@ -938,11 +1082,13 @@ void main() {
       TargetPlatform.linux,
     ]) {
       AppPlatform.debugTargetPlatformOverride = platform;
-      final summon = ShortcutPrefs.defaultFor(ShortcutAction.openApp);
+      final summon = ShortcutPrefs.defaultFor(ShortcutAction.openApp)!;
       for (final action in ShortcutAction.values) {
         if (action == ShortcutAction.openApp) continue;
         final binding = ShortcutPrefs.defaultFor(action);
-        if (binding.logicalKey != summon.logicalKey) continue;
+        if (binding == null || binding.logicalKey != summon.logicalKey) {
+          continue;
+        }
         final a = held(summon);
         final b = held(binding);
         final apart = a.difference(b).union(b.difference(a)).length;
@@ -951,8 +1097,8 @@ void main() {
           apart > 1 && !swapped,
           isTrue,
           reason:
-              '${action.name} is ${binding.displayLabel} beside summon\'s '
-              '${summon.displayLabel} on ${platform.name}',
+              '${action.name} is ${binding.keycapLabel} beside summon\'s '
+              '${summon.keycapLabel} on ${platform.name}',
         );
       }
     }
@@ -981,14 +1127,14 @@ void main() {
       ShortcutPrefs(store).load();
       expect(
         (store.data['shortcuts.v1']! as Map)['openApp'],
-        ShortcutPrefs.defaultFor(ShortcutAction.openApp).toJson(),
+        ShortcutPrefs.defaultFor(ShortcutAction.openApp)!.toJson(),
         reason: platform.name,
       );
 
       final reloaded = ShortcutPrefs(store)..load();
       expect(
-        reloaded.bindingFor(ShortcutAction.openApp)!.displayLabel,
-        useMeta ? 'Cmd + Option + Shift + L' : 'Alt + Shift + L',
+        reloaded.bindingFor(ShortcutAction.openApp)!.keycapLabel,
+        useMeta ? '⌥⇧⌘L' : 'Alt+Shift+L',
         reason: platform.name,
       );
     }
@@ -1021,7 +1167,7 @@ void main() {
       alt: true,
       shift: true,
     );
-    final boldOnL = ShortcutPrefs.defaultFor(ShortcutAction.openApp);
+    final boldOnL = ShortcutPrefs.defaultFor(ShortcutAction.openApp)!;
     final store = _MemoryStore();
     store.data['shortcuts.v1'] = {
       'openApp': oldSummon.toJson(),
@@ -1052,13 +1198,13 @@ void main() {
 
     final reloaded = ShortcutPrefs(store)..load();
     expect(
-      reloaded.bindingFor(ShortcutAction.openApp)!.displayLabel,
-      'Alt + Shift + X',
+      reloaded.bindingFor(ShortcutAction.openApp)!.keycapLabel,
+      'Alt+Shift+X',
     );
 
     reloaded.update(
       ShortcutAction.openApp,
-      ShortcutPrefs.defaultFor(ShortcutAction.openApp),
+      ShortcutPrefs.defaultFor(ShortcutAction.openApp)!,
     );
     expect((store.data['shortcuts.v1']! as Map)['repicked'], isEmpty);
   });
@@ -1081,17 +1227,11 @@ void main() {
       };
 
       final prefs = ShortcutPrefs(store)..load();
-      expect(
-        prefs.bindingFor(ShortcutAction.openApp)!.displayLabel,
-        'Cmd + Option + Shift + L',
-      );
+      expect(prefs.bindingFor(ShortcutAction.openApp)!.keycapLabel, '⌥⇧⌘L');
 
       // Written back, so the move survives a restart.
       final reloaded = ShortcutPrefs(store)..load();
-      expect(
-        reloaded.bindingFor(ShortcutAction.openApp)!.displayLabel,
-        'Cmd + Option + Shift + L',
-      );
+      expect(reloaded.bindingFor(ShortcutAction.openApp)!.keycapLabel, '⌥⇧⌘L');
     },
   );
 
@@ -1156,7 +1296,7 @@ void main() {
     );
     final boldOnAltShiftN = ShortcutPrefs.defaultFor(
       ShortcutAction.newNoteAnywhere,
-    );
+    )!;
     final store = _MemoryStore();
     store.data['shortcuts.v1'] = {
       'newNoteAnywhere': oldNewNote.toJson(),
@@ -1263,10 +1403,10 @@ void main() {
   test('formatting shortcuts have distinct OS-specific defaults', () {
     final prefs = ShortcutPrefs(_MemoryStore())..load();
     final defaults = [
-      for (final action in ShortcutAction.values) prefs.bindingFor(action)!,
+      for (final action in ShortcutAction.values) ?prefs.bindingFor(action),
     ];
 
-    expect(defaults.toSet(), hasLength(ShortcutAction.values.length));
+    expect(defaults.toSet(), hasLength(defaults.length));
     expect(
       prefs.bindingFor(ShortcutAction.cycleTextStyle)!.logicalKey,
       LogicalKeyboardKey.keyH,
@@ -1301,7 +1441,7 @@ void main() {
     final bold = prefs.bindingFor(ShortcutAction.formatBold)!;
     expect(bold.meta, AppPlatform.isMacOS);
     expect(bold.control, !AppPlatform.isMacOS);
-    expect(bold.displayLabel, contains(AppPlatform.isMacOS ? 'Cmd' : 'Ctrl'));
+    expect(bold.keycapLabel, contains(AppPlatform.isMacOS ? '⌘' : 'Ctrl'));
   });
 
   // Cmd+Tab is the macOS application switcher and never reaches an app, so
@@ -1319,13 +1459,19 @@ void main() {
       expect(next.control, isTrue);
       expect(next.meta, isFalse);
       expect(next.shift, isFalse);
-      expect(next.displayLabel, 'Ctrl + Tab');
+      expect(
+        next.keycapLabel,
+        platform == TargetPlatform.macOS ? '⌃Tab' : 'Ctrl+Tab',
+      );
 
       final previous = prefs.bindingFor(ShortcutAction.previousTab)!;
       expect(previous.logicalKey, LogicalKeyboardKey.tab);
       expect(previous.control, isTrue);
       expect(previous.shift, isTrue);
-      expect(previous.displayLabel, 'Ctrl + Shift + Tab');
+      expect(
+        previous.keycapLabel,
+        platform == TargetPlatform.macOS ? '⌃⇧Tab' : 'Ctrl+Shift+Tab',
+      );
     }
   });
 
@@ -1398,7 +1544,7 @@ void main() {
       final prefs = ShortcutPrefs(store)..load();
       expect(
         prefs.bindingFor(ShortcutAction.toggleAlwaysOnTop),
-        ShortcutPrefs.defaultFor(ShortcutAction.toggleAlwaysOnTop),
+        ShortcutPrefs.defaultFor(ShortcutAction.toggleAlwaysOnTop)!,
         reason: 'Keep on top on $platform',
       );
       expect(
@@ -1409,46 +1555,47 @@ void main() {
     }
   });
 
-  // Search shared K with Link, which took it only while words were selected,
-  // and F opened Search as well. Now K is Link's alone, F finds in the open
-  // note, and Search answers to F with Shift.
-  test("Search moves off Link's K, and off F, onto F with Shift", () {
+  // Search was on K beside Link, then moved to F with Shift when K became
+  // Link's alone. Anyone still on a default it has had is moved to K, and
+  // Shift+F stays its second key.
+  test('Search goes back to K for anyone still on an old default', () {
     addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
 
     for (final platform in [TargetPlatform.macOS, TargetPlatform.windows]) {
       AppPlatform.debugTargetPlatformOverride = platform;
       final useMeta = platform == TargetPlatform.macOS;
-      for (final (logical, physical) in [
-        (LogicalKeyboardKey.keyK, PhysicalKeyboardKey.keyK),
-        (LogicalKeyboardKey.keyF, PhysicalKeyboardKey.keyF),
+      for (final (logical, physical, shift) in [
+        (LogicalKeyboardKey.keyF, PhysicalKeyboardKey.keyF, true),
+        (LogicalKeyboardKey.keyF, PhysicalKeyboardKey.keyF, false),
       ]) {
         final shipped = ShortcutBinding(
           logicalKey: logical,
           physicalKey: physical,
           meta: useMeta,
           control: !useMeta,
+          shift: shift,
         );
         final store = _MemoryStore();
         store.data['shortcuts.v1'] = {
           'findNotes': shipped.toJson(),
           'formatLink': ShortcutPrefs.defaultFor(
             ShortcutAction.formatLink,
-          ).toJson(),
+          )!.toJson(),
         };
 
         ShortcutPrefs(store).load();
 
         // Checked after a second load, so the move is known to be on disk.
         final reloaded = ShortcutPrefs(store)..load();
-        final reason = '${logical.keyLabel} on $platform';
+        final reason = '${shipped.keycapLabel} on $platform';
         expect(
           reloaded.bindingFor(ShortcutAction.findNotes)!.keycapLabel,
-          useMeta ? '⇧⌘F' : 'Ctrl+Shift+F',
+          useMeta ? '⌘K' : 'Ctrl+K',
           reason: reason,
         );
         expect(
           reloaded.bindingFor(ShortcutAction.formatLink)!.keycapLabel,
-          useMeta ? '⌘K' : 'Ctrl+K',
+          useMeta ? '⇧⌘K' : 'Ctrl+Shift+K',
           reason: reason,
         );
         expect(
@@ -1456,8 +1603,205 @@ void main() {
           useMeta ? '⌘F' : 'Ctrl+F',
           reason: reason,
         );
+        expect(
+          reloaded.findNotesAlias!.keycapLabel,
+          useMeta ? '⇧⌘F' : 'Ctrl+Shift+F',
+          reason: reason,
+        );
       }
     }
+  });
+
+  // Link shared K with Search while words were selected, and a new note's
+  // title is selected as the caret lands in it, so K there made a link. Link
+  // moves to Shift+K for anyone still on K, and K is Search's alone.
+  group('Link moves to Shift+K', () {
+    tearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+
+    ShortcutBinding k({bool shift = false}) => ShortcutBinding(
+      logicalKey: LogicalKeyboardKey.keyK,
+      physicalKey: PhysicalKeyboardKey.keyK,
+      meta: AppPlatform.isMacOS,
+      control: !AppPlatform.isMacOS,
+      shift: shift,
+    );
+
+    test('from the old K, on every desktop, and K is left to Search', () {
+      for (final platform in [
+        TargetPlatform.macOS,
+        TargetPlatform.windows,
+        TargetPlatform.linux,
+      ]) {
+        AppPlatform.debugTargetPlatformOverride = platform;
+        final store = _MemoryStore();
+        store.data['shortcuts.v1'] = {
+          'findNotes': k().toJson(),
+          'formatLink': k().toJson(),
+        };
+        ShortcutPrefs(store).load();
+
+        final reloaded = ShortcutPrefs(store)..load();
+        expect(
+          reloaded.bindingFor(ShortcutAction.formatLink),
+          k(shift: true),
+          reason: platform.name,
+        );
+        expect(
+          reloaded.bindingFor(ShortcutAction.findNotes),
+          k(),
+          reason: platform.name,
+        );
+        expect(
+          reloaded.conflictFor(ShortcutAction.formatLink, k()),
+          ShortcutAction.findNotes,
+          reason: platform.name,
+        );
+      }
+    });
+
+    test('a Link key of their own stays theirs', () {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.linux;
+      final own = ShortcutBinding(
+        logicalKey: LogicalKeyboardKey.keyL,
+        physicalKey: PhysicalKeyboardKey.keyL,
+        control: true,
+        alt: true,
+      );
+      final store = _MemoryStore();
+      store.data['shortcuts.v1'] = {'formatLink': own.toJson()};
+      expect(
+        (ShortcutPrefs(store)..load()).bindingFor(ShortcutAction.formatLink),
+        own,
+      );
+    });
+
+    test('with Shift+K given to something else, Link waits with no key and '
+        'K stays Search\'s', () {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.windows;
+      final store = _MemoryStore();
+      store.data['shortcuts.v1'] = {
+        'findNotes': k().toJson(),
+        'formatLink': k().toJson(),
+        'newDrawing': k(shift: true).toJson(),
+      };
+      ShortcutPrefs(store).load();
+
+      final reloaded = ShortcutPrefs(store)..load();
+      expect(reloaded.bindingFor(ShortcutAction.formatLink), isNull);
+      expect(reloaded.bindingFor(ShortcutAction.newDrawing), k(shift: true));
+      expect(reloaded.bindingFor(ShortcutAction.findNotes), k());
+    });
+
+    test('K can no longer be given to Link while Search has it', () {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
+      final prefs = ShortcutPrefs(_MemoryStore())..load();
+      expect(
+        prefs.conflictFor(ShortcutAction.formatLink, k()),
+        ShortcutAction.findNotes,
+      );
+    });
+  });
+
+  group('Search on K keeps what people chose', () {
+    tearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+
+    ShortcutBinding chord(
+      LogicalKeyboardKey key,
+      PhysicalKeyboardKey physical, {
+      bool shift = false,
+    }) => ShortcutBinding(
+      logicalKey: key,
+      physicalKey: physical,
+      meta: true,
+      shift: shift,
+    );
+
+    test('a Search of their own stays, and has no second key', () {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
+      final own = chord(LogicalKeyboardKey.keyP, PhysicalKeyboardKey.keyP);
+      final store = _MemoryStore();
+      store.data['shortcuts.v1'] = {'findNotes': own.toJson()};
+
+      final prefs = ShortcutPrefs(store)..load();
+      expect(prefs.bindingFor(ShortcutAction.findNotes), own);
+      expect(prefs.findNotesAlias, isNull);
+      expect(
+        (ShortcutPrefs(store)..load()).bindingFor(ShortcutAction.findNotes),
+        own,
+      );
+    });
+
+    test('a Search cleared in Settings stays cleared', () {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
+      final prefs = ShortcutPrefs(_MemoryStore())
+        ..load()
+        ..clear(ShortcutAction.findNotes);
+      expect(prefs.findNotesAlias, isNull);
+      expect(prefs.bindingFor(ShortcutAction.findNotes), isNull);
+    });
+
+    test('Search picked again on Shift+F stays there, as a choice', () {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
+      final store = _MemoryStore();
+      final prefs = ShortcutPrefs(store)..load();
+      final shiftF = ShortcutPrefs.searchAlias;
+      prefs.update(ShortcutAction.findNotes, shiftF);
+
+      final reloaded = ShortcutPrefs(store)..load();
+      expect(reloaded.bindingFor(ShortcutAction.findNotes), shiftF);
+      expect(reloaded.findNotesAlias, isNull);
+    });
+
+    test('Link moved elsewhere leaves K to Search alone', () {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
+      final own = chord(LogicalKeyboardKey.keyL, PhysicalKeyboardKey.keyL);
+      final store = _MemoryStore();
+      store.data['shortcuts.v1'] = {'formatLink': own.toJson()};
+
+      final prefs = ShortcutPrefs(store)..load();
+      expect(prefs.bindingFor(ShortcutAction.formatLink), own);
+      expect(
+        prefs.bindingFor(ShortcutAction.findNotes),
+        ShortcutPrefs.defaultFor(ShortcutAction.findNotes),
+      );
+    });
+
+    test(
+      'another action already on K keeps it, and Search stays on Shift+F',
+      () {
+        AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
+        final k = ShortcutPrefs.defaultFor(ShortcutAction.findNotes)!;
+        final store = _MemoryStore();
+        store.data['shortcuts.v1'] = {
+          'newDrawing': k.toJson(),
+          'findNotes': ShortcutPrefs.searchAlias.toJson(),
+        };
+
+        final prefs = ShortcutPrefs(store)..load();
+        expect(prefs.bindingFor(ShortcutAction.newDrawing), k);
+        expect(
+          prefs.bindingFor(ShortcutAction.findNotes),
+          ShortcutPrefs.searchAlias,
+        );
+      },
+    );
+
+    test(
+      'Shift+F given to another action is that action\'s, not Search\'s',
+      () {
+        AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
+        final store = _MemoryStore();
+        final prefs = ShortcutPrefs(store)..load();
+        expect(prefs.findNotesAlias, ShortcutPrefs.searchAlias);
+
+        prefs.update(ShortcutAction.newDrawing, ShortcutPrefs.searchAlias);
+        expect(prefs.findNotesAlias, isNull);
+        expect(
+          prefs.bindingFor(ShortcutAction.findNotes),
+          ShortcutPrefs.defaultFor(ShortcutAction.findNotes),
+        );
+      },
+    );
   });
 
   // An action added since the shortcuts were saved would otherwise take a
@@ -1632,7 +1976,7 @@ void main() {
     expect(
       prefs.conflictFor(
         ShortcutAction.formatBold,
-        ShortcutPrefs.defaultFor(ShortcutAction.toggleResults),
+        ShortcutPrefs.defaultFor(ShortcutAction.toggleResults)!,
       ),
       isNull,
     );
@@ -1652,14 +1996,14 @@ void main() {
       ..put('shortcuts.v1', {
         ShortcutAction.newNote.name: ShortcutPrefs.defaultFor(
           ShortcutAction.newNote,
-        ).toJson(),
+        )!.toJson(),
       });
 
     final prefs = ShortcutPrefs(store)..load();
 
     expect(
       prefs.bindingFor(ShortcutAction.toggleResults),
-      ShortcutPrefs.defaultFor(ShortcutAction.toggleResults),
+      ShortcutPrefs.defaultFor(ShortcutAction.toggleResults)!,
     );
   });
 
@@ -1672,7 +2016,33 @@ void main() {
 
     expect(
       prefs.bindingFor(ShortcutAction.formatBold),
-      ShortcutPrefs.defaultFor(ShortcutAction.formatBold),
+      ShortcutPrefs.defaultFor(ShortcutAction.formatBold)!,
+    );
+  });
+
+  test('Import notes ships with no key, and keeps one the person sets', () {
+    final store = _MemoryStore();
+    final prefs = ShortcutPrefs(store)..load();
+    expect(ShortcutPrefs.defaultFor(ShortcutAction.importNotes), isNull);
+    expect(prefs.bindingFor(ShortcutAction.importNotes), isNull);
+
+    const chosen = ShortcutBinding(
+      logicalKey: LogicalKeyboardKey.keyI,
+      physicalKey: PhysicalKeyboardKey.keyI,
+      control: true,
+      alt: true,
+    );
+    prefs.update(ShortcutAction.importNotes, chosen);
+    expect(
+      (ShortcutPrefs(store)..load()).bindingFor(ShortcutAction.importNotes),
+      chosen,
+    );
+
+    prefs.resetAll();
+    expect(prefs.bindingFor(ShortcutAction.importNotes), isNull);
+    expect(
+      (ShortcutPrefs(store)..load()).bindingFor(ShortcutAction.importNotes),
+      isNull,
     );
   });
 
@@ -1723,7 +2093,8 @@ void main() {
       final prefs = ShortcutPrefs(_MemoryStore())..load();
       final seen = <String, ShortcutAction>{};
       for (final action in ShortcutAction.values) {
-        final label = prefs.bindingFor(action)!.displayLabel;
+        final label = prefs.bindingFor(action)?.keycapLabel;
+        if (label == null) continue;
         expect(
           seen[label],
           isNull,
@@ -1741,13 +2112,6 @@ void main() {
     expect(prefs.writingFont, WritingFont.clean);
   });
 
-  test('an opened sidebar is only open for the current session', () {
-    final store = _MemoryStore();
-    final prefs = LayoutPrefs(store)..load();
-    prefs.toggleSidebar();
-    expect(prefs.sidebarVisible, isTrue);
-    expect((LayoutPrefs(store)..load()).sidebarVisible, isFalse);
-  });
   test('the theme, At night and Increase contrast reach the disk at once '
       'and come back on the next launch', () {
     final disk = _FlushOnlyStore();

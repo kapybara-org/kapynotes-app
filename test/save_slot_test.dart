@@ -18,6 +18,7 @@ import 'package:path_provider_platform_interface/path_provider_platform_interfac
 import 'package:plugin_platform_interface/plugin_platform_interface.dart';
 
 import 'fake_kapy_ai.dart';
+import 'store_written.dart';
 import 'test_fonts.dart';
 
 class _Saying extends SaveStatus {
@@ -71,8 +72,7 @@ void main() {
     await store.flush();
     expect(store.writes.value, StoreWrite.failed);
     await blocker.delete();
-    await Future<void>.delayed(const Duration(milliseconds: 300));
-    expect(store.writes.value, StoreWrite.written);
+    await storeWritten(store);
   });
 
   test('a keystroke during a failed write cancels the retry and saves on '
@@ -94,9 +94,12 @@ void main() {
     await blocker.delete();
 
     store.put('a', 2);
-    await Future<void>.delayed(const Duration(milliseconds: 200));
-    expect(store.writes.value, StoreWrite.written);
+    await storeWritten(store);
     expect(store.read<int>('a'), 2);
+    expect(
+      File('${root.path}/notes.json').readAsStringSync(),
+      contains('"a":2'),
+    );
   });
 
   testWidgets('Saving and Saved do not move the week or the avatars', (
@@ -216,9 +219,9 @@ void main() {
               avatarsAt ??= tester.getTopLeft(avatars).dx;
               expect(tester.getTopLeft(avatars).dx, avatarsAt, reason: reason);
               expect(
-                tester.getRect(avatars).right,
-                lessThanOrEqualTo(slot),
-                reason: reason,
+                tester.getRect(saved).right + 12,
+                lessThanOrEqualTo(tester.getTopLeft(avatars).dx + 0.01),
+                reason: '$reason: the slot goes before the faces (KAP-606)',
               );
             }
           }
@@ -326,7 +329,7 @@ Widget _bar(
               onShowList: () {},
               onOpenFolder: (_, {required behind}) {},
               noteOpen: true,
-              save: (status: _Saying(phase), problem: problem),
+              save: (status: _Saying(phase), problem: problem, onlyHere: false),
               members: [
                 for (var i = 0; i < members; i++)
                   SpaceMember(
@@ -367,7 +370,7 @@ Widget _dateLine(SavePhase phase, SaveNotice? problem, double width) {
         child: SizedBox(
           width: width,
           child: DateLineSaved(
-            save: (status: _Saying(phase), problem: problem),
+            save: (status: _Saying(phase), problem: problem, onlyHere: false),
             child: NoteMetaRow(
               edited: DateTime(2026, 11, 19, 8, 55),
               today: DateTime(2026, 11, 19),

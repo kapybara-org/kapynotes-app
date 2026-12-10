@@ -27,7 +27,17 @@ class _MemoryStore extends LocalStore {
   void putNow(String key, Object? value) => data[key] = value;
 }
 
-const _offLine = 'See what’s said, and its translation, while you record.';
+class _DeniedEngine extends FakeLiveEngine {
+  @override
+  Future<LivePrepareResult> prepare(
+    String from,
+    String to, {
+    bool wifiOnly = true,
+  }) async {
+    calls.add('prepare $from $to');
+    return LivePrepareResult.denied;
+  }
+}
 
 void main() {
   late _MemoryStore store;
@@ -49,7 +59,9 @@ void main() {
     WidgetTester tester, {
     LiveTranslationLauncher? live,
   }) async {
-    tester.view.physicalSize = const Size(1000, 1600);
+    tester.view.physicalSize = AppPlatform.isMobile
+        ? const Size(390, 1600)
+        : const Size(1000, 1600);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(
@@ -87,14 +99,14 @@ void main() {
     ) async {
       AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
       await openVoice(tester);
-      expect(find.text(_offLine), findsNothing);
+      expect(find.byKey(const ValueKey('voice-live-toggle')), findsNothing);
     });
 
     testWidgets('no card where the device can’t do it', (tester) async {
       AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
       engine.available = false;
       await openVoice(tester, live: launcher());
-      expect(find.text(_offLine), findsNothing);
+      expect(find.byKey(const ValueKey('voice-live-toggle')), findsNothing);
       expect(engine.calls, ['isAvailable']);
     });
 
@@ -103,11 +115,11 @@ void main() {
     ) async {
       AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
       await openVoice(tester, live: launcher());
-      expect(find.text(_offLine), findsOneWidget);
+      expect(find.byKey(const ValueKey('voice-live-toggle')), findsOneWidget);
       expect(find.text('Translate to'), findsNothing);
       expect(engine.calls, ['isAvailable', 'languages']);
 
-      await tester.tap(find.text(_offLine));
+      await tester.tap(find.byKey(const ValueKey('voice-live-toggle')));
       await tester.pumpAndSettle();
       expect(find.text('Downloaded'), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('voice-live-to-en')));
@@ -121,7 +133,7 @@ void main() {
       ]);
       expect(voice.liveTranslation, isTrue);
       expect(voice.liveTranslateTo, 'en');
-      expect(find.text('Spoken language'), findsOneWidget);
+      expect(find.text('Spoken language'), findsNothing);
       expect(find.text('Translate to'), findsOneWidget);
       expect(find.textContaining('Show on the'), findsNothing);
       expect(
@@ -132,13 +144,47 @@ void main() {
       );
     });
 
+    testWidgets('one Language you speak row serves recording and translation', (
+      tester,
+    ) async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
+      await openVoice(tester, live: launcher());
+      expect(find.text('Language you speak'), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('voice-language-menu')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('voice-language-es')));
+      await tester.pumpAndSettle();
+
+      expect(voice.language, 'es');
+      expect(launcher().from, 'es');
+    });
+
+    testWidgets('a refused microphone says where to allow it', (tester) async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
+      engine = _DeniedEngine();
+      await openVoice(tester, live: launcher());
+      expect(find.text('Open System Settings'), findsNothing);
+
+      await tester.tap(find.byKey(const ValueKey('voice-live-toggle')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('voice-live-to-en')));
+      await tester.pumpAndSettle();
+
+      expect(voice.liveTranslation, isFalse);
+      expect(find.text('Open System Settings'), findsOneWidget);
+      await tester.tap(find.text('Open System Settings'));
+      await tester.pump();
+      expect(engine.calls.last, 'openSettings');
+    });
+
     testWidgets('on the iPhone the Lock Screen stays off until turned on', (
       tester,
     ) async {
       AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
       await openVoice(tester, live: launcher());
 
-      await tester.tap(find.text(_offLine));
+      await tester.tap(find.byKey(const ValueKey('voice-live-toggle')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('voice-live-to-en')));
       await tester.pumpAndSettle();
@@ -146,10 +192,6 @@ void main() {
       expect(voice.liveTranslation, isTrue);
       expect(voice.liveOnLockScreen, isFalse);
       expect(find.text('Show on the Lock Screen'), findsOneWidget);
-      expect(
-        find.text('See what’s said, and its translation, on the Lock Screen.'),
-        findsOneWidget,
-      );
 
       await tester.tap(find.text('Show on the Lock Screen'));
       await tester.pumpAndSettle();
@@ -164,7 +206,7 @@ void main() {
       engine.bytes = 62000000;
       await openVoice(tester, live: launcher());
 
-      await tester.tap(find.text(_offLine));
+      await tester.tap(find.byKey(const ValueKey('voice-live-toggle')));
       await tester.pumpAndSettle();
       expect(find.text('Download Spanish and English?'), findsOneWidget);
       expect(find.textContaining('download of about 62 MB'), findsOneWidget);
@@ -183,7 +225,7 @@ void main() {
       engine.status = LivePairStatus.unsupported;
       await openVoice(tester, live: launcher());
 
-      await tester.tap(find.text(_offLine));
+      await tester.tap(find.byKey(const ValueKey('voice-live-toggle')));
       await tester.pumpAndSettle();
       expect(find.textContaining('isn’t on this'), findsOneWidget);
       expect(voice.liveTranslation, isFalse);

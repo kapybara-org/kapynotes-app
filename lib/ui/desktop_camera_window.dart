@@ -575,12 +575,7 @@ class _DesktopCameraWindowState extends State<DesktopCameraWindow>
             Text(
               title,
               textAlign: TextAlign.center,
-              style: TextStyle(
-                color: palette.textPrimary,
-                fontSize: 17,
-                fontWeight: AppWeight.font(AppWeight.semibold),
-                fontVariations: AppWeight.wght(AppWeight.semibold),
-              ),
+              style: surfaceTitleStyle(palette),
             ),
             const SizedBox(height: 6),
             ConstrainedBox(
@@ -728,18 +723,7 @@ class _Header extends StatelessWidget {
     final palette = context.palette;
     return Row(
       children: [
-        Expanded(
-          child: Text(
-            title,
-            style: TextStyle(
-              fontSize: 17,
-              height: 22 / 17,
-              fontWeight: AppWeight.font(AppWeight.semibold),
-              fontVariations: AppWeight.wght(AppWeight.semibold),
-              color: palette.textPrimary,
-            ),
-          ),
-        ),
+        Expanded(child: Text(title, style: surfaceTitleStyle(palette))),
         IconButton(
           key: const ValueKey('camera-close'),
           icon: const KapyIcon(KapyIcons.closeRounded, size: 18),

@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/core/appearance.dart';
+import 'package:kapy_notes/core/editor_font.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/data/layout_prefs.dart';
@@ -8,6 +9,7 @@ import 'package:kapy_notes/data/local_store.dart';
 import 'package:kapy_notes/data/notes_store.dart';
 import 'package:kapy_notes/data/rates.dart';
 import 'package:kapy_notes/data/shortcut_prefs.dart';
+import 'package:kapy_notes/data/tags.dart';
 import 'package:kapy_notes/ui/settings_dialog.dart';
 import 'package:kapy_notes/ui/settings_rows.dart';
 import 'package:kapy_notes/ui/theme_cards.dart';
@@ -32,9 +34,9 @@ class _Store extends LocalStore {
 void main() {
   /// Both overrides, cleared before the test returns. Flutter checks its own
   /// before tearDown runs, so a tearDown is too late for that one.
-  Future<T> onDesktop<T>(Future<T> Function() body) async {
-    debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
-    AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
+  Future<T> on<T>(TargetPlatform platform, Future<T> Function() body) async {
+    debugDefaultTargetPlatformOverride = platform;
+    AppPlatform.debugTargetPlatformOverride = platform;
     try {
       return await body();
     } finally {
@@ -43,8 +45,18 @@ void main() {
     }
   }
 
-  Future<LayoutPrefs> open(WidgetTester tester) async {
-    tester.view.physicalSize = const Size(1100, 860);
+  /// Settings open on [section]: the dialog beside a pointer, the sheet's
+  /// page on a phone.
+  Future<LayoutPrefs> open(
+    WidgetTester tester,
+    SettingsSection section, {
+    Brightness brightness = Brightness.dark,
+    TagStore? tags,
+  }) async {
+    final phone = !AppPlatform.hasPointer;
+    tester.view.physicalSize = phone
+        ? const Size(393, 1600)
+        : const Size(1100, 1400);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     final store = _Store();
@@ -53,13 +65,21 @@ void main() {
     final prefs = LayoutPrefs(store)..load();
     await tester.pumpWidget(
       MaterialApp(
-        theme: KapyTheme.dark(),
+        theme: brightness == Brightness.dark
+            ? KapyTheme.dark()
+            : KapyTheme.light(),
         home: Scaffold(
           body: SettingsDialog(
             layoutPrefs: prefs,
             shortcuts: ShortcutPrefs(store)..load(),
             rates: RatesRepository(store),
             notes: notes,
+            tags: tags,
+            listedTags: tags == null
+                ? null
+                : () => [for (final tag in tags.tags) (tag: tag, count: 24)],
+            section: section,
+            asSheet: phone,
           ),
         ),
       ),
@@ -68,30 +88,30 @@ void main() {
     return prefs;
   }
 
-  testWidgets('the dialog closes with a round button, and groups its rail', (
-    tester,
-  ) async {
-    await onDesktop(() async {
-      await open(tester);
+  KapyWindowPicture picture(WidgetTester tester, String key) =>
+      tester.widget<KapyWindowPicture>(
+        find.descendant(
+          of: find.byKey(ValueKey(key)),
+          matching: find.byType(KapyWindowPicture),
+        ),
+      );
 
-      expect(find.text('Done'), findsNothing);
-      expect(find.text('esc'), findsNothing);
-      expect(find.text('Follow your computer, or choose one.'), findsNothing);
-      expect(find.byTooltip('Close'), findsOneWidget);
-      expect(find.text('General'), findsOneWidget);
-      // No account and no updater in this harness, so that group has nothing
-      // to list and stays out.
-      expect(find.text('Account'), findsNothing);
-      expect(find.text('Paper and text'), findsOneWidget);
-      expect(find.text('PAPER AND TEXT'), findsNothing);
-      // The rail keeps no count of changed settings (KAP-500).
-      expect(find.text('Changed from default'), findsNothing);
-
-      await tester.tap(find.byKey(const ValueKey('settings-done')));
-      await tester.pumpAndSettle();
-      expect(find.byType(SettingsDialog), findsNothing);
-    });
-  });
+  /// The ring a picture choice wears: accent when chosen, a hairline else.
+  BorderSide ring(WidgetTester tester, String key) {
+    final card = tester.widget<Container>(
+      find
+          .descendant(
+            of: find.byKey(ValueKey(key)),
+            matching: find.byWidgetPredicate(
+              (widget) =>
+                  widget is Container && widget.foregroundDecoration != null,
+            ),
+          )
+          .first,
+    );
+    return ((card.foregroundDecoration! as BoxDecoration).border! as Border)
+        .top;
+  }
 
   for (final (platform, scale) in [
     (TargetPlatform.macOS, 1.0),
@@ -157,56 +177,455 @@ void main() {
     }
   }
 
-  testWidgets('Appearance shows mode windows, theme swatches and a capsule', (
+  for (final brightness in Brightness.values) {
+    testWidgets('Light or dark and Theme are live windows, each theme in its '
+        '${brightness.name} side', (tester) async {
+      await on(TargetPlatform.macOS, () async {
+        final prefs = await open(
+          tester,
+          SettingsSection.appearance,
+          brightness: brightness,
+        );
+        expect(find.text('Light or dark'), findsOneWidget);
+        expect(find.text('Mode'), findsNothing);
+        expect(find.byType(KapyWindowPicture), findsNWidgets(9));
+        expect(
+          find.text(
+            'Auto follows your Mac. Every theme has a light and a dark side.',
+          ),
+          findsOneWidget,
+        );
+
+        final light = KapyTheme.palette(AppTheme.riverbank, Brightness.light);
+        final dark = KapyTheme.palette(AppTheme.riverbank, Brightness.dark);
+        final auto = picture(tester, 'appearance-system');
+        expect(auto.palette.editorBackground, light.editorBackground);
+        expect(auto.right?.editorBackground, dark.editorBackground);
+        expect(picture(tester, 'appearance-light').right, isNull);
+        expect(
+          picture(tester, 'appearance-dark').palette.sidebarBackground,
+          dark.sidebarBackground,
+        );
+        for (final theme in AppTheme.values) {
+          final drawn = picture(tester, 'theme-${theme.name}').palette;
+          final side = KapyTheme.palette(theme, brightness);
+          expect(drawn.sidebarBackground, side.sidebarBackground);
+          expect(drawn.editorBackground, side.editorBackground);
+          expect(drawn.accent, side.accent);
+        }
+
+        final palette = tester
+            .element(find.byKey(const ValueKey('theme-setting')))
+            .palette;
+        expect(ring(tester, 'theme-riverbank').color, palette.accent);
+        expect(ring(tester, 'theme-riverbank').width, 2);
+        expect(ring(tester, 'theme-dusk').color, palette.separator);
+
+        await tester.tap(find.byKey(const ValueKey('theme-dusk')));
+        await tester.pumpAndSettle();
+        expect(prefs.theme, AppTheme.dusk);
+        await tester.tap(find.byKey(const ValueKey('appearance-dark')));
+        await tester.pumpAndSettle();
+        expect(prefs.appearance, AppearanceMode.dark);
+        expect(ring(tester, 'appearance-dark').color, palette.accent);
+      });
+    });
+  }
+
+  testWidgets('At night shows its theme and hours only once it is on', (
     tester,
   ) async {
-    await onDesktop(() async {
-      final prefs = await open(tester);
-
-      expect(find.byType(AppearanceModes), findsOneWidget);
-      expect(find.byType(ThemeSwatches), findsOneWidget);
-      expect(find.text('Riverbank'), findsWidgets);
-      expect(
-        find.descendant(
-          of: find.byKey(const ValueKey('increase-contrast-setting')),
-          matching: find.byWidgetPredicate(
-            (widget) =>
-                widget is KapyIcon &&
-                widget.icon == KapyIcons.visibilityOutlined,
-          ),
-        ),
-        findsOneWidget,
-      );
-
-      final indicator = find.byKey(const ValueKey('compact-switch-indicator'));
-      expect(tester.getSize(indicator.first), const Size(36, 16));
+    await on(TargetPlatform.macOS, () async {
+      final prefs = await open(tester, SettingsSection.appearance);
+      expect(find.text('Different theme at night'), findsOneWidget);
+      expect(find.byKey(const ValueKey('night-theme-button')), findsNothing);
+      expect(find.byKey(const ValueKey('night-from-button')), findsNothing);
 
       await tester.tap(find.byKey(const ValueKey('night-theme-setting')));
       await tester.pumpAndSettle();
       expect(prefs.nightTheme.enabled, isTrue);
-      final nightSwitch = tester.widget<AnimatedContainer>(
+      final swatch = tester.widget<ThemeSwatch>(
         find.descendant(
-          of: find.byKey(const ValueKey('night-theme-setting')),
-          matching: find.byKey(const ValueKey('compact-switch-indicator')),
+          of: find.byKey(const ValueKey('night-theme-button')),
+          matching: find.byType(ThemeSwatch),
         ),
+      );
+      expect(swatch.theme, prefs.nightTheme.theme);
+      expect(swatch.size, 11);
+      expect(find.text('Hours'), findsOneWidget);
+      expect(find.text('From'), findsNothing);
+
+      await tester.tap(find.byKey(const ValueKey('night-to-button')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('night-hour-420')));
+      await tester.pumpAndSettle();
+      expect(prefs.nightTheme.to, 420);
+      expect(find.text('07:00'), findsOneWidget);
+    });
+  });
+
+  testWidgets('a phone sets its hours in one row: when night starts, then '
+      'when it ends', (tester) async {
+    await on(TargetPlatform.iOS, () async {
+      final prefs = await open(tester, SettingsSection.appearance);
+      prefs.nightTheme = prefs.nightTheme.copyWith(enabled: true);
+      await tester.pumpAndSettle();
+      expect(find.text('22:00–06:00'), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('night-hours-setting')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('night-hour-1260')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('night-hour-420')));
+      await tester.pumpAndSettle();
+      expect(prefs.nightTheme.from, 1260);
+      expect(prefs.nightTheme.to, 420);
+      expect(find.text('21:00–07:00'), findsOneWidget);
+
+      // Cancelling the start leaves both hours as they were.
+      await tester.tap(find.byKey(const ValueKey('night-hours-setting')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(find.text('Cancel'), findsNothing);
+      expect(prefs.nightTheme.to, 420);
+    });
+  });
+
+  testWidgets('Text size is three Aa beside a pointer, and Zoom steps', (
+    tester,
+  ) async {
+    await on(TargetPlatform.macOS, () async {
+      final prefs = await open(tester, SettingsSection.appearance);
+      expect(find.text('Interface text size'), findsNothing);
+      for (final size in AppTextSize.values) {
+        final segment = find.byKey(ValueKey('app-text-size-${size.name}'));
+        expect(
+          find.descendant(of: segment, matching: find.text('Aa')),
+          findsOneWidget,
+        );
+        expect(find.bySemanticsLabel(size.label), findsWidgets);
+      }
+      final small = tester.widget<Text>(
+        find.descendant(
+          of: find.byKey(const ValueKey('app-text-size-small')),
+          matching: find.text('Aa'),
+        ),
+      );
+      final large = tester.widget<Text>(
+        find.descendant(
+          of: find.byKey(const ValueKey('app-text-size-large')),
+          matching: find.text('Aa'),
+        ),
+      );
+      expect(small.style!.fontSize, 11);
+      expect(large.style!.fontSize, 18);
+
+      await tester.tap(find.byKey(const ValueKey('app-text-size-large')));
+      await tester.pumpAndSettle();
+      expect(prefs.appTextSize, AppTextSize.large);
+
+      expect(find.text('Zoom'), findsOneWidget);
+      await tester.tap(
+        find.descendant(
+          of: find.byKey(const ValueKey('zoom-setting')),
+          matching: find.byKey(const ValueKey('stepper-up')),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(prefs.zoom, greaterThan(1));
+    });
+  });
+
+  testWidgets('a phone steps Text size as a percentage, and has no zoom', (
+    tester,
+  ) async {
+    await on(TargetPlatform.iOS, () async {
+      final prefs = await open(tester, SettingsSection.appearance);
+      expect(find.text('Zoom'), findsNothing);
+      expect(find.text('100%'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('stepper-up')));
+      await tester.pumpAndSettle();
+      expect(prefs.appTextSize, AppTextSize.large);
+      expect(find.text('120%'), findsOneWidget);
+      final up = tester.widget<InkWell>(
+        find.byKey(const ValueKey('stepper-up')),
+      );
+      expect(up.onTap, isNull, reason: 'Large is the end of the range');
+      await tester.tap(find.byKey(const ValueKey('stepper-down')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('stepper-down')));
+      await tester.pumpAndSettle();
+      expect(prefs.appTextSize, AppTextSize.small);
+      expect(find.text('90%'), findsOneWidget);
+    });
+  });
+
+  testWidgets('a phone scrolls the themes sideways, the last one past the '
+      'edge', (tester) async {
+    await on(TargetPlatform.iOS, () async {
+      await open(tester, SettingsSection.appearance);
+      final card = tester.getRect(find.byKey(const ValueKey('theme-setting')));
+      final last = tester.getRect(find.byKey(const ValueKey('theme-fjord')));
+      final first = tester.getRect(
+        find.byKey(const ValueKey('theme-riverbank')),
+      );
+      expect(first.left, greaterThan(card.left));
+      expect(last.right, greaterThan(card.right));
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('theme-setting')),
+          matching: find.byWidgetPredicate(
+            (widget) =>
+                widget is SingleChildScrollView &&
+                widget.scrollDirection == Axis.horizontal,
+          ),
+        ),
+        findsOneWidget,
+      );
+    });
+  });
+
+  for (final brightness in Brightness.values) {
+    testWidgets('a chosen segment has a fill of its own on the track, '
+        '${brightness.name}', (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: brightness == Brightness.dark
+              ? KapyTheme.dark()
+              : KapyTheme.light(),
+          home: Scaffold(
+            body: Center(
+              child: SettingsSegmented<PaperStyle>(
+                options: PaperStyle.values,
+                selected: PaperStyle.plain,
+                labelFor: (paper) => paper.label,
+                keyFor: (paper) => ValueKey('segment-${paper.name}'),
+                onSelected: (_) {},
+              ),
+            ),
+          ),
+        ),
+      );
+      final palette = tester
+          .element(find.byKey(const ValueKey('segment-plain')))
+          .palette;
+      Color? fill(PaperStyle paper) =>
+          ((tester
+                      .widget<AnimatedContainer>(
+                        find.descendant(
+                          of: find.byKey(ValueKey('segment-${paper.name}')),
+                          matching: find.byType(AnimatedContainer),
+                        ),
+                      )
+                      .decoration)
+                  as BoxDecoration?)
+              ?.color;
+      expect(
+        fill(PaperStyle.plain),
+        brightness == Brightness.light
+            ? palette.cardBackground
+            : Color.alphaBlend(
+                palette.textPrimary.withValues(alpha: 0.09),
+                palette.controlBackground,
+              ),
+      );
+      expect(fill(PaperStyle.notepad), isNull);
+      Color? ink(PaperStyle paper) => tester
+          .widget<Text>(
+            find.descendant(
+              of: find.byKey(ValueKey('segment-${paper.name}')),
+              matching: find.byType(Text),
+            ),
+          )
+          .style!
+          .color;
+      expect(ink(PaperStyle.plain), palette.textPrimary);
+      expect(ink(PaperStyle.notepad), palette.textSecondary);
+      expect(
+        fill(PaperStyle.plain),
+        isNot(palette.controlBackground),
+        reason: 'the choice shows on its track',
+      );
+    });
+  }
+
+  testWidgets('Notes leads with the preview, then paper, writing font, text '
+      'size and page width', (tester) async {
+    await on(TargetPlatform.macOS, () async {
+      final prefs = await open(tester, SettingsSection.notes);
+      final preview = tester.getRect(
+        find.byKey(const ValueKey('appearance-preview')),
+      );
+      final paper = tester.getRect(find.byKey(const ValueKey('paper-setting')));
+      expect(preview.bottom, lessThan(paper.top));
+      expect(find.text('Preview'), findsOneWidget);
+      expect(find.text('Changes as you choose'), findsNothing);
+      double top(String key) => tester.getTopLeft(find.byKey(ValueKey(key))).dy;
+      expect(top('paper-setting'), lessThan(top('writing-font-setting')));
+      expect(
+        top('writing-font-setting'),
+        lessThan(top('note-text-size-setting')),
       );
       expect(
-        (nightSwitch.decoration as BoxDecoration).color,
-        const Color(0xFFC05815),
+        top('note-text-size-setting'),
+        lessThan(top('page-width-setting')),
       );
-      expect(find.byKey(const ValueKey('night-theme-button')), findsOneWidget);
-      final night = tester.widget<SettingsRow>(
+      expect(find.text('Monospace'), findsOneWidget);
+      expect(find.text('Mono'), findsNothing);
+      expect(find.text('Note text size'), findsNothing);
+      for (final font in WritingFont.values) {
+        expect(
+          find.descendant(
+            of: find.byKey(ValueKey('writing-font-${font.name}')),
+            matching: find.text('Aa'),
+          ),
+          findsOneWidget,
+        );
+      }
+
+      await tester.tap(find.byKey(const ValueKey('writing-font-monospace')));
+      await tester.tap(find.byKey(const ValueKey('paper-style-ruled')));
+      await tester.tap(find.byKey(const ValueKey('page-width-wide')));
+      await tester.pumpAndSettle();
+      expect(prefs.writingFont, WritingFont.monospace);
+      expect(prefs.paperStyle, PaperStyle.ruled);
+      expect(prefs.pageWidth, PageWidth.wide);
+
+      await tester.tap(
         find.descendant(
-          of: find.byKey(const ValueKey('night-theme-choice-setting')),
-          matching: find.byType(SettingsRow),
+          of: find.byKey(const ValueKey('note-text-size-setting')),
+          matching: find.byKey(const ValueKey('stepper-up')),
         ),
       );
-      expect(night.icon, isNull);
-      expect(night.iconSlot, isTrue);
-
-      await tester.tap(find.byKey(const ValueKey('appearance-dark')));
       await tester.pumpAndSettle();
-      expect(prefs.appearance, AppearanceMode.dark);
+      expect(prefs.editorTextScale, greaterThan(1));
+    });
+  });
+
+  testWidgets('on a phone, Open notes ready to type starts off and turns '
+      'on (KAPY-192)', (tester) async {
+    await on(TargetPlatform.iOS, () async {
+      final prefs = await open(tester, SettingsSection.general);
+      final toggle = find.byKey(const ValueKey('ready-to-type-on-open-toggle'));
+      await tester.ensureVisible(toggle);
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(
+          of: toggle,
+          matching: find.text('Open notes ready to type'),
+        ),
+        findsOneWidget,
+      );
+      expect(prefs.readyToTypeOnOpenFor(phone: true), isFalse);
+
+      await tester.tap(toggle);
+      await tester.pumpAndSettle();
+      expect(prefs.readyToTypeOnOpenFor(phone: true), isTrue);
+    });
+  });
+
+  testWidgets('Notes keeps only its own settings: opening, dates, numbers, '
+      'backup and Hidden Notes live elsewhere', (tester) async {
+    await on(TargetPlatform.macOS, () async {
+      await open(tester, SettingsSection.notes);
+      for (final key in [
+        'default-note-setting',
+        'ready-to-type-on-open-toggle',
+        'time-zone-setting',
+        'number-format-setting',
+        'export-notes',
+        'import-notes',
+        'hidden-notes-sidebar-toggle',
+      ]) {
+        expect(find.byKey(ValueKey(key)), findsNothing, reason: key);
+      }
+      expect(find.text('Format as you type'), findsOneWidget);
+      expect(find.text('A date line each day'), findsOneWidget);
+      expect(find.text('Ask before deleting a note'), findsOneWidget);
+      expect(
+        find.text(
+          'Deleted notes wait in Recently deleted for 30 days. Deleting '
+          'several at once always asks.',
+        ),
+        findsOneWidget,
+      );
+    });
+  });
+
+  testWidgets('a phone says Hand, and has no page width to choose: its page '
+      'is its screen', (tester) async {
+    await on(TargetPlatform.iOS, () async {
+      await open(tester, SettingsSection.notes);
+      expect(find.byKey(const ValueKey('appearance-preview')), findsOneWidget);
+      expect(find.text('Hand'), findsOneWidget);
+      expect(find.text('Handwritten'), findsNothing);
+      expect(find.text('Page width'), findsNothing);
+      expect(find.byKey(const ValueKey('page-width-standard')), findsNothing);
+      expect(
+        find.text(
+          'The preview shows your choices. This text size is for '
+          'notes.',
+        ),
+        findsOneWidget,
+      );
+    });
+  });
+
+  testWidgets('New tag sits at the heading and opens a field for the name', (
+    tester,
+  ) async {
+    await on(TargetPlatform.macOS, () async {
+      final tags = TagStore(_Store());
+      await open(tester, SettingsSection.notes, tags: tags);
+      expect(find.text('No tags yet'), findsOneWidget);
+      final heading = tester.getRect(find.text('Tags'));
+      final action = tester.getRect(
+        find.byKey(const ValueKey('settings-new-tag')),
+      );
+      expect((action.center.dy - heading.center.dy).abs(), lessThan(4));
+
+      await tester.tap(find.byKey(const ValueKey('settings-new-tag')));
+      await tester.pumpAndSettle();
+      expect(find.text('No tags yet'), findsNothing);
+      await tester.enterText(find.byType(TextField).last, 'Work');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      final work = tags.named('Work');
+      expect(work, isNotNull);
+      expect(find.byKey(ValueKey('settings-tag-${work!.id}')), findsOneWidget);
+      expect(find.text('24 notes'), findsOneWidget);
+      expect(
+        find.byKey(ValueKey('settings-tag-more-${work.id}')),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.byKey(ValueKey('settings-tag-more-${work.id}')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('tag-action-rename')), findsOneWidget);
+      expect(find.byKey(const ValueKey('tag-action-colour')), findsOneWidget);
+      expect(find.byKey(const ValueKey('tag-action-delete')), findsOneWidget);
+    });
+  });
+
+  testWidgets('a phone taps a tag for its menu, and says how to reorder', (
+    tester,
+  ) async {
+    await on(TargetPlatform.iOS, () async {
+      final tags = TagStore(_Store());
+      final work = tags.create('Work')!;
+      await open(tester, SettingsSection.notes, tags: tags);
+      expect(find.byKey(const ValueKey('settings-new-tag')), findsOneWidget);
+      expect(
+        find.text(
+          'A note takes its first tag’s colour. Touch and hold to '
+          'reorder.',
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(find.byKey(ValueKey('settings-tag-more-${work.id}')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('tag-action-rename')), findsOneWidget);
     });
   });
 }

@@ -17,6 +17,22 @@
 	     scope this feature wants. -->
 	<key>com.apple.security.files.user-selected.read-write</key>
 	<true/>
+	<!-- Printing a note: the sandbox refuses the print window without it. -->
+	<key>com.apple.security.print</key>
+	<true/>
+	<!-- Import reads Reminders; the sandbox files reminders under calendars. -->
+	<key>com.apple.security.personal-information.calendars</key>
+	<true/>
+	<!-- Import reads Notes over Apple Events. The hardened runtime refuses
+	     to send any without the first key, and the sandbox refuses them to
+	     any app but Notes without the second; Notes publishes no scripting
+	     access groups, so a scripting-targets entitlement can't name it. -->
+	<key>com.apple.security.automation.apple-events</key>
+	<true/>
+	<key>com.apple.security.temporary-exception.apple-events</key>
+	<array>
+		<string>com.apple.Notes</string>
+	</array>
 	<!-- Sparkle's Installer XPC service, which does the bundle swap the
 	     sandbox forbids the app itself. Both names are required; they are
 	     derived from the bundle id by Sparkle and must match exactly. -->

@@ -33,6 +33,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'billing/billing_fakes.dart';
 import 'kapy_icon_finder.dart';
+import 'support/confirm_buttons.dart';
 import 'support/sharing_devices.dart';
 import 'sync/fake_server.dart';
 import 'test_fonts.dart';
@@ -768,8 +769,8 @@ void main() {
             await tester.pump(const Duration(milliseconds: 400));
             expect(menuItem('Remove from this note'), findsNothing);
             expect(surface, findsOneWidget);
-            await tester.pump(const Duration(milliseconds: 2400));
-            expect(surface, findsOneWidget, reason: 'about 3 s were left');
+            await tester.pump(const Duration(milliseconds: 6400));
+            expect(surface, findsOneWidget, reason: 'about 7 s were left');
             await tester.pump(const Duration(milliseconds: 400));
             await tester.pump();
             expect(surface, findsNothing, reason: 'and no more');
@@ -845,8 +846,8 @@ void main() {
               reason: 'the stale menu asks nothing',
             );
             expect(surface, findsOneWidget, reason: 'back');
-            await tester.pump(const Duration(milliseconds: 2400));
-            expect(surface, findsOneWidget, reason: 'about 3 s were left');
+            await tester.pump(const Duration(milliseconds: 6400));
+            expect(surface, findsOneWidget, reason: 'about 7 s were left');
             await tester.pump(const Duration(milliseconds: 400));
             await tester.pump();
             expect(surface, findsNothing, reason: 'and no more');
@@ -881,7 +882,7 @@ void main() {
             tester,
           ) async {
             await openAt(tester);
-            final top = tester.getRect(frame).top;
+            final shown = tester.getRect(frame);
             await tester.tap(carolMenu());
             await tester.pumpAndSettle();
             await tester.tap(menuItem('Remove from this note'));
@@ -890,10 +891,23 @@ void main() {
             Toast.show(tester.element(done), 'Copied');
             await tester.pumpAndSettle();
             expect(surface, findsOneWidget);
-            expect(tester.getRect(frame).top, top);
+            expect(tester.getRect(frame), shown);
             await tester.tap(find.byKey(const ValueKey('sharing-ask-cancel')));
             await tester.pumpAndSettle();
-            expect(tester.getRect(frame).top, lessThan(top), reason: 'room');
+            if (platform == TargetPlatform.macOS) {
+              expect(tester.getRect(frame).top, shown.top);
+              expect(
+                tester.getRect(frame).height,
+                greaterThan(shown.height),
+                reason: 'room',
+              );
+            } else {
+              expect(
+                tester.getRect(frame).top,
+                lessThan(shown.top),
+                reason: 'room',
+              );
+            }
             await drain(tester);
           });
 
@@ -1205,13 +1219,13 @@ void main() {
       await removeBob(tester);
       expect(bobOnServer(), isTrue);
 
-      await tester.pump(const Duration(seconds: 3));
+      await tester.pump(const Duration(seconds: 7));
       await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 200)),
       );
       expect(bobOnServer(), isTrue);
 
-      await tester.pump(const Duration(seconds: 2));
+      await tester.pump(const Duration(seconds: 1));
       await until(tester, () => !bobOnServer());
       expect(bobOnServer(), isFalse);
       expect(find.byKey(ValueKey('member-row-${bob.userId}')), findsNothing);
@@ -1246,7 +1260,7 @@ void main() {
         throw const SyncRefusedException(403, 'view-only', {});
       };
 
-      await tester.pump(const Duration(seconds: 5));
+      await tester.pump(const Duration(seconds: 8));
       final row = find.byKey(ValueKey('member-row-${bob.userId}'));
       await until(tester, () => row.evaluate().isNotEmpty);
       expect(tester.takeException(), isNull);
@@ -1269,7 +1283,7 @@ void main() {
         throw const SyncTransientException('offline');
       };
 
-      await tester.pump(const Duration(seconds: 5));
+      await tester.pump(const Duration(seconds: 8));
       final row = find.byKey(ValueKey('member-row-${bob.userId}'));
       await until(tester, () => row.evaluate().isNotEmpty);
       expect(
@@ -2094,8 +2108,9 @@ void main() {
         await tester.tap(menuItem('Block…'));
         await tester.pumpAndSettle();
         final ok = find.byKey(const ValueKey('sharing-ask-ok'));
+        expect(tester.widget(ok), isA<FilledButton>());
         expect(
-          tester.widget<TextButton>(ok).style?.foregroundColor?.resolve({}),
+          fillOf(ok),
           isNot(Theme.of(tester.element(ok)).colorScheme.error),
         );
         await tester.tap(find.byKey(const ValueKey('sharing-ask-cancel')));
@@ -2652,7 +2667,10 @@ void main() {
         await alice.boot();
         note = alice.notes.create(body: 'Holiday budget');
         await alice.sync.syncNow();
-        server.failNext = const SyncTransientException('no network');
+        server.failNext = const SyncTransientException(
+          'no network',
+          offline: true,
+        );
         await alice.sync.syncNow();
       });
       expect(alice.sync.status, SyncStatus.offline);
@@ -2826,7 +2844,7 @@ void main() {
         expect(title.style!.fontSize, 17);
         expect(
           title.style!.fontVariations,
-          contains(const FontVariation('wght', 600)),
+          contains(FontVariation('wght', AppWeight.drawn(600))),
         );
         expect(
           tester.getSize(find.byKey(const ValueKey('share-dialog-close'))),
@@ -2852,10 +2870,6 @@ void main() {
         );
 
         final done = find.byKey(const ValueKey('share-done'));
-        // ignore: avoid_print
-        print(
-          'DBG done=${tester.getRect(done)} frame=${tester.getRect(find.byType(SharingSheetFrame))} sheet=${tester.getRect(find.byType(BottomSheet))} view=${tester.view.physicalSize}',
-        );
         for (final key in actions) {
           final action = find.byKey(ValueKey(key));
           expect(
@@ -3020,9 +3034,8 @@ void main() {
   });
 
   testWidgets('on a Mac the same controls take S02’s sizes: a 32 field, a 28 '
-      'access track and Share in the sage tint, with the link as a row', (
-    tester,
-  ) async {
+      'access track and Share in the accent on a grey fill, with the link as '
+      'a row', (tester) async {
     late Note note;
     await tester.runAsync(() async {
       await alice.boot();
@@ -3046,7 +3059,7 @@ void main() {
           .style!
           .backgroundColor!
           .resolve({}),
-      palette.accentText.withValues(alpha: 0.16),
+      palette.textPrimary.withValues(alpha: 0.06),
     );
     expect(
       find.ancestor(
@@ -3055,6 +3068,56 @@ void main() {
       ),
       findsNothing,
     );
+  });
+
+  testWidgets('on a Mac the dialog sits 150 from the top with 20 corners, its '
+      'field is filled to 32 and the link switch is a 30 × 18 slot', (
+    tester,
+  ) async {
+    late Note note;
+    await tester.runAsync(() async {
+      await alice.boot();
+      note = alice.notes.create(body: 'Holiday budget');
+      await alice.sync.syncNow();
+    });
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1440, 900);
+    addTearDown(tester.view.reset);
+    await openSheet(tester, note, alice, joining: joiningOver(FakeSend()));
+
+    expect(
+      tester.getTopLeft(find.byKey(const ValueKey('share-dialog'))).dy,
+      150,
+    );
+    final shape =
+        tester.widget<Dialog>(find.byType(Dialog)).shape!
+            as RoundedRectangleBorder;
+    expect(shape.borderRadius, BorderRadius.circular(20));
+    expect(shape.side, BorderSide.none);
+    expect(
+      tester
+          .getSize(
+            find.descendant(
+              of: find.byKey(const ValueKey('share-email')),
+              matching: find.byType(InputDecorator),
+            ),
+          )
+          .height,
+      32,
+    );
+    expect(
+      tester.getSize(
+        find.descendant(
+          of: find.byKey(const ValueKey('share-link-switch')),
+          matching: find.byType(AnimatedContainer),
+        ),
+      ),
+      const Size(30, 18),
+    );
+    final share = tester.widget<FilledButton>(
+      find.byKey(const ValueKey('share-submit-Share')),
+    );
+    expect(share.style!.textStyle!.resolve({})!.fontWeight, FontWeight.w400);
   });
 
   testWidgets('on Windows the dialog names its route with its own title, '
@@ -3346,14 +3409,14 @@ void main() {
       expect(subtitle.style!.color, palette.textSecondary);
       expect(
         subtitle.style!.fontVariations,
-        contains(const FontVariation('wght', 400)),
+        contains(FontVariation('wght', AppWeight.drawn(400, size: 12))),
       );
       final label = tester.widget<Text>(find.text('People with access'));
       expect(label.style!.fontSize, 12);
       expect(label.style!.color, palette.textTertiary);
       expect(
         label.style!.fontVariations,
-        contains(const FontVariation('wght', 400)),
+        contains(FontVariation('wght', AppWeight.drawn(400, size: 12))),
       );
 
       final row = find.byKey(ValueKey('member-row-${alice.userId}'));
@@ -4414,5 +4477,31 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('My notes'), findsNothing);
     expect(find.text('Only mine'), findsOneWidget);
+  });
+
+  testWidgets('the email field stays one line and drops a pasted newline', (
+    tester,
+  ) async {
+    late Note note;
+    await tester.runAsync(() async {
+      await alice.boot();
+      note = alice.notes.create(body: 'Holiday budget');
+      await alice.sync.syncNow();
+    });
+    await openSheet(tester, note, alice);
+    final field = find.byKey(const ValueKey('share-email'));
+    await tester.enterText(
+      field,
+      'priya.ramanathan@example.com, arjun.mehta@example.com, '
+      'luca.bianchi@example.com',
+    );
+    await tester.pumpAndSettle();
+    final editable = tester.widget<EditableText>(
+      find.descendant(of: field, matching: find.byType(EditableText)),
+    );
+    expect(editable.maxLines, 1);
+    await tester.enterText(field, 'bob@example.com\n');
+    await tester.pumpAndSettle();
+    expect(editable.controller.text.contains('\n'), isFalse);
   });
 }

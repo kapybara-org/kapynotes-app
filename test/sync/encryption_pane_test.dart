@@ -13,6 +13,7 @@ import 'package:kapy_notes/sync/sync_service.dart';
 import 'package:kapy_notes/sync/sync_state.dart';
 import 'package:kapy_notes/ui/account/encryption_pane.dart';
 import 'package:kapy_notes/ui/account/sync_pane.dart';
+import 'package:kapy_notes/ui/settings_rows.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'fake_server.dart';
@@ -78,15 +79,45 @@ Future<Account> unlocked(
   return account;
 }
 
+String _generated() => 'HKX2-NSKH-RCRJ-9DMS-YF0Y-BT30-CG';
+
+/// Sign-in and security's passphrase, recovery key and restore rows, laid
+/// out as Settings lays them out one level in.
+Widget securityRows(Account account) => ListenableBuilder(
+  listenable: account,
+  builder: (context, _) => Column(
+    key: const ValueKey('security-rows'),
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      SettingsGroup(
+        children: [
+          PassphraseRow(account: account, passphraseGenerator: _generated),
+          RecoveryKeyRow(account: account),
+        ],
+      ),
+      SettingsNote(encryptionNote(account)),
+      if (account.canRestore) ...[
+        const SizedBox(height: 22),
+        SettingsGroup(children: [RestoreRow(account: account)]),
+        SettingsNote(restoreNote(account)),
+      ],
+    ],
+  ),
+);
+
+/// The account as Settings shows it: Sign-in and security once it is ready,
+/// the form that gets it there until then.
 Widget pane(Account account, {bool dark = true}) => MaterialApp(
   debugShowCheckedModeBanner: false,
   theme: dark ? KapyTheme.dark() : KapyTheme.light(),
   home: Scaffold(
     body: SingleChildScrollView(
       padding: const EdgeInsets.all(24),
-      child: SyncPane(
-        account: account,
-        passphraseGenerator: () => 'HKX2-NSKH-RCRJ-9DMS-YF0Y-BT30-CG',
+      child: ListenableBuilder(
+        listenable: account,
+        builder: (context, _) => account.state == AccountState.ready
+            ? securityRows(account)
+            : SyncPane(account: account, passphraseGenerator: _generated),
       ),
     ),
   ),
@@ -136,7 +167,7 @@ void main() {
     await tester.pumpWidget(pane(account));
     await tester.pumpAndSettle();
 
-    expect(find.text('Encryption'), findsOneWidget);
+    expect(find.text('Passphrase'), findsOneWidget);
     await openFromSettings(tester, 'change-passphrase');
     expect(find.text('Change your passphrase'), findsOneWidget);
     expect(
@@ -164,7 +195,9 @@ void main() {
     expect(find.text('Save your new passphrase'), findsNothing);
     expect(server.user('user-1').bundle!.version, 2);
     expect(
-      find.text('Changed ${changeDate(DateTime.now())} on Sanjay’s MacBook'),
+      find.textContaining(
+        'Passphrase changed ${changeDate(DateTime.now())} on Sanjay’s MacBook.',
+      ),
       findsOneWidget,
     );
     account.dispose();
@@ -211,7 +244,10 @@ void main() {
       await tester.pumpWidget(pane(account));
       await tester.pumpAndSettle();
 
-      expect(find.text('Not set up yet'), findsOneWidget);
+      expect(
+        find.textContaining("You haven't set up a recovery key yet."),
+        findsOneWidget,
+      );
       expect(find.text('Set up…'), findsOneWidget);
       await openFromSettings(tester, 'recovery-key');
       expect(find.text('Set up a recovery key'), findsOneWidget);
@@ -226,7 +262,10 @@ void main() {
       expect(server.user('user-1').proofs, isEmpty);
       await tester.tap(byKey('confirm-recovery-key-saved'));
       await tester.pumpAndSettle();
-      expect(find.text('Not set up yet'), findsNothing);
+      expect(
+        find.textContaining("You haven't set up a recovery key yet."),
+        findsNothing,
+      );
       account.dispose();
     },
   );
@@ -245,7 +284,7 @@ void main() {
           body: ValueListenableBuilder(
             valueListenable: showPane,
             builder: (context, show, _) => show
-                ? SingleChildScrollView(child: SyncPane(account: account))
+                ? SingleChildScrollView(child: securityRows(account))
                 : const SizedBox.shrink(),
           ),
         ),
@@ -259,7 +298,7 @@ void main() {
     await tester.enterText(byKey('key-change-code'), '123456');
     showPane.value = false;
     await tester.pump();
-    expect(find.byType(SyncPane), findsNothing);
+    expect(find.byKey(const ValueKey('security-rows')), findsNothing);
 
     await tapAndFinish(tester, byKey('key-change-confirm-code'));
     expect(find.text('Save your new recovery key'), findsOneWidget);
@@ -375,7 +414,7 @@ void main() {
     expect(find.text('Unlock your notes'), findsOneWidget);
 
     await tester.enterText(find.byType(TextField), 'first passphrase');
-    await tapAndFinish(tester, find.widgetWithText(FilledButton, 'Unlock'));
+    await tapAndFinish(tester, find.byKey(const ValueKey('unlock')));
     expect(
       find.text(
         "That doesn't match. Your passphrase was changed on "
@@ -473,7 +512,7 @@ void main() {
     );
 
     await tester.enterText(find.byType(TextField), 'first passphrase');
-    await tapAndFinish(tester, find.widgetWithText(FilledButton, 'Unlock'));
+    await tapAndFinish(tester, find.byKey(const ValueKey('unlock')));
     expect(
       find.text(
         "That's your passphrase from before the reset. Enter the one set on "
@@ -483,7 +522,7 @@ void main() {
     );
 
     await tester.enterText(find.byType(TextField), 'new passphrase');
-    await tapAndFinish(tester, find.widgetWithText(FilledButton, 'Unlock'));
+    await tapAndFinish(tester, find.byKey(const ValueKey('unlock')));
     expect(account.state, AccountState.ready);
     account.dispose();
     other.dispose();
@@ -554,7 +593,7 @@ void main() {
       await tester.pumpWidget(pane(account, dark: dark));
       await tester.pumpAndSettle();
       await expectLater(
-        find.byType(EncryptionGroup),
+        find.byKey(const ValueKey('security-rows')),
         matchesGoldenFile('goldens/encryption_settings_$theme.png'),
       );
       account.dispose();

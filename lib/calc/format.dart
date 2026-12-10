@@ -1,6 +1,5 @@
 import 'dart:math' as math;
 
-import '../core/platform.dart';
 import '../data/time_zones.dart';
 import 'notation.dart';
 import 'value.dart';
@@ -22,63 +21,6 @@ enum DigitGrouping {
 /// clipboard.
 class ResultFormatter {
   const ResultFormatter._();
-
-  static const List<String> _smallNumbers = [
-    'zero',
-    'one',
-    'two',
-    'three',
-    'four',
-    'five',
-    'six',
-    'seven',
-    'eight',
-    'nine',
-    'ten',
-    'eleven',
-    'twelve',
-    'thirteen',
-    'fourteen',
-    'fifteen',
-    'sixteen',
-    'seventeen',
-    'eighteen',
-    'nineteen',
-  ];
-
-  static const List<String> _tens = [
-    '',
-    '',
-    'twenty',
-    'thirty',
-    'forty',
-    'fifty',
-    'sixty',
-    'seventy',
-    'eighty',
-    'ninety',
-  ];
-
-  static const List<String> _internationalScales = [
-    '',
-    'thousand',
-    'million',
-    'billion',
-    'trillion',
-  ];
-
-  static const List<String> _digitWords = [
-    'zero',
-    'one',
-    'two',
-    'three',
-    'four',
-    'five',
-    'six',
-    'seven',
-    'eight',
-    'nine',
-  ];
 
   static const List<String> _monthNames = [
     '',
@@ -109,7 +51,13 @@ class ResultFormatter {
       return _number(value.fraction, 6, group: true, grouping: grouping);
     }
     if (value is NumberValue) {
-      return _number(value.value, 6, group: true, grouping: grouping);
+      return _number(
+        value.value,
+        6,
+        group: true,
+        grouping: grouping,
+        minDecimals: _places(value),
+      );
     }
     if (value is QuantityValue) {
       final text = _number(
@@ -118,6 +66,7 @@ class ResultFormatter {
         group: true,
         grouping: grouping,
         fixed: value.unit.isCurrency,
+        minDecimals: _places(value),
       );
       final unit = value.unit.format();
       return unit.isEmpty ? text : '$text $unit';
@@ -127,8 +76,8 @@ class ResultFormatter {
 
   /// This formatter's own output for a number big enough to show where the
   /// separators fall, so a settings preview cannot drift from the real thing.
-  static String sample(DigitGrouping grouping) =>
-      _number(12345678, 0, group: true, grouping: grouping);
+  static String sample(DigitGrouping grouping, [double value = 12345678]) =>
+      _number(value, 0, group: true, grouping: grouping);
 
   /// Ungrouped and full precision — what lands on the clipboard.
   static String copy(CalcValue value) {
@@ -137,12 +86,15 @@ class ResultFormatter {
     if (value is DateTimeValue) return _temporal(value);
     if (value is FormattedNumberValue) return _notation(value);
     if (value is PercentValue) return _number(value.fraction, 12);
-    if (value is NumberValue) return _number(value.value, 12);
+    if (value is NumberValue) {
+      return _number(value.value, 12, minDecimals: _places(value));
+    }
     if (value is QuantityValue) {
       final text = _number(
         value.value,
         value.unit.isCurrency ? 2 : 12,
         fixed: value.unit.isCurrency,
+        minDecimals: _places(value),
       );
       final unit = value.unit.format();
       return unit.isEmpty ? text : '$text $unit';
@@ -150,32 +102,26 @@ class ResultFormatter {
     return '';
   }
 
-  /// A plain-language explanation for a result-chip hover.
-  ///
-  /// The words use the same number system as the visible result. Large
-  /// values also include a quick conversion to millions or crores, which is
-  /// often easier to scan than either the grouped digits or the full phrase.
-  static String tooltip(
+  /// A big result in words, in its short form: `2 crore`, or `20 million`
+  /// outside India. Null below a million, where the digits read easily.
+  static String? words(
     CalcValue value, {
     DigitGrouping grouping = DigitGrouping.international,
   }) {
-    if (value is BooleanValue || value is PhraseValue) return 'Copy result';
-
     final raw = _rawNumber(value);
-    if (raw == null) return 'Copy result';
-
-    final suffix = value is QuantityValue ? value.unit.format() : '';
-    final spoken = _capitalize(
-      '${_numberInWords(raw, _displayDecimals(value), grouping)}'
-      '${suffix.isEmpty ? '' : ' $suffix'}',
-    );
-    final scaled = _scaledValue(raw, grouping, suffix);
-
-    return [
-      spoken,
-      ?scaled,
-      AppPlatform.hasPointer ? 'Click to copy' : 'Tap to copy',
-    ].join('\n');
+    if (raw == null || !raw.isFinite) return null;
+    final size = raw.abs();
+    if (size < 1000000) return null;
+    final (divisor, label) = switch (grouping) {
+      DigitGrouping.indian when size >= 1e7 => (1e7, 'crore'),
+      DigitGrouping.indian => (1e5, 'lakh'),
+      _ when size >= 1e12 => (1e12, 'trillion'),
+      _ when size >= 1e9 => (1e9, 'billion'),
+      _ => (1e6, 'million'),
+    };
+    final suffix = value is QuantityValue ? ' ${value.unit.format()}' : '';
+    return '${_number(raw / divisor, 2, group: true, grouping: grouping)} '
+        '$label$suffix';
   }
 
   static String _number(
@@ -184,6 +130,7 @@ class ResultFormatter {
     bool group = false,
     DigitGrouping grouping = DigitGrouping.international,
     bool fixed = false,
+    int minDecimals = 0,
   }) {
     if (raw.isNaN) return 'NaN';
     if (raw.isInfinite) return raw.isNegative ? '-∞' : '∞';
@@ -199,6 +146,11 @@ class ResultFormatter {
     var text = fixed
         ? cleaned.toStringAsFixed(maxDecimals)
         : _toFixedTrimmed(cleaned, maxDecimals);
+    final shown = text.contains('.') ? text.length - text.indexOf('.') - 1 : 0;
+    final keep = math.min(minDecimals, maxDecimals);
+    if (shown < keep) {
+      text = '$text${shown == 0 ? '.' : ''}${'0' * (keep - shown)}';
+    }
 
     if (!group) return text;
 
@@ -281,142 +233,10 @@ class ResultFormatter {
     return math.max(rounded, math.min(6, value.decimals));
   }
 
-  static String _numberInWords(
-    double raw,
-    int maxDecimals,
-    DigitGrouping grouping,
-  ) {
-    if (raw.isNaN) return 'not a number';
-    if (raw.isInfinite) {
-      return raw.isNegative ? 'negative infinity' : 'infinity';
-    }
-
-    final cleaned = _stripFloatNoise(raw);
-    final magnitude = cleaned.abs();
-    if (magnitude != 0 && (magnitude >= 1e15 || magnitude < 1e-9)) {
-      return _scientificInWords(_trimExponential(cleaned));
-    }
-
-    return _decimalInWords(_toFixedTrimmed(cleaned, maxDecimals), grouping);
-  }
-
-  static String _decimalInWords(String raw, DigitGrouping grouping) {
-    var text = raw;
-    final negative = text.startsWith('-');
-    if (negative) text = text.substring(1);
-
-    final parts = text.split('.');
-    final integer = int.tryParse(parts.first) ?? 0;
-    final integerWords = grouping == DigitGrouping.indian
-        ? _indianInteger(integer)
-        : _internationalInteger(integer);
-    final fraction = parts.length == 1
-        ? ''
-        : ' point ${parts.last.split('').map((digit) => _digitWords[int.parse(digit)]).join(' ')}';
-    return '${negative ? 'negative ' : ''}$integerWords$fraction';
-  }
-
-  static String _scientificInWords(String raw) {
-    final marker = raw.indexOf('e');
-    if (marker == -1) return raw;
-    final coefficient = _decimalInWords(
-      raw.substring(0, marker),
-      DigitGrouping.international,
-    );
-    final exponent = int.parse(raw.substring(marker + 1));
-    final exponentWords = exponent < 0
-        ? 'negative ${_internationalInteger(exponent.abs())}'
-        : _internationalInteger(exponent);
-    return '$coefficient times ten to the power of $exponentWords';
-  }
-
-  static String _internationalInteger(int value) {
-    if (value == 0) return _smallNumbers.first;
-
-    var remaining = value;
-    var scale = 0;
-    final groups = <String>[];
-    while (remaining > 0) {
-      final chunk = remaining % 1000;
-      if (chunk != 0) {
-        final label = _internationalScales[scale];
-        groups.add('${_underThousand(chunk)}${label.isEmpty ? '' : ' $label'}');
-      }
-      remaining ~/= 1000;
-      scale++;
-    }
-    return groups.reversed.join(' ');
-  }
-
-  /// Indian English ordinarily keeps using crore for very large financial
-  /// values (for example, `one lakh crore`) instead of switching to the less
-  /// familiar arab/kharab scale names.
-  static String _indianInteger(int value) {
-    if (value == 0) return _smallNumbers.first;
-    if (value >= 10000000) {
-      final crores = value ~/ 10000000;
-      final rest = value % 10000000;
-      return '${_indianInteger(crores)} crore'
-          '${rest == 0 ? '' : ' ${_indianBelowCrore(rest)}'}';
-    }
-    return _indianBelowCrore(value);
-  }
-
-  static String _indianBelowCrore(int value) {
-    var remaining = value;
-    final parts = <String>[];
-
-    final lakhs = remaining ~/ 100000;
-    if (lakhs > 0) {
-      parts.add('${_underThousand(lakhs)} lakh');
-      remaining %= 100000;
-    }
-
-    final thousands = remaining ~/ 1000;
-    if (thousands > 0) {
-      parts.add('${_underThousand(thousands)} thousand');
-      remaining %= 1000;
-    }
-
-    if (remaining > 0) parts.add(_underThousand(remaining));
-    return parts.join(' ');
-  }
-
-  static String _underThousand(int value) {
-    if (value < 100) return _underHundred(value);
-    final hundreds = value ~/ 100;
-    final rest = value % 100;
-    return '${_smallNumbers[hundreds]} hundred'
-        '${rest == 0 ? '' : ' ${_underHundred(rest)}'}';
-  }
-
-  static String _underHundred(int value) {
-    if (value < 20) return _smallNumbers[value];
-    final tens = value ~/ 10;
-    final ones = value % 10;
-    return '${_tens[tens]}${ones == 0 ? '' : '-${_smallNumbers[ones]}'}';
-  }
-
-  static String? _scaledValue(
-    double raw,
-    DigitGrouping grouping,
-    String suffix,
-  ) {
-    if (!raw.isFinite) return null;
-    final (divisor, label) = grouping == DigitGrouping.indian
-        ? (10000000.0, 'crore')
-        : (1000000.0, 'million');
-    // Once a value reaches seven digits, its selected large-number unit is
-    // useful even when that means a fractional crore (for example, 0.7
-    // crore). Smaller values read more clearly without the extra line.
-    if (raw.abs() < 1000000) return null;
-
-    final scaled = _number(raw / divisor, 6, group: true, grouping: grouping);
-    return '$scaled $label${suffix.isEmpty ? '' : ' $suffix'}';
-  }
-
-  static String _capitalize(String value) =>
-      value.isEmpty ? value : '${value[0].toUpperCase()}${value.substring(1)}';
+  /// The decimal places a value keeps when it is shown or copied, trailing
+  /// zeros included: `300.50` stays `300.50`. A plain number shows six at
+  /// most, so that is the most it keeps.
+  static int _places(CalcValue value) => math.min(6, Arith.places(value));
 
   /// 0.1 + 0.2 should read as 0.3, not 0.30000000000000004. Rounding to 12
   /// significant digits removes binary-float artefacts without touching

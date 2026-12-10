@@ -3,10 +3,10 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 import '../ai/kapy_chat_book.dart';
+import '../ai/kapy_memory.dart';
 import '../billing/billing.dart';
 import '../billing/note_limit.dart';
 import '../billing/plan_terms.dart';
-import '../data/day_tabs.dart';
 import '../data/folders.dart';
 import '../data/note_days.dart';
 import '../data/local_store.dart';
@@ -27,6 +27,7 @@ import 'recovery_key.dart';
 import 'sharing.dart';
 import 'space_keyring.dart';
 import '../speech/speech_api.dart';
+import 'mcp_web_api.dart';
 import 'sync_api.dart';
 import 'sync_service.dart';
 import 'sync_state.dart';
@@ -83,8 +84,8 @@ class Account extends ChangeNotifier {
     required TagStore tags,
     FolderStore? folders,
     NoteDayStore? days,
-    DayTabsStore? dayTabs,
     KapyChatBook? chats,
+    KapyMemories? memories,
     SyncService Function({
       required SyncApi api,
       required Vault vault,
@@ -101,8 +102,8 @@ class Account extends ChangeNotifier {
        _tags = tags,
        _folders = folders,
        _days = days,
-       _dayTabs = dayTabs,
        _chats = chats,
+       _memories = memories,
        _syncServiceFactory = syncServiceFactory;
 
   final AuthApi _auth;
@@ -112,6 +113,25 @@ class Account extends ChangeNotifier {
   /// transcription in it — a test, or a server with none configured — in which
   /// case [speech] stays null and the queue never runs.
   SpeechApi Function(String token)? speechApiFor;
+
+  /// Builds the server's side of assistants on the web for a session; set
+  /// where the app is put together, like [speechApiFor].
+  McpWebApi Function(String token)? mcpWebFor;
+  McpWebApi? _mcpWeb;
+  String? _mcpWebToken;
+
+  /// The server's side of assistants on the web while signed in: the same
+  /// one for as long as the session lasts.
+  McpWebApi? get mcpWeb {
+    final token = _token;
+    final make = mcpWebFor;
+    if (token == null || make == null) return null;
+    if (token != _mcpWebToken) {
+      _mcpWebToken = token;
+      _mcpWeb = make(token);
+    }
+    return _mcpWeb;
+  }
 
   /// What this account has bought, and the way to buy more. Set once by
   /// `main` and never torn down with sync: a purchase belongs to the session,
@@ -177,11 +197,14 @@ class Account extends ChangeNotifier {
   /// The day each note was given, synced while signed in; null in a test with
   /// none.
   final NoteDayStore? _days;
-  final DayTabsStore? _dayTabs;
 
   /// Kapy AI's chats, synced while signed in with Pro; null in a build or a
   /// test with none.
   final KapyChatBook? _chats;
+
+  /// What Kapy AI remembers, synced while signed in; null in a build or a
+  /// test with none.
+  final KapyMemories? _memories;
   SyncService? _sync;
   Sharing? _sharing;
   Joining? _joining;
@@ -248,15 +271,15 @@ class Account extends ChangeNotifier {
   Future<void> restore() async {
     // Loads the sync state with the documents, whose replica comes from it.
     await _tasks.load();
-    // A build from before tags, or before folders, read the record stream
+    // A build from before tags, folders or memories read the record stream
     // past their records without keeping them, so the first time this one
     // runs it reads the stream again from the start. What it already holds
     // merges again to no effect.
     final tagsHeld = await _tags.load();
     final foldersHeld = await _folders?.load() ?? true;
     final daysHeld = await _days?.load() ?? true;
-    final tabsHeld = await _dayTabs?.load() ?? true;
-    if (!(tagsHeld && foldersHeld && daysHeld && tabsHeld) &&
+    final memoriesHeld = await _memories?.load() ?? true;
+    if (!(tagsHeld && foldersHeld && daysHeld && memoriesHeld) &&
         _tasks.index.cursor > 0) {
       _tasks.index.recordCursor(0);
     }
@@ -560,7 +583,7 @@ class Account extends ChangeNotifier {
     _tags.forgetAccount();
     _folders?.forgetAccount();
     _days?.forgetAccount();
-    _dayTabs?.forgetAccount();
+    _memories?.forgetAccount();
     _chats?.forgetAccount();
   }
 
@@ -731,7 +754,7 @@ class Account extends ChangeNotifier {
       _tags.clear();
       _folders?.clear();
       _days?.clear();
-      _dayTabs?.clear();
+      _memories?.clear();
       _chats?.forgetEverything();
     }
     _state.adopt(_user!.id);
@@ -769,8 +792,8 @@ class Account extends ChangeNotifier {
             tags: _tags,
             folders: _folders,
             days: _days,
-            dayTabs: _dayTabs,
             chats: _chats,
+            memories: _memories,
             chatsOn: () => _billing?.hasPro ?? false,
             docs: docs,
             noteIsLive: (noteId) => _notes.byId(noteId) != null,
@@ -897,7 +920,7 @@ class Account extends ChangeNotifier {
     _tags.forgetAccount();
     _folders?.forgetAccount();
     _days?.forgetAccount();
-    _dayTabs?.forgetAccount();
+    _memories?.forgetAccount();
   }
 
   /// Signing out drops the session and the key. It never touches the notes:
@@ -1375,6 +1398,18 @@ class Account extends ChangeNotifier {
     if (token == null) return null;
     try {
       return await _syncApiFor(token).fetchResetPreview();
+    } on SyncException {
+      return null;
+    }
+  }
+
+  /// The account's signed-in devices, this one first. Null when there is no
+  /// list to show: signed out, offline, or a server without it.
+  Future<List<SyncDevice>?> devices() async {
+    final token = _token;
+    if (token == null) return null;
+    try {
+      return await _syncApiFor(token).fetchDevices();
     } on SyncException {
       return null;
     }

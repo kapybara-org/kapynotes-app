@@ -7,6 +7,7 @@ import 'package:kapy_notes/data/blob_store.dart';
 import 'package:kapy_notes/data/local_store.dart';
 import 'package:kapy_notes/data/note_attachment.dart';
 import 'package:kapy_notes/data/tags.dart';
+import 'package:kapy_notes/ui/editor/note_field.dart';
 import 'package:kapy_notes/ui/editor/note_image_view.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -184,19 +185,21 @@ void main() {
     ) async {
       final desk = Desk(tester);
       await desk.open(body);
+      // At the row's hidden pipe, which is the cell's left edge on screen: the
+      // caret lands where the click does, before the words.
       await desk.click(desk.at(body.indexOf('| Tea')));
       expect(cell, findsOneWidget);
       expect(editing(tester), 'Tea');
       await desk.typeInField('!');
-      expect(desk.text, contains('| Tea! | 4 |'));
+      expect(desk.text, contains('| !Tea | 4 |'));
       await desk.key(LogicalKeyboardKey.tab);
       await desk.settle();
       expect(editing(tester), '4');
       await desk.typeInField('2');
-      expect(desk.text, contains('| Tea! | 42 |'));
+      expect(desk.text, contains('| !Tea | 42 |'));
       await desk.key(LogicalKeyboardKey.tab, shift: true);
       await desk.settle();
-      expect(editing(tester), 'Tea!');
+      expect(editing(tester), '!Tea');
     }, variant: desktopPlatforms);
 
     testWidgets('Tab past the last cell adds a row and moves into it', (
@@ -215,23 +218,26 @@ void main() {
       expect(desk.text, endsWith('\n\nafter'));
     }, variant: desktopPlatforms);
 
-    testWidgets('Return goes down a column; Escape returns to the note', (
-      tester,
-    ) async {
-      final desk = Desk(tester);
-      await desk.open(body);
-      await desk.click(desk.at(body.indexOf('| Tea')));
-      await desk.key(LogicalKeyboardKey.enter);
-      await desk.settle();
-      expect(desk.text, contains('| Tea | 4 |\n|  |  |'));
-      await desk.key(LogicalKeyboardKey.escape);
-      await desk.settle();
-      expect(cell, findsNothing);
-      await desk.type('z');
-      expect(desk.text, endsWith('after'));
-      expect(desk.text, contains('z'));
-      expect(desk.text, isNot(contains('| z')));
-    }, variant: desktopPlatforms);
+    testWidgets(
+      'Return starts a line in the cell; Escape returns to the note',
+      (tester) async {
+        final desk = Desk(tester);
+        await desk.open(body);
+        await desk.click(desk.at(body.indexOf('| Tea')));
+        expect(await desk.key(LogicalKeyboardKey.enter), isFalse);
+        await desk.typeInField('\n');
+        expect(desk.text, contains('| <br>Tea | 4 |\n\nafter'));
+        expect(editing(tester), '\nTea');
+        await desk.key(LogicalKeyboardKey.escape);
+        await desk.settle();
+        expect(cell, findsNothing);
+        await desk.type('z');
+        expect(desk.text, endsWith('after'));
+        expect(desk.text, contains('z'));
+        expect(desk.text, isNot(contains('| z')));
+      },
+      variant: desktopPlatforms,
+    );
   });
 
   group('pictures and files', () {
@@ -464,7 +470,12 @@ void main() {
         expect(desk.selection.baseOffset, 0);
         expect(position(tester).pixels, 0);
         await documentEdge(desk, end: true);
-        expect(position(tester).pixels, position(tester).maxScrollExtent);
+        final field = tester.state<NoteFieldState>(find.byType(NoteField));
+        expect(
+          field.lineTop(field.lines.length),
+          moreOrLessEquals(position(tester).viewportDimension),
+          reason: 'the last line ends on the bottom, not in the room after it',
+        );
       },
       variant: desktopPlatforms,
     );

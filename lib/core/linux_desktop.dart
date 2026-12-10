@@ -27,6 +27,17 @@ class LinuxDesktop {
   /// when an extension is switched on or a panel restarts.
   static Future<bool> hasTrayHost() => _ask('hasTrayHost');
 
+  /// Sets the least size of the Flutter view, which the window keeps to
+  /// afterwards. `window_manager` sets it as a hint on the GdkWindow, which
+  /// under a header bar includes the shadow GTK draws round the window: a
+  /// window asked to stay 400 wide went down to 348 on GNOME. Asked of the
+  /// runner, which sets it on the view and leaves GTK to add the header bar
+  /// and the shadow.
+  static Future<void> setMinimumSize(Size size) => channel.invokeMethod<void>(
+    'setMinimumSize',
+    {'width': size.width, 'height': size.height},
+  );
+
   /// Whether the session bus has a keyring, or can start one. Not Linux
   /// answers yes: other platforms keep their own store.
   ///

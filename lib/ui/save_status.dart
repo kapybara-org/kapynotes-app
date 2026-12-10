@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:material_ui/material_ui.dart';
 
+import '../core/platform.dart';
 import '../core/theme.dart';
 import '../data/local_store.dart' show StoreWrite;
 import '../sync/sync_service.dart' show SyncStatus;
@@ -125,6 +126,11 @@ SaveNotice? syncProblem(
       'Offline',
       'It syncs once you are back online.',
     ),
+    SyncStatus.unreachable => notSyncing(
+      'Can’t sync',
+      'Sync can’t be reached right now, and this note syncs on its own once '
+          'it can.',
+    ),
     SyncStatus.keysChanged => notSyncing(
       'Not syncing',
       'It syncs once you enter your new passphrase.',
@@ -151,7 +157,11 @@ SaveNotice? syncProblem(
 
 /// The open note's save status and the problem in its way, as the bar or a
 /// narrow page's date line shows it.
-typedef SaveState = ({SaveStatus status, SaveNotice? problem});
+///
+/// [onlyHere] while nobody is signed in to a build with accounts: the note
+/// is kept on this device and nowhere else, so saving shows the device, not
+/// the cloud.
+typedef SaveState = ({SaveStatus status, SaveNotice? problem, bool onlyHere});
 
 /// "Saving…", "Saved" fading away, or what is wrong for as long as it is:
 /// in the bar with its icon, or with [icon] false as words alone on the
@@ -180,6 +190,33 @@ class SaveStatusLabel extends StatelessWidget {
     label: 'Saved',
     tooltip: null,
   );
+
+  /// Saving and saved while the note is kept only on this device: the
+  /// device it is on in the cloud's place, drawn by [deviceGlyph], and the
+  /// words to say so.
+  static const SaveNotice _savingHere = (
+    icon: KapyIcons.laptopOutlined,
+    label: 'Saving…',
+    tooltip: null,
+  );
+  static const SaveNotice _savedHere = (
+    icon: KapyIcons.laptopOutlined,
+    label: 'Saved',
+    tooltip: savedHere,
+  );
+  static const String savedHere = 'Saved on this device';
+
+  /// The kind of device this is, from its screen rather than its window, so
+  /// an iPad in Split View is still a tablet: a phone, a tablet from a 600 pt
+  /// shortest side, or a computer.
+  static KapyIconData deviceGlyph(BuildContext context) {
+    if (!AppPlatform.isMobile) return KapyIcons.laptopOutlined;
+    final display = View.of(context).display;
+    return display.size.shortestSide / display.devicePixelRatio >= 600
+        ? KapyIcons.tabletOutlined
+        : KapyIcons.smartPhoneOutlined;
+  }
+
   static const SaveNotice _notSaved = (
     icon: KapyIcons.cloudOffRounded,
     label: "Couldn't save",
@@ -191,8 +228,8 @@ class SaveStatusLabel extends StatelessWidget {
     SavePhase.failed => _notSaved,
     _ when state.problem != null => state.problem,
     SavePhase.rest => null,
-    SavePhase.saving => _saving,
-    SavePhase.saved || SavePhase.fading => _saved,
+    SavePhase.saving => state.onlyHere ? _savingHere : _saving,
+    SavePhase.saved || SavePhase.fading => state.onlyHere ? _savedHere : _saved,
   };
 
   /// How wide the widest notice is, with its icon. The bar keeps this width
@@ -254,7 +291,13 @@ class SaveStatusLabel extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           if (icon) ...[
-            KapyIcon(notice.icon, size: 16, color: style.color),
+            KapyIcon(
+              notice == _savedHere || notice == _savingHere
+                  ? deviceGlyph(context)
+                  : notice.icon,
+              size: 16,
+              color: style.color,
+            ),
             const SizedBox(width: 4),
           ],
           label,
@@ -268,7 +311,13 @@ class SaveStatusLabel extends StatelessWidget {
         duration: fading ? state.status.fade : Duration.zero,
         child: fading
             ? ExcludeSemantics(child: row)
-            : Semantics(container: true, liveRegion: true, child: row),
+            : Semantics(
+                container: true,
+                liveRegion: true,
+                label: notice == _savedHere ? savedHere : null,
+                excludeSemantics: notice == _savedHere,
+                child: row,
+              ),
       );
     },
   );

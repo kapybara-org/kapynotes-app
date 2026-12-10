@@ -1353,7 +1353,7 @@ void main() {
             fails ? findsOneWidget : findsNothing,
           );
           expect(find.byType(NoteImageView), findsNothing);
-          await tester.pump(Toast.longLifetime);
+          await tester.pump(Toast.actionLifetime);
           await tester.pumpAndSettle();
         },
       );
@@ -1766,6 +1766,36 @@ void main() {
       expect(reported!.single.hash, ref.hash);
       expect(find.byType(NoteImageView), findsOneWidget);
     });
+
+    for (final target in [TargetPlatform.android, TargetPlatform.iOS]) {
+      testWidgets(
+        'leaves the caret with no handle after a picture is removed, on '
+        '${target.name}',
+        (tester) async {
+          debugDefaultTargetPlatformOverride = target;
+          addTearDown(() => debugDefaultTargetPlatformOverride = null);
+          final editorKey = GlobalKey<NoteEditorState>();
+          await tester.pumpWidget(
+            harness(
+              'one\n$anchor\ntwo',
+              attachments: [at(4)],
+              editorKey: editorKey,
+            ),
+          );
+          await tester.pump();
+          expect(find.byType(NoteImageView), findsOneWidget);
+
+          editorKey.currentState!.removeAttachment(4);
+          await tester.pump();
+
+          expect(find.byType(NoteImageView), findsNothing);
+          final field = tester.state<NoteFieldState>(find.byType(NoteField));
+          expect(field.handlesWanted, isFalse);
+          expect(field.widget.focusNode.hasFocus, isTrue);
+          debugDefaultTargetPlatformOverride = null;
+        },
+      );
+    }
 
     testWidgets('removeAttachment deletes the right one of three', (
       tester,
@@ -2808,10 +2838,12 @@ void main() {
       editorKey.currentState!.focusAtEnd();
       await tester.pump();
 
-      await tester.runAsync(() async {
-        await editorKey.currentState!.handlePaste(SelectionChangedCause.tap);
-        await Future<void>.delayed(const Duration(milliseconds: 300));
-      });
+      await tester.runAsync(
+        () => HttpOverrides.runZoned(() async {
+          await editorKey.currentState!.handlePaste(SelectionChangedCause.tap);
+          await Future<void>.delayed(const Duration(milliseconds: 300));
+        }, createHttpClient: (_) => throw const SocketException('offline')),
+      );
       await tester.pump();
 
       final text = tester

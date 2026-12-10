@@ -4,6 +4,7 @@ import '../../core/theme.dart';
 import '../../core/toast.dart';
 import '../kapy_ai/kapy_ai_parts.dart';
 import '../sheet_grabber.dart';
+import '../touch_sheet.dart';
 import 'editor_context_menu.dart';
 
 /// One button on the [PhoneFormatBar].
@@ -213,8 +214,11 @@ enum FormatBarAttachment { camera, photos, voice, file }
 Future<FormatBarAttachment?> chooseAttachment(
   BuildContext context, {
   required bool voice,
-}) => showModalBottomSheet<FormatBarAttachment>(
-  context: context,
+}) => showTouchSheet<FormatBarAttachment>(
+  context,
+  isScrollControlled: false,
+  backgroundColor: null,
+  barrierColor: Colors.black54,
   builder: (context) => SafeArea(
     child: Column(
       mainAxisSize: MainAxisSize.min,

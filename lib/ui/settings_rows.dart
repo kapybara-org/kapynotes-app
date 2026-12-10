@@ -1,192 +1,296 @@
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/platform.dart';
 import '../core/theme.dart';
-import 'control_surface.dart';
 
 /// The parts every settings pane is built from.
 ///
-/// In a file of their own so that the panes living elsewhere — the account
-/// and sharing ones — are made of the same rows, groups and headings as the
-/// rest. Built out of their own forms and paragraphs, they read as a
-/// different app wedged into the middle of settings.
-/// How big a settings row is allowed to be.
+/// In a file of their own so that the panes living elsewhere — the account,
+/// sharing and connected apps ones — are made of the same rows, groups and
+/// headings as the rest.
 ///
-/// A pointer can hit an eight-pixel gap and read eleven-point type; a thumb
-/// can do neither. This is the same split [AppControlMetrics] already makes
-/// for icon buttons, applied to the rows those buttons sit beside.
+/// One line per setting: a label at the left, its control at the right, and
+/// what is worth explaining in a short footer under the card, as System
+/// Settings draws it. A pointer gets 13/18 rows 38 tall; a thumb gets 17/22
+/// rows 48 tall in 18 px cards, as iOS draws them.
 class SettingsMetrics {
   const SettingsMetrics._();
 
   static bool get _touch => !AppPlatform.hasPointer;
 
-  /// Where a row's icon sits, and where its words start when the card has an
-  /// icon column. A sub-row with no icon of its own still starts its words
-  /// there, so the titles in a card line up.
-  static const double iconInset = 12;
-  static const double titleInset = 37;
-  static const double iconSize = 14;
+  /// A row's side padding, and where a group's heading and footer start their
+  /// words, so the three line up.
+  static double get inset => _touch ? 16 : 12;
 
-  static EdgeInsets get padding => _touch
-      ? const EdgeInsets.fromLTRB(iconInset, 12, iconInset, 12)
-      : const EdgeInsets.fromLTRB(iconInset, 0, iconInset, 0);
+  /// A single line. A row with a second line is [describedRowHeight].
+  static double get minRowHeight =>
+      AppPlatform.isAndroid ? 58 : (_touch ? 48 : 38);
+  static double get describedRowHeight =>
+      AppPlatform.isAndroid ? 70 : (_touch ? 62 : 52);
 
-  /// A single line. A row with a description is [describedRowHeight].
-  static double get minRowHeight => _touch ? 48 : 40;
-  static double get describedRowHeight => _touch ? 64 : 56;
-  static double get gap => 12;
+  /// Between a row's words and its control.
+  static double get gap => _touch ? 12 : 16;
 
-  /// Beside a pointer the scale is three steps: the pane's title, then 13
-  /// (14 on Windows) for what a row is, then 12 for the heading over a group
-  /// and every line that explains. Weight stays at regular; the steps
-  /// read apart by size and by the grey each is set in.
   static double get titleSize => _touch
-      ? AppTypeScale.row
+      ? 17
       : AppPlatform.isWindows
       ? 14
       : 13;
-  static double get titleWeight =>
-      _touch ? AppWeight.medium : AppWeight.regular;
-  static double get subtitleSize => _touch ? 13 : 12;
-  static double get sectionLabelSize => 12;
-  static double get sectionLabelWeight =>
-      _touch ? AppWeight.regular : AppWeight.medium;
-  static double get noteSize => AppPlatform.isWindows
-      ? AppTypeScale.caption
-      : _touch
-      ? 11
-      : 12;
-  static double get buttonLabelSize => _touch ? 12 : 13;
-  static double get chevronSize => _touch ? 21 : 13;
+  static double get titleLine => _touch ? 22 : 18;
+  static double get subtitleSize => _touch ? 14 : 12;
+  static double get subtitleLine => _touch ? 19 : 16;
+  static double get headingSize => _touch ? 13 : 12;
+  static double get headingLine => _touch ? 18 : 16;
+  static double get noteSize => _touch ? 13 : 12;
+  static double get noteLine => _touch ? 18 : 16;
+  static double get cardRadius => _touch ? AppRadii.phoneList : AppRadii.group;
 
-  /// Where a group's heading, and a note under a card, start their words:
-  /// beside a pointer, in line with the words of the rows in the card.
-  static double get labelInset => _touch ? 10 : iconInset;
-  static double get noteInset => _touch ? 3 : iconInset;
+  /// Between a heading and its card, and a card and its footer.
+  static const double headingGap = 7;
 
-  /// The height of a control at the end of a row: a button, a menu, a well.
+  /// Between one group and the next.
+  static double get groupGap => _touch ? 26 : 22;
+
+  /// The height of a control at the end of a row: a button, a pop-up.
   static double get controlHeight => _touch ? 32 : 24;
-
-  /// Between one group and the heading of the next.
-  static const double groupGap = 22;
+  static double get buttonLabelSize => _touch ? 15 : 13;
+  static double get chevronSize => _touch ? 18 : 13;
 }
 
-/// The heading over a group, naming what the rows in it are about. Sentence
-/// case in the secondary grey; medium beside a pointer, where the rows under
-/// it are regular, and regular on a phone.
+/// The heading over a group, a short noun naming what the rows are about,
+/// with [action] at its end where the group has one: New tag, Clear.
 class SettingsLabel extends StatelessWidget {
-  const SettingsLabel(this.text, {super.key, this.detail, this.caption});
+  const SettingsLabel(this.text, {super.key, this.action});
 
-  /// In sentence case.
   final String text;
-
-  /// A few words beside the heading, for a group whose rows share something
-  /// the heading alone does not say.
-  final String? detail;
-
-  /// A line of its own under the heading, for a group whose heading needs a
-  /// sentence rather than a few words.
-  final String? caption;
+  final Widget? action;
 
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
-    final detail = this.detail;
-    final caption = this.caption;
-    // The heading yields to the line beside it when the two cannot share
-    // the width; at every width they can, it keeps its natural size.
-    final heading = LayoutBuilder(
-      builder: (context, box) => Row(
-        crossAxisAlignment: CrossAxisAlignment.baseline,
-        textBaseline: TextBaseline.alphabetic,
-        children: [
-          ConstrainedBox(
-            constraints: BoxConstraints(
-              maxWidth: math.max(0, box.maxWidth - (detail == null ? 0 : 96)),
-            ),
-            child: Text(
-              text,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: chromeStyle(
-                size: SettingsMetrics.sectionLabelSize,
-                line: 16,
-                weight: SettingsMetrics.sectionLabelWeight,
-                color: palette.textSecondary,
-              ),
-            ),
-          ),
-          if (detail != null) ...[
-            const SizedBox(width: 8),
-            Expanded(
-              child: Text(
-                detail,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 12,
-                  height: 16 / 12,
-                  color: palette.textTertiary,
-                ),
-              ),
-            ),
-          ],
-        ],
+    final action = this.action;
+    final heading = Text(
+      text,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: chromeStyle(
+        size: SettingsMetrics.headingSize,
+        line: SettingsMetrics.headingLine,
+        weight: AppWeight.regular,
+        color: palette.textTertiary,
       ),
     );
     return Padding(
-      padding: EdgeInsets.only(left: SettingsMetrics.labelInset, bottom: 8),
-      child: caption == null
+      padding: EdgeInsets.only(
+        left: SettingsMetrics.inset,
+        right: action == null ? SettingsMetrics.inset : 0,
+        bottom: SettingsMetrics.headingGap,
+      ),
+      child: action == null
           ? heading
-          : Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+          : Row(
               children: [
-                heading,
-                const SizedBox(height: 2),
-                Text(
-                  caption,
-                  style: TextStyle(
-                    fontSize: 12,
-                    height: 16 / 12,
-                    color: palette.textTertiary,
-                  ),
-                ),
+                Expanded(child: heading),
+                const SizedBox(width: 8),
+                action,
               ],
             ),
     );
   }
 }
 
-/// A card of rows: a fill, no outline, radius 10. Hairlines start at the
-/// icon's left edge and run to the card's right edge, with none above the
-/// first row or below the last.
+/// A heading's action as orange words: Share with someone…, Clear.
+class SettingsLabelAction extends StatelessWidget {
+  const SettingsLabelAction({
+    super.key,
+    required this.label,
+    required this.onPressed,
+  });
+
+  final String label;
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    return Semantics(
+      button: true,
+      enabled: onPressed != null,
+      child: InkWell(
+        onTap: onPressed,
+        borderRadius: BorderRadius.circular(AppRadii.small),
+        child: Padding(
+          padding: EdgeInsets.symmetric(
+            horizontal: SettingsMetrics.inset,
+            vertical: 2,
+          ),
+          child: Text(
+            label,
+            style: chromeStyle(
+              size: SettingsMetrics.headingSize,
+              line: SettingsMetrics.headingLine,
+              weight: AppWeight.regular,
+              color: onPressed == null
+                  ? palette.textTertiary
+                  : palette.accentText,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A card of rows: the card fill, a hairline ring, radius 8 beside a pointer
+/// and 18 on a phone. Hairlines between rows run inset from both edges.
 class SettingsGroup extends StatelessWidget {
   const SettingsGroup({super.key, required this.children});
 
   final List<Widget> children;
 
+  /// Android draws each row as its own piece of the card, 2 apart, with the
+  /// card's round corners only at its ends.
+  Widget _android(BuildContext context) {
+    final palette = context.palette;
+    const outer = Radius.circular(20);
+    const inner = Radius.circular(4);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (var index = 0; index < children.length; index++) ...[
+          if (index > 0) const SizedBox(height: 2),
+          Material(
+            color: palette.cardBackground,
+            clipBehavior: Clip.antiAlias,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.vertical(
+                top: index == 0 ? outer : inner,
+                bottom: index == children.length - 1 ? outer : inner,
+              ),
+              side: palette.increasedContrast
+                  ? BorderSide(color: palette.controlBorder)
+                  : BorderSide.none,
+            ),
+            child: children[index],
+          ),
+        ],
+      ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (AppPlatform.isAndroid) return _android(context);
+    final palette = context.palette;
+    final dark = palette.brightness == Brightness.dark;
+    final radius = BorderRadius.circular(SettingsMetrics.cardRadius);
+    final pointer = AppPlatform.hasPointer;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: palette.cardBackground,
+        borderRadius: radius,
+        border: palette.increasedContrast
+            ? Border.all(color: palette.controlBorder)
+            : null,
+        boxShadow: palette.increasedContrast
+            ? null
+            : [
+                if (!dark)
+                  const BoxShadow(
+                    color: Color(0x0A000000),
+                    offset: Offset(0, 1),
+                    blurRadius: 2,
+                  ),
+                BoxShadow(
+                  color: dark
+                      ? const Color(0x12FFFFFF)
+                      : const Color(0x12000000),
+                  spreadRadius: 0.5,
+                ),
+              ],
+      ),
+      child: Material(
+        type: MaterialType.transparency,
+        borderRadius: radius,
+        clipBehavior: Clip.antiAlias,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (var index = 0; index < children.length; index++) ...[
+              if (index > 0)
+                Divider(
+                  height: pointer ? 1 : 0.5,
+                  thickness: pointer ? 1 : 0.5,
+                  indent: SettingsMetrics.inset,
+                  endIndent: pointer ? SettingsMetrics.inset : 0,
+                  color: pointer ? palette.pageBorder : palette.separator,
+                ),
+              children[index],
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// The footer under a group: one sentence on what it is for, and, where the
+/// detail lives on the web, a quiet link on its own line.
+class SettingsNote extends StatelessWidget {
+  const SettingsNote(
+    this.text, {
+    super.key,
+    this.link,
+    this.onLink,
+    this.linkKey,
+    this.color,
+  });
+
+  final String text;
+  final String? link;
+  final VoidCallback? onLink;
+  final Key? linkKey;
+
+  /// Red, for an error said where the footer goes.
+  final Color? color;
+
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
-    return KapyControlSurface(
-      color: palette.cardBackground,
-      radius: AppRadii.group,
-      borderColor: palette.increasedContrast
-          ? palette.controlBorder
-          : Colors.transparent,
+    final style = chromeStyle(
+      size: SettingsMetrics.noteSize,
+      line: SettingsMetrics.noteLine,
+      weight: AppWeight.regular,
+      color:
+          color ??
+          (AppPlatform.isWindows
+              ? palette.textSecondary
+              : palette.textTertiary),
+    );
+    final link = this.link;
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+        SettingsMetrics.inset,
+        SettingsMetrics.headingGap,
+        SettingsMetrics.inset,
+        0,
+      ),
       child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          for (var index = 0; index < children.length; index++) ...[
-            if (index > 0)
-              Divider(
-                height: 1,
-                thickness: 1,
-                indent: SettingsMetrics.iconInset,
-                color: palette.pageBorder,
-              ),
-            children[index],
+          if (text.isNotEmpty) Text(text, style: style),
+          if (link != null) ...[
+            if (text.isNotEmpty) const SizedBox(height: 6),
+            SettingsLink(
+              key: linkKey,
+              label: link,
+              style: style,
+              onTap: onLink,
+            ),
           ],
         ],
       ),
@@ -194,51 +298,118 @@ class SettingsGroup extends StatelessWidget {
   }
 }
 
-/// The small print under a group: what it is for, or what it costs.
-///
-/// Below the rows rather than above them, so a pane reads as its controls
-/// first. An [icon] marks the one note on a pane worth stopping for.
-class SettingsNote extends StatelessWidget {
-  const SettingsNote(this.text, {super.key, this.icon});
+/// A few words that open a page in the browser, grey at rest, with the arrow
+/// that says they leave the app.
+class SettingsLink extends StatelessWidget {
+  const SettingsLink({
+    super.key,
+    required this.label,
+    required this.style,
+    required this.onTap,
+  });
 
-  final String text;
-  final KapyIconData? icon;
+  final String label;
+  final TextStyle style;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    link: true,
+    child: MouseRegion(
+      cursor: onTap == null ? MouseCursor.defer : SystemMouseCursors.click,
+      child: GestureDetector(
+        onTap: onTap,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Flexible(child: Text(label, style: style)),
+            const SizedBox(width: 4),
+            KapyIcon(
+              KapyIcons.openExternalRounded,
+              size: (style.fontSize ?? 12) + 1,
+              color: style.color ?? context.palette.textTertiary,
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
+/// A row's words: what it is, and — rarely — a line saying more.
+class SettingsRowCopy extends StatelessWidget {
+  const SettingsRowCopy({
+    super.key,
+    required this.title,
+    this.subtitle,
+    this.titleColor,
+    this.subtitleColor,
+    this.titleWeight = AppWeight.regular,
+    this.maxSubtitleLines = 2,
+    this.changed = false,
+  });
+
+  final String title;
+  final String? subtitle;
+  final int maxSubtitleLines;
+  final Color? titleColor;
+  final Color? subtitleColor;
+
+  /// Regular for a setting; medium for a suggestion, which leads its card.
+  final double titleWeight;
+
+  /// Marks the setting as moved off its default.
+  final bool changed;
 
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
-    final style = TextStyle(
-      fontSize: SettingsMetrics.noteSize,
-      height: 1.4,
-      color: AppPlatform.isWindows
-          ? palette.textSecondary
-          : palette.textTertiary,
-    );
-    final icon = this.icon;
-    return Padding(
-      padding: EdgeInsets.fromLTRB(
-        SettingsMetrics.noteInset,
-        6,
-        SettingsMetrics.noteInset,
-        0,
+    final subtitle = this.subtitle;
+    final name = Text(
+      title,
+      maxLines: 2,
+      overflow: TextOverflow.ellipsis,
+      style: chromeStyle(
+        size: SettingsMetrics.titleSize,
+        line: SettingsMetrics.titleLine,
+        weight: titleWeight,
+        color: titleColor ?? palette.textPrimary,
       ),
-      child: icon == null
-          ? Text(text, style: style)
-          : Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Padding(
-                  padding: const EdgeInsets.only(top: 1, right: 6),
-                  child: KapyIcon(icon, size: 12, color: palette.textTertiary),
-                ),
-                Expanded(child: Text(text, style: style)),
-              ],
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (changed)
+          Row(
+            children: [
+              Flexible(child: name),
+              const SizedBox(width: 7),
+              const SettingsChangedDot(),
+            ],
+          )
+        else
+          name,
+        if (subtitle != null) ...[
+          const SizedBox(height: 1),
+          Text(
+            subtitle,
+            maxLines: maxSubtitleLines,
+            overflow: TextOverflow.ellipsis,
+            style: chromeStyle(
+              size: SettingsMetrics.subtitleSize,
+              line: SettingsMetrics.subtitleLine,
+              weight: AppWeight.regular,
+              color: subtitleColor ?? palette.textTertiary,
             ),
+          ),
+        ],
+      ],
     );
   }
 }
 
-/// The dot beside a setting that is no longer at its default.
+/// The quiet dot beside a setting that is no longer at its default.
 class SettingsChangedDot extends StatelessWidget {
   const SettingsChangedDot({super.key});
 
@@ -253,95 +424,6 @@ class SettingsChangedDot extends StatelessWidget {
   );
 }
 
-/// A row's words: what it is, and — optionally — a line saying more.
-class SettingsRowCopy extends StatelessWidget {
-  const SettingsRowCopy({
-    super.key,
-    required this.title,
-    this.subtitle,
-    this.titleColor,
-    this.subtitleColor,
-    this.changed = false,
-    this.tag,
-  });
-
-  final String title;
-  final String? subtitle;
-  final Color? titleColor;
-  final Color? subtitleColor;
-
-  /// Marks the setting as moved off its default.
-  final bool changed;
-
-  /// Where the setting applies, when that is narrower than everywhere:
-  /// "Mac and Windows".
-  final String? tag;
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = context.palette;
-    final pointer = AppPlatform.hasPointer;
-    final subtitle = this.subtitle;
-    final tag = this.tag;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          children: [
-            Flexible(
-              child: Text(
-                title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: chromeStyle(
-                  size: SettingsMetrics.titleSize,
-                  line: pointer ? 18 : null,
-                  weight: SettingsMetrics.titleWeight,
-                  color: titleColor ?? palette.textPrimary,
-                ),
-              ),
-            ),
-            if (changed) ...[
-              const SizedBox(width: 7),
-              const SettingsChangedDot(),
-            ],
-            if (tag != null) ...[
-              const SizedBox(width: 7),
-              Flexible(
-                child: Text(
-                  tag,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  softWrap: false,
-                  style: TextStyle(
-                    fontSize: pointer ? 12 : 11,
-                    color: palette.textTertiary,
-                  ),
-                ),
-              ),
-            ],
-          ],
-        ),
-        if (subtitle != null) ...[
-          const SizedBox(height: 2),
-          Text(
-            subtitle,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              fontSize: SettingsMetrics.subtitleSize,
-              height: (pointer ? 16 : 15) / SettingsMetrics.subtitleSize,
-              color:
-                  subtitleColor ??
-                  (pointer ? palette.textTertiary : palette.textSecondary),
-            ),
-          ),
-        ],
-      ],
-    );
-  }
-}
-
 /// The one row every other row is a kind of: its words, and whatever sits
 /// at the end.
 class SettingsRow extends StatelessWidget {
@@ -349,145 +431,95 @@ class SettingsRow extends StatelessWidget {
     super.key,
     required this.title,
     this.subtitle,
-    this.tag,
     this.trailing,
+    this.leading,
     this.wide = false,
     this.below,
-    this.changed = false,
-    this.onReset,
     this.onTap,
     this.destructive = false,
-    this.flush = false,
-    this.icon,
-    this.iconSlot = false,
   });
 
   final String title;
   final String? subtitle;
-  final String? tag;
   final Widget? trailing;
 
-  /// Whether [trailing] is too wide to sit beside the words on a phone or in
-  /// a narrow window, where it goes under them instead.
+  /// What goes before the words: a device's mark, a suggestion's tile.
+  final Widget? leading;
+
+  /// Whether [trailing] is too wide to sit beside the words in a narrow
+  /// window, where it goes under them instead.
   final bool wide;
 
   /// Anything the row shows under its words: a download's progress.
   final Widget? below;
 
-  /// Whether the setting is off its default, which puts a dot by its name and
-  /// — given [onReset] — the button that puts it back.
-  final bool changed;
-  final VoidCallback? onReset;
-
   /// Null leaves the row as a statement rather than a control.
   final VoidCallback? onTap;
 
-  /// Red, for the one or two rows that cannot be taken back.
+  /// Red words, for an action that deletes or can't be undone. It asks first.
   final bool destructive;
 
-  /// Straight on the pane rather than in a card: no padding and no least
-  /// height, so its words line up with the headings around it.
-  final bool flush;
-
-  /// A 14 px mark at the row's left. Null leaves the slot empty when
-  /// [iconSlot] is set, so a sub-row's title still lines up with the rest.
-  final KapyIconData? icon;
-  final bool iconSlot;
-
+  /// A [wide] control goes under the words in a row narrower than 420. Other
+  /// rows measure nothing, so a dialog can still ask them their size.
   @override
   Widget build(BuildContext context) {
-    if (!wide || !AppPlatform.hasPointer) return _row(context, under: wide);
+    if (!wide) return _row(context, under: false);
     return LayoutBuilder(
       builder: (context, constraints) =>
-          _row(context, under: constraints.maxWidth < 560),
+          _row(context, under: constraints.maxWidth < 420),
     );
   }
 
   Widget _row(BuildContext context, {required bool under}) {
+    final palette = context.palette;
     final danger = Theme.of(context).colorScheme.error;
-    final onReset = changed ? this.onReset : null;
-    final control = this.trailing;
-    final trailing = onReset == null
-        ? control
-        : Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              SettingsResetButton(onPressed: onReset),
-              if (control != null && !under) ...[
-                const SizedBox(width: 4),
-                control,
-              ],
-            ],
-          );
+    // Android writes what a row is set to under its name, with no chevron.
+    final value = trailing;
+    final valueBelow =
+        AppPlatform.isAndroid &&
+        this.subtitle == null &&
+        value is SettingsValue &&
+        value.label.isNotEmpty;
+    final subtitle = valueBelow ? value.label : this.subtitle;
+    final control = valueBelow ? null : trailing;
     final below = this.below;
-    final slot = icon != null || iconSlot;
-    final described = subtitle != null;
-    // Something set under the words makes the row taller than its least
-    // height, so beside a pointer it takes the same air above and below that
-    // a described row has.
+    final leading = this.leading;
     final stacked = below != null || (under && control != null);
     final row = Container(
       constraints: BoxConstraints(
-        minHeight: flush
-            ? 0
-            : described
+        minHeight: subtitle != null
             ? SettingsMetrics.describedRowHeight
             : SettingsMetrics.minRowHeight,
       ),
-      padding: flush
-          ? EdgeInsets.zero
-          : stacked && AppPlatform.hasPointer
-          ? const EdgeInsets.symmetric(
-              horizontal: SettingsMetrics.iconInset,
-              vertical: 10,
-            )
-          : SettingsMetrics.padding,
+      padding: EdgeInsets.symmetric(
+        horizontal: SettingsMetrics.inset,
+        vertical: stacked || subtitle != null ? 8 : 0,
+      ),
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Row(
             children: [
-              if (slot)
-                SizedBox(
-                  width: SettingsMetrics.titleInset - SettingsMetrics.iconInset,
-                  child: icon == null
-                      ? null
-                      : Align(
-                          alignment: Alignment.centerLeft,
-                          child: KapyIcon(
-                            icon!,
-                            size: SettingsMetrics.iconSize,
-                            color: context.palette.textSecondary,
-                          ),
-                        ),
-                ),
+              if (leading != null) ...[leading, const SizedBox(width: 12)],
               Expanded(
                 child: SettingsRowCopy(
                   title: title,
                   subtitle: subtitle,
-                  tag: tag,
-                  changed: changed,
                   titleColor: destructive ? danger : null,
                 ),
               ),
-              if (under && onReset != null) ...[
+              if (!under && control != null) ...[
                 SizedBox(width: SettingsMetrics.gap),
-                SettingsResetButton(onPressed: onReset),
-              ] else if (!under && trailing != null) ...[
-                SizedBox(width: SettingsMetrics.gap),
-                trailing,
+                control,
               ],
             ],
           ),
           if (under && control != null) ...[
             const SizedBox(height: 10),
-            control,
+            Align(alignment: Alignment.centerRight, child: control),
           ],
-          if (below != null) ...[
-            SizedBox(height: flush ? SettingsMetrics.groupGap : 10),
-            below,
-          ],
+          if (below != null) ...[const SizedBox(height: 10), below],
         ],
       ),
     );
@@ -495,58 +527,91 @@ class SettingsRow extends StatelessWidget {
     if (onTap == null) return row;
     return Semantics(
       button: true,
-      child: InkWell(onTap: onTap, child: row),
+      child: InkWell(
+        onTap: onTap,
+        hoverColor: destructive ? Colors.transparent : palette.hoverWash,
+        child: row,
+      ),
     );
   }
 }
 
-/// A row that is a switch, and flips from anywhere on it.
+/// A shortcut as quiet words at the end of its own row: ⌘S.
+class SettingsKeys extends StatelessWidget {
+  const SettingsKeys(this.keys, {super.key});
+
+  final String keys;
+
+  @override
+  Widget build(BuildContext context) => Text(
+    keys,
+    maxLines: 1,
+    style: chromeStyle(
+      size: 12,
+      line: 16,
+      weight: AppWeight.regular,
+      color: context.palette.textTertiary,
+      tabular: true,
+    ),
+  );
+}
+
+/// A row that is a switch, and flips from anywhere on it. [keys] is the
+/// shortcut that does the same, said quietly before the switch.
 class SettingsToggleRow extends StatelessWidget {
   const SettingsToggleRow({
     super.key,
     required this.title,
-    required this.subtitle,
     required this.value,
     required this.onChanged,
-    this.tag,
-    this.changed = false,
-    this.onReset,
-    this.icon,
-    this.iconSlot = false,
+    this.subtitle,
+    this.keys,
+    this.trailing,
   });
 
   final String title;
-  final String subtitle;
-  final String? tag;
+  final String? subtitle;
   final bool value;
   final ValueChanged<bool>? onChanged;
-  final bool changed;
-  final VoidCallback? onReset;
-  final KapyIconData? icon;
-  final bool iconSlot;
+  final String? keys;
+
+  /// What goes before the switch besides keys: a state such as "Found".
+  final Widget? trailing;
 
   @override
   Widget build(BuildContext context) {
     final onChanged = this.onChanged;
+    final keys = this.keys;
+    final extra = trailing;
     final row = SettingsRow(
       title: title,
       subtitle: subtitle,
-      tag: tag,
-      changed: changed,
-      onReset: onReset,
-      icon: icon,
-      iconSlot: iconSlot,
-      trailing: ExcludeSemantics(
-        child: SettingsSwitch(value: value, enabled: onChanged != null),
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (keys != null && keys.isNotEmpty) ...[
+            SettingsKeys(keys),
+            const SizedBox(width: 14),
+          ],
+          if (extra != null) ...[extra, const SizedBox(width: 14)],
+          ExcludeSemantics(
+            child: SettingsSwitch(value: value, enabled: onChanged != null),
+          ),
+        ],
       ),
     );
     return Semantics(
       toggled: value,
       button: true,
       enabled: onChanged != null,
+      label: title,
       child: onChanged == null
           ? row
-          : InkWell(onTap: () => onChanged(!value), child: row),
+          : InkWell(
+              onTap: () => onChanged(!value),
+              hoverColor: context.palette.hoverWash,
+              child: row,
+            ),
     );
   }
 }
@@ -559,133 +624,177 @@ class SettingsRowButton extends StatelessWidget {
     required this.onPressed,
     this.prominent = false,
     this.destructive = false,
+    this.padded = false,
   });
 
   final String label;
   final VoidCallback? onPressed;
 
-  /// The sage tint, for the one action a row is there to offer: Get Pro.
+  /// Orange, for the one action a row is there to offer: Get Pro, Update and
+  /// restart, Accept.
   final bool prominent;
 
-  /// Red, for an action that cannot be taken back.
+  /// Red words, for an action that can't be taken back.
   final bool destructive;
+
+  /// Whether the button answers a finger across a whole touch target around
+  /// it, in a row tall enough to hold one without growing.
+  final bool padded;
 
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
     final danger = Theme.of(context).colorScheme.error;
-    final pointer = AppPlatform.hasPointer;
-    final (background, foreground, border) = prominent
-        ? (palette.tonalBackground, palette.tonalForeground, null)
-        : destructive
-        ? (
-            danger.withValues(alpha: 0.1),
-            danger,
-            danger.withValues(alpha: 0.25),
-          )
-        : (palette.controlBackground, palette.textPrimary, null);
+    final touch = !AppPlatform.hasPointer;
+    final (background, foreground) = prominent
+        ? (palette.accentFill, palette.onAccent)
+        : (
+            palette.controlBackground,
+            destructive ? danger : palette.textPrimary,
+          );
+    final android = AppPlatform.isAndroid;
     return TextButton(
       onPressed: onPressed,
       style: TextButton.styleFrom(
-        minimumSize: Size(0, SettingsMetrics.controlHeight),
-        padding: const EdgeInsets.symmetric(horizontal: 12),
-        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        minimumSize: Size(0, android ? 40 : SettingsMetrics.controlHeight),
+        padding: EdgeInsets.symmetric(
+          horizontal: android ? 18 : (touch ? 14 : 10),
+        ),
+        tapTargetSize: padded
+            ? MaterialTapTargetSize.padded
+            : MaterialTapTargetSize.shrinkWrap,
         backgroundColor: background,
         foregroundColor: foreground,
+        disabledBackgroundColor: palette.controlBackground,
         disabledForegroundColor: palette.textTertiary,
-        side: border == null
-            ? null
-            : BorderSide(
-                color: border,
-                width: pointer ? 1 : AppHairline.of(context),
-              ),
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(AppRadii.control),
+          borderRadius: BorderRadius.circular(touch ? AppRadii.pill : 6),
         ),
       ),
       child: Text(
         label,
-        style: TextStyle(
-          fontSize: SettingsMetrics.buttonLabelSize,
-          fontWeight: AppWeight.font(AppWeight.regular),
-          fontVariations: AppWeight.wght(AppWeight.regular),
-          height: pointer ? 16 / 12.5 : null,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: chromeStyle(
+          size: SettingsMetrics.buttonLabelSize,
+          line: touch ? 20 : 16,
+          weight: prominent || touch ? AppWeight.medium : AppWeight.regular,
+          color: foreground,
         ),
       ),
     );
   }
 }
 
-/// A row's current choice where the choice opens a list: "Last opened note",
-/// with the chevron that says a list is behind it.
-class SettingsMenuButton extends StatelessWidget {
+/// A pop-up button: the current choice and the up-and-down mark that says a
+/// list is behind it. On a Mac it fills only under the pointer; on Windows and
+/// Linux it keeps its fill at rest, as their own pop-ups do.
+class SettingsMenuButton extends StatefulWidget {
   const SettingsMenuButton({
     super.key,
     required this.label,
     required this.onPressed,
     this.leading,
+    this.hint,
     this.chevron = true,
   });
 
   final String label;
-  final VoidCallback onPressed;
+  final VoidCallback? onPressed;
 
-  /// What goes before the label: a theme's accent.
+  /// What goes before the label: a theme's mark.
   final Widget? leading;
 
-  /// Whether a list is behind it. A time is chosen from one too, but reads
-  /// as a field.
+  /// What the choice comes to, said quietly before it: "12,34,567".
+  final String? hint;
+
+  /// Whether a list is behind it. Off for an hour, which reads as a field.
   final bool chevron;
+
+  @override
+  State<SettingsMenuButton> createState() => _SettingsMenuButtonState();
+}
+
+class _SettingsMenuButtonState extends State<SettingsMenuButton> {
+  bool _hovered = false;
 
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
+    final touch = !AppPlatform.hasPointer;
+    final filled = _hovered || !AppPlatform.isMacOS || touch;
+    final label = chromeStyle(
+      size: SettingsMetrics.buttonLabelSize,
+      line: SettingsMetrics.buttonLabelSize + 3,
+      weight: AppWeight.regular,
+      color: widget.onPressed == null
+          ? palette.textTertiary
+          : palette.textPrimary,
+      tabular: !widget.chevron,
+    );
+    final hint = widget.hint;
     return ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: 220),
-      child: TextButton(
-        onPressed: onPressed,
-        style: TextButton.styleFrom(
-          minimumSize: Size(0, SettingsMetrics.controlHeight),
-          padding: EdgeInsets.only(left: 10, right: chevron ? 8 : 10),
-          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-          backgroundColor: palette.controlBackground,
-          foregroundColor: palette.textPrimary,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(AppRadii.control),
-          ),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (leading case final leading?) ...[
-              leading,
-              const SizedBox(width: 8),
-            ],
-            Flexible(
-              child: Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(fontSize: SettingsMetrics.buttonLabelSize),
+      constraints: const BoxConstraints(maxWidth: 300),
+      child: MouseRegion(
+        onEnter: (_) => setState(() => _hovered = true),
+        onExit: (_) => setState(() => _hovered = false),
+        child: Material(
+          color: filled ? palette.controlBackground : Colors.transparent,
+          borderRadius: BorderRadius.circular(6),
+          child: InkWell(
+            onTap: widget.onPressed,
+            borderRadius: BorderRadius.circular(6),
+            hoverColor: Colors.transparent,
+            child: Container(
+              height: SettingsMetrics.controlHeight,
+              padding: EdgeInsets.only(left: 8, right: widget.chevron ? 4 : 8),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (hint != null)
+                    Padding(
+                      padding: const EdgeInsets.only(right: 10),
+                      child: Text(
+                        hint,
+                        maxLines: 1,
+                        style: label.copyWith(
+                          color: palette.textTertiary,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                    ),
+                  if (widget.leading case final leading?) ...[
+                    leading,
+                    const SizedBox(width: 6),
+                  ],
+                  Flexible(
+                    child: Text(
+                      widget.label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: label,
+                    ),
+                  ),
+                  if (widget.chevron) ...[
+                    const SizedBox(width: 4),
+                    KapyIcon(
+                      KapyIcons.unfoldRounded,
+                      size: 13,
+                      color: palette.textSecondary,
+                    ),
+                  ],
+                ],
               ),
             ),
-            if (chevron) ...[
-              const SizedBox(width: 6),
-              KapyIcon(
-                KapyIcons.chevronDownRounded,
-                size: 13,
-                color: palette.textTertiary,
-              ),
-            ],
-          ],
+          ),
         ),
       ),
     );
   }
 }
 
-/// What a row is set to, said quietly at its end, with a chevron where the
-/// row opens somewhere.
+/// What a row is set to, said quietly at its end, with the chevron that says
+/// the row opens a page one level in.
 class SettingsValue extends StatelessWidget {
   const SettingsValue(this.label, {super.key, this.chevron = true});
 
@@ -698,20 +807,24 @@ class SettingsValue extends StatelessWidget {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 200),
-          child: Text(
-            label,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              fontSize: SettingsMetrics.buttonLabelSize,
-              color: palette.textDescription,
+        if (label.isNotEmpty)
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 240),
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: chromeStyle(
+                size: SettingsMetrics.titleSize,
+                line: SettingsMetrics.titleLine,
+                weight: AppWeight.regular,
+                color: palette.textTertiary,
+                tabular: true,
+              ),
             ),
           ),
-        ),
         if (chevron) ...[
-          const SizedBox(width: 6),
+          if (label.isNotEmpty) const SizedBox(width: 10),
           KapyIcon(
             KapyIcons.chevronRightRounded,
             size: SettingsMetrics.chevronSize,
@@ -750,8 +863,8 @@ class SettingsResetButton extends StatelessWidget {
   }
 }
 
-/// A choice between a few options a word can name — Light or Dark, Plain or
-/// Ruled — set side by side in a sunken track.
+/// A choice between a few options a word can name — Online or On this Mac —
+/// set side by side in a sunken track, the chosen one raised.
 class SettingsSegmented<T> extends StatelessWidget {
   const SettingsSegmented({
     super.key,
@@ -760,9 +873,8 @@ class SettingsSegmented<T> extends StatelessWidget {
     required this.labelFor,
     required this.keyFor,
     required this.onSelected,
-    this.styleFor,
     this.enabledFor,
-    this.width,
+    this.styleFor,
   });
 
   final List<T> options;
@@ -773,42 +885,146 @@ class SettingsSegmented<T> extends StatelessWidget {
   final Key Function(T option) keyFor;
   final ValueChanged<T> onSelected;
 
-  /// A label set in what it names, as each writing font is.
-  final TextStyle Function(T option)? styleFor;
-
   /// Whether an option can be chosen. One that cannot is still shown, dimmed,
   /// so the choice reads the same everywhere.
   final bool Function(T option)? enabledFor;
 
-  /// How wide the track is beside a pointer, its options sharing it equally,
-  /// as Appearance's mode is drawn. Null fits the track to its labels.
-  final double? width;
+  /// What an option's label is drawn in besides the usual: Text size's three
+  /// "Aa", each at its own size.
+  final TextStyle Function(T option)? styleFor;
+
+  /// Android's segmented buttons: one outlined pill, a hairline between the
+  /// options, and the chosen one tinted with a check before its name.
+  Widget _android(BuildContext context) {
+    final palette = context.palette;
+    final outline = palette.textTertiary.withValues(alpha: 0.7);
+    final tint = Color.alphaBlend(
+      palette.accent.withValues(alpha: 0.22),
+      palette.cardBackground,
+    );
+    Widget segment(T option, BorderRadius radius) {
+      final chosen = option == selected;
+      final enabled = enabledFor?.call(option) ?? true;
+      final base = chromeStyle(
+        size: 14,
+        line: 20,
+        weight: AppWeight.medium,
+        color: enabled
+            ? palette.textPrimary
+            : palette.textTertiary.withValues(alpha: 0.6),
+      );
+      final style = switch (styleFor) {
+        final styleFor? => base.merge(styleFor(option)),
+        null => base,
+      };
+      return Semantics(
+        button: true,
+        selected: chosen,
+        enabled: enabled,
+        inMutuallyExclusiveGroup: true,
+        child: Material(
+          color: chosen ? tint : Colors.transparent,
+          borderRadius: radius,
+          child: InkWell(
+            key: keyFor(option),
+            onTap: enabled && !chosen ? () => onSelected(option) : null,
+            borderRadius: radius,
+            child: Container(
+              height: 40,
+              alignment: Alignment.center,
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (chosen) ...[
+                    KapyIcon(
+                      KapyIcons.checkRounded,
+                      size: 16,
+                      color: palette.textPrimary,
+                    ),
+                    const SizedBox(width: 8),
+                  ],
+                  Flexible(
+                    child: Text(
+                      labelFor(option),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: style,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final fill = constraints.hasBoundedWidth;
+        return DecoratedBox(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: outline),
+          ),
+          child: Row(
+            mainAxisSize: fill ? MainAxisSize.max : MainAxisSize.min,
+            children: [
+              for (var index = 0; index < options.length; index++) ...[
+                if (index > 0)
+                  SizedBox(
+                    height: 40,
+                    child: VerticalDivider(width: 1, color: outline),
+                  ),
+                if (fill)
+                  Expanded(
+                    child: segment(options[index], _segmentRadius(index)),
+                  )
+                else
+                  segment(options[index], _segmentRadius(index)),
+              ],
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  BorderRadius _segmentRadius(int index) => BorderRadius.horizontal(
+    left: Radius.circular(index == 0 ? 19 : 0),
+    right: Radius.circular(index == options.length - 1 ? 19 : 0),
+  );
 
   @override
   Widget build(BuildContext context) {
+    if (AppPlatform.isAndroid) return _android(context);
     final palette = context.palette;
     final pointer = AppPlatform.hasPointer;
-    final fitted = pointer && width == null;
-    TextStyle labelStyle(T option) =>
-        (styleFor?.call(option) ?? const TextStyle()).copyWith(
-          fontSize: SettingsMetrics.buttonLabelSize,
-          height: 1.2,
-        );
+    final light = palette.brightness == Brightness.light;
+    final raised = light
+        ? palette.cardBackground
+        : Color.alphaBlend(
+            palette.textPrimary.withValues(alpha: 0.09),
+            palette.controlBackground,
+          );
     Widget segment(T option) {
       final chosen = option == selected;
       final enabled = enabledFor?.call(option) ?? true;
-      final label = Text(
-        labelFor(option),
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: labelStyle(option).copyWith(
-          color: chosen
-              ? palette.textPrimary
-              : enabled
-              ? palette.textDescription
-              : palette.textTertiary.withValues(alpha: 0.6),
-        ),
+      final base = chromeStyle(
+        size: pointer ? 12.5 : 14,
+        line: pointer ? 16 : 20,
+        weight: chosen ? AppWeight.medium : AppWeight.regular,
+        color: chosen
+            ? palette.textPrimary
+            : enabled
+            ? palette.textSecondary
+            : palette.textTertiary.withValues(alpha: 0.6),
       );
+      final style = switch (styleFor) {
+        final styleFor? => base.merge(styleFor(option)),
+        null => base,
+      };
       return Semantics(
         button: true,
         selected: chosen,
@@ -817,98 +1033,76 @@ class SettingsSegmented<T> extends StatelessWidget {
         child: InkWell(
           key: keyFor(option),
           onTap: enabled && !chosen ? () => onSelected(option) : null,
-          borderRadius: BorderRadius.circular(AppRadii.control),
+          borderRadius: BorderRadius.circular(pointer ? 5 : 7),
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 140),
             curve: Curves.easeOutCubic,
-            height: pointer ? 26 : 30,
+            height: pointer ? 20 : 28,
             alignment: Alignment.center,
-            padding: EdgeInsets.symmetric(horizontal: pointer ? 10 : 8),
+            padding: const EdgeInsets.symmetric(horizontal: 10),
             decoration: BoxDecoration(
-              color: chosen ? palette.segmentSelected : null,
-              borderRadius: BorderRadius.circular(AppRadii.control),
+              color: chosen ? raised : null,
+              borderRadius: BorderRadius.circular(pointer ? 5 : 7),
               border: chosen && palette.increasedContrast
-                  ? Border.all(color: palette.accent)
+                  ? Border.all(color: palette.selectedBorder)
+                  : null,
+              boxShadow: chosen && light
+                  ? const [
+                      BoxShadow(
+                        color: Color(0x1A000000),
+                        offset: Offset(0, 1),
+                        blurRadius: 2,
+                      ),
+                      BoxShadow(color: Color(0x0F000000), spreadRadius: 0.5),
+                    ]
                   : null,
             ),
-            // A phone's label shrinks a little rather than losing letters.
-            child: pointer
-                ? label
-                : FittedBox(fit: BoxFit.scaleDown, child: label),
+            child: Text(
+              labelFor(option),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: style,
+            ),
           ),
         ),
       );
     }
 
     return Container(
-      width: pointer ? width : null,
       padding: const EdgeInsets.all(2),
       decoration: BoxDecoration(
         color: palette.controlBackground,
-        borderRadius: BorderRadius.circular(AppRadii.control),
+        borderRadius: BorderRadius.circular(pointer ? 7 : 9),
         border: palette.increasedContrast
             ? Border.all(color: palette.controlBorder)
             : null,
       ),
+      // A touch control fills the width it is given, and at the end of a
+      // row, where nothing bounds it, takes the width of its words.
       child: InkLayer(
-        child: fitted
-            ? Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  for (final option in options) ...[
-                    if (option != options.first) const SizedBox(width: 2),
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final fill = !pointer && constraints.hasBoundedWidth;
+            return Row(
+              mainAxisSize: fill ? MainAxisSize.max : MainAxisSize.min,
+              children: [
+                for (final option in options) ...[
+                  if (option != options.first) const SizedBox(width: 2),
+                  if (fill)
+                    Expanded(child: segment(option))
+                  else
                     Flexible(child: segment(option)),
-                  ],
                 ],
-              )
-            : LayoutBuilder(
-                builder: (context, constraints) {
-                  // Options share the track equally, unless a phone's share is
-                  // too narrow for a label: then each is as wide as its label.
-                  final scaler = MediaQuery.textScalerOf(context);
-                  final base = DefaultTextStyle.of(context).style;
-                  int measure(T option) {
-                    final painter = TextPainter(
-                      text: TextSpan(
-                        text: labelFor(option),
-                        style: base.merge(labelStyle(option)),
-                      ),
-                      textDirection: TextDirection.ltr,
-                      textScaler: scaler,
-                      maxLines: 1,
-                    )..layout();
-                    final width = painter.width.ceil() + 16;
-                    painter.dispose();
-                    return width;
-                  }
-
-                  final widths = [
-                    for (final option in options) pointer ? 1 : measure(option),
-                  ];
-                  final share =
-                      (constraints.maxWidth - 2 * (options.length - 1)) /
-                      options.length;
-                  final even =
-                      pointer || widths.every((width) => width <= share);
-                  return Row(
-                    children: [
-                      for (final (index, option) in options.indexed) ...[
-                        if (index > 0) const SizedBox(width: 2),
-                        Expanded(
-                          flex: even ? 1 : widths[index],
-                          child: segment(option),
-                        ),
-                      ],
-                    ],
-                  );
-                },
-              ),
+              ],
+            );
+          },
+        ),
       ),
     );
   }
 }
 
-/// A value stepped down or up a notch at a time: note text size.
+/// A value stepped down or up a notch at a time: − 100% +.
 class SettingsStepper extends StatelessWidget {
   const SettingsStepper({
     super.key,
@@ -926,9 +1120,10 @@ class SettingsStepper extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
-    final height = AppPlatform.hasPointer ? 30.0 : 34.0;
+    final pointer = AppPlatform.hasPointer;
+    final height = SettingsMetrics.controlHeight;
     Widget step(
-      KapyIconData icon,
+      KapyIconData glyph,
       String tooltip,
       Key key,
       VoidCallback? onTap,
@@ -937,14 +1132,14 @@ class SettingsStepper extends StatelessWidget {
       child: InkWell(
         key: key,
         onTap: onTap,
-        borderRadius: BorderRadius.circular(AppRadii.control),
+        borderRadius: BorderRadius.circular(6),
         child: SizedBox(
-          width: 30,
-          height: height - 2,
+          width: pointer ? 26 : 46,
+          height: height,
           child: Center(
             child: KapyIcon(
-              icon,
-              size: 14,
+              glyph,
+              size: pointer ? 13 : 16,
               color: onTap == null
                   ? palette.textTertiary.withValues(alpha: 0.5)
                   : palette.textSecondary,
@@ -953,55 +1148,62 @@ class SettingsStepper extends StatelessWidget {
         ),
       ),
     );
-    return Container(
-      height: height,
-      decoration: BoxDecoration(
-        color: palette.wellBackground,
-        borderRadius: BorderRadius.circular(AppRadii.control),
-        border: Border.all(color: palette.controlBorder),
+    final text = Text(
+      label,
+      textAlign: TextAlign.center,
+      maxLines: 1,
+      style: chromeStyle(
+        size: pointer ? 12.5 : SettingsMetrics.titleSize,
+        line: pointer ? 16 : SettingsMetrics.titleLine,
+        weight: AppWeight.regular,
+        color: pointer ? palette.textPrimary : palette.textTertiary,
+        tabular: true,
       ),
-      child: InkLayer(
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            step(
-              KapyIcons.removeRounded,
-              'Smaller',
-              const ValueKey('stepper-down'),
-              onDecrease,
+    );
+    final minus = step(
+      KapyIcons.removeRounded,
+      'Smaller',
+      const ValueKey('stepper-down'),
+      onDecrease,
+    );
+    final plus = step(
+      KapyIcons.addRounded,
+      'Larger',
+      const ValueKey('stepper-up'),
+      onIncrease,
+    );
+    if (!pointer) {
+      return Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          text,
+          const SizedBox(width: 10),
+          Material(
+            color: palette.controlBackground,
+            borderRadius: BorderRadius.circular(AppRadii.pill),
+            clipBehavior: Clip.antiAlias,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                minus,
+                Container(width: 1, height: 16, color: palette.separator),
+                plus,
+              ],
             ),
-            Container(
-              constraints: const BoxConstraints(minWidth: 44),
-              height: height - 2,
-              alignment: Alignment.center,
-              padding: const EdgeInsets.symmetric(horizontal: 10),
-              decoration: BoxDecoration(
-                border: Border.symmetric(
-                  vertical: BorderSide(color: palette.controlBorder),
-                ),
-              ),
-              child: Text(
-                label,
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontFamily: AppFonts.ui,
-                  fontFamilyFallback: AppFonts.uiFallback,
-                  fontSize: 12,
-                  fontWeight: AppWeight.font(AppWeight.regular),
-                  fontVariations: AppWeight.wght(AppWeight.regular),
-                  fontFeatures: const [FontFeature.tabularFigures()],
-                  color: palette.textPrimary,
-                ),
-              ),
-            ),
-            step(
-              KapyIcons.addRounded,
-              'Larger',
-              const ValueKey('stepper-up'),
-              onIncrease,
-            ),
-          ],
-        ),
+          ),
+        ],
+      );
+    }
+    return Material(
+      color: palette.controlBackground,
+      borderRadius: BorderRadius.circular(6),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          minus,
+          SizedBox(width: 42, child: text),
+          plus,
+        ],
       ),
     );
   }
@@ -1073,22 +1275,86 @@ class _PiePainter extends CustomPainter {
       old.fraction != fraction || old.fill != fill || old.track != track;
 }
 
-/// The switch at the end of a toggle row. A capsule 36 × 16, accent when on
-/// and the off track when off, with a white knob. The row around it is the
-/// control; this shows which way it is set, and rings itself in the accent
-/// when it is focused.
+/// The switch at the end of a toggle row: a capsule 32 × 18 with a round
+/// white knob, orange when on and the fill with a quiet ring when off. The
+/// row around it is the control; this shows which way it is set, and rings
+/// itself in the focus colour, outside a gap, when it is focused.
 class SettingsSwitch extends StatelessWidget {
   const SettingsSwitch({super.key, required this.value, this.enabled = true});
 
   final bool value;
   final bool enabled;
 
-  static const double width = 36;
-  static const double height = 16;
+  static double get width =>
+      AppPlatform.isAndroid ? 52 : (AppPlatform.hasPointer ? 32 : 51);
+  static double get height =>
+      AppPlatform.isAndroid ? 32 : (AppPlatform.hasPointer ? 18 : 31);
+
+  /// Android's own: an outlined track with a small grey thumb when off, and a
+  /// filled one whose larger thumb carries a check when on.
+  Widget _android(BuildContext context) {
+    final palette = context.palette;
+    final outline = palette.textTertiary;
+    return Semantics(
+      toggled: value,
+      enabled: enabled,
+      child: Opacity(
+        opacity: enabled ? 1 : 0.45,
+        child: AnimatedContainer(
+          key: const ValueKey('compact-switch-indicator'),
+          duration: const Duration(milliseconds: 140),
+          curve: Curves.easeOutCubic,
+          width: width,
+          height: height,
+          decoration: BoxDecoration(
+            color: value ? palette.accentFill : palette.controlBackground,
+            borderRadius: BorderRadius.circular(height / 2),
+            border: Border.all(
+              color: value ? palette.accentFill : outline,
+              width: 2,
+            ),
+          ),
+          child: AnimatedAlign(
+            duration: const Duration(milliseconds: 140),
+            curve: Curves.easeOutCubic,
+            alignment: value ? Alignment.centerRight : Alignment.centerLeft,
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 140),
+              curve: Curves.easeOutCubic,
+              margin: EdgeInsets.symmetric(horizontal: value ? 2 : 6),
+              width: value ? 24 : 16,
+              height: value ? 24 : 16,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: value ? palette.onAccent : outline,
+                shape: BoxShape.circle,
+              ),
+              child: value
+                  ? KapyIcon(
+                      KapyIcons.checkRounded,
+                      size: 16,
+                      color: palette.accentFill,
+                    )
+                  : null,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
+    if (AppPlatform.isAndroid) return _android(context);
     final palette = context.palette;
+    final dark = palette.brightness == Brightness.dark;
+    final width = SettingsSwitch.width;
+    final height = SettingsSwitch.height;
+    final knob = height - 4;
+    final ring = Color.alphaBlend(
+      palette.textTertiary.withValues(alpha: dark ? 0.7 : 0.75),
+      palette.controlBackground,
+    );
     return Semantics(
       toggled: value,
       enabled: enabled,
@@ -1099,50 +1365,268 @@ class SettingsSwitch extends StatelessWidget {
             final node = Focus.of(context);
             return ListenableBuilder(
               listenable: node,
-              builder: (context, _) {
-                final focused = node.hasFocus;
-                return Opacity(
-                  opacity: enabled ? 1 : 0.45,
-                  child: AnimatedContainer(
-                    key: const ValueKey('compact-switch-indicator'),
+              builder: (context, _) => Opacity(
+                opacity: enabled ? 1 : 0.45,
+                child: AnimatedContainer(
+                  key: const ValueKey('compact-switch-indicator'),
+                  duration: const Duration(milliseconds: 140),
+                  curve: Curves.easeOutCubic,
+                  width: width,
+                  height: height,
+                  padding: const EdgeInsets.all(2),
+                  decoration: BoxDecoration(
+                    color: value
+                        ? palette.accentFill
+                        : palette.controlBackground,
+                    borderRadius: BorderRadius.circular(height / 2),
+                    border: value
+                        ? null
+                        : Border.all(
+                            color: ring,
+                            strokeAlign: BorderSide.strokeAlignInside,
+                          ),
+                    boxShadow: node.hasFocus
+                        ? [
+                            BoxShadow(
+                              color: palette.cardBackground,
+                              spreadRadius: 2,
+                            ),
+                            BoxShadow(color: palette.accent, spreadRadius: 4),
+                          ]
+                        : null,
+                  ),
+                  child: AnimatedAlign(
                     duration: const Duration(milliseconds: 140),
                     curve: Curves.easeOutCubic,
-                    width: width,
-                    height: height,
-                    padding: const EdgeInsets.all(1.75),
-                    foregroundDecoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(height / 2),
-                      border: Border.all(
-                        color: focused ? palette.accent : Colors.transparent,
-                        width: 1.5,
-                        strokeAlign: BorderSide.strokeAlignOutside,
-                      ),
-                    ),
-                    decoration: BoxDecoration(
-                      color: value
-                          ? palette.accentFill
-                          : palette.switchTrackOff,
-                      borderRadius: BorderRadius.circular(height / 2),
-                    ),
-                    child: AnimatedAlign(
-                      duration: const Duration(milliseconds: 140),
-                      curve: Curves.easeOutCubic,
-                      alignment: value
-                          ? Alignment.centerRight
-                          : Alignment.centerLeft,
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          color: palette.switchThumb,
-                          borderRadius: BorderRadius.circular(6.25),
-                        ),
-                        child: const SizedBox(width: 20.5, height: 12.5),
+                    alignment: value
+                        ? Alignment.centerRight
+                        : Alignment.centerLeft,
+                    child: Container(
+                      width: value ? knob : knob - 2,
+                      height: value ? knob : knob - 2,
+                      decoration: BoxDecoration(
+                        color: palette.switchThumb,
+                        shape: BoxShape.circle,
+                        boxShadow: const [
+                          BoxShadow(
+                            color: Color(0x4D000000),
+                            offset: Offset(0, 1),
+                            blurRadius: 2,
+                          ),
+                        ],
                       ),
                     ),
                   ),
-                );
-              },
+                ),
+              ),
             );
           },
+        ),
+      ),
+    );
+  }
+}
+
+/// Asks before an action that deletes or can't be undone. Beside a pointer
+/// it drops from the top of Settings as a sheet; on a phone the same words
+/// open as an alert. The body says what goes and what stays, and the button
+/// repeats the action's name. Esc or Cancel says no.
+///
+/// [field], when given, is what must be filled before the action can be
+/// taken, such as the email Delete account asks for; [ready] says whether it
+/// has been.
+Future<bool> showSettingsConfirm(
+  BuildContext context, {
+  required String title,
+  required String body,
+  required String action,
+  String cancel = 'Cancel',
+  bool destructive = true,
+  Key? actionKey,
+  Widget? field,
+  ValueListenable<bool>? ready,
+}) async {
+  final sheet = _SettingsConfirm(
+    title: title,
+    body: body,
+    action: action,
+    cancel: cancel,
+    destructive: destructive,
+    actionKey: actionKey,
+    field: field,
+    ready: ready,
+  );
+  final result = AppPlatform.hasPointer
+      ? await showGeneralDialog<bool>(
+          context: context,
+          barrierDismissible: true,
+          barrierLabel: cancel,
+          barrierColor: const Color(0x33000000),
+          transitionDuration: const Duration(milliseconds: 160),
+          pageBuilder: (context, _, _) => SafeArea(
+            child: Align(
+              alignment: Alignment.topCenter,
+              child: Padding(
+                padding: const EdgeInsets.only(top: 64),
+                child: sheet,
+              ),
+            ),
+          ),
+          transitionBuilder: (context, animation, _, child) {
+            final curved = CurvedAnimation(
+              parent: animation,
+              curve: Curves.easeOutCubic,
+            );
+            return FadeTransition(
+              opacity: curved,
+              child: SlideTransition(
+                position: Tween(
+                  begin: const Offset(0, -0.04),
+                  end: Offset.zero,
+                ).animate(curved),
+                child: child,
+              ),
+            );
+          },
+        )
+      : await showDialog<bool>(context: context, builder: (_) => sheet);
+  return result ?? false;
+}
+
+class _SettingsConfirm extends StatelessWidget {
+  const _SettingsConfirm({
+    required this.title,
+    required this.body,
+    required this.action,
+    required this.cancel,
+    required this.destructive,
+    required this.actionKey,
+    required this.field,
+    required this.ready,
+  });
+
+  final String title;
+  final String body;
+  final String action;
+  final String cancel;
+  final bool destructive;
+  final Key? actionKey;
+  final Widget? field;
+  final ValueListenable<bool>? ready;
+
+  static const _red = Color(0xFFC93B36);
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final dark = palette.brightness == Brightness.dark;
+    final touch = !AppPlatform.hasPointer;
+    final fill = destructive ? _red : palette.accentFill;
+    Widget button(String label, {required bool main, Key? key}) {
+      final enabled = ready ?? const AlwaysStoppedAnimation<bool>(true);
+      return ValueListenableBuilder<bool>(
+        valueListenable: main ? enabled : const AlwaysStoppedAnimation(true),
+        builder: (context, on, _) => TextButton(
+          key: key,
+          onPressed: on ? () => Navigator.of(context).pop(main) : null,
+          style: TextButton.styleFrom(
+            minimumSize: Size(0, touch ? 36 : 24),
+            padding: EdgeInsets.symmetric(horizontal: touch ? 16 : 10),
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            backgroundColor: main ? fill : palette.controlBackground,
+            disabledBackgroundColor: main
+                ? fill.withValues(alpha: 0.45)
+                : palette.controlBackground,
+            foregroundColor: main ? Colors.white : palette.textPrimary,
+            disabledForegroundColor: Colors.white.withValues(alpha: 0.7),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(touch ? AppRadii.pill : 6),
+            ),
+          ),
+          child: Text(
+            label,
+            maxLines: 1,
+            style: chromeStyle(
+              size: touch ? 15 : 13,
+              line: touch ? 20 : 16,
+              weight: main ? AppWeight.medium : AppWeight.regular,
+              color: main ? Colors.white : palette.textPrimary,
+            ),
+          ),
+        ),
+      );
+    }
+
+    final field = this.field;
+    return Shortcuts(
+      shortcuts: const {
+        SingleActivator(LogicalKeyboardKey.escape): DismissIntent(),
+      },
+      child: Material(
+        type: MaterialType.transparency,
+        child: Container(
+          key: const ValueKey('settings-confirm'),
+          width: touch ? 320 : 420,
+          padding: const EdgeInsets.fromLTRB(20, 20, 20, 16),
+          decoration: BoxDecoration(
+            color: touch ? palette.cardBackground : palette.sidebarBackground,
+            borderRadius: BorderRadius.circular(touch ? 18 : 12),
+            boxShadow: [
+              BoxShadow(
+                color: dark ? const Color(0x8C000000) : const Color(0x29000000),
+                offset: const Offset(0, 12),
+                blurRadius: 32,
+              ),
+              BoxShadow(
+                color: dark ? const Color(0x1FFFFFFF) : const Color(0x1F000000),
+                spreadRadius: 0.5,
+              ),
+            ],
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                title,
+                style: chromeStyle(
+                  size: touch ? 17 : 15,
+                  line: touch ? 22 : 20,
+                  weight: AppWeight.semibold,
+                  color: palette.textPrimary,
+                ),
+              ),
+              const SizedBox(height: 12),
+              Text(
+                body,
+                style: chromeStyle(
+                  size: touch ? 15 : 13,
+                  line: touch ? 21 : 19,
+                  weight: AppWeight.regular,
+                  color: palette.textSecondary,
+                ),
+              ),
+              if (field != null) ...[const SizedBox(height: 12), field],
+              const SizedBox(height: 18),
+              Wrap(
+                alignment: WrapAlignment.end,
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  button(
+                    cancel,
+                    main: false,
+                    key: const ValueKey('settings-confirm-cancel'),
+                  ),
+                  button(
+                    action,
+                    main: true,
+                    key: actionKey ?? const ValueKey('settings-confirm-action'),
+                  ),
+                ],
+              ),
+            ],
+          ),
         ),
       ),
     );

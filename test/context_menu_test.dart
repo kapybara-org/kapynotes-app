@@ -1,5 +1,7 @@
-import 'package:flutter/foundation.dart';
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/ui/context_menu.dart';
 import 'package:kapy_notes/ui/editor/editor_context_menu.dart';
@@ -50,6 +52,14 @@ void main() {
             .first,
       );
       expect(surface.color, palette.menuBackground);
+      final shape = surface.shape! as RoundedRectangleBorder;
+      expect(shape.borderRadius, BorderRadius.circular(AppRadii.menu));
+      expect(
+        shape.side,
+        palette.menuEdge,
+        reason: 'a card-coloured menu keeps a hairline ring over the note',
+      );
+      expect(palette.menuEdge.width, 1);
       expect(
         find.descendant(
           of: find.byType(KapyContextMenuSurface),
@@ -57,18 +67,31 @@ void main() {
             (widget) =>
                 widget is DecoratedBox &&
                 widget.decoration is BoxDecoration &&
-                listEquals(
-                  (widget.decoration as BoxDecoration).boxShadow,
-                  palette.menuShadow,
-                ),
+                ((widget.decoration as BoxDecoration).boxShadow?.isNotEmpty ??
+                    false),
           ),
         ),
-        findsOneWidget,
-        reason: 'a menu over a card of its own fill has its shadow',
+        findsNothing,
+        reason: 'menus are flat',
       );
       expect(Theme.of(inside).hoverColor, palette.menuHighlight);
     });
   }
+
+  test('in a 400 px window a click near the middle still leaves a menu room '
+      'for its longest label, up to 280', () {
+    const narrow = Size(400, 600);
+    final layout = KapyMenuLayout(
+      position: const Offset(200, 100),
+      mediaPadding: EdgeInsets.zero,
+    );
+    final laid = layout
+        .getConstraintsForChild(BoxConstraints.tight(narrow))
+        .constrain(const Size(280, 300));
+    expect(laid.width, 280);
+    final placed = layout.getPositionForChild(narrow, laid) & laid;
+    expect(placed, (Offset.zero & narrow).deflate(8).intersect(placed));
+  });
 
   test('a menu that fits opens down and right from the pointer', () {
     expect(
@@ -141,6 +164,124 @@ void main() {
     );
   });
 
+  group('a note row menu leaves its row uncovered', () {
+    const list = Rect.fromLTRB(76, 0, 420, 800);
+    const row = Rect.fromLTRB(112, 100, 403, 154);
+
+    Rect placeAround(Offset at, Rect avoid, {Size size = menu}) {
+      const tall = Size(800, 800);
+      final layout = KapyMenuLayout(
+        position: at,
+        mediaPadding: EdgeInsets.zero,
+        preferredBounds: list,
+        avoidBounds: avoid,
+      );
+      final laid = layout
+          .getConstraintsForChild(BoxConstraints.tight(tall))
+          .constrain(size);
+      return layout.getPositionForChild(tall, laid) & laid;
+    }
+
+    test('it opens below the row, and keeps to the list', () {
+      final placed = placeAround(const Offset(200, 127), row);
+      expect(placed.top, row.bottom + 4);
+      expect(placed.overlaps(row), isFalse);
+      expect(list.intersect(placed), placed);
+    });
+
+    test('where the list ends below the row too soon it opens above the row '
+        'instead', () {
+      const low = Rect.fromLTRB(112, 600, 403, 654);
+      final placed = placeAround(const Offset(200, 627), low);
+      expect(placed.bottom, low.top - 4);
+      expect(placed.overlaps(low), isFalse);
+    });
+
+    test('with room on neither side it stays whole at the pointer', () {
+      const middle = Rect.fromLTRB(112, 380, 403, 434);
+      final placed = placeAround(
+        const Offset(200, 407),
+        middle,
+        size: const Size(200, 700),
+      );
+      expect(placed.top, 92);
+      expect(placed.height, 700);
+    });
+
+    test('a list narrower than the menu holds its left edge and lets the '
+        'menu run on to the right', () {
+      const narrow = Rect.fromLTRB(76, 0, 226, 800);
+      final layout = KapyMenuLayout(
+        position: const Offset(200, 127),
+        mediaPadding: EdgeInsets.zero,
+        preferredBounds: narrow,
+        avoidBounds: row,
+      );
+      final laid = layout
+          .getConstraintsForChild(BoxConstraints.tight(const Size(800, 800)))
+          .constrain(const Size(232, 282));
+      expect(
+        layout.getPositionForChild(const Size(800, 800), laid).dx,
+        greaterThanOrEqualTo(narrow.left),
+      );
+    });
+
+    test('with no row to avoid, nothing moves', () {
+      final plain = KapyMenuLayout(
+        position: const Offset(200, 127),
+        mediaPadding: EdgeInsets.zero,
+        preferredBounds: list,
+      );
+      expect(plain.getPositionForChild(const Size(800, 800), menu).dy, 127);
+    });
+  });
+
+  group('what a menu opens stays in the pane the menu was in', () {
+    const pane = Rect.fromLTRB(76, 0, 352, 800);
+    const picker = Size(248, 110);
+
+    Offset where(MenuSpot spot, {Size size = picker}) {
+      final layout = PopoverAtSpot(spot, mediaPadding: EdgeInsets.zero);
+      return layout.getPositionForChild(const Size(400, 800), size);
+    }
+
+    test('a list wider than its menu is shifted back into the pane', () {
+      final spot = (
+        bounds: const Rect.fromLTWH(80, 189, 232, 282),
+        corner: Alignment.topRight,
+        within: pane,
+      );
+      expect(where(spot).dx, 76);
+    });
+
+    test('a list that hangs from the pane keeps its corner', () {
+      final spot = (
+        bounds: const Rect.fromLTWH(95, 189, 232, 282),
+        corner: Alignment.topRight,
+        within: pane,
+      );
+      expect(where(spot).dx, 79);
+    });
+
+    test('a pane narrower than the list holds its left edge', () {
+      final spot = (
+        bounds: const Rect.fromLTWH(80, 189, 232, 282),
+        corner: Alignment.topRight,
+        within: const Rect.fromLTRB(76, 0, 150, 800),
+      );
+      expect(where(spot).dx, 76);
+    });
+
+    test('with no pane it is kept in the window alone', () {
+      final spot = (
+        bounds: const Rect.fromLTWH(80, 189, 232, 282),
+        corner: Alignment.topRight,
+        within: null,
+      );
+      expect(where(spot).dx, 64);
+    });
+  });
+
   testWidgets(
     'the editor menu near the bottom-right keeps a corner at its anchor, '
     'so the pointer rests on no item',
@@ -201,6 +342,47 @@ void main() {
       );
     },
   );
+
+  testWidgets('only a note row menu takes the board width, and any other '
+      'menu fits its lines', (tester) async {
+    AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
+    addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+    late BuildContext context;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: KapyTheme.dark(),
+        home: Scaffold(
+          body: Builder(
+            builder: (inside) {
+              context = inside;
+              return const SizedBox.expand();
+            },
+          ),
+        ),
+      ),
+    );
+    Future<double> width([double minWidth = 144]) async {
+      unawaited(
+        showKapyContextMenu<String>(
+          context: context,
+          globalPosition: const Offset(100, 100),
+          items: const [
+            PopupMenuItem(value: 'copy', height: 32, child: Text('Copy')),
+          ],
+          minWidth: minWidth,
+        ),
+      );
+      await tester.pumpAndSettle();
+      final menu = find.byKey(const ValueKey('kapy-context-menu'));
+      final size = tester.getSize(menu).width;
+      Navigator.of(context).pop();
+      await tester.pumpAndSettle();
+      return size;
+    }
+
+    expect(await width(), lessThan(232));
+    expect(await width(KapyContextMenuSurface.rowMenuWidth), 232);
+  });
 }
 
 void _noop() {}

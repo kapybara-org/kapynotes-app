@@ -34,7 +34,10 @@ enum ShortcutAction {
   toggleResults,
   toggleAlwaysOnTop,
   toggleKapyAi,
+  newKapyChat,
   deleteNote,
+  printNote,
+  exportNote,
   openSettings,
   zoomIn,
   zoomOut,
@@ -53,6 +56,7 @@ enum ShortcutAction {
   formatChecklist,
   recordVoiceNote,
   pasteAsPlainText,
+  importNotes,
 }
 
 extension ShortcutActionCopy on ShortcutAction {
@@ -86,7 +90,10 @@ extension ShortcutActionCopy on ShortcutAction {
     ShortcutAction.toggleResults => 'Toggle results',
     ShortcutAction.toggleAlwaysOnTop => 'Keep window on top',
     ShortcutAction.toggleKapyAi => 'Open or close Kapy AI',
+    ShortcutAction.newKapyChat => 'New Kapy AI chat',
     ShortcutAction.deleteNote => 'Archive current note',
+    ShortcutAction.printNote => 'Print',
+    ShortcutAction.exportNote => 'Export',
     ShortcutAction.openSettings => 'Open settings',
     ShortcutAction.zoomIn => 'Zoom in',
     ShortcutAction.zoomOut => 'Zoom out',
@@ -105,6 +112,7 @@ extension ShortcutActionCopy on ShortcutAction {
     ShortcutAction.formatChecklist => 'Checklist',
     ShortcutAction.recordVoiceNote => 'Record a voice note',
     ShortcutAction.pasteAsPlainText => 'Paste as plain text',
+    ShortcutAction.importNotes => 'Import notes',
   };
 
   String get description => switch (this) {
@@ -149,15 +157,20 @@ extension ShortcutActionCopy on ShortcutAction {
       'Float the window over other apps, or let it fall behind again',
     ShortcutAction.toggleKapyAi =>
       'Ask about your notes in a panel beside the page, or put it away',
+    ShortcutAction.newKapyChat =>
+      'Start a new Kapy AI chat about the note you are in, ready to type',
     ShortcutAction.deleteNote =>
       'Move the note you are editing to Archived Notes, or delete it for good '
           'if it is already there',
+    ShortcutAction.printNote =>
+      'Print the note you are in, or save it as a PDF',
+    ShortcutAction.exportNote =>
+      'Save the note you are in as a PDF, Word document, Markdown or plain text',
     ShortcutAction.openSettings => 'Open Settings',
     ShortcutAction.zoomIn => 'Make everything in the window one step larger',
     ShortcutAction.zoomOut => 'Make everything in the window one step smaller',
     ShortcutAction.resetZoom => 'Return the window to its usual size',
-    ShortcutAction.openCamera =>
-      'Take a photo or record a video for the note',
+    ShortcutAction.openCamera => 'Take a photo or record a video for the note',
     ShortcutAction.insertImage => 'Choose a picture or take a photo',
     ShortcutAction.insertVideo => 'Choose a video to play in the note',
     ShortcutAction.insertFile =>
@@ -179,6 +192,7 @@ extension ShortcutActionCopy on ShortcutAction {
       'Start recording into this note, or stop the one running',
     ShortcutAction.pasteAsPlainText =>
       'Paste only the words, without the formatting they came with',
+    ShortcutAction.importNotes => 'Bring in notes and tasks from other apps',
   };
 
   /// Registered with the operating system rather than the widget tree, so it
@@ -239,28 +253,9 @@ class ShortcutBinding {
         : label.toUpperCase();
   }
 
-  String get displayLabel {
-    if (AppPlatform.isMacOS) {
-      return [
-        if (meta) 'Cmd',
-        if (control) 'Ctrl',
-        if (alt) 'Option',
-        if (shift) 'Shift',
-        keyLabel,
-      ].join(' + ');
-    }
-    return [
-      if (control) 'Ctrl',
-      if (alt) 'Alt',
-      if (shift) 'Shift',
-      if (meta) AppPlatform.isLinux ? 'Super' : 'Win',
-      keyLabel,
-    ].join(' + ');
-  }
-
-  /// The binding as a keycap prints it: ⌘F, and ⌃⌥⇧⌘ in the order a Mac's
-  /// menus list them, with ⌫ and ⌦ for its two delete keys as they print
-  /// them too, or Ctrl+F elsewhere.
+  /// The binding as a keycap, a tooltip or a sentence names it: ⌘F, and ⌃⌥⇧⌘
+  /// in the order a Mac's menus list them, with ⌫ and ⌦ for its two delete
+  /// keys as they print them too, or Ctrl+F elsewhere.
   String get keycapLabel {
     if (AppPlatform.isMacOS) {
       return [
@@ -275,7 +270,26 @@ class ShortcutBinding {
         },
       ].join();
     }
-    return displayLabel.replaceAll(' + ', '+');
+    return [
+      if (control) 'Ctrl',
+      if (alt) 'Alt',
+      if (shift) 'Shift',
+      if (meta) AppPlatform.isLinux ? 'Super' : 'Win',
+      keyLabel,
+    ].join('+');
+  }
+
+  /// The modifier names someone might type to find this chord, beside the
+  /// glyphs [keycapLabel] prints: Cmd or Command on a Mac where it prints ⌘.
+  List<String> get modifierWords {
+    final mac = AppPlatform.isMacOS;
+    return [
+      if (control) ...['Ctrl', 'Control'],
+      if (alt) ...[mac ? 'Option' : 'Alt', if (mac) 'Alt'],
+      if (shift) 'Shift',
+      if (meta)
+        ...mac ? ['Cmd', 'Command'] : [AppPlatform.isLinux ? 'Super' : 'Win'],
+    ];
   }
 
   Map<String, Object?> toJson() => {
@@ -326,7 +340,7 @@ class ShortcutPrefs extends ChangeNotifier {
     // shipped defaults are a safe answer for that brief window; [load] then
     // replaces them with the user's saved choices and notifies listeners.
     _bindings = {
-      for (final action in ShortcutAction.values) action: defaultFor(action),
+      for (final action in ShortcutAction.values) action: ?defaultFor(action),
     };
   }
 
@@ -361,7 +375,7 @@ class ShortcutPrefs extends ChangeNotifier {
       for (final action in ShortcutAction.values)
         if (_saved(saved, action) != _unbound)
           action:
-              ShortcutBinding.fromJson(_saved(saved, action)) ??
+              ?ShortcutBinding.fromJson(_saved(saved, action)) ??
               defaultFor(action),
     };
     final repicked = saved[_repickedKey];
@@ -385,8 +399,17 @@ class ShortcutPrefs extends ChangeNotifier {
       final replacement = defaultFor(action);
       // Unless something else already answers to the new default. An old
       // default that still works beats two actions on one chord — and a
-      // system-wide one would swallow the other's key outright.
-      if (conflictFor(action, replacement) != null) continue;
+      // system-wide one would swallow the other's key outright. Link's K is
+      // the exception: it is Search's now, so with Shift+K taken as well,
+      // Link waits in Settings with no key rather than take K back.
+      if (replacement == null || conflictFor(action, replacement) != null) {
+        if (action == ShortcutAction.formatLink &&
+            conflictFor(action, current) != null) {
+          _bindings.remove(action);
+          migrated = true;
+        }
+        continue;
+      }
       _bindings[action] = replacement;
       migrated = true;
     }
@@ -491,8 +514,9 @@ class ShortcutPrefs extends ChangeNotifier {
         ),
       ],
       // Cmd/Ctrl+F, when this was the sidebar's find field, which Find in
-      // note answers to now. Then Cmd/Ctrl+K, which it shared with Link and
-      // which Link now keeps. See [defaultFor].
+      // note answers to now. Then Cmd/Ctrl+Shift+F, while Cmd/Ctrl+K was
+      // Link's alone. Search is back on K, Link is on Shift+K, and Shift+F
+      // stays as Search's second key. See [defaultFor] and [searchAlias].
       ShortcutAction.findNotes => [
         ShortcutBinding(
           logicalKey: LogicalKeyboardKey.keyF,
@@ -500,6 +524,12 @@ class ShortcutPrefs extends ChangeNotifier {
           meta: useMeta,
           control: !useMeta,
         ),
+        searchAlias,
+      ],
+      // Cmd/Ctrl+K, which Search shared while words were selected. A new
+      // note's title is selected as the caret lands in it, so K there made a
+      // link rather than opening Search. See [defaultFor].
+      ShortcutAction.formatLink => [
         ShortcutBinding(
           logicalKey: LogicalKeyboardKey.keyK,
           physicalKey: PhysicalKeyboardKey.keyK,
@@ -565,6 +595,29 @@ class ShortcutPrefs extends ChangeNotifier {
     return null;
   }
 
+  /// Search's second key, Shift+F beside Find in note's F, which it was on
+  /// from 1.35.0 until K came back. Only the default has it: a person who
+  /// moved Search, or cleared it, is left with the key they chose, and one
+  /// who gave Shift+F to something else keeps that.
+  static ShortcutBinding get searchAlias => ShortcutBinding(
+    logicalKey: LogicalKeyboardKey.keyF,
+    physicalKey: PhysicalKeyboardKey.keyF,
+    meta: AppPlatform.isMacOS,
+    control: !AppPlatform.isMacOS,
+    shift: true,
+  );
+
+  /// [searchAlias] while Search is still on its default and nothing else holds
+  /// that chord, otherwise null.
+  ShortcutBinding? get findNotesAlias {
+    final alias = searchAlias;
+    return bindingFor(ShortcutAction.findNotes) ==
+                defaultFor(ShortcutAction.findNotes) &&
+            conflictFor(ShortcutAction.findNotes, alias) == null
+        ? alias
+        : null;
+  }
+
   void update(ShortcutAction action, ShortcutBinding binding) {
     if (_bindings[action] == binding) return;
     _bindings[action] = binding;
@@ -585,7 +638,7 @@ class ShortcutPrefs extends ChangeNotifier {
 
   void resetAll() {
     _bindings = {
-      for (final action in ShortcutAction.values) action: defaultFor(action),
+      for (final action in ShortcutAction.values) action: ?defaultFor(action),
     };
     _repicked = {};
     _persist();
@@ -610,7 +663,8 @@ class ShortcutPrefs extends ChangeNotifier {
     alt: true,
   );
 
-  static ShortcutBinding defaultFor(ShortcutAction action) {
+  /// Null for an action that ships with no key.
+  static ShortcutBinding? defaultFor(ShortcutAction action) {
     final useMeta = AppPlatform.isMacOS;
     return switch (action) {
       // Registered system-wide, so for as long as this app runs, every other
@@ -688,15 +742,13 @@ class ShortcutPrefs extends ChangeNotifier {
         meta: useMeta,
         control: !useMeta,
       ),
-      // Find in note's F with Shift, as editors and other notes apps
-      // search everything: F finds, and Shift widens it to every note. Not
-      // K, which every editor keeps for Link, so one chord means one thing.
+      // The key a command menu answers to, as Notion's and every editor's
+      // does, wherever the caret is. [searchAlias] opens it as well.
       ShortcutAction.findNotes => ShortcutBinding(
-        logicalKey: LogicalKeyboardKey.keyF,
-        physicalKey: PhysicalKeyboardKey.keyF,
+        logicalKey: LogicalKeyboardKey.keyK,
+        physicalKey: PhysicalKeyboardKey.keyK,
         meta: useMeta,
         control: !useMeta,
-        shift: true,
       ),
       // What finds in a page or a document in every app.
       ShortcutAction.findInNote => ShortcutBinding(
@@ -873,13 +925,21 @@ class ShortcutPrefs extends ChangeNotifier {
         alt: !useMeta,
         shift: !useMeta,
       ),
-      // J sits under the right hand beside K, which Link takes, and nothing
-      // here or in the editor binds it.
+      // J sits under the right hand beside K, which Search takes, and
+      // nothing here or in the editor binds it.
       ShortcutAction.toggleKapyAi => ShortcutBinding(
         logicalKey: LogicalKeyboardKey.keyJ,
         physicalKey: PhysicalKeyboardKey.keyJ,
         meta: useMeta,
         control: !useMeta,
+      ),
+      // Shift on the key that opens Kapy AI, so the pair is learnt together.
+      ShortcutAction.newKapyChat => ShortcutBinding(
+        logicalKey: LogicalKeyboardKey.keyJ,
+        physicalKey: PhysicalKeyboardKey.keyJ,
+        meta: useMeta,
+        control: !useMeta,
+        shift: true,
       ),
       // What the machine itself uses to take a row out of a list: Cmd+Delete
       // in the Finder and in Apple's own Notes, Shift+Delete in Explorer.
@@ -897,6 +957,13 @@ class ShortcutPrefs extends ChangeNotifier {
             : PhysicalKeyboardKey.delete,
         meta: useMeta,
         shift: !useMeta,
+      ),
+      // The key every app prints with.
+      ShortcutAction.printNote => ShortcutBinding(
+        logicalKey: LogicalKeyboardKey.keyP,
+        physicalKey: PhysicalKeyboardKey.keyP,
+        meta: useMeta,
+        control: !useMeta,
       ),
       ShortcutAction.openSettings => ShortcutBinding(
         logicalKey: LogicalKeyboardKey.comma,
@@ -993,11 +1060,14 @@ class ShortcutPrefs extends ChangeNotifier {
         meta: useMeta,
         control: !useMeta,
       ),
+      // Shift on Search's K, as Slack and Linear put link when K opens
+      // their own command menus. See [_supersededDefaults].
       ShortcutAction.formatLink => ShortcutBinding(
         logicalKey: LogicalKeyboardKey.keyK,
         physicalKey: PhysicalKeyboardKey.keyK,
         meta: useMeta,
         control: !useMeta,
+        shift: true,
       ),
       ShortcutAction.formatBullets => ShortcutBinding(
         logicalKey: LogicalKeyboardKey.keyB,
@@ -1030,6 +1100,11 @@ class ShortcutPrefs extends ChangeNotifier {
         control: !useMeta,
         shift: true,
       ),
+      // Occasional, so it spends no chord. Settings can give it one.
+      ShortcutAction.importNotes => null,
+      // Occasional too, and the free chords near it read as something else:
+      // Cmd+Shift+S is Save As elsewhere and Cmd+Shift+E nothing at all.
+      ShortcutAction.exportNote => null,
     };
   }
 }

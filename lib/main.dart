@@ -1,9 +1,11 @@
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:window_manager/window_manager.dart';
 
 import 'ai/kapy_chat_book.dart';
+import 'ai/kapy_memory.dart';
 import 'ai/open_router.dart';
 import 'app.dart';
 import 'audio/noise_removal.dart';
@@ -21,8 +23,8 @@ import 'core/font_licenses.dart';
 import 'core/platform.dart';
 import 'core/quick_capture.dart';
 import 'core/region_time.dart';
+import 'core/startup_log.dart';
 import 'core/window_placement.dart';
-import 'data/day_tabs.dart';
 import 'data/folders.dart';
 import 'data/note_days.dart';
 import 'data/layout_prefs.dart';
@@ -33,12 +35,14 @@ import 'data/shortcut_prefs.dart';
 import 'data/tags.dart';
 import 'data/task_library.dart';
 import 'data/update_checker.dart';
+import 'data/usage_counts.dart';
 import 'speech/sherpa_transcriber.dart';
 import 'speech/speech_api.dart';
 import 'sync/account.dart';
 import 'sync/auth_api.dart';
 import 'sync/config.dart';
 import 'sync/key_store.dart';
+import 'sync/mcp_web_api.dart';
 import 'sync/sync_api.dart';
 import 'sync/sync_state.dart';
 
@@ -48,6 +52,7 @@ Future<void> main([List<String> args = const []]) async {
   } else {
     WidgetsFlutterBinding.ensureInitialized();
   }
+  StartupLog.mark('main');
   QuickCapture.startedWith(args);
   registerFontLicenses();
   registerVadLicense();
@@ -92,9 +97,10 @@ Future<void> main([List<String> args = const []]) async {
   final tags = TagStore(store);
   final folders = FolderStore(store);
   final days = NoteDayStore(store);
-  final dayTabs = DayTabsStore(store);
   // Kapy AI's chats: on this device, and synced while signed in with Pro.
   final chats = KapyChatBook(store, ready: () => notes.isLoaded);
+  // What Kapy AI remembers: on this device, and synced while signed in.
+  final memories = KapyMemories(store);
   if (AppPlatform.isIOS) {
     unawaited(
       moveEntries(defaultSecureStore(), [
@@ -120,14 +126,20 @@ Future<void> main([List<String> args = const []]) async {
           tags: tags,
           folders: folders,
           days: days,
-          dayTabs: dayTabs,
           chats: chats,
+          memories: memories,
         )
       : null;
   // Built here rather than inside Account so that a build with no
   // transcription in it simply never sets this, and the queue never runs.
   account?.speechApiFor = (token) =>
       HttpSpeechApi(baseUrl: Uri.parse(kApiBaseUrl), token: () async => token);
+  account?.mcpWebFor = (token) => HttpMcpWebApi(
+    baseUrl: Uri.parse(kApiBaseUrl),
+    token: () async => token,
+    deviceId: syncState.deviceId,
+    keyGeneration: () => syncState.keyGeneration,
+  );
   if (account != null) {
     // Whichever store this build can take money through. The desktop builds
     // ship outside any store and take none, but still get the server's answer
@@ -176,12 +188,14 @@ Future<void> main([List<String> args = const []]) async {
       windowManager.ensureInitialized(),
       RegionTime.refresh(),
     ]);
+    StartupLog.mark('notes-loaded');
     prefs.load();
     shortcuts.load();
     if (WidgetsBinding.instance case final AppZoomBinding binding) {
       binding.follow(prefs.zoomListenable);
     }
     await _configureWindow(prefs);
+    StartupLog.mark('show-requested');
     desktopIntegration = DesktopIntegration(layoutPrefs: prefs);
   } else {
     // One channel call, so the first frame already writes times and weeks
@@ -203,10 +217,18 @@ Future<void> main([List<String> args = const []]) async {
       tags: tags,
       folders: folders,
       days: days,
-      dayTabs: dayTabs,
       chats: chats,
+      memories: memories,
       // Here, where no test runs: see KapyNotesApp.deepLinks.
       deepLinks: DeepLinks.platform(),
+      usage: UsageCounts.allowedInThisBuild
+          ? UsageCounts(
+              store: store,
+              prefs: prefs,
+              api: HttpUsageCountApi(baseUrl: Uri.parse(kApiBaseUrl)),
+              version: () async => (await PackageInfo.fromPlatform()).version,
+            )
+          : null,
     ),
   );
 
@@ -216,7 +238,11 @@ Future<void> main([List<String> args = const []]) async {
   // is anything the user can see at the moment the window appears. runApp
   // has already queued the frame by this line, so the replies land after it.
   if (desktopIntegration != null) {
-    unawaited(desktopIntegration.initialize(shortcuts));
+    unawaited(
+      desktopIntegration
+          .initialize(shortcuts)
+          .whenComplete(() => StartupLog.mark('desktop-ready')),
+    );
   }
   unawaited(tags.load());
   unawaited(folders.load());
@@ -225,7 +251,9 @@ Future<void> main([List<String> args = const []]) async {
 Future<void> _configureWindow(LayoutPrefs prefs) async {
   final options = WindowOptions(
     size: prefs.windowSize,
-    minimumSize: LayoutPrefs.minimumWindowSize,
+    // Linux gets it from DesktopIntegration, through its runner: the plugin's
+    // own call is the one that loses 52 px of it (LinuxDesktop.setMinimumSize).
+    minimumSize: AppPlatform.isLinux ? null : LayoutPrefs.minimumWindowSize,
     title: 'Kapy Notes',
     backgroundColor: Colors.transparent,
     skipTaskbar: false,
@@ -239,6 +267,7 @@ Future<void> _configureWindow(LayoutPrefs prefs) async {
   );
 
   await windowManager.waitUntilReadyToShow(options);
+  StartupLog.mark('window-ready');
   await placeInitialDesktopWindow(prefs);
   await windowManager.show();
   await windowManager.focus();

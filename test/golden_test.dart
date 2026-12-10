@@ -3,12 +3,14 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter/gestures.dart' show PointerDeviceKind, kSecondaryButton;
-import 'package:flutter/services.dart' show LogicalKeyboardKey;
+import 'package:flutter/services.dart'
+    show LogicalKeyboardKey, MethodCall, StandardMethodCodec;
 import 'package:image/image.dart' as img;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/testing.dart';
+import 'package:kapy_notes/ai/kapy_ai.dart';
 import 'package:kapy_notes/app.dart';
 import 'package:kapy_notes/billing/billing.dart';
 import 'package:kapy_notes/core/appearance.dart';
@@ -17,7 +19,6 @@ import 'package:kapy_notes/data/auto_titles.dart';
 import 'package:kapy_notes/data/folders.dart';
 import 'package:kapy_notes/data/layout_prefs.dart';
 import 'package:kapy_notes/data/note.dart';
-import 'package:kapy_notes/data/day_tabs.dart';
 import 'package:kapy_notes/data/note_days.dart';
 import 'package:kapy_notes/data/note_drawing.dart';
 import 'package:kapy_notes/data/notes_store.dart';
@@ -40,11 +41,12 @@ import 'package:kapy_notes/ui/app_logo.dart';
 import 'package:kapy_notes/ui/editor/note_editor.dart';
 import 'package:kapy_notes/ui/note_tabs.dart' show NoteTabRow;
 import 'package:kapy_notes/ui/notes_list.dart' show PhoneCardFace;
-import 'package:kapy_notes/ui/sidebar.dart' show NoteRow;
+import 'package:kapy_notes/ui/sidebar.dart' show NoteRow, Sidebar;
 import 'package:package_info_plus/package_info_plus.dart';
 
 import 'app_test.dart' show MemoryStore, openNoteBody;
 import 'billing/billing_fakes.dart';
+import 'fake_kapy_ai.dart';
 import 'fake_update_installer.dart';
 import 'support/note_driver.dart';
 import 'support/store_updates.dart';
@@ -76,6 +78,11 @@ final _goldenNow = DateTime(2026, 9, 1, 15, 38);
 /// tasks of notes added one after another keep that order rather than
 /// tying and falling back to their random ids.
 var _goldenTaskNow = _goldenNow;
+
+/// The notes' clock: [_goldenNow] unless a fixture moves it on, so notes made
+/// one after another keep that order in a day's first row rather than tying
+/// and falling back to their random ids.
+var _goldenNotesNow = _goldenNow;
 final _goldenRatesFetchedAt = DateTime(2026, 9, 2, 12);
 
 /// Renders the whole app at a fixed size for visual review.
@@ -121,12 +128,17 @@ Future<void> pumpForGolden(
   /// "Update and restart". Implies [updateAvailable].
   bool updateReady = false,
   bool firstRun = false,
+
+  /// With [firstRun], the first-run steps open over the welcome note.
+  bool onboarding = false,
+
+  /// The account the app is given, made over its store and notes.
+  Account Function(MemoryStore store, NotesStore notes)? accountFor,
   bool sidebarVisible = true,
   bool withPinnedNote = false,
 
   /// Drawings in the store, the newest pinned, for the Drawings space.
   bool withDrawings = false,
-  bool cards = true,
 
   /// Tasks on the rail, read from the notes' checklist lines.
   bool withTasks = false,
@@ -144,9 +156,6 @@ Future<void> pumpForGolden(
   /// The notes' own days, for Tasks' Later row.
   NoteDayStore? days,
 
-  /// The order a person gave a day's tabs, and their pins.
-  DayTabsStore? dayTabs,
-
   /// M01's Today: three notes written this morning, one holding a
   /// recording, one a checklist and a tag, one words alone.
   bool withTodayRows = false,
@@ -159,9 +168,12 @@ Future<void> pumpForGolden(
   /// Settings has its account, its sharing and every one of its categories.
   bool signedIn = false,
 
-  /// What a phone's store says, for About & updates. Left out, a phone makes
-  /// its own, which hears nothing back in a test.
+  /// What a phone's store says, for About & updates. Left out, a phone's
+  /// store says nothing.
   StoreUpdates? storeUpdates,
+
+  /// Kapy AI, for the images that show it.
+  KapyAi? kapyAi,
 
   /// Which build the image is of.
   ///
@@ -185,6 +197,7 @@ Future<void> pumpForGolden(
   // These images document the app in use rather than the moment it is
   // installed; the welcome goldens below ask for that moment by name.
   if (!firstRun) store.data[Onboarding.storeKey] = Onboarding.welcomeRevision;
+  if (!onboarding) store.data[Onboarding.setupKey] = true;
   store.data['rates.v1'] = RateSnapshot(
     base: 'USD',
     date: '01 Sep 2026',
@@ -267,9 +280,10 @@ Future<void> pumpForGolden(
     if (updateReady) await updates.checkIfDue();
   }
 
+  _goldenNotesNow = _goldenNow;
   final notes = NotesStore(
     store,
-    now: () => _goldenNow,
+    now: () => _goldenNotesNow,
     blobs: withImages || withImageStore ? _imageStore : null,
   );
   final prefs = LayoutPrefs(store);
@@ -387,7 +401,6 @@ Future<void> pumpForGolden(
   // opened at least once. A new install starts with it closed, which is what
   // the first-launch images ask for.
   if (prefs.sidebarVisible != sidebarVisible) prefs.toggleSidebar();
-  prefs.noteCards = cards;
   if (withDrawings) _seedDrawings(notes);
   if (withNote) {
     final note = notes.create();
@@ -398,12 +411,15 @@ Future<void> pumpForGolden(
     }
     if (withPinnedNote) {
       notes.togglePinned(note.id);
+      _goldenNotesNow = _goldenNow.add(const Duration(milliseconds: 1));
       notes.create(body: 'Today\nFollow up on the launch checklist');
     }
   }
   // Publish the cached rates without going near the network.
   rates.loadCache();
-  final account = signedIn ? await _signIn(tester, store, notes) : null;
+  final account = signedIn
+      ? await _signIn(tester, store, notes)
+      : accountFor?.call(store, notes);
 
   await tester.pumpWidget(
     KapyNotesApp(
@@ -414,12 +430,14 @@ Future<void> pumpForGolden(
       shortcuts: shortcuts,
       account: account,
       updates: updates,
-      storeUpdates: storeUpdates,
+      storeUpdates:
+          storeUpdates ??
+          (AppPlatform.isMobile ? quietStoreUpdates(store) : null),
       tags: goldenTags,
       folders: goldenFolders,
       days: withDays ? goldenDays : days,
-      dayTabs: dayTabs,
       tasks: tasks,
+      kapyAi: kapyAi,
       titleModel: _GoldenTitles(),
     ),
   );
@@ -430,9 +448,13 @@ Future<void> pumpForGolden(
     unawaited(tester.binding.reassembleApplication());
     await tester.pump();
   }
-  // The mark is decoded at the size it is drawn, which is a cache entry of
-  // its own: warming the asset itself leaves the first image to draw it
-  // without one, and so an image that depends on which test ran before.
+  await warmAppLogo(tester);
+}
+
+/// The mark is decoded at the size it is drawn, which is a cache entry of
+/// its own: warming the asset itself leaves the first image to draw it
+/// without one, and so an image that depends on which test ran before.
+Future<void> warmAppLogo(WidgetTester tester) async {
   await tester.runAsync(
     () => Future.wait([
       for (final image in tester.widgetList<Image>(find.byType(Image)))
@@ -922,6 +944,32 @@ void main() {
     );
   });
 
+  for (final brightness in Brightness.values) {
+    testWidgets('desktop ${brightness.name} note menu with Export', (
+      tester,
+    ) async {
+      await pumpForGolden(
+        tester,
+        size: const Size(760, 520),
+        brightness: brightness,
+      );
+      await tester.tap(find.byKey(const ValueKey('page-more')));
+      await tester.pumpAndSettle();
+      await expectLater(
+        find.byType(KapyNotesApp),
+        matchesGoldenFile('goldens/desktop_${brightness.name}_note_menu.png'),
+      );
+      await tester.tap(find.byKey(const ValueKey('page-more-export')));
+      await tester.pumpAndSettle();
+      await expectLater(
+        find.byType(KapyNotesApp),
+        matchesGoldenFile(
+          'goldens/desktop_${brightness.name}_export_chooser.png',
+        ),
+      );
+    });
+  }
+
   /// The archive with something in it, which is the only place a note can be
   /// thrown away for good. Two images: the resting state, and picking.
   Future<void> fillAndOpenArchive(WidgetTester tester) async {
@@ -950,6 +998,7 @@ void main() {
       brightness: Brightness.dark,
     );
     await fillAndOpenArchive(tester);
+    expect(find.text('Archived Notes'), findsNothing);
     await expectLater(
       find.byType(KapyNotesApp),
       matchesGoldenFile('goldens/desktop_dark_archive.png'),
@@ -1097,6 +1146,9 @@ void main() {
       'Flat move\ndeposit = 2000 eur\nrent 1200\nfood 300\nboxes = 4 kg\ntotal',
     );
     await tester.pumpAndSettle();
+    // The view snaps back up as the note shortens rather than springing back
+    // over half a second, so the caret's blink is given that half second.
+    await tester.pump(const Duration(milliseconds: 500));
     await expectLater(
       find.byType(KapyNotesApp),
       matchesGoldenFile('goldens/desktop_dark_money_total.png'),
@@ -1125,29 +1177,36 @@ void main() {
     );
   });
 
-  // Mon 31 picked, so its notes are the tabs and the notice offers Undo, in a
-  // window then narrowed to 820, where the list beside the page leaves it
-  // 408. The notice centres on the page, clear of the list's Notes and
-  // Folders switch, which it covered when it centred on the window.
-  testWidgets('desktop dark narrow, a notice beside the notes list', (
-    tester,
-  ) async {
-    await pumpForGolden(
-      tester,
-      size: const Size(1280, 800),
-      brightness: Brightness.dark,
-      withWeek: true,
-    );
-    await tester.tap(find.byKey(const ValueKey('day-strip-2026-8-31')));
-    await tester.pumpAndSettle();
-    tester.view.physicalSize = const Size(820, 800);
-    await tester.pumpAndSettle();
-    expect(find.text("Opened yesterday's 3 notes"), findsOneWidget);
-    await expectLater(
-      find.byType(KapyNotesApp),
-      matchesGoldenFile('goldens/desktop_dark_narrow_notice.png'),
-    );
-  });
+  // Sun 30 picked, a day with no notes: no tabs, and the day's own page
+  // with its name and New note in the middle, in the full window and in one
+  // narrowed to 820, where the list beside the page leaves it 408.
+  for (final brightness in Brightness.values) {
+    for (final (width, room) in const [(1280.0, 'wide'), (820.0, 'narrow')]) {
+      testWidgets('desktop ${brightness.name} $room, a day with no notes', (
+        tester,
+      ) async {
+        await pumpForGolden(
+          tester,
+          size: const Size(1280, 800),
+          brightness: brightness,
+          withWeek: true,
+          withDays: true,
+        );
+        await tester.tap(find.byKey(const ValueKey('day-strip-2026-8-30')));
+        await tester.pumpAndSettle();
+        tester.view.physicalSize = Size(width, 800);
+        await tester.pumpAndSettle();
+        expect(find.text('Sunday, 30 August'), findsOneWidget);
+        expect(find.byType(NoteTabRow), findsNothing);
+        await expectLater(
+          find.byType(KapyNotesApp),
+          matchesGoldenFile(
+            'goldens/desktop_${brightness.name}_${room}_day_page.png',
+          ),
+        );
+      });
+    }
+  }
 
   testWidgets('desktop dark compact header hover', (tester) async {
     await pumpForGolden(
@@ -1250,7 +1309,6 @@ void main() {
       brightness: Brightness.dark,
       withNote: false,
       withDrawings: true,
-      cards: false,
     );
     await _openDrawings(tester, open: 'Garden plan');
     await expectLater(
@@ -1259,17 +1317,142 @@ void main() {
     );
   });
 
-  testWidgets('desktop dark drawings, none yet and none open', (tester) async {
+  for (final brightness in Brightness.values) {
+    final b = brightness.name;
+    testWidgets('desktop $b drawings, none yet and none open', (tester) async {
+      await pumpForGolden(
+        tester,
+        size: const Size(1100, 720),
+        brightness: brightness,
+        withNote: false,
+      );
+      await _openDrawings(tester);
+      await expectLater(
+        find.byType(KapyNotesApp),
+        matchesGoldenFile('goldens/desktop_${b}_drawings_empty.png'),
+      );
+    });
+
+    testWidgets('desktop $b drawings, none yet, the list hidden', (
+      tester,
+    ) async {
+      await pumpForGolden(
+        tester,
+        size: const Size(1100, 720),
+        brightness: brightness,
+        withNote: false,
+        sidebarVisible: false,
+      );
+      await _openDrawings(tester);
+      await expectLater(
+        find.byType(KapyNotesApp),
+        matchesGoldenFile('goldens/desktop_${b}_drawings_none_hidden.png'),
+      );
+    });
+
+    testWidgets('desktop $b drawings, none open, the list hidden', (
+      tester,
+    ) async {
+      await pumpForGolden(
+        tester,
+        size: const Size(1100, 720),
+        brightness: brightness,
+        withDrawings: true,
+        sidebarVisible: false,
+      );
+      await _openDrawings(tester);
+      await expectLater(
+        find.byType(KapyNotesApp),
+        matchesGoldenFile('goldens/desktop_${b}_drawings_page.png'),
+      );
+    });
+  }
+
+  // Every empty page says what belongs there and offers the next step, with
+  // the list beside it or hidden (KAP-673).
+  for (final brightness in Brightness.values) {
+    final b = brightness.name;
+    for (final hidden in [false, true]) {
+      final h = hidden ? '_hidden' : '';
+      testWidgets(
+        'desktop $b Shared, nothing shared yet${hidden ? ', the list hidden' : ''}',
+        (tester) async {
+          await pumpForGolden(
+            tester,
+            size: const Size(1100, 720),
+            brightness: brightness,
+            withNote: false,
+            signedIn: true,
+            sidebarVisible: !hidden,
+          );
+          await tester.tap(find.byKey(const ValueKey('rail-shared')));
+          await tester.pumpAndSettle();
+          await expectLater(
+            find.byType(KapyNotesApp),
+            matchesGoldenFile('goldens/desktop_${b}_shared_empty$h.png'),
+          );
+        },
+      );
+    }
+
+    testWidgets('desktop $b Tasks, none yet, the list hidden', (tester) async {
+      await pumpForGolden(
+        tester,
+        size: const Size(1100, 720),
+        brightness: brightness,
+        withNote: false,
+        withTasks: true,
+        sidebarVisible: false,
+      );
+      await tester.tap(find.byKey(const ValueKey('rail-tasks')));
+      await tester.pumpAndSettle();
+      await expectLater(
+        find.byType(KapyNotesApp),
+        matchesGoldenFile('goldens/desktop_${b}_tasks_empty_hidden.png'),
+      );
+    });
+
+    testWidgets('phone $b Drawings, none yet', (tester) async {
+      await pumpForGolden(
+        tester,
+        size: const Size(393, 852),
+        brightness: brightness,
+        platform: TargetPlatform.iOS,
+        withNote: false,
+      );
+      final back = find.byKey(const ValueKey('note-back'));
+      if (back.evaluate().isNotEmpty) {
+        await tester.tap(back);
+        await tester.pumpAndSettle();
+      }
+      await tester.tap(find.byKey(const ValueKey('home-title-folders')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('folders-drawings-tile')));
+      await tester.pumpAndSettle();
+      await expectLater(
+        find.byType(KapyNotesApp),
+        matchesGoldenFile('goldens/iphone_${b}_drawings_empty.png'),
+      );
+    });
+  }
+
+  testWidgets('desktop dark Archive, empty, the list hidden', (tester) async {
     await pumpForGolden(
       tester,
       size: const Size(1100, 720),
       brightness: Brightness.dark,
-      withNote: false,
     );
-    await _openDrawings(tester);
+    await tester.tap(find.byKey(const ValueKey('notes-view')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('notes-filter-archive')));
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    goldenPrefs.toggleSidebar();
+    await tester.pumpAndSettle();
     await expectLater(
       find.byType(KapyNotesApp),
-      matchesGoldenFile('goldens/desktop_dark_drawings_empty.png'),
+      matchesGoldenFile('goldens/desktop_dark_archive_empty_hidden.png'),
     );
   });
 
@@ -1381,6 +1564,84 @@ void main() {
     await tester.pumpAndSettle();
   });
 
+  // KAPY-75: a note's tab carried off the row onto Personal in the tree: the
+  // folder under the pointer lit, the card with the note's name following the
+  // pointer, and the tab left faint where it is. Let go, the toast says where
+  // the note went, and the tab stays open.
+  for (final brightness in [Brightness.dark, Brightness.light]) {
+    testWidgets('desktop ${brightness.name} folders, a tab dragged onto a '
+        'folder', (tester) async {
+      await pumpForGolden(
+        tester,
+        size: const Size(1440, 900),
+        brightness: brightness,
+        withNote: false,
+      );
+      final folders = goldenFolders;
+      final work = folders.create('Work')!;
+      final clients = folders.create('Clients', parentId: work.id)!;
+      final personal = folders.create('Personal')!;
+      final ids = <String, String>{};
+      for (final (body, folder) in [
+        ('Call with Arjun\nPricing page by Friday', clients),
+        ('Gym plan\nVoice note', personal),
+        ('Dentist\nThursday 4pm', null),
+        ('Lisbon budget\n180 EUR + 232 EUR', null),
+      ]) {
+        final note = goldenNotes.create(body: body);
+        ids[note.title] = note.id;
+        if (folder != null) folders.file([note.id], folder.id);
+      }
+      goldenPrefs
+        ..setFolderOpen(work.id, true)
+        ..setFolderOpen(clients.id, true);
+      await tester.pumpAndSettle();
+      for (final title in ['Lisbon budget', 'Dentist']) {
+        await tester.tap(
+          find.descendant(
+            of: find.byType(Sidebar),
+            matching: find.byWidgetPredicate(
+              (widget) => widget is NoteRow && widget.note.id == ids[title],
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+      }
+      goldenPrefs.foldersShown = true;
+      await tester.pumpAndSettle();
+      final drag = await tester.startGesture(
+        tester.getCenter(
+          find.descendant(
+            of: find.byType(NoteTabRow),
+            matching: find.text('Dentist'),
+          ),
+        ),
+        kind: PointerDeviceKind.mouse,
+      );
+      await drag.moveBy(const Offset(0, 60));
+      await tester.pump();
+      await drag.moveTo(
+        tester.getCenter(find.byKey(ValueKey('folder-${personal.id}'))),
+      );
+      await tester.pumpAndSettle();
+      await expectLater(
+        find.byType(KapyNotesApp),
+        matchesGoldenFile(
+          'goldens/desktop_${brightness.name}_folders_tab_drag.png',
+        ),
+      );
+      await drag.up();
+      await tester.pumpAndSettle();
+      expect(goldenFolders.tree.folderOf(ids['Dentist']!), personal.id);
+      await expectLater(
+        find.byType(KapyNotesApp),
+        matchesGoldenFile(
+          'goldens/desktop_${brightness.name}_folders_tab_moved.png',
+        ),
+      );
+    });
+  }
+
   // r5's folder in a tab (26IU-0) with KAPY-72's Add notes beside it (d1): a
   // note's tab and the folder's in front, the page with the folder inside as
   // a card and the notes at any depth, the folder marked in the tree, and the
@@ -1446,11 +1707,50 @@ void main() {
     );
   });
 
+  // Mon 31, a day with notes, its tabs all closed while it stays shown: the
+  // day's page lists its notes, each a click from opening, over New note,
+  // rather than looking like a day with none (KAPY-153).
+  for (final brightness in Brightness.values) {
+    testWidgets('desktop ${brightness.name}, a day with notes and no tab', (
+      tester,
+    ) async {
+      await pumpForGolden(
+        tester,
+        size: const Size(1280, 800),
+        brightness: brightness,
+        withWeek: true,
+        withDays: true,
+      );
+      await tester.tap(find.byKey(const ValueKey('day-strip-2026-8-31')));
+      await tester.pumpAndSettle();
+      final listed = find.byWidgetPredicate(
+        (widget) =>
+            widget.key is ValueKey<String> &&
+            (widget.key! as ValueKey<String>).value.startsWith(
+              'day-page-note-',
+            ),
+      );
+      for (var closed = 0; closed < 12 && listed.evaluate().isEmpty; closed++) {
+        final id = tester.widget<NoteTabRow>(find.byType(NoteTabRow)).activeId;
+        await tester.tap(find.byKey(ValueKey('close-tab-$id')));
+        await tester.pumpAndSettle();
+      }
+      expect(find.text('Monday, 31 August'), findsOneWidget);
+      expect(listed, findsWidgets);
+      await expectLater(
+        find.byType(KapyNotesApp),
+        matchesGoldenFile(
+          'goldens/desktop_${brightness.name}_day_page_notes.png',
+        ),
+      );
+    });
+  }
+
   // The pinned cards Paper's 5TS-0 draws: a checklist under a title too
   // long for one line, View all at the heading's end, and amounts in mono.
   // r5's week in row 1, to header r3 and Day cell r2: Mon 31 picked, so its
-  // notes are the tabs, lit in the whole list, with the notice that offers
-  // Undo, and the fill has left today, whose weekday stays sage.
+  // notes are lit in the whole list while the tab and the note stay as they
+  // were, and the fill has left today, whose weekday stays sage.
   for (final brightness in Brightness.values) {
     testWidgets('desktop ${brightness.name} week, a day picked', (
       tester,
@@ -1491,16 +1791,22 @@ void main() {
     );
   });
 
-  /// Mon 31's notes with Gym plan's tab pinned.
-  Future<DayTabsStore> gymPinned() async {
-    final dayTabs = DayTabsStore(MemoryStore());
-    await dayTabs.load();
-    dayTabs.pin(DateTime(2026, 8, 31), ['standup', 'gym', 'books'], 'gym');
-    return dayTabs;
-  }
-
   Finder tabTitled(String title) =>
       find.descendant(of: find.byType(NoteTabRow), matching: find.text(title));
+
+  /// Mon 31 picked, whose own tabs open on Standup notes, Gym plan and Book
+  /// ideas, then Book ideas brought forward and Gym plan's tab pinned from
+  /// its menu.
+  Future<void> openThreePinGym(WidgetTester tester) async {
+    await tester.tap(find.byKey(const ValueKey('day-strip-2026-8-31')));
+    await tester.pumpAndSettle();
+    await tester.tap(tabTitled('Book ideas'));
+    await tester.pumpAndSettle();
+    await tester.tap(tabTitled('Gym plan'), buttons: kSecondaryButton);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Pin tab'));
+    await tester.pumpAndSettle();
+  }
 
   // Mon 31 picked with Gym plan pinned: its tab first, a pin in its icon's
   // place, its × as on any tab, and its menu, opened from the tab's right
@@ -1514,10 +1820,8 @@ void main() {
         size: const Size(1280, 800),
         brightness: brightness,
         withWeek: true,
-        dayTabs: await gymPinned(),
       );
-      await tester.tap(find.byKey(const ValueKey('day-strip-2026-8-31')));
-      await tester.pumpAndSettle();
+      await openThreePinGym(tester);
       final tab = tester.getRect(
         find.ancestor(
           of: tabTitled('Gym plan'),
@@ -1541,10 +1845,9 @@ void main() {
     });
   }
 
-  // The same day after the window narrows to 852, too narrow for its three
-  // tabs beside + and for the strip's days. Gym plan, pinned, stays on the
-  // row though it is the least recently used, and Standup notes folds into
-  // "1 more" in its place.
+  // The same tabs after the window narrows to 852, too narrow for all three
+  // beside + and for the strip's days. Gym plan, pinned, stays on the row
+  // beside Book ideas, the open tab, and Standup notes folds into "1 more".
   testWidgets('desktop dark week, a pinned tab in a narrow window', (
     tester,
   ) async {
@@ -1553,17 +1856,9 @@ void main() {
       size: const Size(1280, 800),
       brightness: Brightness.dark,
       withWeek: true,
-      dayTabs: await gymPinned(),
     );
-    await tester.tap(find.byKey(const ValueKey('day-strip-2026-8-31')));
-    await tester.pumpAndSettle();
+    await openThreePinGym(tester);
     tester.view.physicalSize = const Size(852, 800);
-    await tester.pumpAndSettle();
-    await tester.tap(tabTitled('Standup notes'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('1 more'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Book ideas').last);
     await tester.pumpAndSettle();
     expect(tabTitled('Gym plan'), findsOneWidget);
     expect(tabTitled('Book ideas'), findsOneWidget);
@@ -1595,6 +1890,8 @@ void main() {
       final note = goldenNotes.create(body: body);
       goldenTags.setTags(note.id, [for (final tag in tags) tag.id]);
     }
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Groceries').first);
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('notes-view')));
     await tester.pumpAndSettle();
@@ -1652,6 +1949,8 @@ void main() {
       final note = goldenNotes.create(body: body);
       if (index > 2) goldenNotes.togglePinned(note.id);
     }
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Groceries').first);
     await tester.pumpAndSettle();
     await expectLater(
       find.byType(KapyNotesApp),
@@ -1846,14 +2145,15 @@ void main() {
     );
     await tapSettings(tester);
     await tester.pumpAndSettle();
+    await warmAppLogo(tester);
+    expect(find.byType(AppLogo), findsOneWidget);
     await expectLater(
       find.byType(KapyNotesApp),
       matchesGoldenFile('goldens/desktop_windows_dark_update.png'),
     );
   });
 
-  // The bottom of the Notes pane, where number format and the rates credit
-  // sit.
+  // The bottom of the Notes pane, scrolled to its end.
   testWidgets('desktop dark settings, notes scrolled', (tester) async {
     await pumpForGolden(
       tester,
@@ -1864,7 +2164,15 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('settings-section-notes')));
     await tester.pumpAndSettle();
-    await tester.ensureVisible(find.byKey(const ValueKey('rate-attribution')));
+    final pane = tester.state<ScrollableState>(
+      find
+          .ancestor(
+            of: find.byKey(const ValueKey('paper-setting')),
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    );
+    pane.position.jumpTo(pane.position.maxScrollExtent);
     await tester.pumpAndSettle();
     await expectLater(
       find.byType(KapyNotesApp),
@@ -1903,18 +2211,18 @@ void main() {
       tester
           .widget<Text>(find.byKey(const ValueKey('settings-pane-title')))
           .data,
-      'About & updates',
+      'About',
       reason: 'the tap reached About, so the golden shows its pane',
     );
+    await warmAppLogo(tester);
     await expectLater(
       find.byType(KapyNotesApp),
       matchesGoldenFile('goldens/desktop_dark_settings_about.png'),
     );
   });
 
-  // D13 and D12, the final boards for Settings, at the window they are drawn
-  // in: signed in, so the rail has every category, with the update card and
-  // the version at its foot.
+  // S2 and S3 of p-J-0, the boards for Settings, at the window they are
+  // drawn in: signed in, so the sidebar has every category.
   for (final (pane, brightness) in const [
     ('appearance', Brightness.light),
     ('appearance', Brightness.dark),
@@ -1936,7 +2244,6 @@ void main() {
         'settings-section-account',
         'settings-section-sharing',
         'settings-section-about',
-        'settings-version-status',
       ]) {
         expect(find.byKey(ValueKey(key)), findsOneWidget);
       }
@@ -2005,6 +2312,15 @@ void main() {
         matchesGoldenFile('goldens/phone_${screen}_$name.png'),
       );
 
+      // Wed 2 tapped in the page's week, a day with no notes: the day's own
+      // page under its header, with its name and New note.
+      testWidgets('phone a day with no notes, $name', (tester) async {
+        await pumpPhone(tester, withDays: true);
+        await tapAndSettle(tester, 'day-strip-2026-9-2');
+        expect(find.text('Wednesday, 2 September'), findsOneWidget);
+        await matches('day_page');
+      });
+
       testWidgets('phone first launch, $name', (tester) async {
         await pumpPhone(tester, firstRun: true);
         await matches('first_launch');
@@ -2014,6 +2330,9 @@ void main() {
         // With the store pictures go in, as in the app, so Attach at the
         // start of the bar is drawn as people see it rather than dimmed.
         await pumpPhone(tester, withImageStore: true);
+        tester
+            .state<NoteEditorState>(find.byType(NoteEditor))
+            .beginAppendSession();
         tester.view.viewInsets = FakeViewPadding(bottom: keyboard);
         addTearDown(tester.view.resetViewInsets);
         await tester.pumpAndSettle();
@@ -2056,6 +2375,15 @@ void main() {
         expect(items, orderedEquals([...items]..sort()));
         await matches('page_menu');
       });
+
+      if (phone != 'se') {
+        testWidgets('phone export chooser, $name', (tester) async {
+          await pumpPhone(tester);
+          await tapAndSettle(tester, 'page-more');
+          await tapAndSettle(tester, 'page-more-export');
+          await matches('export_chooser');
+        });
+      }
 
       testWidgets('phone notes home, $name', (tester) async {
         await pumpPhone(tester);
@@ -2176,7 +2504,7 @@ void main() {
         await tester.runAsync(goldenTasks.reconcileNow);
         await tester.pumpAndSettle();
         await tapAndSettle(tester, 'note-back');
-        await tapAndSettle(tester, 'home-title-tasks');
+        await tapAndSettle(tester, 'bar-tasks');
         await matches('tasks');
       });
 
@@ -2191,7 +2519,7 @@ void main() {
           await pumpPhone(tester, days: days, withImageStore: withImageStore);
           await seedBoardTasks(tester, days);
           await tapAndSettle(tester, 'note-back');
-          await tapAndSettle(tester, 'home-title-tasks');
+          await tapAndSettle(tester, 'bar-tasks');
         }
 
         testWidgets('phone tasks, searching, $name', (tester) async {
@@ -2210,6 +2538,39 @@ void main() {
           await tapAndSettle(tester, 'tasks-pair-right');
           await tapAndSettle(tester, 'tasks-start');
           await matches('tasks_up_next');
+        });
+
+        // Tasks narrowed to a note: its name over the list opens it.
+        Future<void> narrowToTrip(WidgetTester tester) async {
+          await openBoardTasks(tester);
+          final trip = goldenNotes.notes.firstWhere(
+            (note) => note.title == 'Lisbon trip',
+          );
+          await tapAndSettle(tester, 'tasks-filters');
+          await tapAndSettle(tester, 'tasks-filter-menu-${trip.id}');
+        }
+
+        testWidgets('phone tasks, narrowed to a note, $name', (tester) async {
+          await narrowToTrip(tester);
+          await matches('tasks_note');
+        });
+
+        testWidgets("phone tasks, a task's menu, $name", (tester) async {
+          await narrowToTrip(tester);
+          await tester.longPress(
+            find.text('Book the Sintra train tickets').last,
+          );
+          await tester.pumpAndSettle();
+          await matches('tasks_task_menu');
+        });
+
+        testWidgets("phone tasks, a note's menu, $name", (tester) async {
+          await narrowToTrip(tester);
+          await tester.longPress(
+            find.byKey(const ValueKey('tasks-phone-note-title')),
+          );
+          await tester.pumpAndSettle();
+          await matches('tasks_note_menu');
         });
 
         // M14: a task opened, pushed under the bar, its chart between the
@@ -2264,9 +2625,30 @@ void main() {
       testWidgets('phone drawings, $name', (tester) async {
         await pumpPhone(tester);
         await tapAndSettle(tester, 'note-back');
-        await tapAndSettle(tester, 'bar-folders');
+        await tapAndSettle(tester, 'home-title-folders');
         await tapAndSettle(tester, 'folders-drawings-tile');
         await matches('drawings');
+      });
+
+      // KAP-753: the tree card as 1ZG9-0 draws it, a folder open on a folder
+      // inside it and three notes, each row a finger's height.
+      testWidgets('phone folders, a folder open, $name', (tester) async {
+        await pumpPhone(tester);
+        final testing = goldenFolders.create('testing')!;
+        goldenFolders.create('Trips', parentId: testing.id);
+        goldenFolders.create('Work');
+        goldenFolders.file([
+          for (final body in [
+            'Launch checklist\nPress kit',
+            'Standup notes\nBlocked on review',
+            'Lisbon trip planning in October, flights and stays\nTAP',
+          ])
+            goldenNotes.create(body: body).id,
+        ], testing.id);
+        await tapAndSettle(tester, 'note-back');
+        await tapAndSettle(tester, 'home-title-folders');
+        await tapAndSettle(tester, 'folder-chevron-${testing.id}');
+        await matches('folders_open');
       });
 
       // M16: signed in, with the mode chosen rather than followed, as the
@@ -2280,13 +2662,22 @@ void main() {
         await tapAndSettle(tester, 'phone-account');
         for (final text in [
           'Sam',
-          'Account & sync · Pro',
-          '2 invitations waiting',
+          platform == TargetPlatform.android
+              ? 'Pro · Synced'
+              : 'Account & sync · Pro · Synced',
           "What's new",
           'Version 1.34.0',
         ]) {
           expect(find.text(text), findsOneWidget);
         }
+        expect(
+          find.descendant(
+            of: find.byKey(const ValueKey('settings-section-sharing')),
+            matching: find.text('2'),
+          ),
+          findsOneWidget,
+          reason: 'the two invitations waiting are a badge on Sharing',
+        );
         await matches('settings');
       });
 
@@ -2329,7 +2720,7 @@ void main() {
               find.text(
                 waiting
                     ? 'Version 1.35.5 is out'
-                    : '23 Nov 2026 · You have the latest version',
+                    : 'Released 23 Nov 2026 · You have the latest version',
               ),
               findsOneWidget,
             );
@@ -2364,6 +2755,60 @@ void main() {
           await matches('about_large_text');
         });
       }
+
+      // Home's update notice (KAP-656), a row at the top of the Notes list;
+      // and on Android, once Play has downloaded the update, its Restart and
+      // Settings' own.
+      if (phone != 'se') {
+        Future<StoreUpdates> offered() async {
+          final updates = fakeStoreUpdates(
+            MemoryStore(),
+            releases: aboutReleases(),
+            answer: () async => platform == TargetPlatform.android
+                ? const StoreOffer(build: 47, staleDays: 4)
+                : const StoreOffer(
+                    version: '1.35.5',
+                    released: '2026-11-25T12:00:00Z',
+                  ),
+          );
+          await updates.check();
+          return updates;
+        }
+
+        testWidgets('phone update notice, $name', (tester) async {
+          await pumpPhone(tester, storeUpdates: await offered());
+          await tapAndSettle(tester, 'note-back');
+          expect(
+            find.byKey(const ValueKey('store-update-row')),
+            findsOneWidget,
+          );
+          await matches('update_row');
+        });
+
+        if (phone == 'android' && brightness == Brightness.dark) {
+          testWidgets('phone update downloaded, $name', (tester) async {
+            await pumpPhone(tester, storeUpdates: await offered());
+            await TestDefaultBinaryMessengerBinding
+                .instance
+                .defaultBinaryMessenger
+                .handlePlatformMessage(
+                  StoreUpdates.channel.name,
+                  const StandardMethodCodec().encodeMethodCall(
+                    MethodCall('installState', 'downloaded'),
+                  ),
+                  (_) {},
+                );
+            await tapAndSettle(tester, 'note-back');
+            expect(find.text('Update downloaded'), findsOneWidget);
+            await matches('update_restart');
+
+            await tapAndSettle(tester, 'phone-account');
+            await tapAndSettle(tester, 'settings-section-about');
+            expect(find.text('Restart to update'), findsOneWidget);
+            await matches('about_restart');
+          });
+        }
+      }
     }
   }
 
@@ -2380,6 +2825,10 @@ void main() {
         brightness: brightness,
         platform: TargetPlatform.iOS,
       );
+      tester
+          .state<NoteEditorState>(find.byType(NoteEditor))
+          .beginAppendSession();
+      await tester.pumpAndSettle();
       await expectLater(
         find.byType(KapyNotesApp),
         matchesGoldenFile(
@@ -2411,6 +2860,174 @@ void main() {
   // The whole Tasks window, for its sidebar (Today, Done, From notes, How
   // Tasks works and the credit) and Later, which the page's own images
   // crop out.
+  // The iPhone Duo (KAPY-136, Paper p-E-0): folded, the phone's layout;
+  // opened, the regular one, on its side and upright, in both themes.
+  for (final (window, size, padding) in const [
+    ('folded', Size(466, 678), FakeViewPadding(right: 84, bottom: 34)),
+    ('sideways', Size(951, 669), FakeViewPadding(right: 84, bottom: 34)),
+    ('upright', Size(669, 951), FakeViewPadding(top: 82, bottom: 34)),
+  ]) {
+    for (final brightness in Brightness.values) {
+      final name = '${window}_${brightness.name}';
+
+      Future<void> pumpDuo(WidgetTester tester, {KapyAi? kapyAi}) async {
+        PackageInfo.setMockInitialValues(
+          appName: 'Kapy Notes',
+          packageName: 'com.kapybara.kapynotes',
+          version: '1.36.0',
+          buildNumber: '1',
+          buildSignature: '',
+        );
+        await pumpForGolden(
+          tester,
+          size: size,
+          brightness: brightness,
+          platform: TargetPlatform.iOS,
+          withPinnedNote: true,
+          withTasks: true,
+          withDrawings: true,
+          withYesterday: true,
+          kapyAi: kapyAi,
+        );
+        tester.view.padding = padding;
+        tester.view.viewPadding = padding;
+        await tester.pumpAndSettle();
+        final back = find.byKey(const ValueKey('note-back'));
+        if (back.evaluate().isNotEmpty) {
+          await tester.tap(back);
+          await tester.pumpAndSettle();
+        }
+      }
+
+      Future<void> matches(String screen) => expectLater(
+        find.byType(KapyNotesApp),
+        matchesGoldenFile('goldens/duo_${screen}_$name.png'),
+      );
+
+      testWidgets('Duo home, $name', (tester) async {
+        await pumpDuo(tester);
+        await matches('home');
+      });
+
+      if (window == 'sideways') {
+        testWidgets('Duo kapy_ai, $name', (tester) async {
+          final available = kapyAiAvailable;
+          kapyAiAvailable = true;
+          addTearDown(() => kapyAiAvailable = available);
+          final at = DateTime(2026, 12, 1, 15, 38);
+          final asked = KapyMessage(
+            id: 'q',
+            role: KapyRole.user,
+            text: 'What is left on the launch checklist?',
+            at: at,
+          );
+          final open = KapyChat(
+            id: 'open',
+            title: 'What is left on the launch checklist',
+            createdAt: at,
+            updatedAt: at,
+            model: KapyModel.cloud,
+            messages: [
+              asked,
+              KapyMessage(
+                id: 'a',
+                role: KapyRole.assistant,
+                text: 'Follow up on the launch checklist, from today.',
+                at: at,
+                model: KapyModel.cloud,
+              ),
+            ],
+          );
+          final earlier = KapyChat(
+            id: 'earlier',
+            title: 'Find my notes about Goa',
+            createdAt: at.subtract(const Duration(days: 1)),
+            updatedAt: at.subtract(const Duration(days: 1)),
+            model: KapyModel.cloud,
+          );
+          final ai = FakeKapyAi(pro: true, chatList: [open, earlier])
+            ..set(model: KapyModel.cloud);
+          addTearDown(ai.dispose);
+          await pumpDuo(tester, kapyAi: ai);
+          await tester.tap(find.byKey(const ValueKey('touch-rail-kapyAi')));
+          await tester.pumpAndSettle();
+          ai.openChat(open.id);
+          await tester.pumpAndSettle();
+          await matches('kapy_ai');
+        });
+      }
+
+      if (window == 'folded') continue;
+
+      for (final screen in ['settings', 'tasks', 'folders']) {
+        testWidgets('Duo $screen, $name', (tester) async {
+          await pumpDuo(tester);
+          if (screen == 'folders') {
+            final work = goldenFolders.create('Work')!;
+            final clients = goldenFolders.create('Clients', parentId: work.id)!;
+            goldenFolders.create('Home');
+            goldenFolders.create('Reading');
+            goldenFolders.file([
+              for (final note in goldenNotes.notes)
+                if (note.body.startsWith('Trip') ||
+                    note.body.startsWith('Call'))
+                  note.id,
+            ], clients.id);
+          }
+          await tester.tap(
+            find.byKey(
+              ValueKey(
+                screen == 'settings'
+                    ? 'touch-rail-account'
+                    : 'touch-rail-$screen',
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+          if (screen == 'folders') {
+            await tester.tap(find.text('Work'));
+            await tester.pumpAndSettle();
+            await tester.tap(find.text('Clients'));
+            await tester.pumpAndSettle();
+          }
+          await matches(screen);
+        });
+      }
+    }
+  }
+
+  // What the regular layout leaves as it was (KAP-607): an iPad keeps the
+  // desktop layout, upright and on its side, and so does an iPhone Pro Max
+  // on its side, too short for the regular layout.
+  for (final (name, size, padding) in const [
+    ('ipad_upright', Size(820, 1180), FakeViewPadding(top: 24, bottom: 20)),
+    ('ipad_sideways', Size(1180, 820), FakeViewPadding(top: 24, bottom: 20)),
+    (
+      'iphone_on_its_side',
+      Size(956, 440),
+      FakeViewPadding(left: 62, right: 62, bottom: 21),
+    ),
+  ]) {
+    testWidgets('as before the Duo, $name', (tester) async {
+      await pumpForGolden(
+        tester,
+        size: size,
+        brightness: Brightness.dark,
+        platform: TargetPlatform.iOS,
+        withPinnedNote: true,
+        withTasks: true,
+        withYesterday: true,
+      );
+      tester.view.padding = padding;
+      tester.view.viewPadding = padding;
+      await tester.pumpAndSettle();
+      await expectLater(
+        find.byType(KapyNotesApp),
+        matchesGoldenFile('goldens/as_before_duo_${name}_dark.png'),
+      );
+    });
+  }
+
   group('desktop Tasks (D09)', () {
     Future<void> openTasks(WidgetTester tester) async {
       final days = await boardDays();
@@ -2475,6 +3092,83 @@ void main() {
       await tester.pump(const Duration(seconds: 3));
     });
   });
+
+  // A list's note beside Tasks, and the menus on a task and on a note.
+  for (final brightness in Brightness.values) {
+    final shade = brightness.name;
+    group('desktop Tasks with its note, $shade', () {
+      Future<void> openNote(WidgetTester tester, {Size? size}) async {
+        final days = await boardDays();
+        await pumpForGolden(
+          tester,
+          size: size ?? const Size(1440, 900),
+          brightness: brightness,
+          withTasks: true,
+          withNote: false,
+          platform: TargetPlatform.macOS,
+          days: days,
+        );
+        await seedBoardTasks(tester, days);
+        await tester.tap(find.byKey(const ValueKey('rail-tasks')));
+        await tester.pumpAndSettle();
+        final gotIt = find.byKey(const ValueKey('tasks-got-it'));
+        if (gotIt.evaluate().isNotEmpty) {
+          await tester.tap(gotIt);
+          await tester.pumpAndSettle();
+        }
+        final trip = goldenNotes.notes.firstWhere(
+          (note) => note.title == 'Lisbon trip',
+        );
+        await tester.tap(find.byKey(ValueKey('tasks-filter-${trip.id}')));
+        await tester.pumpAndSettle();
+      }
+
+      Future<void> matches(String screen) => expectLater(
+        find.byType(KapyNotesApp),
+        matchesGoldenFile('goldens/desktop_${shade}_tasks_$screen.png'),
+      );
+
+      testWidgets('the note beside the list', (tester) async {
+        await openNote(tester);
+        await tester.tap(find.byKey(const ValueKey('task-note-toggle')));
+        await tester.pumpAndSettle();
+        await matches('note');
+        await tester.pump(const Duration(seconds: 3));
+      });
+
+      testWidgets('the note over the list in a narrow window', (tester) async {
+        await openNote(tester, size: const Size(1100, 760));
+        await tester.tap(find.byKey(const ValueKey('task-note-toggle')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('task-note-overlay')), findsOneWidget);
+        await matches('note_narrow');
+        await tester.pump(const Duration(seconds: 3));
+      });
+
+      testWidgets("a task's menu", (tester) async {
+        await openNote(tester);
+        await tester.tap(
+          find.text('Book the Sintra train tickets').last,
+          buttons: kSecondaryButton,
+        );
+        await tester.pumpAndSettle();
+        await matches('task_menu');
+      });
+
+      testWidgets("a note's menu in From notes", (tester) async {
+        await openNote(tester);
+        final trip = goldenNotes.notes.firstWhere(
+          (note) => note.title == 'Lisbon trip',
+        );
+        await tester.tap(
+          find.byKey(ValueKey('tasks-filter-${trip.id}')),
+          buttons: kSecondaryButton,
+        );
+        await tester.pumpAndSettle();
+        await matches('note_menu');
+      });
+    });
+  }
 
   group('⌘K menu', () {
     /// The trip notes p-7-0 searches: two notes, two tasks in one of them, a

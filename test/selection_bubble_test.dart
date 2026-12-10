@@ -209,34 +209,36 @@ void main() {
   }
 
   group('the bubble', () {
-    testWidgets('sits over the selection, clear of the lines under it, and '
-        'under it near the top edge', (tester) async {
+    testWidgets('sits under the selection, 9 left of it, clear of the line '
+        'over it, and over it near the bottom edge', (tester) async {
       window(tester);
       await tester.pumpWidget(_app());
       await _show(tester);
-      expect(tester.getRect(_bubble).bottom, 300 - 8);
+      expect(tester.getRect(_bubble).top, 300 + 22 + 6);
+      expect(tester.getRect(_bubble).left, 60 - 9);
       expect(tester.getRect(_bubble).height, 40);
 
-      // Over the selection's first line, centred on it.
+      // Under the selection's last line, from where it starts there.
       await _show(
         tester,
-        above: const Rect.fromLTWH(60, 200, 300, 22),
+        above: const Rect.fromLTWH(140, 200, 220, 22),
         below: const Rect.fromLTWH(60, 230, 100, 22),
       );
-      expect(tester.getRect(_bubble).bottom, 200 - 8);
-      expect(tester.getRect(_bubble).center.dx, closeTo(210, 0.5));
+      expect(tester.getRect(_bubble).top, 230 + 22 + 6);
+      expect(tester.getRect(_bubble).left, 60 - 9);
 
-      // Near the bottom edge, over it still.
-      await _show(tester, above: const Rect.fromLTWH(60, 420, 160, 22));
-      expect(tester.getRect(_bubble).bottom, 420 - 8);
+      // Near the top edge, under it still.
+      await _show(tester, above: const Rect.fromLTWH(60, 20, 160, 22));
+      expect(tester.getRect(_bubble).top, 20 + 22 + 6);
 
-      // With no room over it, under its last line.
+      // With no room under it, over its first line.
       await _show(
         tester,
-        above: const Rect.fromLTWH(60, 20, 160, 22),
-        below: const Rect.fromLTWH(60, 50, 100, 22),
+        above: const Rect.fromLTWH(60, 400, 160, 22),
+        below: const Rect.fromLTWH(60, 430, 100, 22),
       );
-      expect(tester.getRect(_bubble).top, 50 + 22 + 8);
+      expect(tester.getRect(_bubble).bottom, 400 - 6);
+      expect(tester.getRect(_bubble).left, 60 - 9);
     });
 
     testWidgets('Text ▾ opens downward under a bubble that sits under the '
@@ -261,7 +263,7 @@ void main() {
         above: const Rect.fromLTWH(60, 20, 160, 22),
         below: const Rect.fromLTWH(60, 320, 160, 22),
       );
-      expect(tester.getRect(_bubble).top, 320 + 22 + 8);
+      expect(tester.getRect(_bubble).top, 320 + 22 + 6);
       _standalone.toggleBlocks();
       await tester.pumpAndSettle();
       final menu = find.byKey(const ValueKey('selection-block-menu'));
@@ -272,17 +274,19 @@ void main() {
       expect(tester.getRect(menu).bottom, tester.getRect(_bubble).top - 6);
     });
 
-    testWidgets('Text ▾ over a bubble near the top opens under the '
+    testWidgets('Text ▾ under a bubble near the foot opens over the '
         'selection, clear of it', (tester) async {
       window(tester);
       await tester.pumpWidget(_app());
-      await _show(tester, above: const Rect.fromLTWH(60, 60, 160, 22));
-      expect(tester.getRect(_bubble).bottom, 60 - 8);
+      await _show(tester, above: const Rect.fromLTWH(60, 380, 160, 22));
+      expect(tester.getRect(_bubble).top, 380 + 22 + 6);
       _standalone.toggleBlocks();
       await tester.pumpAndSettle();
       expect(
-        tester.getRect(find.byKey(const ValueKey('selection-block-menu'))).top,
-        60 + 22 + 8,
+        tester
+            .getRect(find.byKey(const ValueKey('selection-block-menu')))
+            .bottom,
+        380 - 6,
       );
     });
 
@@ -297,14 +301,13 @@ void main() {
       );
       expect(tester.getRect(_bubble).left, pane.left + 8);
 
-      // Over a selection at the top of the pane it would cover what sits
-      // above the note, so it goes under.
+      // At the top of the pane, under the selection as ever.
       await _show(
         tester,
         above: const Rect.fromLTWH(130, 130, 40, 22),
         within: const Rect.fromLTRB(120, 100, 520, 480),
       );
-      expect(tester.getRect(_bubble).top, 130 + 22 + 8);
+      expect(tester.getRect(_bubble).top, 130 + 22 + 6);
 
       _standalone.toggleBlocks();
       await tester.pumpAndSettle();
@@ -392,7 +395,7 @@ void main() {
         await _show(tester, markdown: false);
         await tester.tap(find.byKey(const ValueKey('selection-block')));
         await tester.pumpAndSettle();
-        final surface = _context.palette.controlBackground;
+        final surface = _context.palette.menuBackground;
         final (rest, hovered) = await hoverOver(
           tester,
           find.byKey(const ValueKey('selection-block-Quote')),
@@ -540,7 +543,7 @@ void main() {
       );
       expect(
         tester.getRect(_bubble).top,
-        moreOrLessEquals(line.dy + 8, epsilon: 0.01),
+        moreOrLessEquals(line.dy + 6, epsilon: 0.01),
       );
 
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
@@ -555,20 +558,22 @@ void main() {
       expect(_bubble, findsNothing);
     });
 
-    testWidgets('sits over the selection, clear of the line written under '
+    testWidgets('sits under the selection, clear of the line written over '
         'it', (tester) async {
       const body = 'Title\nfirst line\nsecond line\nthe words to format\nnext';
       await tester.pumpWidget(_editor(body));
       await tester.pumpAndSettle();
       await _select(tester, 'words');
       final editable = NoteDriver(tester);
-      final selected = editable.boxesFor(_controller(tester).selection).first;
+      final selected = editable.boxesFor(_controller(tester).selection).last;
+      final start = editable.toGlobal(Offset(selected.left, selected.bottom));
       expect(
-        tester.getRect(_bubble).bottom,
-        moreOrLessEquals(
-          editable.toGlobal(Offset(0, selected.top)).dy - 8,
-          epsilon: 0.01,
-        ),
+        tester.getRect(_bubble).top,
+        moreOrLessEquals(start.dy + 6, epsilon: 0.01),
+      );
+      expect(
+        tester.getRect(_bubble).left,
+        moreOrLessEquals(start.dx - 9, epsilon: 0.5),
       );
     });
 
@@ -587,18 +592,18 @@ void main() {
           .toGlobal(
             editable
                 .boxesFor(_controller(tester).selection)
-                .first
+                .last
                 .toRect()
-                .center,
+                .bottomLeft,
           )
           .dx;
       final before = selectedAt();
-      expect(tester.getRect(_bubble).center.dx, closeTo(before, 0.5));
+      expect(tester.getRect(_bubble).left, closeTo(before - 9, 0.5));
 
       _taken.value = const EdgeInsets.only(left: 280);
       await tester.pumpAndSettle();
       expect(selectedAt(), isNot(closeTo(before, 1)));
-      expect(tester.getRect(_bubble).center.dx, closeTo(selectedAt(), 0.5));
+      expect(tester.getRect(_bubble).left, closeTo(selectedAt() - 9, 0.5));
       expect(_controller(tester).selection.isCollapsed, isFalse);
     });
 
@@ -910,6 +915,42 @@ void main() {
       await tester.testTextInput.receiveAction(TextInputAction.done);
       await tester.pumpAndSettle();
       expect(controller.text, 'Read the [site](https://kapynotes.app) today');
+    });
+
+    testWidgets('link: at 400 px the field gives up width, so Link and its '
+        'way back stay in the window', (tester) async {
+      tester.view.physicalSize = const Size(400, 700);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      _taken.value = const EdgeInsets.only(left: 48);
+      addTearDown(() => _taken.value = EdgeInsets.zero);
+      await tester.pumpWidget(_editor('Read the site today'));
+      await tester.pumpAndSettle();
+      await _select(tester, 'today');
+      await _chord(tester, ShortcutAction.formatLink);
+
+      final field = find.byKey(const ValueKey('selection-link-field'));
+      expect(field, findsOneWidget);
+      final pane = tester.getRect(find.byType(NoteEditor));
+      for (final key in [
+        'selection-bubble',
+        'selection-link-apply',
+        'selection-link-cancel',
+      ]) {
+        final rect = tester.getRect(find.byKey(ValueKey(key)));
+        expect(rect.left, greaterThanOrEqualTo(pane.left), reason: key);
+        expect(rect.right, lessThanOrEqualTo(pane.right), reason: key);
+      }
+      expect(tester.getSize(field).width, greaterThan(120));
+      expect(tester.takeException(), isNull);
+
+      await tester.enterText(field, 'https://kapynotes.app');
+      await tester.tap(find.byKey(const ValueKey('selection-link-apply')));
+      await tester.pumpAndSettle();
+      expect(
+        _controller(tester).text,
+        'Read the site [today](https://kapynotes.app)',
+      );
     });
 
     testWidgets('Text ▾ turns the line into a heading or a list', (

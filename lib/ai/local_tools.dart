@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' show Random;
 import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
@@ -8,13 +9,18 @@ import 'package:flutter/foundation.dart';
 import '../core/platform.dart';
 import 'answer_engine.dart';
 import 'kapy_ai.dart';
+import 'server_events.dart';
 import 'tool_helper.dart';
 
 /// Set by macOS in the environment of a sandboxed app, and only then.
 const String appSandboxVariable = 'APP_SANDBOX_CONTAINER_ID';
 
 /// What a check of a local tool found.
-typedef LocalToolCheck = ({KapyAccountStatus status, List<KapyModel> models});
+typedef LocalToolCheck = ({
+  KapyAccountStatus status,
+  KapyToolTrouble? trouble,
+  List<KapyModel> models,
+});
 
 /// A coding agent the person installed and signed in to themselves, run on
 /// this computer as a subprocess: Codex or Claude Code.
@@ -45,11 +51,12 @@ typedef LocalToolCheck = ({KapyAccountStatus status, List<KapyModel> models});
 /// KapyToolRunner.xpc, which builds the same environment, directory,
 /// timeout, cap and kill itself, and offers either tool only when that
 /// helper answers. The arguments are still built here, in one place.
-abstract class LocalTool implements AnswerEngine {
+abstract class LocalTool implements StreamingAnswerEngine {
   KapyAccountKind get kind;
 
   /// Finds the program and asks it whether it is signed in: not connected
-  /// when it is not installed, an error when it is signed out.
+  /// when it is not installed, an error with its [KapyToolTrouble] when it
+  /// cannot be used.
   Future<LocalToolCheck> check();
 }
 
@@ -64,6 +71,16 @@ class _NotInstalled implements Exception {
 /// The program no longer says the version it was vetted at.
 class _VersionChanged implements Exception {
   const _VersionChanged();
+}
+
+/// The program is newer than the one the app has read.
+class _Unsupported implements Exception {
+  const _Unsupported();
+}
+
+/// The program did not finish within the timeout.
+class _TookTooLong extends AnswerFailed {
+  const _TookTooLong(String label) : super('$label took too long to answer.');
 }
 
 abstract class _Cli implements LocalTool {
@@ -189,19 +206,32 @@ abstract class _Cli implements LocalTool {
   @override
   Future<LocalToolCheck> check() async {
     const none = <KapyModel>[];
+    const notFound = (
+      status: KapyAccountStatus.notConnected,
+      trouble: null,
+      models: none,
+    );
+    LocalToolCheck unusable(KapyToolTrouble trouble) =>
+        (status: KapyAccountStatus.error, trouble: trouble, models: none);
     _forget();
     if (!AppPlatform.isDesktop || _helper == null && await _find() == null) {
-      return (status: KapyAccountStatus.notConnected, models: none);
+      return notFound;
     }
     try {
-      if (!await _signedIn()) {
-        return (status: KapyAccountStatus.error, models: none);
-      }
-      return (status: KapyAccountStatus.connected, models: await _models());
+      if (await _trouble() case final trouble?) return unusable(trouble);
+      return (
+        status: KapyAccountStatus.connected,
+        trouble: null,
+        models: await _models(),
+      );
     } on _NotInstalled {
-      return (status: KapyAccountStatus.notConnected, models: none);
+      return notFound;
+    } on _Unsupported {
+      return unusable(KapyToolTrouble.unsupportedVersion);
+    } on _TookTooLong {
+      return unusable(KapyToolTrouble.tooSlow);
     } on Exception {
-      return (status: KapyAccountStatus.error, models: none);
+      return unusable(KapyToolTrouble.couldNotRun);
     }
   }
 
@@ -223,7 +253,8 @@ abstract class _Cli implements LocalTool {
     _found = null;
   }
 
-  Future<bool> _signedIn();
+  /// Why the program cannot be used, or null when it is vetted and signed in.
+  Future<KapyToolTrouble?> _trouble();
   Future<List<KapyModel>> _models();
 
   /// What to start to run the program with [arguments].
@@ -276,6 +307,8 @@ abstract class _Cli implements LocalTool {
     int maxOutput = _maxOutput,
     bool freshHome = false,
     String? expectVersion,
+    void Function(List<int> chunk)? onOutput,
+    AnswerStop? stop,
   }) async {
     if (_helper case final helper?) {
       final result = await helper.run(
@@ -287,15 +320,18 @@ abstract class _Cli implements LocalTool {
           maxOutput: maxOutput,
           freshHome: freshHome,
           expectedVersion: expectVersion,
+          runId: onOutput != null || stop != null ? _runId() : null,
+          stream: onOutput != null,
         ),
+        onOutput: onOutput,
+        stop: stop,
       );
+      if (stop?.stopped ?? false) return (exitCode: -1, stdout: '');
       return switch (result.outcome) {
         HelperOutcome.ran => (exitCode: result.exitCode, stdout: result.stdout),
         HelperOutcome.notInstalled => throw const _NotInstalled(),
         HelperOutcome.versionChanged => throw const _VersionChanged(),
-        HelperOutcome.timedOut => throw AnswerFailed(
-          '$_label took too long to answer.',
-        ),
+        HelperOutcome.timedOut => throw _TookTooLong(_label),
         HelperOutcome.tooLong => throw AnswerFailed(
           '$_label wrote more than an answer.',
         ),
@@ -316,7 +352,16 @@ abstract class _Cli implements LocalTool {
         throw const _VersionChanged();
       }
     }
-    if (!freshHome) return _spawn(arguments, stdin, maxOutput, const {});
+    if (!freshHome) {
+      return _spawn(
+        arguments,
+        stdin,
+        maxOutput,
+        const {},
+        onOutput: onOutput,
+        stop: stop,
+      );
+    }
     final home = await Directory.systemTemp.createTemp('kapy-ai-home-');
     try {
       return await _spawn(arguments, stdin, maxOutput, {
@@ -327,12 +372,29 @@ abstract class _Cli implements LocalTool {
     }
   }
 
+  /// How long output may still arrive after the program exits; a child it
+  /// left running may hold the pipe open, so this is not waited for forever.
+  static const Duration _drained = Duration(seconds: 1);
+
+  /// A run's id for the helper, which nothing else can guess.
+  static String _runId() {
+    final random = Random.secure();
+    return [
+      for (var i = 0; i < 16; i++)
+        random.nextInt(256).toRadixString(16).padLeft(2, '0'),
+    ].join();
+  }
+
+  /// Runs the program, handing [onOutput] its output as it comes, and
+  /// stopping it, everything it started included, when [stop] says so.
   Future<_Run> _spawn(
     List<String> arguments,
     String? stdin,
     int maxOutput,
-    Map<String, String> environment,
-  ) async {
+    Map<String, String> environment, {
+    void Function(List<int> chunk)? onOutput,
+    AnswerStop? stop,
+  }) async {
     final launch = await this.launch(arguments);
     final scratch = await Directory.systemTemp.createTemp('kapy-ai-');
     try {
@@ -357,7 +419,12 @@ abstract class _Cli implements LocalTool {
           return;
         }
         out.add(chunk);
+        onOutput?.call(chunk);
       });
+      if (stop != null) {
+        unawaited(stop.future.then((_) => _kill(process)));
+      }
+      final read = reading.asFuture<void>().catchError((_) {});
       final draining = process.stderr.drain<void>();
       // A program that exits before reading its prompt closes the pipe; that
       // is its answer, not an error here.
@@ -371,9 +438,10 @@ abstract class _Cli implements LocalTool {
       final int code;
       try {
         code = await process.exitCode.timeout(_timeout);
+        await read.timeout(_drained, onTimeout: () {});
       } on TimeoutException {
         await _kill(process);
-        throw AnswerFailed('$_label took too long to answer.');
+        throw _TookTooLong(_label);
       } finally {
         await reading.cancel();
         unawaited(draining.catchError((_) {}));
@@ -424,11 +492,42 @@ abstract class _Cli implements LocalTool {
   }
 
   @override
-  Future<String> answer(KapyModel model, AnswerRequest request) async {
+  Future<String> answer(KapyModel model, AnswerRequest request) =>
+      _answered(model, request);
+
+  /// The answer as the program writes it, where it says it piece by piece:
+  /// Claude Code, run by the app itself or by a helper that streams. Codex
+  /// says its answer only once it is finished, so its comes whole. Stop ends
+  /// the program either way.
+  @override
+  Stream<String> stream(KapyModel model, AnswerRequest request) =>
+      answerStream((add, stop) async {
+        var streamed = false;
+        final text = await _answered(
+          model,
+          request,
+          add: (piece) {
+            streamed = true;
+            add(piece);
+          },
+          stop: stop,
+        );
+        if (!streamed) add(text);
+      }, fallback: AnswerFailed("$_label couldn't answer. Try again."));
+
+  Future<String> _answered(
+    KapyModel model,
+    AnswerRequest request, {
+    void Function(String piece)? add,
+    AnswerStop? stop,
+  }) async {
     try {
-      final text = await _answer(model, request);
+      final text = await _answer(model, request, add: add, stop: stop);
+      if (stop?.stopped ?? false) return '';
       if (text != null && text.isNotEmpty) return text;
-      if (!await _signedIn()) throw AnswerAccountRejected(kind);
+      if (await _trouble() case final trouble?) {
+        throw AnswerAccountRejected(kind, trouble: trouble);
+      }
     } on _NotInstalled {
       throw AnswerAccountRejected(kind);
     } on _VersionChanged {
@@ -438,8 +537,14 @@ abstract class _Cli implements LocalTool {
     throw AnswerFailed("$_label couldn't answer. Try again.");
   }
 
-  /// The answer, or null when the program gave none.
-  Future<String?> _answer(KapyModel model, AnswerRequest request);
+  /// The answer, or null when the program gave none. Where the program can
+  /// say it piece by piece, each piece goes to [add] as it comes.
+  Future<String?> _answer(
+    KapyModel model,
+    AnswerRequest request, {
+    void Function(String piece)? add,
+    AnswerStop? stop,
+  });
 }
 
 /// OpenAI's Codex CLI, signed in with the person's ChatGPT plan or key.
@@ -493,10 +598,9 @@ class CodexCli extends _Cli {
     ], maxOutput: _Cli._maxCatalogue);
     if (run.exitCode != 0) throw AnswerAccountRejected(kind);
     final catalogue = jsonDecode(run.stdout);
+    final listed = catalogue is Map ? catalogue['models'] : null;
     final offered = [
-      for (final raw
-          in (catalogue is Map ? catalogue['models'] : null) as List? ??
-              const [])
+      for (final raw in listed is List ? listed : const [])
         if (raw is Map &&
             raw['visibility'] == 'list' &&
             raw['slug'] is String &&
@@ -504,7 +608,7 @@ class CodexCli extends _Cli {
             _toolsReviewed(raw['experimental_supported_tools']))
           raw,
     ];
-    if (offered.isEmpty) throw AnswerAccountRejected(kind);
+    if (offered.isEmpty) throw const _Unsupported();
     final pick = offered.reduce(
       (best, raw) => _priority(raw) < _priority(best) ? raw : best,
     );
@@ -661,22 +765,25 @@ class CodexCli extends _Cli {
     'unified_exec',
   };
 
-  Future<bool>? _vetted;
+  Future<KapyToolTrouble?>? _vetted;
 
-  /// Whether this Codex is one the app has read: not newer than
+  /// Null when this Codex is one the app has read: not newer than
   /// [testedUpTo] (and none at all while that is null), and with every feature it has on under [lockedDown] one
-  /// that was read. Asked once per [check], from Codex itself, and a Codex
-  /// that cannot say is not vetted.
+  /// that was read. Otherwise why not: a Codex that cannot say its version
+  /// or list its features could not be run, and any other is unsupported.
+  /// Asked once per [check], from Codex itself.
   ///
   /// `features list` reads `config.toml` from Codex's home and cannot be told
   /// to ignore it, while an answer does ignore it (`--ignore-user-config`).
   /// So it runs with a home of its own, new and empty, and sees what an
   /// answer sees; only an answer gets the real one, for its sign-in.
-  Future<bool> _isVetted() => _vetted ??= () async {
+  Future<KapyToolTrouble?> _vet() => _vetted ??= () async {
+    const unsupported = KapyToolTrouble.unsupportedVersion;
     final version = await _vettedVersion();
-    if (version == null || !versionAccepted(version, _pin)) return false;
+    if (version == null) return KapyToolTrouble.couldNotRun;
+    if (!versionAccepted(version, _pin)) return unsupported;
     final run = await _run(['features', 'list', ...switches], freshHome: true);
-    if (run.exitCode != 0) return false;
+    if (run.exitCode != 0) return KapyToolTrouble.couldNotRun;
     final lines = run.stdout
         .split('\n')
         .map((line) => line.trim().split(RegExp(r'\s+')));
@@ -687,10 +794,10 @@ class CodexCli extends _Cli {
       }
       any = true;
       if (columns.last == 'true' && !knownEnabled.contains(columns.first)) {
-        return false;
+        return unsupported;
       }
     }
-    return any;
+    return any ? null : unsupported;
   }();
 
   @override
@@ -699,25 +806,35 @@ class CodexCli extends _Cli {
     _vetted = null;
   }
 
-  /// Exits 0 only when signed in, and not at all when Codex is not vetted.
+  /// `login status` exits 0 only when signed in, and is not run at all
+  /// when Codex is not vetted.
   @override
-  Future<bool> _signedIn() async =>
-      await _isVetted() &&
-      (await _run(const ['login', 'status'])).exitCode == 0;
+  Future<KapyToolTrouble?> _trouble() async =>
+      await _vet() ??
+      ((await _run(const ['login', 'status'])).exitCode == 0
+          ? null
+          : KapyToolTrouble.signedOut);
 
   /// The prompt goes in on stdin (`-`); Codex prints its progress on stderr
   /// and only the final message on stdout.
   @override
-  Future<String?> _answer(KapyModel model, AnswerRequest request) async {
-    if (model.id.isEmpty || !await _isVetted()) {
-      throw AnswerAccountRejected(kind);
+  Future<String?> _answer(
+    KapyModel model,
+    AnswerRequest request, {
+    void Function(String piece)? add,
+    AnswerStop? stop,
+  }) async {
+    if (model.id.isEmpty) throw AnswerAccountRejected(kind);
+    if (await _vet() case final trouble?) {
+      throw AnswerAccountRejected(kind, trouble: trouble);
     }
     final run = await _run(
       ['exec', '--model', model.id, ...lockedDown, '-'],
       stdin:
-          '${answerInstructions(request.today)}\n\n'
+          '${instructionsFor(request)}\n\n'
           '${answerPrompt(request)}',
       expectVersion: await _vettedVersion(),
+      stop: stop,
     );
     return run.exitCode == 0 ? run.stdout.trim() : null;
   }
@@ -750,11 +867,13 @@ class ClaudeCodeCli extends _Cli {
   ];
 
   /// `claude auth status` exits 0 only when signed in, and a Claude Code
-  /// that cannot say its version is not vetted.
+  /// that cannot say its version could not be run.
   @override
-  Future<bool> _signedIn() async =>
-      await _vettedVersion() != null &&
-      (await _run(const ['auth', 'status'])).exitCode == 0;
+  Future<KapyToolTrouble?> _trouble() async {
+    if (await _vettedVersion() == null) return KapyToolTrouble.couldNotRun;
+    final run = await _run(const ['auth', 'status']);
+    return run.exitCode == 0 ? null : KapyToolTrouble.signedOut;
+  }
 
   /// Claude Code takes aliases that follow Anthropic's newest models, so the
   /// list is the two it offers by name.
@@ -802,11 +921,24 @@ class ClaudeCodeCli extends _Cli {
   ];
 
   /// Print mode, one prompt in on stdin and one answer out, as JSON so the
-  /// answer is told apart from an error.
+  /// answer is told apart from an error. When the words are wanted as they
+  /// come, and the app runs it itself or the helper says it streams, the
+  /// JSON is a line per event, the answer's words among them as they are
+  /// written ([streamed]); otherwise it is the one object at the end.
   @override
-  Future<String?> _answer(KapyModel model, AnswerRequest request) async {
+  Future<String?> _answer(
+    KapyModel model,
+    AnswerRequest request, {
+    void Function(String piece)? add,
+    AnswerStop? stop,
+  }) async {
     final version = await _vettedVersion();
     if (version == null) throw AnswerAccountRejected(kind);
+    final lines = add != null && (_helper == null || _helper.streams);
+    final output = lines ? StreamController<List<int>>() : null;
+    final events = output == null
+        ? null
+        : streamed(output.stream, add!).catchError((_) => null);
     final run = await _run(
       [
         '--print',
@@ -814,13 +946,20 @@ class ClaudeCodeCli extends _Cli {
         model.id,
         ...lockedDown,
         '--output-format',
-        'json',
+        if (lines) ...streamedOutput else 'json',
         '--system-prompt',
-        answerInstructions(request.today),
+        instructionsFor(request),
       ],
       stdin: answerPrompt(request),
       expectVersion: version,
+      maxOutput: lines ? maxStreamed : _Cli._maxOutput,
+      onOutput: output?.add,
+      stop: stop,
     );
+    if (output != null) {
+      await output.close();
+      return run.exitCode == 0 ? (await events)?.trim() : null;
+    }
     try {
       final body = jsonDecode(run.stdout);
       if (body is Map && body['is_error'] != true && body['result'] is String) {
@@ -830,5 +969,45 @@ class ClaudeCodeCli extends _Cli {
       // No JSON: nothing to read an answer from.
     }
     return null;
+  }
+
+  /// `stream-json` needs `--verbose` in print mode, and the words come as
+  /// they are written only with `--include-partial-messages`.
+  static const List<String> streamedOutput = [
+    'stream-json',
+    '--verbose',
+    '--include-partial-messages',
+  ];
+
+  /// Every word of a streamed answer comes wrapped in an event of its own,
+  /// so the output runs to many times the answer.
+  static const int maxStreamed = 4 * 1024 * 1024;
+
+  /// Reads Claude Code's `stream-json` [output]: each piece of the answer's
+  /// text to [add] as it is written, and the answer once the result says it
+  /// is done, or null when it says it failed or never says.
+  @visibleForTesting
+  static Future<String?> streamed(
+    Stream<List<int>> output,
+    void Function(String piece) add,
+  ) async {
+    String? result;
+    await for (final event in jsonLines(output)) {
+      switch (event) {
+        case {
+          'type': 'stream_event',
+          'event': {
+            'type': 'content_block_delta',
+            'delta': {'type': 'text_delta', 'text': final String text},
+          },
+        }:
+          add(text);
+        case {'type': 'result'}:
+          result = event['is_error'] != true && event['result'] is String
+              ? event['result'] as String
+              : null;
+      }
+    }
+    return result;
   }
 }

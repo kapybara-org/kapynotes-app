@@ -1,5 +1,7 @@
+import 'dart:convert';
 import 'dart:math';
 
+import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 
 import '../crdt/text_diff.dart';
@@ -35,7 +37,9 @@ class NotesStore extends ChangeNotifier {
   static const String _key = 'notes.v2';
   static const String _legacyKey = 'notes.v1';
   static const String _pinnedKey = 'pinnedNoteIds.v1';
+  static const String _calculationsHiddenKey = 'calculationsHiddenNoteIds.v1';
   static const String _writingDaysKey = 'writingDays.v1';
+  static const String _changedElsewhereKey = 'changedElsewhere.v1';
   static const String _nameHereKey = 'nameHereNoteIds.v1';
   static const String _privateCopiesKey = 'privateCopies.v1';
   static const String _dismissedKey = 'dismissed.v1';
@@ -56,6 +60,7 @@ class NotesStore extends ChangeNotifier {
   List<Note> _hiddenTrashedNotes = const [];
   List<Tombstone> _tombstones = const [];
   Set<String> _pinnedNoteIds = const {};
+  Set<String> _calculationsHidden = const {};
 
   /// Notes deleted while Undo is still on offer: out of every list, but
   /// whole, and written and synced as they were, until [deleteAll] takes
@@ -65,6 +70,11 @@ class NotesStore extends ChangeNotifier {
 
   /// The days something was written on, as [WritingStreak.dayOf] numbers.
   Set<int> _writingDays = const {};
+
+  /// The notes that changed on another device, or by someone they are
+  /// shared with, since this device last opened or wrote them. Kept on this
+  /// device and never synced.
+  Set<String> _changedElsewhere = const {};
 
   bool _loaded = false;
   Future<void>? _loadFuture;
@@ -181,9 +191,10 @@ class NotesStore extends ChangeNotifier {
       }
     }
 
-    _loadPinnedNoteIds();
+    _loadDeviceMarks();
     _loadNameHere();
     _loadWritingDays();
+    _loadChangedElsewhere();
     _dropAbandonedBlanks();
     _refreshViews();
     _loaded = true;
@@ -283,6 +294,35 @@ class NotesStore extends ChangeNotifier {
     _store.putNow(_pinnedKey, _pinnedNoteIds.toList(growable: false));
     notifyListeners();
     return changed;
+  }
+
+  /// Whether [id] changed on another device, or by someone it is shared
+  /// with, since this device last opened or wrote it. Only a change that
+  /// altered its words or drawing counts, so an echo of this device's own
+  /// edits never does.
+  bool changedElsewhere(String id) => _changedElsewhere.contains(id);
+
+  /// [id] has been seen on this device: it no longer counts as
+  /// [changedElsewhere]. Does nothing, and writes nothing, for a note that
+  /// was not marked.
+  void markSeen(String id) {
+    if (_clearChangedElsewhere([id])) notifyListeners();
+  }
+
+  /// Whether this device keeps the note's answers and totals out of sight.
+  /// Like a pin it is this device's choice rather than note content, so the
+  /// note, its timestamp and what a collaborator sees stay as they are.
+  bool calculationsHidden(String id) => _calculationsHidden.contains(id);
+
+  void setCalculationsHidden(String id, {required bool hidden}) {
+    final updated = Set<String>.of(_calculationsHidden);
+    if (!(hidden ? updated.add(id) : updated.remove(id))) return;
+    _calculationsHidden = Set.unmodifiable(updated);
+    _store.putNow(
+      _calculationsHiddenKey,
+      _calculationsHidden.toList(growable: false),
+    );
+    notifyListeners();
   }
 
   /// Creates a note at the top of the list and returns it.
@@ -665,40 +705,64 @@ class NotesStore extends ChangeNotifier {
   void archive(String id) => archiveAll([id]);
 
   /// Moves several notes out of the main list as one change.
-  void archiveAll(Iterable<String> ids) {
+  ///
+  /// Returns the notes as they were, each with where it stood among every
+  /// note, for [undoArchive].
+  List<({Note note, int index})> archiveAll(Iterable<String> ids) {
+    final wanted = ids.toSet();
+    final before = [
+      for (var index = 0; index < _notes.length; index++)
+        if (wanted.contains(_notes[index].id) &&
+            !_notes[index].isArchived &&
+            !_notes[index].isHidden &&
+            !_notes[index].isTrashed)
+          (note: _notes[index], index: index),
+    ];
     final at = _now();
     _replaceAll(
-      ids,
+      wanted,
       (note) => note.isArchived || note.isHidden || note.isTrashed
           ? null
           : note.copyWith(archivedAt: at, updatedAt: at),
     );
+    return before;
   }
 
-  /// Takes an archive straight back: [before] is the note as it was just
-  /// before, and [index] where it stood among every note, so it returns to
-  /// its day and its place in the list. Only the archive is undone: whatever
-  /// else reached the note since stays. It goes back unsent, a millisecond
-  /// on if its old time is the one the server confirmed, so the server hears
-  /// the archive taken back.
-  void undoArchive(Note before, int index) {
-    final at = indexOf(before.id);
-    if (at < 0) return;
-    final note = _notes[at];
-    if (!note.isArchived || note.isHidden || note.isTrashed) return;
-    final back = before.updatedAt;
-    final rest = [..._notes]..removeAt(at);
-    _notes = [
-      ...rest.take(index),
-      note.copyWith(
+  /// Takes an [archiveAll] straight back: each note returns to its day and
+  /// its place in the list, as it was before. Only the archive is undone:
+  /// whatever else reached a note since stays, and a note restored, hidden,
+  /// deleted or gone since is left as it is. It goes back unsent, a
+  /// millisecond on if its old time is the one the server confirmed, so the
+  /// server hears the archive taken back.
+  void undoArchive(List<({Note note, int index})> before) {
+    final wanted = {
+      for (final (:note, index: _) in before)
+        if (byId(note.id) case final now?
+            when now.isArchived && !now.isHidden && !now.isTrashed)
+          note.id,
+    };
+    if (wanted.isEmpty) return;
+    final rest = [
+      for (final note in _notes)
+        if (!wanted.contains(note.id)) note,
+    ];
+    final back = [
+      for (final entry in before)
+        if (wanted.contains(entry.note.id)) entry,
+    ]..sort((a, b) => a.index.compareTo(b.index));
+    for (final (:note, :index) in back) {
+      final current = byId(note.id)!;
+      final undone = current.copyWith(
         archivedAt: null,
         updatedAt:
-            note.syncedAt?.millisecondsSinceEpoch == back.millisecondsSinceEpoch
-            ? back.add(const Duration(milliseconds: 1))
-            : back,
-      ),
-      ...rest.skip(index),
-    ];
+            current.syncedAt?.millisecondsSinceEpoch ==
+                note.updatedAt.millisecondsSinceEpoch
+            ? note.updatedAt.add(const Duration(milliseconds: 1))
+            : note.updatedAt,
+      );
+      rest.insert(index.clamp(0, rest.length), undone);
+    }
+    _notes = rest;
     _persist();
   }
 
@@ -1353,6 +1417,7 @@ class NotesStore extends ChangeNotifier {
     final conflicted = <Note>[];
     final removed = <int>{};
     final written = <int>[];
+    final changedHere = <String>[];
     final now = _now();
 
     for (final incoming in notes) {
@@ -1372,6 +1437,7 @@ class NotesStore extends ChangeNotifier {
       if (index == null) {
         live.add(incoming.markSynced(incoming.updatedAt));
         written.addAll(_daysWrittenElsewhere(incoming));
+        if (!incoming.isEmpty) changedHere.add(incoming.id);
         continue;
       }
 
@@ -1400,6 +1466,9 @@ class NotesStore extends ChangeNotifier {
       }
       live[index] = incoming.markSynced(incoming.updatedAt);
       written.addAll(_daysWrittenElsewhere(incoming));
+      if (local.body != incoming.body || local.drawing != incoming.drawing) {
+        changedHere.add(incoming.id);
+      }
     }
 
     _undismiss(
@@ -1442,6 +1511,7 @@ class NotesStore extends ChangeNotifier {
     _tombstones = List.unmodifiable(stones.values);
     _purgeExpiredTombstones();
     _recordWriting(written);
+    _markChangedElsewhere(changedHere);
     _persist();
 
     return conflicted.map((note) => note.id).toList(growable: false);
@@ -1454,12 +1524,23 @@ class NotesStore extends ChangeNotifier {
   /// recency so a note somebody else just edited rises the way one edited
   /// here does. A tombstone the server has confirmed for this note in this
   /// space is dropped: the log says the note is live, and the log is later.
+  ///
+  /// The note counts as [changedElsewhere] when it was held and its words or
+  /// drawing differ, or when it is new and has something in it. A rendering
+  /// that matches what is held, as the echo of this device's own edits does,
+  /// leaves it as it was.
   void applyDoc(Note note) {
     if (isDismissed(note.id, note.spaceId)) {
       _editedWhileDismissed(note);
       return;
     }
     final index = indexOf(note.id);
+    final held = index < 0 ? null : _notes[index];
+    if (held == null
+        ? !note.isEmpty
+        : held.body != note.body || held.drawing != note.drawing) {
+      _markChangedElsewhere([note.id]);
+    }
     final remaining = index < 0
         ? List<Note>.of(_notes)
         : (List<Note>.of(_notes)..removeAt(index));
@@ -1510,6 +1591,39 @@ class NotesStore extends ChangeNotifier {
       trashedAt: local.trashedAt,
     );
     _notes = List.unmodifiable([copy, ..._notes]);
+    _persist();
+    return copy;
+  }
+
+  /// A new note of the person's own, made now, with [source]'s words,
+  /// styles, attachments and drawing, just above it in the list.
+  Note copyOf(Note source) {
+    final now = _now();
+    final copy = Note(
+      id: newId(),
+      body: source.body,
+      formats: source.formats,
+      // Without the source's server ids, so the copy uploads its own: the
+      // server keeps an attachment only as long as the note it went up
+      // under, and hands a space's out only to its members.
+      attachments: [
+        for (final ref in source.attachments)
+          NoteAttachmentRef.fromJson(
+            {...ref.toJson()}
+              ..remove('attachmentId')
+              ..remove('thumbId'),
+          )!,
+      ],
+      drawing: source.drawing,
+      createdAt: now,
+      updatedAt: now,
+    );
+    final at = indexOf(source.id);
+    _notes = List.unmodifiable([
+      ..._notes.take(max(at, 0)),
+      copy,
+      ..._notes.skip(max(at, 0)),
+    ]);
     _persist();
     return copy;
   }
@@ -1628,6 +1742,9 @@ class NotesStore extends ChangeNotifier {
   ValueListenable<StoreWrite> get writes => _store.writes;
 
   void _replace(int index, Note replacement, {bool toFront = false}) {
+    if (replacement.updatedAt != _notes[index].updatedAt) {
+      _clearChangedElsewhere([replacement.id]);
+    }
     if (toFront) {
       final remaining = List<Note>.of(_notes)..removeAt(index);
       // This edit just happened, so moving it directly to the front avoids an
@@ -1649,15 +1766,18 @@ class NotesStore extends ChangeNotifier {
     final wanted = ids.toSet();
     final changed = <Note>[];
     final rest = <Note>[];
+    final written = <String>[];
     for (final note in _notes) {
       final replacement = wanted.contains(note.id) ? change(note) : null;
       if (replacement == null) {
         rest.add(note);
       } else {
         changed.add(replacement);
+        if (replacement.updatedAt != note.updatedAt) written.add(note.id);
       }
     }
     if (changed.isEmpty) return;
+    _clearChangedElsewhere(written);
     _notes = [...changed, ...rest];
     _persist();
   }
@@ -1670,30 +1790,73 @@ class NotesStore extends ChangeNotifier {
       'notes': _encodeNotes(),
       'tombstones': _tombstones.map((stone) => stone.toJson()).toList(),
     });
-    _prunePinnedNoteIds();
+    _pruneDeviceMarks();
     notifyListeners();
   }
 
-  void _loadPinnedNoteIds() {
-    final raw = _store.data[_pinnedKey];
-    if (raw is! List) {
-      _pinnedNoteIds = const {};
+  /// This device's own marks on notes, pins and hidden calculations, kept
+  /// only for notes that still exist.
+  void _loadDeviceMarks() {
+    final liveIds = _notes.map((note) => note.id).toSet();
+    Set<String> read(String key) => switch (_store.data[key]) {
+      final List raw => Set.unmodifiable(
+        raw.whereType<String>().where(liveIds.contains),
+      ),
+      _ => const {},
+    };
+    _pinnedNoteIds = read(_pinnedKey);
+    _calculationsHidden = read(_calculationsHiddenKey);
+  }
+
+  void _pruneDeviceMarks() {
+    if (_pinnedNoteIds.isEmpty &&
+        _calculationsHidden.isEmpty &&
+        _changedElsewhere.isEmpty) {
       return;
     }
     final liveIds = _notes.map((note) => note.id).toSet();
-    _pinnedNoteIds = Set.unmodifiable(
+    Set<String>? pruned(Set<String> ids, String key) {
+      final remaining = ids.where(liveIds.contains).toSet();
+      if (remaining.length == ids.length) return null;
+      _store.putNow(key, remaining.toList(growable: false));
+      return Set.unmodifiable(remaining);
+    }
+
+    _pinnedNoteIds = pruned(_pinnedNoteIds, _pinnedKey) ?? _pinnedNoteIds;
+    _calculationsHidden =
+        pruned(_calculationsHidden, _calculationsHiddenKey) ??
+        _calculationsHidden;
+    _changedElsewhere =
+        pruned(_changedElsewhere, _changedElsewhereKey) ?? _changedElsewhere;
+  }
+
+  void _loadChangedElsewhere() {
+    final raw = _store.data[_changedElsewhereKey];
+    if (raw is! List) return;
+    final liveIds = _notes.map((note) => note.id).toSet();
+    _changedElsewhere = Set.unmodifiable(
       raw.whereType<String>().where(liveIds.contains),
     );
   }
 
-  void _prunePinnedNoteIds() {
-    if (_pinnedNoteIds.isEmpty) return;
-    final liveIds = _notes.map((note) => note.id).toSet();
-    final remaining = _pinnedNoteIds.where(liveIds.contains).toSet();
-    if (remaining.length == _pinnedNoteIds.length) return;
-    _pinnedNoteIds = Set.unmodifiable(remaining);
-    _store.putNow(_pinnedKey, _pinnedNoteIds.toList(growable: false));
+  void _markChangedElsewhere(Iterable<String> ids) {
+    if (_changedElsewhere.containsAll(ids)) return;
+    _changedElsewhere = Set.unmodifiable({..._changedElsewhere, ...ids});
+    _putChangedElsewhere();
   }
+
+  /// Whether any of [ids] was marked, and so is not now.
+  bool _clearChangedElsewhere(Iterable<String> ids) {
+    if (!ids.any(_changedElsewhere.contains)) return false;
+    _changedElsewhere = Set.unmodifiable(
+      _changedElsewhere.where((id) => !ids.contains(id)),
+    );
+    _putChangedElsewhere();
+    return true;
+  }
+
+  void _putChangedElsewhere() =>
+      _store.put(_changedElsewhereKey, _changedElsewhere.toList()..sort());
 
   /// The record of days written, or — the first time a build that keeps one
   /// opens this store — a start on it from what the notes already show, so
@@ -1779,6 +1942,34 @@ class NotesStore extends ChangeNotifier {
   /// A UUID-v4-shaped identifier. Avoids a dependency for something this small.
   static String newId() {
     final bytes = List<int>.generate(16, (_) => _random.nextInt(256));
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    String hex(int start, int end) => bytes
+        .sublist(start, end)
+        .map((b) => b.toRadixString(16).padLeft(2, '0'))
+        .join();
+    return '${hex(0, 4)}-${hex(4, 6)}-${hex(6, 8)}-${hex(8, 10)}-${hex(10, 16)}';
+  }
+
+  static const String _importKeyKey = 'importKey.v1';
+
+  /// The id of the note an import makes from the item [key] names: the same
+  /// every time on this install, so importing a file twice finds the notes it
+  /// made the first time. Derived under a key of this install's own, so two
+  /// people importing the same file never mint the same id.
+  String importedId(String key) {
+    var secret = _store.read<String>(_importKeyKey);
+    if (secret == null) {
+      final random = Random.secure();
+      secret = base64.encode(
+        List<int>.generate(32, (_) => random.nextInt(256)),
+      );
+      _store.putNow(_importKeyKey, secret);
+    }
+    final bytes = Hmac(
+      sha256,
+      base64.decode(secret),
+    ).convert(utf8.encode('import:$key')).bytes.sublist(0, 16);
     bytes[6] = (bytes[6] & 0x0f) | 0x40;
     bytes[8] = (bytes[8] & 0x3f) | 0x80;
     String hex(int start, int end) => bytes
