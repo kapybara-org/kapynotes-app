@@ -2025,23 +2025,26 @@ class KapyAiNotice extends StatelessWidget {
   }
 
   /// Said above the card when nobody is signed in, the way an answer would
-  /// be: what the person can do to ask, with the apps this platform lets
-  /// them connect named, and no promise about what a plan includes.
-  static String _signedOutLine(List<KapyAccountState> accounts) {
+  /// be: the apps this platform lets the person connect, which answer without
+  /// Pro. Null where it offers none, since the card says the rest.
+  static String? _signedOutLine(List<KapyAccountState> accounts) {
     String named(Iterable<KapyAccountState> tools) =>
         tools.map((tool) => kapyAccountName(tool.kind)).join(' or ');
     final tools = [
       for (final account in accounts)
         if (account.kind != KapyAccountKind.openRouter) account,
     ];
-    final ready = tools.where(
-      (tool) => tool.enabled && tool.status == KapyAccountStatus.connected,
-    );
-    return switch ((ready.isNotEmpty, tools.isNotEmpty)) {
-      (true, _) => 'To ask Kapy AI, sign in or use ${named(ready)}.',
-      (false, true) => 'To ask Kapy AI, sign in or connect ${named(tools)}.',
-      (false, false) => 'To ask Kapy AI, sign in or use your own AI account.',
-    };
+    final ready = [
+      for (final tool in tools)
+        if (tool.enabled && tool.status == KapyAccountStatus.connected) tool,
+    ];
+    if (ready.isNotEmpty) {
+      return '${named(ready)} can answer this now. Switch to '
+          '${ready.length == 1 ? 'it' : 'one'} below.';
+    }
+    if (tools.isEmpty) return null;
+    return '${named(tools)} can answer without Pro. Connect '
+        '${tools.length == 1 ? 'it' : 'one'} to ask now.';
   }
 
   /// Kapy AI Cloud won't answer yet: what the person can do about it, and

@@ -2250,42 +2250,43 @@ void main() {
         expect(ai.calls, ['answerWith:apple']);
       });
 
-      // KAP-828: with no account, a plain line comes first, as an answer
-      // would, saying what the person can do, and naming only the apps this
-      // platform lets them connect.
-      testWidgets('signed out: a plain line above the card says how to ask', (
-        tester,
-      ) async {
-        const codex = KapyAccountState(
-          kind: KapyAccountKind.codex,
-          status: KapyAccountStatus.notConnected,
-        );
-        const claude = KapyAccountState(
-          kind: KapyAccountKind.claudeCode,
-          status: KapyAccountStatus.notConnected,
-        );
-        const key = KapyAccountState(
-          kind: KapyAccountKind.openRouter,
-          status: KapyAccountStatus.notConnected,
-        );
+      // KAP-828, KAPY-35 M1: with no account, a plain line comes first, as an
+      // answer would, naming the apps this platform lets the person connect,
+      // which answer without Pro. Where it offers none, the card says it all.
+      testWidgets('signed out: a plain line above the card names the apps '
+          'that answer without Pro', (tester) async {
+        KapyAccountState tool(KapyAccountKind kind, {bool on = false}) =>
+            KapyAccountState(
+              kind: kind,
+              status: on
+                  ? KapyAccountStatus.connected
+                  : KapyAccountStatus.notConnected,
+            );
+        final codex = tool(KapyAccountKind.codex);
+        final claude = tool(KapyAccountKind.claudeCode);
+        final key = tool(KapyAccountKind.openRouter);
         final line = find.byKey(const ValueKey('kapy-ai-signed-out-line'));
         for (final (accounts, said) in [
           (
             [codex, claude, key],
-            'To ask Kapy AI, sign in or connect Codex or Claude Code.',
+            'Codex or Claude Code can answer without Pro. Connect one to ask '
+                'now.',
+          ),
+          (
+            [codex, key],
+            'Codex can answer without Pro. Connect it to ask now.',
+          ),
+          (
+            [tool(KapyAccountKind.codex, on: true), claude, key],
+            'Codex can answer this now. Switch to it below.',
           ),
           (
             [
-              const KapyAccountState(
-                kind: KapyAccountKind.codex,
-                status: KapyAccountStatus.connected,
-              ),
-              claude,
-              key,
+              tool(KapyAccountKind.codex, on: true),
+              tool(KapyAccountKind.claudeCode, on: true),
             ],
-            'To ask Kapy AI, sign in or use Codex.',
+            'Codex or Claude Code can answer this now. Switch to one below.',
           ),
-          ([key], 'To ask Kapy AI, sign in or use your own AI account.'),
         ]) {
           await hold(
             tester,
@@ -2306,8 +2307,16 @@ void main() {
 
         await hold(
           tester,
+          const KapyCloudLocked(signIn: true, upgrade: true),
+          ai: FakeKapyAi(accountList: [key]),
+          onSignIn: () {},
+          onUpgrade: () {},
+        );
+        expect(line, findsNothing, reason: 'no app to connect here');
+        await hold(
+          tester,
           const KapyCloudLocked(signIn: false, upgrade: true),
-          ai: FakeKapyAi(accountList: const [codex]),
+          ai: FakeKapyAi(accountList: [codex]),
           onSignIn: () {},
           onUpgrade: () {},
         );
@@ -2315,7 +2324,7 @@ void main() {
         await hold(
           tester,
           const KapyCloudLocked(signIn: true, upgrade: true),
-          ai: FakeKapyAi(accountList: const [codex]),
+          ai: FakeKapyAi(accountList: [codex]),
         );
         expect(line, findsNothing, reason: 'no way to sign in in this build');
       });
