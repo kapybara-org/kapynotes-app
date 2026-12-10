@@ -15,24 +15,38 @@ import XPC
 ///
 /// Requests and responses are JSON, passed through unread: what a request
 /// may hold is the service's to decide (KapyToolRunner/ToolRunner.swift).
+/// A streamed run's output comes back to Dart as it is read, as `output`
+/// calls with its run id, and `stop` ends a run by that id.
 enum ToolRunnerClient {
   static let channelName = "kapynotes/tool_runner"
   static let team = "96V66447C6"
 
   static func register(with messenger: FlutterBinaryMessenger) -> FlutterMethodChannel {
     let channel = FlutterMethodChannel(name: channelName, binaryMessenger: messenger)
-    channel.setMethodCallHandler { call, result in
-      handle(call, result)
+    channel.setMethodCallHandler { [unowned channel] call, result in
+      handle(call, result, channel)
     }
     return channel
   }
 
-  private static func handle(_ call: FlutterMethodCall, _ result: @escaping FlutterResult) {
+  private static func handle(
+    _ call: FlutterMethodCall, _ result: @escaping FlutterResult, _ channel: FlutterMethodChannel
+  ) {
     switch call.method {
     case "ping":
       send({ xpc_dictionary_set_bool($0, "ping", true) }, within: 5) { reply in
-        result(reply.map { xpc_dictionary_get_bool($0, "pong") } ?? false)
+        result([
+          "pong": reply.map { xpc_dictionary_get_bool($0, "pong") } ?? false,
+          "streams": reply.map { xpc_dictionary_get_bool($0, "streams") } ?? false,
+        ])
       }
+
+    case "stop":
+      guard let id = call.arguments as? String else {
+        result(FlutterError(code: "bad-arguments", message: "Expected a run id.", details: nil))
+        return
+      }
+      send({ xpc_dictionary_set_string($0, "stop", id) }, within: 5) { _ in result(nil) }
 
     case "run":
       guard let request = call.arguments as? String else {
@@ -48,7 +62,19 @@ enum ToolRunnerClient {
             }
           }
         },
-        within: 180
+        within: 180,
+        events: { event in
+          var length = 0
+          guard let id = xpc_dictionary_get_string(event, "runId"),
+            let chunk = xpc_dictionary_get_data(event, "chunk", &length)
+          else { return }
+          channel.invokeMethod(
+            "output",
+            arguments: [
+              "runId": String(cString: id),
+              "chunk": FlutterStandardTypedData(bytes: Data(bytes: chunk, count: length)),
+            ])
+        }
       ) { reply in
         var length = 0
         guard let reply, let data = xpc_dictionary_get_data(reply, "response", &length) else {
@@ -84,9 +110,11 @@ enum ToolRunnerClient {
   /// One message on a connection of its own, and one call of [completion]
   /// on the main queue: with the reply, or with nil when there is no
   /// service, the service fails its check, the connection breaks, or no
-  /// reply comes in time.
+  /// reply comes in time. Messages the service sends on the connection
+  /// before its reply go to [events], in order, on the main queue.
   private static func send(
     _ fill: (xpc_object_t) -> Void, within seconds: TimeInterval,
+    events: @escaping (xpc_object_t) -> Void = { _ in },
     completion: @escaping (xpc_object_t?) -> Void
   ) {
     guard let name = serviceName, let requirement = requirement(forService: name) else {
@@ -99,10 +127,12 @@ enum ToolRunnerClient {
       completion(nil)
       return
     }
-    xpc_connection_set_event_handler(connection) { _ in }
+    var done = false
+    xpc_connection_set_event_handler(connection) { event in
+      if !done, xpc_get_type(event) == XPC_TYPE_DICTIONARY { events(event) }
+    }
     xpc_connection_resume(connection)
 
-    var done = false
     let finish: (xpc_object_t?) -> Void = { reply in
       guard !done else { return }
       done = true

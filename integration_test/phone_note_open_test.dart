@@ -5,7 +5,8 @@
 // screens. Opened again, the note is where it ends up from the first frame
 // painted with it, its top never shown, and doesn't move while the keyboard
 // slides in. Each frame's scroll offset and keyboard inset are printed, as
-// NOTE-OPEN-FRAMES.
+// NOTE-OPEN-FRAMES. A phone does this with the cursor put back on, which is
+// off by default there (KAPY-192).
 //
 //   flutter drive --driver test_driver/integration_test.dart \
 //     --target integration_test/phone_note_open_test.dart -d <device> \
@@ -16,7 +17,6 @@ import 'dart:convert';
 
 import 'package:flutter/scheduler.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:integration_test/integration_test.dart';
 import 'package:kapy_notes/app.dart';
 import 'package:kapy_notes/core/appearance.dart';
 import 'package:kapy_notes/data/layout_prefs.dart';
@@ -28,7 +28,9 @@ import 'package:kapy_notes/ui/editor/note_field.dart';
 import 'package:kapy_notes/ui/sidebar.dart' show NoteRow;
 import 'package:material_ui/material_ui.dart';
 
+import '../test/support/store_updates.dart';
 import 'keyboard_support.dart';
+import 'offline_binding.dart';
 import 'rates_support.dart';
 import 'screenshot.dart';
 
@@ -61,7 +63,7 @@ final _body = [
 ].join('\n');
 
 void main() {
-  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  offlineBinding();
 
   testWidgets('a long note opened with its caret low stays put as the '
       'keyboard comes up', (tester) async {
@@ -80,12 +82,14 @@ void main() {
     ];
     final prefs = LayoutPrefs(store)..load();
     prefs.appearance = AppearanceMode.dark;
+    prefs.readyToTypeOnOpen = true;
     prefs.rememberCaret('long', _body.indexOf('cost later'));
     final notes = NotesStore(store);
     await notes.load();
     await tester.pumpWidget(
       KapyNotesApp(
         store: store,
+        storeUpdates: quietStoreUpdates(store),
         notes: notes,
         rates: offlineRates(store),
         prefs: prefs,

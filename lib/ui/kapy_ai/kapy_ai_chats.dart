@@ -1,18 +1,23 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../ai/kapy_ai.dart';
 import '../../core/platform.dart';
 import '../../core/theme.dart';
+import '../context_menu.dart';
 import '../editor/editor_context_menu.dart';
 import 'kapy_ai_parts.dart';
+import '../empty_state.dart';
 
 /// The chats (kapy-ai-3/4): a search, then every chat newest first under
 /// Today, Yesterday, Previous 7 days and each month before that.
 ///
 /// Rename edits the row in place, ↵ keeping the new name and Esc the old.
-/// Delete asks once, in the row. Neither needs a menu, so a row stays a line
-/// of text until the pointer is on it.
+/// Delete asks once, in the row. Both show on the row under the pointer, so
+/// a row stays a line of text until then, and a right-click offers them too,
+/// as a right-click on a tab or a note does.
 class KapyAiChats extends StatefulWidget {
   const KapyAiChats({
     super.key,
@@ -92,35 +97,50 @@ class _KapyAiChatsState extends State<KapyAiChats> {
       children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(12, 4, 12, 0),
-          child: _SearchField(controller: _search),
+          child: KapyAiSearchField(
+            fieldKey: const ValueKey('kapy-ai-chat-search'),
+            hint: 'Search chats',
+            controller: _search,
+          ),
         ),
         Expanded(
-          child: ListView(
-            padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-            children: [
-              for (final MapEntry(key: label, value: rows) in groups.entries)
-                Padding(
-                  padding: const EdgeInsets.only(top: 10),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
+          child: groups.isEmpty
+              ? EmptyState.list(
+                  key: const ValueKey('kapy-ai-chats-empty'),
+                  title: _search.text.trim().isEmpty
+                      ? 'No chats yet'
+                      : 'No chats match',
+                  detail: _search.text.trim().isEmpty
+                      ? 'Your questions and answers show up here.'
+                      : null,
+                )
+              : ListView(
+                  padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+                  children: [
+                    for (final MapEntry(key: label, value: rows)
+                        in groups.entries)
                       Padding(
-                        padding: const EdgeInsets.fromLTRB(10, 6, 10, 4),
-                        child: Text(
-                          label,
-                          style: kapyText(12, 16, palette.textSecondary),
+                        padding: const EdgeInsets.only(top: 10),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(10, 6, 10, 4),
+                              child: Text(
+                                label,
+                                style: kapyText(12, 16, palette.textSecondary),
+                              ),
+                            ),
+                            for (final chat in rows)
+                              Padding(
+                                padding: const EdgeInsets.only(top: 2),
+                                child: _row(chat),
+                              ),
+                          ],
                         ),
                       ),
-                      for (final chat in rows)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 2),
-                          child: _row(chat),
-                        ),
-                    ],
-                  ),
+                  ],
                 ),
-            ],
-          ),
         ),
         Padding(
           padding: const EdgeInsets.only(top: 8, bottom: 14),
@@ -138,12 +158,51 @@ class _KapyAiChatsState extends State<KapyAiChats> {
     );
   }
 
+  Future<void> _showMenu(KapyChat chat, Offset position) async {
+    final choice = await showKapyContextMenu<String>(
+      context: context,
+      globalPosition: position,
+      items: [
+        for (final action in const [
+          KapyMenuAction(
+            value: 'rename',
+            label: 'Rename',
+            icon: KapyIcons.chatEditOutlined,
+          ),
+          KapyMenuAction(
+            value: 'delete',
+            label: 'Delete',
+            icon: KapyIcons.deleteOutlined,
+            destructive: true,
+          ),
+        ])
+          PopupMenuItem(
+            key: ValueKey('kapy-ai-chat-menu-${action.value}'),
+            value: action.value,
+            height: 32,
+            child: KapyMenuActionRow(action, touch: false),
+          ),
+      ],
+    );
+    if (!mounted) return;
+    switch (choice) {
+      case 'rename':
+        _startRename(chat);
+      case 'delete':
+        setState(() {
+          _deleting = chat.id;
+          _renaming = null;
+        });
+    }
+  }
+
   Widget _row(KapyChat chat) {
     if (chat.id == _renaming) return _renameRow(chat);
     if (chat.id == _deleting) return _deleteRow(chat);
     final palette = context.palette;
     final open = widget.kapyAi.current?.id == chat.id;
     final active = chat.id == _active;
+    final match = kapyChatMatchLine(chat, _search.text);
     return MouseRegion(
       onEnter: (_) => setState(() => _active = chat.id),
       onExit: (_) {
@@ -161,26 +220,47 @@ class _KapyAiChatsState extends State<KapyAiChats> {
           key: ValueKey('kapy-ai-chat-${chat.id}'),
           hoverColor: Colors.transparent,
           onTap: () => _open(chat),
+          onSecondaryTapUp: (details) =>
+              unawaited(_showMenu(chat, details.globalPosition)),
           onLongPress: AppPlatform.hasPointer
               ? null
               : () => setState(() => _active = chat.id),
-          child: SizedBox(
-            height: 32,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 32),
             child: Padding(
-              padding: const EdgeInsets.only(left: 10, right: 4),
+              padding: EdgeInsets.only(
+                left: 10,
+                right: 4,
+                top: match == null ? 0 : 6,
+                bottom: match == null ? 0 : 6,
+              ),
               child: Row(
                 children: [
                   Expanded(
-                    child: Text(
-                      chat.title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: kapyText(
-                        13,
-                        16,
-                        open ? palette.textPrimary : palette.textSubheading,
-                        weight: FontWeight.w500,
-                      ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          chat.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: kapyText(
+                            13,
+                            16,
+                            open ? palette.textPrimary : palette.textSubheading,
+                            weight: FontWeight.w500,
+                          ),
+                        ),
+                        if (match != null)
+                          Text(
+                            match,
+                            key: ValueKey('kapy-ai-chat-match-${chat.id}'),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: kapyText(12, 16, palette.textTertiary),
+                          ),
+                      ],
                     ),
                   ),
                   if (active) ...[
@@ -222,7 +302,7 @@ class _KapyAiChatsState extends State<KapyAiChats> {
       padding: const EdgeInsets.only(left: 9, right: 4),
       decoration: BoxDecoration(
         color: palette.editorBackground,
-        border: Border.all(color: palette.selectedBorder, width: 1.5),
+        border: Border.fromBorderSide(palette.focusEdge),
         borderRadius: BorderRadius.circular(AppRadii.control),
       ),
       child: Row(
@@ -245,7 +325,7 @@ class _KapyAiChatsState extends State<KapyAiChats> {
                 controller: _rename,
                 autofocus: true,
                 maxLines: 1,
-                cursorColor: palette.selectedBorder,
+                cursorColor: palette.accent,
                 style: kapyText(
                   13,
                   16,
@@ -312,10 +392,22 @@ class _KapyAiChatsState extends State<KapyAiChats> {
   }
 }
 
-class _SearchField extends StatelessWidget {
-  const _SearchField({required this.controller});
+/// Kapy AI's search: the chats' and the one Add opens on a phone.
+class KapyAiSearchField extends StatelessWidget {
+  const KapyAiSearchField({
+    super.key,
+    required this.fieldKey,
+    required this.hint,
+    this.controller,
+    this.onChanged,
+    this.autofocus = false,
+  });
 
-  final TextEditingController controller;
+  final Key fieldKey;
+  final String hint;
+  final TextEditingController? controller;
+  final ValueChanged<String>? onChanged;
+  final bool autofocus;
 
   @override
   Widget build(BuildContext context) {
@@ -338,13 +430,15 @@ class _SearchField extends StatelessWidget {
           const SizedBox(width: 8),
           Expanded(
             child: TextField(
-              key: const ValueKey('kapy-ai-chat-search'),
+              key: fieldKey,
               contextMenuBuilder: kapyTextFieldMenu,
               controller: controller,
+              onChanged: onChanged,
+              autofocus: autofocus,
               maxLines: 1,
               style: kapyText(13, 16, palette.textPrimary),
               decoration: InputDecoration.collapsed(
-                hintText: 'Search chats',
+                hintText: hint,
                 hintStyle: kapyText(13, 16, palette.textTertiary),
               ),
             ),

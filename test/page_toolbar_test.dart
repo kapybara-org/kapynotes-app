@@ -83,7 +83,9 @@ void main() {
         : (label: 'New note', tooltip: 'New note  Cmd + N', onPressed: onNew),
     onOpenFolder: onOpenFolder ?? (_, {required behind}) {},
     noteOpen: noteOpen,
-    save: save ?? (status: _Saying(SavePhase.saved), problem: null),
+    save:
+        save ??
+        (status: _Saying(SavePhase.saved), problem: null, onlyHere: false),
     unloadedPictures: unloadedPictures,
     members: members,
     currentUserId: 'me',
@@ -104,29 +106,28 @@ void main() {
   Finder onPath(String text) =>
       find.descendant(of: path, matching: find.text(text));
 
-  testWidgets("the band has a hairline along its bottom, under the list too, "
-      "since the list's bar draws none", (tester) async {
+  testWidgets("the band has a one-pixel hairline along its bottom, under the "
+      "list too, since the list's bar draws none (T9, E20)", (tester) async {
+    tester.view.devicePixelRatio = 2;
+    addTearDown(tester.view.resetDevicePixelRatio);
     BoxDecoration? hairline() =>
         tester.widget<Container>(bar).foregroundDecoration as BoxDecoration?;
+    final rule = Border(
+      bottom: BorderSide(color: KapyTheme.darkPalette.railBorder, width: 0.5),
+    );
 
     await tester.pumpWidget(harness(toolbar()));
-    expect(
-      hairline()?.border,
-      Border(bottom: BorderSide(color: KapyTheme.darkPalette.railBorder)),
-    );
+    expect(hairline()?.border, rule);
 
     await tester.pumpWidget(
       harness(toolbar(listVisible: false, underList: true)),
     );
-    expect(
-      hairline()?.border,
-      Border(bottom: BorderSide(color: KapyTheme.darkPalette.railBorder)),
-    );
+    expect(hairline()?.border, rule);
   });
 
   testWidgets(
     'is a 52 band from the page\'s top, with the path 18 in, every '
-    'control centred down it, and More last, after Kapy AI, 12 from the end',
+    'control centred down it, and More last, after Kapy AI, 10 from the end',
     (tester) async {
       await tester.pumpWidget(
         harness(
@@ -144,7 +145,7 @@ void main() {
       for (final control in [path, saved, more, find.byKey(ai)]) {
         expect(tester.getCenter(control).dy, rect.center.dy);
       }
-      expect(tester.getSize(more), const Size.square(32));
+      expect(tester.getSize(more), const Size.square(28));
       // Saved, Kapy AI 12 after it, and More 4 after that at the bar's end.
       expect(
         tester.getTopLeft(find.byKey(ai)).dx - tester.getTopRight(saved).dx,
@@ -154,7 +155,7 @@ void main() {
         tester.getTopLeft(more).dx - tester.getTopRight(find.byKey(ai)).dx,
         4,
       );
-      expect(tester.getTopRight(more).dx, rect.right - 12);
+      expect(tester.getTopRight(more).dx, rect.right - 10);
       expect(
         find.descendant(
           of: more,
@@ -168,6 +169,45 @@ void main() {
       );
     },
   );
+
+  testWidgets("a drawing's path is 1UHJ-0's (D4): a 14 icon 18 in, then 6 "
+      'apart Drawings at 12 / 16 in the tertiary, a 12 chevron, and the '
+      'drawing at 13 / 18 in the primary', (tester) async {
+    await tester.pumpWidget(
+      harness(
+        toolbar(
+          path: const PagePath(
+            icon: KapyIcons.noteOutlined,
+            root: 'Drawings',
+            levels: [(name: 'Shelf plan', folderId: null)],
+          ),
+        ),
+      ),
+    );
+    final left = tester.getRect(bar).left;
+    final icons = find.descendant(of: path, matching: find.byType(KapyIcon));
+    final icon = tester.getRect(icons.first);
+    final chevron = tester.getRect(icons.at(1));
+    final root = tester.getRect(onPath('Drawings'));
+    final page = tester.getRect(onPath('Shelf plan'));
+    expect(icon.size, const Size.square(14));
+    expect(
+      tester.widget<KapyIcon>(icons.first).color,
+      KapyTheme.darkPalette.textTertiary,
+    );
+    expect(icon.left, left + 18);
+    expect(root.left, icon.right + 6);
+    expect(chevron.size, const Size.square(12));
+    expect(chevron.left, root.right + 6);
+    expect(page.left, chevron.right + 6);
+    TextStyle style(String text) => tester.widget<Text>(onPath(text)).style!;
+    expect(style('Drawings').fontSize, 12);
+    expect(style('Drawings').height, 16 / 12);
+    expect(style('Drawings').color, KapyTheme.darkPalette.textTertiary);
+    expect(style('Shelf plan').fontSize, 13);
+    expect(style('Shelf plan').height, 18 / 13);
+    expect(style('Shelf plan').color, KapyTheme.darkPalette.textPrimary);
+  });
 
   testWidgets('the days put their month at the top left in place of the '
       'path, and the week centred on the page between two 208 slots, 12 '
@@ -188,8 +228,9 @@ void main() {
     await tester.pumpWidget(harness(toolbar(days: days)));
     final rect = tester.getRect(bar);
     expect(path, findsNothing);
-    // The month's button starts 8 before its words, which start 18 in.
-    expect(tester.getTopLeft(find.byKey(month)).dx, rect.left + 10);
+    // The month's button starts 8 before its words, which start 22 in
+    // (2KEM-0, E18).
+    expect(tester.getTopLeft(find.byKey(month)).dx, rect.left + 14);
     final middle = tester.getRect(find.byKey(week));
     expect(middle.width, rect.width - 2 * (PageToolbar.slot + 12));
     expect(middle.center.dx, rect.center.dx);
@@ -201,7 +242,7 @@ void main() {
     await tester.pumpWidget(harness(toolbar(days: days), width: 719));
     expect(compact.last, isTrue);
     expect(find.byKey(week), findsNothing);
-    expect(tester.getTopLeft(find.byKey(month)).dx, rect.left + 10);
+    expect(tester.getTopLeft(find.byKey(month)).dx, rect.left + 14);
     await tester.pumpWidget(harness(toolbar(days: days), width: 720));
     expect(compact.last, isFalse);
   });
@@ -246,7 +287,7 @@ void main() {
       tester.getTopLeft(more).dx - tester.getTopRight(find.byKey(ai)).dx,
       4,
     );
-    expect(tester.getTopRight(more).dx, tester.getRect(bar).right - 12);
+    expect(tester.getTopRight(more).dx, tester.getRect(bar).right - 10);
   });
 
   testWidgets('with the list hidden it leads with the way back to it', (
@@ -257,7 +298,7 @@ void main() {
       harness(toolbar(listVisible: false, onShowList: () => shown++)),
     );
 
-    expect(tester.getSize(showList), const Size.square(32));
+    expect(tester.getSize(showList), const Size.square(28));
     expect(tester.getTopLeft(showList).dx, tester.getRect(bar).left + 8);
     expect(tester.getTopLeft(path).dx - tester.getTopRight(showList).dx, 8);
     expect(
@@ -403,7 +444,7 @@ void main() {
     testWidgets('takes its room before the path, the days and Saved decide '
         'what fits', (tester) async {
       // Its button and the 4 before it.
-      const room = 32.0 + 4;
+      const room = 28.0 + 4;
       final compact = <bool>[];
       Widget days(bool narrow, PlaceDays place) {
         compact.add(narrow);
@@ -714,7 +755,15 @@ void main() {
     );
 
     await tester.pumpWidget(
-      harness(toolbar(save: (status: _Saying(SavePhase.rest), problem: null))),
+      harness(
+        toolbar(
+          save: (
+            status: _Saying(SavePhase.rest),
+            problem: null,
+            onlyHere: false,
+          ),
+        ),
+      ),
     );
     expect(saved, findsNothing);
     expect(find.text('Saved'), findsNothing);
@@ -725,6 +774,7 @@ void main() {
           save: (
             status: _Saying(SavePhase.rest),
             problem: syncProblem(SyncStatus.offline),
+            onlyHere: false,
           ),
         ),
       ),
@@ -908,10 +958,91 @@ void main() {
         );
         expect(
           tester.getTopRight(find.byKey(const ValueKey('page-more'))).dx,
-          closeTo(width - 12, 0.01),
+          closeTo(width - 10, 0.01),
         );
         expect(tester.takeException(), isNull);
       }
+    });
+
+    testWidgets('sit 8 before Kapy AI, whatever the save status says, with '
+        'its room kept before them (KAP-606)', (tester) async {
+      addTearDown(tester.view.reset);
+      tester.view.devicePixelRatio = 1;
+      final avatars = find.byKey(const ValueKey('toolbar-members'));
+      for (final width in [1440.0, 700.0, 480.0]) {
+        for (final phase in [SavePhase.rest, SavePhase.saved]) {
+          for (final assistant in [true, false]) {
+            final at = '$width, ${phase.name}, assistant: $assistant';
+            tester.view.physicalSize = Size(width, 300);
+            await tester.pumpWidget(
+              harness(
+                toolbar(
+                  listVisible: width > 600,
+                  members: members,
+                  save: (
+                    status: _Saying(phase),
+                    problem: null,
+                    onlyHere: false,
+                  ),
+                  assistant: assistant
+                      ? const SizedBox(key: ai, width: 28, height: 28)
+                      : null,
+                ),
+                width: width,
+              ),
+            );
+            final next = assistant ? find.byKey(ai) : more;
+            expect(
+              tester.getTopLeft(next).dx - tester.getTopRight(avatars).dx,
+              closeTo(8, 0.01),
+              reason: at,
+            );
+            if (saved.evaluate().isNotEmpty) {
+              expect(
+                tester.getTopRight(saved).dx,
+                lessThanOrEqualTo(tester.getTopLeft(avatars).dx - 12),
+                reason: at,
+              );
+            }
+          }
+        }
+      }
+    });
+
+    testWidgets('name each face on one line to its left, its access muted, '
+        'with room above and below in the bar', (tester) async {
+      addTearDown(tester.view.reset);
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(1016, 300);
+      await tester.pumpWidget(harness(toolbar(members: members)));
+      final face = find.byKey(const ValueKey('member-avatar-pankaj'));
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      addTearDown(mouse.removePointer);
+      await mouse.addPointer(location: Offset.zero);
+      await mouse.moveTo(tester.getCenter(face));
+      await tester.pumpAndSettle(const Duration(seconds: 1));
+
+      final words = find.text('Pankaj · Can edit', findRichText: true);
+      TextSpan? detail;
+      tester.widget<RichText>(words).text.visitChildren((span) {
+        if (span is TextSpan && span.text == ' · Can edit') detail = span;
+        return detail == null;
+      });
+      expect(
+        detail?.style?.color,
+        KapyTheme.darkPalette.textSecondary,
+        reason: 'the access is muted',
+      );
+      final tip = find.ancestor(of: words, matching: find.byType(DecoratedBox));
+      final rect = tester.getRect(tip.first);
+      expect(rect.right, lessThanOrEqualTo(tester.getTopLeft(face).dx));
+      expect(rect.top, greaterThanOrEqualTo(tester.getTopLeft(bar).dy + 8));
+      expect(rect.bottom, lessThanOrEqualTo(tester.getBottomLeft(bar).dy - 8));
+      expect(
+        rect.center.dy,
+        closeTo(tester.getCenter(face).dy, 1),
+        reason: 'level with the face',
+      );
     });
 
     testWidgets('give way, and the days with them, before More leaves the '

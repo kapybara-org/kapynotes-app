@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -8,6 +9,7 @@ import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/data/note_drawing.dart';
 import 'package:kapy_notes/ui/draw/drawing_canvas.dart';
 import 'package:kapy_notes/ui/draw/drawing_painter.dart';
+import 'package:kapy_notes/ui/pill_scroller.dart';
 import 'package:kapy_notes/ui/editor/editor_formatting.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -37,6 +39,7 @@ class _HostState extends State<_Host> {
       body: DrawingCanvas(
         drawing: drawing,
         title: title,
+        edited: 'Edited today, 9:41',
         writingFont: widget.writingFont ?? WritingFont.clean,
         onChanged: (next) => setState(() {
           drawing = next;
@@ -52,8 +55,9 @@ Future<_HostState> _pump(
   WidgetTester tester, {
   NoteDrawing? initial,
   WritingFont? writingFont,
+  Size size = const Size(1000, 700),
 }) async {
-  tester.view.physicalSize = const Size(1000, 700);
+  tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
   await tester.pumpWidget(
@@ -249,16 +253,19 @@ void main() {
         .widget<TextField>(find.byKey(const ValueKey('drawing-title')))
         .style!;
 
-    testWidgets('the title is set in the interface face, as a note\'s is, with the '
-        'default writing font', (tester) async {
-      await _pump(tester);
-      final style = titleStyle(tester);
-      expect(style.fontFamily, AppFonts.ui);
-      expect(style.fontSize, EditorMetrics.titleFontSize);
-      expect(style.fontSize! * style.height!, EditorMetrics.titleRow);
-      expect(style.fontWeight, FontWeight.w600);
-      expect(style.color, KapyTheme.lightPalette.textPrimary);
-    });
+    testWidgets(
+      'the title is set in the interface face, as a note\'s is, with the '
+      'default writing font',
+      (tester) async {
+        await _pump(tester);
+        final style = titleStyle(tester);
+        expect(style.fontFamily, AppFonts.ui);
+        expect(style.fontSize, 30);
+        expect(style.fontSize! * style.height!, 38);
+        expect(style.fontWeight, FontWeight.w600);
+        expect(style.color, KapyTheme.lightPalette.textPrimary);
+      },
+    );
 
     testWidgets('a writing font picked in Settings titles the drawing too', (
       tester,
@@ -276,9 +283,65 @@ void main() {
         );
         expect(style.fontFamily, family, reason: font.name);
         expect(style.fontWeight, EditorMetrics.titleWeight, reason: font.name);
-        expect(style.fontSize, note.fontSize, reason: font.name);
+        expect(style.fontSize, 30, reason: font.name);
         expect(style.fontVariations, note.fontVariations, reason: font.name);
       }
+    });
+  });
+
+  group('the page chrome', () {
+    setUp(() => AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS);
+    tearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+
+    testWidgets('the edited line is 12 / 16 with the small-text tracking', (
+      tester,
+    ) async {
+      await _pump(
+        tester,
+        initial: NoteDrawing([
+          DrawElement(
+            id: 'a',
+            kind: DrawKind.line,
+            points: const [0, 0, 10, 10],
+            z: 0,
+          ),
+        ]),
+      );
+      final style = tester.widget<Text>(find.textContaining('1 shape')).style!;
+      expect(style.fontSize, 12);
+      expect(style.fontSize! * style.height!, 16);
+      expect(style.letterSpacing, 0.15);
+    });
+
+    testWidgets('the zoom label is 12 / 16 semibold', (tester) async {
+      await _pump(tester);
+      final style = tester.widget<Text>(find.text('100%')).style;
+      final resolved = DefaultTextStyle.of(
+        tester.element(find.text('100%')),
+      ).style;
+      expect(style?.fontSize ?? resolved.fontSize, 12);
+      expect(resolved.fontWeight, FontWeight.w600);
+    });
+
+    testWidgets('the dock is a 14 radius surface with a faint ring, 19 above '
+        'the bottom', (tester) async {
+      await _pump(tester);
+      final dock = find.byWidgetPredicate(
+        (widget) =>
+            widget is Container &&
+            widget.decoration is BoxDecoration &&
+            (widget.decoration! as BoxDecoration).borderRadius ==
+                BorderRadius.circular(14),
+      );
+      final decoration =
+          tester.widget<Container>(dock.first).decoration! as BoxDecoration;
+      expect(decoration.boxShadow, hasLength(1));
+      expect(decoration.border!.top.width, lessThanOrEqualTo(1));
+      expect(
+        tester.getBottomLeft(find.byType(DrawingCanvas)).dy -
+            tester.getBottomLeft(dock.first).dy,
+        19,
+      );
     });
   });
 
@@ -331,7 +394,7 @@ void main() {
               zoom: zoom,
               ink: const Color(0xFF000000),
               grid: const Color(0x14000000),
-              accent: const Color(0xFF000000),
+              edge: const Color(0xFF000000),
               textStyle: const TextStyle(),
             ),
           );
@@ -351,6 +414,141 @@ void main() {
         painter,
         grid((points, _) => expect(points[1], const Offset(0, 44))),
       );
+    });
+  });
+
+  group('in a window too narrow for the dock', () {
+    final tools = find.ancestor(
+      of: find.byKey(const ValueKey('draw-tool-rect')),
+      matching: find.byType(PillScroller),
+    );
+
+    ScrollPosition position(WidgetTester tester) => tester
+        .state<ScrollableState>(
+          find.descendant(of: tools, matching: find.byType(Scrollable)),
+        )
+        .position;
+
+    Future<_HostState> narrow(WidgetTester tester) async {
+      AppPlatform.debugTargetPlatformOverride = defaultTargetPlatform;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      final host = await _pump(tester, size: const Size(220, 700));
+      expect(position(tester).maxScrollExtent, greaterThan(0));
+      return host;
+    }
+
+    testWidgets('the tool bar drags by mouse, and a click still picks a '
+        'tool', (tester) async {
+      final host = await narrow(tester);
+      final bar = tester.getCenter(tools);
+      final gesture = await tester.startGesture(
+        bar,
+        kind: PointerDeviceKind.mouse,
+      );
+      await gesture.moveBy(const Offset(-60, 0));
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(position(tester).pixels, greaterThan(40));
+      position(tester).jumpTo(0);
+      await tester.pump();
+
+      final rect = find.byKey(const ValueKey('draw-tool-rect'));
+      final click = await tester.startGesture(
+        tester.getCenter(rect),
+        kind: PointerDeviceKind.mouse,
+      );
+      await click.moveBy(const Offset(3, 1));
+      await click.up();
+      await tester.pump();
+      await _drag(tester, const [Offset(30, 150), Offset(200, 300)]);
+      expect(host.drawing.elements.single.kind, DrawKind.rect);
+    }, variant: TargetPlatformVariant.desktop());
+
+    testWidgets('the wheel and a trackpad swipe scroll it', (tester) async {
+      await narrow(tester);
+      final wheel = TestPointer(7, PointerDeviceKind.mouse, 7);
+      await tester.sendEventToBinding(wheel.hover(tester.getCenter(tools)));
+      await tester.sendEventToBinding(wheel.scroll(const Offset(0, 40)));
+      await tester.pump();
+      expect(position(tester).pixels, 40);
+
+      final swipe = await tester.createGesture(
+        kind: PointerDeviceKind.trackpad,
+      );
+      final at = tester.getCenter(tools);
+      await swipe.panZoomStart(at);
+      for (var i = 1; i <= 4; i++) {
+        await swipe.panZoomUpdate(
+          at,
+          pan: Offset(-10.0 * i, 0),
+          timeStamp: Duration(milliseconds: 10 * i),
+        );
+      }
+      await swipe.panZoomEnd(timeStamp: const Duration(milliseconds: 50));
+      await tester.pumpAndSettle();
+      expect(position(tester).pixels, greaterThan(70));
+    }, variant: TargetPlatformVariant.desktop());
+
+    testWidgets('a finger scrolls it as it did, with no fade on a phone', (
+      tester,
+    ) async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      await _pump(tester, size: const Size(220, 700));
+      expect(
+        find.descendant(of: tools, matching: find.byType(ShaderMask)),
+        findsNothing,
+      );
+      await tester.drag(tools, const Offset(-80, 0));
+      await tester.pumpAndSettle();
+      expect(position(tester).pixels, greaterThan(40));
+    }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+  });
+
+  group('the hint on an empty canvas', () {
+    final hint = find.textContaining('Draw ');
+
+    Future<void> shown(
+      WidgetTester tester,
+      TargetPlatform platform,
+      double w,
+    ) async {
+      AppPlatform.debugTargetPlatformOverride = platform;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      await _pump(tester, size: Size(w, 700));
+    }
+
+    testWidgets('a desktop says it whole, then its first phrase, then nothing '
+        'in a narrower window, and never wraps', (tester) async {
+      await shown(tester, TargetPlatform.macOS, 1000);
+      expect(
+        tester.widget<Text>(hint).data,
+        'Draw anywhere · scroll to pan · ⌘-scroll to zoom',
+      );
+      for (final (width, text) in [(230.0, 'Draw anywhere'), (80.0, null)]) {
+        tester.view.physicalSize = Size(width, 700);
+        await tester.pumpAndSettle();
+        if (text == null) {
+          expect(hint, findsNothing);
+        } else {
+          expect(tester.widget<Text>(hint).data, text);
+          expect(tester.getSize(hint).height, lessThan(20));
+        }
+      }
+    });
+
+    testWidgets('a phone does the same with its own words', (tester) async {
+      await shown(tester, TargetPlatform.iOS, 500);
+      expect(
+        tester.widget<Text>(hint).data,
+        'Draw with a finger · pinch to zoom',
+      );
+      tester.view.physicalSize = const Size(300, 700);
+      await tester.pumpAndSettle();
+      expect(tester.widget<Text>(hint).data, 'Draw with a finger');
+      tester.view.physicalSize = const Size(100, 700);
+      await tester.pumpAndSettle();
+      expect(hint, findsNothing);
     });
   });
 }

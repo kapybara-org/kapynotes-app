@@ -42,6 +42,33 @@ void main() {
     expect(list('claude'), ClaudeCodeCli.lockedDown);
   });
 
+  test("Claude Code's two output forms are the helper's, in order", () {
+    expect(list('claudeJsonOutput'), [
+      '--output-format',
+      'json',
+      '--system-prompt',
+    ]);
+    expect(list('claudeStreamOutput'), [
+      '--output-format',
+      ...ClaudeCodeCli.streamedOutput,
+      '--system-prompt',
+    ]);
+    expect(
+      swift,
+      contains(
+        'static let claudeOutputs = [claudeJsonOutput, claudeStreamOutput]',
+      ),
+    );
+  });
+
+  test("the helper's cap fits a streamed answer", () {
+    final match = RegExp(
+      r'static let largestOutput = (\d+) \* 1024 \* 1024',
+    ).firstMatch(swift);
+    expect(match, isNotNull);
+    expect(int.parse(match![1]!) * 1024 * 1024, ClaudeCodeCli.maxStreamed);
+  });
+
   test("Codex's pin is the helper's", () {
     final match = RegExp(
       r'static let codexTestedUpTo: \(major: Int, minor: Int\)\? = \((\d+), (\d+)\)',
@@ -78,6 +105,23 @@ void main() {
         contains('identifier.hasPrefix("com.kapybara.kapynotes."),'),
       );
       expect(client, isNot(contains('hasPrefix("com.kapybara.kapynotes")')));
+    },
+  );
+
+  test(
+    "the helper joins the app's login session, where the Keychain opens",
+    () {
+      final plist = File(
+        'macos/KapyToolRunner/Info.plist',
+      ).readAsStringSync().replaceAll(RegExp(r'<!--[\s\S]*?-->'), '');
+      final service = RegExp(
+        r'<key>XPCService</key>\s*<dict>([\s\S]*?)</dict>',
+      ).firstMatch(plist);
+      expect(service, isNotNull);
+      expect(
+        service![1],
+        matches(RegExp(r'<key>JoinExistingSession</key>\s*<true/>')),
+      );
     },
   );
 

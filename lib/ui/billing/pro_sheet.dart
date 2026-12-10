@@ -9,27 +9,47 @@ import '../../core/platform.dart';
 import '../../core/theme.dart';
 import '../../core/toast.dart';
 import '../safety_dialogs.dart' show unawaitedLaunch;
+import '../touch_sheet.dart';
 
 /// Opens what Pro is and the way to buy it: a dialog on desktop, a sheet on a
-/// phone, the same split every other panel in the app follows.
-Future<void> showProSheet(BuildContext context, {required Billing billing}) {
-  Widget build({required bool asSheet}) =>
-      ProSheet(billing: billing, asSheet: asSheet);
-
-  if (!AppPlatform.isMobile) {
-    return showDialog<void>(
-      context: context,
-      builder: (context) => build(asSheet: false),
+/// phone, a card on a wide touch screen, the same split every other panel in
+/// the app follows.
+Future<void> showProSheet(BuildContext context, {required Billing billing}) =>
+    showSheetOrDialog<void>(
+      context,
+      builder: (asSheet) => ProSheet(billing: billing, asSheet: asSheet),
     );
+
+/// Buys [sku] and says how it went. Completed-but-not-arrived and pending
+/// both leave [Billing.notice], which the Pro sheet shows in place and
+/// which, from anywhere else ([inSheet] false), is said as a toast; a cancel
+/// needs no comment at all.
+Future<void> buyAndSay(
+  BuildContext context,
+  Billing billing,
+  Sku sku, {
+  bool inSheet = true,
+}) async {
+  final outcome = await billing.buy(sku);
+  if (!context.mounted) return;
+  final notice = billing.notice;
+  switch (outcome) {
+    case PurchaseCompleted() when notice == null:
+      Toast.show(context, switch (sku) {
+        Sku.proLifetime => 'Pro Lifetime is yours. Thank you.',
+        Sku.storage5gb => '5 GB added to your storage.',
+        Sku.voice1000 => '1,000 minutes added.',
+      });
+    case PurchaseFailed(:final message):
+      Toast.show(context, message, isError: true);
+    case PurchaseCompleted() || PurchasePending() when !inSheet:
+      if (notice != null) Toast.show(context, notice);
+    case PurchaseCompleted() ||
+        PurchaseCancelled() ||
+        PurchasePending() ||
+        PurchaseOpened():
+      break;
   }
-  return showModalBottomSheet<void>(
-    context: context,
-    isScrollControlled: true,
-    backgroundColor: Colors.transparent,
-    elevation: 0,
-    barrierColor: Theme.of(context).drawerTheme.scrimColor,
-    builder: (context) => build(asSheet: true),
-  );
 }
 
 /// The one plan, what it adds today, and the packs that top it up.
@@ -65,27 +85,7 @@ class _ProSheetState extends State<ProSheet> {
     });
   }
 
-  Future<void> _buy(Sku sku) async {
-    final outcome = await _billing.buy(sku);
-    if (!mounted) return;
-    switch (outcome) {
-      case PurchaseCompleted() when _billing.notice == null:
-        Toast.show(context, switch (sku) {
-          Sku.proLifetime => 'Pro Lifetime is yours. Thank you.',
-          Sku.storage5gb => '5 GB added to your storage.',
-          Sku.voice1000 => '1,000 minutes added.',
-        });
-      case PurchaseFailed(:final message):
-        Toast.show(context, message, isError: true);
-      case PurchaseCompleted() ||
-          PurchaseCancelled() ||
-          PurchasePending() ||
-          PurchaseOpened():
-        // Completed-but-not-arrived and pending both leave a notice in the
-        // sheet, which outlasts a toast; a cancel needs no comment at all.
-        break;
-    }
-  }
+  Future<void> _buy(Sku sku) => buyAndSay(context, _billing, sku);
 
   Future<void> _restore() async {
     final result = await _billing.restore();
@@ -123,6 +123,14 @@ class _ProSheetState extends State<ProSheet> {
       builder: (context, _) => _content(context),
     );
 
+    if (inTouchCard(context)) {
+      return LayoutBuilder(
+        builder: (context, constraints) => SizedBox(
+          height: constraints.maxHeight,
+          child: ColoredBox(color: palette.surfaceBackground, child: body),
+        ),
+      );
+    }
     if (widget.asSheet) {
       return SizedBox(
         height: MediaQuery.sizeOf(context).height * 0.92,
@@ -481,7 +489,10 @@ class _ProSheetState extends State<ProSheet> {
     final style = TextStyle(
       fontSize: AppTypeScale.caption,
       fontWeight: AppWeight.font(AppWeight.regular),
-      fontVariations: AppWeight.wght(AppWeight.regular),
+      fontVariations: AppWeight.wght(
+        AppWeight.regular,
+        size: AppTypeScale.caption,
+      ),
       color: palette.textTertiary,
     );
     return Column(
@@ -564,7 +575,10 @@ ButtonStyle _quietButtonStyle(BuildContext context) => TextButton.styleFrom(
   textStyle: Theme.of(context).textTheme.labelLarge?.copyWith(
     fontSize: AppTypeScale.caption,
     fontWeight: AppWeight.font(AppWeight.regular),
-    fontVariations: AppWeight.wght(AppWeight.regular),
+    fontVariations: AppWeight.wght(
+      AppWeight.regular,
+      size: AppTypeScale.caption,
+    ),
   ),
 );
 
@@ -578,11 +592,12 @@ class _Header extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = context.palette;
     final closeExtent = AppPlatform.hasPointer ? 30.0 : 44.0;
+    final grabber = asSheet && !inTouchCard(context);
     return SizedBox(
-      height: asSheet ? 66 : 52,
+      height: grabber ? 66 : 52,
       child: Stack(
         children: [
-          if (asSheet)
+          if (grabber)
             Positioned(
               top: 10,
               left: 0,
@@ -599,7 +614,7 @@ class _Header extends StatelessWidget {
               ),
             ),
           PositionedDirectional(
-            top: asSheet ? 18 : 12,
+            top: grabber ? 18 : 12,
             end: 16,
             child: IconButton(
               tooltip: 'Close',
@@ -648,7 +663,7 @@ class _Hero extends StatelessWidget {
           alignment: Alignment.center,
           decoration: BoxDecoration(
             color: accent.withValues(alpha: 0.08),
-            border: Border.all(color: accent.withValues(alpha: 0.18)),
+            border: Border.all(color: context.palette.controlBorder),
             shape: BoxShape.circle,
           ),
           child: KapyIcon(
@@ -713,7 +728,7 @@ class _Owned extends StatelessWidget {
       decoration: BoxDecoration(
         color: accent.withValues(alpha: 0.07),
         border: Border.all(
-          color: accent.withValues(alpha: 0.22),
+          color: context.palette.controlBorder,
           width: AppHairline.of(context),
         ),
         borderRadius: BorderRadius.circular(AppRadii.surface),
@@ -788,7 +803,7 @@ class _Trying extends StatelessWidget {
       decoration: BoxDecoration(
         color: accent.withValues(alpha: 0.07),
         border: Border.all(
-          color: accent.withValues(alpha: 0.22),
+          color: context.palette.controlBorder,
           width: AppHairline.of(context),
         ),
         borderRadius: BorderRadius.circular(AppRadii.surface),
@@ -845,7 +860,7 @@ class _OwnedHere extends StatelessWidget {
       decoration: BoxDecoration(
         color: accent.withValues(alpha: 0.07),
         border: Border.all(
-          color: accent.withValues(alpha: 0.22),
+          color: context.palette.controlBorder,
           width: AppHairline.of(context),
         ),
         borderRadius: BorderRadius.circular(AppRadii.surface),
@@ -895,7 +910,10 @@ class _SectionLabel extends StatelessWidget {
     style: TextStyle(
       fontSize: AppTypeScale.caption,
       fontWeight: AppWeight.font(AppWeight.regular),
-      fontVariations: AppWeight.wght(AppWeight.regular),
+      fontVariations: AppWeight.wght(
+        AppWeight.regular,
+        size: AppTypeScale.caption,
+      ),
       color: context.palette.textTertiary,
     ),
   );

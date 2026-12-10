@@ -1,13 +1,9 @@
-import '../data/note_attachment.dart';
-import '../speech/moments.dart';
 import '../ui/sidebar_timestamp.dart';
 import 'recap_period.dart';
 
 /// The labels a recap's answer is written in, one line each, and the ones
-/// each kind asks for: the words on its cards, and nothing else.
+/// a month and a year ask for: the words on its cards, and nothing else.
 const Map<RecapKind, Set<String>> recapLabels = {
-  RecapKind.day: {'TITLE', 'HIGHLIGHT', 'QUOTE', 'NEXT'},
-  RecapKind.week: {'TITLE', 'TOPIC', 'HIGHLIGHT', 'NEXT'},
   RecapKind.month: {'TITLE', 'TOPIC', 'HIGHLIGHT', 'NEXT'},
   RecapKind.year: {'TITLE', 'TOPIC', 'MOMENT', 'LINE', 'NEXT'},
 };
@@ -15,7 +11,6 @@ const Map<RecapKind, Set<String>> recapLabels = {
 const Set<String> _allLabels = {
   'TITLE',
   'HIGHLIGHT',
-  'QUOTE',
   'TOPIC',
   'MOMENT',
   'LINE',
@@ -30,16 +25,10 @@ const int recapTopicsMax = 3;
 const int recapDigestChars = 1500;
 
 /// The days [period] covers, spelt out for a model that has no clock:
-/// "Thursday, 19 November 2026", "17–23 Nov 2026", "November 2026", "2026".
-String recapDates(RecapPeriod period) => switch (period.kind) {
-  RecapKind.day =>
-    '${SidebarTimestamp.fullDay(period.first)} ${period.first.year}',
-  RecapKind.week =>
-    '${SidebarTimestamp.dayRange(period.first, period.last)} ${period.last.year}',
-  RecapKind.month =>
-    '${SidebarTimestamp.monthName(period.first)} ${period.first.year}',
-  RecapKind.year => '${period.first.year}',
-};
+/// "November 2026" or "2026".
+String recapDates(RecapPeriod period) => period.kind == RecapKind.year
+    ? '${period.first.year}'
+    : '${SidebarTimestamp.monthName(period.first)} ${period.first.year}';
 
 /// The question for one part of a longer recap: a digest of [label]'s
 /// notes that the recap itself reads later.
@@ -54,28 +43,18 @@ String recapDigestQuestion(RecapPeriod period, String label) =>
 /// prose so each card gets its own words.
 String recapQuestion(RecapPeriod period) {
   final dates = recapDates(period);
-  final reads = switch (period.kind) {
-    RecapKind.day => 'These are my notes, tasks and voice notes from $dates.',
-    RecapKind.week =>
-      'These are my notes, tasks and voice notes from $dates, with a digest '
-          'of its first days.',
-    RecapKind.month => 'These are digests of my notes from $dates.',
-    RecapKind.year =>
-      'These are digests of my notes from $dates, one for each month.',
-  };
+  final year = period.kind == RecapKind.year;
+  final reads = year
+      ? 'These are digests of my notes from $dates, one for each month.'
+      : 'These are digests of my notes from $dates.';
   final lines = [
     'TITLE: a cover title of at most 6 words',
-    if (period.kind != RecapKind.year)
+    if (!year)
       'HIGHLIGHT: <exact note title> | <one line about it>, up to '
           '$recapHighlightsMax lines, each naming a different note',
-    if (period.kind == RecapKind.day)
-      'QUOTE: <exact voice note title> | <m:ss> | <one line copied word for '
-          'word from its transcript>, at most one, only if there is a voice '
-          'note',
-    if (period.kind != RecapKind.day)
-      'TOPIC: <a topic in 1 to 3 words> | <one line about it>, up to '
-          '$recapTopicsMax lines',
-    if (period.kind == RecapKind.year) ...[
+    'TOPIC: <a topic in 1 to 3 words> | <one line about it>, up to '
+        '$recapTopicsMax lines',
+    if (year) ...[
       'MOMENT: <month name> | <one line about that month>, one for each month '
           'there is a digest for',
       'LINE: the one line that sums up the year',
@@ -102,24 +81,16 @@ String recapDefanged(String text) => [
     },
 ].join('\n');
 
-/// A voice note a recap was sent: the note it is in, and the recording.
-typedef RecapVoice = ({String noteId, NoteVoiceRef ref});
-
 /// What a recap's calls were sent, by which an answer's lines are checked:
-/// note titles, voice note titles and, for a year, months, each in lower
+/// note titles and voice note titles and, for a year, months, each in lower
 /// case.
 class RecapSent {
-  RecapSent({
-    Map<String, String>? notes,
-    Map<String, RecapVoice>? voices,
-    Set<int>? months,
-  }) : notes = notes ?? {},
-       voices = voices ?? {},
-       months = months ?? {};
+  RecapSent({Map<String, String>? notes, Set<int>? months})
+    : notes = notes ?? {},
+      months = months ?? {};
 
   /// Each title, to the note it names.
   final Map<String, String> notes;
-  final Map<String, RecapVoice> voices;
   final Set<int> months;
 }
 
@@ -135,25 +106,6 @@ class RecapHighlight {
   final String line;
 }
 
-/// A line from a voice note, at the moment it is said: "Play this part".
-class RecapQuote {
-  const RecapQuote({
-    required this.noteId,
-    required this.hash,
-    required this.title,
-    required this.at,
-    required this.line,
-  });
-
-  final String noteId;
-
-  /// The recording's.
-  final String hash;
-  final String title;
-  final Duration at;
-  final String line;
-}
-
 typedef RecapTopicLine = ({String name, String line});
 
 /// A year's line for one month, January being 1.
@@ -166,7 +118,6 @@ class RecapLines {
   const RecapLines({
     this.title,
     this.highlights = const [],
-    this.quote,
     this.topics = const [],
     this.moments = const [],
     this.line,
@@ -175,7 +126,6 @@ class RecapLines {
 
   final String? title;
   final List<RecapHighlight> highlights;
-  final RecapQuote? quote;
   final List<RecapTopicLine> topics;
   final List<RecapMoment> moments;
   final String? line;
@@ -185,9 +135,6 @@ class RecapLines {
   String get text => [
     if (title case final title?) 'TITLE: $title',
     for (final it in highlights) 'HIGHLIGHT: ${it.title} | ${it.line}',
-    if (quote case final quote?)
-      'QUOTE: ${quote.title} | ${formatVoiceDuration(quote.at)} | '
-          '${quote.line}',
     for (final topic in topics) 'TOPIC: ${topic.name} | ${topic.line}',
     for (final moment in moments)
       'MOMENT: ${_monthNames[moment.month - 1]} | ${moment.line}',
@@ -205,15 +152,14 @@ class RecapLines {
   ].join('\n');
 }
 
-/// A recap's own name, where its answer gave it none: "Recap · Wed 19". An
+/// A recap's own name, where its answer gave it none: "Recap · November". An
 /// older build lists a recap as a chat under this name.
 String recapTitle(RecapPeriod period) => 'Recap · ${period.label}';
 
 /// The lines of [answer] that hold, for a recap of [period] that was sent
 /// [sent]. Every line is untrusted: a line without one of the period's
 /// labels, or with a second label inside it, is dropped; a highlight must
-/// name a note that was sent, a quote must be word for word in that voice
-/// note's transcript, and a moment must name a month that was sent; the
+/// name a note that was sent, and a moment must name a month that was sent; the
 /// first of each counts, and every line is cut to fit its card.
 RecapLines readRecapLines(
   String answer, {
@@ -224,7 +170,6 @@ RecapLines readRecapLines(
   String? title;
   String? line;
   String? next;
-  RecapQuote? quote;
   final highlights = <RecapHighlight>[];
   final topics = <RecapTopicLine>[];
   final moments = <RecapMoment>[];
@@ -238,7 +183,7 @@ RecapLines readRecapLines(
         _innerLabel.hasMatch(value)) {
       continue;
     }
-    final fields = _fields(value, label == 'QUOTE' ? 3 : 2);
+    final fields = _fields(value);
     switch (label) {
       case 'TITLE':
         title ??= _cut(value, 60);
@@ -260,17 +205,6 @@ RecapLines readRecapLines(
             line: _cut(fields[1], 140),
           ),
         );
-      case 'QUOTE' when fields.length == 3 && quote == null:
-        final voice = sent.voices[fields[0].toLowerCase()];
-        final at = voice == null ? null : _heardAt(voice.ref, fields[2]);
-        if (voice == null || at == null) continue;
-        quote = RecapQuote(
-          noteId: voice.noteId,
-          hash: voice.ref.hash,
-          title: _cut(fields[0], 80),
-          at: at,
-          line: _cut(fields[2], 200),
-        );
       case 'TOPIC' when fields.length == 2 && fields[0].isNotEmpty:
         if (topics.length == recapTopicsMax) continue;
         topics.add((name: _cut(fields[0], 32), line: _cut(fields[1], 140)));
@@ -288,7 +222,6 @@ RecapLines readRecapLines(
   return RecapLines(
     title: title,
     highlights: highlights,
-    quote: quote,
     topics: [
       for (final topic in topics)
         if (topic.line.isNotEmpty) topic,
@@ -319,18 +252,16 @@ String _plain(String raw) => raw
     .trim()
     .replaceFirst(RegExp(r'^(?:[-*•]|\d+[.)])\s*'), '');
 
-/// [value] split at its first [count] - 1 bars, each part unquoted: the
-/// last keeps any bars of its own.
-List<String> _fields(String value, int count) {
-  final fields = <String>[];
-  var rest = value;
-  while (fields.length < count - 1) {
-    final bar = rest.indexOf('|');
-    if (bar < 0) break;
-    fields.add(_unquoted(rest.substring(0, bar)));
-    rest = rest.substring(bar + 1);
-  }
-  return [...fields, _unquoted(rest)];
+/// [value] split at its first bar, each part unquoted: the last keeps any
+/// bars of its own.
+List<String> _fields(String value) {
+  final bar = value.indexOf('|');
+  return bar < 0
+      ? [_unquoted(value)]
+      : [
+          _unquoted(value.substring(0, bar)),
+          _unquoted(value.substring(bar + 1)),
+        ];
 }
 
 String _unquoted(String field) =>
@@ -343,35 +274,6 @@ String _cut(String text, int max) {
   final space = head.lastIndexOf(' ');
   return '${(space > max ~/ 2 ? head.substring(0, space) : head).trimRight()}…';
 }
-
-/// When [ref]'s transcript says [said], word for word: the start of the
-/// segment its first word is in. Null when it never does, or [said] is too
-/// short to be a line.
-Duration? _heardAt(NoteVoiceRef ref, String said) {
-  final words = _words(said);
-  final segments = ref.transcript?.segments ?? const [];
-  if (words.length < 3) return null;
-  final heard = [
-    for (final segment in segments)
-      for (final word in _words(segment.t)) (word: word, at: segment.s),
-  ];
-  for (var i = 0; i + words.length <= heard.length; i++) {
-    var j = 0;
-    while (j < words.length && heard[i + j].word == words[j]) {
-      j++;
-    }
-    if (j == words.length) return Duration(milliseconds: heard[i].at);
-  }
-  return null;
-}
-
-List<String> _words(String text) => [
-  for (final word in text.toLowerCase().split(RegExp(r'\s+')))
-    if (word.replaceAll(_notWord, '') case final bare when bare.isNotEmpty)
-      bare,
-];
-
-final RegExp _notWord = RegExp(r'[^\p{L}\p{N}]', unicode: true);
 
 int? _month(String name) {
   final lower = name.toLowerCase();

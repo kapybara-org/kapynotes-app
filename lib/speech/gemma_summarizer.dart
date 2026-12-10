@@ -163,7 +163,7 @@ class GemmaSummarizer implements Summarizer {
   }) async {
     final written = (await _queued(
       '$instructions\n\n$prompt',
-      maxTokens: 520,
+      maxTokens: answerTokens,
     )).trim();
     if (written.isEmpty) {
       throw const SummarizerUnavailable(
@@ -173,6 +173,117 @@ class GemmaSummarizer implements Summarizer {
     }
     return written;
   }
+
+  /// [answer], as the model writes it: each piece as it comes. It holds the
+  /// model the whole time, as [answer] does, and cancelling stops the model
+  /// and lets it go.
+  Stream<String> answerStream({
+    required String instructions,
+    required String prompt,
+  }) {
+    StreamSubscription<String>? listening;
+    var cancelled = false;
+    late final StreamController<String> out;
+    out = StreamController<String>(
+      onListen: () async {
+        while (_busy != null) {
+          await _busy;
+        }
+        if (cancelled) return;
+        final completer = Completer<void>();
+        _busy = completer.future;
+        InferenceModelSession? session;
+        var released = false;
+        Future<void> release() async {
+          if (released) return;
+          released = true;
+          _stopWriting = null;
+          if (session != null) {
+            await session.close().catchError((_) {});
+            _scheduleUnload();
+          }
+          _busy = null;
+          if (!completer.isCompleted) completer.complete();
+        }
+
+        try {
+          if (!await _isInstalled()) {
+            throw const SummarizerUnavailable(
+              SummarizerReadiness.needsDownload,
+              'Download the summary model to write summaries on this device.',
+            );
+          }
+          _idle?.cancel();
+          final model = await _ensureLoaded();
+          session = await model.createSession(
+            temperature: 0.2,
+            topK: 1,
+            maxOutputTokens: answerTokens,
+          );
+          await session.addQueryChunk(
+            Message.text(text: '$instructions\n\n$prompt'),
+          );
+          if (cancelled) return await release();
+          var said = false;
+          final open = session;
+          listening = open.getResponseAsync().listen(
+            (piece) {
+              if (piece.isEmpty) return;
+              said = said || piece.trim().isNotEmpty;
+              out.add(piece);
+            },
+            onError: (Object error) async {
+              out.addError(
+                error is SummarizerUnavailable
+                    ? error
+                    : const SummarizerUnavailable(
+                        SummarizerReadiness.unsupported,
+                        'The model stopped before it finished.',
+                      ),
+              );
+              await release();
+              await out.close();
+            },
+            onDone: () async {
+              if (!said) {
+                out.addError(
+                  const SummarizerUnavailable(
+                    SummarizerReadiness.unsupported,
+                    'The model came back with nothing.',
+                  ),
+                );
+              }
+              await release();
+              await out.close();
+            },
+            cancelOnError: true,
+          );
+          _stopWriting = () async {
+            await open.stopGeneration().catchError((_) {});
+            await listening?.cancel();
+            await release();
+          };
+        } catch (error) {
+          out.addError(error);
+          await release();
+          await out.close();
+        }
+      },
+      onCancel: () async {
+        cancelled = true;
+        final stop = _stopWriting;
+        _stopWriting = null;
+        await stop?.call();
+      },
+    );
+    return out.stream;
+  }
+
+  /// Stops the answer being written, while one is.
+  Future<void> Function()? _stopWriting;
+
+  /// An answer is a few short paragraphs.
+  static const int answerTokens = 520;
 
   /// Runs one prompt, and only one at a time.
   ///

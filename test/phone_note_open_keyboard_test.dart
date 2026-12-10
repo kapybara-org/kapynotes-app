@@ -17,7 +17,9 @@ import 'app_test.dart' show MemoryStore;
 import 'support/note_driver.dart';
 import 'test_fonts.dart';
 
-/// A long note opened on a phone with the keyboard coming up (KAPY-108).
+/// A long note opened on a phone with the keyboard coming up (KAPY-108),
+/// which it does with the cursor put back on; by default it opens with the
+/// keyboard down (KAPY-192).
 /// The page lays the note out for the room the keyboard took last time, so
 /// the caret is above it from the page's first frame and the note doesn't
 /// move while it slides in, however few of those frames a busy phone draws.
@@ -41,7 +43,11 @@ final _lowCaret = _body.indexOf('cost later');
 late MemoryStore store;
 late LayoutPrefs prefs;
 
-Future<void> _pump(WidgetTester tester, {int? caret}) async {
+Future<void> _pump(
+  WidgetTester tester, {
+  int? caret,
+  bool putBack = true,
+}) async {
   AppPlatform.debugTargetPlatformOverride = defaultTargetPlatform;
   addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
   tester.view.physicalSize = _phone;
@@ -60,6 +66,7 @@ Future<void> _pump(WidgetTester tester, {int? caret}) async {
   ];
   final notes = NotesStore(store);
   await notes.load();
+  if (putBack) store.data['readyToTypeOnOpen.v1'] = true;
   prefs = LayoutPrefs(store)..load();
   if (caret != null) prefs.rememberCaret('long', caret);
   await tester.pumpWidget(
@@ -134,6 +141,17 @@ Future<List<({Rect caret, double offset})>> _open(
   return frames;
 }
 
+/// The room the open note holds after its end beyond the room every note
+/// has there, half of what shows less a row: none once no keyboard is
+/// awaited.
+double _held(WidgetTester tester) {
+  final field = NoteDriver(tester).state;
+  final position = field.widget.scrollController.position;
+  final view = position.viewportDimension;
+  final room = math.max(0.0, view / 2 - field.layout.rowHeight);
+  return position.maxScrollExtent + view - field.layout.heights!.total - room;
+}
+
 /// The caret's row is all in sight, just above the format bar.
 void _expectAboveTheBar(WidgetTester tester) {
   final caret = _seen(tester).caret;
@@ -154,6 +172,18 @@ void main() {
     TargetPlatform.iOS,
     TargetPlatform.android,
   });
+
+  testWidgets('by default a long note opened again, with a caret left low in '
+      'it, opens at its top with the keyboard down', (tester) async {
+    await _pump(tester, caret: _lowCaret, putBack: false);
+    await tester.tap(find.widgetWithText(NoteRow, _title));
+    await tester.pumpAndSettle();
+    final field = tester.widget<NoteField>(noteField);
+    expect(field.focusNode.hasFocus, isFalse);
+    expect(tester.testTextInput.isVisible, isFalse);
+    expect(field.scrollController.offset, 0);
+    expect(find.byKey(_bar), findsNothing);
+  }, variant: phones);
 
   for (final (name, caret) in [
     ('a caret left low in it earlier today', _lowCaret),
@@ -273,7 +303,8 @@ void main() {
     final bar = tester.getRect(find.byKey(_bar));
     final caret = _seen(tester).caret;
     expect(caret.bottom, lessThanOrEqualTo(bar.top));
-    expect(scroll.offset, scroll.position.maxScrollExtent);
+    expect(scroll.offset, lessThanOrEqualTo(scroll.position.maxScrollExtent));
+    expect(_held(tester), moreOrLessEquals(0));
     expect(prefs.keyboardRoom(_phone.width), closeTo(room - 60, 0.01));
   }, variant: phones);
 
@@ -308,8 +339,13 @@ void main() {
     expect(gap(), greaterThan(room - 40));
     await tester.pump(const Duration(seconds: 5));
     await tester.pumpAndSettle();
+    expect(_held(tester), moreOrLessEquals(0));
     expect(gap(), greaterThanOrEqualTo(0));
-    expect(gap(), lessThan(40));
+    expect(
+      gap(),
+      lessThan(40),
+      reason: 'the note comes down by the room it held, not left in the room',
+    );
     expect(prefs.keyboardRoom(_phone.width), isNull);
     expect((LayoutPrefs(store)..load()).keyboardRoom(_phone.width), isNull);
 

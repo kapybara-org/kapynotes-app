@@ -42,6 +42,7 @@ void main() {
 
           final store = MemoryStore();
           store.data[Onboarding.storeKey] = Onboarding.welcomeRevision;
+          store.data['readyToTypeOnOpen.v1'] = true;
           final notes = NotesStore(store, now: () => _now);
           await notes.load();
           final folders = FolderStore(store, now: () => _now);
@@ -56,12 +57,10 @@ void main() {
               'Invoice split across two months',
               'Send the deck',
               'Book the room for Thursday',
-              'Draft the follow-up',
               'Ask about the renewal',
               'Share the board with Priya',
               'Check the tax line',
               'Note the discount',
-              'Close by the end of the month',
             ].join('\n'),
             const [],
             const [],

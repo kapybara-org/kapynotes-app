@@ -1,7 +1,13 @@
+import 'dart:async';
+import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
 
 import '../recaps/recap_period.dart';
 import 'answer_engine.dart';
+import 'answer_markdown.dart';
+import 'kapy_actions.dart';
+import 'kapy_memory.dart';
 import 'period_scope.dart';
 
 /// The shared contract between Kapy AI's engine (lib/ai/) and its UI
@@ -92,11 +98,13 @@ class KapyModel {
     _ => null,
   };
 
-  /// The picker's subline for an account model.
+  /// The picker's subline for an account model. The ones that don't look at
+  /// pictures say so.
   String whereItRuns(String device) => switch (kind) {
-    KapyModelKind.codex || KapyModelKind.claudeCode => 'On this $device',
+    KapyModelKind.codex ||
+    KapyModelKind.claudeCode => 'On this $device · words only',
     KapyModelKind.openRouter => 'Through your key',
-    KapyModelKind.device => 'Answers stay on this $device',
+    KapyModelKind.device => 'Answers stay on this $device · words only',
     KapyModelKind.cloud => 'Kapy AI Cloud',
   };
 
@@ -179,7 +187,23 @@ class CloudUsage {
 /// Codex and Claude Code are desktop only; phones offer only OpenRouter.
 enum KapyAccountKind { codex, claudeCode, openRouter }
 
+/// [KapyAccountStatus.connecting] is Codex or Claude Code being looked for.
 enum KapyAccountStatus { notConnected, connecting, connected, error }
+
+/// Why Codex or Claude Code, found on this computer, cannot be used.
+enum KapyToolTrouble {
+  /// It ran and said nobody is signed in.
+  signedOut,
+
+  /// A newer Codex than the one the app has read.
+  unsupportedVersion,
+
+  /// It could not be started, or ended without saying anything usable.
+  couldNotRun,
+
+  /// It did not answer before the timeout.
+  tooSlow,
+}
 
 @immutable
 class KapyAccountState {
@@ -189,10 +213,14 @@ class KapyAccountState {
     this.models = const [],
     this.detail,
     this.enabled = true,
+    this.trouble,
   });
 
   final KapyAccountKind kind;
   final KapyAccountStatus status;
+
+  /// Why Codex or Claude Code is an error. Null otherwise.
+  final KapyToolTrouble? trouble;
 
   /// The models this account offers, by name. Empty unless connected.
   final List<KapyModel> models;
@@ -211,11 +239,163 @@ class KapyNoteRef {
     required this.noteId,
     required this.title,
     required this.edited,
+    this.media,
   });
 
   final String noteId;
   final String title;
   final DateTime edited;
+
+  /// What the answer looked at beyond the note's words, or null when nothing.
+  final KapyMediaRead? media;
+}
+
+/// What an @ mention points at: a note, a day's notes or a folder's.
+enum KapyMentionKind { note, day, folder }
+
+/// Something the person picked for a question to read, with @ or Add: a
+/// note, every note of a day, or every note in a folder. [noteIds] are the
+/// notes it meant when it was asked, read in that order.
+@immutable
+class KapyMention {
+  const KapyMention({
+    required this.kind,
+    required this.id,
+    required this.label,
+    this.noteIds = const [],
+    int? beyond,
+  }) : beyond = (beyond ?? 0) < 0 ? 0 : beyond ?? 0;
+
+  final KapyMentionKind kind;
+
+  /// The note's or the folder's id, or the day as yyyy-mm-dd.
+  final String id;
+
+  /// What its chip says: the note's title, "Today", "3 Dec", the folder's
+  /// name.
+  final String label;
+  final List<String> noteIds;
+
+  /// How many more notes the day or folder held than [notesMax], which the
+  /// answer counts among those it left out.
+  final int beyond;
+
+  /// The most notes one day or folder brings, so a question stays a question.
+  static const int notesMax = 40;
+
+  /// The most a question picks besides "This note".
+  static const int perQuestion = 12;
+
+  Map<String, Object?> toJson() => {
+    'kind': kind.name,
+    'id': id,
+    'label': label,
+    if (noteIds.isNotEmpty) 'noteIds': noteIds,
+    if (beyond > 0) 'beyond': beyond,
+  };
+
+  static KapyMention? fromJson(Object? raw) {
+    if (raw is! Map) return null;
+    final kind = KapyMentionKind.values.asNameMap()[raw['kind']];
+    final id = raw['id'];
+    final label = raw['label'];
+    if (kind == null || id is! String || label is! String) return null;
+    return KapyMention(
+      kind: kind,
+      id: id,
+      label: label,
+      noteIds: [
+        for (final noteId in (raw['noteIds'] as List?) ?? const [])
+          if (noteId is String) noteId,
+      ].take(notesMax).toList(),
+      beyond: switch (raw['beyond']) {
+        final int beyond when beyond > 0 => beyond,
+        _ => 0,
+      },
+    );
+  }
+
+  static List<KapyMention> listOf(Object? raw) => [
+    for (final item in raw is List ? raw : const [])
+      ?KapyMention.fromJson(item),
+  ];
+
+  @override
+  bool operator ==(Object other) =>
+      other is KapyMention && other.kind == kind && other.id == id;
+
+  @override
+  int get hashCode => Object.hash(kind, id);
+}
+
+/// What a picture an answer looked at was, as the model is told it.
+enum KapyMediaKind { picture, drawing, video, file }
+
+/// The pictures, drawings, videos and files of one note an answer looked at:
+/// "2 pictures · a drawing · budget.pdf".
+///
+/// Counts, and each file by the start of its hash rather than its name, so
+/// that a chat record, which never changes, holds nothing of what the note
+/// says: each device names the files from its own copy of the note, and a
+/// note hidden since names none.
+@immutable
+class KapyMediaRead {
+  const KapyMediaRead({
+    this.pictures = 0,
+    this.drawings = 0,
+    this.videos = 0,
+    this.files = const [],
+  });
+
+  final int pictures;
+  final int drawings;
+  final int videos;
+
+  /// [fileKey] of each file looked at, in the note's order.
+  final List<String> files;
+
+  bool get isEmpty =>
+      pictures == 0 && drawings == 0 && videos == 0 && files.isEmpty;
+
+  /// How a file is known in a record: the first 12 characters of its hash,
+  /// enough to tell the files of one note apart.
+  static String fileKey(String hash) =>
+      hash.length <= 12 ? hash : hash.substring(0, 12);
+
+  Map<String, Object?> toJson() => {
+    if (pictures > 0) 'p': pictures,
+    if (drawings > 0) 'd': drawings,
+    if (videos > 0) 'v': videos,
+    if (files.isNotEmpty) 'f': files,
+  };
+
+  /// Null for anything that is not a record of at least one thing.
+  static KapyMediaRead? fromJson(Object? raw) {
+    if (raw is! Map) return null;
+    int count(Object? value) => value is int && value > 0 ? value : 0;
+    final read = KapyMediaRead(
+      pictures: count(raw['p']),
+      drawings: count(raw['d']),
+      videos: count(raw['v']),
+      files: [
+        for (final file in (raw['f'] is List ? raw['f'] as List : const []))
+          if (file is String && file.isNotEmpty && file.length <= 12) file,
+      ],
+    );
+    return read.isEmpty ? null : read;
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is KapyMediaRead &&
+      other.pictures == pictures &&
+      other.drawings == drawings &&
+      other.videos == videos &&
+      listEquals(other.files, files);
+
+  @override
+  int get hashCode =>
+      Object.hash(pictures, drawings, videos, Object.hashAll(files));
 }
 
 /// The recording a chat asks about: the note it is in and its hash. Kept in
@@ -245,7 +425,183 @@ class KapyRecordingRef {
   int get hashCode => Object.hash(noteId, hash);
 }
 
+/// [media] as the sources box says it: "2 pictures · a drawing · a video ·
+/// budget.pdf", each file by its name in [names] (by [KapyMediaRead.fileKey])
+/// and as "a file" where this device doesn't know it.
+String kapyMediaLine(KapyMediaRead media, Map<String, String> names) {
+  String count(int n, String one) => n == 1 ? 'a $one' : '$n ${one}s';
+  final unnamed = media.files.where((key) => names[key] == null).length;
+  return [
+    if (media.pictures > 0)
+      media.pictures == 1 ? '1 picture' : '${media.pictures} pictures',
+    if (media.drawings > 0) count(media.drawings, 'drawing'),
+    if (media.videos > 0) count(media.videos, 'video'),
+    for (final key in media.files) ?names[key],
+    if (unnamed > 0) count(unnamed, 'file'),
+  ].join(' · ');
+}
+
+/// A message's left-out lines as a record holds them: strings alone, as many
+/// as an answer makes and each as long as the cloud contract takes.
+List<String> leftOutOf(Object? raw) => [
+  if (raw is List)
+    for (final line in raw.take(6))
+      if (line is String && line.isNotEmpty && line.length <= 200) line,
+];
+
 enum KapyRole { user, assistant }
+
+/// What became of an answer's change to the notes.
+enum KapyActStatus {
+  /// Made, and can be undone this session.
+  applied,
+
+  /// Held for the person's Apply.
+  suggested,
+
+  /// Taken back.
+  undone,
+
+  /// A suggestion the person turned down.
+  dismissed,
+}
+
+/// What an answer changed, or suggests changing, in the open note and as a
+/// new note: lines [added], [changed] and [removed], [tasks] added, the
+/// note it made, the [lines] Show changes lists, and the pages a search
+/// found ([sources]). Kept in the answer's record, which builds that do not
+/// know read as a plain answer.
+@immutable
+class KapyAct {
+  const KapyAct({
+    required this.status,
+    this.removesMost = false,
+    this.added = 0,
+    this.changed = 0,
+    this.removed = 0,
+    this.tasks = 0,
+    this.noteId,
+    this.newNoteId,
+    this.lines = const [],
+    this.sources = const [],
+    this.done = const [],
+    this.steps = const [],
+    this.refused = const [],
+  });
+
+  final KapyActStatus status;
+
+  /// A suggestion held because it would take out most of the note, rather
+  /// than because the question didn't ask for it.
+  final bool removesMost;
+  final int added;
+  final int changed;
+  final int removed;
+  final int tasks;
+
+  /// The note it changes.
+  final String? noteId;
+
+  /// The note it made.
+  final String? newNoteId;
+
+  /// Each line the change takes out, then each it puts in.
+  final List<({bool added, String text})> lines;
+  final List<String> sources;
+
+  /// A line for each thing it did in the app beyond writing: "Pinned
+  /// “Pricing”", "Set “Theme” to Dusk".
+  final List<String> done;
+
+  /// What it made ready for the person's own tap.
+  final List<KapyStep> steps;
+
+  /// Why something it was asked to do wasn't done.
+  final List<String> refused;
+
+  KapyAct copyWith({
+    KapyActStatus? status,
+    List<({bool added, String text})>? lines,
+    List<String>? sources,
+  }) => KapyAct(
+    status: status ?? this.status,
+    removesMost: removesMost,
+    added: added,
+    changed: changed,
+    removed: removed,
+    tasks: tasks,
+    noteId: noteId,
+    newNoteId: newNoteId,
+    lines: lines ?? this.lines,
+    sources: sources ?? this.sources,
+    done: done,
+    steps: steps,
+    refused: refused,
+  );
+
+  Map<String, Object?> toJson() => {
+    'status': status.name,
+    if (removesMost) 'removesMost': true,
+    if (added > 0) 'added': added,
+    if (changed > 0) 'changed': changed,
+    if (removed > 0) 'removed': removed,
+    if (tasks != 0) 'tasks': tasks,
+    'noteId': ?noteId,
+    'newNoteId': ?newNoteId,
+    if (lines.isNotEmpty)
+      'lines': [
+        for (final line in lines) '${line.added ? '+' : '-'}${line.text}',
+      ],
+    if (sources.isNotEmpty) 'sources': sources,
+    if (done.isNotEmpty) 'done': done,
+    if (steps.isNotEmpty) 'steps': [for (final step in steps) step.toJson()],
+    if (refused.isNotEmpty) 'refused': refused,
+  };
+
+  static KapyAct? fromJson(Object? raw) {
+    if (raw is! Map) return null;
+    final status = KapyActStatus.values.asNameMap()[raw['status']];
+    if (status == null) return null;
+    int count(String key) => switch (raw[key]) {
+      final int value when value.abs() <= 100000 => value,
+      _ => 0,
+    };
+    List<String> strings(String key, int max) => [
+      for (final item in (raw[key] as List?) ?? const [])
+        if (item is String && item.isNotEmpty && item.length <= 2000) item,
+    ].take(max).toList();
+    String? id(String key) => raw[key] is String ? raw[key] as String : null;
+    return KapyAct(
+      status: status,
+      removesMost: raw['removesMost'] == true,
+      added: count('added'),
+      changed: count('changed'),
+      removed: count('removed'),
+      tasks: count('tasks'),
+      noteId: id('noteId'),
+      newNoteId: id('newNoteId'),
+      lines: [
+        for (final line in strings('lines', 40))
+          if (line.startsWith('+') || line.startsWith('-'))
+            (added: line.startsWith('+'), text: line.substring(1)),
+      ],
+      sources: strings('sources', 10),
+      done: strings('done', kapyActionsMax),
+      steps: [
+        for (final step in (raw['steps'] as List?) ?? const [])
+          ?KapyStep.fromJson(step),
+      ].take(kapyActionsMax).toList(),
+      refused: strings('refused', kapyActionsMax + 1),
+    );
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is KapyAct && jsonEncode(other.toJson()) == jsonEncode(toJson());
+
+  @override
+  int get hashCode => jsonEncode(toJson()).hashCode;
+}
 
 @immutable
 class KapyMessage {
@@ -258,6 +614,11 @@ class KapyMessage {
     this.matching = 0,
     this.model,
     this.readTo,
+    this.leftOut = const [],
+    this.credits,
+    this.act,
+    this.mentions = const [],
+    this.end,
   });
 
   final String id;
@@ -275,7 +636,48 @@ class KapyMessage {
   /// For an answer about a recording too long to read whole: how far into
   /// it the answer read ("Read the first 12 minutes of 48").
   final Duration? readTo;
+
+  /// For an answer: what it couldn't look at, as the sources box says it
+  /// ("Left out 3 pictures. Kapy AI looks at up to 8 in one answer.").
+  final List<String> leftOut;
+
+  /// For a Kapy AI Cloud answer: the credits it took, when the server said.
+  final int? credits;
+
+  /// For an answer to a question that asked for a change: what it changed.
+  final KapyAct? act;
+
+  /// For a question: what was picked for it to read, with @ or Add.
+  final List<KapyMention> mentions;
+
+  /// For an answer that never finished: why. Null for a whole one.
+  final KapyEnd? end;
+
+  /// What it says as shown, copied and saved: an answer that never finished
+  /// as Markdown that draws as finished ([finishedAnswer]). Empty when
+  /// nothing of it could show.
+  String get shown => end == null ? text : finishedAnswer(text);
+
+  KapyMessage withAct(KapyAct act) => KapyMessage(
+    id: id,
+    role: role,
+    text: text,
+    at: at,
+    read: read,
+    matching: matching,
+    model: model,
+    readTo: readTo,
+    leftOut: leftOut,
+    credits: credits,
+    act: act,
+    mentions: mentions,
+    end: end,
+  );
 }
+
+/// Why an answer stopped short: the person stopped it, or the connection or
+/// the model failed partway, which offers Try again.
+enum KapyEnd { stopped, cut }
 
 @immutable
 class KapyChat {
@@ -352,6 +754,14 @@ class KapyAccountConsent extends KapyPending {
   final KapyAccountKind account;
 }
 
+/// Looking things up, the first time: what a search sends, and for Kapy AI
+/// Cloud what it costs. Look it up · Change without looking up. [own] for
+/// the person's own key.
+class KapyResearchConsent extends KapyPending {
+  const KapyResearchConsent({this.own = false});
+  final bool own;
+}
+
 /// Gemma picked before it is downloaded: Download 2.6 GB · Not now.
 class KapyDownloadAsk extends KapyPending {
   const KapyDownloadAsk(this.totalBytes);
@@ -376,6 +786,14 @@ class KapyLimitReached extends KapyPending {
 class KapyOffline extends KapyPending {
   const KapyOffline({this.fallback});
   final KapyModel? fallback;
+}
+
+/// "Can't reach Kapy AI right now": online, but the service refused, dropped
+/// or was too slow. What else could answer · Try again.
+class KapyUnreachable extends KapyPending {
+  const KapyUnreachable({required this.model, this.fallbacks = const []});
+  final KapyModel model;
+  final List<KapyModel> fallbacks;
 }
 
 /// A signed-out Codex or Claude Code, or a rejected OpenRouter key.
@@ -434,6 +852,39 @@ class KapyTranslationDraft {
 }
 
 /// Kapy AI: chats, models, accounts and answers.
+/// What Kapy AI remembered or forgot from one of the person's messages, for
+/// the quiet line under it, with Undo until it is undone.
+@immutable
+class KapyMemoryNote {
+  const KapyMemoryNote({
+    this.remembered = const [],
+    this.forgot = const [],
+    this.undone = false,
+  });
+
+  final List<String> remembered;
+  final List<String> forgot;
+
+  /// Whether Undo took it back, so the line says so in place of what the
+  /// answer above it still claims.
+  final bool undone;
+
+  KapyMemoryNote get undo =>
+      KapyMemoryNote(remembered: remembered, forgot: forgot, undone: true);
+
+  /// "Remembered: Gunjan is my colleague", "Forgot: I live in Pune", or
+  /// "Forgot 12 things"; once undone, "Not remembered" or "Still remembered".
+  String get line => undone
+      ? (remembered.isNotEmpty ? 'Not remembered' : 'Still remembered')
+      : [
+          if (remembered.isNotEmpty) 'Remembered: ${remembered.join('; ')}',
+          if (forgot.length == 1)
+            'Forgot: ${forgot.single}'
+          else if (forgot.isNotEmpty)
+            'Forgot ${forgot.length} things',
+        ].join(' · ');
+}
+
 abstract class KapyAi extends ChangeNotifier {
   /// The Settings switch. Off hides the toolbar button, ⌘J does nothing and
   /// ⌘K reads "Search". Chats are kept.
@@ -484,6 +935,18 @@ abstract class KapyAi extends ChangeNotifier {
   /// Pro, and signed in with sync on. False keeps them on this device.
   bool get chatsSync => false;
 
+  /// What Kapy AI remembers, for Settings → Kapy AI → Memory. Null where
+  /// nothing is kept.
+  KapyMemories? get memories => null;
+
+  /// What Kapy AI remembered or forgot from the person's message
+  /// [messageId], while the app is open, for the line under it.
+  KapyMemoryNote? memoryNote(String messageId) => null;
+
+  /// Takes back [memoryNote] of [messageId]: what it remembered is forgotten
+  /// and what it forgot comes back.
+  void undoMemory(String messageId) {}
+
   /// Whether the book holds a recap, which [clearHistory] deletes with the
   /// chats although it shows in the timeline rather than the chat list.
   bool get hasRecaps => false;
@@ -516,17 +979,36 @@ abstract class KapyAi extends ChangeNotifier {
   /// current chat when that chat is about the same period, or about none
   /// when [period] is null, and starts one that is otherwise. A chat about a
   /// period reads only what the period holds ([periods]).
+  ///
+  /// [mentions] are what was picked for it with @ or Add: they are read
+  /// first, in full when they fit, beside [noteId]'s note.
+  ///
+  /// [onScreen] is the note on screen, which a question with no chip most
+  /// likely means: a search ranks it high.
   Future<void> ask(
     String question, {
     String? noteId,
+    String? onScreen,
     KapyRecordingRef? recording,
     RecapPeriod? period,
+    List<KapyMention> mentions = const [],
   });
 
   /// Gathers what a period holds, for a chat about it. Home sets it, since
   /// it holds the notes' days, the tasks, the tags and the folders. Null
   /// reads nothing, and a chat about a period cannot be answered.
   KapyPeriodReader? periods;
+
+  /// Where Kapy AI's actions reach the app: opening notes, days, recaps
+  /// and Settings, and the steps only the person takes. Home sets it. Null
+  /// offers none of those.
+  KapyHost? host;
+
+  /// Takes [step], which an answer made ready, now that the person tapped
+  /// it: the app's own flow runs, with its own confirmation.
+  void takeStep(KapyStep step) {
+    if (host case final host?) unawaited(host.take(step));
+  }
 
   /// What [period] holds now, for the empty chat and an answer's card.
   KapyPeriodRead? readPeriod(RecapPeriod period) => periods?.call(period);
@@ -540,10 +1022,42 @@ abstract class KapyAi extends ChangeNotifier {
   /// that fit any note.
   String? suggestionFor(String noteId) => null;
 
+  /// [noteId]'s text as written, so a next step can tell an answer's list
+  /// from the note's own lines. Empty when the note is gone.
+  String noteText(String noteId) => '';
+
   /// What a link in [answer] may come from: the question it answered and the
   /// notes it read that are still here and not hidden. Empty makes no link
   /// live.
   String linkSources(KapyChat chat, KapyMessage answer) => '';
+
+  /// The sources box's line under each note [answer] looked at more of than
+  /// its words, by note id: "2 pictures · a drawing · budget.pdf".
+  Map<String, String> mediaLines(KapyMessage answer) => const {};
+
+  /// What an answer on its way is doing, when it is more than reading the
+  /// notes: "Looking things up…", "Writing it into the note…".
+  String? get working => null;
+
+  /// Whether [answer]'s change can be taken back: it was made this session.
+  bool canUndo(KapyMessage answer) => false;
+
+  /// Takes back all of [answer]'s change.
+  void undo(KapyMessage answer) {}
+
+  /// Answers the question held for looking things up without looking
+  /// anything up.
+  Future<void> withoutLookingUp() async {}
+
+  /// Whether [answer]'s held suggestion can still be applied: it was made
+  /// this session.
+  bool canApply(KapyMessage answer) => false;
+
+  /// Makes [answer]'s held suggestion, as one step.
+  void applySuggestion(KapyMessage answer) {}
+
+  /// Turns down [answer]'s held suggestion.
+  void dismissSuggestion(KapyMessage answer) {}
 
   /// Whether [answer], in [chat] about a recording, read its transcript to
   /// the end. One that does not say where it stopped did only when the
@@ -557,17 +1071,50 @@ abstract class KapyAi extends ChangeNotifier {
   /// While the current chat's answer is a translation being written in
   /// parts, the parts so far; null otherwise.
   KapyTranslationDraft? get draft => null;
+
+  /// While an answer is being written, the chat it is for and what it says
+  /// so far; null otherwise.
+  ({String chatId, String text})? get streamed => null;
+
+  /// Stop: ends the answer being written and keeps what it says so far.
+  void stopAnswer() {}
   KapyPending? get pending;
+
+  /// What already stands between the chosen way to answer and an answer,
+  /// before anything is asked: Kapy AI Cloud chosen without Pro. A new chat
+  /// says so up front, with the ways on, rather than after a question.
+  KapyCloudLocked? get lockedUpFront => null;
 
   /// The pending state's primary action: Go ahead (remembered), Download,
   /// Try again.
   Future<void> proceed();
 
   /// Use [model] for this chat and answer the held question with it. When
-  /// nothing is held and the last question has its answer, [model] answers
-  /// that question again: it joins the chat once more, since a message is
-  /// never taken back from the other devices.
+  /// nothing is held and the last question has its answer, [model] writes
+  /// that answer again, as [tryAgain] does.
   Future<void> answerWith(KapyModel model);
+
+  /// Whether [answer], the latest in [chat], can be written again: an answer
+  /// that changed nothing, in a chat about the notes, while nothing else is
+  /// being answered or held.
+  bool canTryAgain(KapyChat chat, KapyMessage answer) => false;
+
+  /// Try again: writes the latest answer again, with [model] when given,
+  /// after the one there. Both stay, as versions of one answer, since a
+  /// message is never taken back from the other devices; the chat so far
+  /// that later questions send holds only the last.
+  Future<void> tryAgain({KapyModel? model}) async {}
+
+  /// Whether [answer] can be kept as a note of its own, by New note.
+  bool canSaveAsNote(KapyMessage answer) => false;
+
+  /// New note: makes a note of [answer], titled with the question that asked
+  /// for it, and keeping only the web addresses its sources hold. The new
+  /// note's id, or what stopped it being made.
+  ({String? noteId, String? refused}) saveAsNote(
+    KapyChat chat,
+    KapyMessage answer,
+  ) => (noteId: null, refused: null);
 
   /// Cancel / Not now: drops the pending state and keeps the question.
   void dismissPending();

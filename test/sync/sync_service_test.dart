@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/data/editor_workspace.dart';
 import 'package:kapy_notes/data/note_attachment.dart';
 import 'package:kapy_notes/data/note_drawing.dart';
+import 'package:kapy_notes/data/note_format.dart';
 import 'package:kapy_notes/data/local_store.dart';
 import 'package:kapy_notes/data/note.dart';
 import 'package:kapy_notes/data/notes_store.dart';
@@ -656,7 +657,10 @@ void main() {
         // down; the pass the drop starts finds no network either.
         server.socketsAllowed = false;
         server.dropBeforeAck = true;
-        one.api.failNext = const SyncTransientException('no route to host');
+        one.api.failNext = const SyncTransientException(
+          'no route to host',
+          offline: true,
+        );
         one.notes.updateBody(note.id, 'Start, sent');
         await until(() => two.bodyOf(note.id) == 'Start, sent');
         await until(() => one.sync.status == SyncStatus.offline);
@@ -934,7 +938,10 @@ void main() {
       server.socketsAllowed = false;
       server.dropSockets();
       await settle(server);
-      two.api.failAll = const SyncTransientException('no route to host');
+      two.api.failAll = const SyncTransientException(
+        'no route to host',
+        offline: true,
+      );
       two.notes.updateBody(note.id, 'Start\nwritten in a tunnel');
       await settle(server);
       await until(() => two.sync.status == SyncStatus.offline);
@@ -1339,6 +1346,134 @@ void main() {
     });
   });
 
+  group('a large paste into a note that has synced', () {
+    // The server's limit on one sealed op, `OP_MAX_BYTES`.
+    const opMax = 64 * 1024;
+
+    /// Pastes [paste] between [before] and [after] in a note both devices
+    /// already hold, and checks it reaches the other device as ops the
+    /// server takes, with nothing shown as wrong.
+    Future<void> pasteGoesUp(
+      String paste, {
+      String before = 'Shopping\n',
+      String after = '\nThe end',
+    }) async {
+      final one = Device(server, name: 'one');
+      final two = Device(server, name: 'two');
+      await one.boot();
+      await two.boot();
+      final note = one.notes.create(body: '$before$after');
+      await one.sync.syncNow();
+      await two.sync.syncNow();
+      final opsBefore = server.opsIn(one.personalId).length;
+      final snapshotsBefore = server.snapshotsIn(one.personalId).length;
+
+      one.notes.updateBody(note.id, '$before$paste$after');
+      await one.sync.syncNow();
+      // One entry goes per send; the rest follow on their own, each sealed
+      // first, which a busy machine can make longer than settle's calm.
+      for (var i = 0; i < 50 && one.sync.pendingCount > 0; i++) {
+        await settle(server);
+      }
+
+      expect(server.refusals, isEmpty);
+      expect(one.sync.lastError, isNull);
+      expect(one.sync.status, SyncStatus.idle);
+      expect(one.sync.pendingCount, 0);
+      final ops = server.opsIn(one.personalId);
+      expect(ops.length, greaterThan(opsBefore), reason: 'went up as ops');
+      expect(server.snapshotsIn(one.personalId), hasLength(snapshotsBefore));
+      for (final op in ops) {
+        expect(op.payload.cipherText.length, lessThanOrEqualTo(opMax));
+      }
+
+      await two.sync.syncNow();
+      expect(two.bodyOf(note.id), '$before$paste$after');
+      one.dispose();
+      two.dispose();
+    }
+
+    String ascii(int length) {
+      final line = StringBuffer();
+      for (var i = 0; line.length < length; i++) {
+        line.write('Line $i of the pasted block.\n');
+      }
+      return line.toString().substring(0, length);
+    }
+
+    test('200 KB mid-note goes up in ops under the limit, quietly', () async {
+      await pasteGoesUp(ascii(200 * 1024));
+    });
+
+    test('just under, at and just over the limit', () async {
+      for (final size in [opMax - 1, opMax, opMax + 1]) {
+        server = FakeServer();
+        await pasteGoesUp(ascii(size));
+      }
+    });
+
+    test('text that takes several bytes a character', () async {
+      // Three bytes each, and four for a pair of code units that a cut
+      // could fall between.
+      await pasteGoesUp('漢字' * (opMax ~/ 3));
+      server = FakeServer();
+      await pasteGoesUp('😀a' * (opMax ~/ 3));
+    });
+
+    test('at the start and at the end of a note', () async {
+      await pasteGoesUp(ascii(100 * 1024), before: '');
+      server = FakeServer();
+      await pasteGoesUp(ascii(100 * 1024), after: '');
+    });
+
+    test(
+      'formatting too long for one op sends the whole note, quietly',
+      () async {
+        final one = Device(server, name: 'one');
+        final two = Device(server, name: 'two');
+        await one.boot();
+        await two.boot();
+        final note = one.notes.create(body: 'Shopping');
+        await one.sync.syncNow();
+        await two.sync.syncNow();
+        final seeded = server.snapshotsIn(one.personalId).values.single.seq;
+
+        // Every other word bold: one register the size of the whole list.
+        final body = 'word ' * 8000;
+        one.notes.updateDocument(note.id, body, [
+          for (var i = 0; i < 8000; i += 2)
+            NoteFormatRange(
+              start: i * 5,
+              end: i * 5 + 4,
+              format: NoteFormat.bold,
+            ),
+        ]);
+        await one.sync.syncNow();
+        await settle(server);
+
+        expect(server.refusals, isEmpty);
+        expect(one.sync.lastError, isNull);
+        expect(one.sync.status, SyncStatus.idle);
+        expect(one.sync.pendingCount, 0);
+        expect(
+          server.opsIn(one.personalId).where((op) => op.seq > seeded),
+          isEmpty,
+        );
+        expect(
+          server.snapshotsIn(one.personalId).values.single.seq,
+          greaterThan(seeded),
+          reason: 'a snapshot replaced the seed',
+        );
+
+        await two.sync.syncNow();
+        expect(two.bodyOf(note.id), body);
+        expect(two.notes.byId(note.id)!.formats, hasLength(4000));
+        one.dispose();
+        two.dispose();
+      },
+    );
+  });
+
   group('status', () {
     test('an auth failure signs out and keeps the outbox', () async {
       final device = Device(server, name: 'a');
@@ -1383,12 +1518,43 @@ void main() {
       },
     );
 
+    test('a server that refuses, times out or answers 5xx while the network '
+        'is up is not "offline": it says so, and retries later', () async {
+      final device = Device(server, name: 'a');
+      await device.boot();
+      await device.sync.syncNow();
+      for (final down in const [
+        SyncTransientException('Connection refused'),
+        SyncTransientException('timed out'),
+        SyncTransientException('server returned 503', answered: true),
+      ]) {
+        device.notes.create(body: 'Held back ${down.message}');
+        server.failNext = down;
+        await device.sync.syncNow();
+        expect(
+          device.sync.status,
+          SyncStatus.unreachable,
+          reason: down.message,
+        );
+        expect(device.sync.pendingCount, greaterThan(0));
+
+        await device.sync.syncNow();
+        expect(device.sync.status, SyncStatus.idle);
+        expect(device.sync.pendingCount, 0);
+      }
+      expect(server.rows, hasLength(3));
+      device.dispose();
+    });
+
     test('a network failure goes offline and retries later', () async {
       final device = Device(server, name: 'a');
       await device.boot();
       await device.sync.syncNow();
       device.notes.create(body: 'Held back');
-      server.failNext = const SyncTransientException('no route to host');
+      server.failNext = const SyncTransientException(
+        'no route to host',
+        offline: true,
+      );
 
       await device.sync.syncNow();
       expect(device.sync.status, SyncStatus.offline);
@@ -1676,10 +1842,10 @@ void main() {
         expect(device.notes.notes.map((note) => note.id), [written.id]);
         // What the page restores on launch, with the draft gone from the list.
         final workspace = EditorWorkspace(device.store)
-          ..load(
-            availableNoteIds: device.notes.notes.map((note) => note.id),
-            today: WritingStreak.dayOf(device.notes.now()),
-            openingNoteId: device.notes.lastEditedNote?.id,
+          ..load(availableNoteIds: device.notes.notes.map((note) => note.id))
+          ..showDay(
+            WritingStreak.dayOf(device.notes.now()),
+            notes: () => device.notes.notes.map((note) => note.id),
           );
         expect(workspace.openNoteIds, {written.id});
         expect(workspace.selectedNoteId, written.id);

@@ -2,8 +2,17 @@
 # "Use workflow from" in the Actions tab, or run
 # `gh workflow run suite.yml --ref <branch>`. A branch with no pull request
 # starts no other workflow, so a try branch costs no macOS job, and nothing
-# needs a machine of its own to run the suite. The branch needs this file, so a
-# branch cut before it landed merges main first.
+# needs a machine of its own to run the suite.
+#
+# To test a branch with main's copy of this workflow, with no merge of main
+# into the branch: `gh workflow run suite.yml --ref main -f ref=<branch>`. The
+# ref must be this repository's branch or tag, or the commit at one's tip.
+# The job then checks out `ref` and tests it, while the runner, the setup
+# steps and the CI scripts below come from main (KAP-832). The tests, the
+# lockfile and the baseline are the branch's own, so the comparison is against
+# the failures the branch's own tests are known to have. A run with `ref` saves
+# nothing to the Actions cache, so a branch's pub cache never lands under
+# main's keys.
 #
 # It runs flutter analyze, then the whole suite, and tool/ci/compare.py checks
 # the result against tool/ci/linux-baseline.tsv: the tests that fail on Linux
@@ -12,15 +21,21 @@
 # failure the baseline doesn't list, or on a run that didn't finish. When a
 # baseline test starts passing, compare.py says so; delete its line.
 name: Suite
+run-name: "${{ inputs.ref && format('Suite (ref: {0})', inputs.ref) || 'Suite' }}"
 
 on:
   workflow_dispatch:
+    inputs:
+      ref:
+        description: The branch, tag or commit to test with this workflow; empty tests the ref the workflow runs from
+        required: false
+        default: ''
 
 permissions:
   contents: read
 
 concurrency:
-  group: suite-${{ github.ref }}
+  group: suite-${{ inputs.ref || github.ref_name }}
   cancel-in-progress: true
 
 env:
@@ -28,12 +43,59 @@ env:
 
 jobs:
   suite:
-    runs-on: ubuntu-latest
+    # Pinned: ubuntu-26.04's image of 7 Dec (20261207.23) has no Ubuntu
+    # archive in its apt sources, so apt can't find pulseaudio or ffmpeg there
+    # (KAP-832). Desktop CI installs the same packages on 22.04 and 24.04.
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
+      # A run from main with `ref` runs that tree's code where it can write to
+      # main's Actions cache, which the release builds restore. So `ref` must
+      # be this repository's own branch or tag, or the commit at one's tip,
+      # never a fork's pull request commit.
+      - name: Only this repository's branches and tags
+        if: inputs.ref != ''
+        env:
+          REF: ${{ inputs.ref }}
+          REPO: ${{ github.server_url }}/${{ github.repository }}
+        run: |
+          git ls-remote --heads --tags "$REPO" | awk -v r="$REF" '
+            (length(r) >= 7 && index($1, r) == 1) || $2 == r ||
+            $2 == "refs/heads/" r || $2 == "refs/tags/" r { found = 1 }
+            END { exit !found }' && exit 0
+          echo "::error::$REF is not a branch, a tag or a branch's latest commit in $REPO"
+          exit 1
+
       - uses: actions/checkout@v4
         with:
+          ref: ${{ inputs.ref || github.ref }}
           persist-credentials: false
+
+      # This workflow's own commit, for the Flutter setup and the CI scripts,
+      # so a branch cut before a fix here still runs with it.
+      - uses: actions/checkout@v4
+        with:
+          path: .ci
+          persist-credentials: false
+          sparse-checkout: |
+            .github/actions/flutter
+            tool/ci/compare.py
+            tool/ci/linux-baseline.tsv
+            tool/ci/gemma_natives.sh
+            tool/ci/denoise_model.sh
+            test/audio/headless_pulse.sh
+          sparse-checkout-cone-mode: false
+
+      - name: What is tested
+        env:
+          TESTED: ${{ inputs.ref || github.ref }}
+        run: |
+          echo "Testing $(git rev-parse HEAD) ($TESTED) with the workflow at $(git -C .ci rev-parse HEAD)" | tee -a "$GITHUB_STEP_SUMMARY"
+          # The tested tree's own baseline and download scripts, or this
+          # workflow's where the tree predates them.
+          for f in tool/ci/linux-baseline.tsv tool/ci/gemma_natives.sh tool/ci/denoise_model.sh; do
+            [ -e "$f" ] || { mkdir -p "$(dirname "$f")"; cp ".ci/$f" "$f"; echo "$f comes from the workflow's commit" | tee -a "$GITHUB_STEP_SUMMARY"; }
+          done
 
       # test/test_fonts.dart and table_controls_test.dart read macOS font paths.
       # Liberation Sans has Arial's metrics, and DejaVu Sans has the keycap
@@ -54,14 +116,15 @@ jobs:
         run: |
           sudo apt-get update -q
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -yq --no-install-recommends pulseaudio pulseaudio-utils ffmpeg
-          bash test/audio/headless_pulse.sh
+          bash .ci/test/audio/headless_pulse.sh
           bytes=$(ffmpeg -nostdin -loglevel error -f pulse -i default -t 0.2 -f s16le - | wc -c)
           echo "the voice tests' probe recorded $bytes bytes"
           [ "$bytes" -gt 0 ]
 
-      - uses: ./.github/actions/flutter
+      - uses: ./.ci/.github/actions/flutter
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
+          save: ${{ inputs.ref == '' }}
 
       - run: flutter pub get --enforce-lockfile
 
@@ -80,7 +143,7 @@ jobs:
         shell: bash
         run: |
           flutter test --no-pub --concurrency="$(nproc)" --reporter failures-only --file-reporter json:suite.json || true
-          python3 tool/ci/compare.py suite.json tool/ci/linux-baseline.tsv | tee -a "$GITHUB_STEP_SUMMARY"
+          python3 .ci/tool/ci/compare.py suite.json tool/ci/linux-baseline.tsv | tee -a "$GITHUB_STEP_SUMMARY"
 
       - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4

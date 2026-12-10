@@ -3,7 +3,6 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:integration_test/integration_test.dart';
 import 'package:kapy_notes/calc/engine.dart';
 import 'package:kapy_notes/calc/highlight.dart';
 import 'package:kapy_notes/core/editor_font.dart';
@@ -17,6 +16,7 @@ import 'package:kapy_notes/ui/editor/note_video_view.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'keyboard_support.dart';
+import 'offline_binding.dart';
 import 'screenshot.dart';
 
 class _MemoryStore extends LocalStore {
@@ -36,7 +36,7 @@ class _MemoryStore extends LocalStore {
 /// phone's own width and at Android's Large text, where each says so under
 /// its mark with nothing drawn over the words.
 void main() {
-  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  offlineBinding();
 
   for (final dark in [false, true]) {
     for (final scale in [1.0, 1.3]) {

@@ -23,6 +23,11 @@ const Map<String, (int, String)> ladderExceptions = {
   ),
   'lib/ui/editor/editor_formatting.dart|fontWeight: EditorMetrics.titleWeight,':
       (1, 'The note title, 26 semibold, in the writing face.'),
+  'lib/ui/editor/editor_formatting.dart|fontWeight: base.fontWeight,': (
+    1,
+    "A Pixel note's title: Geist Pixel has one weight, so the title keeps "
+        "the writing's, as 2LQO-0 draws it.",
+  ),
   'lib/ui/editor/editor_formatting.dart|fontWeight: FontWeight.w600,': (
     1,
     'The writing: a Markdown heading in the Writing font.',
@@ -40,8 +45,7 @@ const Map<String, (int, String)> ladderExceptions = {
     1,
     'The writing: a title token in a code block.',
   ),
-  'lib/ui/editor/note_editor.dart|'
-      'style: TextStyle(fontWeight: FontWeight.w700),': (
+  'lib/ui/editor/note_editor.dart|fontWeight: FontWeight.w700,': (
     1,
     "The empty note's placeholder shows the writing's own bold.",
   ),
@@ -52,6 +56,12 @@ const Map<String, (int, String)> ladderExceptions = {
 };
 
 final _fontWeight = RegExp(r'fontWeight:\s*(.*)$');
+
+/// A font size under 13 px on a Mac: AppTypeScale's micro, keycap, caption
+/// and small there, or a number under 13.
+final _smallSize = RegExp(
+  r'fontSize:\s*(AppTypeScale\.(micro|keycap|caption|small)\b|(1[0-2]|[0-9])(\.[0-9]+)?\s*[,)])',
+);
 
 /// Every line in [sources] (path to Dart source) that breaks the ladder, as
 /// "path:line: why". An exception covers only as many lines as it counts.
@@ -99,6 +109,32 @@ List<String> ladderViolations(Map<String, String> sources) {
         found.add(
           '$where: a raw wght, which skips the ladder and Bold Text: $line',
         );
+      }
+
+      final wght = line.indexOf('AppWeight.wght(');
+      if (wght != -1) {
+        var call = line.substring(wght);
+        for (
+          var next = index + 1;
+          '('.allMatches(call).length > ')'.allMatches(call).length &&
+              next < lines.length;
+          next++
+        ) {
+          call += lines[next];
+        }
+        final near = lines
+            .sublist(
+              (index - 4).clamp(0, lines.length),
+              (index + 1).clamp(0, lines.length),
+            )
+            .join('\n');
+        final small = _smallSize.firstMatch(near);
+        if (small != null && !call.contains('size:')) {
+          found.add(
+            '$where: text under 13 px weighed without its size, so it '
+            'thins past AppWeight.smallStep: $line',
+          );
+        }
       }
 
       final variations = line.indexOf('AppWeight.variations(');
@@ -163,6 +199,41 @@ void main() {
     expect(
       ladderViolations({'lib/ui/editor/note_field.dart': '  $line\n'}),
       hasLength(1),
+    );
+  });
+
+  test('small text weighed without its size is caught', () {
+    expect(
+      ladderViolations({
+        'lib/ui/planted.dart': '''
+final style = TextStyle(
+  fontSize: AppTypeScale.small,
+  fontWeight: AppWeight.font(AppWeight.regular),
+  fontVariations: AppWeight.wght(AppWeight.regular),
+);
+''',
+      }),
+      hasLength(1),
+    );
+    expect(
+      ladderViolations({
+        'lib/ui/planted.dart': '''
+final style = TextStyle(
+  fontSize: 11.5,
+  fontWeight: AppWeight.font(AppWeight.regular),
+  fontVariations: AppWeight.wght(
+    AppWeight.regular,
+    size: 11.5,
+  ),
+);
+final body = TextStyle(
+  fontSize: AppTypeScale.body,
+  fontWeight: AppWeight.font(AppWeight.regular),
+  fontVariations: AppWeight.wght(AppWeight.regular),
+);
+''',
+      }),
+      isEmpty,
     );
   });
 

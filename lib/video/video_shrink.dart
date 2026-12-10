@@ -124,6 +124,9 @@ enum ShrinkFailure {
 
   /// The copy came out over the limit twice, so trying again would too.
   tooBig,
+
+  /// This phone cannot convert this video, so trying again would fail too.
+  unsupported,
 }
 
 class ShrinkCancelled implements Exception {
@@ -153,6 +156,10 @@ abstract class VideoShrinker {
   });
 
   Future<void> cancel(String id);
+
+  /// Whether this phone can make a copy of [path]: false for an HDR video on
+  /// a phone that cannot bring its colours down to standard range.
+  Future<bool> canShrink(String path);
 
   /// Free bytes where the copy is written. Null when the phone cannot say.
   Future<int?> freeBytes();
@@ -209,6 +216,7 @@ class PlatformVideoShrinker implements VideoShrinker {
       throw switch (error.code) {
         'cancelled' => const ShrinkCancelled(),
         'no-space' => const ShrinkFailed(ShrinkFailure.noSpace),
+        'unsupported' => const ShrinkFailed(ShrinkFailure.unsupported),
         _ => const ShrinkFailed(ShrinkFailure.interrupted),
       };
     } finally {
@@ -219,6 +227,16 @@ class PlatformVideoShrinker implements VideoShrinker {
   @override
   Future<void> cancel(String id) =>
       _channel.invokeMethod<void>('cancel', {'id': id});
+
+  @override
+  Future<bool> canShrink(String path) async {
+    try {
+      return await _channel.invokeMethod<bool>('canShrink', {'path': path}) ??
+          true;
+    } on PlatformException {
+      return true;
+    }
+  }
 
   @override
   Future<int?> freeBytes() async {
@@ -238,6 +256,7 @@ class LongVideo {
     required this.bytes,
     required this.metadata,
     required this.plan,
+    this.phoneCanShrink = true,
   });
 
   final XFile file;
@@ -247,6 +266,12 @@ class LongVideo {
 
   /// Null when it is too long to fit even made smaller.
   final ShrinkPlan? plan;
+
+  /// False when this phone cannot convert it, whatever its length.
+  final bool phoneCanShrink;
+
+  /// Whether a smaller copy can be offered for it.
+  bool get canOffer => plan != null && phoneCanShrink;
 }
 
 /// Splits a pick into the videos that are added as they are and the ones
@@ -256,6 +281,7 @@ Future<({List<XFile> rest, List<LongVideo> long})> sortLongVideos(
   List<XFile> files, {
   required int attachmentMaxBytes,
   VideoMetadataReader metadataReader = readVideoMetadata,
+  Future<bool> Function(String path)? canShrink,
 }) async {
   final rest = <XFile>[];
   final long = <LongVideo>[];
@@ -283,6 +309,7 @@ Future<({List<XFile> rest, List<LongVideo> long})> sortLongVideos(
           durationMs: metadata.durationMs,
           attachmentMaxBytes: attachmentMaxBytes,
         ),
+        phoneCanShrink: await canShrink?.call(file.path) ?? true,
       ),
     );
   }
@@ -302,6 +329,20 @@ String tooLongToShrinkMessage(
   return '$subject is ${describeVideoLength(video.metadata.durationMs)}, '
       'which is too long to fit in $limit, even made smaller. '
       'Try a shorter video.$more';
+}
+
+/// "IMG_0042.MOV is too big to add, and this phone can't make a smaller copy
+/// of it. Try a shorter clip, under 100 MB." [others] more were refused too.
+String cannotShrinkMessage(
+  LongVideo video, {
+  required int attachmentMaxBytes,
+  int others = 0,
+}) {
+  final subject = rejectionSubject(video.name, 'This video');
+  final limit = '${attachmentMaxBytes ~/ (1024 * 1024)} MB';
+  final more = others > 0 ? ' $others more could not be added.' : '';
+  return '$subject is too big to add, and this phone can\'t make a smaller '
+      'copy of it. Try a shorter clip, under $limit.$more';
 }
 
 /// The size of the copy: the video's own shape, its short side brought down
@@ -385,7 +426,7 @@ class VideoShrinkQueue {
     final jobs = <ShrinkJob>[];
     for (final video in videos) {
       final plan = video.plan;
-      if (plan == null) continue;
+      if (plan == null || !video.phoneCanShrink) continue;
       final size = shrunkSize(video.metadata);
       final random = math.Random.secure();
       final id = List.generate(

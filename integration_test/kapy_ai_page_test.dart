@@ -5,12 +5,11 @@
 //     --dart-define=KAPYNOTES_SYNC=false
 //
 // At the phone's own size and safe areas, in light and dark, at 1× and 2×
-// text, with past chats and with none, it checks that nothing overflows,
-// that every target is 44 × 44 pt to a finger, and that a chat and a
-// question to start from each reach Kapy AI. Each state is a screenshot in
-// build/screenshots, for a person to look at.
+// text, with past chats and as a new chat, it checks that nothing
+// overflows, that every target is 44 × 44 pt to a finger, and that a chat
+// and a question asked in the field above the bar each reach Kapy AI. Each
+// state is a screenshot in build/screenshots, for a person to look at.
 import 'package:flutter_test/flutter_test.dart';
-import 'package:integration_test/integration_test.dart';
 import 'package:kapy_notes/ai/kapy_ai.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/theme.dart';
@@ -18,10 +17,11 @@ import 'package:kapy_notes/ui/kapy_ai/kapy_ai_page.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../test/fake_kapy_ai.dart';
+import 'offline_binding.dart';
 import 'screenshot.dart';
 
 void main() {
-  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  offlineBinding();
 
   final now = DateTime(2026, 11, 19, 9);
   KapyMessage said(KapyRole role, String text) =>
@@ -101,6 +101,7 @@ void main() {
                       body: KapyAiPage(
                         kapyAi: ai,
                         onOpenChat: () => opened++,
+                        onManageAccounts: () {},
                         account: const SizedBox.square(dimension: 32),
                         now: () => now,
                       ),
@@ -119,12 +120,12 @@ void main() {
           expect(tester.takeException(), isNull);
 
           final targets = [
-            find.byKey(const ValueKey('sidebar-search-box')),
-            if (empty)
-              for (var i = 0; i < 3; i++)
-                find.byKey(ValueKey('kapy-ai-page-example-$i'))
-            else
+            find.byKey(const ValueKey('kapy-ai-page-new-chat-target')),
+            find.byKey(const ValueKey('kapy-ai-page-ask')),
+            if (!empty) ...[
+              find.byKey(const ValueKey('sidebar-search-target')),
               find.byKey(const ValueKey('kapy-ai-page-chat-a')),
+            ],
           ];
           for (final finder in targets) {
             await tester.ensureVisible(finder);
@@ -136,17 +137,26 @@ void main() {
               reason: '$finder',
             );
           }
-          await tester.drag(
-            find.byKey(const ValueKey('kapy-ai-page-chats')),
-            const Offset(0, 600),
-          );
-          await tester.pumpAndSettle();
+          if (!empty) {
+            await tester.drag(
+              find.byKey(const ValueKey('kapy-ai-page-chats')),
+              const Offset(0, 600),
+            );
+            await tester.pumpAndSettle();
+          }
           await screenshot('kapy-ai-page-${scale.toInt()}x-$state-$mode');
 
           if (empty) {
-            await tester.tap(
-              find.byKey(const ValueKey('kapy-ai-page-example-0')),
+            expect(
+              find.byKey(const ValueKey('kapy-ai-page-new')),
+              findsOneWidget,
             );
+            await tester.enterText(
+              find.byKey(const ValueKey('kapy-ai-page-field')),
+              'What did I plan for this week?',
+            );
+            await tester.pump();
+            await tester.tap(find.byKey(const ValueKey('kapy-ai-page-send')));
             expect(ai.calls, [
               'newChat',
               'ask:What did I plan for this week?:',

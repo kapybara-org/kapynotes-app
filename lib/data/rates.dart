@@ -31,22 +31,30 @@ enum RateProvider {
     cacheValue: 'frankfurter',
     attributionLabel: 'Rates by Frankfurter',
     attributionUrlValue: 'https://frankfurter.dev',
+    attributionRequired: false,
   ),
   exchangeRateApi(
     cacheValue: 'exchange-rate-api',
     attributionLabel: 'Rates By Exchange Rate API',
     attributionUrlValue: 'https://www.exchangerate-api.com',
+    attributionRequired: true,
   );
 
   const RateProvider({
     required this.cacheValue,
     required this.attributionLabel,
     required this.attributionUrlValue,
+    required this.attributionRequired,
   });
 
   final String cacheValue;
   final String attributionLabel;
   final String attributionUrlValue;
+
+  /// Whether the service's terms ask to be named and linked wherever its
+  /// rates are used. Frankfurter's don't; ExchangeRate-API's open access
+  /// does.
+  final bool attributionRequired;
 
   Uri get attributionUrl => Uri.parse(attributionUrlValue);
 
@@ -118,7 +126,8 @@ class RateSnapshot {
 /// available with the network unplugged. A refresh only ever replaces good
 /// data with newer good data — a failed fetch changes nothing.
 class RatesRepository extends ChangeNotifier {
-  static const String _key = 'rates.v1';
+  /// Where the last rates fetched are kept, so a launch has them at once.
+  static const String storeKey = 'rates.v1';
   static const Duration staleAfter = Duration(hours: 6);
   static const Duration retryAfter = Duration(minutes: 15);
   static const Duration timeout = Duration(seconds: 8);
@@ -155,6 +164,7 @@ class RatesRepository extends ChangeNotifier {
   RateProvider get provider => _snapshot?.provider ?? RateProvider.frankfurter;
   String get attributionLabel => provider.attributionLabel;
   Uri get attributionUrl => provider.attributionUrl;
+  bool get attributionRequired => provider.attributionRequired;
   String get refreshedDate => _snapshot?.refreshedDate ?? '';
 
   bool get isStale {
@@ -167,7 +177,9 @@ class RatesRepository extends ChangeNotifier {
   void loadCache() {
     if (_disposed || _cacheLoaded) return;
     _cacheLoaded = true;
-    _snapshot = RateSnapshot.fromJson(_store.read<Map<String, Object?>>(_key));
+    _snapshot = RateSnapshot.fromJson(
+      _store.read<Map<String, Object?>>(storeKey),
+    );
     notifyListeners();
   }
 
@@ -213,7 +225,7 @@ class RatesRepository extends ChangeNotifier {
           );
       if (_disposed || snapshot == null) return;
       _snapshot = snapshot;
-      _store.put(_key, snapshot.toJson());
+      _store.put(storeKey, snapshot.toJson());
     } catch (error) {
       // An unexpected repository failure must never displace the good cache.
       debugPrint('KapyNotes: rate refresh failed: $error');

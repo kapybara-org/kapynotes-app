@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math';
 
 import 'package:denoise/denoise.dart';
 import 'package:flutter/foundation.dart';
@@ -12,6 +13,10 @@ import 'audio_decode.dart';
 enum NoiseRemovalFailure {
   /// The person stopped it.
   cancelled,
+
+  /// The app is going away mid-run: [NoiseRemovalRun.halt]. The pieces
+  /// already cleaned are kept for the next run of the same recording.
+  halted,
 
   /// The downloaded model is damaged or the wrong file; fetching it again is
   /// the remedy.
@@ -56,20 +61,29 @@ typedef StartDenoise =
 /// cleaned by DPDFNet-2, and encoded back into the original's format, so the
 /// copy plays, saves and shares exactly as the original does.
 ///
-/// The original is only ever read. The two PCM files in between, about 4 MB
-/// per minute of recording, live in the temporary directory and are deleted
-/// however the run ends.
+/// The original is only ever read. The PCM in between, about 4 MB per minute
+/// of recording, lives in the temporary directory and is deleted however the
+/// run ends. The cleaned pieces live beside the copies
+/// ([CleanCopies.piecesFor]) and are deleted with it, except when the run is
+/// halted, which keeps them for the run that picks it up.
 class NoiseRemover {
   NoiseRemover({
     required this.copies,
     AudioDecoder decoder = const AudioDecoder(),
     EncodeRecording? encode,
     StartDenoise start = DenoiseRun.start,
+    @visibleForTesting this.piece = 60 * 16000,
   }) : _decoder = decoder,
        _encode = encode ?? const AacEncoder().encode,
        _start = start;
 
   final CleanCopies copies;
+
+  /// How many 16 kHz samples are cleaned at a time, a minute in the app, in
+  /// whole 10 ms frames. Each finished piece is kept on disk until the copy
+  /// is written, so a run the system cut short carries on from its last whole
+  /// piece rather than from the start.
+  final int piece;
   final AudioDecoder _decoder;
   final EncodeRecording _encode;
   final StartDenoise _start;
@@ -97,29 +111,47 @@ class NoiseRemover {
   ) async {
     DecodedAudio? decoded;
     File? cleaned;
+    final pieces = await copies.piecesFor(hash);
     try {
       final destination = await copies.fileFor(hash);
       decoded = await _decoder.decode(recording);
       run._check();
-      cleaned = File('${decoded.file.path}.clean');
-      final denoise = _start(
-        model: model.path,
-        input: decoded.file.path,
-        output: cleaned.path,
-      );
-      run._denoise = denoise;
-      final ticker = Timer.periodic(
-        const Duration(milliseconds: 100),
-        (_) => run._progress.value = denoise.progress * _cleaningShare,
-      );
+      final total = decoded.frames;
+      final count = max(1, (total + piece - 1) ~/ piece);
+      await pieces.create(recursive: true);
+      final source = await decoded.file.open();
       try {
-        await denoise.done;
+        for (var i = 0; i < count; i++) {
+          final start = i * piece;
+          final end = min(total, start + piece);
+          final done = File('${pieces.path}/$i.pcm');
+          if (!await done.exists()) {
+            await _cleanPiece(
+              run,
+              source: source,
+              piece: done,
+              start: start,
+              end: end,
+              total: total,
+              model: model,
+              scratch: decoded.file.path,
+            );
+          }
+          run._progress.value = end / max(total, 1) * _cleaningShare;
+        }
       } finally {
-        ticker.cancel();
-        run._denoise = null;
+        await source.close();
       }
       run._check();
-      run._progress.value = _cleaningShare;
+      cleaned = File('${decoded.file.path}.clean');
+      final sink = cleaned.openWrite();
+      try {
+        for (var i = 0; i < count; i++) {
+          await sink.addStream(File('${pieces.path}/$i.pcm').openRead());
+        }
+      } finally {
+        await sink.close();
+      }
       await destination.parent.create(recursive: true);
       await _encode(cleaned, destination);
       if (run._cancelled) {
@@ -137,6 +169,7 @@ class NoiseRemover {
       rethrow;
     } on DenoiseException catch (error) {
       throw NoiseRemovalException(switch (error.failure) {
+        DenoiseFailure.cancelled when run._halted => NoiseRemovalFailure.halted,
         DenoiseFailure.cancelled => NoiseRemovalFailure.cancelled,
         DenoiseFailure.badModel => NoiseRemovalFailure.model,
         DenoiseFailure.badInput => NoiseRemovalFailure.recording,
@@ -153,8 +186,74 @@ class NoiseRemover {
       await decoded?.dispose();
       try {
         if (cleaned != null && await cleaned.exists()) await cleaned.delete();
+        // A halted run keeps its finished minutes for the next launch.
+        if (!run._halted && await pieces.exists()) {
+          await pieces.delete(recursive: true);
+        }
       } on FileSystemException {
-        // Temporary debris the OS takes later.
+        // Temporary debris the OS takes later, or the sweep does.
+      }
+    }
+  }
+
+  /// Cleans samples [start] to [end] of the decoded recording into [piece],
+  /// with [_before] and [_after] of the recording around them so the model
+  /// has settled by the first frame kept and has heard past the last. Both,
+  /// and [piece], are whole 10 ms frames, so each piece's windows line up
+  /// with the ones one pass over the whole would use.
+  Future<void> _cleanPiece(
+    NoiseRemovalRun run, {
+    required RandomAccessFile source,
+    required File piece,
+    required int start,
+    required int end,
+    required int total,
+    required File model,
+    required String scratch,
+  }) async {
+    run._check();
+    final from = max(0, start - _before);
+    final to = min(total, end + _after);
+    final input = File('$scratch.in');
+    final output = File('$scratch.out');
+    try {
+      await source.setPosition(from * 2);
+      await input.writeAsBytes(await source.read((to - from) * 2));
+      final denoise = _start(
+        model: model.path,
+        input: input.path,
+        output: output.path,
+      );
+      run._denoise = denoise;
+      if (run._cancelled) denoise.cancel();
+      final ticker = Timer.periodic(
+        const Duration(milliseconds: 100),
+        (_) => run._progress.value =
+            (start + denoise.progress * (end - start)) /
+            max(total, 1) *
+            _cleaningShare,
+      );
+      try {
+        await denoise.done;
+      } finally {
+        ticker.cancel();
+        run._denoise = null;
+      }
+      run._check();
+      final samples = await output.readAsBytes();
+      final written = File('${piece.path}.part');
+      await written.writeAsBytes(
+        Uint8List.sublistView(samples, (start - from) * 2, (end - from) * 2),
+        flush: true,
+      );
+      await written.rename(piece.path);
+    } finally {
+      for (final file in [input, output]) {
+        try {
+          if (await file.exists()) await file.delete();
+        } on FileSystemException {
+          // Temporary debris the OS takes later.
+        }
       }
     }
   }
@@ -163,6 +262,13 @@ class NoiseRemover {
   /// Decoding and encoding take seconds even for thirty minutes; the model
   /// takes the rest.
   static const double _cleaningShare = 0.95;
+
+  /// Five seconds before each piece, for the model's state to settle, and a
+  /// quarter of a second after it, for its look-ahead and the last window.
+  /// Both are whole 10 ms frames. On the real model, pieces joined this way
+  /// stay 46 dB below the speech from what one pass over the whole writes.
+  static const int _before = 5 * 16000;
+  static const int _after = 16000 ~/ 4;
 }
 
 /// A cleaning in progress.
@@ -172,6 +278,7 @@ class NoiseRemovalRun {
   final ValueNotifier<double> _progress = ValueNotifier(0);
   DenoiseRun? _denoise;
   bool _cancelled = false;
+  bool _halted = false;
 
   /// The copy once it is written; fails with a [NoiseRemovalException].
   late final Future<File> done;
@@ -186,7 +293,17 @@ class NoiseRemovalRun {
     _denoise?.cancel();
   }
 
+  /// Stops the run as soon as it can, as [cancel] does, but keeps the pieces
+  /// already cleaned; [done] then fails as [NoiseRemovalFailure.halted].
+  void halt() {
+    _halted = true;
+    cancel();
+  }
+
   void _check() {
+    if (_halted) {
+      throw const NoiseRemovalException(NoiseRemovalFailure.halted, 'halted');
+    }
     if (_cancelled) {
       throw const NoiseRemovalException(
         NoiseRemovalFailure.cancelled,

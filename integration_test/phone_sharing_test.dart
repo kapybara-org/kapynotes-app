@@ -19,7 +19,6 @@ import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
-import 'package:integration_test/integration_test.dart';
 import 'package:kapy_notes/app.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/theme.dart';
@@ -46,7 +45,9 @@ import 'package:material_ui/material_ui.dart';
 import '../test/kapy_icon_finder.dart';
 import '../test/support/sharing_devices.dart'
     show Device, FakeSend, joiningOver, opener;
+import '../test/support/store_updates.dart';
 import '../test/sync/fake_server.dart' show FakeApi, FakeAuth, FakeServer;
+import 'offline_binding.dart';
 import 'sharing_support.dart';
 
 class _Store extends LocalStore {
@@ -62,7 +63,7 @@ class _Store extends LocalStore {
 }
 
 void main() {
-  final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  final binding = offlineBinding();
   final phone = AppPlatform.isMobile;
 
   late FakeServer server;
@@ -189,6 +190,7 @@ void main() {
     await tester.pumpWidget(
       KapyNotesApp(
         store: store,
+        storeUpdates: quietStoreUpdates(store),
         notes: notes,
         rates: rates,
         prefs: prefs,
@@ -204,7 +206,7 @@ void main() {
     });
     await tester.pumpAndSettle();
     final home = find.byKey(const ValueKey('note-back'));
-    final folders = find.byKey(const ValueKey('bar-folders'));
+    final folders = find.byKey(const ValueKey('home-title-folders'));
     for (
       var taps = 0;
       taps < 3 && folders.evaluate().isEmpty && home.evaluate().isNotEmpty;
@@ -212,6 +214,23 @@ void main() {
     ) {
       await tester.tap(home);
       await tester.pumpAndSettle();
+    }
+    // Notes' tab opens on the heading it was left on, here maybe Shared's
+    // page of Folders: the bar's Notes takes that to the tree, and the
+    // Notes heading is where the run starts.
+    if (folders.evaluate().isEmpty) {
+      await tester.tap(find.byKey(const ValueKey('bar-notes')));
+      await tester.pumpAndSettle();
+    }
+    await tester.tap(find.byKey(const ValueKey('home-title-notes')));
+    await tester.pumpAndSettle();
+    // Shared's news shows on the next thing to tap: the Folders heading,
+    // then Shared's tile.
+    if (foldersShot != null) {
+      expect(
+        find.byKey(const ValueKey('home-title-folders-dot')),
+        findsOneWidget,
+      );
     }
     await tester.tap(folders);
     await tester.pumpAndSettle();
@@ -222,7 +241,6 @@ void main() {
         find.byKey(const ValueKey('folders-shared-invitations')),
         findsOneWidget,
       );
-      expect(find.byKey(const ValueKey('bar-folders-dot')), findsOneWidget);
       await settledShot(tester, foldersShot);
     }
     await tester.tap(tile);
@@ -294,9 +312,15 @@ void main() {
       expect(listed('Trip budget'), isTrue);
       expect(listed('Packing list'), isTrue);
       expect(listed('Bank details'), isFalse);
-      // 16RO-0 (KAP-313): each group headed in the serif with a › to its
-      // person, and rows with no shared mark.
-      for (final heading in ['With Carol and Priya', 'From Priya']) {
+      // KAP-657: each person heads their notes as Notes heads a day, with a
+      // line saying which way they go, and a › to that person; rows carry
+      // no shared mark.
+      for (final heading in [
+        'Carol and Priya',
+        'You shared 1 note',
+        'Priya Nair',
+        'Shared 1 note with you',
+      ]) {
         expect(
           find.descendant(of: sharedPage, matching: find.text(heading)),
           findsOneWidget,

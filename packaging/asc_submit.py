@@ -9,6 +9,15 @@
 #   packaging/asc_submit.py submit    send the version to App Review
 #   packaging/asc_submit.py status    print where the version stands
 #
+# With HOLD=true the version is prepared and then left in Prepare for
+# Submission, so the listing (name, subtitle, description, keywords,
+# screenshots) can be edited by hand before it goes to review: prepare never
+# swaps out an earlier version waiting for review (it exits DEFERRED_EXIT
+# instead, changing nothing), submit refuses to send anything, and status
+# expects PREPARE_FOR_SUBMISSION. A later run without HOLD submits the version;
+# its prepare only re-attaches the same build and What's New, which leaves the
+# rest of the listing as it was edited.
+#
 # Reads from the environment:
 #
 #   VER           the version string, for example 1.35.1
@@ -17,6 +26,7 @@
 #   ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_PATH
 #                 an App Store Connect team API key and the path of its .p8
 #   BUILD_WAIT_MINUTES  how long "build" waits for processing; default 60
+#   HOLD          "true" to prepare the version and stop before review
 #
 # Every release goes to all users the moment it is approved, so prepare deletes
 # any phased release and fails if one is still there afterwards.
@@ -148,6 +158,10 @@ def notes():
     if len(text) > WHATS_NEW_LIMIT:
         raise SystemExit(f"What's New is {len(text)} characters, over the limit of {WHATS_NEW_LIMIT}")
     return text
+
+
+def holding():
+    return os.environ.get("HOLD", "").strip() == "true"
 
 
 def find_build():
@@ -316,6 +330,29 @@ def remove_phased_release(version_id):
 def submission_items(submission_id):
     items = every(f"/v1/reviewSubmissions/{submission_id}/items?include=appStoreVersion&limit=50")
     return [((item.get("relationships") or {}).get("appStoreVersion") or {}).get("data") for item in items]
+
+
+def unsent_submission(version_id):
+    """The review submission an earlier attempt created and never sent, if any.
+
+    Apple keeps one unsent submission per platform, so a submit that failed
+    after creating it would otherwise stop every retry. It's reused only when
+    it holds nothing or only this version.
+    """
+    unsent = [s for s in every(f"/v1/reviewSubmissions?filter[app]={APP}&filter[platform]=IOS"
+                               f"&filter[state]=READY_FOR_REVIEW&limit=200")
+              if s["attributes"].get("state") == "READY_FOR_REVIEW"]
+    if not unsent:
+        return None
+    if len(unsent) > 1:
+        raise SystemExit(f"{len(unsent)} unsent review submissions; stopping")
+    submission_id = unsent[0]["id"]
+    held = submission_items(submission_id)
+    if any(not item or item.get("id") != version_id for item in held):
+        raise SystemExit(f"unsent review submission {submission_id} holds something other than "
+                         f"{env('VER')}; stopping")
+    print(f"reusing unsent review submission {submission_id}, holding {len(held)} item(s)", flush=True)
+    return submission_id
 
 
 def send_for_review(version_id, progress, reuse=None):
@@ -521,6 +558,10 @@ def prepare():
 
     version = find_version()
     swap_with = None if version else plan_new_version()
+    if swap_with and holding():
+        print(f"{swap_with[0]['attributes']['versionString']} is waiting for review, and a held run never "
+              f"swaps it out; preparing {env('VER')} waits until it is released. Nothing was changed.", flush=True)
+        raise SystemExit(DEFERRED_EXIT)
     if swap_with:
         swap(*swap_with, build["id"], whats_new)
         print(f"swapped: {env('VER')} is waiting for review in place of {swap_with[0]['attributes']['versionString']}")
@@ -544,9 +585,13 @@ def prepare():
     attributes = call("GET", f"/v1/appStoreVersions/{version_id}")["data"]["attributes"]
     print("version", attributes.get("versionString"), attributes.get("appStoreState"),
           attributes.get("appVersionState"), attributes.get("releaseType"))
+    if holding():
+        print(f"held: {env('VER')} stays in Prepare for Submission; nothing was sent for review")
 
 
 def submit():
+    if holding():
+        raise SystemExit("HOLD is set, so nothing is sent for review")
     version = find_version()
     if not version:
         raise SystemExit(f"no App Store version {env('VER')}; run 'prepare' first")
@@ -554,7 +599,7 @@ def submit():
         print(f"version {env('VER')} is already waiting for review (the swap in prepare sent it); nothing to submit")
         return
     version_id = version["id"]
-    send_for_review(version_id, {})
+    send_for_review(version_id, {}, reuse=unsent_submission(version_id))
     attributes = call("GET", f"/v1/appStoreVersions/{version_id}")["data"]["attributes"]
     print("version", attributes.get("versionString"), attributes.get("appStoreState"),
           attributes.get("appVersionState"))
@@ -578,7 +623,7 @@ def status():
     }
     print(json.dumps(report))
     if (phased or not report["whatsNew_matches"] or report["build"] != env("BUILD")
-            or report["state"] != ["WAITING_FOR_REVIEW"]):
+            or report["state"] != (["PREPARE_FOR_SUBMISSION"] if holding() else ["WAITING_FOR_REVIEW"])):
         raise SystemExit("the version does not match this release")
 
 

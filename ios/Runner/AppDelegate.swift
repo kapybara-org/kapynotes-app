@@ -8,10 +8,15 @@ import UIKit
   private var transcriptionChannel: FlutterMethodChannel?
   private var liveTranslationChannel: FlutterMethodChannel?
   private var audioDecodeChannel: FlutterMethodChannel?
+  private var aiMediaChannel: FlutterMethodChannel?
   private var systemRegionChannel: FlutterMethodChannel?
+  private var appleImportChannel: FlutterMethodChannel?
   private var fileExportChannel: FlutterMethodChannel?
   private var cameraSupportChannel: FlutterMethodChannel?
   private var videoShrinkChannel: FlutterMethodChannel?
+  private var noiseBackgroundChannel: FlutterMethodChannel?
+  private var storeUpdateChannel: FlutterMethodChannel?
+  private var permissionsChannel: FlutterMethodChannel?
 
   override func application(
     _ application: UIApplication,
@@ -38,7 +43,13 @@ import UIKit
     audioDecodeChannel = AudioDecode.register(
       with: engineBridge.applicationRegistrar.messenger()
     )
+    aiMediaChannel = AiMedia.register(
+      with: engineBridge.applicationRegistrar.messenger()
+    )
     systemRegionChannel = SystemRegion.register(
+      with: engineBridge.applicationRegistrar.messenger()
+    )
+    appleImportChannel = AppleImport.register(
       with: engineBridge.applicationRegistrar.messenger()
     )
     fileExportChannel = FileExport.register(
@@ -48,6 +59,15 @@ import UIKit
       with: engineBridge.applicationRegistrar.messenger()
     )
     videoShrinkChannel = VideoShrink.register(
+      with: engineBridge.applicationRegistrar.messenger()
+    )
+    noiseBackgroundChannel = NoiseBackground.register(
+      with: engineBridge.applicationRegistrar.messenger()
+    )
+    storeUpdateChannel = StoreUpdate.shared.register(
+      with: engineBridge.applicationRegistrar.messenger()
+    )
+    permissionsChannel = Permissions.register(
       with: engineBridge.applicationRegistrar.messenger()
     )
     RecordingActivity.shared.register(with: engineBridge.applicationRegistrar.messenger())

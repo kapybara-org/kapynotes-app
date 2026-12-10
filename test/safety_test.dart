@@ -15,6 +15,7 @@ import 'package:kapy_notes/ui/share_dialog.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'sync/fake_server.dart';
+import 'sync/sharing_section_test.dart' show Pages;
 
 class MemoryStore extends LocalStore {
   MemoryStore() : super(fileName: 'safety-test.json');
@@ -218,7 +219,15 @@ void main() {
       await tester.pumpWidget(
         harness(
           SingleChildScrollView(
-            child: SharingSectionBody(sharing: bob.sharing, notes: bob.notes),
+            child: Pages(
+              builder: (page, open, back) => SharingSectionBody(
+                sharing: bob.sharing,
+                notes: bob.notes,
+                page: page,
+                onOpen: open,
+                onBack: back,
+              ),
+            ),
           ),
         ),
       );
@@ -232,7 +241,7 @@ void main() {
       expect(find.textContaining('can’t invite you again'), findsOneWidget);
 
       await tester.runAsync(() async {
-        await tester.tap(find.byKey(const ValueKey('sharing-ask-ok')));
+        await tester.tap(find.byKey(const ValueKey('block-confirm')));
         await Future<void>.delayed(const Duration(milliseconds: 300));
       });
       await tester.pumpAndSettle();
@@ -240,7 +249,6 @@ void main() {
       // Gone from the list, recorded as blocked, and offered back.
       expect(bob.sharing.hasBlocked(alice.email), isTrue);
       expect(bob.sharing.invites, isEmpty);
-      expect(find.text("1 person can't invite you"), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('blocked-people')));
       await tester.pumpAndSettle();
       expect(find.byKey(ValueKey('unblock-${alice.email}')), findsOneWidget);
@@ -270,7 +278,15 @@ void main() {
       await tester.pumpWidget(
         harness(
           SingleChildScrollView(
-            child: SharingSectionBody(sharing: bob.sharing, notes: bob.notes),
+            child: Pages(
+              builder: (page, open, back) => SharingSectionBody(
+                sharing: bob.sharing,
+                notes: bob.notes,
+                page: page,
+                onOpen: open,
+                onBack: back,
+              ),
+            ),
           ),
         ),
       );
@@ -302,7 +318,15 @@ void main() {
       await tester.pumpWidget(
         harness(
           SingleChildScrollView(
-            child: SharingSectionBody(sharing: bob.sharing, notes: bob.notes),
+            child: Pages(
+              builder: (page, open, back) => SharingSectionBody(
+                sharing: bob.sharing,
+                notes: bob.notes,
+                page: page,
+                onOpen: open,
+                onBack: back,
+              ),
+            ),
           ),
         ),
       );

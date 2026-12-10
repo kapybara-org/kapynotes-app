@@ -17,10 +17,10 @@ import '../editor/editor_context_menu.dart';
 import '../settings_rows.dart';
 import 'recovery_key_dialog.dart';
 
-/// Settings → Sync's Encryption group: the passphrase and the recovery key,
-/// each changeable from any unlocked device without the old passphrase.
-class EncryptionGroup extends StatelessWidget {
-  const EncryptionGroup({
+/// Sign-in and security's passphrase row: Change… asks for an emailed code,
+/// never the old passphrase.
+class PassphraseRow extends StatelessWidget {
+  const PassphraseRow({
     super.key,
     required this.account,
     this.saveTextFile,
@@ -32,83 +32,96 @@ class EncryptionGroup extends StatelessWidget {
   final String Function()? passphraseGenerator;
 
   @override
+  Widget build(BuildContext context) => SettingsRow(
+    title: 'Passphrase',
+    trailing: SettingsRowButton(
+      key: const ValueKey('change-passphrase'),
+      label: 'Change…',
+      onPressed: () => showKeyChangeDialog(
+        context,
+        account,
+        KeyProofAction.passphrase,
+        saveTextFile: saveTextFile,
+        passphraseGenerator: passphraseGenerator,
+      ),
+    ),
+  );
+}
+
+/// Sign-in and security's recovery key row: Set up… for an account without
+/// one, Make new… otherwise, lit while one is missing or went unsaved.
+class RecoveryKeyRow extends StatelessWidget {
+  const RecoveryKeyRow({super.key, required this.account, this.saveTextFile});
+
+  final Account account;
+  final TextFileSaver? saveTextFile;
+
+  @override
   Widget build(BuildContext context) {
-    final changes = account.keyBundle?.changes ?? const KeyChanges();
-    final unsaved = account.recoveryKeyUnsaved;
     final missing = account.keyBundle != null && !account.hasRecoveryKey;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        const SettingsLabel('Encryption'),
-        SettingsGroup(
-          children: [
-            SettingsRow(
-              key: const ValueKey('passphrase-row'),
-              title: 'Passphrase',
-              subtitle: switch (changes.passphrase) {
-                final change? =>
-                  'Changed ${changeDate(change.at)} on ${changeDevice(change)}',
-                null => 'Unlocks your notes on a new device',
-              },
-              trailing: SettingsRowButton(
-                key: const ValueKey('change-passphrase'),
-                label: 'Change…',
-                onPressed: () => showKeyChangeDialog(
-                  context,
-                  account,
-                  KeyProofAction.passphrase,
-                  saveTextFile: saveTextFile,
-                  passphraseGenerator: passphraseGenerator,
-                ),
-              ),
-            ),
-            SettingsRow(
-              key: const ValueKey('recovery-key-row'),
-              title: 'Recovery key',
-              subtitle: unsaved
-                  ? "Your new recovery key wasn't saved. Make another."
-                  : missing
-                  ? 'Not set up yet'
-                  : switch (changes.recoveryKey) {
-                      final change? =>
-                        'Made ${changeDate(change.at)} on ${changeDevice(change)}',
-                      null => 'Your way back in if you forget the passphrase',
-                    },
-              trailing: SettingsRowButton(
-                key: const ValueKey('recovery-key'),
-                label: missing ? 'Set up…' : 'Make new…',
-                prominent: missing || unsaved,
-                onPressed: () => showKeyChangeDialog(
-                  context,
-                  account,
-                  KeyProofAction.recoveryKey,
-                  saveTextFile: saveTextFile,
-                ),
-              ),
-            ),
-            if (account.canRestore)
-              SettingsRow(
-                key: const ValueKey('restore-row'),
-                title: 'Notes from before the reset',
-                subtitle: switch (account.restorableUntil) {
-                  final until? =>
-                    'Kept until ${changeDate(until)}. Your old passphrase or '
-                        'recovery key brings them back.',
-                  null =>
-                    'Your old passphrase or recovery key brings them back.',
-                },
-                trailing: SettingsRowButton(
-                  key: const ValueKey('restore'),
-                  label: 'Bring back…',
-                  onPressed: () => showRestoreDialog(context, account),
-                ),
-              ),
-          ],
+    return SettingsRow(
+      title: 'Recovery key',
+      trailing: SettingsRowButton(
+        key: const ValueKey('recovery-key'),
+        label: missing ? 'Set up…' : 'Make new…',
+        prominent: missing || account.recoveryKeyUnsaved,
+        onPressed: () => showKeyChangeDialog(
+          context,
+          account,
+          KeyProofAction.recoveryKey,
+          saveTextFile: saveTextFile,
         ),
-      ],
+      ),
     );
   }
 }
+
+/// What the passphrase and recovery key are for, and where each stands when
+/// that is worth knowing: one that went unsaved, or who changed it last.
+String encryptionNote(Account account) {
+  final changes = account.keyBundle?.changes ?? const KeyChanges();
+  final missing = account.keyBundle != null && !account.hasRecoveryKey;
+  return [
+    'Your passphrase locks your notes so only you can read them. The '
+        'recovery key gets you back in if you forget it.',
+    if (account.recoveryKeyUnsaved)
+      "Your new recovery key wasn't saved. Make another."
+    else if (missing)
+      "You haven't set up a recovery key yet.",
+    if (changes.passphrase case final change?)
+      'Passphrase changed ${changeDate(change.at)} on ${changeDevice(change)}.',
+    if (!missing && !account.recoveryKeyUnsaved)
+      if (changes.recoveryKey case final change?)
+        'Recovery key made ${changeDate(change.at)} on '
+            '${changeDevice(change)}.',
+  ].join(' ');
+}
+
+/// Sign-in and security's way back to the notes from before a reset, there
+/// only while the server still keeps them.
+class RestoreRow extends StatelessWidget {
+  const RestoreRow({super.key, required this.account});
+
+  final Account account;
+
+  @override
+  Widget build(BuildContext context) => SettingsRow(
+    title: 'Notes from before the reset',
+    trailing: SettingsRowButton(
+      key: const ValueKey('restore'),
+      label: 'Bring back…',
+      onPressed: () => showRestoreDialog(context, account),
+    ),
+  );
+}
+
+/// How long the notes from before a reset are kept, and what opens them.
+String restoreNote(Account account) => switch (account.restorableUntil) {
+  final until? =>
+    'Kept until ${changeDate(until)}. Your old passphrase or recovery key '
+        'brings them back.',
+  null => 'Your old passphrase or recovery key brings them back.',
+};
 
 /// "18 Nov", or "18 Nov 2025" outside this year, in local time.
 String changeDate(DateTime at, {DateTime? now}) {

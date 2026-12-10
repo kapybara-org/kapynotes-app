@@ -1,0 +1,78 @@
+{
+ "lists": [
+  {
+   "id": "L1",
+   "title": "Groceries"
+  },
+  {
+   "id": "L2",
+   "title": "Family"
+  }
+ ],
+ "reminders": [
+  {
+   "id": "R1",
+   "list": "L1",
+   "title": "Bananas",
+   "notes": null,
+   "completed": false,
+   "due": null,
+   "created": "2026-11-28T08:00:00Z",
+   "modified": "2026-11-28T08:00:00Z",
+   "url": null
+  },
+  {
+   "id": "R2",
+   "list": "L1",
+   "title": "Rice",
+   "notes": "the 5 kg bag",
+   "completed": true,
+   "completionDate": "2026-11-29T08:00:00Z",
+   "due": null,
+   "created": "2026-11-28T08:01:00Z",
+   "modified": "2026-11-29T08:00:00Z",
+   "url": null
+  },
+  {
+   "id": "R3",
+   "list": "L2",
+   "title": "Call Mum",
+   "notes": null,
+   "completed": false,
+   "due": {
+    "at": "2026-12-07T12:30:00Z"
+   },
+   "recurrence": {
+    "frequency": "weekly",
+    "interval": 1
+   },
+   "created": "2026-11-01T08:00:00Z",
+   "modified": "2026-11-01T08:00:00Z",
+   "url": null
+  },
+  {
+   "id": "R4",
+   "list": "L2",
+   "title": "Book flights",
+   "notes": null,
+   "completed": false,
+   "due": {
+    "date": "2026-12-15"
+   },
+   "created": "2026-11-02T08:00:00Z",
+   "modified": "2026-11-02T08:00:00Z",
+   "url": "https://example.com/flights"
+  },
+  {
+   "id": "R5",
+   "list": "L2",
+   "title": "",
+   "notes": null,
+   "completed": false,
+   "due": null,
+   "created": "2026-11-02T08:00:00Z",
+   "modified": "2026-11-02T08:00:00Z",
+   "url": null
+  }
+ ]
+}

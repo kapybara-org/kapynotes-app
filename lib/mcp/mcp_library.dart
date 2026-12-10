@@ -1,15 +1,22 @@
+import 'dart:math';
+
+import 'package:flutter/foundation.dart';
+
 import '../calc/engine.dart';
 import '../crdt/text_diff.dart';
 import '../data/folders.dart';
 import '../data/note.dart';
+import '../data/note_days.dart';
 import '../data/note_attachment.dart';
 import '../data/note_drawing.dart';
 import '../data/note_format.dart';
 import '../data/notes_store.dart';
+import '../data/shown_results.dart';
 import '../data/task_index.dart';
 import '../data/tags.dart';
 import '../data/task_lines.dart';
 import 'mcp_drawing.dart';
+import 'mcp_settings.dart';
 
 /// Something an assistant asked for that it can't have, in one sentence it
 /// can show the person.
@@ -37,17 +44,39 @@ sealed class McpEdit {
 }
 
 /// Puts [replacement] in place of [find]: its only occurrence, the
-/// [occurrence]th from 1, or every one when [occurrence] is 0.
+/// [occurrence]th from 1, or every one when [occurrence] is 0. [formats]
+/// are the bold, italic, heading and subtitle [replacement] carries, from
+/// its own start.
 class McpReplace extends McpEdit {
   const McpReplace({
     required this.find,
     required this.replacement,
     this.occurrence,
+    this.formats = const [],
   });
 
   final String find;
   final String replacement;
   final int? occurrence;
+  final List<NoteFormatRange> formats;
+}
+
+/// Puts [text] on lines of its own just after the line where [anchor]
+/// ends, or just before the line where it starts when [before]. [anchor]
+/// is in the note exactly once; without one, [text] goes at the end.
+/// [formats] are the styles [text] carries, from its own start.
+class McpInsert extends McpEdit {
+  const McpInsert({
+    this.anchor,
+    this.before = false,
+    required this.text,
+    this.formats = const [],
+  });
+
+  final String? anchor;
+  final bool before;
+  final String text;
+  final List<NoteFormatRange> formats;
 }
 
 /// Puts [text] between [start] and [end], offsets in the text read_note
@@ -67,32 +96,91 @@ class McpSplice extends McpEdit {
   final String? expected;
 }
 
-typedef _Region = ({int start, int end, String text});
+/// Text that goes between [start] and [end] of a note's own text, with the
+/// styles it carries from its own start.
+typedef McpRegion = ({
+  int start,
+  int end,
+  String text,
+  List<NoteFormatRange> formats,
+});
 
-/// Everything an assistant can reach, and the only way it reaches anything.
+/// A change the person can take back while [possible] says nothing has
+/// changed it since.
+typedef McpUndo = ({bool Function() possible, void Function() run});
+
+/// A change to a note's text: the note after it, the stretches of its text
+/// that are new, and how to take it back. [undo] is null when nothing
+/// changed.
+typedef McpWritten = ({
+  Note note,
+  List<({int start, int end})> changed,
+  McpUndo? undo,
+});
+
+/// The pictures and words of what a note holds, which take reading from
+/// disk: a file's text, a picture made small enough to send, and a drawing
+/// as a picture. Each is null when there's nothing this device can read.
+abstract interface class McpMedia {
+  Future<String?> fileText(NoteFileRef file);
+  Future<Uint8List?> picture(NoteImageRef image);
+  Future<Uint8List?> drawing(Note note);
+}
+
+/// Where [McpLibrary.list] looks.
+enum McpPlace { notes, archive, notesAndArchive, recentlyDeleted }
+
+/// Notes by their tasks: some open, every one done, any at all, or none.
+enum McpTaskFilter { open, allDone, any, none }
+
+/// Everything an assistant can reach, and the only way it reaches anything:
+/// assistants on this computer, assistants on the web through it, and Kapy
+/// AI.
 ///
 /// The rules live here rather than in the tools so no tool can step around
 /// them: Hidden notes do not exist, archived notes are read-only and listed
-/// only on request, drawings show by title, notes in shared spaces are
-/// read-only, notes Free holds read-only past its limit stay so, and nothing
-/// is ever deleted. A Hidden note's id is refused with
-/// exactly the words an unknown id gets, so an assistant can't tell one is
-/// there.
+/// only on request, notes shared to view only stay so, notes Free holds
+/// read-only past its limit stay so, and nothing is ever deleted for good:
+/// deleting moves a note to Recently deleted. A Hidden note's id is refused
+/// with exactly the words an unknown id gets, so an assistant can't tell one
+/// is there.
 class McpLibrary {
   McpLibrary({
     required this.notes,
     required CalcEngine Function() engine,
     this.tags,
     this.folders,
+    this.days,
+    this.media,
+    this.settings,
     bool Function()? canCreate,
     bool Function(Note note)? isLocked,
     bool Function(Note note)? sharedWithMe,
+    bool Function(Note note)? canEditShared,
+    String? Function(Note note)? sharedBy,
+    Future<bool> Function()? hiddenReady,
+    DateTime Function(DateTime instant)? displayTime,
+    bool Function()? markdown,
   }) : _engine = engine,
+       _markdown = markdown ?? (() => true),
        _canCreate = canCreate ?? (() => true),
        _isLocked = isLocked ?? ((_) => false),
-       _sharedWithMe = sharedWithMe ?? ((note) => note.isShared);
+       _sharedWithMe = sharedWithMe ?? ((note) => note.isShared),
+       _canEditShared = canEditShared,
+       _sharedBy = sharedBy ?? ((_) => null),
+       _hiddenReady = hiddenReady ?? (() async => false),
+       _displayTime = displayTime ?? ((instant) => instant.toLocal());
 
   final NotesStore notes;
+
+  /// The days notes were given, or null in a build without them.
+  final NoteDayStore? days;
+
+  /// Files, pictures and drawings, or null where they can't be read.
+  final McpMedia? media;
+
+  /// The person's settings, or null in a build that offers none.
+  final McpSettings? settings;
 
   /// The person's tags, or null in a build without them.
   final TagStore? tags;
@@ -101,9 +189,20 @@ class McpLibrary {
   /// account and never enter a shared space.
   final FolderStore? folders;
   final CalcEngine Function() _engine;
+
+  /// Whether notes read as markdown, which decides the lines that show a
+  /// result.
+  final bool Function() _markdown;
   final bool Function() _canCreate;
   final bool Function(Note note) _isLocked;
   final bool Function(Note note) _sharedWithMe;
+
+  /// Whether the person may change a shared note, or null when every shared
+  /// note is read-only here, as it is for Kapy AI.
+  final bool Function(Note note)? _canEditShared;
+  final String? Function(Note note) _sharedBy;
+  final Future<bool> Function() _hiddenReady;
+  final DateTime Function(DateTime instant) _displayTime;
 
   static const String notFound = 'No note with that id.';
   static final RegExp _glyphBox = RegExp(r'^[ \t]*[☐☑]');
@@ -118,28 +217,68 @@ class McpLibrary {
   static const int pageSize = 50000;
 
   /// Notes in the order the app lists them: pinned first, then the most
-  /// recently changed. Archived ones only when asked for, or only them.
-  /// [tag] and [pinned] narrow it further.
+  /// recently changed, from [place]. Each filter given narrows it: every
+  /// one of [tagNames], in [folderId] or a folder inside it, on a day from
+  /// [from] to [to], by [tasks], pinned or not, shared or not, and [kind].
   List<Note> list({
     String query = '',
-    bool includeArchived = false,
-    bool archivedOnly = false,
-    String? tag,
+    McpPlace place = McpPlace.notes,
+    List<String> tagNames = const [],
+    String? folderId,
+    DateTime? from,
+    DateTime? to,
+    McpTaskFilter? tasks,
     bool? pinned,
+    bool? shared,
+    bool? drawing,
   }) {
     final trimmed = query.trim();
-    final tagged = tag == null ? null : _tag(tag).id;
+    final tagged = {for (final name in tagNames) _tag(name).id};
+    final inFolder = folderId == null ? null : _folderStore().tree;
+    if (inFolder != null && inFolder.byId(folderId!) == null) {
+      throw const McpRefusal('No folder with that id.');
+    }
     final pool =
-        [
-          if (!archivedOnly) ...notes.notes,
-          if (includeArchived || archivedOnly) ...notes.archivedNotes,
-        ].where(
-          (note) =>
-              !note.isHidden &&
-              (pinned == null || notes.isPinned(note.id) == pinned) &&
-              (tagged == null ||
-                  tags!.tagsOf(note.id).any((each) => each.id == tagged)),
-        );
+        switch (place) {
+          McpPlace.notes => notes.notes,
+          McpPlace.archive => notes.archivedNotes,
+          McpPlace.notesAndArchive => [...notes.notes, ...notes.archivedNotes],
+          McpPlace.recentlyDeleted => notes.trashedNotes,
+        }.where((note) {
+          if (note.isHidden ||
+              note.isTrashed != (place == McpPlace.recentlyDeleted)) {
+            return false;
+          }
+          if (pinned != null && notes.isPinned(note.id) != pinned) {
+            return false;
+          }
+          if (shared != null && note.isShared != shared) return false;
+          if (drawing != null && note.isDrawing != drawing) return false;
+          if (tagged.isNotEmpty) {
+            final on = {for (final tag in tagsOf(note)) tag.id};
+            if (!tagged.every(on.contains)) return false;
+          }
+          if (inFolder != null) {
+            final at = inFolder.folderOf(note.id);
+            if (at == null || !inFolder.isWithin(at, folderId!)) return false;
+          }
+          if (from != null || to != null) {
+            final day = dayOf(note);
+            if (from != null && day.isBefore(from)) return false;
+            if (to != null && day.isAfter(to)) return false;
+          }
+          if (tasks != null) {
+            final done = [for (final task in tasksIn(note)) task.done];
+            final keep = switch (tasks) {
+              McpTaskFilter.open => done.contains(false),
+              McpTaskFilter.allDone => done.isNotEmpty && !done.contains(false),
+              McpTaskFilter.any => done.isNotEmpty,
+              McpTaskFilter.none => done.isEmpty,
+            };
+            if (!keep) return false;
+          }
+          return true;
+        });
     final matches = trimmed.isEmpty
         ? pool.toList()
         : pool.where((note) => note.matches(trimmed)).toList();
@@ -187,14 +326,17 @@ class McpLibrary {
     _ => '[file]',
   };
 
-  /// What the calculator answers on each line, keyed by line number from 1.
-  Map<int, String> resultsOf(Note note) {
-    if (note.isDrawing) return const {};
-    final results = _engine().evaluateDocument(note.body, titled: true);
-    return {
-      for (final entry in results.entries) entry.key + 1: entry.value.text,
-    };
-  }
+  /// What the note shows beside each line, keyed by line number from 1:
+  /// the results the person sees, as Print and Kapy AI read them.
+  Map<int, String> resultsOf(Note note) => {
+    for (final MapEntry(key: line, value: result) in shownResults(
+      note,
+      noteAnalysis(note, markdown: _markdown()),
+      engine: _engine(),
+      calculationsHidden: notes.calculationsHidden(note.id),
+    ).entries)
+      line + 1: result.text,
+  };
 
   /// Checklist lines in every note an assistant can see, archived ones aside.
   List<McpTask> tasks({String? noteId}) {
@@ -224,13 +366,27 @@ class McpLibrary {
     );
   }
 
-  Note create({required String title, String body = ''}) {
+  /// A new note called [title] that says [body] below it, with [formats]
+  /// over [body] from its start.
+  Note create({
+    required String title,
+    String body = '',
+    List<NoteFormatRange> formats = const [],
+  }) {
     final heading = _clean(title, maxTitle, 'title').trim();
     if (heading.isEmpty) throw const McpRefusal('A note needs a title.');
     final rest = _clean(body, maxNoteText, 'body');
     _checkCreate();
     final text = rest.isEmpty ? heading : '$heading\n$rest';
-    return notes.create(body: text, authored: false);
+    final note = notes.create(body: text, authored: false);
+    if (formats.isEmpty || rest.isEmpty) return note;
+    notes.updateForAssistant(
+      note.id,
+      text,
+      diffTexts(text, text),
+      formats: _shift(formats, heading.length + 1),
+    );
+    return notes.byId(note.id)!;
   }
 
   void _checkCreate() {
@@ -241,34 +397,58 @@ class McpLibrary {
     }
   }
 
-  Note append(String id, String text) {
+  McpWritten append(String id, String text) {
     final addition = _clean(text, maxAppend, 'text');
     if (addition.trim().isEmpty) {
       throw const McpRefusal('There’s no text to add.');
     }
     final note = _writable(id);
-    final body = note.body;
-    final joined = body.isEmpty || body.endsWith('\n')
-        ? '$body$addition'
-        : '$body\n$addition';
-    return _write(note, joined);
+    return _splice(note, [_atEnd(note.body, addition)]);
   }
 
-  McpTask addTask(String noteId, String text) {
+  ({McpTask task, McpUndo? undo}) addTask(String noteId, String text) {
     final words = _taskWords(text);
     final note = _writable(noteId);
-    final line = '${_box(note)}$words';
-    final body = note.body;
-    final joined = body.isEmpty || body.endsWith('\n')
-        ? '$body$line'
-        : '$body\n$line';
-    final written = _write(note, joined);
-    return tasksIn(written).lastWhere((task) => task.text == words);
+    final written = _splice(note, [
+      _atEnd(note.body, '${taskBoxOf(note)}$words'),
+    ]);
+    return (
+      task: tasksIn(written.note).lastWhere((task) => task.text == words),
+      undo: written.undo,
+    );
   }
 
-  McpTask setTaskDone(String taskId, {required bool done}) {
+  /// [text] at the end of [body], on a line of its own.
+  static McpRegion _atEnd(
+    String body,
+    String text, [
+    List<NoteFormatRange> formats = const [],
+  ]) {
+    final lead = body.isEmpty || body.endsWith('\n') ? '' : '\n';
+    return (
+      start: body.length,
+      end: body.length,
+      text: '$lead$text',
+      formats: _shift(formats, lead.length),
+    );
+  }
+
+  static List<NoteFormatRange> _shift(List<NoteFormatRange> formats, int by) =>
+      [
+        for (final range in formats)
+          NoteFormatRange(
+            start: range.start + by,
+            end: range.end + by,
+            format: range.format,
+          ),
+      ];
+
+  ({McpTask task, McpUndo? undo}) setTaskDone(
+    String taskId, {
+    required bool done,
+  }) {
     final task = _taskAt(taskId);
-    if (task.done == done) return task;
+    if (task.done == done) return (task: task, undo: null);
     final note = task.note;
     final body = note.body;
     final boxed = body.substring(task.line.start, task.line.textStart);
@@ -282,17 +462,54 @@ class McpLibrary {
       note,
       body.replaceRange(task.line.start, task.line.textStart, box),
     );
-    return tasksIn(written).firstWhere((each) => each.id == taskId);
+    final ticked = tasksIn(written).firstWhere((each) => each.id == taskId);
+    return (
+      task: ticked,
+      undo: (
+        possible: () {
+          final note = notes.byId(written.id);
+          if (note == null || !_live(note.id) || readOnlyReason(note) != null) {
+            return false;
+          }
+          return tasksIn(
+            note,
+          ).any((each) => each.id == taskId && each.done == done);
+        },
+        run: () => setTaskDone(taskId, done: !done),
+      ),
+    );
   }
 
   /// Why an assistant may not change what [note] says, its title or its
   /// drawing, or null when it may.
   String? readOnlyReason(Note note) {
     if (note.isArchived) return 'Archived notes are read-only.';
-    if (note.isShared) return 'Notes in shared spaces are read-only here.';
+    if (note.isShared) {
+      final canEdit = _canEditShared;
+      if (canEdit == null) return 'Notes in shared spaces are read-only here.';
+      if (!canEdit(note)) {
+        return 'This note is shared with the person to view only.';
+      }
+    }
     if (_isLocked(note)) return 'Read-only on Free.';
     return null;
   }
+
+  /// Who shared [note] with the person, or null for their own.
+  String? sharedByOf(Note note) => _sharedWithMe(note) ? _sharedBy(note) : null;
+
+  /// The day [note] sits under in the list: the day it was given, or the day
+  /// it was last changed.
+  DateTime dayOf(Note note) {
+    if (days?.dayOf(note.id) case final day?) {
+      return DateTime(day.year, day.month, day.day);
+    }
+    final shown = _displayTime(note.updatedAt);
+    return DateTime(shown.year, shown.month, shown.day);
+  }
+
+  /// The folder [note] is filed in, if any.
+  String? folderIdOf(Note note) => folders?.tree.folderOf(note.id);
 
   /// The note with [id] if an assistant may change its content. Read again
   /// at the moment of writing, so a note hidden since it was listed is
@@ -363,54 +580,281 @@ class McpLibrary {
     return true;
   }
 
+  /// Shows or hides the calculator's answers in a note; false when they
+  /// already were. It's how the person sees the note, so any note they can
+  /// read.
+  bool showAnswers(String id, {required bool shown}) {
+    final note = read(id);
+    if (note.isDrawing) {
+      throw const McpRefusal('A drawing has no answers to show.');
+    }
+    if (notes.calculationsHidden(id) == !shown) return false;
+    notes.setCalculationsHidden(id, hidden: !shown);
+    return true;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Recently deleted, Hidden Notes, days and copies
+
+  /// Moves a note to Recently deleted, where it waits before it goes for
+  /// good, and gives the way to put it back. Never a shared note, which
+  /// would leave everyone's list.
+  McpUndo trash(String id) {
+    final note = read(id);
+    if (note.isShared) {
+      throw const McpRefusal(
+        'Notes in shared spaces can’t be deleted from here.',
+      );
+    }
+    final before = notes.trashAll([id]);
+    return (
+      possible: () => notes.byId(id)?.isTrashed ?? false,
+      run: () => notes.undoTrash(before),
+    );
+  }
+
+  /// Puts a note in Recently deleted back where it was.
+  McpUndo putBack(String id) {
+    final note = notes.byId(id);
+    if (note == null || note.isHidden || !note.isTrashed) {
+      throw const McpRefusal('No note with that id in Recently deleted.');
+    }
+    notes.putBackAll([id]);
+    return (possible: () => _live(id), run: () => notes.trashAll([id]));
+  }
+
+  /// Moves a note behind Hidden Notes. Only the person brings it back, in
+  /// the app, so there's nothing to undo here.
+  Future<void> hide(String id) async {
+    final ready = await _hiddenReady();
+    final note = read(id);
+    if (note.isShared) {
+      throw const McpRefusal('Notes in shared spaces can’t be hidden.');
+    }
+    if (note.isArchived) {
+      throw const McpRefusal('Archived notes can’t be hidden.');
+    }
+    if (!ready) {
+      throw const McpRefusal(
+        'Hidden Notes isn’t set up on this computer yet. The person sets it '
+        'up in Kapy Notes first.',
+      );
+    }
+    notes.hide(id);
+  }
+
+  /// Gives a note [day], or takes its own day away when null so it sits on
+  /// the day it was last changed. Null when nothing changed.
+  McpUndo? setDay(String id, DateTime? day) {
+    final store = days;
+    if (store == null) throw const McpRefusal('Days aren’t available here.');
+    final note = read(id);
+    if (note.isArchived) {
+      throw const McpRefusal('Archived notes can’t be moved to another day.');
+    }
+    final old = store.dayOf(id);
+    final DateTime? wanted = day == null
+        ? null
+        : DateTime(day.year, day.month, day.day);
+    if (wanted == null) {
+      if (!store.clearDay(id)) return null;
+    } else {
+      if (old != null && _sameDay(old, wanted)) return null;
+      if (!store.setDay(id, wanted)) {
+        throw const McpRefusal(
+          'This account has given as many notes a day as it can.',
+        );
+      }
+    }
+    return (
+      possible: () {
+        final now = store.dayOf(id);
+        return _live(id) &&
+            (wanted == null
+                ? now == null
+                : now != null && _sameDay(now, wanted));
+      },
+      run: () => old == null ? store.clearDay(id) : store.setDay(id, old),
+    );
+  }
+
+  static bool _sameDay(DateTime a, DateTime b) =>
+      a.year == b.year && a.month == b.month && a.day == b.day;
+
+  /// A new note of the person's own with [id]'s words, styles, attachments
+  /// or drawing, its tags and its folder, called [title] when given.
+  Future<({Note note, McpUndo undo})> duplicate(
+    String id, {
+    String? title,
+  }) async {
+    final source = read(id);
+    _checkCreate();
+    for (final ref in source.attachments) {
+      for (final hash in [
+        ref.hash,
+        if (ref case NoteImageRef(:final thumbHash?)) thumbHash,
+      ]) {
+        if (!await notes.blobs.has(hash)) {
+          throw const McpRefusal(
+            'That note’s files aren’t all on this computer yet. The person '
+            'opens it in Kapy Notes first.',
+          );
+        }
+      }
+    }
+    final heading = title == null
+        ? null
+        : _clean(title, maxTitle, 'title').trim();
+    if (heading != null && (heading.isEmpty || heading.contains('\n'))) {
+      throw const McpRefusal('A title is one line of text.');
+    }
+    final copy = notes.copyOf(source);
+    if (heading != null) rename(copy.id, heading);
+    final tagStore = tags;
+    if (tagStore != null && !_sharedWithMe(source)) {
+      tagStore.setTags(copy.id, [
+        for (final tag in tagsOf(source))
+          if (_visible(tag)) tag.id,
+      ]);
+    }
+    final folder = showsInFolder(source) ? folderIdOf(source) : null;
+    if (folder != null) folders!.file([copy.id], folder);
+    final made = notes.byId(copy.id)!;
+    return (note: made, undo: createdUndo(made));
+  }
+
+  /// Puts a note an assistant made in Recently deleted, while it is still as
+  /// it was made.
+  McpUndo createdUndo(Note created) => (
+    possible: () {
+      final now = notes.byId(created.id);
+      return now != null &&
+          !now.isTrashed &&
+          !now.isHidden &&
+          now.body == created.body &&
+          readOnlyReason(now) == null;
+    },
+    run: () => notes.trashAll([created.id]),
+  );
+
+  bool _live(String id) {
+    final note = notes.byId(id);
+    return note != null && !note.isHidden && !note.isTrashed;
+  }
+
   // ---------------------------------------------------------------------------
   // Editing text
 
   /// Makes every edit in [edits] to the note as it stands now: offsets and
   /// matches all refer to that one text, and no two may overlap. An edit
   /// can't cut an attachment out. Styles and attachments move with the text
-  /// around them.
-  Note edit(String id, List<McpEdit> edits) {
+  /// around them. At most [limit] edits, each adding at most [maxText]
+  /// characters.
+  McpWritten edit(
+    String id,
+    List<McpEdit> edits, {
+    int limit = maxEdits,
+    int maxText = maxAppend,
+  }) {
+    final planned = plan(id, edits, limit: limit, maxText: maxText);
+    return _splice(planned.note, planned.regions);
+  }
+
+  /// Where each of [edits] would land in the note with [id], checked as
+  /// [edit] checks them, without writing anything: the note as read, and
+  /// the regions in its own text, sorted and apart. Text inserted where
+  /// another edit starts goes before it, in the order the edits came.
+  ({Note note, List<McpRegion> regions}) plan(
+    String id,
+    List<McpEdit> edits, {
+    int limit = maxEdits,
+    int maxText = maxAppend,
+  }) {
     if (edits.isEmpty) throw const McpRefusal('There are no edits.');
-    if (edits.length > maxEdits) {
-      throw const McpRefusal('That’s more than $maxEdits edits at once.');
+    if (edits.length > limit) {
+      throw McpRefusal('That’s more than $limit edits at once.');
     }
     final note = _writable(id);
     final body = note.body;
-    final regions = <_Region>[];
+    final regions = <McpRegion>[];
     for (final edit in edits) {
       switch (edit) {
-        case McpReplace(:final find, :final replacement, :final occurrence):
-          final needle = _clean(find, maxAppend, 'find');
-          final text = _clean(replacement, maxAppend, 'replacement');
+        case McpReplace(
+          :final find,
+          :final replacement,
+          :final occurrence,
+          :final formats,
+        ):
+          final needle = _clean(find, maxText, 'find');
+          final text = _clean(replacement, maxText, 'replacement');
           if (needle.isEmpty) throw const McpRefusal('find can’t be empty.');
-          final found = <int>[];
-          for (var at = body.indexOf(needle); at >= 0;) {
-            found.add(at);
-            at = body.indexOf(needle, at + needle.length);
-          }
+          final found = _occurrences(body, needle);
           final quoted = '“${_clipped(needle)}”';
-          if (found.isEmpty) throw McpRefusal('$quoted isn’t in the note.');
           final List<int> chosen;
           if (occurrence == null) {
-            if (found.length > 1) {
-              throw McpRefusal(
-                '$quoted is in the note ${found.length} times. Say which '
-                'occurrence, or all.',
-              );
-            }
-            chosen = found;
+            chosen = [_only(found, quoted)];
           } else if (occurrence == 0) {
+            if (found.isEmpty) throw McpRefusal('$quoted isn’t in the note.');
             chosen = found;
           } else if (occurrence > found.length) {
             throw McpRefusal(
-              '$quoted is in the note only ${found.length} times.',
+              found.isEmpty
+                  ? '$quoted isn’t in the note.'
+                  : '$quoted is in the note only ${found.length} times.',
             );
           } else {
             chosen = [found[occurrence - 1]];
           }
           for (final at in chosen) {
-            regions.add((start: at, end: at + needle.length, text: text));
+            regions.add((
+              start: at,
+              end: at + needle.length,
+              text: text,
+              formats: formats,
+            ));
+          }
+        case McpInsert(
+          :final anchor,
+          :final before,
+          :final text,
+          :final formats,
+        ):
+          final lines = _clean(
+            text,
+            maxText,
+            'text',
+          ).replaceFirst(RegExp(r'\n+$'), '');
+          if (lines.trim().isEmpty) {
+            throw const McpRefusal('There’s no text to add.');
+          }
+          if (anchor == null) {
+            regions.add(_atEnd(body, lines, formats));
+            break;
+          }
+          final needle = _clean(
+            anchor,
+            maxText,
+            'anchor',
+          ).replaceAll(RegExp(r'^\n+|\n+$'), '');
+          if (needle.isEmpty) throw const McpRefusal('anchor can’t be empty.');
+          final at = _only(_occurrences(body, needle), '“${_clipped(needle)}”');
+          if (before) {
+            final start = at == 0 ? 0 : body.lastIndexOf('\n', at - 1) + 1;
+            regions.add((
+              start: start,
+              end: start,
+              text: '$lines\n',
+              formats: formats,
+            ));
+          } else {
+            final lineEnd = body.indexOf('\n', at + needle.length);
+            final end = lineEnd < 0 ? body.length : lineEnd;
+            regions.add((
+              start: end,
+              end: end,
+              text: '\n$lines',
+              formats: _shift(formats, 1),
+            ));
           }
         case McpSplice(:final start, :final end, :final text, :final expected):
           final from = _realOffset(note, start);
@@ -430,23 +874,68 @@ class McpLibrary {
           regions.add((
             start: from,
             end: to,
-            text: _clean(text, maxAppend, 'text'),
+            text: _clean(text, maxText, 'text'),
+            formats: const [],
           ));
       }
     }
-    regions.sort((a, b) => a.start.compareTo(b.start));
-    for (var i = 1; i < regions.length; i++) {
-      if (regions[i].start < regions[i - 1].end ||
-          regions[i].start == regions[i - 1].start) {
+    final sorted = [for (var i = 0; i < regions.length; i++) (i, regions[i])]
+      ..sort(
+        (a, b) => a.$2.start != b.$2.start
+            ? a.$2.start.compareTo(b.$2.start)
+            : a.$2.end != b.$2.end
+            ? a.$2.end.compareTo(b.$2.end)
+            : a.$1.compareTo(b.$1),
+      );
+    final apart = <McpRegion>[];
+    for (final (_, region) in sorted) {
+      final last = apart.isEmpty ? null : apart.last;
+      if (last != null &&
+          last.start == last.end &&
+          last.start == region.start) {
+        apart.last = (
+          start: last.start,
+          end: region.end,
+          text: last.text + region.text,
+          formats: [
+            ...last.formats,
+            ..._shift(region.formats, last.text.length),
+          ],
+        );
+      } else if (last != null && region.start < last.end) {
         throw const McpRefusal('Two of those edits overlap.');
+      } else {
+        apart.add(region);
       }
     }
-    return _splice(note, regions);
+    return (note: note, regions: apart);
+  }
+
+  static List<int> _occurrences(String body, String needle) => [
+    for (
+      var at = body.indexOf(needle);
+      at >= 0;
+      at = body.indexOf(needle, at + needle.length)
+    )
+      at,
+  ];
+
+  /// The one place [found] holds, or a refusal that names [quoted].
+  static int _only(List<int> found, String quoted) {
+    if (found.isEmpty) throw McpRefusal('$quoted isn’t in the note.');
+    if (found.length > 1) {
+      throw McpRefusal(
+        '$quoted is in the note ${found.length} times. Say which '
+        'occurrence, or all.',
+      );
+    }
+    return found.single;
   }
 
   /// Writes [regions], sorted and apart, into [note], moving styles and
-  /// attachments along. None of them holds an attachment's anchor.
-  Note _splice(Note note, List<_Region> regions) {
+  /// attachments along and giving each region its own styles. None of them
+  /// holds an attachment's anchor.
+  McpWritten _splice(Note note, List<McpRegion> regions) {
     var text = note.body;
     var formats = note.formats;
     var attachments = note.attachments;
@@ -466,6 +955,13 @@ class McpLibrary {
             end: moved(range.end),
             format: range.format,
           ),
+        for (final range in region.formats)
+          if (range.start < range.end && range.end <= region.text.length)
+            NoteFormatRange(
+              start: region.start + range.start,
+              end: region.start + range.end,
+              format: range.format,
+            ),
       ];
       attachments = [
         for (final ref in attachments)
@@ -474,11 +970,180 @@ class McpLibrary {
               : ref,
       ];
     }
-    return _write(
+    final written = _write(
       note,
       text,
       formats: normalizeNoteFormats(formats, text.length),
       attachments: attachments,
+    );
+    final changed = <({int start, int end})>[];
+    final back = <McpRegion>[];
+    var shift = 0;
+    for (final region in regions) {
+      final start = region.start + shift;
+      final end = start + region.text.length;
+      changed.add((start: start, end: end));
+      back.add((
+        start: start,
+        end: end,
+        text: note.body.substring(region.start, region.end),
+        formats: _within(note.formats, region.start, region.end),
+      ));
+      shift += region.text.length - (region.end - region.start);
+    }
+    final same =
+        written.body == note.body &&
+        listEquals(written.formats, note.formats) &&
+        listEquals(written.attachments, note.attachments);
+    return (
+      note: written,
+      changed: changed,
+      undo: same ? null : _undo(note, written, back),
+    );
+  }
+
+  /// The parts of [formats] between [start] and [end], from [start].
+  static List<NoteFormatRange> _within(
+    List<NoteFormatRange> formats,
+    int start,
+    int end,
+  ) => [
+    for (final range in formats)
+      if (range.start < end && range.end > start)
+        NoteFormatRange(
+          start: max(range.start, start) - start,
+          end: min(range.end, end) - start,
+          format: range.format,
+        ),
+  ];
+
+  /// Where each offset of [after] is in [now], for offsets on lines [now]
+  /// kept as they were, or at the start of one; null for the rest. Lines are
+  /// matched as the longest run they share in order, so typing on other
+  /// lines, however many, moves an offset without losing it.
+  static int? Function(int) _keptLines(String after, String now) {
+    List<int> starts(String text) => [
+      0,
+      for (var i = 0; i < text.length; i++)
+        if (text.codeUnitAt(i) == 0x0A) i + 1,
+    ];
+    final a = starts(after);
+    final b = starts(now);
+    String line(String text, List<int> at, int i) =>
+        text.substring(at[i], i + 1 < at.length ? at[i + 1] : text.length);
+    final pairs = <int, int>{};
+    var head = 0;
+    while (head < a.length &&
+        head < b.length &&
+        line(after, a, head) == line(now, b, head)) {
+      pairs[head] = head;
+      head++;
+    }
+    var tail = 0;
+    while (tail < a.length - head &&
+        tail < b.length - head &&
+        line(after, a, a.length - 1 - tail) ==
+            line(now, b, b.length - 1 - tail)) {
+      pairs[a.length - 1 - tail] = b.length - 1 - tail;
+      tail++;
+    }
+    final n = a.length - head - tail;
+    final m = b.length - head - tail;
+    if (n > 0 && m > 0 && n * m <= 1000000) {
+      final lengths = List.generate(n + 1, (_) => List.filled(m + 1, 0));
+      for (var i = n - 1; i >= 0; i--) {
+        for (var j = m - 1; j >= 0; j--) {
+          lengths[i][j] = line(after, a, head + i) == line(now, b, head + j)
+              ? lengths[i + 1][j + 1] + 1
+              : max(lengths[i + 1][j], lengths[i][j + 1]);
+        }
+      }
+      for (var i = 0, j = 0; i < n && j < m;) {
+        if (line(after, a, head + i) == line(now, b, head + j)) {
+          pairs[head + i++] = head + j++;
+        } else if (lengths[i + 1][j] >= lengths[i][j + 1]) {
+          i++;
+        } else {
+          j++;
+        }
+      }
+    }
+    return (at) {
+      var i = a.length - 1;
+      while (a[i] > at) {
+        i--;
+      }
+      final j = pairs[i];
+      if (j != null) return b[j] + at - a[i];
+      final above = i > 0 && at == a[i] ? pairs[i - 1] : null;
+      return above == null ? null : b[above] + a[i] - a[i - 1];
+    };
+  }
+
+  /// Takes [after] back to [before] by writing [back], the old text of each
+  /// changed stretch, over it. Possible while the note may still be changed
+  /// and every stretch is as it was written; typing elsewhere in the note
+  /// since is kept.
+  McpUndo _undo(Note before, Note after, List<McpRegion> back) {
+    List<McpRegion>? located() {
+      final now = notes.byId(after.id);
+      if (now == null ||
+          now.isHidden ||
+          now.isTrashed ||
+          now.isDrawing ||
+          readOnlyReason(now) != null) {
+        return null;
+      }
+      if (now.body == after.body) return back;
+      final edit = diffTexts(after.body, now.body);
+      final delta = edit.newEnd - edit.oldEnd;
+      final kept = _keptLines(after.body, now.body);
+      int? moved(int at, {required bool end}) {
+        if (end ? at <= edit.start : at < edit.start) return at;
+        if (end ? at > edit.oldEnd : at >= edit.oldEnd) return at + delta;
+        return kept(at);
+      }
+
+      final out = <McpRegion>[];
+      for (final region in back) {
+        final start = moved(region.start, end: false);
+        final end = moved(region.end, end: true);
+        if (start == null ||
+            end == null ||
+            end - start != region.end - region.start ||
+            now.body.substring(start, end) !=
+                after.body.substring(region.start, region.end)) {
+          return null;
+        }
+        out.add((
+          start: start,
+          end: end,
+          text: region.text,
+          formats: region.formats,
+        ));
+      }
+      return out;
+    }
+
+    return (
+      possible: () => located() != null,
+      run: () {
+        final regions = located();
+        if (regions == null) return;
+        final now = notes.byId(after.id)!;
+        if (now.body == after.body &&
+            listEquals(now.formats, after.formats) &&
+            listEquals(now.attachments, after.attachments)) {
+          _write(
+            now,
+            before.body,
+            formats: before.formats,
+            attachments: before.attachments,
+          );
+          return;
+        }
+        _splice(now, regions);
+      },
     );
   }
 
@@ -552,7 +1217,7 @@ class McpLibrary {
   List<({Tag tag, int notes})> allTags() {
     final store = _tags;
     final counts = <String, int>{};
-    for (final note in list(includeArchived: true)) {
+    for (final note in list(place: McpPlace.notesAndArchive)) {
       for (final tag in store.tagsOf(note.id)) {
         counts[tag.id] = (counts[tag.id] ?? 0) + 1;
       }
@@ -694,68 +1359,99 @@ class McpLibrary {
   }
 
   /// Changes a task's words.
-  McpTask rewordTask(String taskId, String text) {
+  ({McpTask task, McpUndo? undo}) rewordTask(String taskId, String text) {
     final words = _taskWords(text);
     final task = _taskAt(taskId);
-    final note = _splice(task.note, [
-      (start: task.line.textStart, end: task.line.end, text: words),
+    final written = _splice(task.note, [
+      (
+        start: task.line.textStart,
+        end: task.line.end,
+        text: words,
+        formats: const [],
+      ),
     ]);
-    return tasksIn(
-      note,
-    ).firstWhere((each) => each.line.start == task.line.start);
+    return (
+      task: tasksIn(
+        written.note,
+      ).firstWhere((each) => each.line.start == task.line.start),
+      undo: written.undo,
+    );
   }
 
   /// Takes a task's line out of its note. The note stays.
-  Note removeTask(String taskId) {
+  McpWritten removeTask(String taskId) {
     final task = _taskAt(taskId);
     return _splice(task.note, [_lineOf(task)]);
   }
 
   /// Moves a task to the end of [noteId], or before [beforeTaskId] there,
   /// ticked or not as it was, and in the style that note's tasks use.
-  McpTask moveTask(
+  ({McpTask task, McpUndo? undo}) moveTask(
     String taskId, {
     required String noteId,
     String? beforeTaskId,
   }) {
     final task = _taskAt(taskId);
     final target = _writable(noteId);
-    if (beforeTaskId == taskId) return task;
+    if (beforeTaskId == taskId) return (task: task, undo: null);
     final before = beforeTaskId == null ? null : _taskAt(beforeTaskId);
     if (before != null && before.note.id != noteId) {
       throw const McpRefusal('before_task_id is a task in that note.');
     }
-    final line = '${_box(target, done: task.done)}${task.text}';
+    final line = '${taskBoxOf(target, done: task.done)}${task.text}';
     final body = target.body;
-    final _Region insert = before != null
-        ? (start: before.line.start, end: before.line.start, text: '$line\n')
-        : (
-            start: body.length,
-            end: body.length,
-            text: body.isEmpty || body.endsWith('\n') ? line : '\n$line',
-          );
+    final McpRegion insert = before != null
+        ? (
+            start: before.line.start,
+            end: before.line.start,
+            text: '$line\n',
+            formats: const [],
+          )
+        : _atEnd(body, line);
     final removal = _lineOf(task);
     var at = insert.start + (insert.text.startsWith('\n') ? 1 : 0);
-    final Note written;
+    final McpWritten written;
+    final List<McpUndo?> undos;
     if (target.id == task.note.id) {
       if (insert.start >= removal.end) at -= removal.end - removal.start;
       written = _splice(
         target,
         [removal, insert]..sort((a, b) => a.start.compareTo(b.start)),
       );
+      undos = [written.undo];
     } else {
       if (body.length + insert.text.length > maxNoteLength) {
         throw const McpRefusal('That would make the note too long.');
       }
       written = _splice(target, [insert]);
-      _splice(task.note, [removal]);
+      undos = [
+        written.undo,
+        _splice(task.note, [removal]).undo,
+      ];
     }
-    return tasksIn(written).firstWhere((each) => each.line.start == at);
+    return (
+      task: tasksIn(written.note).firstWhere((each) => each.line.start == at),
+      undo: both(undos),
+    );
+  }
+
+  /// Several undos as one, possible while every one of them is.
+  static McpUndo? both(List<McpUndo?> undos) {
+    final each = undos.nonNulls.toList();
+    if (each.isEmpty) return null;
+    return (
+      possible: () => each.every((undo) => undo.possible()),
+      run: () {
+        for (final undo in each.reversed) {
+          undo.run();
+        }
+      },
+    );
   }
 
   /// The whole line [task] is on, with the line break that ends it, or the
   /// one before it at the end of a note.
-  _Region _lineOf(McpTask task) {
+  McpRegion _lineOf(McpTask task) {
     final body = task.note.body;
     final line = body.substring(task.line.start, task.line.end);
     if (line.contains(_anchor)) {
@@ -764,10 +1460,15 @@ class McpLibrary {
       );
     }
     if (task.line.end < body.length) {
-      return (start: task.line.start, end: task.line.end + 1, text: '');
+      return (
+        start: task.line.start,
+        end: task.line.end + 1,
+        text: '',
+        formats: const [],
+      );
     }
     final start = task.line.start > 0 ? task.line.start - 1 : 0;
-    return (start: start, end: task.line.end, text: '');
+    return (start: start, end: task.line.end, text: '', formats: const []);
   }
 
   String _taskWords(String text) {
@@ -779,7 +1480,7 @@ class McpLibrary {
   }
 
   /// A task box in the style [note]'s tasks already use.
-  String _box(Note note, {bool done = false}) {
+  String taskBoxOf(Note note, {bool done = false}) {
     final existing = taskLines(note.body);
     final markdown =
         existing.isNotEmpty &&
@@ -795,7 +1496,7 @@ class McpLibrary {
   /// Adds [add] to the drawing [id] and takes [remove] off it, or starts a
   /// new drawing called [title] when [id] is null. Returns the drawing and
   /// the ids its new elements were given.
-  ({Note note, List<String> added}) draw({
+  ({Note note, List<String> added, McpUndo undo}) draw({
     String? id,
     String? title,
     List<Object?> add = const [],
@@ -831,6 +1532,7 @@ class McpLibrary {
     if (unknown.isNotEmpty) {
       throw McpRefusal('There’s no element ${unknown.first} in that drawing.');
     }
+    final taken = [for (final each in remove) drawing.byId(each)!];
     final z = drawing.nextZ;
     final elements = [
       for (final (i, raw) in add.indexed)
@@ -845,9 +1547,34 @@ class McpLibrary {
     final noteId =
         existing?.id ?? notes.create(authored: false, drawing: true).id;
     notes.updateDrawing(noteId, drawing, title: heading, authored: false);
+    final made = notes.byId(noteId)!;
+    final added = [for (final element in elements) element.id];
+    if (existing == null) {
+      return (note: made, added: added, undo: createdUndo(made));
+    }
     return (
-      note: notes.byId(noteId)!,
-      added: [for (final element in elements) element.id],
+      note: made,
+      added: added,
+      undo: (
+        possible: () {
+          final now = notes.byId(noteId);
+          final drawn = now?.drawing;
+          return now != null &&
+              drawn != null &&
+              _live(noteId) &&
+              readOnlyReason(now) == null &&
+              added.every((each) => drawn.byId(each) != null) &&
+              taken.every((each) => drawn.byId(each.id) == null);
+        },
+        run: () {
+          final now = notes.byId(noteId)!;
+          notes.updateDrawing(
+            noteId,
+            now.drawing!.remove(added).upsert(taken),
+            authored: false,
+          );
+        },
+      ),
     );
   }
 
@@ -875,7 +1602,9 @@ class McpLibrary {
     if (body.length > maxNoteLength) {
       throw const McpRefusal('That would make the note too long.');
     }
-    if (body == note.body) return note;
+    if (body == note.body && formats == null && attachments == null) {
+      return note;
+    }
     notes.updateForAssistant(
       note.id,
       body,

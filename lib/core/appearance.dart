@@ -5,7 +5,7 @@ enum AppearanceMode { system, light, dark }
 
 extension AppearanceModeDetails on AppearanceMode {
   String get label => switch (this) {
-    AppearanceMode.system => 'System',
+    AppearanceMode.system => 'Auto',
     AppearanceMode.light => 'Light',
     AppearanceMode.dark => 'Dark',
   };
@@ -192,6 +192,25 @@ final class _PreferredTextScaler extends TextScaler {
 
   @override
   int get hashCode => Object.hash(device, factor);
+}
+
+/// How wide a note's writing runs on a computer's page. A phone's page is its
+/// screen, whatever this is.
+enum PageWidth { standard, wide }
+
+extension PageWidthDetails on PageWidth {
+  String get label => switch (this) {
+    PageWidth.standard => 'Standard',
+    PageWidth.wide => 'Wide',
+  };
+
+  /// The writing column before the window narrows it: Standard's a little
+  /// wider than a printed page's text, and Wide the whole window less its
+  /// margins.
+  double get column => switch (this) {
+    PageWidth.standard => 760,
+    PageWidth.wide => double.infinity,
+  };
 }
 
 /// The sheet behind the writing.

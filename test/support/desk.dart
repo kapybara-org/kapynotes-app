@@ -14,6 +14,7 @@ import 'package:kapy_notes/data/note_attachment.dart';
 import 'package:kapy_notes/data/tags.dart';
 import 'package:kapy_notes/data/shortcut_prefs.dart';
 import 'package:kapy_notes/ui/editor/note_editor.dart';
+import 'package:kapy_notes/ui/editor/note_field.dart' show ScrollSpot;
 import 'package:kapy_notes/ui/editor/slash_commands.dart';
 import 'package:kapy_notes/ui/tag_ui.dart';
 import 'package:kapy_notes/video/video_picker.dart';
@@ -61,6 +62,10 @@ class Desk {
   /// The pictures and files the note holds, as the editor last reported them.
   List<NoteAttachmentRef> attachments = const [];
 
+  /// The note as the editor last wrote it to the store, which is what the
+  /// notes list shows.
+  String stored = '';
+
   bool get mac => defaultTargetPlatform == TargetPlatform.macOS;
   String get _platform => mac ? 'macos' : 'windows';
   String get text => note.controller.text;
@@ -77,6 +82,7 @@ class Desk {
     List<NoteAttachmentRef> initialAttachments = const [],
     TagStore? tags,
     bool readOnly = false,
+    double editorTextScale = 1,
     Widget? below,
     Brightness brightness = Brightness.dark,
     bool showDebugBanner = true,
@@ -87,8 +93,13 @@ class Desk {
     VideoBatchIngestor? videoIngestor,
     int Function()? videoAttachmentMaxBytes,
     VideoShrinkQueue? videoShrinks,
+    int? initialCaret,
+    ScrollSpot? initialScroll,
+    ValueChanged<ScrollSpot>? onScrolled,
+    Widget Function(Widget editor)? around,
   }) async {
     attachments = initialAttachments;
+    stored = body;
     AppPlatform.debugTargetPlatformOverride = defaultTargetPlatform;
     addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
     tester.view.physicalSize = window;
@@ -97,7 +108,7 @@ class Desk {
     _mockClipboard();
     shortcuts = ShortcutPrefs(_MemoryStore())..load();
     final engine = CalcEngine();
-    final editor = NoteEditor(
+    final Widget editor = NoteEditor(
       noteId: 'ux',
       initialBody: body,
       initialAttachments: initialAttachments,
@@ -115,13 +126,21 @@ class Desk {
       resultsVisible: results,
       markdownEnabled: true,
       readOnly: readOnly,
+      editorTextScale: editorTextScale,
       now: now,
       autofocus: true,
-      onDocumentChanged: (_, _, refs, _) => attachments = refs,
+      initialCaret: initialCaret,
+      initialScroll: initialScroll,
+      onScrolled: onScrolled,
+      onDocumentChanged: (text, _, refs, _) {
+        stored = text;
+        attachments = refs;
+      },
       onSettingsPressed: () {},
       writingFont: WritingFont.handwritten,
       shortcuts: shortcuts,
     );
+    final placed = around?.call(editor) ?? editor;
     await tester.pumpWidget(
       MaterialApp(
         debugShowCheckedModeBanner: showDebugBanner,
@@ -133,7 +152,7 @@ class Desk {
           body: Padding(
             padding: const EdgeInsets.only(top: 80),
             child: tags == null
-                ? editor
+                ? placed
                 : TagShelf(
                     store: tags,
                     listed: () => [
@@ -142,7 +161,7 @@ class Desk {
                     untagged: () => 0,
                     isShared: (_) => false,
                     onFilter: (_) {},
-                    child: editor,
+                    child: placed,
                   ),
           ),
         ),

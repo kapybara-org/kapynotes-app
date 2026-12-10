@@ -14,6 +14,7 @@ import '../compact_icon_button.dart';
 import '../editor/editor_context_menu.dart';
 import '../editor/editor_formatting.dart';
 import '../focus_ring.dart';
+import '../pill_scroller.dart';
 import 'drawing_geometry.dart';
 import 'drawing_painter.dart';
 
@@ -866,7 +867,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
                   zoom: _zoom,
                   ink: ink,
                   grid: palette.textPrimary.withValues(alpha: 0.08),
-                  accent: Theme.of(context).colorScheme.primary,
+                  edge: palette.selectedBorder,
                   textStyle: _textStyle(context),
                 ),
               ),
@@ -890,7 +891,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
           Positioned(
             left: 8,
             right: 8,
-            bottom: 12 + MediaQuery.paddingOf(context).bottom,
+            bottom: 19 + MediaQuery.paddingOf(context).bottom,
             child: _buildToolbar(context),
           ),
         ],
@@ -936,7 +937,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
           : noteTitleStyle(
               EditorMetrics.textStyle(palette.textPrimary, widget.writingFont),
               writingFont: widget.writingFont,
-            ),
+            ).copyWith(fontSize: 30, height: 38 / 30),
       decoration: InputDecoration(
         hintText: 'Untitled drawing',
         hintStyle: TextStyle(color: palette.textTertiary),
@@ -965,12 +966,12 @@ class DrawingCanvasState extends State<DrawingCanvas> {
           if (edited != null && shapes > 0)
             Text(
               '$edited · $shapes ${shapes == 1 ? 'shape' : 'shapes'}',
-              style: TextStyle(
-                fontSize: AppTypeScale.small,
-                height: 16 / 13,
-                fontWeight: AppWeight.font(AppWeight.regular),
-                fontVariations: AppWeight.wght(AppWeight.regular),
+              style: chromeStyle(
+                size: 12,
+                line: 16,
+                weight: AppWeight.regular,
                 color: palette.textTertiary,
+                tabular: true,
               ),
             ),
         ],
@@ -1146,13 +1147,12 @@ class DrawingCanvasState extends State<DrawingCanvas> {
             minimumSize: Size(52, extent),
             padding: const EdgeInsets.symmetric(horizontal: 10),
             foregroundColor: palette.textPrimary,
-            textStyle: TextStyle(
-              fontFamily: AppFonts.ui,
-              fontFamilyFallback: AppFonts.uiFallback,
-              fontSize: 13,
-              fontWeight: AppWeight.font(AppWeight.regular),
-              fontVariations: AppWeight.wght(AppWeight.regular),
-              fontFeatures: const [FontFeature.tabularFigures()],
+            textStyle: chromeStyle(
+              size: 12,
+              line: 16,
+              weight: AppWeight.semibold,
+              color: palette.textPrimary,
+              tabular: true,
             ),
           ),
           child: Text('${(_zoom * 100).round()}%'),
@@ -1161,13 +1161,10 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     ];
 
     Widget bar(List<Widget> children) => _DockSurface(
-      child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          spacing: 2,
-          children: children,
-        ),
+      child: PillScroller(
+        fade: AppPlatform.hasPointer ? 24 : 0,
+        spacing: 2,
+        children: children,
       ),
     );
 
@@ -1219,14 +1216,26 @@ class _DockSurface extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
+    final dark = palette.brightness == Brightness.dark;
     return Container(
       width: width,
       padding: const EdgeInsets.all(5),
       decoration: BoxDecoration(
         color: palette.menuBackground,
-        border: Border.fromBorderSide(palette.menuEdge),
-        borderRadius: BorderRadius.circular(AppRadii.surface),
-        boxShadow: palette.menuShadow,
+        border: Border.all(
+          color: dark ? const Color(0x12FFFFFF) : const Color(0x0F000000),
+          width: AppHairline.of(context),
+        ),
+        borderRadius: BorderRadius.circular(AppRadii.card),
+        boxShadow: dark
+            ? null
+            : const [
+                BoxShadow(
+                  color: Color(0x0A000000),
+                  offset: Offset(0, 1),
+                  blurRadius: 2,
+                ),
+              ],
       ),
       child: InkLayer(child: child),
     );
@@ -1253,7 +1262,7 @@ class _StylePanel extends StatelessWidget {
       fontSize: 12,
       height: 16 / 12,
       fontWeight: AppWeight.font(AppWeight.regular),
-      fontVariations: AppWeight.wght(AppWeight.regular),
+      fontVariations: AppWeight.wght(AppWeight.regular, size: 12),
       color: palette.textTertiary,
     );
     return _DockSurface(
@@ -1397,15 +1406,32 @@ class _EmptyHint extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final palette = context.palette;
+    final style = TextStyle(color: context.palette.textTertiary, fontSize: 13);
     final touch = !AppPlatform.hasPointer;
-    return Center(
-      child: Text(
-        touch
-            ? 'Draw with a finger · pinch to zoom'
-            : 'Draw anywhere · scroll to pan · ${(AppPlatform.isMacOS || AppPlatform.isIOS) ? '⌘' : 'Ctrl'}-scroll to zoom',
-        style: TextStyle(color: palette.textTertiary, fontSize: 13),
-      ),
+    final zoom = (AppPlatform.isMacOS || AppPlatform.isIOS) ? '⌘' : 'Ctrl';
+    final phrases = touch
+        ? const ['Draw with a finger', 'pinch to zoom']
+        : ['Draw anywhere', 'scroll to pan', '$zoom-scroll to zoom'];
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        bool fits(String text) {
+          final painter = TextPainter(
+            text: TextSpan(text: text, style: style),
+            textDirection: Directionality.of(context),
+            textScaler: MediaQuery.textScalerOf(context),
+          )..layout();
+          final width = painter.width;
+          painter.dispose();
+          return width <= constraints.maxWidth - 32;
+        }
+
+        final text = [
+          phrases.join(' · '),
+          phrases.first,
+        ].firstWhere(fits, orElse: () => '');
+        if (text.isEmpty) return const SizedBox.shrink();
+        return Center(child: Text(text, style: style, maxLines: 1));
+      },
     );
   }
 }

@@ -12,7 +12,6 @@
 // that only the offline one offers Try again. Each is a screenshot in
 // build/screenshots, for a person to look at.
 import 'package:flutter_test/flutter_test.dart';
-import 'package:integration_test/integration_test.dart';
 import 'package:kapy_notes/ai/kapy_ai.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/theme.dart';
@@ -20,10 +19,11 @@ import 'package:kapy_notes/ui/kapy_ai/kapy_ai_panel.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../test/fake_kapy_ai.dart';
+import 'offline_binding.dart';
 import 'screenshot.dart';
 
 void main() {
-  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  offlineBinding();
 
   final asked = DateTime(2026, 11, 26, 9, 41);
   const question = 'What is left on Call with Arjun?';
@@ -88,7 +88,7 @@ void main() {
         controller: controller,
         compact: phone,
         inSheet: phone,
-        noteTitle: (_) => 'Call with Arjun',
+        noteOf: (_) => (title: 'Call with Arjun', archived: false),
         onOpenNote: (_) {},
         onManageAccounts: () => tapped.add('Use your own account'),
         onSignIn: () => tapped.add('Sign in'),

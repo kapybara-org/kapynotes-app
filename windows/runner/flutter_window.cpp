@@ -5,8 +5,10 @@
 #include <flutter/standard_method_codec.h>
 
 #include "flutter/generated_plugin_registrant.h"
+#include "startup_log.h"
 #include "synthetic_keys.h"
 #include "system_region.h"
+#include "window_placement.h"
 
 namespace {
 
@@ -17,6 +19,13 @@ namespace {
 // mouse-over sweeps it up, and whatever it had not written yet is gone.
 constexpr UINT_PTR kLeaveTimerId = 1;
 constexpr UINT kLeaveDeadlineMs = 10000;
+
+// The window waits for Dart to place it and for the first frame, which is
+// what keeps it from showing in the wrong place or empty. Past this, a late
+// window is better than none: a start-up stuck on a plugin or a slow disk
+// would otherwise leave the app running with nothing on screen.
+constexpr UINT_PTR kShowTimerId = 2;
+constexpr UINT kShowDeadlineMs = 5000;
 
 // One message, one direction. The Dart end is lib/core/system_shutdown.dart.
 constexpr char kShutdownChannel[] = "kapynotes/system_shutdown";
@@ -54,8 +63,14 @@ bool FlutterWindow::OnCreate() {
       flutter_controller_->engine()->messenger(), GetHandle());
   audio_decode_channel_ =
       RegisterAudioDecodeChannel(flutter_controller_->engine()->messenger());
+  ai_media_channel_ =
+      RegisterAiMediaChannel(flutter_controller_->engine()->messenger());
   system_region_channel_ =
       RegisterSystemRegionChannel(flutter_controller_->engine()->messenger());
+  startup_log_channel_ = startup_log::RegisterChannel(
+      flutter_controller_->engine()->messenger());
+  window_placement_channel_ = RegisterWindowPlacementChannel(
+      flutter_controller_->engine()->messenger(), GetHandle());
   shutdown_channel_ =
       std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
           flutter_controller_->engine()->messenger(), kShutdownChannel,
@@ -66,8 +81,11 @@ bool FlutterWindow::OnCreate() {
   RepairSyntheticKeys(flutter_controller_->view()->GetNativeWindow());
 
   flutter_controller_->engine()->SetNextFrameCallback([&]() {
+    startup_log::Mark("first-frame");
     this->Show();
   });
+  ::SetTimer(GetHandle(), kShowTimerId, kShowDeadlineMs, nullptr);
+  startup_log::Mark("engine-started", DescribeWindow(GetHandle()));
 
   // Flutter can complete the first frame before the "show window" callback is
   // registered. The following call ensures a frame is pending to ensure the
@@ -84,6 +102,8 @@ void FlutterWindow::OnDestroy() {
   spell_check_channel_ = nullptr;
   window_material_channel_ = nullptr;
   shutdown_channel_ = nullptr;
+  startup_log_channel_ = nullptr;
+  window_placement_channel_ = nullptr;
   if (flutter_controller_) {
     flutter_controller_ = nullptr;
   }
@@ -161,6 +181,34 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
         ::KillTimer(hwnd, kLeaveTimerId);
         Destroy();
         return 0;
+      }
+      if (wparam == kShowTimerId) {
+        ::KillTimer(hwnd, kShowTimerId);
+        if (!::IsWindowVisible(hwnd)) {
+          startup_log::Mark("show-timeout", DescribeWindow(hwnd));
+          Show();
+        }
+        return 0;
+      }
+      break;
+
+    // Whatever showed the window, and wherever it put it: Dart, the first
+    // frame, the timeout above, or a second launch handing over to this one.
+    // Activation covers a window that is already showing somewhere no one
+    // can see, when its taskbar button is clicked.
+    case WM_SHOWWINDOW:
+      if (wparam) {
+        KeepWindowReachable(hwnd, "on show");
+        if (!shown_) {
+          shown_ = true;
+          startup_log::Mark("showing", DescribeWindow(hwnd));
+        }
+      }
+      break;
+
+    case WM_ACTIVATE:
+      if (LOWORD(wparam) != WA_INACTIVE) {
+        KeepWindowReachable(hwnd, "on activate");
       }
       break;
   }

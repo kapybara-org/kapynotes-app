@@ -1,8 +1,8 @@
 // Every sideways page turn on a phone (KAP-429), for KAPY-35 to judge the
-// motion: a note's page turned a day back and on, a short drag let go that
-// springs back, a turn let go and caught before it settles, and Home turned
-// from Notes to Tasks and back. Each runs in
-// light and dark, recorded off the device's own screen as
+// motion: a note's page turned to the tab before and back on, a short drag
+// let go that springs back, a turn let go and caught before it settles, and
+// Notes' tab turned from its Notes heading to Folders and back. Each runs in light and dark,
+// recorded off the device's own screen as
 // build/screenshots/page-turn-<appearance>.mp4 when the run's host reads
 // screens, and the frames the turns take are counted from the engine's own
 // frame timings and printed, as PAGE-TURN-FRAMES.
@@ -19,7 +19,6 @@ import 'dart:math' as math;
 
 import 'package:flutter/scheduler.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:integration_test/integration_test.dart';
 import 'package:kapy_notes/app.dart';
 import 'package:kapy_notes/core/appearance.dart';
 import 'package:kapy_notes/data/layout_prefs.dart';
@@ -31,9 +30,10 @@ import 'package:kapy_notes/data/shortcut_prefs.dart';
 import 'package:kapy_notes/data/task_library.dart';
 import 'package:kapy_notes/sync/doc_store.dart';
 import 'package:kapy_notes/ui/editor/note_editor.dart';
-import 'package:kapy_notes/ui/tasks/tasks_screen.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../test/support/store_updates.dart';
+import 'offline_binding.dart';
 import 'rates_support.dart';
 import 'screenshot.dart';
 
@@ -71,7 +71,7 @@ List<String> _dayShown(WidgetTester tester) => [
 ];
 
 void main() {
-  final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  final binding = offlineBinding();
 
   for (final appearance in [AppearanceMode.light, AppearanceMode.dark]) {
     final name = appearance.name;
@@ -107,6 +107,7 @@ void main() {
       await tester.pumpWidget(
         KapyNotesApp(
           store: store,
+          storeUpdates: quietStoreUpdates(store),
           notes: notes,
           rates: offlineRates(store),
           prefs: prefs,
@@ -121,6 +122,8 @@ void main() {
       FocusManager.instance.primaryFocus?.unfocus();
       await Future<void>.delayed(const Duration(seconds: 1));
       await tester.pumpAndSettle();
+      // Today's own tabs, Errands and Call with Arjun, with Arjun's in front:
+      // the turns stay on today, whichever tab they reach.
       expect(_dayShown(tester), contains('19'));
 
       final frames = <FrameTiming>[];
@@ -146,16 +149,17 @@ void main() {
         await Future<void>.delayed(const Duration(milliseconds: 600));
       }
 
-      // A note's page: a day back, a short drag let go, then a day on.
+      // A note's page: to the tab before, a short drag let go, then back on
+      // to the tab after.
       await drag(header(), 0.5, 500);
-      expect(_dayShown(tester), contains('18'));
+      expect(_dayShown(tester), contains('19'));
       await drag(header(), 0.12, 500);
-      expect(_dayShown(tester), contains('18'));
+      expect(_dayShown(tester), contains('19'));
       await drag(header(), -0.5, 500);
       expect(_dayShown(tester), contains('19'));
 
       // A turn let go and caught before it settles, then taken back: the
-      // page stays on its own day. Whether the catch lands before the settle
+      // page stays on its own tab. Whether the catch lands before the settle
       // ends depends on the device's frames, so it is printed, not asserted;
       // the widget tests pin it.
       await tester.timedDragFrom(
@@ -190,15 +194,16 @@ void main() {
       if (!caught) await drag(header(), -0.5, 500);
       expect(_dayShown(tester), contains('19'));
 
-      // Home, turned to Tasks and back to Notes from its header.
+      // Notes' tab, turned to Folders and back to Notes from its header.
       await tester.tap(find.byKey(const ValueKey('note-back')));
       await tester.pumpAndSettle();
       await Future<void>.delayed(const Duration(milliseconds: 600));
       final title = find.byKey(const ValueKey('home-title-notes'));
+      final folders = find.byKey(const ValueKey('folders-drawings-tile'));
       await drag(tester.getCenter(title), -0.5, 500);
-      expect(find.byType(TasksScreen), findsOneWidget);
+      expect(folders, findsOneWidget);
       await drag(tester.getCenter(title), 0.5, 500);
-      expect(find.byType(TasksScreen), findsNothing);
+      expect(folders, findsNothing);
 
       SchedulerBinding.instance.removeTimingsCallback(count);
       await tester.pump();

@@ -592,6 +592,38 @@ future_feature under development false
       );
     });
 
+    test('check says why a found Codex cannot be used', () async {
+      Future<KapyToolTrouble?> troubleOf(FakeCli cli) async =>
+          (await codexCli(executable: cli.path).check()).trouble;
+
+      expect(
+        await troubleOf(await fake(signedInExit: 1)),
+        KapyToolTrouble.signedOut,
+      );
+      expect(
+        await troubleOf(await fake(version: 'codex-cli 0.161.0')),
+        KapyToolTrouble.unsupportedVersion,
+      );
+      expect(
+        await troubleOf(
+          await fake(
+            features:
+                '${knownFeatures}brand_new_tool   under development   true\n',
+          ),
+        ),
+        KapyToolTrouble.unsupportedVersion,
+      );
+      expect(
+        await troubleOf(await fake(features: '')),
+        KapyToolTrouble.unsupportedVersion,
+      );
+      expect(
+        await troubleOf(await fake(version: '')),
+        KapyToolTrouble.couldNotRun,
+      );
+      expect(await troubleOf(await fake()), isNull);
+    });
+
     test('the pin is 0.160, the Codex the 19 Nov canary passed on', () {
       expect(CodexCli.testedUpTo, (0, 160));
       expect(
@@ -668,12 +700,22 @@ future_feature under development false
         final none = await check([model('talks', tools: '["clock"]')]);
         expect(none.status, KapyAccountStatus.error);
         expect(none.models, isEmpty);
+        expect(none.trouble, KapyToolTrouble.unsupportedVersion);
         final unreadable = await fake(models: 'not json');
-        expect(
-          (await codexCli(executable: unreadable.path).check()).status,
-          KapyAccountStatus.error,
-        );
+        final unread = await codexCli(executable: unreadable.path).check();
+        expect(unread.status, KapyAccountStatus.error);
+        expect(unread.trouble, KapyToolTrouble.couldNotRun);
       });
+
+      test(
+        'a catalogue in another shape is unavailable, not a crash',
+        () async {
+          final odd = await fake(models: '{"models":{"a":1}}');
+          final result = await codexCli(executable: odd.path).check();
+          expect(result.status, KapyAccountStatus.error);
+          expect(result.trouble, KapyToolTrouble.unsupportedVersion);
+        },
+      );
 
       test('a model with no id is never sent', () async {
         final cli = await fake();
@@ -796,10 +838,86 @@ future_feature under development false
       },
     );
 
+    test('check says why a found Claude Code cannot be used', () async {
+      final out = await fake(signedInExit: 1);
+      final signedOut = await ClaudeCodeCli(executable: out.path).check();
+      expect(signedOut.status, KapyAccountStatus.error);
+      expect(signedOut.trouble, KapyToolTrouble.signedOut);
+
+      final mute = await fake(version: '');
+      final silent = await ClaudeCodeCli(executable: mute.path).check();
+      expect(silent.status, KapyAccountStatus.error);
+      expect(silent.trouble, KapyToolTrouble.couldNotRun);
+      expect(mute.runs().map((r) => r.argv), [
+        ['--version'],
+      ]);
+    });
+
+    test('a check that hangs is too slow, not signed out', () async {
+      final dir = await Directory.systemTemp.createTemp('slow-claude');
+      addTearDown(() => dir.delete(recursive: true));
+      final slow = File('${dir.path}/claude')
+        ..writeAsStringSync(
+          '#!/bin/sh\n'
+          r'case "$1" in --version) echo "2.1.334 (Claude Code)" ;; '
+          '*) sleep 5 ;; esac\n',
+        );
+      await Process.run('chmod', ['+x', slow.path]);
+      final check = await ClaudeCodeCli(
+        executable: slow.path,
+        timeout: const Duration(milliseconds: 500),
+      ).check();
+      expect(check.status, KapyAccountStatus.error);
+      expect(check.trouble, KapyToolTrouble.tooSlow);
+    });
+
+    test('a turned-down answer says why when the tool can say', () async {
+      final out = await fake(reply: '', signedInExit: 1);
+      await expectLater(
+        ClaudeCodeCli(executable: out.path).answer(_claudeModel, _request()),
+        throwsA(
+          isA<AnswerAccountRejected>().having(
+            (e) => e.trouble,
+            'trouble',
+            KapyToolTrouble.signedOut,
+          ),
+        ),
+      );
+      final newer = await fake(version: 'codex-cli 0.161.0');
+      await expectLater(
+        codexCli(executable: newer.path).answer(_codexModel, _request()),
+        throwsA(
+          isA<AnswerAccountRejected>().having(
+            (e) => e.trouble,
+            'trouble',
+            KapyToolTrouble.unsupportedVersion,
+          ),
+        ),
+      );
+      final changed = FakeToolHelper(
+        reply: (request) => request.expectedVersion != null
+            ? (outcome: HelperOutcome.versionChanged, exitCode: -1, stdout: '')
+            : null,
+      );
+      final claude = ClaudeCodeCli(helper: changed);
+      await claude.check();
+      await expectLater(
+        claude.answer(_claudeModel, _request()),
+        throwsA(
+          isA<AnswerAccountRejected>().having(
+            (e) => e.trouble,
+            'trouble',
+            null,
+          ),
+        ),
+      );
+    });
+
     test('check lists Sonnet and Opus when signed in', () async {
       final cli = await fake();
       final check = await ClaudeCodeCli(executable: cli.path).check();
       expect(check.status, KapyAccountStatus.connected);
+      expect(check.trouble, isNull);
       expect(check.models.map((m) => m.id), ['sonnet', 'opus']);
       expect(
         cli.runs().map((r) => r.argv),
@@ -915,6 +1033,120 @@ future_feature under development false
       expect(runs.every((r) => r.tool == 'claude'), isTrue);
       expect(runs.last.arguments, containsAllInOrder(ClaudeCodeCli.lockedDown));
       expect(runs.last.expectedVersion, '2.1.326 (Claude Code)');
+    });
+
+    test('Claude Code streams through a helper that says it streams', () async {
+      final helper = FakeToolHelper();
+      final claude = ClaudeCodeCli(helper: helper);
+      await claude.check();
+      expect(await claude.stream(_claudeModel, _request()).toList(), [
+        'helper',
+        ' answer',
+      ]);
+      final run = helper.requests.last;
+      final tail = run.arguments.sublist(run.arguments.length - 6);
+      expect(tail.take(5), [
+        '--output-format',
+        ...ClaudeCodeCli.streamedOutput,
+        '--system-prompt',
+      ]);
+      expect(run.stream, isTrue);
+      expect(run.runId, matches(RegExp(r'^[0-9a-f]{32}$')));
+      expect(run.maxOutput, ClaudeCodeCli.maxStreamed);
+      expect(run.expectedVersion, '2.1.326 (Claude Code)');
+      expect(helper.requests.map((r) => r.runId).whereType<String>(), [
+        run.runId,
+      ]);
+    });
+
+    test(
+      'a helper that does not say it streams gets the one JSON answer',
+      () async {
+        final helper = FakeToolHelper(streams: false);
+        final claude = ClaudeCodeCli(helper: helper);
+        await claude.check();
+        expect(await claude.stream(_claudeModel, _request()).toList(), [
+          'helper answer',
+        ]);
+        final run = helper.requests.last;
+        expect(
+          run.arguments,
+          containsAllInOrder(['--output-format', 'json', '--system-prompt']),
+        );
+        expect(run.arguments, isNot(contains('stream-json')));
+        expect(run.stream, isFalse);
+        expect(run.maxOutput, 64 * 1024);
+      },
+    );
+
+    test(
+      'Stop ends a Claude Code run in the helper, and keeps its words',
+      () async {
+        final helper = FakeToolHelper(holdUntilStopped: true);
+        final claude = ClaudeCodeCli(helper: helper);
+        await claude.check();
+        final pieces = <String>[];
+        final listening = claude
+            .stream(_claudeModel, _request())
+            .listen(pieces.add);
+        for (var i = 0; i < 100 && pieces.isEmpty; i++) {
+          await pumpEventQueue();
+        }
+        expect(pieces, ['helper']);
+        expect(helper.stops, isEmpty);
+        await listening.cancel();
+        await pumpEventQueue();
+        final run = helper.requests.last;
+        expect(run.stream, isTrue);
+        expect(helper.stops, [run.runId]);
+        expect(pieces, ['helper']);
+      },
+    );
+
+    test('Stop ends a Codex run in the helper too', () async {
+      final helper = FakeToolHelper(holdUntilStopped: true);
+      final codex = codexCli(helper: helper);
+      await codex.check();
+      final listening = codex.stream(_codexModel, _request()).listen((_) {});
+      for (
+        var i = 0;
+        i < 100 && helper.requests.last.arguments[0] != 'exec';
+        i++
+      ) {
+        await pumpEventQueue();
+      }
+      await listening.cancel();
+      await pumpEventQueue();
+      final exec = helper.requests.last;
+      expect(exec.arguments.first, 'exec');
+      expect(exec.stream, isFalse);
+      expect(exec.runId, isNotNull);
+      expect(helper.stops, [exec.runId]);
+    });
+
+    test('a check says how a run through the helper ended', () async {
+      for (final (outcome, trouble) in [
+        (HelperOutcome.timedOut, KapyToolTrouble.tooSlow),
+        (HelperOutcome.tooLong, KapyToolTrouble.couldNotRun),
+        (HelperOutcome.refused, KapyToolTrouble.couldNotRun),
+        (HelperOutcome.failed, KapyToolTrouble.couldNotRun),
+      ]) {
+        final helper = FakeToolHelper(
+          reply: (request) => request.arguments.first == 'auth'
+              ? (outcome: outcome, exitCode: -1, stdout: '')
+              : null,
+        );
+        final check = await ClaudeCodeCli(helper: helper).check();
+        expect(check.status, KapyAccountStatus.error, reason: outcome.name);
+        expect(check.trouble, trouble, reason: outcome.name);
+      }
+      final out = FakeToolHelper(
+        reply: (request) => request.arguments.first == 'auth'
+            ? (outcome: HelperOutcome.ran, exitCode: 1, stdout: '')
+            : null,
+      );
+      final signedOut = await ClaudeCodeCli(helper: out).check();
+      expect(signedOut.trouble, KapyToolTrouble.signedOut);
     });
 
     test('a tool the helper cannot find is not connected', () async {

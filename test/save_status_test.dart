@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter/rendering.dart' show RenderAnimatedOpacity;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/data/local_store.dart';
 import 'package:kapy_notes/sync/sync_service.dart' show SyncStatus;
@@ -9,6 +10,8 @@ import 'package:kapy_notes/ui/save_status.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 import 'package:plugin_platform_interface/plugin_platform_interface.dart';
+
+import 'store_written.dart';
 
 class _FakePaths extends PathProviderPlatform with MockPlatformInterfaceMixin {
   _FakePaths(this.root);
@@ -45,7 +48,9 @@ void main() {
       status.dispose();
       store.dispose();
     });
-    await tester.pumpWidget(harness((status: status, problem: problem)));
+    await tester.pumpWidget(
+      harness((status: status, problem: problem, onlyHere: false)),
+    );
     addTearDown(() => tester.pumpWidget(const SizedBox()));
     return (store, status);
   }
@@ -166,12 +171,83 @@ void main() {
     await tester.pump(const Duration(seconds: 4));
   });
 
+  // The screen is a phone's, an iPad's or an Android tablet's, while the
+  // window may be a slice of it, as Split View's is.
+  const phone = Size(1179, 2556);
+  const iPad = Size(2048, 2732);
+  const androidTablet = Size(2560, 1600);
+  for (final (onlyHere, platform, screen, glyph) in [
+    (false, TargetPlatform.macOS, phone, KapyIcons.cloudRounded),
+    (false, TargetPlatform.iOS, phone, KapyIcons.cloudRounded),
+    (false, TargetPlatform.iOS, iPad, KapyIcons.cloudRounded),
+    (true, TargetPlatform.macOS, phone, KapyIcons.laptopOutlined),
+    (true, TargetPlatform.iOS, phone, KapyIcons.smartPhoneOutlined),
+    (true, TargetPlatform.android, phone, KapyIcons.smartPhoneOutlined),
+    (true, TargetPlatform.iOS, iPad, KapyIcons.tabletOutlined),
+    (true, TargetPlatform.android, androidTablet, KapyIcons.tabletOutlined),
+  ]) {
+    testWidgets(
+      '${onlyHere ? 'signed out' : 'signed in'} on ${platform.name} with a '
+      '${screen.shortestSide ~/ 2}-wide screen, saving '
+      'shows ${onlyHere ? 'the device and says "Saved on this device"' : ''
+                'the cloud and says "Saved", as before'}',
+      (tester) async {
+        AppPlatform.debugTargetPlatformOverride = platform;
+        addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+        tester.view.display.size = screen;
+        tester.view.display.devicePixelRatio = 2;
+        // A narrow window, as in Split View, whatever the screen.
+        tester.view.physicalSize = const Size(640, 1600);
+        addTearDown(tester.view.reset);
+        addTearDown(tester.view.display.reset);
+        final semantics = tester.ensureSemantics();
+        final writes = ValueNotifier(StoreWrite.written);
+        final status = SaveStatus(writes);
+        addTearDown(status.dispose);
+        await tester.pumpWidget(
+          harness((status: status, problem: null, onlyHere: onlyHere)),
+        );
+        addTearDown(() => tester.pumpWidget(const SizedBox()));
+        Finder icon(KapyIconData data) => find.descendant(
+          of: label,
+          matching: find.byWidgetPredicate(
+            (widget) => widget is KapyIcon && widget.icon == data,
+          ),
+        );
+
+        status.edited();
+        writes.value = StoreWrite.pending;
+        await tester.pump();
+        expect(shown(tester), 'Saving…');
+        expect(icon(glyph), findsOneWidget);
+
+        writes.value = StoreWrite.written;
+        await tester.pump(const Duration(seconds: 1));
+        expect(shown(tester), 'Saved');
+        expect(icon(glyph), findsOneWidget);
+        if (onlyHere) {
+          expect(icon(KapyIcons.cloudRounded), findsNothing);
+          expect(find.byTooltip('Saved on this device'), findsOneWidget);
+          expect(find.bySemanticsLabel('Saved on this device'), findsOneWidget);
+        } else {
+          expect(find.byType(Tooltip), findsNothing);
+          expect(find.bySemanticsLabel('Saved'), findsOneWidget);
+          expect(find.bySemanticsLabel(RegExp('this device')), findsNothing);
+        }
+        await tester.pump(const Duration(seconds: 4));
+        semantics.dispose();
+      },
+    );
+  }
+
   testWidgets("a write the disk refuses says \"Couldn't save\" until a retry "
       'lands, then "Saved"', (tester) async {
     final writes = ValueNotifier(StoreWrite.written);
     final status = SaveStatus(writes);
     addTearDown(status.dispose);
-    await tester.pumpWidget(harness((status: status, problem: null)));
+    await tester.pumpWidget(
+      harness((status: status, problem: null, onlyHere: false)),
+    );
     addTearDown(() => tester.pumpWidget(const SizedBox()));
 
     status.edited();
@@ -197,10 +273,7 @@ void main() {
       findsOneWidget,
     );
     final danger = KapyTheme.dark().colorScheme.error;
-    expect(
-      tester.widget<Text>(says("Couldn't save")).style?.color,
-      danger,
-    );
+    expect(tester.widget<Text>(says("Couldn't save")).style?.color, danger);
     expect(
       tester
           .widget<KapyIcon>(
@@ -241,12 +314,32 @@ void main() {
     await tester.pump(const Duration(seconds: 3));
   });
 
+  test("the bar keeps no more room than \"Couldn't save\" takes, so the "
+      'week beside it keeps its days', () {
+    const style = TextStyle(fontSize: 13);
+    final painter = TextPainter(
+      text: const TextSpan(text: "Couldn't save", style: style),
+      textDirection: TextDirection.ltr,
+    )..layout();
+    addTearDown(painter.dispose);
+    expect(
+      SaveStatusLabel.slotWidth(style, TextScaler.noScaling),
+      painter.width + 20,
+    );
+  });
+
   group('a problem in the way of sync stays until it clears', () {
     final cases = <String, (SaveNotice?, String, String)>{
       'offline': (
         syncProblem(SyncStatus.offline),
         'Offline',
         'Saved on this device. It syncs once you are back online.',
+      ),
+      'a server that does not answer, with the network up': (
+        syncProblem(SyncStatus.unreachable),
+        'Can’t sync',
+        'Saved on this device. Sync can’t be reached right now, and this '
+            'note syncs on its own once it can.',
       ),
       'paused for want of Pro': (
         syncProblem(SyncStatus.idle, paused: true),
@@ -390,8 +483,7 @@ void main() {
       expect(store.writes.value, StoreWrite.failed);
 
       await blocker.delete();
-      await Future<void>.delayed(const Duration(milliseconds: 400));
-      expect(store.writes.value, StoreWrite.written);
+      await storeWritten(store);
       expect(
         await File('${root.path}/notes.json').readAsString(),
         contains('"a":3'),

@@ -29,6 +29,14 @@ const int chatTitleMax = 120;
 /// notes at its end are left off, so the text keeps room.
 const int _readBytesMax = 1400;
 
+/// Room an answer's change takes in its first part, beside the notes it
+/// read, leaving the rest of the part for its words.
+const int _actBytesMax = 1000;
+
+/// The left-out lines a message's record keeps: the two the sources box
+/// shows, so they leave room for the text.
+const int chatLeftOutMax = 2;
+
 const String chatKind = 'chat';
 const String chatMessageKind = 'chatMessage';
 
@@ -169,6 +177,11 @@ class ChatMessagePart {
     this.matching = 0,
     this.model,
     this.readTo,
+    this.leftOut = const [],
+    this.credits,
+    this.act,
+    this.mentions = const [],
+    this.end,
   });
 
   final String chatId;
@@ -182,6 +195,14 @@ class ChatMessagePart {
   final int matching;
   final KapyModel? model;
   final int? readTo;
+  final List<String> leftOut;
+  final int? credits;
+  final KapyAct? act;
+  final KapyEnd? end;
+
+  /// A question's @ mentions, by kind and id. A note's goes without its
+  /// title, as [read] does, and each device names it from its own notes.
+  final List<KapyMention> mentions;
 
   String get key => messageKey(chatId, messageId, part);
 
@@ -201,11 +222,25 @@ class ChatMessagePart {
             'noteId': note.noteId,
             'title': note.title,
             'edited': note.edited.millisecondsSinceEpoch,
+            if (note.media case final media?) 'media': media.toJson(),
           },
       ],
     if (matching > 0) 'matching': matching,
     if (model != null) 'model': model!.toJson(),
     if (readTo != null) 'readTo': readTo,
+    if (leftOut.isNotEmpty) 'leftOut': leftOut,
+    if (credits != null) 'credits': credits,
+    if (act != null) 'act': act!.toJson(),
+    if (mentions.isNotEmpty)
+      'mentions': [
+        for (final mention in mentions)
+          {
+            'kind': mention.kind.name,
+            'id': mention.id,
+            'label': mention.kind == KapyMentionKind.note ? '' : mention.label,
+          },
+      ],
+    if (end != null) 'end': end!.name,
   };
 
   /// Null for a payload that is not a whole part this build can read.
@@ -250,11 +285,17 @@ class ChatMessagePart {
               edited: DateTime.fromMillisecondsSinceEpoch(
                 note['edited'] as int,
               ),
+              media: KapyMediaRead.fromJson(note['media']),
             ),
       ],
       matching: raw['matching'] is int ? raw['matching'] as int : 0,
       model: KapyModel.fromJson(raw['model']),
       readTo: raw['readTo'] is int ? raw['readTo'] as int : null,
+      leftOut: leftOutOf(raw['leftOut']),
+      credits: raw['credits'] is int ? raw['credits'] as int : null,
+      act: KapyAct.fromJson(raw['act']),
+      mentions: KapyMention.listOf(raw['mentions']),
+      end: KapyEnd.values.asNameMap()[raw['end']],
     );
   }
 }
@@ -266,9 +307,15 @@ class ChatMessagePart {
 /// end are left off if they would crowd the text out, and so is text past
 /// [chatMessagePartsMax] parts.
 List<ChatMessagePart> chatMessageParts(String chatId, KapyMessage message) {
+  KapyAct? act;
   var read = [
     for (final note in message.read)
-      KapyNoteRef(noteId: note.noteId, title: '', edited: note.edited),
+      KapyNoteRef(
+        noteId: note.noteId,
+        title: '',
+        edited: note.edited,
+        media: note.media,
+      ),
   ];
   ChatMessagePart head(String text, int parts) => ChatMessagePart(
     chatId: chatId,
@@ -282,12 +329,29 @@ List<ChatMessagePart> chatMessageParts(String chatId, KapyMessage message) {
     matching: message.matching,
     model: message.model,
     readTo: message.readTo?.inMilliseconds,
+    leftOut: message.leftOut.take(chatLeftOutMax).toList(),
+    credits: message.credits,
+    act: act,
+    mentions: message.mentions.take(KapyMention.perQuestion + 1).toList(),
+    end: message.end,
   );
   int size(ChatMessagePart part) =>
       utf8.encode(jsonEncode(part.toPayload())).length;
   while (read.isNotEmpty &&
       size(head('', chatMessagePartsMax)) > _readBytesMax) {
     read = read.sublist(0, read.length - 1);
+  }
+  // What a change did keeps its counts and notes, and as many of the lines
+  // Show changes lists, then the pages, as still fit.
+  act = message.act;
+  while (act != null &&
+      size(head('', chatMessagePartsMax)) > _readBytesMax + _actBytesMax) {
+    final KapyAct(:lines, :sources) = act;
+    act = lines.isNotEmpty
+        ? act.copyWith(lines: lines.sublist(0, lines.length - 1))
+        : sources.isNotEmpty
+        ? act.copyWith(sources: sources.sublist(0, sources.length - 1))
+        : null;
   }
   final firstRoom = chatPayloadMax - size(head('', chatMessagePartsMax));
   final laterRoom =
@@ -358,5 +422,10 @@ KapyMessage? chatMessageOf(List<ChatMessagePart> parts) {
     matching: head.matching,
     model: head.model,
     readTo: head.readTo == null ? null : Duration(milliseconds: head.readTo!),
+    leftOut: head.leftOut,
+    credits: head.credits,
+    act: head.act,
+    mentions: head.mentions,
+    end: head.end,
   );
 }

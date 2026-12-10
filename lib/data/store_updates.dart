@@ -2,10 +2,12 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:clock/clock.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:package_info_plus/package_info_plus.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../core/platform.dart';
 import '../core/system_region.dart';
@@ -21,6 +23,7 @@ class StoreOffer {
     this.build,
     this.notes = '',
     this.released = '',
+    this.staleDays,
   });
 
   /// The version the App Store sells, such as `1.35.4`. Empty from Google
@@ -37,6 +40,10 @@ class StoreOffer {
   /// When the App Store released [version], as it wrote it.
   final String released;
 
+  /// How many days Google Play had offered [build] to this phone when it
+  /// answered. Null from the App Store, and when Play would not say.
+  final int? staleDays;
+
   /// What the store calls the release: its build on Google Play, its version
   /// on the App Store.
   String get name => build?.toString() ?? version;
@@ -48,11 +55,13 @@ class StoreOffer {
     final build = decoded['build'];
     final notes = decoded['notes'];
     final released = decoded['released'];
+    final staleDays = decoded['staleDays'];
     final offer = StoreOffer(
       version: version is String ? version.trim() : '',
       build: build is int && build > 0 ? build : null,
       notes: notes is String ? notes : '',
       released: released is String ? released : '',
+      staleDays: staleDays is int && staleDays >= 0 ? staleDays : null,
     );
     if (offer.build == null && compareVersions(offer.version, '0') == null) {
       return null;
@@ -65,6 +74,7 @@ class StoreOffer {
     'build': ?build,
     if (notes.isNotEmpty) 'notes': notes,
     if (released.isNotEmpty) 'released': released,
+    'staleDays': ?staleDays,
   };
 }
 
@@ -106,31 +116,51 @@ typedef StoreLookup = Future<StoreOffer?> Function(PackageInfo installed);
 /// days from reaching anyone. It only says what a version brought, once the
 /// store has said that version is there.
 ///
-/// Asking costs a request, so the store is asked only when Settings opens,
-/// at most once a day whether or not it answers, and the answer is kept.
+/// Asking costs a request, so the store is asked as the app opens or comes
+/// back, and when Settings opens, at most once a day whether or not it
+/// answers, and the answer is kept.
 /// Anything that goes wrong (no network, a timeout, an answer nobody can
 /// read, a copy Google Play did not install) leaves the last answer standing
 /// and adds nothing. A check that got no answer must never look like an
 /// update, nor like "you have the latest version".
+///
+/// Home mentions an update only once it has been out for [noticeAfter], so
+/// a phone that updates by itself never hears of it, and stays quiet for
+/// [closedFor] once its notice is closed. Settings says so straight away.
 class StoreUpdates extends ChangeNotifier {
   StoreUpdates(
     LocalStore store, {
     http.Client? client,
     StoreLookup? lookup,
     PackageInfo? packageInfo,
+    Future<bool> Function(Uri listing)? launch,
   }) : _store = store,
        _client = client,
        _lookup = lookup,
        _packageInfo = packageInfo,
-       history = ReleaseHistory(store, client: client);
+       _launch = launch ?? _launchListing,
+       history = ReleaseHistory(store, client: client) {
+    channel.setMethodCallHandler(_heard);
+  }
 
   static const String _key = 'storeUpdate.v1';
   static const String _seenKey = 'storeUpdate.seen.v1';
+  static const String _closedKey = 'storeUpdate.closed.v1';
+
+  /// How long a release is out before Home mentions it. A phone that updates
+  /// by itself has it by then.
+  static const Duration noticeAfter = Duration(days: 3);
+
+  /// How long Home keeps quiet once its notice is closed.
+  static const Duration closedFor = Duration(days: 7);
 
   static const Duration staleAfter = Duration(hours: 24);
   static const Duration timeout = Duration(seconds: 8);
 
   static const String bundleId = 'com.kapybara.kapynotes';
+
+  /// Kapy Notes on the App Store, whose page opens over the app.
+  static const int appStoreId = 6807810082;
 
   /// Our listing, in the store's own app first, and on the web when that
   /// will not open.
@@ -145,16 +175,17 @@ class StoreUpdates extends ChangeNotifier {
     'https://play.google.com/store/apps/details?id=$bundleId',
   );
 
-  /// Google Play's answer, from the Play Core library behind it.
-  static const MethodChannel playChannel = MethodChannel(
-    'kapynotes/store_update',
-  );
+  /// The store on the phone: Google Play's answer and its update sheet,
+  /// from the Play Core library behind it, and the App Store's page for
+  /// Kapy Notes on an iPhone.
+  static const MethodChannel channel = MethodChannel('kapynotes/store_update');
 
   /// What each release brought, from the changelog.
   final ReleaseHistory history;
 
   final LocalStore _store;
   final StoreLookup? _lookup;
+  final Future<bool> Function(Uri listing) _launch;
   http.Client? _client;
   PackageInfo? _packageInfo;
 
@@ -168,9 +199,16 @@ class StoreUpdates extends ChangeNotifier {
   bool _cacheLoaded = false;
   bool _checking = false;
   bool _disposed = false;
+  bool _downloaded = false;
+
+  /// Google Play has downloaded the update, and a restart installs it.
+  bool get downloaded => _downloaded;
 
   /// The version this phone runs, empty until it has been read.
   String get installedVersion => _packageInfo?.version.trim() ?? '';
+
+  /// The running build's number, or empty before it has been read.
+  String get installedBuild => _packageInfo?.buildNumber.trim() ?? '';
 
   /// The store's last answer, whatever it says.
   StoreOffer? get latest => _latest;
@@ -199,10 +237,115 @@ class StoreUpdates extends ChangeNotifier {
     return installedBuild == null ? null : build.compareTo(installedBuild);
   }
 
-  static bool _withinADay(DateTime? at) {
+  static bool _withinADay(DateTime? at) => _within(at, staleAfter);
+
+  static bool _within(DateTime? at, Duration span) {
     if (at == null) return false;
-    final now = DateTime.now();
-    return !now.isBefore(at) && now.isBefore(at.add(staleAfter));
+    final now = clock.now();
+    return !now.isBefore(at) && now.isBefore(at.add(span));
+  }
+
+  /// Whether Home shows its notice: an update Google Play has downloaded, or
+  /// one the store has offered for [noticeAfter], unless the notice was
+  /// closed in the last [closedFor].
+  bool get noticeShown {
+    if (_within(_time(_store.read<String>(_closedKey)), closedFor)) {
+      return false;
+    }
+    if (_downloaded) return true;
+    final out = _outFor;
+    return out != null && out >= noticeAfter;
+  }
+
+  /// How long [update] has been out: since the App Store released it, or as
+  /// long as Google Play has offered it to this phone. Null when the store
+  /// did not say, which never counts as long enough.
+  Duration? get _outFor {
+    final offer = update;
+    if (offer == null) return null;
+    final now = clock.now();
+    if (offer.build == null) {
+      final released = DateTime.tryParse(offer.released);
+      return released == null ? null : now.difference(released);
+    }
+    final days = offer.staleDays;
+    final answeredAt = _answeredAt;
+    if (days == null || answeredAt == null) return null;
+    return Duration(days: days) + now.difference(answeredAt);
+  }
+
+  /// Home's notice closed, for [closedFor].
+  void closeNotice() {
+    if (_disposed) return;
+    _store.putNow(_closedKey, clock.now().toIso8601String());
+    notifyListeners();
+  }
+
+  /// Opens the update without leaving the app where the store allows it: the
+  /// App Store's page for Kapy Notes over the app on an iPhone, and Google
+  /// Play's own sheet on Android, which downloads it while the app stays in
+  /// use. Where that can't run (a copy Play did not install, or the store
+  /// erring), the store's page in its own app, or on the web. False when
+  /// nothing opened.
+  Future<bool> openUpdate() async {
+    String? answer;
+    try {
+      answer = await channel.invokeMethod<String>(
+        'open',
+        AppPlatform.isIOS ? {'id': appStoreId} : null,
+      );
+    } catch (error) {
+      debugPrint('KapyNotes: the store could not open in the app: $error');
+    }
+    switch (answer) {
+      case 'downloaded':
+        _setDownloaded(true);
+        return true;
+      // The App Store's page was closed, or Play's sheet was answered.
+      case 'closed' || 'downloading' || 'declined':
+        return true;
+      case final String other:
+        debugPrint('KapyNotes: the store did not open in the app: $other');
+    }
+    for (final listing
+        in AppPlatform.isIOS
+            ? [appStoreApp, appStorePage]
+            : [playApp, playPage]) {
+      try {
+        if (await _launch(listing)) return true;
+      } catch (_) {
+        // On to the next way in.
+      }
+    }
+    return false;
+  }
+
+  /// Installs the update Google Play downloaded, which restarts the app.
+  /// False when Play would not.
+  Future<bool> restart() async {
+    try {
+      await channel.invokeMethod<void>('restart');
+      return true;
+    } catch (error) {
+      debugPrint('KapyNotes: Google Play could not install the update: $error');
+      return false;
+    }
+  }
+
+  static Future<bool> _launchListing(Uri listing) =>
+      launchUrl(listing, mode: LaunchMode.externalApplication);
+
+  /// Google Play, telling how the download it started is going.
+  Future<void> _heard(MethodCall call) async {
+    if (call.method == 'installState') {
+      _setDownloaded(call.arguments == 'downloaded');
+    }
+  }
+
+  void _setDownloaded(bool downloaded) {
+    if (_disposed || downloaded == _downloaded) return;
+    _downloaded = downloaded;
+    notifyListeners();
   }
 
   /// Whether [update] waits for somebody who has not seen About & updates
@@ -243,23 +386,27 @@ class StoreUpdates extends ChangeNotifier {
   }
 
   /// Reads what this phone runs and the last answer, and asks the store again
-  /// once it was last asked a day ago. Safe to call each time Settings opens:
-  /// the store hears from this phone at most once a day, answer or not.
+  /// once it was last asked a day ago. Safe to call each time the app comes
+  /// back or Settings opens: the store hears from this phone at most once a
+  /// day, answer or not.
   Future<void> check() async {
     if (_disposed || _checking) return;
     _checking = true;
     try {
+      // Settings asks as it opens, in the middle of a build, so what this
+      // tells its listeners always waits for the build to end.
+      await Future<void>.value();
       final installed = _packageInfo ??= await PackageInfo.fromPlatform();
       _loadCache();
       if (_withinADay(_askedAt)) return;
       // Counted as the request goes out, so that a store that never answers
       // this phone is not asked again on every visit.
-      _askedAt = DateTime.now();
+      _askedAt = clock.now();
       _save();
       final offer = await (_lookup ?? _ask)(installed).timeout(timeout);
       if (_disposed || offer == null) return;
       _latest = offer;
-      _answeredAt = DateTime.now();
+      _answeredAt = clock.now();
       _save();
     } catch (error) {
       debugPrint('KapyNotes: could not ask the store about updates: $error');
@@ -357,11 +504,19 @@ class StoreUpdates extends ChangeNotifier {
   /// installed: a sideloaded or debug build, or a phone with no Play, gets
   /// nothing back. Nothing newer comes back as the build this phone runs.
   Future<StoreOffer?> _askPlay(PackageInfo installed) async {
-    final answer = await playChannel.invokeMapMethod<String, Object?>('check');
+    final answer = await channel.invokeMapMethod<String, Object?>('check');
+    // A download that finished while the app was away waits for Restart.
+    if (answer?['downloaded'] case final bool downloaded) {
+      _setDownloaded(downloaded);
+    }
     final code = answer?['versionCode'];
+    final stale = answer?['staleDays'];
     final build = int.tryParse(installed.buildNumber.trim());
     return switch (answer?['available']) {
-      true when code is int && code > 0 => StoreOffer(build: code),
+      true when code is int && code > 0 => StoreOffer(
+        build: code,
+        staleDays: stale is int && stale >= 0 ? stale : null,
+      ),
       false when build != null && build > 0 => StoreOffer(build: build),
       _ => null,
     };
@@ -370,6 +525,7 @@ class StoreUpdates extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    channel.setMethodCallHandler(null);
     history.dispose();
     _client?.close();
     super.dispose();

@@ -59,6 +59,9 @@ class RecapMaterial {
     this.tagColours,
   );
 
+  /// With [withMedia], a note that holds a picture, drawing, video or file
+  /// and no typed words is read too, for a chat about the period to look at.
+  /// A recap reads words alone.
   factory RecapMaterial.gather(
     RecapPeriod period, {
     required NotesStore store,
@@ -66,6 +69,7 @@ class RecapMaterial {
     required TagStore tags,
     required DateTime Function(DateTime) displayTime,
     DateTime? Function(Note note)? ownDay,
+    bool withMedia = false,
   }) {
     final notes = [
       for (final note in store.allNotes)
@@ -91,7 +95,10 @@ class RecapMaterial {
               case final kept when kept.isNotEmpty)
             kept,
       ].join('\n');
-      if (text.isNotEmpty) {
+      if (text.isNotEmpty ||
+          withMedia &&
+              (note.isDrawing ||
+                  note.attachments.any((ref) => ref is! NoteVoiceRef))) {
         items.add(
           RecapItem(
             RecapSource.note,
@@ -393,9 +400,6 @@ void _hear(RecapSent sent, RecapItem item) {
   }
   final title = _sentTitle(item);
   sent.notes[title] = item.note.id;
-  if (item.voice case final ref?) {
-    sent.voices[title] = (noteId: item.note.id, ref: ref);
-  }
 }
 
 DateTime _later(DateTime a, DateTime b) => a.isAfter(b) ? a : b;

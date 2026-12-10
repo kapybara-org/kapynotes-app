@@ -22,6 +22,7 @@ import 'package:kapy_notes/ui/command_menu.dart';
 import 'package:kapy_notes/ui/keycap.dart';
 import 'package:kapy_notes/ui/settings_dialog.dart';
 import 'package:kapy_notes/ui/spaces_rail.dart';
+import 'package:kapy_notes/ui/tag_colours.dart';
 import 'package:kapy_notes/ui/tag_ui.dart';
 import 'package:kapy_notes/ui/tasks/tasks_controller.dart';
 import 'package:material_ui/material_ui.dart';
@@ -157,6 +158,28 @@ void main() {
 
   Finder row(String title) => find.byKey(ValueKey('command-menu-row-$title'));
 
+  /// The words [title]'s row lights in the accent, with their weights.
+  List<(String, FontWeight?)> marked(WidgetTester tester, String title) {
+    final accent = tester.element(row(title)).palette.accentText;
+    return [
+      for (final paragraph in tester.widgetList<RichText>(
+        find.descendant(of: row(title), matching: find.byType(RichText)),
+      ))
+        ...() {
+          final words = <(String, FontWeight?)>[];
+          paragraph.text.visitChildren((span) {
+            if (span is TextSpan &&
+                span.text != null &&
+                span.style?.color == accent) {
+              words.add((span.text!, span.style?.fontWeight));
+            }
+            return true;
+          });
+          return words;
+        }(),
+    ];
+  }
+
   String? keycapOn(WidgetTester tester, String title) {
     final caps = find.descendant(of: row(title), matching: find.byType(Keycap));
     return caps.evaluate().isEmpty ? null : tester.widget<Keycap>(caps).label;
@@ -203,6 +226,70 @@ void main() {
 
     expect(keycapOn(tester, 'New note'), isNull);
     expect(keycapOn(tester, 'New task'), '⇧⌘N');
+  });
+
+  testWidgets('words that match nothing say Nothing matches above what they '
+      'can become, and only then (KAP-728)', (tester) async {
+    await setUpNotes(tester);
+    await pumpMenu(tester);
+    await type(tester, 'zebracrossing');
+
+    final none = find.text('Nothing matches');
+    final use = find.text('Use “zebracrossing”');
+    expect(none, findsOneWidget);
+    expect(use, findsOneWidget);
+    expect(row('New note: zebracrossing'), findsOneWidget);
+    expect(
+      tester.getTopLeft(none).dy,
+      lessThan(tester.getTopLeft(use).dy),
+      reason: 'it reads first, then what the words can become',
+    );
+    expect(
+      tester.getTopLeft(none).dx,
+      tester.getTopLeft(use).dx,
+      reason: 'in the headings\' own place and style',
+    );
+
+    await type(tester, 'sintra');
+    expect(none, findsNothing);
+  });
+
+  testWidgets('on a phone, a scope that matches nothing names its own kind '
+      '(KAP-728)', (tester) async {
+    await setUpNotes(tester);
+    await pumpMenu(tester, phone: true);
+    await type(tester, 'zebracrossing');
+    expect(find.text('Nothing matches'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('command-scope-notes')));
+    await tester.pumpAndSettle();
+    expect(find.text('No notes match'), findsOneWidget);
+    expect(find.text('Nothing matches'), findsNothing);
+
+    await tester.tap(find.byKey(const ValueKey('command-scope-tasks')));
+    await tester.pumpAndSettle();
+    expect(find.text('No tasks match'), findsOneWidget);
+    expect(find.text('No notes match'), findsNothing);
+
+    await tester.tap(find.byKey(const ValueKey('command-scope-drawings')));
+    await tester.pumpAndSettle();
+    expect(find.text('No drawings match'), findsOneWidget);
+  });
+
+  testWidgets('a scope that matches nothing says so even when a setting '
+      'matches, as Settings shows only across everything (KAP-728)', (
+    tester,
+  ) async {
+    await setUpNotes(tester);
+    await pumpMenu(tester, phone: true, withSettings: true);
+    await type(tester, 'text size');
+    expect(find.text('Settings'), findsOneWidget);
+    expect(find.text('Nothing matches'), findsNothing);
+
+    await tester.tap(find.byKey(const ValueKey('command-scope-tasks')));
+    await tester.pumpAndSettle();
+    expect(find.text('Settings'), findsNothing);
+    expect(find.text('No tasks match'), findsOneWidget);
   });
 
   testWidgets('typing searches notes, tasks and drawings, offers the words '
@@ -334,7 +421,7 @@ void main() {
     await type(tester, 'text size');
 
     expect(find.text('Settings'), findsOneWidget);
-    expect(find.text('Appearance › Paper and text'), findsWidgets);
+    expect(find.textContaining('Appearance'), findsWidgets);
     expect(find.text('Open in Settings'), findsOneWidget);
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     final choice = chosen! as RevealSettingChoice;
@@ -372,11 +459,11 @@ void main() {
     await setUpNotes(tester);
     await pumpMenu(tester, withSettings: true);
     await type(tester, 'text size');
-    expect(row('Note text size'), findsOneWidget);
+    expect(row('Text size'), findsWidgets);
     expect(row('Zoom'), findsOneWidget);
     expect(
       tester.getTopLeft(row('Zoom')).dy,
-      greaterThan(tester.getTopLeft(row('Note text size')).dy),
+      greaterThan(tester.getTopLeft(row('Text size').first).dy),
     );
 
     await type(tester, 'text size shortcut');
@@ -425,6 +512,63 @@ void main() {
       labels.map((label) => label.style?.fontFamily),
       contains(AppFonts.ui),
     );
+  });
+
+  testWidgets("a result's date is its weekday and day within a week, then "
+      'its day and month, with the year only when it is not this one '
+      '(Paper 1V10-0)', (tester) async {
+    await setUpNotes(tester);
+    var clock = DateTime(2025, 12, 30, 9);
+    notes = NotesStore(_MemoryStore(), now: () => clock);
+    await notes.load();
+    for (final (at, body) in [
+      (DateTime(2025, 12, 30, 9), 'Alpha\nLast year'),
+      (DateTime(2026, 9, 29, 9), 'Bravo\nSeptember'),
+      (DateTime(2026, 11, 10, 9), 'Charlie\nA week ago'),
+      (DateTime(2026, 11, 11, 9), 'Delta\nSix days ago'),
+      (DateTime(2026, 11, 15, 9), 'Echo\nSunday'),
+      (DateTime(2026, 11, 17, 9), 'Foxtrot\nToday'),
+    ]) {
+      clock = at;
+      notes.create(body: body);
+    }
+    clock = DateTime(2026, 11, 17, 16, 40);
+    await pumpMenu(tester);
+
+    for (final (title, date) in [
+      ('Alpha', '30 Dec 2025'),
+      ('Bravo', '29 Sep'),
+      ('Charlie', '10 Nov'),
+      ('Delta', 'Wed 11'),
+      ('Echo', 'Sun 15'),
+      ('Foxtrot', 'Tue 17'),
+    ]) {
+      await type(tester, title);
+      final shown = find.descendant(of: row(title), matching: find.text(date));
+      expect(shown, findsOneWidget, reason: title);
+      expect(
+        tester.widget<Text>(shown).style?.fontFeatures,
+        contains(const FontFeature.tabularFigures()),
+        reason: title,
+      );
+    }
+  });
+
+  testWidgets('the words light up in note titles and previews, never in a '
+      "task's or a drawing's title (Paper 1V10-0)", (tester) async {
+    await setUpNotes(tester);
+    await pumpMenu(tester);
+
+    await type(tester, 'sintra');
+    expect(marked(tester, 'Trip budget').map((word) => word.$1), ['Sintra']);
+    expect(marked(tester, 'Book the Sintra train tickets'), isEmpty);
+    expect(marked(tester, 'Sintra day route'), isEmpty);
+
+    await type(tester, 'goals');
+    expect(marked(tester, 'Goals - Oct 2026').first, (
+      'Goals',
+      AppWeight.font(AppWeight.regular),
+    ));
   });
 
   group('Ask Kapy AI', () {
@@ -665,6 +809,64 @@ void main() {
       );
     });
 
+    testWidgets("a task names its note after the note's tag dot, and with no "
+        'dot when the note has no tag (Paper 1V10-0)', (tester) async {
+      await shelf(tester);
+      await tester.binding.setSurfaceSize(const Size(1000, 900));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: KapyTheme.dark(),
+          home: Scaffold(
+            body: TagMarks(
+              marksOf: (noteId) => [
+                for (final tag in store.tagsOf(noteId)) tagMarkOf(tag),
+              ],
+              child: CommandMenu(
+                notes: notes,
+                shortcuts: shortcuts,
+                space: LibrarySpace.notes,
+                destinations: const [LibrarySpace.notes],
+                recentIds: const [],
+                displayTime: (instant) => instant,
+                taskLabel: (note) => note.title,
+                tasks: board,
+                onChosen: (choice) => chosen = choice,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      Finder dots() => find.descendant(
+        of: row('Book the Sintra train tickets'),
+        matching: find.byType(TagDot),
+      );
+
+      await type(tester, 'train');
+      final dot = tester.widget<TagDot>(dots());
+      expect(dot.size, 6);
+      expect(dot.colour, tagMarkOf(work).colour);
+      expect(
+        find.descendant(
+          of: row('Book the Sintra train tickets'),
+          matching: find.text('Trip budget'),
+        ),
+        findsOneWidget,
+      );
+
+      store.setTags(trip.id, []);
+      await type(tester, 'tickets');
+      expect(dots(), findsNothing);
+      expect(
+        find.descendant(
+          of: row('Book the Sintra train tickets'),
+          matching: find.text('Trip budget'),
+        ),
+        findsOneWidget,
+      );
+    });
+
     testWidgets('# lists the tags with counts, letters narrow them, and ↵ '
         'chooses one to filter by', (tester) async {
       final tags = await shelf(tester);
@@ -815,7 +1017,27 @@ void main() {
       for (final scope in ['all', 'notes', 'tasks', 'drawings']) {
         final pill = find.byKey(ValueKey('command-scope-$scope'));
         expect(tester.getSize(pill).height, greaterThanOrEqualTo(44));
+        expect(tester.getSize(pill).width, greaterThanOrEqualTo(44));
       }
+      Rect chip(String scope) => tester.getRect(
+        find.descendant(
+          of: find.byKey(ValueKey('command-scope-$scope')),
+          matching: find.byType(DecoratedBox),
+        ),
+      );
+      expect(chip('all').width, lessThan(44));
+      expect(chip('all').left, 16, reason: 'drawn where 1ZKN-0 puts it');
+      expect(chip('notes').left - chip('all').right, 4);
+      expect(chip('tasks').left - chip('notes').right, 4);
+      await tester.tap(find.byKey(const ValueKey('command-scope-notes')));
+      await tester.pumpAndSettle();
+      await tester.tapAt(chip('all').centerRight + const Offset(1.5, 0));
+      await tester.pumpAndSettle();
+      expect(
+        tester.getSemantics(find.byKey(const ValueKey('command-scope-all'))),
+        isSemantics(isSelected: true),
+        reason: "All's target reaches past its pill",
+      );
       expect(find.byType(Keycap), findsNothing);
     });
 
@@ -938,6 +1160,32 @@ void main() {
       expect(calls, [true, false]);
     });
 
+    testWidgets("a task's title lights the words in semibold, and its note "
+        'sits under it (Paper 1ZKN-0)', (tester) async {
+      await setUpNotes(tester);
+      await pumpMenu(tester, phone: true);
+      await type(tester, 'train');
+
+      expect(marked(tester, 'Book the Sintra train tickets'), [
+        ('train', AppWeight.font(AppWeight.semibold)),
+      ]);
+      // The note's row under it shows the same words, without the box.
+      final title = tester.getRect(
+        find.descendant(
+          of: row('Book the Sintra train tickets'),
+          matching: find.text('Book the Sintra train tickets'),
+        ),
+      );
+      final note = tester.getRect(
+        find.descendant(
+          of: row('Book the Sintra train tickets'),
+          matching: find.text('Trip budget'),
+        ),
+      );
+      expect(note.top, greaterThanOrEqualTo(title.bottom));
+      expect(note.left, title.left);
+    });
+
     testWidgets('Android has a back arrow in place of Cancel', (tester) async {
       AppPlatform.debugTargetPlatformOverride = TargetPlatform.android;
       await setUpNotes(tester);
@@ -1000,5 +1248,83 @@ void main() {
         expect(tester.testTextInput.isVisible, isTrue);
       });
     }
+  });
+
+  group('the note new tasks go into (KAP-562)', () {
+    late Note home;
+    late Note trip;
+
+    Future<void> setUpTasksNote(WidgetTester tester) async {
+      await setUpNotes(tester);
+      home = notes.create(body: 'Tasks\n☐ Call Arjun\n  Ring after lunch');
+      trip = notes.notes.firstWhere((note) => note.title == 'Trip budget');
+    }
+
+    testWidgets('Recent leaves it out, though it was opened last', (
+      tester,
+    ) async {
+      await setUpTasksNote(tester);
+      await pumpMenu(tester, recentIds: [home.id, trip.id]);
+
+      expect(find.text('Recent'), findsOneWidget);
+      expect(row('Trip budget'), findsOneWidget);
+      // Go to's Tasks alone.
+      expect(row('Tasks'), findsOneWidget);
+      expect(keycapOn(tester, 'Tasks'), '⌥⌘2');
+    });
+
+    testWidgets('a match for it opens Tasks, not the note', (tester) async {
+      await setUpTasksNote(tester);
+      await pumpMenu(tester);
+      await type(tester, 'lunch');
+
+      expect(row('Tasks'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: row('Tasks'),
+          matching: findKapyIcon(KapyIcons.tasksOutlined),
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(row('Tasks'));
+      expect(chosen, isA<GoToChoice>());
+      expect((chosen! as GoToChoice).space, LibrarySpace.tasks);
+    });
+
+    testWidgets('another note still opens as a note beside it', (tester) async {
+      await setUpTasksNote(tester);
+      notes.updateBody(trip.id, '${trip.body}\nRing after lunch');
+      await pumpMenu(tester);
+      await type(tester, 'lunch');
+
+      await tester.tap(row('Trip budget'));
+      expect(chosen, isA<OpenNoteChoice>());
+      expect((chosen! as OpenNoteChoice).note.id, trip.id);
+    });
+
+    group('on a phone', () {
+      setUp(() => AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS);
+
+      testWidgets("Notes' Recent leaves it out", (tester) async {
+        await setUpTasksNote(tester);
+        await pumpMenu(tester, phone: true, recentIds: [home.id, trip.id]);
+        await tester.tap(find.byKey(const ValueKey('command-scope-notes')));
+        await tester.pumpAndSettle();
+
+        expect(row('Trip budget'), findsOneWidget);
+        expect(row('Tasks'), findsNothing);
+      });
+
+      testWidgets('a match for it opens Tasks', (tester) async {
+        await setUpTasksNote(tester);
+        await pumpMenu(tester, phone: true);
+        await type(tester, 'lunch');
+        await tester.testTextInput.receiveAction(TextInputAction.go);
+        await tester.pump();
+
+        expect(chosen, isA<GoToChoice>());
+        expect((chosen! as GoToChoice).space, LibrarySpace.tasks);
+      });
+    });
   });
 }

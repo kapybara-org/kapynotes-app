@@ -17,7 +17,6 @@ import 'dart:typed_data';
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:integration_test/integration_test.dart';
 import 'package:kapy_notes/app.dart';
 import 'package:kapy_notes/audio/audio_decode.dart';
 import 'package:kapy_notes/audio/live_text.dart';
@@ -32,8 +31,10 @@ import 'package:kapy_notes/data/note_attachment.dart';
 import 'package:kapy_notes/data/notes_store.dart';
 import 'package:kapy_notes/data/onboarding.dart';
 import 'package:kapy_notes/data/shortcut_prefs.dart';
-import 'package:record/record.dart';
 
+import '../test/support/store_updates.dart';
+import 'microphone_support.dart';
+import 'offline_binding.dart';
 import 'rates_support.dart';
 import 'screenshot.dart';
 
@@ -109,7 +110,7 @@ Duration _adtsLength(Uint8List adts) {
 }
 
 void main() {
-  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  offlineBinding();
 
   testWidgets('a recording carries on with the phone locked', (tester) async {
     if (!hostReadsScreens) {
@@ -136,10 +137,11 @@ void main() {
     };
     addTearDown(() => debugPrint = print);
 
-    final probe = AudioRecorder();
-    final granted = await probe.hasPermission(request: false);
-    await probe.dispose();
-    expect(granted, isTrue, reason: 'the microphone was never granted');
+    expect(
+      await microphoneGranted(),
+      isTrue,
+      reason: 'the microphone was never granted',
+    );
 
     final temp = await Directory.systemTemp.createTemp('kapy-away');
     addTearDown(() => temp.delete(recursive: true));
@@ -164,6 +166,7 @@ void main() {
     await tester.pumpWidget(
       KapyNotesApp(
         store: store,
+        storeUpdates: quietStoreUpdates(store),
         notes: notes,
         rates: offlineRates(store),
         prefs: prefs,

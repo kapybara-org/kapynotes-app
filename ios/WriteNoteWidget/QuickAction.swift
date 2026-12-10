@@ -53,7 +53,7 @@ enum QuickAction: String, CaseIterable {
   /// catalog, drawn in whatever colour the widget gives it.
   var glyph: String {
     switch self {
-    case .write: return "PencilEdit02"
+    case .write: return "NotePen"
     case .dictate: return "Mic01"
     case .capture: return "Camera"
     }
@@ -67,17 +67,18 @@ enum QuickAction: String, CaseIterable {
   }
 }
 
-/// Phone · v2's colours, light and dark, so a tap looks like the app it opens
-/// unfolding rather than something else replacing it.
-let widgetBackground = dynamicColor(light: 0xFCFAF4, dark: 0x23201C)
-let widgetText = dynamicColor(light: 0x2A2620, dark: 0xE2DCCF)
-let widgetTextSecondary = dynamicColor(light: 0x6F695C, dark: 0xA29A8A)
-/// The round sage button: Write's, and the one on every single-action widget.
-let widgetPrimary = dynamicColor(light: 0x56703C, dark: 0x7D9468)
-let widgetOnPrimary = dynamicColor(light: 0xFCFAF4, dark: 0x1C1A17)
+/// Mobile · new system's colours, light and dark: near-black with orange in
+/// the dark, and the app's own light tokens in the light, so a tap looks like
+/// the app it opens unfolding rather than something else replacing it.
+let widgetBackground = dynamicColor(light: 0xFFFFFF, dark: 0x131313)
+let widgetText = dynamicColor(light: 0x171717, dark: 0xDBDBDB)
+let widgetTextSecondary = dynamicColor(light: 0x6B6B6B, dark: 0x969696)
+/// The round orange button: Write's, and the one on every single-action widget.
+let widgetPrimary = dynamicColor(light: 0xD9692A, dark: 0xE8772E)
+let widgetOnPrimary = dynamicColor(light: 0xFFFFFF, dark: 0x1A0E06)
 /// The quieter disc Dictate and Capture sit on beside Write.
-let widgetTonal = dynamicColor(light: 0xE6ECDB, dark: 0x2E3828)
-let widgetOnTonal = dynamicColor(light: 0x445A2F, dark: 0xC2D6AC)
+let widgetTonal = dynamicColor(light: 0xEDEDED, dark: 0x1C1C1B)
+let widgetOnTonal = dynamicColor(light: 0x171717, dark: 0xDBDBDB)
 
 func dynamicColor(light: UInt32, dark: UInt32) -> Color {
   Color(

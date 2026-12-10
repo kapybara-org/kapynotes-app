@@ -307,5 +307,184 @@ class PromoteTest(unittest.TestCase):
         self.assertEqual(len(self.deletes()), 1)
 
 
+class ListingTest(unittest.TestCase):
+    """listing against a stand-in Play that keeps edits apart until commit."""
+
+    def setUp(self):
+        self.calls = []
+        self.in_review = False
+        self.drop_on_commit = None
+        self.edits = {}
+        root = tempfile.mkdtemp()
+        self.addCleanup(__import__("shutil").rmtree, root)
+        self.slots = {}
+        for slot, name, count in (("icon", "icon-512.png", 1), ("featureGraphic", "feature-graphic.png", 1),
+                                  ("phoneScreenshots", "phone", 3), ("sevenInchScreenshots", "tablet-7", 0),
+                                  ("tenInchScreenshots", "tablet-10", 0)):
+            path = os.path.join(root, name)
+            if count == 1 and name.endswith(".png"):
+                with open(path, "wb") as handle:
+                    handle.write(f"{slot} art".encode())
+            elif count:
+                os.mkdir(path)
+                for index in range(count, 0, -1):
+                    with open(os.path.join(path, f"0{index}.png"), "wb") as handle:
+                        handle.write(f"{slot} {index}".encode())
+            self.slots[slot] = (path, count > 0 or slot in ("icon", "featureGraphic"))
+        self.patch("IMAGE_SLOTS", [(slot, path, required) for slot, (path, required) in self.slots.items()
+                                   if slot in ("icon", "featureGraphic", "phoneScreenshots")]
+                   + [(slot, path, False) for slot, (path, _) in self.slots.items()
+                      if slot.endswith("InchScreenshots")])
+        self.copy = upload_play.listing_copy()
+        self.live = {
+            "details": {"defaultLanguage": "en-US", "contactEmail": self.copy["contactEmail"],
+                        "contactWebsite": self.copy["contactWebsite"]},
+            "listing": {"title": "Kapy Notes", "shortDescription": "old", "fullDescription": "old"},
+            "images": {"icon": [self.sha(b"icon art")], "featureGraphic": ["old"],
+                       "phoneScreenshots": ["a", "b"], "sevenInchScreenshots": ["t7"],
+                       "tenInchScreenshots": ["t10", "t10b"]},
+        }
+        self.patch("call", self.fake_call)
+
+    @staticmethod
+    def sha(raw):
+        return __import__("hashlib").sha256(raw).hexdigest()
+
+    def patch(self, name, value):
+        original = getattr(upload_play, name)
+        setattr(upload_play, name, value)
+        self.addCleanup(setattr, upload_play, name, original)
+
+    def fake_call(self, method, url, *, body=None, data=None, content_type=None, soft=False):
+        self.calls.append((method, url.split("/edits")[-1]))
+        if method == "POST" and url.endswith("/edits"):
+            edit_id = f"e{len(self.edits) + 1}"
+            self.edits[edit_id] = __import__("copy").deepcopy(self.live)
+            return {"id": edit_id}
+        tail = url.split("/edits/", 1)[1]
+        edit_id, _, rest = tail.partition("/")
+        if ":commit" in edit_id:
+            self.assertTrue(soft)
+            self.assertTrue(edit_id.endswith(":commit?changesInReviewBehavior=ERROR_IF_IN_REVIEW"))
+            if self.in_review:
+                raise upload_play.PlayError(
+                    "You already have changes in review. Cancel this review or wait for it to complete.")
+            self.live = self.edits.pop(edit_id.split(":")[0])
+            if self.drop_on_commit:
+                self.live["images"][self.drop_on_commit].pop()
+            return {}
+        edit = self.edits[edit_id]
+        rest = rest.split("?")[0]
+        if not rest and method == "DELETE":
+            del self.edits[edit_id]
+            return {}
+        if rest == "details":
+            if method == "PUT":
+                edit["details"] = dict(body)
+            return dict(edit["details"])
+        parts = rest.split("/")
+        if len(parts) == 2:
+            if method == "PUT":
+                edit["listing"] = {name: body[name] for name in upload_play.COPY_LIMITS}
+            return dict(edit["listing"])
+        slot = parts[2]
+        if method == "DELETE":
+            edit["images"][slot] = []
+            return {}
+        if method == "POST":
+            sha = self.sha(data)
+            edit["images"][slot].append(sha)
+            return {"image": {"sha256": sha}}
+        return {"images": [{"sha256": sha} for sha in edit["images"][slot]]}
+
+    def writes(self):
+        return [(method, path) for method, path in self.calls
+                if method in ("PUT", "POST") and path not in ("", "s")
+                or (method == "DELETE" and path.count("/") > 1)]
+
+    def run_listing(self, **flags):
+        with redirect_stdout(io.StringIO()) as out, redirect_stderr(io.StringIO()) as err:
+            try:
+                upload_play.push_listing(**flags)
+            except SystemExit:
+                return out.getvalue(), err.getvalue(), True
+        return out.getvalue(), err.getvalue(), False
+
+    def test_dry_run_reports_and_writes_nothing(self):
+        before = __import__("copy").deepcopy(self.live)
+        out, _, failed = self.run_listing(dry_run=True)
+        self.assertFalse(failed)
+        self.assertEqual(self.live, before)
+        self.assertEqual(self.writes(), [])
+        self.assertEqual(self.edits, {})
+        self.assertIn("phoneScreenshots       2 on the listing -> 3 from the repository", out)
+        self.assertIn("icon                   1 image(s), already the repository's", out)
+        self.assertIn("no folder in the repository yet; the 2 on the listing stay", out)
+        self.assertIn("Dry run: nothing was written", out)
+
+    def test_push_replaces_what_differs_and_leaves_the_rest(self):
+        out, err, failed = self.run_listing()
+        self.assertFalse(failed, err)
+        listing = self.live["listing"]
+        self.assertEqual(listing, {name: self.copy[name] for name in upload_play.COPY_LIMITS})
+        phone = self.slots["phoneScreenshots"][0]
+        self.assertEqual(self.live["images"]["phoneScreenshots"],
+                         [self.sha(f"phoneScreenshots {i}".encode()) for i in (1, 2, 3)])
+        self.assertEqual(self.live["images"]["icon"], [self.sha(b"icon art")])
+        self.assertEqual(self.live["images"]["sevenInchScreenshots"], ["t7"])
+        self.assertEqual(self.live["images"]["tenInchScreenshots"], ["t10", "t10b"])
+        self.assertNotIn(("DELETE", "/e1/listings/en-US/icon"), self.calls)
+        self.assertNotIn(("PUT", "/e1/details"), self.calls)
+        self.assertIn("read back phoneScreenshots       3 image(s), in order", out)
+        self.assertEqual(self.edits, {})
+        self.assertTrue(os.path.isdir(phone))
+
+    def test_a_change_in_review_is_left_alone(self):
+        self.in_review = True
+        before = __import__("copy").deepcopy(self.live)
+        _, err, failed = self.run_listing()
+        self.assertTrue(failed)
+        self.assertIn("Google is still reviewing an earlier change", err)
+        self.assertIn("nothing was resubmitted", err)
+        self.assertEqual(self.live, before)
+        self.assertEqual(self.edits, {})
+
+    def test_a_missing_required_slot_stops_before_any_write(self):
+        __import__("shutil").rmtree(self.slots["phoneScreenshots"][0])
+        _, err, failed = self.run_listing()
+        self.assertTrue(failed)
+        self.assertIn("missing phoneScreenshots asset", err)
+        self.assertEqual(self.writes(), [])
+        self.assertEqual(self.edits, {})
+
+    def test_a_listing_that_already_matches_commits_nothing(self):
+        self.run_listing()
+        self.calls.clear()
+        out, _, failed = self.run_listing()
+        self.assertFalse(failed)
+        self.assertIn("already matches the repository; nothing to change", out)
+        self.assertEqual(self.writes(), [])
+
+    def test_a_read_back_that_differs_fails_the_run(self):
+        self.drop_on_commit = "phoneScreenshots"
+        _, err, failed = self.run_listing()
+        self.assertTrue(failed)
+        self.assertIn("read back differs", err)
+        self.assertIn("phoneScreenshots (2 listed, 3 expected", err)
+
+    def test_text_only_leaves_every_image_alone(self):
+        before = __import__("copy").deepcopy(self.live["images"])
+        _, err, failed = self.run_listing(text_only=True)
+        self.assertFalse(failed, err)
+        self.assertEqual(self.live["images"], before)
+
+    def test_main_passes_dry_run_to_listing(self):
+        seen = []
+        self.patch("push_listing", lambda text_only, dry_run: seen.append((text_only, dry_run)))
+        self.patch("sys", type("S", (), {"argv": ["upload_play.py", "listing", "--dry-run"]}))
+        upload_play.main()
+        self.assertEqual(seen, [(False, True)])
+
+
 if __name__ == "__main__":
     unittest.main()

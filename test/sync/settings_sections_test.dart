@@ -7,6 +7,7 @@ import 'package:kapy_notes/billing/billing.dart';
 import 'package:kapy_notes/billing/billing_api.dart';
 import 'package:kapy_notes/billing/entitlements.dart';
 import 'package:kapy_notes/billing/purchase_store.dart';
+import 'package:kapy_notes/core/appearance.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/data/layout_prefs.dart';
@@ -24,7 +25,8 @@ import 'package:kapy_notes/sync/doc_store.dart';
 import 'package:kapy_notes/sync/key_store.dart';
 import 'package:kapy_notes/sync/spaces.dart';
 import 'package:kapy_notes/sync/sync_state.dart';
-import 'package:kapy_notes/ui/control_surface.dart';
+import 'package:kapy_notes/ui/settings/settings_sections.dart'
+    show settingsGroups;
 import 'package:kapy_notes/ui/settings_dialog.dart';
 import 'package:kapy_notes/ui/settings_rows.dart';
 import 'package:kapy_notes/ui/settings_search.dart';
@@ -85,6 +87,8 @@ Future<void> pumpSettings(
   required Size size,
   required bool asSheet,
   SettingsSection? section,
+  String? page,
+  String? reveal,
   Entitlements? entitlements,
   bool withCloudAccess = false,
   List<String> invitedBy = const [],
@@ -174,6 +178,8 @@ Future<void> pumpSettings(
           cloudAccess: cloudAccess,
           asSheet: asSheet,
           section: section,
+          page: page,
+          reveal: reveal,
         ),
       ),
     ),
@@ -207,12 +213,43 @@ void main() {
       withCloudAccess: true,
     );
 
+    // Free is offered Pro Lifetime first: what it is, what it adds, and
+    // the way to it.
+    final plan = find.byKey(const ValueKey('plan-current'));
+    expect(
+      find.descendant(of: plan, matching: find.text('Pro Lifetime')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: plan,
+        matching: find.text('Pay once. Keep it for good.'),
+      ),
+      findsOneWidget,
+    );
+    for (final benefit in const [
+      'Unlimited notes, sync and sharing',
+      '1 GB of storage',
+      '2 hours of online speech to text a month',
+    ]) {
+      expect(
+        find.descendant(of: plan, matching: find.text(benefit)),
+        findsOneWidget,
+      );
+    }
+    expect(
+      find.descendant(of: plan, matching: find.text('Get Pro Lifetime')),
+      findsOneWidget,
+    );
     expect(find.text('Free plan'), findsOneWidget);
     expect(
-      find.text(
-        'Voice notes and summaries run on this device. Cloud transcription '
-        'only for languages it has no engine for: 15 min a month. Sync and '
-        'shared notes are on Pro.',
+      find.textContaining(
+        RegExp(
+          r'^Paid once on kapynotes\.com, no subscription\. '
+          r'Voice notes and summaries run on this \w+, '
+          r'and sync and sharing come with Pro\. Online speech to text covers '
+          r'a language this \w+ can’t do, for 15 min a month\.$',
+        ),
       ),
       findsOneWidget,
     );
@@ -223,7 +260,7 @@ void main() {
       findsNothing,
     );
     expect(find.byKey(const ValueKey('plan-summary-usage')), findsNothing);
-    expect(find.text('0 / 100 MB'), findsOneWidget);
+    expect(find.text('0 of 100 MB'), findsOneWidget);
   });
 
   testWidgets('the free line says only what the plan restricts', (
@@ -246,7 +283,12 @@ void main() {
     );
 
     expect(
-      find.text('Voice notes and summaries run on this device.'),
+      find.textContaining(
+        RegExp(
+          r'^Paid once on kapynotes\.com, no subscription\. '
+          r'Voice notes and summaries run on this \w+\.$',
+        ),
+      ),
       findsOneWidget,
     );
   });
@@ -290,6 +332,132 @@ void main() {
     expect(find.byKey(const ValueKey('blocked-people')), findsOneWidget);
   });
 
+  testWidgets('the sidebar lists its sections under four group names, with '
+      'grey icons on nothing and a fill only on the page on show', (
+    tester,
+  ) async {
+    await pumpSettings(
+      tester,
+      size: const Size(1000, 800),
+      asSheet: false,
+      section: SettingsSection.general,
+    );
+    final palette = tester.element(find.byType(SettingsDialog)).palette;
+    Finder row(SettingsSection section) =>
+        find.byKey(ValueKey('settings-section-${section.name}'));
+    Color fill(SettingsSection section) => tester
+        .widget<Material>(
+          find.descendant(of: row(section), matching: find.byType(Material)),
+        )
+        .color!;
+    KapyIcon icon(SettingsSection section) => tester.widget<KapyIcon>(
+      find.descendant(of: row(section), matching: find.byType(KapyIcon)),
+    );
+
+    // Each name sits over its own sections, below the group before it. A
+    // group down to one section here has no name, which would only repeat
+    // its row.
+    var above = tester.getBottomLeft(row(SettingsSection.account)).dy;
+    var named = 0;
+    for (final group in settingsGroups) {
+      final shown = [
+        for (final section in group.sections)
+          if (row(section).evaluate().isNotEmpty) section,
+      ];
+      final label = find.text(group.label);
+      if (shown.length < 2) {
+        expect(label, findsNothing, reason: group.label);
+        continue;
+      }
+      named++;
+      expect(label, findsOneWidget, reason: group.label);
+      expect(tester.getTopLeft(label).dy, greaterThan(above));
+      expect(
+        tester.getBottomLeft(label).dy,
+        lessThanOrEqualTo(tester.getTopLeft(row(shown.first)).dy),
+      );
+      above = tester.getBottomLeft(row(shown.last)).dy;
+    }
+    expect(named, greaterThanOrEqualTo(2));
+
+    expect(fill(SettingsSection.general), palette.selectedBackground);
+    expect(icon(SettingsSection.general).color, palette.textPrimary);
+    for (final section in [
+      for (final group in settingsGroups) ...group.sections,
+    ].where((section) => row(section).evaluate().isNotEmpty).skip(1)) {
+      expect(fill(section), Colors.transparent, reason: section.name);
+      expect(icon(section).color, palette.textSecondary, reason: section.name);
+    }
+    expect(tester.getSize(row(SettingsSection.notes)).height, 28);
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('settings-section-notes')),
+        matching: find.byWidgetPredicate(
+          (widget) =>
+              widget is Container &&
+              widget.decoration is BoxDecoration &&
+              (widget.decoration! as BoxDecoration).gradient != null,
+        ),
+      ),
+      findsNothing,
+    );
+
+    await tester.tap(row(SettingsSection.notes));
+    await tester.pumpAndSettle();
+    expect(fill(SettingsSection.notes), palette.selectedBackground);
+    expect(icon(SettingsSection.notes).color, palette.textPrimary);
+    expect(fill(SettingsSection.general), Colors.transparent);
+    expect(icon(SettingsSection.general).color, palette.textSecondary);
+  });
+
+  testWidgets('the phone list heads its sections with the group names, and '
+      'draws each icon at 20 in grey', (tester) async {
+    AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
+    addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+
+    await pumpSettings(tester, size: const Size(390, 844), asSheet: true);
+    final palette = tester.element(find.byType(SettingsDialog)).palette;
+
+    for (final label in const ['Everyday', 'People and updates']) {
+      expect(find.text(label), findsOneWidget, reason: label);
+    }
+    // A phone has no Shortcuts, so Privacy & data stands alone, unnamed.
+    expect(
+      find.byKey(const ValueKey('settings-section-privacy')),
+      findsOneWidget,
+    );
+    expect(find.text('Keyboard and privacy'), findsNothing);
+    expect(find.text('Privacy'), findsNothing);
+    final notes = find.byKey(const ValueKey('settings-section-notes'));
+    expect(
+      tester.getTopLeft(find.text('Everyday')).dy,
+      lessThan(tester.getTopLeft(notes).dy),
+    );
+    final icon = tester.widget<KapyIcon>(
+      find.descendant(of: notes, matching: find.byType(KapyIcon)).first,
+    );
+    expect(icon.icon, KapyIcons.noteOutlined);
+    expect(icon.size, 20);
+    expect(icon.color, palette.textSecondary);
+  });
+
+  for (final asSheet in [false, true]) {
+    testWidgets('opened on a row of Sign-in and security, as Home\'s search '
+        'opens it, it opens on that page (${asSheet ? 'phone' : 'desktop'})', (
+      tester,
+    ) async {
+      await pumpSettings(
+        tester,
+        size: asSheet ? const Size(400, 860) : const Size(1000, 800),
+        asSheet: asSheet,
+        section: SettingsSection.account,
+        page: 'security',
+        reveal: 'passphrase-row',
+      );
+      expect(find.byKey(const ValueKey('passphrase-row')), findsOneWidget);
+    });
+  }
+
   testWidgets('a search for a sharing row lands in Sharing', (tester) async {
     await pumpSettings(
       tester,
@@ -313,6 +481,116 @@ void main() {
     expect(find.byKey(const ValueKey('sharing-people')), findsOneWidget);
   });
 
+  // Every usage row search offers is one the plan draws: a free plan has no
+  // online allowances to show.
+  for (final pro in [false, true]) {
+    testWidgets('a search finds the security rows and the usage rows on '
+        '${pro ? 'Pro' : 'a free plan'}, and each lands on its row', (
+      tester,
+    ) async {
+      await pumpSettings(
+        tester,
+        size: const Size(1000, 800),
+        asSheet: false,
+        section: SettingsSection.general,
+        entitlements: pro
+            ? const Entitlements(
+                plan: 'pro',
+                storageBytes: 1024 * 1024 * 1024,
+                storageUsedBytes: 0,
+                speechSecondsPerMonth: 120 * 60,
+                speechCreditSeconds: 0,
+                summaryGenerationsPerMonth: 1000,
+                sync: true,
+                sharing: true,
+              )
+            : _freePlan,
+      );
+      final field = find.byKey(const ValueKey('settings-search'));
+      const online = ['plan-transcription-usage', 'plan-summary-usage'];
+      for (final (query, targets) in [
+        ('Passphrase', ['passphrase-row']),
+        ('Recovery key', ['recovery-key-row']),
+        ('Sign out other devices', ['sign-out-others-row']),
+        (
+          'usage',
+          [if (pro) ...online, 'plan-storage-usage', 'share-usage-counts'],
+        ),
+      ]) {
+        await tester.enterText(field, query);
+        await tester.pumpAndSettle();
+        for (final target in targets) {
+          expect(
+            find.byKey(ValueKey('settings-search-result-$target')),
+            findsOneWidget,
+            reason: '"$query" finds $target',
+          );
+        }
+        if (!pro && query == 'usage') {
+          for (final target in online) {
+            expect(
+              find.byKey(ValueKey('settings-search-result-$target')),
+              findsNothing,
+              reason: 'a free plan draws no $target',
+            );
+          }
+        }
+        for (final target in targets) {
+          await tester.enterText(field, query);
+          await tester.pumpAndSettle();
+          final result = find.byKey(ValueKey('settings-search-result-$target'));
+          await tester.ensureVisible(result);
+          await tester.pumpAndSettle();
+          await tester.tap(result);
+          await tester.pumpAndSettle();
+          expect(
+            find.byKey(ValueKey(target)),
+            findsOneWidget,
+            reason: '"$query" opens $target',
+          );
+        }
+      }
+    });
+  }
+
+  testWidgets('Delete account waits for the account\'s own address, and '
+      'Return then deletes it', (tester) async {
+    await pumpSettings(
+      tester,
+      size: const Size(1000, 800),
+      asSheet: false,
+      section: SettingsSection.account,
+    );
+    final open = find.byKey(const ValueKey('delete-account'));
+    await tester.ensureVisible(open);
+    await tester.pumpAndSettle();
+    await tester.tap(open);
+    await tester.pumpAndSettle();
+
+    final confirm = find.byKey(const ValueKey('delete-account-confirm'));
+    final field = find.byKey(const ValueKey('delete-account-email'));
+    bool enabled() => tester.widget<TextButton>(confirm).onPressed != null;
+    expect(enabled(), isFalse);
+
+    await tester.enterText(field, 'someone@example.org');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    expect(
+      confirm,
+      findsOneWidget,
+      reason: 'Return does nothing before it matches',
+    );
+    expect(enabled(), isFalse);
+
+    await tester.enterText(field, ' Someone@Example.com ');
+    await tester.pump();
+    expect(enabled(), isTrue);
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    expect(confirm, findsNothing);
+    expect(find.text('Account deleted'), findsOneWidget);
+  });
+
   testWidgets('Free is told sharing needs Pro before typing anything', (
     tester,
   ) async {
@@ -324,14 +602,16 @@ void main() {
       entitlements: _freePlan,
     );
 
-    expect(find.text('Sharing is part of Pro'), findsOneWidget);
-    final share = tester.widget<TextButton>(
-      find.descendant(
-        of: find.byKey(const ValueKey('share-with-someone')),
-        matching: find.byType(TextButton),
-      ),
+    expect(find.text('Sharing comes with Pro'), findsOneWidget);
+    expect(find.byKey(const ValueKey('sharing-see-plans')), findsOneWidget);
+    expect(
+      tester
+          .widget<SettingsLabelAction>(
+            find.byKey(const ValueKey('share-with-someone')),
+          )
+          .onPressed,
+      isNull,
     );
-    expect(share.onPressed, isNull);
   });
 
   testWidgets('searching for a password lands on its row', (tester) async {
@@ -379,11 +659,29 @@ void main() {
       ),
     );
 
-    expect(find.text('Pro'), findsOneWidget);
-    expect(find.text('7.5 / 120 min'), findsOneWidget);
-    expect(find.text('Resets on 1 Oct · 10 min extra'), findsOneWidget);
-    expect(find.text('34 / 1,000'), findsOneWidget);
-    expect(find.text('0.3 / 1 GB'), findsOneWidget);
+    final plan = find.byKey(const ValueKey('plan-current'));
+    expect(
+      find.descendant(of: plan, matching: find.text('Pro Lifetime')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: plan, matching: find.text('Yours for good.')),
+      findsOneWidget,
+    );
+    expect(find.byKey(const ValueKey('plan-get-pro')), findsNothing);
+    // Pro shows as the crown on the face and the gold chip under the name.
+    expect(find.byKey(const ValueKey('pro-chip')), findsOneWidget);
+    expect(find.byKey(const ValueKey('pro-crown')), findsWidgets);
+    expect(find.text('7.5 of 120 min'), findsOneWidget);
+    expect(find.text('34 of 1,000'), findsOneWidget);
+    expect(find.text('0.3 of 1 GB'), findsOneWidget);
+    expect(
+      find.text(
+        'Minutes and summaries start again on 1 Oct, and rewriting a summary '
+        'counts as one. Your 10 extra minutes never run out.',
+      ),
+      findsOneWidget,
+    );
   });
 
   testWidgets('the phone list opens Sharing on its own', (tester) async {
@@ -413,9 +711,9 @@ void main() {
     expect(find.byKey(const ValueKey('join-code')), findsOneWidget);
   });
 
-  // The crisp boards draw Settings' filled cards, search field and segment
-  // tracks with no edge. Increase contrast gives each its border back, and
-  // rings the chosen theme card in the accent.
+  // The crisp boards draw Settings' filled cards and search field with no
+  // edge. Increase contrast gives each its border back. The chosen theme
+  // card is ringed in the accent either way.
   for (final increaseContrast in const [false, true]) {
     testWidgets('Appearance with Increase contrast '
         '${increaseContrast ? 'on' : 'off'}', (tester) async {
@@ -431,14 +729,22 @@ void main() {
           ? palette.controlBorder
           : const Color(0x00000000);
 
-      final groups = tester.widgetList<KapyControlSurface>(
-        find.descendant(
-          of: find.byType(SettingsGroup),
-          matching: find.byType(KapyControlSurface),
-        ),
-      );
+      final groups = [
+        for (final element in find.byType(SettingsGroup).evaluate())
+          tester.widget<DecoratedBox>(
+            find
+                .descendant(
+                  of: find.byWidget(element.widget),
+                  matching: find.byType(DecoratedBox),
+                )
+                .first,
+          ),
+      ];
       expect(groups, isNotEmpty);
-      expect(groups.map((group) => group.borderColor), everyElement(edge));
+      expect(
+        groups.map((group) => (group.decoration as BoxDecoration).border),
+        everyElement(increaseContrast ? Border.all(color: edge) : isNull),
+      );
 
       final field = tester.widget<TextField>(
         find.descendant(
@@ -454,21 +760,8 @@ void main() {
         edge,
       );
 
-      final track = tester.widget<Container>(
-        find
-            .descendant(
-              of: find.byWidgetPredicate((w) => w is SettingsSegmented).first,
-              matching: find.byType(Container),
-            )
-            .first,
-      );
-      expect(
-        (track.decoration! as BoxDecoration).border,
-        increaseContrast ? Border.all(color: edge) : isNull,
-      );
-
-      BoxDecoration ring(String theme) {
-        final mark = tester.widget<Container>(
+      Color ring(String theme) {
+        final picture = tester.widget<Container>(
           find
               .descendant(
                 of: find.byKey(ValueKey('theme-$theme')),
@@ -476,11 +769,14 @@ void main() {
               )
               .first,
         );
-        return mark.decoration! as BoxDecoration;
+        return (picture.foregroundDecoration! as BoxDecoration)
+            .border!
+            .top
+            .color;
       }
 
-      expect(ring('riverbank').border!.top.color, palette.accent);
-      expect(ring('graphite').border!.top.color, Colors.transparent);
+      expect(ring('riverbank'), palette.accent);
+      expect(ring('graphite'), palette.separator);
     });
   }
 
@@ -488,10 +784,10 @@ void main() {
     setUpAll(loadTestFonts);
 
     // iOS's accessibility sizes, at twice the text and past it: the phone's
-    // list grows rather than clipping, every name stays whole (at 2.35×
-    // About & updates takes two lines), and a value too wide to sit beside
-    // its name drops under it, inside its own row, and wraps when it is
-    // wider than the row.
+    // list grows rather than clipping, every name stays whole, what a
+    // section is set to drops under
+    // its name, inside its own row, and the count of invitations waiting
+    // stays in the row.
     for (final scale in const [2.0, 2.35]) {
       testWidgets('the phone list grows with text at ${scale}x', (
         tester,
@@ -509,14 +805,17 @@ void main() {
         );
 
         expect(tester.takeException(), isNull);
-        for (final name in [
-          'Sharing',
-          'Notes',
-          'Appearance',
-          'Voice & AI',
-          'About & updates',
-        ]) {
-          final label = tester.renderObject<RenderParagraph>(find.text(name));
+        var listed = 0;
+        for (final section in SettingsSection.values) {
+          final row = find.byKey(ValueKey('settings-section-${section.name}'));
+          if (section == SettingsSection.account || row.evaluate().isEmpty) {
+            continue;
+          }
+          listed++;
+          final name = section.label;
+          final label = tester.renderObject<RenderParagraph>(
+            find.descendant(of: row, matching: find.text(name)),
+          );
           expect(
             label.didExceedMaxLines,
             isFalse,
@@ -528,21 +827,42 @@ void main() {
             reason: '$name breaks inside a word',
           );
         }
+        expect(listed, greaterThanOrEqualTo(5));
         final sharing = find.byKey(const ValueKey('settings-section-sharing'));
-        final waiting = find.descendant(
-          of: sharing,
-          matching: find.text('2 invitations waiting'),
-        );
+        final waiting = find.descendant(of: sharing, matching: find.text('2'));
         expect(waiting, findsOneWidget);
         expect(
-          tester.getTopLeft(waiting).dy,
-          greaterThanOrEqualTo(tester.getBottomLeft(find.text('Sharing')).dy),
+          tester.getRect(waiting).right,
+          lessThanOrEqualTo(tester.getRect(sharing).right),
+        );
+        final appearance = find.byKey(
+          const ValueKey('settings-section-appearance'),
+        );
+        final value = find.descendant(
+          of: appearance,
+          matching: find.text(LayoutPrefs(_Store()).appearance.label),
+        );
+        expect(value, findsOneWidget);
+        expect(
+          tester.getTopLeft(value).dy,
+          greaterThanOrEqualTo(
+            tester.getBottomLeft(find.text('Appearance')).dy,
+          ),
         );
         expect(
-          tester.getBottomLeft(waiting).dy,
-          lessThanOrEqualTo(tester.getBottomLeft(sharing).dy),
+          tester.getBottomLeft(value).dy,
+          lessThanOrEqualTo(tester.getBottomLeft(appearance).dy),
         );
-        expect(tester.getSize(sharing).height, greaterThan(48));
+        expect(
+          tester.getSize(sharing).height,
+          greaterThanOrEqualTo(
+            tester
+                .getSize(
+                  find.descendant(of: sharing, matching: find.text('Sharing')),
+                )
+                .height,
+          ),
+        );
         expect(
           tester
               .getSize(find.byKey(const ValueKey('settings-section-account')))
@@ -567,9 +887,12 @@ void main() {
           SettingsSection.about,
           SettingsSection.account,
         ]) {
-          await tester.tap(
-            find.byKey(ValueKey('settings-section-${section.name}')),
+          final entry = find.byKey(
+            ValueKey('settings-section-${section.name}'),
           );
+          await tester.ensureVisible(entry);
+          await tester.pumpAndSettle();
+          await tester.tap(entry);
           await tester.pumpAndSettle();
           final title = tester.renderObject<RenderParagraph>(
             find.text(section.label),
@@ -580,7 +903,7 @@ void main() {
             greaterThanOrEqualTo(title.textSize.height),
             reason: '${section.label} is clipped by its bar',
           );
-          await tester.tap(find.byKey(const ValueKey('settings-sheet-back')));
+          await tester.binding.handlePopRoute();
           await tester.pumpAndSettle();
         }
       });

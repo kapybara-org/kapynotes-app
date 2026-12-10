@@ -8,6 +8,7 @@ import '../../calc/highlight.dart';
 import '../../core/editor_font.dart';
 import '../../core/note_link.dart';
 import '../../core/theme.dart';
+import '../../data/note.dart' show Note;
 import '../../data/note_format.dart';
 import 'code_highlighting.dart';
 import 'editor_formatting.dart';
@@ -71,6 +72,17 @@ class HighlightingController extends TextEditingController {
   List<NoteLink> _cachedLinks = const [];
   List<NoteLink> _cachedWebLinks = const [];
   Set<(int, int)> _cachedWebSpans = const {};
+
+  /// The lines whose result the note shows. Only these are drawn in the
+  /// calculator's colours, so a note with no results reads as plain text.
+  Set<int> _calculating = const {};
+
+  set calculating(Set<int> lines) {
+    if (setEquals(_calculating, lines)) return;
+    _calculating = lines;
+    _invalidate();
+    notifyListeners();
+  }
 
   /// Swapped in when exchange rates arrive and new currency codes become
   /// colourable.
@@ -309,7 +321,17 @@ class HighlightingController extends TextEditingController {
       for (final link in _cachedWebLinks) (link.start, link.end),
     };
     _cachedLinks = markdown.linksWith(_cachedWebLinks);
-    _cachedSpans = _highlighter.spans(view, links: _cachedWebLinks);
+    final spans = <HighlightSpan>[];
+    var line = 0;
+    var lineEnd = view.indexOf('\n');
+    for (final span in _highlighter.spans(view, links: _cachedWebLinks)) {
+      while (lineEnd >= 0 && span.start > lineEnd) {
+        line++;
+        lineEnd = view.indexOf('\n', lineEnd + 1);
+      }
+      if (_calculating.contains(line)) spans.add(span);
+    }
+    _cachedSpans = spans;
     _cachedText = source;
     return _cachedSpans;
   }
@@ -399,6 +421,7 @@ class HighlightingController extends TextEditingController {
         hang: forced == null
             ? markdownLinePrefix(text, start).contentStart - start
             : 0,
+        scrolls: forced?.block,
       );
     };
   }
@@ -453,6 +476,7 @@ class HighlightingController extends TextEditingController {
       base: base,
       scaler: scaler,
       titleEnd: _lineEndAt(source, 0),
+      titleSizeEnd: _titleSizeEnd(source.substring(0, _lineEndAt(source, 0))),
       // Paper's sage on the page, a step lighter than the accent in the dark.
       linkColor: _palette.accentText,
       errorColor: colors.error,
@@ -493,11 +517,10 @@ class HighlightingController extends TextEditingController {
   /// block's lines, its fences while they are hidden, and a table's
   /// delimiter line, which has nothing to show. A code block's lines also
   /// start [EditorMetrics.codeInset] in from the panel.
-  List<({int start, int end, double row, double inset})> _forcedRows(
-    MarkdownAnalysis analysis,
-    MarkdownConcealment concealment,
-  ) {
-    final rows = <({int start, int end, double row, double inset})>[];
+  List<({int start, int end, double row, double inset, int? block})>
+  _forcedRows(MarkdownAnalysis analysis, MarkdownConcealment concealment) {
+    final rows =
+        <({int start, int end, double row, double inset, int? block})>[];
     for (final block in analysis.blocks) {
       if (block.kind != MarkdownBlockKind.code) continue;
       final fences = analysis.fencesOf(block);
@@ -513,6 +536,7 @@ class HighlightingController extends TextEditingController {
           end: open.end,
           row: EditorMetrics.codeOpenRow,
           inset: 0,
+          block: null,
         ));
       }
       rows.add((
@@ -520,6 +544,7 @@ class HighlightingController extends TextEditingController {
         end: closeHidden ? close.start : block.end,
         row: EditorMetrics.codeRow,
         inset: EditorMetrics.codeInset,
+        block: block.start,
       ));
       if (closeHidden) {
         rows.add((
@@ -527,13 +552,20 @@ class HighlightingController extends TextEditingController {
           end: close.end,
           row: EditorMetrics.codeCloseRow,
           inset: 0,
+          block: null,
         ));
       }
     }
     for (final table in analysis.tables) {
       for (final row in table.rows) {
         if (_tableRows[row.start] case final height?) {
-          rows.add((start: row.start, end: row.end, row: height, inset: 0));
+          rows.add((
+            start: row.start,
+            end: row.end,
+            row: height,
+            inset: 0,
+            block: null,
+          ));
         }
       }
       // Hidden, the delimiter line has nothing to show and no row of its own.
@@ -544,6 +576,7 @@ class HighlightingController extends TextEditingController {
           end: table.delimiterEnd,
           row: 0.01,
           inset: 0,
+          block: null,
         ));
       }
     }
@@ -561,6 +594,7 @@ class HighlightingController extends TextEditingController {
     final base = styling.base;
     final scaler = styling.scaler;
     final titleEnd = styling.titleEnd;
+    final titleSizeEnd = styling.titleSizeEnd;
     final linkColor = styling.linkColor;
     final composing = styling.composing;
     final spans = styling.spans.overlapping(from, to);
@@ -595,6 +629,7 @@ class HighlightingController extends TextEditingController {
     }
 
     cut(titleEnd);
+    cut(titleSizeEnd);
     for (final span in spans) {
       cut(span.start);
       cut(span.end);
@@ -787,12 +822,6 @@ class HighlightingController extends TextEditingController {
       var segmentStyle = active == null || literal
           ? base
           : base.merge(_styleFor(active.kind));
-      // A comment is muted as a whole, so a link written in one keeps the
-      // comment's colour rather than lighting up in the middle of it. It is
-      // still a link: it opens, and spelling leaves it alone.
-      final segmentLinkColor = active?.kind == HighlightKind.comment
-          ? _palette.comment
-          : linkColor;
       if (markdown != 0) {
         segmentStyle = _markdownBlockStyle(segmentStyle, base, marked);
       }
@@ -817,7 +846,10 @@ class HighlightingController extends TextEditingController {
         segmentStyle = switch (format.format) {
           NoteFormat.bold => segmentStyle.copyWith(
             fontWeight: FontWeight.w600,
-            fontVariations: _writingFont.faceVariations,
+            fontVariations: EditorMetrics.writingWeight(
+              _writingFont,
+              FontWeight.w600,
+            ),
           ),
           NoteFormat.italic => segmentStyle.copyWith(
             fontStyle: FontStyle.italic,
@@ -847,11 +879,11 @@ class HighlightingController extends TextEditingController {
         segmentStyle = _markdownInlineStyle(
           segmentStyle,
           marked,
-          segmentLinkColor,
+          linkColor,
           script == null ? '' : source.substring(script.start, script.end),
         );
       }
-      if (start < titleEnd) {
+      if (start < titleSizeEnd) {
         segmentStyle = noteTitleStyle(segmentStyle, writingFont: _writingFont);
       }
       final done = checked || marked(MarkdownStyle.doneTask);
@@ -874,9 +906,9 @@ class HighlightingController extends TextEditingController {
         segmentStyle = _chipLink(activeLink) && start >= titleEnd
             ? _linkChipStyle(segmentStyle)
             : segmentStyle.copyWith(
-                color: segmentLinkColor,
+                color: linkColor,
                 decoration: TextDecoration.underline,
-                decorationColor: segmentLinkColor,
+                decorationColor: linkColor,
               );
       }
       if (done) {
@@ -908,7 +940,7 @@ class HighlightingController extends TextEditingController {
           fontSize: _hiddenFontSize,
           color: const Color(0x00000000),
           decoration: TextDecoration.none,
-          letterSpacing: stretch?.spacing,
+          letterSpacing: stretch?.spacing ?? 0,
         );
       } else {
         if (unpainted) {
@@ -962,7 +994,7 @@ class HighlightingController extends TextEditingController {
     return style.copyWith(
       fontFamily: AppFonts.ui,
       fontFamilyFallback: AppFonts.uiFallback,
-      fontVariations: const [],
+      fontVariations: EditorMetrics.writingWeight(null, FontWeight.w400),
       fontWeight: FontWeight.w400,
       fontSize: size,
       height: row == null || size == null ? null : row / size,
@@ -1227,7 +1259,7 @@ class HighlightingController extends TextEditingController {
     CodeTokenKind.title => TextStyle(
       color: _palette.textPrimary,
       fontWeight: FontWeight.w500,
-      fontVariations: const [],
+      fontVariations: EditorMetrics.writingWeight(null, FontWeight.w500),
     ),
     CodeTokenKind.type ||
     CodeTokenKind.attribute => TextStyle(color: _palette.codeBuiltIn),
@@ -1474,7 +1506,10 @@ class HighlightingController extends TextEditingController {
     if (marked(MarkdownStyle.strong) || marked(MarkdownStyle.tableHeader)) {
       result = result.copyWith(
         fontWeight: FontWeight.w600,
-        fontVariations: _writingFont.faceVariations,
+        fontVariations: EditorMetrics.writingWeight(
+          _writingFont,
+          FontWeight.w600,
+        ),
       );
     }
     if (marked(MarkdownStyle.emphasis)) {
@@ -1504,7 +1539,10 @@ class HighlightingController extends TextEditingController {
       result = result.copyWith(
         color: _palette.textSecondary,
         fontWeight: FontWeight.w600,
-        fontVariations: _writingFont.faceVariations,
+        fontVariations: EditorMetrics.writingWeight(
+          _writingFont,
+          FontWeight.w600,
+        ),
       );
     }
     if (marked(MarkdownStyle.taskBox)) {
@@ -1603,8 +1641,6 @@ class HighlightingController extends TextEditingController {
       case HighlightKind.operator:
       case HighlightKind.punctuation:
         return TextStyle(color: _palette.operator);
-      case HighlightKind.comment:
-        return TextStyle(color: _palette.comment, fontStyle: FontStyle.italic);
       case HighlightKind.plain:
         return const TextStyle();
     }
@@ -1621,6 +1657,10 @@ typedef _Styling = ({
   TextStyle base,
   TextScaler scaler,
   int titleEnd,
+
+  /// Where the title's size ends: [titleEnd], or where a long first line
+  /// goes on at the note's own size past what a title holds.
+  int titleSizeEnd,
   Color linkColor,
   Color errorColor,
   TextRange? composing,
@@ -1634,7 +1674,7 @@ typedef _Styling = ({
   _Sorted<_Stretch> stretches,
   _Sorted<MarkdownMath> formulas,
   _Sorted<CodeToken> code,
-  _Sorted<({int start, int end, double row, double inset})> rows,
+  _Sorted<({int start, int end, double row, double inset, int? block})> rows,
   Map<int, int> copies,
 });
 
@@ -1698,3 +1738,12 @@ class _NoteSpan extends TextSpan {
   @override
   List<InlineSpanSemanticsInformation> getSemanticsInformation() => _semantics;
 }
+
+/// Where the title size ends on [line], the note's first: as far as its
+/// title holds, counted past any heading marks, as [Note.title] counts.
+int _titleSizeEnd(String line) {
+  final lead = _headingLead.matchAsPrefix(line)!.end;
+  return lead + Note.titleCut(line.substring(lead));
+}
+
+final _headingLead = RegExp(r'\s*(?:#{1,6}\s*)?');

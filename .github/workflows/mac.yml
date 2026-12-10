@@ -72,6 +72,10 @@ jobs:
           if [[ " $TESTS " == *voice_recording_test.dart* ]]; then
             bash tool/ci/mac_microphone.sh
           fi
+          if [[ " $TESTS " == *apple_import_test.dart* ]]; then
+            bash tool/ci/mac_apple_import.sh
+            export APPLE_IMPORT_SEEDED=true
+          fi
           bash tool/ci/mac_tests.sh "${tests[@]}"
 
       - name: List the screenshots

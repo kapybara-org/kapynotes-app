@@ -310,6 +310,7 @@ EOF
 [[ -f "$BUNDLE/share/applications/$APP_ID.desktop" ]] || die "$BUNDLE/share/applications/$APP_ID.desktop missing"
 [[ -f "$BUNDLE/share/metainfo/$APP_ID.metainfo.xml" ]] || die "$BUNDLE/share/metainfo/$APP_ID.metainfo.xml missing"
 [[ -f "$BUNDLE/share/icons/hicolor/256x256/apps/$APP_ID.png" ]] || die "the 256 px icon is missing from $BUNDLE/share"
+[[ -f "$BUNDLE/lib/libpdfium.so" ]] || die "$BUNDLE/lib/libpdfium.so missing; printing needs it, and its CMake bundles it"
 [[ ! -e "$BUNDLE/lib/libdartjni.so" ]] || die "$BUNDLE/lib/libdartjni.so is Android-only (it links libjvm.so) and must not ship"
 [[ -x "$FFMPEG_DIR/ffmpeg" ]] || die "$FFMPEG_DIR/ffmpeg missing; run packaging/linux/build_ffmpeg.sh"
 # The notices name the FFmpeg release build_ffmpeg.sh pins, so the binary has
@@ -352,6 +353,10 @@ while read -r elf; do
   # shellcheck disable=SC2016 # a literal $ORIGIN, for the dynamic loader
   patchelf --set-rpath '$ORIGIN' "$elf"
 done < <(elfs_in "$PLAIN/lib")
+# printing loads libpdfium.so from the bundle, never from where it was built.
+# shellcheck disable=SC2016 # a literal $ORIGIN, for the dynamic loader
+[[ "$(patchelf --print-rpath "$PLAIN/lib/libprinting_plugin.so")" == '$ORIGIN' ]] ||
+  die "libprinting_plugin.so must find libpdfium.so through RUNPATH \$ORIGIN alone"
 find "$PLAIN" -type d -exec chmod 0755 {} +
 find "$PLAIN" -type f -exec chmod 0644 {} +
 chmod 0755 "$PLAIN/$BIN" "$PLAIN/libexec/ffmpeg"

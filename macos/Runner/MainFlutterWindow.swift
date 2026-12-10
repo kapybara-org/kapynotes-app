@@ -12,12 +12,16 @@ class MainFlutterWindow: NSWindow {
   private var transcriptionChannel: FlutterMethodChannel?
   private var liveTranslationChannel: FlutterMethodChannel?
   private var audioDecodeChannel: FlutterMethodChannel?
+  private var aiMediaChannel: FlutterMethodChannel?
   private var windowMaterialChannel: FlutterMethodChannel?
   private var windowPinChannel: FlutterMethodChannel?
   private var systemRegionChannel: FlutterMethodChannel?
+  private var appleImportChannel: FlutterMethodChannel?
+  private var fileMenu: FileMenu?
   private var contrastChannel: FlutterMethodChannel?
   private var updaterChannel: FlutterMethodChannel?
   private var toolRunnerChannel: FlutterMethodChannel?
+  private var permissionsChannel: FlutterMethodChannel?
   private var menuBarPanel: MenuBarPanel?
   private var menuBarIcon: MenuBarIcon?
 
@@ -81,6 +85,9 @@ class MainFlutterWindow: NSWindow {
     audioDecodeChannel = AudioDecode.register(
       with: flutterViewController.engine.binaryMessenger
     )
+    aiMediaChannel = AiMedia.register(
+      with: flutterViewController.engine.binaryMessenger
+    )
     windowMaterialChannel = WindowMaterial.register(
       with: flutterViewController.engine.binaryMessenger,
       view: visualEffectView
@@ -91,6 +98,10 @@ class MainFlutterWindow: NSWindow {
     systemRegionChannel = SystemRegion.register(
       with: flutterViewController.engine.binaryMessenger
     )
+    appleImportChannel = AppleImport.register(
+      with: flutterViewController.engine.binaryMessenger
+    )
+    fileMenu = FileMenu(messenger: flutterViewController.engine.binaryMessenger)
     contrastChannel = ContrastSetting.register(
       with: flutterViewController.engine.binaryMessenger
     )
@@ -98,6 +109,9 @@ class MainFlutterWindow: NSWindow {
       with: flutterViewController.engine.binaryMessenger
     )
     toolRunnerChannel = ToolRunnerClient.register(
+      with: flutterViewController.engine.binaryMessenger
+    )
+    permissionsChannel = Permissions.register(
       with: flutterViewController.engine.binaryMessenger
     )
 

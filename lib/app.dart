@@ -8,6 +8,8 @@ import 'ai/device_model.dart';
 import 'ai/kapy_ai.dart';
 import 'ai/kapy_ai_controller.dart';
 import 'ai/kapy_chat_book.dart';
+import 'ai/kapy_memory.dart';
+import 'ai/note_media.dart';
 import 'core/app_zoom.dart';
 import 'core/keyring.dart';
 import 'core/platform.dart';
@@ -16,6 +18,7 @@ import 'core/region_time.dart';
 import 'core/phone_keyboard.dart';
 import 'core/appearance.dart';
 import 'core/desktop_integration.dart';
+import 'audio/noise_background.dart';
 import 'audio/noise_removal.dart';
 import 'audio/noise_removals.dart';
 import 'audio/recording_file.dart';
@@ -43,7 +46,6 @@ import 'core/toast.dart';
 import 'core/window_material.dart';
 import 'data/auto_titles.dart';
 import 'data/engine_provider.dart';
-import 'data/day_tabs.dart';
 import 'data/folders.dart';
 import 'data/note_days.dart';
 import 'ui/note_day_scope.dart';
@@ -52,14 +54,18 @@ import 'data/local_store.dart';
 import 'data/tags.dart';
 import 'data/task_library.dart';
 import 'data/note.dart';
+import 'data/note_attachment.dart';
 import 'data/notes_store.dart';
 import 'data/onboarding.dart';
+import 'ui/onboarding/onboarding_flow.dart';
 import 'data/rates.dart';
 import 'data/shortcut_prefs.dart';
 import 'data/store_updates.dart';
 import 'data/update_checker.dart';
+import 'data/usage_counts.dart';
 import 'images/image_picker.dart';
 import 'mcp/mcp_library.dart';
+import 'mcp/mcp_settings.dart';
 import 'mcp/mcp_service.dart';
 import 'sync/account.dart';
 import 'sync/key_store.dart';
@@ -105,8 +111,8 @@ class KapyNotesApp extends StatefulWidget {
     this.tags,
     this.folders,
     this.days,
-    this.dayTabs,
     this.chats,
+    this.memories,
     this.recording,
     this.kapyAi,
     this.titleModel,
@@ -115,6 +121,7 @@ class KapyNotesApp extends StatefulWidget {
     this.lostImageRetriever,
     this.hiddenNotesGate,
     this.deepLinks,
+    this.usage,
   });
 
   final LocalStore store;
@@ -134,6 +141,10 @@ class KapyNotesApp extends StatefulWidget {
   /// Null when the build has no server to sync with.
   final Account? account;
 
+  /// The anonymous daily usage count. Null wherever this build may not send
+  /// one (UsageCounts.allowedInThisBuild), tests included.
+  final UsageCounts? usage;
+
   /// Every checklist line as a task, for Tasks; null leaves Tasks out.
   final TaskLibrary? tasks;
 
@@ -148,11 +159,14 @@ class KapyNotesApp extends StatefulWidget {
 
   /// The order a person put each day's notes in as tabs on a phone, and the
   /// tabs they pinned; null leaves the order out.
-  final DayTabsStore? dayTabs;
 
   /// Kapy AI's chats, which the account syncs; Kapy AI keeps its own where
   /// this is left out.
   final KapyChatBook? chats;
+
+  /// What Kapy AI remembers, which the account syncs; Kapy AI keeps its own
+  /// where this is null.
+  final KapyMemories? memories;
 
   /// Owns the microphone. Injectable so a test can hand over a recorder with
   /// no microphone behind it — the real one starts a one-second ticker that
@@ -246,6 +260,21 @@ class _KapyNotesAppState extends State<KapyNotesApp>
         await _noise?.playable(hash) ?? await _openRecording(hash),
   );
 
+  /// A recording as Remove noise shows it outside the app: named as its card
+  /// names it, and opened from there in its note. A recording in no note on
+  /// the open lists, a hidden note's among them, goes by "Voice note" and
+  /// opens nothing, so nothing of a hidden note shows on a locked phone.
+  NoiseRecording _describeRecording(String hash) {
+    for (final note in widget.notes.notes) {
+      for (final ref in note.attachments) {
+        if (ref is! NoteVoiceRef || ref.hash != hash) continue;
+        final title = ref.summary?.title.trim() ?? '';
+        return (name: title.isEmpty ? 'Voice note' : title, noteId: note.id);
+      }
+    }
+    return (name: 'Voice note', noteId: null);
+  }
+
   Future<File?> _openRecording(String hash) => openRecording(
     hash,
     blobs: widget.notes.blobs,
@@ -315,6 +344,62 @@ class _KapyNotesAppState extends State<KapyNotesApp>
   /// memory: it has to be told when the app goes away.
   GemmaSummarizer? _gemma;
   EngineProvider? _engines;
+
+  /// How assistants read and change notes: the ones connected to this
+  /// computer, and Kapy AI. The calculator is there once the notes are.
+  late final McpLibrary _library = McpLibrary(
+    notes: widget.notes,
+    engine: () => _engines!.engine,
+    markdown: () => widget.prefs.markdownEnabled,
+    tags: widget.tags,
+    folders: widget.folders,
+    days: widget.days,
+    settings: _settings,
+    sharedWithMe: _sharedWithMe,
+    canCreate: () => widget.account?.noteLimit?.canCreate ?? true,
+    isLocked: (note) => widget.account?.noteLimit?.isLocked(note) ?? false,
+  );
+
+  /// The settings Kapy AI and connected apps read and change.
+  late final McpSettings _settings = McpSettings(
+    prefs: widget.prefs,
+    voice: () => _voicePrefs,
+    shortcuts: widget.shortcuts,
+  );
+
+  /// Whether [note] is someone else's, shared with the person.
+  bool _sharedWithMe(Note note) {
+    if (!note.isShared) return false;
+    final sharing = widget.account?.sharing;
+    if (sharing == null) return true;
+    final space = sharing.spaceOf(note);
+    return space == null || space.ownerId != sharing.userId;
+  }
+
+  /// The same library for assistants connected to Kapy Notes, which also
+  /// change shared notes the person may change, read files and pictures,
+  /// and hide notes once Hidden Notes is set up here.
+  late final McpLibrary _mcpLibrary = McpLibrary(
+    notes: widget.notes,
+    engine: () => _engines!.engine,
+    markdown: () => widget.prefs.markdownEnabled,
+    tags: widget.tags,
+    folders: widget.folders,
+    days: widget.days,
+    media: AssistantMedia(blobs: widget.notes.blobs),
+    settings: _settings,
+    sharedWithMe: _sharedWithMe,
+    canEditShared: (note) => widget.account?.sharing?.canEdit(note) ?? false,
+    sharedBy: (note) {
+      final space = widget.account?.sharing?.spaceOf(note);
+      if (space == null) return null;
+      return space.shortNameOf(space.ownerId);
+    },
+    canCreate: () => widget.account?.noteLimit?.canCreate ?? true,
+    isLocked: (note) => widget.account?.noteLimit?.isLocked(note) ?? false,
+    hiddenReady: () => _hiddenNotesGate.isConfigured(),
+    displayTime: widget.prefs.displayTime,
+  );
   Future<void>? _hydration;
   Timer? _rateRefreshTimer;
   Timer? _updateCheckTimer;
@@ -331,6 +416,10 @@ class _KapyNotesAppState extends State<KapyNotesApp>
   /// below acts on it after its first frame — Dictate and Capture each have
   /// something to do in the note once the note is on screen.
   LaunchIntent _launchIntent = LaunchIntent.open;
+
+  /// Whether this launch arrived with the person already writing, which
+  /// keeps the first-run steps for the next one.
+  bool _launchedWriting = false;
 
   /// Whether the window has a blurred desktop behind the Flutter view. The
   /// transparency setting asks for one; this is whether it got it. Until it
@@ -390,6 +479,9 @@ class _KapyNotesAppState extends State<KapyNotesApp>
         copies: widget.notes.cleanCopies,
         originals: _openRecording,
         switched: (hash) => unawaited(_player.reopen(hash)),
+        background: AppPlatform.isMobile && !AppPlatform.isFlutterTest
+            ? NoiseBackground(describe: _describeRecording)
+            : null,
       );
     }
     // Each model is offered only where this build carries something that
@@ -427,7 +519,12 @@ class _KapyNotesAppState extends State<KapyNotesApp>
         translator: _recording.live?.engine,
         billing: widget.account?.billing,
         chats: widget.chats,
+        memories: widget.memories,
         token: () => widget.account?.token,
+        transcriber: () => _deviceTranscriber,
+        library: _library,
+        markdownNote: () => widget.prefs.markdownEnabled,
+        calculator: () => _engines?.engine,
       );
     }
     final ai = _kapyAi;
@@ -542,6 +639,7 @@ class _KapyNotesAppState extends State<KapyNotesApp>
     // in the list rather than in its way.
     _welcomeNoteId = Onboarding(widget.store).seedWelcomeNote(widget.notes)?.id;
     _launchIntent = intent;
+    _launchedWriting = capturedText.isNotEmpty || intent != LaunchIntent.open;
     final openingId = widget.prefs.resolveOpeningNoteId(
       widget.notes.notes.map((note) => note.id),
     );
@@ -571,29 +669,16 @@ class _KapyNotesAppState extends State<KapyNotesApp>
     widget.rates.loadCache();
     _engines = EngineProvider(widget.rates, widget.prefs, widget.notes.now);
     if (AppPlatform.isDesktop && !AppPlatform.isFlutterTest) {
-      final engines = _engines!;
-      _mcp = McpService(
+      final mcp = _mcp = McpService(
         store: widget.store,
         secrets: defaultSecureStore(),
-        library: McpLibrary(
-          notes: widget.notes,
-          engine: () => engines.engine,
-          tags: widget.tags,
-          folders: widget.folders,
-          sharedWithMe: (note) {
-            if (!note.isShared) return false;
-            final sharing = widget.account?.sharing;
-            if (sharing == null) return true;
-            final space = sharing.spaceOf(note);
-            return space == null || space.ownerId != sharing.userId;
-          },
-          canCreate: () => widget.account?.noteLimit?.canCreate ?? true,
-          isLocked: (note) =>
-              widget.account?.noteLimit?.isLocked(note) ?? false,
-        ),
+        library: _mcpLibrary,
+        web: () => widget.account?.mcpWeb,
       );
+      widget.account?.addListener(mcp.accountChanged);
     }
     _ready = true;
+    _noise?.resumePending();
     // Behind the editor's first two frames, never in front of them: the
     // editor asks for focus after its first, so the second is the one with
     // the caret in it and the keyboard on its way, which is all a tap on a
@@ -628,9 +713,20 @@ class _KapyNotesAppState extends State<KapyNotesApp>
           unawaited(_recording.recoverInterrupted());
         }
         _scheduleBackgroundFetches();
+        _countUsage();
       });
       binding.ensureVisualUpdate();
     });
+  }
+
+  /// The day's usage count goes when the app is in front, never when it was
+  /// started behind other windows or at login, and never before the store
+  /// has loaded.
+  void _countUsage() {
+    if (!_ready) return;
+    final state = WidgetsBinding.instance.lifecycleState;
+    if (state != null && state != AppLifecycleState.resumed) return;
+    unawaited(widget.usage?.cameForward() ?? Future<void>.value());
   }
 
   void _scheduleBackgroundFetches() {
@@ -674,14 +770,15 @@ class _KapyNotesAppState extends State<KapyNotesApp>
     }
 
     final updates = widget.updates;
-    if (updates == null) return;
+    final storeUpdates = _storeUpdates;
+    if (updates == null && storeUpdates == null) return;
     _updateCheckTimer?.cancel();
-    // Rate-limited to once a day inside the checker, so firing this on every
-    // resume costs nothing but keeps a long-lived window current.
-    _updateCheckTimer = Timer(
-      _updateCheckDelay,
-      () => unawaited(updates.checkIfDue()),
-    );
+    // Each rate-limited to once a day inside, so firing this on every resume
+    // costs nothing but keeps a long-lived window, or a phone's Home, current.
+    _updateCheckTimer = Timer(_updateCheckDelay, () {
+      unawaited(updates?.checkIfDue());
+      unawaited(storeUpdates?.check());
+    });
   }
 
   /// Deletes for good the notes whose time in Recently deleted is up, and
@@ -778,10 +875,12 @@ class _KapyNotesAppState extends State<KapyNotesApp>
           .highContrast;
 
   /// The themes a window wears now. Increase contrast follows the system
-  /// until the switch in Settings says otherwise.
-  WindowLook _look({bool transparency = false}) {
+  /// until the switch in Settings says otherwise. Its mode is the one text
+  /// weighs itself for, at the density of the screen at [ratio]: see
+  /// [AppWeight.drawn].
+  WindowLook _look({bool transparency = false, double? ratio}) {
     final prefs = widget.prefs;
-    return KapyTheme.window(
+    final look = KapyTheme.window(
       mode: prefs.appearance,
       theme: prefs.theme,
       night: prefs.nightTheme,
@@ -789,11 +888,31 @@ class _KapyNotesAppState extends State<KapyNotesApp>
       increaseContrast: prefs.increaseContrast ?? _systemAsksForContrast,
       transparency: transparency && prefs.transparencyEnabled,
       amount: prefs.transparencyAmount,
+      ratio: ratio,
     );
+    AppWeight.mode = look.mode;
+    return look;
+  }
+
+  /// The pixel density text was last weighed for. A window moved between a
+  /// Retina screen and a standard one rebuilds, so [AppWeight.drawn] weighs
+  /// its text again.
+  double? _pixelRatio =
+      WidgetsBinding.instance.platformDispatcher.implicitView?.devicePixelRatio;
+
+  @override
+  void didChangeMetrics() {
+    final ratio = WidgetsBinding
+        .instance
+        .platformDispatcher
+        .implicitView
+        ?.devicePixelRatio;
+    if (ratio != _pixelRatio) setState(() => _pixelRatio = ratio);
   }
 
   @override
   void dispose() {
+    AppWeight.mode = ThemeMode.system;
     WidgetsBinding.instance.removeObserver(this);
     RegionTime.current.removeListener(_redrawTimes);
     widget.prefs.transparencyListenable.removeListener(_applyWindowMaterial);
@@ -818,7 +937,10 @@ class _KapyNotesAppState extends State<KapyNotesApp>
     if (widget.storeUpdates == null) _storeUpdates?.dispose();
     _localModels?.dispose();
     _noise?.dispose();
-    _mcp?.dispose();
+    if (_mcp case final mcp?) {
+      widget.account?.removeListener(mcp.accountChanged);
+      mcp.dispose();
+    }
     unawaited(_gemma?.unload() ?? Future<void>.value());
     _launchController.dispose();
     // Not the injected one: whoever passed it in owns it.
@@ -858,10 +980,12 @@ class _KapyNotesAppState extends State<KapyNotesApp>
     // Writes are coalesced while the app is in use; losing focus or being
     // backgrounded is the moment to make sure everything is on disk.
     if (state == AppLifecycleState.resumed) {
+      _mcp?.markActive();
       _scheduleBackgroundFetches();
       // The week start or the clock may have been changed in the system's
       // settings while the app was away.
       unawaited(RegionTime.refresh());
+      _countUsage();
       // A suspended phone fires no timers, so the night may have begun or
       // ended while nothing was running to notice.
       _followNight();
@@ -1010,42 +1134,52 @@ class _KapyNotesAppState extends State<KapyNotesApp>
               account: widget.account,
               child: withNoteDays(
                 widget.days,
-                HomePage(
-                  notes: widget.notes,
-                  engines: _engines!,
-                  rates: widget.rates,
-                  prefs: widget.prefs,
-                  shortcuts: widget.shortcuts,
-                  updates: widget.updates,
-                  desktopIntegration: widget.desktopIntegration,
-                  account: widget.account,
-                  tasks: widget.tasks,
-                  tags: widget.tags,
-                  folders: widget.folders,
-                  days: widget.days,
-                  dayTabs: widget.dayTabs,
+                FirstRunSteps(
                   store: widget.store,
-                  welcomeNoteId: _welcomeNoteId,
-                  launchIntent: _launchIntent,
-                  recording: _recording,
-                  player: _player,
-                  transcriptions: _transcriptions,
-                  voicePrefs: _voicePrefs,
-                  cloudAccess: _cloudAccess,
-                  localModels: _localModels,
-                  deviceSummarizer: _deviceSummarizer,
-                  deviceTranscriber: _deviceTranscriber,
-                  liveTranslation: _recording.live,
-                  summarizer: _summarizer,
-                  transcriber: _transcriber,
-                  imageAcquirer: widget.imageAcquirer,
-                  phoneCameraAcquirer: widget.phoneCameraAcquirer,
-                  lostImageRetriever: widget.lostImageRetriever,
-                  hiddenNotesGate: _hiddenNotesGate,
+                  prefs: widget.prefs,
+                  notes: widget.notes,
+                  folders: widget.folders,
+                  tags: widget.tags,
+                  days: widget.days,
+                  account: widget.account,
                   kapyAi: _kapyAi,
-                  recaps: _recaps,
-                  titleModel: _titleModel,
-                  storeUpdates: _storeUpdates,
+                  held: _launchedWriting,
+                  child: HomePage(
+                    notes: widget.notes,
+                    engines: _engines!,
+                    rates: widget.rates,
+                    prefs: widget.prefs,
+                    shortcuts: widget.shortcuts,
+                    updates: widget.updates,
+                    desktopIntegration: widget.desktopIntegration,
+                    account: widget.account,
+                    tasks: widget.tasks,
+                    tags: widget.tags,
+                    folders: widget.folders,
+                    days: widget.days,
+                    store: widget.store,
+                    welcomeNoteId: _welcomeNoteId,
+                    launchIntent: _launchIntent,
+                    recording: _recording,
+                    player: _player,
+                    transcriptions: _transcriptions,
+                    voicePrefs: _voicePrefs,
+                    cloudAccess: _cloudAccess,
+                    localModels: _localModels,
+                    deviceSummarizer: _deviceSummarizer,
+                    deviceTranscriber: _deviceTranscriber,
+                    liveTranslation: _recording.live,
+                    summarizer: _summarizer,
+                    transcriber: _transcriber,
+                    imageAcquirer: widget.imageAcquirer,
+                    phoneCameraAcquirer: widget.phoneCameraAcquirer,
+                    lostImageRetriever: widget.lostImageRetriever,
+                    hiddenNotesGate: _hiddenNotesGate,
+                    kapyAi: _kapyAi,
+                    recaps: _recaps,
+                    titleModel: _titleModel,
+                    storeUpdates: _storeUpdates,
+                  ),
                 ),
               ),
             ),

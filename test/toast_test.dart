@@ -1,6 +1,7 @@
 import 'dart:async';
 
-import 'package:flutter/rendering.dart' show RenderParagraph;
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
+import 'package:flutter/rendering.dart' show RenderParagraph, SemanticsNode;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/theme.dart';
@@ -58,27 +59,472 @@ void main() {
       findsNothing,
     );
 
-    await tester.pump(const Duration(seconds: 2));
+    await tester.pump(const Duration(milliseconds: 2900));
+    expect(find.text('Image added'), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 200));
     expect(find.text('Image added'), findsNothing);
   });
 
-  testWidgets('a result of several sentences stays six seconds', (
+  testWidgets('a toast closes by itself after three seconds', (tester) async {
+    late BuildContext context;
+    await tester.pumpWidget(_harness((value) => context = value));
+
+    Toast.show(context, 'Copied');
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 2900));
+    expect(find.text('Copied'), findsOneWidget);
+
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(find.text('Copied'), findsNothing);
+  });
+
+  testWidgets('a second action follows the first, and either ends the toast '
+      'as its own and runs, without what its going would do', (tester) async {
+    late BuildContext context;
+    await tester.pumpWidget(_harness((value) => context = value));
+    final ran = <String>[];
+
+    for (final pick in ['Undo', 'View']) {
+      Toast.show(
+        context,
+        'Moved to Archive',
+        action: 'Undo',
+        onAction: () => ran.add('Undo'),
+        secondAction: 'View',
+        onSecondAction: () => ran.add('View'),
+        onGone: () => ran.add('gone'),
+      );
+      await tester.pump();
+      expect(
+        tester.getRect(find.text('Undo')).right,
+        lessThan(tester.getRect(find.text('View')).left),
+      );
+      expect(
+        tester.getRect(find.text('View')).right,
+        lessThan(
+          tester.getRect(find.byKey(const ValueKey('toast-close'))).left,
+        ),
+      );
+      await tester.tap(find.text(pick));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.text('Moved to Archive'), findsNothing);
+    }
+    expect(ran, ['Undo', 'View']);
+  });
+
+  testWidgets('a toast with an action closes after eight seconds', (
     tester,
   ) async {
     late BuildContext context;
     await tester.pumpWidget(_harness((value) => context = value));
 
-    Toast.showProgress(context, 'Adding video…').error(
-      'big.mp4 (300 MB) is too big to add. Videos can be up to 25 MB. Try a '
-      'shorter clip.',
-      duration: Toast.longLifetime,
+    Toast.show(
+      context,
+      'Closed "Groceries"',
+      action: 'Reopen',
+      onAction: () {},
     );
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 5900));
-    expect(find.textContaining('is too big to add'), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 7900));
+    expect(find.text('Reopen'), findsOneWidget);
 
-    await tester.pump(const Duration(milliseconds: 400));
-    expect(find.textContaining('is too big to add'), findsNothing);
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(find.text('Reopen'), findsNothing);
+  });
+
+  group("a toast's countdown bar, part drained", () {
+    for (final (platform, name, size) in [
+      (TargetPlatform.macOS, 'desktop', const Size(480, 140)),
+      (TargetPlatform.iOS, 'phone', const Size(393, 140)),
+    ]) {
+      for (final dark in [false, true]) {
+        for (final undo in [false, true]) {
+          final look =
+              '${name}_${undo ? 'undo' : 'plain'}_'
+              '${dark ? 'dark' : 'light'}';
+          testWidgets('looks right as $look', (tester) async {
+            AppPlatform.debugTargetPlatformOverride = platform;
+            addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+            tester.view.devicePixelRatio = 1;
+            tester.view.physicalSize = size;
+            addTearDown(tester.view.reset);
+            late BuildContext context;
+            await tester.pumpWidget(
+              _harness(
+                (value) => context = value,
+                theme: dark ? KapyTheme.dark() : KapyTheme.light(),
+              ),
+            );
+
+            if (undo) {
+              Toast.show(
+                context,
+                'Note deleted',
+                action: 'Undo',
+                onAction: () {},
+              );
+            } else {
+              Toast.show(context, 'Copied 1,234');
+            }
+            await tester.pump();
+            await tester.pump(Duration(milliseconds: undo ? 3200 : 1200));
+
+            expect(
+              tester
+                  .widget<FractionallySizedBox>(
+                    find.byKey(const ValueKey('toast-countdown')),
+                  )
+                  .widthFactor,
+              closeTo(0.6, 0.02),
+            );
+            await expectLater(
+              find.byKey(const ValueKey('toast-repaint-boundary')),
+              matchesGoldenFile('goldens/toast_countdown_$look.png'),
+            );
+          });
+        }
+      }
+    }
+  });
+
+  group("a toast's countdown and close button", () {
+    final bar = find.byKey(const ValueKey('toast-countdown'));
+    final close = find.byKey(const ValueKey('toast-close'));
+
+    double left(WidgetTester tester) =>
+        tester.widget<FractionallySizedBox>(bar).widthFactor!;
+
+    testWidgets('a bar drains over the toast\'s time', (tester) async {
+      late BuildContext context;
+      await tester.pumpWidget(_harness((value) => context = value));
+
+      Toast.show(context, 'Copied');
+      await tester.pump();
+      expect(left(tester), 1);
+
+      await tester.pump(const Duration(milliseconds: 1500));
+      expect(left(tester), closeTo(0.5, 0.02));
+
+      await tester.pump(const Duration(milliseconds: 1000));
+      expect(left(tester), closeTo(1 / 6, 0.02));
+    });
+
+    testWidgets('a waiting toast has no bar, and a close button', (
+      tester,
+    ) async {
+      late BuildContext context;
+      await tester.pumpWidget(_harness((value) => context = value));
+
+      final progress = Toast.showProgress(context, 'Adding image…');
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 30));
+
+      expect(bar, findsNothing);
+      expect(find.text('Adding image…'), findsOneWidget);
+      await tester.tap(close);
+      await tester.pump();
+      expect(find.text('Adding image…'), findsNothing);
+
+      progress.success('Image added');
+      await tester.pump();
+      expect(find.text('Image added'), findsOneWidget);
+      await tester.pump(Toast.plainLifetime);
+    });
+
+    testWidgets('the × closes it at once', (tester) async {
+      late BuildContext context;
+      await tester.pumpWidget(_harness((value) => context = value));
+
+      Toast.show(context, 'Copied');
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      await tester.tap(close);
+      await tester.pump();
+
+      expect(find.text('Copied'), findsNothing);
+    });
+
+    testWidgets('the × is named for a screen reader and has a tooltip', (
+      tester,
+    ) async {
+      late BuildContext context;
+      final handle = tester.ensureSemantics();
+      await tester.pumpWidget(_harness((value) => context = value));
+
+      Toast.show(context, 'Copied');
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      final named = <SemanticsNode>[];
+      bool collect(SemanticsNode node) {
+        if (node.label == 'Close' && node.flagsCollection.isButton) {
+          named.add(node);
+        }
+        node.visitChildren(collect);
+        return true;
+      }
+
+      collect(
+        tester
+            .binding
+            .renderViews
+            .first
+            .owner!
+            .semanticsOwner!
+            .rootSemanticsNode!,
+      );
+      expect(named, hasLength(1));
+      expect(
+        tester
+            .widget<Tooltip>(
+              find.descendant(of: close, matching: find.byType(Tooltip)),
+            )
+            .message,
+        'Close',
+      );
+      handle.dispose();
+    });
+
+    testWidgets('the × closes a toast with an action as its time up does', (
+      tester,
+    ) async {
+      late BuildContext context;
+      await tester.pumpWidget(_harness((value) => context = value));
+      var gone = 0;
+      var undone = 0;
+
+      Toast.show(
+        context,
+        'Note deleted',
+        action: 'Undo',
+        onAction: () => undone++,
+        onGone: () => gone++,
+      );
+      await tester.pump();
+      await tester.tap(close);
+      await tester.pump();
+
+      expect(find.text('Note deleted'), findsNothing);
+      expect((gone, undone), (1, 0));
+    });
+
+    testWidgets('Undo still works up to the close', (tester) async {
+      late BuildContext context;
+      await tester.pumpWidget(_harness((value) => context = value));
+      var gone = 0;
+      var undone = 0;
+
+      Toast.show(
+        context,
+        'Note deleted',
+        action: 'Undo',
+        onAction: () => undone++,
+        onGone: () => gone++,
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 4900));
+      await tester.tap(find.text('Undo'));
+      await tester.pump();
+
+      expect(find.text('Note deleted'), findsNothing);
+      expect((undone, gone), (1, 0));
+    });
+
+    testWidgets('the pointer on it holds the bar, and it goes on after', (
+      tester,
+    ) async {
+      late BuildContext context;
+      await tester.pumpWidget(_harness((value) => context = value));
+
+      Toast.show(context, 'Copied');
+      await tester.pump();
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: Offset.zero);
+      addTearDown(mouse.removePointer);
+      await tester.pump(const Duration(milliseconds: 1500));
+      await mouse.moveTo(tester.getCenter(find.text('Copied')));
+      await tester.pump();
+      final held = left(tester);
+
+      await tester.pump(const Duration(seconds: 30));
+      expect(find.text('Copied'), findsOneWidget);
+      expect(left(tester), held);
+
+      await mouse.moveTo(Offset.zero);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 1400));
+      expect(find.text('Copied'), findsOneWidget);
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(find.text('Copied'), findsNothing);
+    });
+
+    testWidgets('focus on the × holds the bar, and it goes on after', (
+      tester,
+    ) async {
+      late BuildContext context;
+      await tester.pumpWidget(_harness((value) => context = value));
+
+      Toast.show(context, 'Copied');
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 1500));
+      Focus.of(
+        tester.element(
+          find.descendant(of: close, matching: find.byType(KapyIcon)),
+        ),
+      ).requestFocus();
+      await tester.pump();
+      expect(FocusManager.instance.primaryFocus!.hasPrimaryFocus, isTrue);
+      final held = left(tester);
+
+      await tester.pump(const Duration(seconds: 30));
+      expect(find.text('Copied'), findsOneWidget);
+      expect(left(tester), held);
+
+      FocusManager.instance.primaryFocus!.unfocus();
+      await tester.pump();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 1400));
+      expect(find.text('Copied'), findsOneWidget);
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(find.text('Copied'), findsNothing);
+    });
+
+    testWidgets('with motion turned down there is no bar, and the toast '
+        'still closes on time', (tester) async {
+      tester.platformDispatcher.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures(disableAnimations: true);
+      addTearDown(
+        tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+      );
+      late BuildContext context;
+      await tester.pumpWidget(_harness((value) => context = value));
+
+      Toast.show(context, 'Copied');
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 1500));
+      expect(bar, findsNothing);
+
+      await tester.pump(const Duration(milliseconds: 1400));
+      expect(find.text('Copied'), findsOneWidget);
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(find.text('Copied'), findsNothing);
+    });
+
+    testWidgets('a long result stays five seconds, less than an action', (
+      tester,
+    ) async {
+      late BuildContext context;
+      await tester.pumpWidget(_harness((value) => context = value));
+
+      Toast.showProgress(context, 'Adding video…').error(
+        'big.mp4 (300 MB) is too big to add. Videos can be up to 25 MB. Try a '
+        'shorter clip.',
+        long: true,
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 4900));
+      expect(find.textContaining('is too big to add'), findsOneWidget);
+
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(find.textContaining('is too big to add'), findsNothing);
+    });
+
+    testWidgets('with a screen reader on, a toast with an action stays until '
+        'its action or × is used, and a plain one keeps its time', (
+      tester,
+    ) async {
+      tester.platformDispatcher.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures(accessibleNavigation: true);
+      addTearDown(
+        tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+      );
+      late BuildContext context;
+      await tester.pumpWidget(_harness((value) => context = value));
+      var gone = 0;
+
+      Toast.show(
+        context,
+        'Note deleted',
+        action: 'Undo',
+        onAction: () {},
+        onGone: () => gone++,
+      );
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 60));
+      expect(find.text('Note deleted'), findsOneWidget);
+      expect(bar, findsNothing);
+      expect(gone, 0);
+
+      await tester.tap(close);
+      await tester.pump();
+      expect(find.text('Note deleted'), findsNothing);
+      expect(gone, 1);
+
+      Toast.show(context, 'Copied');
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 3100));
+      expect(find.text('Copied'), findsNothing);
+    });
+  });
+
+  testWidgets('with the pointer on it a notice waits, and goes its time '
+      'after the pointer leaves', (tester) async {
+    late BuildContext context;
+    await tester.pumpWidget(_harness((value) => context = value));
+
+    Toast.show(
+      context,
+      'Closed "Groceries"',
+      action: 'Reopen',
+      onAction: () {},
+    );
+    await tester.pump();
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: Offset.zero);
+    addTearDown(mouse.removePointer);
+    await tester.pump(const Duration(seconds: 2));
+    await mouse.moveTo(tester.getCenter(find.text('Reopen')));
+    await tester.pump();
+
+    await tester.pump(const Duration(seconds: 30));
+    expect(find.text('Reopen'), findsOneWidget);
+
+    await mouse.moveTo(Offset.zero);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 5900));
+    expect(find.text('Reopen'), findsOneWidget, reason: '6 of 8 s left');
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(find.text('Reopen'), findsNothing);
+  });
+
+  testWidgets('with focus on Reopen a notice waits, and goes its time after '
+      'focus leaves', (tester) async {
+    late BuildContext context;
+    await tester.pumpWidget(_harness((value) => context = value));
+
+    Toast.show(
+      context,
+      'Closed "Groceries"',
+      action: 'Reopen',
+      onAction: () {},
+    );
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 2));
+    Focus.of(tester.element(find.text('Reopen'))).requestFocus();
+    await tester.pump();
+    expect(FocusManager.instance.primaryFocus, isNotNull);
+
+    await tester.pump(const Duration(seconds: 30));
+    expect(find.text('Reopen'), findsOneWidget);
+
+    FocusManager.instance.primaryFocus!.unfocus();
+    await tester.pump();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 5900));
+    expect(find.text('Reopen'), findsOneWidget, reason: '6 of 8 s left');
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(find.text('Reopen'), findsNothing);
   });
 
   testWidgets('an Undo toast stays its full time with animations turned off', (
@@ -92,7 +538,7 @@ void main() {
 
     Toast.show(context, 'Removed Priya', action: 'Undo', onAction: () {});
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 3900));
+    await tester.pump(const Duration(milliseconds: 7900));
     expect(find.text('Undo'), findsOneWidget);
 
     await tester.pump(const Duration(milliseconds: 200));
@@ -135,7 +581,7 @@ void main() {
       findsNothing,
     );
 
-    await tester.pump(const Duration(seconds: 2));
+    await tester.pump(Toast.plainLifetime + const Duration(milliseconds: 100));
     expect(find.text('Export ready'), findsNothing);
   });
 
@@ -271,10 +717,10 @@ void main() {
         (box.decoration! as BoxDecoration).borderRadius,
         BorderRadius.circular(12),
       );
-      expect(box.padding, const EdgeInsets.fromLTRB(16, 12, 8, 12));
+      expect(box.padding, const EdgeInsets.fromLTRB(16, 4, 4, 4));
       expect(tester.widget<KapyIcon>(icon).icon, KapyIcons.archiveOutlined);
       expect(tester.getTopLeft(icon).dx, card.left + 0.75 + 16);
-      expect(tester.getTopRight(action).dx, card.right - 0.75 - 8);
+      expect(tester.getTopRight(action).dx, card.right - 0.75 - 4 - 44);
       expect(
         tester.getCenter(icon).dy,
         moreOrLessEquals(tester.getCenter(action).dy, epsilon: 0.5),
@@ -532,10 +978,7 @@ void main() {
       (box.decoration! as BoxDecoration).borderRadius,
       BorderRadius.circular(999),
     );
-    expect(
-      box.padding,
-      const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-    );
+    expect(box.padding, const EdgeInsets.fromLTRB(10, 8, 8, 8));
     expect(tester.getSize(surface).height, 45.5);
     expect(tester.getSize(surface).width, lessThan(200));
     final glyph = tester.widget<KapyIcon>(

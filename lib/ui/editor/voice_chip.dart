@@ -11,6 +11,7 @@ import '../../core/theme.dart';
 import '../../data/note_attachment.dart';
 import '../../speech/moments.dart' show formatVoiceDuration;
 import '../context_menu.dart';
+import 'card_mover.dart';
 import 'note_image_layout.dart';
 import 'placeholder_scale.dart';
 
@@ -107,6 +108,11 @@ const _touchMetrics = _CardMetrics(
 const _transcribing = 'Transcribing…';
 const _summarising = 'Summarising…';
 
+/// What a recording says while its noise comes off: how far along where the
+/// line has room for the widest count, and without it where it has not.
+const _removingNoise = 'Removing noise…';
+String _removingNoiseAt(int percent) => 'Removing noise · $percent%';
+
 /// What the chip says about a recording beyond the recording itself.
 enum VoiceChipState {
   /// Nothing more is coming — no account, or transcription is off.
@@ -179,6 +185,7 @@ class NoteVoiceChip extends StatefulWidget {
     this.onOpen,
     this.onRemove,
     this.onSeekFraction,
+    this.moves,
   });
 
   final NoteVoiceRef ref;
@@ -199,6 +206,9 @@ class NoteVoiceChip extends StatefulWidget {
   final VoidCallback? onOpen;
   final VoidCallback? onRemove;
   final ValueChanged<double>? onSeekFraction;
+
+  /// Null where the recording does not have its line to itself.
+  final CardMoves? moves;
 
   /// Whether the recording goes by its summary's title.
   bool get _titled =>
@@ -290,6 +300,10 @@ class _NoteVoiceChipState extends State<NoteVoiceChip> {
   Widget build(BuildContext context) {
     final chip = widget;
     final card = _gestures(context, _card(context));
+    final actions = {
+      ...?chip.moves?.semanticsActions,
+      const CustomSemanticsAction(label: 'Remove voice note'): ?chip.onRemove,
+    };
     return Semantics(
       label: [
         chip._name,
@@ -299,12 +313,7 @@ class _NoteVoiceChipState extends State<NoteVoiceChip> {
       ].join(', '),
       hint: chip._openHint,
       button: true,
-      customSemanticsActions: chip.onRemove == null
-          ? null
-          : {
-              const CustomSemanticsAction(label: 'Remove voice note'):
-                  chip.onRemove!,
-            },
+      customSemanticsActions: actions.isEmpty ? null : actions,
       child: Padding(
         padding: const EdgeInsets.only(bottom: noteImageGap),
         child: AppPlatform.hasPointer
@@ -331,11 +340,16 @@ class _NoteVoiceChipState extends State<NoteVoiceChip> {
     final metrics = touch ? _touchMetrics : _pointerMetrics;
     final removable = chip.onRemove != null && !touch;
     final lit = chip.onOpen != null && (_hovered || _pressed);
-    final removing =
-        chip._status == null &&
-        (NoiseRemovalScope.maybeOf(context)?.stateOf(chip.ref.hash).isBusy ??
-            false);
-    final status = removing ? 'Removing noise…' : chip._status;
+    final noise = chip._status == null
+        ? NoiseRemovalScope.maybeOf(context)?.stateOf(chip.ref.hash)
+        : null;
+    final removing = noise?.isBusy ?? false;
+    final counting = removing && noise!.stage == NoiseStage.removing;
+    final status = counting
+        ? _removingNoiseAt((noise.progress * 100).floor())
+        : removing
+        ? _removingNoise
+        : chip._status;
     final statusStyle = _style(
       palette,
       metrics.lineSize,
@@ -383,6 +397,7 @@ class _NoteVoiceChipState extends State<NoteVoiceChip> {
                     metrics,
                     touch ? status : null,
                     statusStyle,
+                    counting: counting,
                   ),
                 ),
                 _playerLine(
@@ -407,13 +422,16 @@ class _NoteVoiceChipState extends State<NoteVoiceChip> {
   /// length, so there it sits at the end of this line instead, at least 2
   /// after the arrow's box: the box is mostly air on that side, so the arrow
   /// still reads 7 clear of the words, and the longest status fits a 320
-  /// card.
+  /// card. A run of Remove noise that is [counting] shows how far along it
+  /// is only where its widest count fits beside the name, so the line keeps
+  /// one form for the whole run and never cuts a number.
   Widget _nameLine(
     CalcPalette palette,
     _CardMetrics metrics,
     String? status,
-    TextStyle statusStyle,
-  ) {
+    TextStyle statusStyle, {
+    required bool counting,
+  }) {
     final name = Text(
       widget._name,
       maxLines: 1,
@@ -449,35 +467,56 @@ class _NoteVoiceChipState extends State<NoteVoiceChip> {
     }
     return ExcludeSemantics(
       child: LayoutBuilder(
-        builder: (context, constraints) => Row(
-          crossAxisAlignment: CrossAxisAlignment.baseline,
-          textBaseline: TextBaseline.alphabetic,
-          children: [
-            ConstrainedBox(
-              constraints: BoxConstraints(maxWidth: constraints.maxWidth),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
+        builder: (context, constraints) {
+          String shown = status;
+          if (counting) {
+            final widest = TextPainter(
+              text: TextSpan(
+                style: DefaultTextStyle.of(context).style,
                 children: [
-                  Flexible(child: name),
-                  arrow,
+                  TextSpan(text: widget._name, style: name.style),
+                  TextSpan(text: _removingNoiseAt(100), style: statusStyle),
                 ],
               ),
-            ),
-            Expanded(
-              child: Padding(
-                padding: const EdgeInsets.only(left: 2),
-                child: Text(
-                  status,
-                  maxLines: 1,
-                  softWrap: false,
-                  overflow: TextOverflow.ellipsis,
-                  textAlign: TextAlign.end,
-                  style: statusStyle,
+              textDirection: Directionality.of(context),
+              textScaler: MediaQuery.textScalerOf(context),
+              maxLines: 1,
+            )..layout();
+            if (widest.width + 3 + metrics.chevron + 2 > constraints.maxWidth) {
+              shown = _removingNoise;
+            }
+            widest.dispose();
+          }
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.baseline,
+            textBaseline: TextBaseline.alphabetic,
+            children: [
+              ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: constraints.maxWidth),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Flexible(child: name),
+                    arrow,
+                  ],
                 ),
               ),
-            ),
-          ],
-        ),
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.only(left: 2),
+                  child: Text(
+                    shown,
+                    maxLines: 1,
+                    softWrap: false,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.end,
+                    style: statusStyle,
+                  ),
+                ),
+              ),
+            ],
+          );
+        },
       ),
     );
   }
@@ -682,23 +721,26 @@ class _NoteVoiceChipState extends State<NoteVoiceChip> {
         Listener(
           onPointerDown: (event) =>
               _pressOnControl = event.pointer == _controlPointer,
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTapDown: opens
-                ? (_) {
-                    if (!_pressOnControl) _setPressed(true);
-                  }
-                : null,
-            onTapUp: opens ? (_) => _setPressed(false) : null,
-            onTapCancel: opens ? () => _setPressed(false) : null,
-            onTap: chip.onOpen,
-            onSecondaryTapDown: chip.onRemove == null
+          child: CardMover(
+            moves: chip.moves,
+            onMenu: chip.onRemove == null
                 ? null
-                : (details) => _showMenu(context, details.globalPosition),
-            onLongPressStart: chip.onRemove == null
-                ? null
-                : (details) => _showMenu(context, details.globalPosition),
-            child: child,
+                : (position) => _showMenu(context, position),
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTapDown: opens
+                  ? (_) {
+                      if (!_pressOnControl) _setPressed(true);
+                    }
+                  : null,
+              onTapUp: opens ? (_) => _setPressed(false) : null,
+              onTapCancel: opens ? () => _setPressed(false) : null,
+              onTap: chip.onOpen,
+              onSecondaryTapDown: chip.onRemove == null
+                  ? null
+                  : (details) => _showMenu(context, details.globalPosition),
+              child: child,
+            ),
           ),
         ),
       ),
@@ -725,12 +767,22 @@ class _NoteVoiceChipState extends State<NoteVoiceChip> {
     final choice = await showKapyContextMenu<String>(
       context: context,
       globalPosition: position,
-      items: const [
-        PopupMenuItem(value: 'open', height: 36, child: Text('Open')),
-        PopupMenuItem(value: 'remove', height: 36, child: Text('Remove')),
+      items: [
+        const PopupMenuItem(value: 'open', height: 36, child: Text('Open')),
+        if (widget.moves?.up != null)
+          const PopupMenuItem(value: 'up', height: 36, child: Text('Move up')),
+        if (widget.moves?.down != null)
+          const PopupMenuItem(
+            value: 'down',
+            height: 36,
+            child: Text('Move down'),
+          ),
+        const PopupMenuItem(value: 'remove', height: 36, child: Text('Remove')),
       ],
     );
     if (choice == 'open') widget.onOpen?.call();
+    if (choice == 'up') widget.moves?.up?.call();
+    if (choice == 'down') widget.moves?.down?.call();
     if (choice == 'remove') widget.onRemove?.call();
   }
 }
@@ -886,7 +938,7 @@ class _Waveform extends StatelessWidget {
         onSeekFraction == null ? null : 'Skip to a point',
         GestureDetector(
           behavior: HitTestBehavior.opaque,
-          onTapDown: onSeekFraction == null
+          onTapUp: onSeekFraction == null
               ? null
               : (details) => onSeekFraction!(
                   (details.localPosition.dx / constraints.maxWidth).clamp(

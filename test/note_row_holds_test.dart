@@ -81,9 +81,9 @@ void main() {
     );
   }
 
-  testWidgets("a phone row's third line holds what the note holds, 5 under "
-      'the preview: 14 pt icons in T3, each 6 from its 12.5/16 words, '
-      'items 12 apart', (tester) async {
+  testWidgets("a phone row's third line holds what the note holds, 4 under "
+      'the preview: 14 pt accent glyphs on 20 pt tinted tiles, each 8 from '
+      'its 12/20 words in T3, items 12 apart (2MF7-0)', (tester) async {
     await pumpRow(tester, morningPages());
     final palette = KapyTheme.darkPalette;
 
@@ -100,9 +100,10 @@ void main() {
       findsNothing,
       reason: 'the checklist moved off the preview',
     );
-    expect(tester.getTopLeft(holds).dy - tester.getBottomLeft(preview).dy, 5);
-    expect(tester.getSize(holds).height, 16);
+    expect(tester.getTopLeft(holds).dy - tester.getBottomLeft(preview).dy, 4);
+    expect(tester.getSize(holds).height, 20);
 
+    final scheme = Theme.of(tester.element(holds)).colorScheme;
     final pie = find.descendant(of: holds, matching: find.byType(ChecklistPie));
     final tasks = find.descendant(of: holds, matching: find.text('0 of 1'));
     final mic = find.descendant(
@@ -110,23 +111,43 @@ void main() {
       matching: findKapyIcon(KapyIcons.micRounded),
     );
     final length = find.descendant(of: holds, matching: find.text('3:20'));
+    Finder tileOf(Finder glyph) =>
+        find.ancestor(of: glyph, matching: find.byType(Container)).first;
+    for (final glyph in [pie, mic]) {
+      final tile = tester.widget<Container>(tileOf(glyph));
+      final fill = tile.decoration! as BoxDecoration;
+      expect(tester.getSize(tileOf(glyph)), const Size(20, 20));
+      expect(fill.color, scheme.primaryContainer);
+      expect(fill.borderRadius, BorderRadius.circular(6));
+      expect(tester.getCenter(glyph), tester.getCenter(tileOf(glyph)));
+    }
+    expect(scheme.primaryContainer, const Color(0xFF2B1C12));
     expect(tester.getSize(pie), const Size(14, 14));
     expect(tester.getSize(mic), const Size(14, 14));
-    expect(tester.widget<KapyIcon>(mic).color, palette.textTertiary);
-    expect(tester.getTopLeft(tasks).dx - tester.getTopRight(pie).dx, 6);
-    expect(tester.getTopLeft(mic).dx - tester.getTopRight(tasks).dx, 12);
-    expect(tester.getTopLeft(length).dx - tester.getTopRight(mic).dx, 6);
+    expect(tester.widget<KapyIcon>(mic).color, palette.accentText);
+    expect(tester.widget<ChecklistPie>(pie).fill, palette.accentText);
+    expect(tester.widget<ChecklistPie>(pie).track, palette.accentText);
+    expect(tester.getTopLeft(tasks).dx - tester.getTopRight(tileOf(pie)).dx, 8);
+    expect(
+      tester.getTopLeft(tileOf(mic)).dx - tester.getTopRight(tasks).dx,
+      12,
+    );
+    expect(
+      tester.getTopLeft(length).dx - tester.getTopRight(tileOf(mic)).dx,
+      8,
+    );
     for (final words in [tasks, length]) {
       final style = tester.widget<Text>(words).style!;
       expect(style.fontFamily, AppFonts.ui);
-      expect(style.fontSize, 12.5);
-      expect(style.height, 16 / 12.5);
+      expect(style.fontSize, 12);
+      expect(style.height, 20 / 12);
       expect(style.color, palette.textTertiary);
     }
   });
 
-  testWidgets('a full phone row is 91 tall inside its hairlines: 12, the '
-      '22 title, 4, the 20 preview, 5, the 16 holds, 12', (tester) async {
+  testWidgets('a full phone row is 91 tall, 92 with the hairline over it, as '
+      '2MF7-0 draws it: 16, the 22 title, 2, the 20 preview, 4, the 20 holds, '
+      '7', (tester) async {
     await pumpRow(tester, morningPages());
     expect(tester.getSize(find.byType(NoteListRowFace)).height, 91);
   });
@@ -145,7 +166,7 @@ void main() {
     expect(find.text('For the call with Acme on Friday.'), findsOneWidget);
     expect(
       tester.getSize(find.byType(NoteListRowFace)).height,
-      12 + 22 + 4 + 20 + 12,
+      16 + 22 + 2 + 20 + 16,
     );
   });
 
@@ -294,14 +315,15 @@ void main() {
     );
     expect(tester.getTopLeft(typing).dx - tester.getTopRight(dot).dx, 6);
     final style = tester.widget<Text>(typing).style!;
-    expect(style.fontSize, 12.5);
-    expect(style.height, 16 / 12.5);
+    expect(style.fontSize, 12);
+    expect(style.height, 20 / 12);
     expect(style.color, palette.textSecondary);
-    expect(tester.getTopLeft(live).dx, NoteListRowFace.textStart(touch: true));
+    expect(tester.getTopLeft(live).dx, NoteListRowFace.textStart);
 
     final tasks = find.descendant(of: holds, matching: find.text('0 of 1'));
     final pie = find.descendant(of: holds, matching: find.byType(ChecklistPie));
-    expect(tester.getTopLeft(pie).dx - tester.getTopRight(live).dx, 12);
+    final tile = find.ancestor(of: pie, matching: find.byType(Container)).first;
+    expect(tester.getTopLeft(tile).dx - tester.getTopRight(live).dx, 12);
     expect(tasks, findsOne);
 
     final lock = find.descendant(
@@ -367,7 +389,7 @@ void main() {
       Note(id: 'packing', body: 'Packing list', createdAt: now, updatedAt: now);
 
   testWidgets('a title-only row with a bottom line goes straight from its '
-      'title to it, 5 under: 12, the 22 title, 5, the 16 line, 12', (
+      'title to it, 4 under: 16, the 22 title, 4, the 20 line, 7', (
     tester,
   ) async {
     await pumpRow(
@@ -379,14 +401,14 @@ void main() {
     );
     final title = find.text('Packing list');
     expect(holds, findsOne);
-    expect(tester.getTopLeft(holds).dy - tester.getBottomLeft(title).dy, 5);
+    expect(tester.getTopLeft(holds).dy - tester.getBottomLeft(title).dy, 4);
     expect(
       find.descendant(of: holds, matching: find.text('View only')),
       findsOne,
     );
     expect(
       tester.getSize(find.byType(NoteListRowFace)).height,
-      12 + 22 + 5 + 16 + 12,
+      16 + 22 + 4 + 20 + 7,
     );
   });
 
@@ -397,12 +419,13 @@ void main() {
     expect(tester.getRect(peopleStrip).right, 393 - 16);
     expect(
       tester.getSize(find.byType(NoteListRowFace)).height,
-      12 + 22 + 5 + 16 + 12,
+      16 + 22 + 4 + 16 + 7,
+      reason: 'the people are 16 tall, with no tile on their line',
     );
   });
 
-  testWidgets('a title-only row with no bottom line ends at its title: 12, '
-      'the 22 title, 12', (tester) async {
+  testWidgets('a title-only row with no bottom line ends at its title: 16, '
+      'the 22 title, 16', (tester) async {
     await pumpRow(tester, titleOnly());
     expect(holds, findsNothing);
     expect(
@@ -413,6 +436,6 @@ void main() {
       findsNWidgets(2),
       reason: 'the title and the time, with no empty preview line',
     );
-    expect(tester.getSize(find.byType(NoteListRowFace)).height, 12 + 22 + 12);
+    expect(tester.getSize(find.byType(NoteListRowFace)).height, 16 + 22 + 16);
   });
 }

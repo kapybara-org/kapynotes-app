@@ -42,9 +42,11 @@
 # Every file run again is listed in the job summary; a test that ran and
 # failed is never run again.
 # PHONE_APP, when set, names an app already built from
-# integration_test/phones.dart, as Phones' iOS job builds it: each file then
-# runs on that build instead of building one of its own, after the script
-# writes its name to PHONE_TEST_FILE, the file that build reads.
+# integration_test/phones.dart, as Phones' iOS and Android jobs build it: each
+# file then runs on that build instead of building one of its own, after the
+# script tells that build which test to run. On an iPhone simulator it writes
+# the name to PHONE_TEST_FILE, the file that build reads; on an emulator it sets
+# the system property debug.kapynotes.phone_test, which the build reads.
 #
 # On an Android emulator, a file whose run the emulator spoiled before its
 # tests finished (the app's VM Service refused or never answered, or the
@@ -60,7 +62,10 @@
 # Once the tests are over, the script shuts the emulator down itself and
 # exits with the tests' result. An emulator whose processes are still running
 # PHONE_SHUTDOWN_SECONDS (60) after it was told to shut down is killed, since
-# the step that started it waits for them all to end.
+# the step that started it waits for them all to end. The step also waits for
+# the script's output to close, so nothing the script starts may keep it open:
+# the adb server a restart leaves running is started without it, and a tee
+# still held open 10 seconds after the tests is stopped (KAP-557).
 set -u
 
 device=$1
@@ -80,8 +85,8 @@ wanted() {
   [[ -z ${PHONE_TESTS:-} || " $PHONE_TESTS " == *" $1 "* ]]
 }
 
-tests=(phone_v2 phone_back phone_format_bar phone_sharing phone_home kapy_ai_page kapy_ai_sheet kapy_ai_notice phone_keyboard phone_tasks phone_note_page phone_about phone_note_swipe phone_trash phone_voice_chip phone_voice_window phone_time_line phone_video phone_video_shrink phone_camera phone_page_turn phone_recap_story phone_note_open phone_recap_rail)
-phone_tests=" ${tests[*]} phone_remove_noise phone_recording_away phone_bar_android "
+tests=(phone_v2 phone_back phone_format_bar phone_sharing phone_home kapy_ai_page kapy_ai_sheet kapy_ai_notice phone_keyboard phone_cursor phone_tasks phone_note_page phone_about phone_note_swipe phone_trash phone_voice_chip phone_card_move phone_voice_window phone_time_line phone_video phone_video_shrink ai_media_native phone_camera phone_page_turn phone_recap_story phone_note_open phone_recap_rail phone_update_notice)
+phone_tests=" ${tests[*]} phone_reminders_refused phone_reminders phone_remove_noise phone_recording_away phone_bar_android "
 picked=
 set -f
 for name in ${PHONE_TESTS:-}; do
@@ -115,6 +120,7 @@ mkdir -p build/screenshots
 # with a run that's stopped, taking with it what flutter drive says on the way
 # out, such as "Error waiting for a debug connection".
 exec 3> >(tee -a "$log")
+tee_pid=$!
 
 # Adds a line to the progress file, after the time.
 note() {
@@ -144,6 +150,15 @@ finish() {
       note "the emulator didn't shut down, so it was killed"
       kill -KILL $pids 2>/dev/null
     fi
+  fi
+  exec 3>&-
+  for (( waited = 0; waited < 10; waited++ )); do
+    kill -0 "$tee_pid" 2>/dev/null || break
+    sleep 1
+  done
+  if kill -0 "$tee_pid" 2>/dev/null; then
+    echo "::warning::something the tests started still held their log open after they ended, so its tee was stopped"
+    kill "$tee_pid" 2>/dev/null
   fi
   note "done, exit $1"
   exit "$1"
@@ -182,7 +197,7 @@ hang_said() {
 # or ends the run.
 reconnect() {
   adb kill-server >/dev/null 2>&1
-  adb start-server >/dev/null 2>&1
+  adb start-server >/dev/null 2>&1 3>&-
   local waited=0
   until [[ $(adb -s "$device" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r') == 1 ]]; do
     if (( waited >= 240 )); then
@@ -228,7 +243,13 @@ drive() {
       sleep 0.1
     done
     : > "$log"
-    if [[ -n ${PHONE_APP:-} ]]; then echo "$1" > "$PHONE_TEST_FILE"; fi
+    if [[ -n ${PHONE_APP:-} ]]; then
+      if $android; then
+        adb -s "$device" shell setprop debug.kapynotes.phone_test "$1"
+      else
+        echo "$1" > "$PHONE_TEST_FILE"
+      fi
+    fi
     local stopped=false hang= connected=false size=0 now launched=
     note "$1_test.dart run $(( tries + 1 )) started"
     set -m
@@ -323,6 +344,18 @@ navbar() {
 for test in "${tests[@]}"; do
   drive "$test"
 done
+
+# Reminders, on an iPhone only: Android has none. An iPhone ends an app
+# whose permissions change while it runs, and flutter drive uninstalls the
+# app when a file ends, taking its permissions with it, so each file's are
+# set before it starts: refused, for the screen that points to Settings, then
+# allowed.
+if ! $android; then
+  xcrun simctl privacy "$device" revoke reminders com.kapybara.kapynotes || status=1
+  drive phone_reminders_refused
+  xcrun simctl privacy "$device" grant reminders com.kapybara.kapynotes || status=1
+  drive phone_reminders
+fi
 
 # The tests that record come last, phone_recording_away the very last: it
 # records, locks the phone and opens Settings over the app, none of which the

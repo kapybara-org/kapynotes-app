@@ -20,6 +20,7 @@ import 'kapy_ai/kapy_ai_conversation.dart' show KapyAiNotice;
 import 'kapy_ai/kapy_ai_markdown.dart';
 import 'kapy_ai/kapy_ai_parts.dart';
 import 'kapy_ai/kapy_ai_picker.dart';
+import 'pill_scroller.dart';
 import 'voice_translate_picker.dart';
 
 /// Kapy AI, for asking about one recording, and what its cards open.
@@ -561,33 +562,24 @@ class _VoiceAskState extends State<VoiceAsk> {
     if (starters.isEmpty && history.isEmpty) return const SizedBox.shrink();
     return SizedBox(
       height: widget.compact ? 44 : 34,
-      child: ShaderMask(
-        shaderCallback: (bounds) => LinearGradient(
-          colors: const [Colors.white, Colors.white, Colors.transparent],
-          stops: [0, 1 - 28 / bounds.width, 1],
-        ).createShader(bounds),
-        blendMode: BlendMode.dstIn,
-        child: ListView(
-          key: const ValueKey('voice-ask-starters'),
-          scrollDirection: Axis.horizontal,
-          padding: const EdgeInsets.only(right: 28),
-          children: [
-            if (history.isNotEmpty) ...[
-              _EarlierButton(compact: widget.compact, onPressed: _showEarlier),
-              if (starters.isNotEmpty)
-                Container(
-                  width: 1,
-                  margin: const EdgeInsets.fromLTRB(4, 9, 8, 9),
-                  color: palette.separator,
-                ),
-            ],
-            for (final starter in starters)
-              Padding(
-                padding: const EdgeInsets.only(right: 8),
-                child: Center(child: starter),
+      child: PillScroller(
+        scrollKey: const ValueKey('voice-ask-starters'),
+        children: [
+          if (history.isNotEmpty) ...[
+            _EarlierButton(compact: widget.compact, onPressed: _showEarlier),
+            if (starters.isNotEmpty)
+              Container(
+                width: 1,
+                margin: const EdgeInsets.fromLTRB(4, 9, 8, 9),
+                color: palette.separator,
               ),
           ],
-        ),
+          for (final (index, starter) in starters.indexed)
+            Padding(
+              padding: EdgeInsets.only(left: index == 0 ? 0 : 8),
+              child: Center(child: starter),
+            ),
+        ],
       ),
     );
   }
@@ -628,7 +620,7 @@ class _VoiceAskState extends State<VoiceAsk> {
               inputFormatters: [
                 LengthLimitingTextInputFormatter(instructionMaxChars),
               ],
-              cursorColor: palette.selectedBorder,
+              cursorColor: palette.accent,
               style: kapyText(13.5, 20, palette.textPrimary),
               decoration: InputDecoration.collapsed(
                 hintText: custom
@@ -772,7 +764,7 @@ class _VoiceAskState extends State<VoiceAsk> {
                     13.5,
                     19,
                     palette.textSecondary,
-                    weight: FontWeight.w600,
+                    weight: FontWeight.w500,
                   ),
                 )
               : Row(
@@ -795,7 +787,7 @@ class _VoiceAskState extends State<VoiceAsk> {
                           13.5,
                           19,
                           palette.textSecondary,
-                          weight: FontWeight.w600,
+                          weight: FontWeight.w500,
                         ),
                       ),
                     ),
@@ -820,7 +812,7 @@ class _VoiceAskState extends State<VoiceAsk> {
   ) {
     // A translation comes as one answer a part, each within a synced record.
     final text = translation == null
-        ? answer.text
+        ? answer.shown
         : stitchTranslation([
             for (final part in _answers(chat.messages)) part.text,
           ]);
@@ -939,7 +931,7 @@ class _VoiceAskState extends State<VoiceAsk> {
       children: [
         if (translation == null)
           KapyAiMarkdown(
-            answer.text,
+            answer.shown,
             sources: _ai!.linkSources(chat, answer),
             style: kapyText(14, 21, palette.textPrimary),
           )
@@ -1164,7 +1156,7 @@ class _VoiceAskState extends State<VoiceAsk> {
                     13.5,
                     19,
                     palette.textSecondary,
-                    weight: FontWeight.w600,
+                    weight: FontWeight.w500,
                   ),
                 ),
               ),
@@ -1215,15 +1207,7 @@ class _VoiceAskState extends State<VoiceAsk> {
               color: palette.textSecondary,
             ),
             const SizedBox(width: 8),
-            Text(
-              'Earlier',
-              style: kapyText(
-                13.5,
-                19,
-                palette.textSecondary,
-                weight: FontWeight.w600,
-              ),
-            ),
+            Text('Earlier', style: groupHeadingStyle(palette, line: 19)),
           ],
         ),
       ),
@@ -1489,7 +1473,7 @@ class _Moment extends StatelessWidget {
                         13,
                         18,
                         palette.accentText,
-                        weight: FontWeight.w600,
+                        weight: FontWeight.w500,
                       ).copyWith(
                         fontFeatures: const [FontFeature.tabularFigures()],
                       ),

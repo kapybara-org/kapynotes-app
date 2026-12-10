@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:kapy_notes/app.dart';
 import 'package:kapy_notes/billing/note_limit.dart';
 import 'package:kapy_notes/billing/plan_terms.dart';
+import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/data/layout_prefs.dart';
 import 'package:kapy_notes/data/local_store.dart';
@@ -20,7 +23,10 @@ import 'package:kapy_notes/sync/key_store.dart';
 import 'package:kapy_notes/sync/sync_state.dart';
 import 'package:kapy_notes/ui/editor/note_editor.dart';
 import 'package:kapy_notes/ui/sidebar.dart';
+import 'package:kapy_notes/ui/import/import_notes.dart';
+import 'package:kapy_notes/import/import_model.dart';
 
+import 'billing_fakes.dart';
 import '../sync/fake_server.dart';
 import '../kapy_icon_finder.dart';
 
@@ -48,6 +54,13 @@ void main() {
   late Account account;
   late List<Note> written;
 
+  // Every test runs on a Mac, Flutter's platform and the app's both (set in
+  // pumpOverTheLimit), whatever runs it, as the limit's screens were drawn:
+  // on Linux the account first asks the window's runner about the keyring,
+  // which nothing answers in a widget test, so it would stay restoring and
+  // the limit would never apply.
+  final onMac = TargetPlatformVariant.only(TargetPlatform.macOS);
+
   /// A signed-out device whose own fourteen days ran out a week ago, with
   /// seven notes: the two oldest are past the limit.
   Future<void> pumpOverTheLimit(
@@ -55,6 +68,8 @@ void main() {
     Size size = const Size(1100, 760),
     NoteDayStore? days,
   }) async {
+    AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
+    addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -120,6 +135,39 @@ void main() {
   NoteEditor editor(WidgetTester tester) =>
       tester.widget<NoteEditor>(find.byType(NoteEditor));
 
+  testWidgets('an import past the limit says what stays read-only', (
+    tester,
+  ) async {
+    await pumpOverTheLimit(tester);
+    account.billing = billingFor(FakeSession(), FakeBillingApi());
+
+    unawaited(
+      showImportNotes(
+        tester.element(find.byType(NoteEditor)),
+        notes: notes,
+        account: account,
+        dropped: const [
+          ImportInput('test/fixtures/import/evernote/Travel.enex'),
+        ],
+      ),
+    );
+    for (var i = 0; i < 60; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 10)),
+      );
+      await tester.pump(const Duration(milliseconds: 20));
+    }
+
+    expect(
+      find.text(
+        'You can edit 5 notes on Free. The other 2 you import can be read, '
+        'copied and exported.',
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('Upgrade to edit them all'), findsOneWidget);
+  }, variant: onMac);
+
   testWidgets('a note past the limit opens read-only, and says why', (
     tester,
   ) async {
@@ -152,7 +200,7 @@ void main() {
     expect(find.byKey(const ValueKey('note-limit-get-pro')), findsNothing);
     await tester.tap(find.text('OK'));
     await tester.pumpAndSettle();
-  });
+  }, variant: onMac);
 
   testWidgets('a note at the top of the list stays editable', (tester) async {
     await pumpOverTheLimit(tester);
@@ -161,7 +209,7 @@ void main() {
 
     expect(editor(tester).readOnly, isFalse);
     expect(find.text('Read-only on Free'), findsNothing);
-  });
+  }, variant: onMac);
 
   testWidgets('no new note starts over the limit, and it says what to do', (
     tester,
@@ -180,22 +228,35 @@ void main() {
     );
     await tester.tap(find.text('OK'));
     await tester.pumpAndSettle();
-  });
+  }, variant: onMac);
 
-  testWidgets('a day tapped over the limit gives the open note no day', (
-    tester,
-  ) async {
+  testWidgets("a day tapped over the limit shows its own page, whose New "
+      "note says why it can't and gives no note the day", (tester) async {
     final days = NoteDayStore(_MemoryStore());
     await pumpOverTheLimit(tester, size: const Size(1600, 900), days: days);
     final before = notes.allNotes.length;
     final now = DateTime.now();
-    final later = DateTime(now.year, now.month, now.day + 2);
+    // The first later day the week shows: how many it has room for depends
+    // on the widest day's label in this test's font.
+    final later =
+        [
+              for (var ahead = 1; ahead <= 3; ahead++)
+                DateTime(now.year, now.month, now.day + ahead),
+            ]
+            .map(
+              (day) => find.byKey(
+                ValueKey('day-strip-${day.year}-${day.month}-${day.day}'),
+              ),
+            )
+            .firstWhere((day) => day.evaluate().isNotEmpty);
 
-    await tester.tap(
-      find.byKey(
-        ValueKey('day-strip-${later.year}-${later.month}-${later.day}'),
-      ),
-    );
+    await tester.tap(later);
+    await tester.pumpAndSettle();
+    final newNote = find.byKey(const ValueKey('empty-new-note'));
+    expect(newNote, findsOneWidget, reason: 'the day shows its own page');
+    expect(find.text('Free keeps up to five notes'), findsNothing);
+
+    await tester.tap(newNote);
     await tester.pumpAndSettle();
 
     expect(notes.allNotes, hasLength(before));
@@ -203,7 +264,7 @@ void main() {
     expect(find.text('Free keeps up to five notes'), findsOneWidget);
     await tester.tap(find.text('OK'));
     await tester.pumpAndSettle();
-  });
+  }, variant: onMac);
 
   testWidgets('pinning a note past the limit makes it the editable one', (
     tester,
@@ -217,5 +278,5 @@ void main() {
     await tester.tap(find.byKey(ValueKey(written[0].id)));
     await tester.pumpAndSettle();
     expect(editor(tester).readOnly, isFalse);
-  });
+  }, variant: onMac);
 }

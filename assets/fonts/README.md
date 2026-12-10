@@ -67,6 +67,32 @@ Licenses: [`Geist-OFL.txt`](Geist-OFL.txt) (from vercel/geist-font),
 [`GeistPixel-OFL.txt`](GeistPixel-OFL.txt) (from
 [vercel/geist-pixel-font](https://github.com/vercel/geist-pixel-font))
 
+## Print fonts
+
+A printed note is a PDF, and a PDF can't set a variable font's weight, so
+`assets/fonts/print/` holds fixed-weight copies of the fonts above at the two
+weights a page uses, 400 and 600: Geist, Geist Italic, Geist Mono, Shantell
+Sans and Shantell Sans Italic. They're made from the variable files in this
+folder (Shantell's three other axes are already pinned there) and gzipped,
+because only printing reads them: ten files, 1,109,074 bytes in every install,
+unzipped when a note is printed (`lib/print/print_fonts.dart`). The Pixel
+font prints from `GeistPixel-Square.ttf` as it is. Same glyphs and the same
+licences as their variable sources. To regenerate:
+
+```sh
+pip install fonttools
+for f in Geist Geist-Italic GeistMono ShantellSans ShantellSans-Italic; do
+  for w in 400 600; do
+    fonttools varLib.instancer --static --update-name-table \
+      -o print/$f-$w.ttf $f-Variable.ttf wght=$w
+    gzip -9 -n print/$f-$w.ttf
+  done
+done
+```
+
+Regenerate them whenever a variable font here changes, or printed notes will
+use the old glyphs.
+
 ## Formula fonts
 
 Formulas written in TeX are drawn in KaTeX's fonts, which come with

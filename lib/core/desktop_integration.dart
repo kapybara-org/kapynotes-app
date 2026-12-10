@@ -232,6 +232,12 @@ class DesktopIntegration extends ChangeNotifier with WindowListener {
     unawaited(_applyAlwaysOnTop());
   }
 
+  /// The window's least size, through the runner on Linux (see
+  /// [LinuxDesktop.setMinimumSize]) and the plugin elsewhere.
+  Future<void> _setMinimumSize(Size size) => AppPlatform.isLinux
+      ? LinuxDesktop.setMinimumSize(size)
+      : windowManager.setMinimumSize(size);
+
   void _onZoomChanged() => unawaited(_applyZoom());
 
   /// Keeps the narrowest window as roomy inside as it is at 100%: the
@@ -253,7 +259,7 @@ class DesktopIntegration extends ChangeNotifier with WindowListener {
             );
       if (zoom != _appliedZoom) return;
       _minimumWindowSize = minimum;
-      await windowManager.setMinimumSize(minimum);
+      await _setMinimumSize(minimum);
       if (bounds.width >= minimum.width && bounds.height >= minimum.height) {
         return;
       }
@@ -549,15 +555,13 @@ class DesktopIntegration extends ChangeNotifier with WindowListener {
     _temporaryWindowResizeDepth++;
     var minimumWasRaised = false;
     try {
-      await windowManager.setMinimumSize(
-        Size(width, _minimumWindowSize.height),
-      );
+      await _setMinimumSize(Size(width, _minimumWindowSize.height));
       minimumWasRaised = true;
       await windowManager.setBounds(expandedBounds);
     } catch (error) {
       if (minimumWasRaised) {
         try {
-          await windowManager.setMinimumSize(_minimumWindowSize);
+          await _setMinimumSize(_minimumWindowSize);
         } catch (_) {}
       }
       _temporaryWindowResizeDepth--;
@@ -571,7 +575,7 @@ class DesktopIntegration extends ChangeNotifier with WindowListener {
       // Drop the borrowed minimum first, otherwise Windows quite correctly
       // refuses to put the narrow bounds back.
       try {
-        await windowManager.setMinimumSize(_minimumWindowSize);
+        await _setMinimumSize(_minimumWindowSize);
         await windowManager.setBounds(originalBounds);
       } catch (error) {
         debugPrint(
@@ -666,7 +670,10 @@ class DesktopIntegration extends ChangeNotifier with WindowListener {
   Future<void> _rememberWindowBounds() async {
     if (_temporaryWindowResizeDepth > 0) return;
     try {
-      if (await windowManager.isMaximized() ||
+      // Minimised, Windows parks a window at -32000,-32000, the size of its
+      // caption; a quit from the tray in that state would save that.
+      if (await windowManager.isMinimized() ||
+          await windowManager.isMaximized() ||
           await windowManager.isFullScreen()) {
         return;
       }

@@ -54,4 +54,25 @@ void main() {
     expect(record.unreadSeq, isNull);
     expect(record.unreadSpaceId, isNull);
   });
+
+  test('a record counts the changes it is told of, and packing it away is '
+      'not one (KAP-518)', () async {
+    final store = DocStore(
+      MemoryDocStorage(),
+      replica: 'writer',
+      maxHotRecords: 1,
+    );
+    await store.load();
+    final record = store.create('a', 'space');
+    final made = record.revision;
+    type(record.doc, 'hello');
+    store.markDirty('a');
+    expect(record.revision, made + 1);
+
+    store.create('b', 'space');
+    expect(record.isMaterialized, isFalse);
+    expect(record.doc.view.body, 'hello');
+    expect(record.revision, made + 1);
+    store.dispose();
+  });
 }

@@ -6,7 +6,6 @@ import 'dart:ui' as ui;
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:integration_test/integration_test.dart';
 import 'package:kapy_notes/calc/engine.dart';
 import 'package:kapy_notes/calc/highlight.dart';
 import 'package:kapy_notes/core/editor_font.dart';
@@ -16,12 +15,14 @@ import 'package:kapy_notes/data/blob_store.dart';
 import 'package:kapy_notes/data/local_store.dart';
 import 'package:kapy_notes/data/shortcut_prefs.dart';
 import 'package:kapy_notes/ui/editor/note_editor.dart';
+import 'package:kapy_notes/ui/editor/note_field.dart';
 import 'package:kapy_notes/ui/editor/video_shrink_card.dart';
 import 'package:kapy_notes/video/video_ingest.dart';
 import 'package:kapy_notes/video/video_shrink.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'keyboard_support.dart';
+import 'offline_binding.dart';
 import 'sample_video.dart';
 import 'sample_video_hard.dart';
 import 'sample_video_hlg.dart';
@@ -69,6 +70,9 @@ class _HeldShrinker implements VideoShrinker {
   }
 
   @override
+  Future<bool> canShrink(String path) async => true;
+
+  @override
   Future<void> cancel(String id) async {}
 
   @override
@@ -86,7 +90,7 @@ const _mb = 1024 * 1024;
 /// judged here. Then each state the note shows, light and dark, for the
 /// review.
 void main() {
-  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  offlineBinding();
 
   Future<File> sample([String base64 = sampleVideoBase64]) async {
     final folder = await Directory.systemTemp.createTemp('shrink-sample');
@@ -334,6 +338,10 @@ void main() {
       await tester.pump(const Duration(milliseconds: 400));
       expect(find.byType(VideoShrinkCard), findsNothing);
       expect(find.text('Stopped. Nothing was added.'), findsOneWidget);
+      expect(
+        tester.state<NoteFieldState>(find.byType(NoteField)).handlesWanted,
+        isFalse,
+      );
       await screenshot('video-shrink-stopped-$look', device: true);
       await tester.pump(const Duration(seconds: 5));
     });
@@ -387,6 +395,34 @@ void main() {
         findsOneWidget,
       );
       await screenshot('video-shrink-interrupted-$look', device: true);
+    });
+
+    testWidgets('a phone that cannot convert the video, $look', (tester) async {
+      final shrinker = _HeldShrinker();
+      final key = await open(tester, queueFor(shrinker, 312000), [
+        clip('IMG_0042.MOV', 312 * _mb),
+      ]);
+      unawaited(key.currentState!.pickAndInsertVideos());
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Add smaller copy'));
+      await tester.pumpAndSettle();
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 300)),
+      );
+      shrinker.fail(ShrinkFailure.unsupported);
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 300)),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.text(
+          'This phone can\'t make a smaller copy of this video. A shorter '
+          'clip, under 100 MB, goes in as it is.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('Try again'), findsNothing);
+      await screenshot('video-shrink-unsupported-$look', device: true);
     });
 
     testWidgets('no room on the phone, $look', (tester) async {

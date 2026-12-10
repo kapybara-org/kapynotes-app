@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/crdt/crdt.dart';
 import 'package:kapy_notes/data/note_attachment.dart';
@@ -6,6 +8,45 @@ import 'package:kapy_notes/data/note_format.dart';
 import 'helpers.dart';
 
 void main() {
+  group('a long insert', () {
+    test('goes as inserts small enough for one op each, which rebuild it '
+        'in any order', () {
+      final doc = NoteDoc(replica: 'a');
+      final other = NoteDoc(replica: 'b');
+      other.apply(type(doc, 'Shopping\nThe end'));
+
+      // Four code units a repeat, so the first cut falls inside the emoji.
+      final paste = '😀漢a' * 40000;
+      final ops = type(doc, 'Shopping\n${paste}The end');
+      final inserts = [
+        for (final op in ops)
+          if ((op! as List)[0] == 'i') op,
+      ];
+      expect(inserts.length, greaterThan(1));
+      for (final op in ops) {
+        expect(
+          utf8.encode(jsonEncode(op)).length,
+          lessThanOrEqualTo(NoteDoc.maxOpBytes),
+        );
+      }
+
+      final wire = jsonDecode(utf8.decode(utf8.encode(jsonEncode(ops))));
+      other.apply((wire as List).reversed.toList());
+      expect(other.text, doc.text);
+      expect(other.toSnapshot()['nodes'], doc.toSnapshot()['nodes']);
+    });
+
+    test('just under the cut is one insert, just over is two', () {
+      final maxRun = (NoteDoc.maxOpBytes - 256) ~/ 6;
+      for (final (length, pieces) in [(maxRun, 1), (maxRun + 1, 2)]) {
+        final doc = NoteDoc(replica: 'a');
+        type(doc, 'ab');
+        final ops = type(doc, 'a${'x' * length}b');
+        expect(ops.where((op) => (op! as List)[0] == 'i'), hasLength(pieces));
+      }
+    });
+  });
+
   group('local edits', () {
     test('typing, deleting and replacing reproduce the body', () {
       final doc = NoteDoc(replica: 'a');

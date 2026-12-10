@@ -1,0 +1,637 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:kapy_notes/crdt/text_diff.dart';
+import 'package:kapy_notes/data/blob_store.dart';
+import 'package:kapy_notes/data/note.dart';
+import 'package:kapy_notes/data/note_attachment.dart';
+import 'package:kapy_notes/data/note_days.dart';
+import 'package:kapy_notes/mcp/mcp_library.dart';
+import 'package:kapy_notes/mcp/mcp_tools.dart';
+
+import 'mcp_test_helpers.dart';
+
+class _Media implements McpMedia {
+  final words = <String, String>{};
+  final pictures = <String, Uint8List>{};
+  Uint8List? drawn;
+
+  @override
+  Future<String?> fileText(NoteFileRef file) async => words[file.hash];
+
+  @override
+  Future<Uint8List?> picture(NoteImageRef image) async => pictures[image.hash];
+
+  @override
+  Future<Uint8List?> drawing(Note note) async => drawn;
+}
+
+void main() {
+  late McpFixture f;
+  late NoteDayStore days;
+  late _Media media;
+  late Set<String> editable;
+  late bool hiddenReady;
+  late McpLibrary library;
+  late McpTools tools;
+
+  setUp(() async {
+    final blobs = await Directory.systemTemp.createTemp('mcp-blobs');
+    addTearDown(() => blobs.delete(recursive: true));
+    f = McpFixture(blobs: BlobStore(directory: blobs));
+    await f.tags.load();
+    await f.folders.load();
+    days = NoteDayStore(McpTestStore());
+    media = _Media();
+    editable = {};
+    hiddenReady = true;
+    library = McpLibrary(
+      notes: f.notes,
+      engine: () => f.engine,
+      tags: f.tags,
+      folders: f.folders,
+      days: days,
+      media: media,
+      canCreate: () => true,
+      isLocked: (note) => f.locked.contains(note.id),
+      canEditShared: (note) => editable.contains(note.id),
+      sharedBy: (_) => 'Asha',
+      hiddenReady: () async => hiddenReady,
+      displayTime: (instant) => instant.toUtc(),
+    );
+    tools = McpTools(library);
+  });
+
+  Future<McpToolResult> call(
+    String name,
+    Map<String, Object?> args, {
+    McpLevel level = McpLevel.change,
+  }) => tools.call(name, args, level: level);
+
+  Future<Map<String, Object?>> ok(
+    String name,
+    Map<String, Object?> args,
+  ) async {
+    final result = await call(name, args);
+    expect(result.error, isNull, reason: '$name: ${result.error}');
+    return result.output!;
+  }
+
+  Future<String> refused(String name, Map<String, Object?> args) async {
+    final result = await call(name, args);
+    expect(result.output, isNull, reason: name);
+    return result.error!;
+  }
+
+  Future<List<String>> ids(Map<String, Object?> args) async => [
+    for (final note in (await ok('list_notes', args))['notes']! as List)
+      (note as Map)['id']! as String,
+  ];
+
+  group('schemas', () {
+    test('every tool is described fully and closed to unknown fields', () {
+      final all = McpTools.all;
+      expect(all.map((tool) => tool['name']).toSet(), hasLength(all.length));
+      for (final tool in all) {
+        final name = tool['name'];
+        expect(tool['title'], isA<String>(), reason: '$name');
+        expect(
+          (tool['description']! as String).length,
+          greaterThan(30),
+          reason: '$name',
+        );
+        final input = tool['inputSchema']! as Map;
+        expect(input['type'], 'object', reason: '$name');
+        expect(input['additionalProperties'], isFalse, reason: '$name');
+        for (final key in input['required'] as List) {
+          expect((input['properties']! as Map).keys, contains(key));
+        }
+        expect((tool['outputSchema']! as Map)['type'], 'object');
+        final hints = tool['annotations']! as Map;
+        expect(hints['openWorldHint'], isFalse, reason: '$name');
+        if (McpTools.removingTools.contains(name)) {
+          expect(hints['destructiveHint'], isTrue, reason: '$name');
+        }
+      }
+      expect(jsonEncode(all), isNot(contains('Allow changes')));
+    });
+
+    test('a read-only app is offered only tools marked read-only', () {
+      for (final tool in tools.definitions(level: McpLevel.read)) {
+        expect((tool['annotations']! as Map)['readOnlyHint'], isTrue);
+      }
+      expect(
+        tools.definitions(level: McpLevel.change),
+        hasLength(McpTools.all.length),
+      );
+    });
+
+    test('a summary carries every field its schema requires', () async {
+      final note = (await ok('read_note', {'id': f.plain}))['note']! as Map;
+      final listed = McpTools.all.first['outputSchema']! as Map;
+      final items =
+          ((listed['properties']! as Map)['notes']! as Map)['items']! as Map;
+      expect(note.keys, containsAll(items['required']! as List));
+    });
+  });
+
+  group('Recently deleted', () {
+    test('delete moves a note there, never deletes it, and undoes', () async {
+      final before = f.notes.byId(f.plain)!.body;
+      final result = await call('delete_note', {'id': f.plain});
+      expect(result.error, isNull);
+      expect(f.notes.byId(f.plain)!.isTrashed, isTrue);
+      expect(f.notes.byId(f.plain)!.body, before);
+      expect(f.notes.dirtyNotes.map((n) => n.id), contains(f.plain));
+      expect(await ids({}), isNot(contains(f.plain)));
+      expect(await ids({'in': 'recently_deleted'}), [f.plain]);
+      expect(await refused('read_note', {'id': f.plain}), McpLibrary.notFound);
+      expect(result.activity, 'Moved “Trip budget” to Recently deleted');
+      expect(result.undo!.possible(), isTrue);
+      result.undo!.run();
+      expect(f.notes.byId(f.plain)!.isTrashed, isFalse);
+      expect(result.undo!.possible(), isFalse);
+    });
+
+    test('restore puts a note back, and its undo deletes it again', () async {
+      await ok('delete_note', {'id': f.plain});
+      final result = await call('restore_note', {'id': f.plain});
+      expect(result.error, isNull);
+      expect(f.notes.byId(f.plain)!.isTrashed, isFalse);
+      expect(await ids({}), contains(f.plain));
+      result.undo!.run();
+      expect(f.notes.byId(f.plain)!.isTrashed, isTrue);
+    });
+
+    test('shared, Hidden and unknown notes are refused', () async {
+      expect(
+        await refused('delete_note', {'id': f.shared}),
+        'Notes in shared spaces can’t be deleted from here.',
+      );
+      expect(
+        await refused('delete_note', {'id': f.hidden}),
+        McpLibrary.notFound,
+      );
+      expect(
+        await refused('restore_note', {'id': f.plain}),
+        'No note with that id in Recently deleted.',
+      );
+      f.notes.trashAll([f.hidden]);
+      expect(
+        await refused('restore_note', {'id': f.hidden}),
+        'No note with that id in Recently deleted.',
+      );
+      expect(await ids({'in': 'recently_deleted'}), isEmpty);
+    });
+  });
+
+  group('Hidden Notes', () {
+    test('a note can be hidden, after which it is gone from here', () async {
+      final result = await call('hide_note', {'id': f.plain});
+      expect(result.error, isNull);
+      expect(result.undo, isNull);
+      expect(f.notes.byId(f.plain)!.isHidden, isTrue);
+      expect(await refused('read_note', {'id': f.plain}), McpLibrary.notFound);
+      expect(await refused('hide_note', {'id': f.plain}), McpLibrary.notFound);
+      for (final place in [
+        'notes',
+        'archive',
+        'notes_and_archive',
+        'recently_deleted',
+      ]) {
+        expect(await ids({'in': place}), isNot(contains(f.plain)));
+      }
+    });
+
+    test('nothing is hidden before Hidden Notes is set up here', () async {
+      hiddenReady = false;
+      expect(
+        await refused('hide_note', {'id': f.plain}),
+        startsWith('Hidden Notes isn’t set up on this computer yet.'),
+      );
+      expect(f.notes.byId(f.plain)!.isHidden, isFalse);
+    });
+
+    test('shared and archived notes aren’t hidden', () async {
+      expect(
+        await refused('hide_note', {'id': f.shared}),
+        'Notes in shared spaces can’t be hidden.',
+      );
+      expect(
+        await refused('hide_note', {'id': f.archived}),
+        'Archived notes can’t be hidden.',
+      );
+    });
+
+    test(
+      'no tool reads, finds, changes or brings back a Hidden note',
+      () async {
+        const lists = {
+          'list_notes',
+          'list_tasks',
+          'list_tags',
+          'list_folders',
+          'manage_tag',
+          'manage_folder',
+          'create_note',
+        };
+        for (final tool in McpTools.all) {
+          final name = tool['name']! as String;
+          if (lists.contains(name)) continue;
+          final result = await call(name, {
+            'id': f.hidden,
+            'note_id': f.hidden,
+            'task_id': '${f.hidden}~x~0',
+            'title': 'x',
+            'text': 'x',
+            'day': '2026-12-01',
+            'pinned': true,
+            'done': true,
+            'voice_id': 'x',
+            'edits': [
+              {'find': 'x', 'replacement': 'y'},
+            ],
+          });
+          expect(result.output, isNull, reason: name);
+        }
+        expect(f.notes.byId(f.hidden)!.isHidden, isTrue);
+        expect(f.notes.byId(f.hidden)!.body, 'Secret diary\nnothing to see');
+        final tasks =
+            (await ok('list_tasks', {'status': 'all'}))['tasks']! as List;
+        expect(jsonEncode(tasks), isNot(contains(f.hidden)));
+      },
+    );
+  });
+
+  group('days', () {
+    test('a note moves to another day, is found there, and undoes', () async {
+      final result = await call('set_note_day', {
+        'id': f.plain,
+        'day': '2026-11-03',
+      });
+      expect(result.error, isNull);
+      expect(days.dayOf(f.plain), DateTime(2026, 11, 3));
+      expect((result.output!['note']! as Map)['day'], '2026-11-03');
+      expect(await ids({'from': '2026-11-01', 'to': '2026-11-05'}), [f.plain]);
+      expect(result.activity, 'Moved “Trip budget” to 2026-11-03');
+      result.undo!.run();
+      expect(days.dayOf(f.plain), isNull);
+    });
+
+    test('null takes the day away, and a bad day is refused', () async {
+      await ok('set_note_day', {'id': f.plain, 'day': '2026-11-03'});
+      final cleared = await call('set_note_day', {'id': f.plain, 'day': null});
+      expect(days.dayOf(f.plain), isNull);
+      cleared.undo!.run();
+      expect(days.dayOf(f.plain), DateTime(2026, 11, 3));
+      expect(
+        await refused('set_note_day', {'id': f.plain, 'day': '2026-02-30'}),
+        'day is a day as YYYY-MM-DD.',
+      );
+      expect(
+        await refused('set_note_day', {'id': f.plain}),
+        'day is required.',
+      );
+      expect(
+        await refused('set_note_day', {'id': f.archived, 'day': '2026-11-03'}),
+        'Archived notes can’t be moved to another day.',
+      );
+    });
+  });
+
+  group('duplicate_note', () {
+    test('copies words, tags and folder; its undo deletes the copy', () async {
+      final trip = f.tags.create('Trip')!;
+      f.tags.addTag(f.plain, trip.id);
+      final folder = f.folders.create('Plans')!;
+      f.folders.file([f.plain], folder.id);
+      final result = await call('duplicate_note', {
+        'id': f.plain,
+        'title': 'Trip budget copy',
+      });
+      expect(result.error, isNull);
+      final copy = result.output!['note']! as Map;
+      final id = copy['id']! as String;
+      expect(id, isNot(f.plain));
+      expect(copy['title'], 'Trip budget copy');
+      expect(copy['tags'], ['Trip']);
+      expect(copy['folder_id'], folder.id);
+      expect(
+        f.notes.byId(id)!.body,
+        f.notes
+            .byId(f.plain)!
+            .body
+            .replaceFirst('Trip budget', 'Trip budget copy'),
+      );
+      expect(f.notes.dirtyNotes.map((n) => n.id), contains(id));
+      result.undo!.run();
+      expect(f.notes.byId(id)!.isTrashed, isTrue);
+      expect(f.notes.byId(f.plain)!.isTrashed, isFalse);
+    });
+
+    test('a copy uploads its files again under itself', () async {
+      final hash = await f.notes.blobs.put(
+        Uint8List.fromList(utf8.encode('lease')),
+        extension: 'pdf',
+      );
+      final id = f.notes.create(body: 'Docs', authored: false).id;
+      const body = 'Docs\n\uFFFC';
+      f.notes.updateForAssistant(
+        id,
+        body,
+        diffTexts('Docs', body),
+        attachments: [
+          NoteFileRef(
+            offset: 5,
+            hash: hash,
+            key: Uint8List(32),
+            mime: 'application/pdf',
+            bytes: 5,
+            name: 'Lease.pdf',
+            attachmentId: 'srv-1',
+          ),
+        ],
+      );
+      final copy = (await ok('duplicate_note', {'id': id}))['note']! as Map;
+      final ref = f.notes.byId(copy['id']! as String)!.attachments.single;
+      expect(ref.hash, hash);
+      expect(ref.attachmentId, isNull);
+      expect(f.notes.byId(id)!.attachments.single.attachmentId, 'srv-1');
+    });
+
+    test('a note whose files aren’t here yet isn’t copied', () async {
+      final id = f.notes.create(body: 'Docs', authored: false).id;
+      const body = 'Docs\n\uFFFC';
+      f.notes.updateForAssistant(
+        id,
+        body,
+        diffTexts('Docs', body),
+        attachments: [
+          NoteImageRef(
+            offset: 5,
+            hash: 'notheremissing',
+            key: Uint8List(32),
+            mime: 'image/png',
+            width: 10,
+            height: 10,
+            bytes: 100,
+            attachmentId: 'srv-2',
+          ),
+        ],
+      );
+      final before = f.notes.notes.length;
+      final result = await call('duplicate_note', {'id': id});
+      expect(result.error, contains('aren’t all on this computer'));
+      expect(f.notes.notes.length, before);
+    });
+
+    test('a shared note is copied as the person’s own', () async {
+      final copy =
+          (await ok('duplicate_note', {'id': f.shared}))['note']! as Map;
+      final note = f.notes.byId(copy['id']! as String)!;
+      expect(note.isShared, isFalse);
+      expect(note.body, 'Team plan\n☐ Ship it');
+      expect(copy['can_change'], isTrue);
+    });
+  });
+
+  group('shared notes', () {
+    const viewOnly = 'This note is shared with the person to view only.';
+
+    test('a note shared to view only reads, and refuses changes', () async {
+      final read = await ok('read_note', {'id': f.shared});
+      expect(read['body'], startsWith('Team plan'));
+      expect((read['note']! as Map)['shared_by'], 'Asha');
+      expect((read['note']! as Map)['can_change'], isFalse);
+      expect(read['read_only'], viewOnly);
+      expect(
+        await refused('append_to_note', {'id': f.shared, 'text': 'x'}),
+        viewOnly,
+      );
+      expect(f.notes.byId(f.shared)!.body, 'Team plan\n☐ Ship it');
+    });
+
+    test('a note the person may change takes changes, which undo', () async {
+      editable.add(f.shared);
+      final result = await call('append_to_note', {
+        'id': f.shared,
+        'text': 'Launch Friday',
+      });
+      expect(result.error, isNull);
+      expect(
+        f.notes.byId(f.shared)!.body,
+        'Team plan\n☐ Ship it\nLaunch Friday',
+      );
+      result.undo!.run();
+      expect(f.notes.byId(f.shared)!.body, 'Team plan\n☐ Ship it');
+    });
+
+    test('Kapy AI’s library still treats every shared note as read-only', () {
+      editable.add(f.shared);
+      expect(
+        f.library.readOnlyReason(f.notes.byId(f.shared)!),
+        'Notes in shared spaces are read-only here.',
+      );
+    });
+
+    test('shared: true and false narrow the list', () async {
+      expect(await ids({'shared': true}), [f.shared]);
+      expect(await ids({'shared': false}), isNot(contains(f.shared)));
+    });
+  });
+
+  group('search filters', () {
+    test('tasks, tags, folders and kind narrow the list', () async {
+      final done = f.notes
+          .create(body: 'Errands\n☑ Post office', authored: false)
+          .id;
+      final none = f.notes.create(body: 'Ideas\nno boxes', authored: false).id;
+      expect(await ids({'tasks': 'open'}), containsAll([f.plain, f.shared]));
+      expect(await ids({'tasks': 'open'}), isNot(contains(done)));
+      expect(await ids({'tasks': 'all_done'}), [done]);
+      expect(await ids({'tasks': 'none'}), containsAll([none, f.drawing]));
+      expect(await ids({'kind': 'drawing'}), [f.drawing]);
+
+      final a = f.tags.create('A')!;
+      final b = f.tags.create('B')!;
+      f.tags.addTag(f.plain, a.id);
+      f.tags.addTag(f.plain, b.id);
+      f.tags.addTag(done, a.id);
+      expect(
+        await ids({
+          'tags': ['A', 'B'],
+        }),
+        [f.plain],
+      );
+
+      final top = f.folders.create('Top')!;
+      final inner = f.folders.create('Inner', parentId: top.id)!;
+      f.folders.file([none], inner.id);
+      expect(await ids({'folder_id': top.id}), [none]);
+      expect(
+        await refused('list_notes', {'folder_id': 'missing'}),
+        'No folder with that id.',
+      );
+      expect(
+        await refused('list_notes', {'tasks': 'some'}),
+        'tasks is open, all_done, any or none.',
+      );
+    });
+
+    test('list_tasks narrows by the notes they are in', () async {
+      final tag = f.tags.create('Work')!;
+      f.tags.addTag(f.shared, tag.id);
+      final tasks =
+          (await ok('list_tasks', {
+                'tags': ['Work'],
+              }))['tasks']!
+              as List;
+      expect([for (final t in tasks) (t as Map)['text']], ['Ship it']);
+    });
+  });
+
+  group('read_attachment', () {
+    String withFiles() {
+      final id = f.notes.create(body: 'Docs', authored: false).id;
+      const body = 'Docs\n\uFFFC\n\uFFFC';
+      f.notes.updateForAssistant(
+        id,
+        body,
+        diffTexts('Docs', body),
+        attachments: [
+          NoteFileRef(
+            offset: 5,
+            hash: 'pdfhash',
+            key: Uint8List(32),
+            mime: 'application/pdf',
+            bytes: 1000,
+            name: 'Lease.pdf',
+          ),
+          NoteImageRef(
+            offset: 7,
+            hash: 'pichash',
+            key: Uint8List(32),
+            mime: 'image/png',
+            width: 10,
+            height: 10,
+            bytes: 100,
+          ),
+        ],
+      );
+      return id;
+    }
+
+    test('reads a file’s words', () async {
+      final id = withFiles();
+      media.words['pdfhash'] = 'Rent is due on the first.';
+      final read = await ok('read_note', {'id': id});
+      expect(((read['attachments']! as List).first as Map)['index'], 0);
+      final file = await ok('read_attachment', {'note_id': id, 'index': 0});
+      expect(file['name'], 'Lease.pdf');
+      expect(file['text'], 'Rent is due on the first.');
+      expect(file['next_offset'], isNull);
+    });
+
+    test('shows a picture beside the answer', () async {
+      final id = withFiles();
+      media.pictures['pichash'] = Uint8List.fromList([0xFF, 0xD8, 0xFF, 1]);
+      final result = await call('read_attachment', {'note_id': id, 'index': 1});
+      final response = McpTools.response(result);
+      final content = response['content']! as List;
+      expect((content.last as Map)['type'], 'image');
+      expect((content.last as Map)['mimeType'], 'image/jpeg');
+      expect(
+        (response['structuredContent']! as Map).containsKey('picture'),
+        isFalse,
+      );
+    });
+
+    test('a drawing can be seen; what can’t be read says so', () async {
+      media.drawn = Uint8List.fromList([0x89, 0x50, 0x4E, 0x47]);
+      final drawing = await call('read_attachment', {'note_id': f.drawing});
+      final content = McpTools.response(drawing)['content']! as List;
+      expect((content.last as Map)['mimeType'], 'image/png');
+      final id = withFiles();
+      expect(
+        await refused('read_attachment', {'note_id': id, 'index': 0}),
+        'Kapy Notes can’t read the words in that file.',
+      );
+      expect(
+        await refused('read_attachment', {'note_id': id, 'index': 9}),
+        'That note has no attachment at that index.',
+      );
+      expect(
+        await refused('read_attachment', {'note_id': f.hidden, 'index': 0}),
+        McpLibrary.notFound,
+      );
+    });
+  });
+
+  group('undo', () {
+    test('create_note, set_task_done, edit_task and draw each undo', () async {
+      final created = await call('create_note', {'title': 'Groceries'});
+      final id = (created.output!['note']! as Map)['id']! as String;
+      created.undo!.run();
+      expect(f.notes.byId(id)!.isTrashed, isTrue);
+
+      final tasks =
+          (await ok('list_tasks', {'note_id': f.plain}))['tasks']! as List;
+      final taxi = (tasks.single as Map)['id'];
+      final ticked = await call('set_task_done', {
+        'task_id': taxi,
+        'done': true,
+      });
+      expect(f.notes.byId(f.plain)!.body, contains('☑ Book taxi'));
+      ticked.undo!.run();
+      expect(f.notes.byId(f.plain)!.body, contains('☐ Book taxi'));
+
+      final before = f.notes.byId(f.plain)!.body;
+      final removed = await call('edit_task', {
+        'task_id': taxi,
+        'remove': true,
+      });
+      expect(f.notes.byId(f.plain)!.body, isNot(contains('Book taxi')));
+      removed.undo!.run();
+      expect(f.notes.byId(f.plain)!.body, before);
+
+      final drawn = await call('draw', {
+        'note_id': f.drawing,
+        'add': [
+          {
+            'kind': 'rect',
+            'points': [
+              [0, 0],
+              [10, 10],
+            ],
+          },
+        ],
+      });
+      expect(f.notes.byId(f.drawing)!.drawing!.elements, hasLength(1));
+      drawn.undo!.run();
+      expect(f.notes.byId(f.drawing)!.drawing!.elements, isEmpty);
+    });
+
+    test('show_answers hides and shows the calculator, and undoes', () async {
+      final result = await call('update_note', {
+        'id': f.plain,
+        'show_answers': false,
+      });
+      expect(f.notes.calculationsHidden(f.plain), isTrue);
+      expect(result.activity, 'Hid answers in “Trip budget”');
+      result.undo!.run();
+      expect(f.notes.calculationsHidden(f.plain), isFalse);
+    });
+  });
+
+  test('a read-only app can use every read tool and no other', () async {
+    for (final name in McpTools.writeTools) {
+      final result = await call(name, {'id': f.plain}, level: McpLevel.read);
+      expect(result.error, contains('can only read'), reason: name);
+    }
+    expect(f.notes.byId(f.plain)!.isTrashed, isFalse);
+    final read = await call('read_note', {'id': f.plain}, level: McpLevel.read);
+    expect(read.error, isNull);
+  });
+}

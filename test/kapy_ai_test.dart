@@ -1,16 +1,23 @@
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/gestures.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hugeicons/hugeicons.dart';
+import 'package:kapy_notes/ai/kapy_actions.dart';
 import 'package:kapy_notes/ai/kapy_ai.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/theme.dart';
+import 'package:kapy_notes/recaps/recap_period.dart';
 import 'package:kapy_notes/ui/back_forward.dart';
 import 'package:kapy_notes/ui/kapy_ai/kapy_ai_chats.dart';
 import 'package:kapy_notes/ui/kapy_ai/kapy_ai_conversation.dart';
 import 'package:kapy_notes/ui/kapy_ai/kapy_ai_markdown.dart';
 import 'package:kapy_notes/ui/kapy_ai/kapy_ai_panel.dart';
+import 'package:kapy_notes/ui/kapy_ai/kapy_ai_parts.dart';
 import 'package:kapy_notes/ui/kapy_ai/punycode.dart';
+import 'package:kapy_notes/ui/page_toolbar.dart';
+import 'package:kapy_notes/ui/side_panel.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'fake_kapy_ai.dart';
@@ -47,6 +54,8 @@ KapyMessage _answer(
   KapyModel? model = FakeKapyAi.appleIntelligence,
   List<KapyNoteRef> read = const [],
   int matching = 0,
+  List<String> leftOut = const [],
+  int? credits,
 }) => KapyMessage(
   id: 'a',
   role: KapyRole.assistant,
@@ -55,6 +64,8 @@ KapyMessage _answer(
   read: read,
   matching: matching,
   model: model,
+  leftOut: leftOut,
+  credits: credits,
 );
 
 const _codexConnected = KapyAccountState(
@@ -90,6 +101,7 @@ KapyAiPanel _panel(
   VoidCallback? onSignIn,
   VoidCallback? onUpgrade,
   Map<String, String> titles = const {'n1': 'Trip budget'},
+  Set<String> archived = const {},
   void Function(String)? onOpenNote,
   bool compact = false,
   bool inSheet = false,
@@ -98,7 +110,10 @@ KapyAiPanel _panel(
   controller: controller,
   compact: compact,
   inSheet: inSheet,
-  noteTitle: (id) => titles[id],
+  noteOf: (id) => switch (titles[id]) {
+    final title? => (title: title, archived: archived.contains(id)),
+    null => null,
+  },
   onOpenNote: onOpenNote ?? (_) {},
   onManageAccounts: onManage ?? () {},
   onSignIn: onSignIn,
@@ -193,6 +208,465 @@ void main() {
       expect(ai.calls, ['ask:What did I budget?:n1']);
     });
 
+    testWidgets('a screen reader hears each answer once as it lands, and '
+        'tells questions from answers', (tester) async {
+      final semantics = tester.ensureSemantics();
+      final ai = FakeKapyAi()
+        ..set(
+          current: _chat(
+            'c1',
+            'Packing',
+            messages: [
+              _question('What is left to pack?'),
+              _answer('The **rain jacket** and the adapter.'),
+            ],
+          ),
+        );
+      final controller = KapyAiPanelController()..open();
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(_harness(_panel(ai, controller)));
+      expect(tester.takeAnnouncements(), isEmpty);
+      expect(
+        find.bySemanticsLabel(RegExp(r'^You asked\nWhat is left to pack\?')),
+        findsOneWidget,
+      );
+      expect(
+        find.bySemanticsLabel(RegExp(r'^Kapy AI answered\n')),
+        findsOneWidget,
+      );
+
+      ai.set(answering: true);
+      await tester.pump();
+      expect(
+        tester.getSemantics(find.byKey(const ValueKey('kapy-ai-thinking'))),
+        matchesSemantics(label: 'Reading your notes…', isLiveRegion: true),
+      );
+
+      ai.set(
+        answering: false,
+        current: _chat(
+          'c1',
+          'Packing',
+          messages: [
+            _question('What is left to pack?'),
+            _answer('The **rain jacket** and the adapter.'),
+            _question('And the chargers?'),
+            KapyMessage(
+              id: 'a2',
+              role: KapyRole.assistant,
+              text: 'Both chargers are in the `Tech` note.',
+              at: _now,
+            ),
+          ],
+        ),
+      );
+      await tester.pump();
+      expect(
+        tester.takeAnnouncements(),
+        contains(
+          isAccessibilityAnnouncement(
+            'Kapy AI answered. Both chargers are in the Tech note.',
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(tester.takeAnnouncements(), isEmpty);
+      semantics.dispose();
+    });
+
+    test('an answer is spoken as it reads, and a long one in part, cut at '
+        'a word', () {
+      KapyMessage said(String text, {KapyEnd? end}) => KapyMessage(
+        id: 'a',
+        role: KapyRole.assistant,
+        text: text,
+        at: _now,
+        end: end,
+      );
+      final spoken = kapySpokenAnswer(said(List.filled(80, 'word').join(' ')));
+      expect(spoken, startsWith('Kapy AI answered. word word'));
+      expect(spoken, endsWith('word…'));
+      expect(spoken.length, lessThan(330));
+
+      expect(
+        kapySpokenAnswer(
+          said(
+            'Costs, see [the sheet](https://example.com/s):\n\n'
+            '| Item | Cost |\n|:---|---:|\n| Hotel | 285 |\n\n'
+            '- **Food** 250\n1. Tram',
+          ),
+        ),
+        'Kapy AI answered. Costs, see the sheet: Item, Cost. Hotel, 285. '
+        'Food 250. Tram.',
+      );
+      expect(
+        kapySpokenAnswer(said('Still to pack', end: KapyEnd.stopped)),
+        'Kapy AI stopped. Still to pack.',
+      );
+      expect(
+        kapySpokenAnswer(said('Still to pack', end: KapyEnd.cut)),
+        'Kapy AI was cut off. Still to pack.',
+      );
+      expect(
+        kapySpokenAnswer(said('', end: KapyEnd.stopped)),
+        'Kapy AI stopped',
+      );
+    });
+
+    testWidgets('a notice that holds up the question is a live region, so '
+        'it is heard as it comes', (tester) async {
+      final semantics = tester.ensureSemantics();
+      final ai = FakeKapyAi()
+        ..set(
+          current: _chat(
+            'c1',
+            'Trip',
+            messages: [_question('What did I budget?')],
+          ),
+          pending: const KapyOffline(),
+        );
+      final controller = KapyAiPanelController()..open();
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(_harness(_panel(ai, controller)));
+      final live = find.byWidgetPredicate(
+        (widget) =>
+            widget is Semantics && (widget.properties.liveRegion ?? false),
+      );
+      expect(
+        find.descendant(of: live, matching: find.byType(KapyAiNotice)),
+        findsOneWidget,
+      );
+      semantics.dispose();
+    });
+
+    testWidgets('the latest answer offers its next steps, each asked in one '
+        'tap, and none while it is still answering', (tester) async {
+      final ai = FakeKapyAi()
+        ..set(
+          current: _chat(
+            'c1',
+            'Packing',
+            messages: [
+              _question('What is left to pack?'),
+              _answer('Still to pack:\n- rain jacket\n- adapter'),
+            ],
+          ),
+        );
+      final controller = KapyAiPanelController()..open(noteId: 'n1');
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(_harness(_panel(ai, controller)));
+
+      final followUps = find.byKey(const ValueKey('kapy-ai-follow-ups'));
+      expect(
+        find.descendant(of: followUps, matching: find.text('Add as tasks')),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('Add as tasks'));
+      await tester.pump();
+      expect(ai.calls, ['ask:Add these to this note as tasks.:n1']);
+
+      ai.set(answering: true);
+      await tester.pump();
+      expect(followUps, findsNothing);
+    });
+
+    testWidgets('a next step leaves what is typed in the field', (
+      tester,
+    ) async {
+      final ai = FakeKapyAi()
+        ..set(
+          current: _chat(
+            'c1',
+            'Packing',
+            messages: [
+              _question('What is left to pack?'),
+              _answer('Still to pack:\n- rain jacket\n- adapter'),
+            ],
+          ),
+        );
+      final controller = KapyAiPanelController()..open(noteId: 'n1');
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(_harness(_panel(ai, controller)));
+
+      await tester.enterText(
+        find.byKey(const ValueKey('kapy-ai-field')),
+        'And the chargers?',
+      );
+      await tester.pump();
+      await tester.tap(find.text('Add as tasks'));
+      await tester.pump();
+
+      expect(ai.calls, ['ask:Add these to this note as tasks.:n1']);
+      expect(controller.composer.text, 'And the chargers?');
+    });
+
+    testWidgets('an answer stopped part way draws as finished, and copies '
+        'as it shows', (tester) async {
+      String? copied;
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        (call) async {
+          if (call.method == 'Clipboard.setData') {
+            copied = (call.arguments as Map)['text'] as String;
+          }
+          return null;
+        },
+      );
+      addTearDown(
+        () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          SystemChannels.platform,
+          null,
+        ),
+      );
+      final ai = FakeKapyAi()
+        ..set(
+          current: _chat(
+            'c1',
+            'Packing',
+            messages: [
+              _question('What is left to pack?'),
+              KapyMessage(
+                id: 'a',
+                role: KapyRole.assistant,
+                text: 'Still to pack:\n- the **rain jac',
+                at: _now,
+                model: FakeKapyAi.appleIntelligence,
+                end: KapyEnd.stopped,
+              ),
+            ],
+          ),
+        );
+      final controller = KapyAiPanelController()..open();
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(_harness(_panel(ai, controller)));
+
+      expect(find.textContaining('**'), findsNothing);
+      expect(
+        find.textContaining('rain jac', findRichText: true),
+        findsOneWidget,
+      );
+      await tester.tap(find.byKey(const ValueKey('kapy-ai-copy')));
+      await tester.pump();
+      expect(copied, 'Still to pack:\n- the **rain jac**');
+      await tester.pump(const Duration(seconds: 5));
+    });
+
+    testWidgets('an answer stopped before any words shows only its Stopped '
+        'line', (tester) async {
+      final ai = FakeKapyAi()
+        ..set(
+          current: _chat(
+            'c1',
+            'Costs',
+            messages: [
+              _question('What did it cost?'),
+              KapyMessage(
+                id: 'a',
+                role: KapyRole.assistant,
+                text: '| Item | Cost |\n| -',
+                at: _now,
+                model: FakeKapyAi.appleIntelligence,
+                end: KapyEnd.stopped,
+              ),
+            ],
+          ),
+        );
+      final controller = KapyAiPanelController()..open(noteId: 'n1');
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(_harness(_panel(ai, controller)));
+
+      expect(find.textContaining('Stopped'), findsOneWidget);
+      expect(find.textContaining('Item'), findsNothing);
+      expect(find.byKey(const ValueKey('kapy-ai-copy')), findsNothing);
+      expect(find.byKey(const ValueKey('kapy-ai-add-to-note')), findsNothing);
+    });
+
+    testWidgets('the chat’s words select and copy, questions and answers '
+        'alike, and its buttons and lines stay out', (tester) async {
+      String? copied;
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        (call) async {
+          if (call.method == 'Clipboard.setData') {
+            copied = (call.arguments as Map)['text'] as String;
+          }
+          return null;
+        },
+      );
+      addTearDown(
+        () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          SystemChannels.platform,
+          null,
+        ),
+      );
+      final ai = FakeKapyAi()
+        ..set(
+          current: _chat(
+            'c1',
+            'Packing',
+            messages: [
+              _question('What is left to pack?'),
+              _answer('The rain jacket and the adapter.'),
+            ],
+          ),
+        );
+      final controller = KapyAiPanelController()..open();
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(_harness(_panel(ai, controller)));
+
+      final question = find.text('What is left to pack?');
+      final answer = find.textContaining('rain jacket', findRichText: true);
+      final mouse = await tester.startGesture(
+        tester.getTopLeft(question) + const Offset(1, 2),
+        kind: PointerDeviceKind.mouse,
+      );
+      await tester.pump();
+      await mouse.moveTo(tester.getBottomRight(answer) + const Offset(40, 0));
+      await tester.pump();
+      await mouse.up();
+      await tester.pumpAndSettle();
+      final modifier = defaultTargetPlatform == TargetPlatform.macOS
+          ? LogicalKeyboardKey.metaLeft
+          : LogicalKeyboardKey.controlLeft;
+      await tester.sendKeyDownEvent(modifier);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyC);
+      await tester.sendKeyUpEvent(modifier);
+      await tester.pumpAndSettle();
+
+      expect(copied, contains('What is left to pack?'));
+      expect(copied, contains('The rain jacket and the adapter.'));
+      expect(copied, isNot(contains('Copy')));
+      expect(copied, isNot(contains('Read')));
+    }, variant: TargetPlatformVariant.desktop());
+
+    testWidgets('a chat copies a line to each question, answer and list '
+        'item, as it reads', (tester) async {
+      String? copied;
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        (call) async {
+          if (call.method == 'Clipboard.setData') {
+            copied = (call.arguments as Map)['text'] as String;
+          }
+          return null;
+        },
+      );
+      addTearDown(
+        () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          SystemChannels.platform,
+          null,
+        ),
+      );
+      final ai = FakeKapyAi()
+        ..set(
+          current: _chat(
+            'c1',
+            'Packing',
+            messages: [
+              _question('What is left to pack?'),
+              _answer('Two things.\n\n- the rain jacket\n- the adapter'),
+            ],
+          ),
+        );
+      final controller = KapyAiPanelController()..open();
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(_harness(_panel(ai, controller)));
+
+      final click = await tester.startGesture(
+        tester.getCenter(find.textContaining('Two things', findRichText: true)),
+        kind: PointerDeviceKind.mouse,
+      );
+      await click.up();
+      await tester.pumpAndSettle();
+      final modifier = defaultTargetPlatform == TargetPlatform.macOS
+          ? LogicalKeyboardKey.metaLeft
+          : LogicalKeyboardKey.controlLeft;
+      await tester.sendKeyDownEvent(modifier);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyA);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyC);
+      await tester.sendKeyUpEvent(modifier);
+      await tester.pumpAndSettle();
+
+      expect(
+        copied,
+        'What is left to pack?\nTwo things.\n• the rain jacket\n• the adapter',
+      );
+    }, variant: TargetPlatformVariant.desktop());
+
+    testWidgets('a chat copies no chip picked for a question, no line of '
+        'what Kapy AI remembered and no line of what it left out', (
+      tester,
+    ) async {
+      String? copied;
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        (call) async {
+          if (call.method == 'Clipboard.setData') {
+            copied = (call.arguments as Map)['text'] as String;
+          }
+          return null;
+        },
+      );
+      addTearDown(
+        () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          SystemChannels.platform,
+          null,
+        ),
+      );
+      final ai = FakeKapyAi()
+        ..set(
+          current: _chat(
+            'c1',
+            'Packing',
+            messages: [
+              KapyMessage(
+                id: 'q',
+                role: KapyRole.user,
+                text: 'What is left to pack?',
+                at: _now,
+                mentions: const [
+                  KapyMention(
+                    kind: KapyMentionKind.day,
+                    id: '2026-12-05',
+                    label: 'Yesterday',
+                  ),
+                ],
+              ),
+              _answer(
+                'Two things.',
+                leftOut: const [
+                  'Left out 4 pictures. Kapy AI looks at up to 8 in one answer.',
+                ],
+              ),
+            ],
+          ),
+        )
+        ..memoryNotes['q'] = const KapyMemoryNote(remembered: ['I pack light']);
+      final controller = KapyAiPanelController()..open();
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(_harness(_panel(ai, controller)));
+      expect(find.text('Yesterday'), findsOneWidget);
+      expect(find.textContaining('Remembered'), findsOneWidget);
+      expect(find.byKey(const ValueKey('kapy-ai-left-out')), findsOneWidget);
+
+      final click = await tester.startGesture(
+        tester.getCenter(find.textContaining('Two things', findRichText: true)),
+        kind: PointerDeviceKind.mouse,
+      );
+      await click.up();
+      await tester.pumpAndSettle();
+      final modifier = defaultTargetPlatform == TargetPlatform.macOS
+          ? LogicalKeyboardKey.metaLeft
+          : LogicalKeyboardKey.controlLeft;
+      await tester.sendKeyDownEvent(modifier);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyA);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyC);
+      await tester.sendKeyUpEvent(modifier);
+      await tester.pumpAndSettle();
+
+      expect(copied, 'What is left to pack?\nTwo things.');
+    }, variant: TargetPlatformVariant.desktop());
+
     testWidgets('the chip’s ✕ asks across every note', (tester) async {
       final ai = FakeKapyAi();
       final controller = KapyAiPanelController()..open(noteId: 'n1');
@@ -235,6 +709,109 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
       await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
       expect(ai.calls, isEmpty);
+    });
+
+    testWidgets('on Linux ↵ asks the whole question, the letter typed '
+        'just before it too', (tester) async {
+      final ai = FakeKapyAi();
+      final controller = KapyAiPanelController()..open();
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(_harness(_panel(ai, controller)));
+      final field = find.byKey(const ValueKey('kapy-ai-field'));
+      await tester.enterText(field, 'Lisbon tri');
+      await tester.pump();
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.keyboard,
+        (call) async {
+          if (call.method == 'getKeyboardState') {
+            tester.testTextInput.updateEditingValue(
+              const TextEditingValue(
+                text: 'Lisbon trip',
+                selection: TextSelection.collapsed(offset: 11),
+              ),
+            );
+          }
+          return <int, int>{};
+        },
+      );
+      addTearDown(
+        () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          SystemChannels.keyboard,
+          null,
+        ),
+      );
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pump();
+
+      expect(ai.calls, ['ask:Lisbon trip:']);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
+
+    testWidgets('over a narrow page a question and its chips sit on the '
+        "card's colour, since the floating panel is the raised grey", (
+      tester,
+    ) async {
+      final ai = FakeKapyAi()
+        ..set(
+          current: _chat(
+            'c1',
+            'Packing',
+            messages: [
+              KapyMessage(
+                id: 'q',
+                role: KapyRole.user,
+                text: 'What is left to pack?',
+                at: _now,
+                mentions: const [
+                  KapyMention(
+                    kind: KapyMentionKind.day,
+                    id: '2026-12-05',
+                    label: 'Yesterday',
+                  ),
+                ],
+              ),
+              _answer('Two things.'),
+            ],
+          ),
+        );
+      final controller = KapyAiPanelController()..open();
+      addTearDown(controller.dispose);
+      Color? fill(String text) => tester
+          .widgetList(
+            find.ancestor(
+              of: find.text(text),
+              matching: find.byWidgetPredicate(
+                (widget) => widget is DecoratedBox || widget is Material,
+              ),
+            ),
+          )
+          .map(
+            (widget) => switch (widget) {
+              DecoratedBox(decoration: BoxDecoration(:final color)) => color,
+              Material(:final color) => color,
+              _ => null,
+            },
+          )
+          .nonNulls
+          .first;
+      for (final beside in [true, false]) {
+        await tester.pumpWidget(
+          _harness(
+            SidePanelDock(
+              beside: beside,
+              width: 300,
+              panel: _panel(ai, controller),
+              child: const SizedBox.expand(),
+            ),
+          ),
+        );
+        final palette = tester.element(find.text('Yesterday')).palette;
+        final expected = beside
+            ? palette.controlBackground
+            : palette.cardBackground;
+        expect(fill('What is left to pack?'), expected, reason: '$beside');
+        expect(fill('Yesterday'), expected, reason: '$beside');
+      }
     });
 
     testWidgets('a suggestion asks', (tester) async {
@@ -311,7 +888,9 @@ void main() {
     }
 
     testWidgets('docked, the header is D10’s: a handwritten title, the '
-        'notes-history icon and a hairline', (tester) async {
+        'notes-history icon on 28 buttons and a one-pixel hairline', (
+      tester,
+    ) async {
       final controller = KapyAiPanelController()..open(noteId: 'n1');
       addTearDown(controller.dispose);
       await tester.pumpWidget(_harness(_panel(FakeKapyAi(), controller)));
@@ -329,7 +908,7 @@ void main() {
       expect(title.style?.height, 22 / 17);
       expect(
         title.style?.fontVariations,
-        contains(const FontVariation('wght', 500)),
+        contains(FontVariation('wght', AppWeight.drawn(500))),
       );
       expect(title.style?.color, palette.textPrimary);
 
@@ -338,12 +917,50 @@ void main() {
       );
       expect(icon.icon.paths, same(HugeIcons.strokeRoundedTransactionHistory));
       expect(icon.size, 17);
+      for (final key in [
+        'kapy-ai-chats',
+        'kapy-ai-new-chat',
+        'kapy-ai-close',
+      ]) {
+        expect(
+          tester.getSize(find.byKey(ValueKey(key))),
+          const Size.square(28),
+        );
+      }
 
       expect(
         hairlineOf(tester, chats),
-        Border(bottom: BorderSide(color: palette.separator)),
+        Border(
+          bottom: BorderSide(
+            color: palette.pageBorder,
+            width: 1 / tester.view.devicePixelRatio,
+          ),
+        ),
       );
       expect(tester.getSize(headerOf(chats)).height, 52);
+    });
+
+    testWidgets('docked for a period, the chats icon is the clock (Q5N-0)', (
+      tester,
+    ) async {
+      final controller = KapyAiPanelController()
+        ..open(
+          period: RecapPeriod.containing(
+            DateTime(2026, 11, 17),
+            RecapKind.week,
+            firstWeekday: DateTime.monday,
+          ),
+        );
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(_harness(_panel(FakeKapyAi(), controller)));
+
+      final icon = tester.widget<KapyIcon>(
+        find.descendant(
+          of: find.byKey(const ValueKey('kapy-ai-chats')),
+          matching: find.byType(KapyIcon),
+        ),
+      );
+      expect(icon.icon, KapyIcons.scheduleRounded);
     });
 
     for (final platform in [TargetPlatform.macOS, TargetPlatform.iOS]) {
@@ -380,8 +997,9 @@ void main() {
         ),
       );
       expect(title.style?.fontFamily, AppFonts.ui);
-      expect(title.style?.fontSize, AppTypeScale.title);
-      expect(title.style?.height, 20 / AppTypeScale.title);
+      final heading = surfaceTitleStyle(tester.element(chats).palette);
+      expect(title.style?.fontSize, heading.fontSize);
+      expect(title.style?.height, heading.height);
       expect(title.style?.fontWeight, FontWeight.w600);
       expect(
         find.descendant(
@@ -416,7 +1034,10 @@ void main() {
         find.descendant(of: row, matching: find.text('Kapy AI')),
       );
       expect(title.style?.fontFamily, AppFonts.ui);
-      expect(title.style?.fontSize, AppTypeScale.title);
+      expect(
+        title.style?.fontSize,
+        surfaceTitleStyle(tester.element(close).palette).fontSize,
+      );
       expect(title.style?.color, tester.element(close).palette.textHeading);
       expect(title.style?.fontWeight, FontWeight.w600);
       expect(
@@ -480,6 +1101,94 @@ void main() {
       },
     );
 
+    testWidgets('an answer that read nothing says what it looked for', (
+      tester,
+    ) async {
+      const line =
+          'No note mentions “Lisbon” or “trip”. Type @ to pick the notes to '
+          'ask about.';
+      final ai = FakeKapyAi()
+        ..set(
+          current: _chat(
+            'c1',
+            'Trip',
+            messages: [
+              _question('How much is my Lisbon trip so far?'),
+              _answer('Your notes don’t say.', leftOut: const [line]),
+            ],
+          ),
+        );
+      final controller = KapyAiPanelController()..open();
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(_harness(_panel(ai, controller)));
+
+      expect(
+        tester
+            .widget<Text>(find.byKey(const ValueKey('kapy-ai-left-out')))
+            .data,
+        line,
+      );
+    });
+
+    testWidgets(
+      'an answer says what it looked at beyond the words, what it left out, '
+      'and what it cost',
+      (tester) async {
+        final ai = FakeKapyAi()..media['n1'] = '2 pictures · budget.pdf';
+        ai.set(
+          current: _chat(
+            'c1',
+            'Trip',
+            messages: [
+              _question('What did I spend?'),
+              KapyMessage(
+                id: 'a',
+                role: KapyRole.assistant,
+                text: 'About 100 euros.',
+                at: _now,
+                read: [
+                  KapyNoteRef(
+                    noteId: 'n1',
+                    title: 'Trip budget',
+                    edited: DateTime(2026, 11, 16),
+                    media: const KapyMediaRead(pictures: 2, files: ['abc']),
+                  ),
+                ],
+                model: KapyModel.cloud,
+                leftOut: const [
+                  'Left out 4 pictures. Kapy AI looks at up to 8 in one answer.',
+                  "Left out 1 voice note that isn't written out yet.",
+                  'A third line the box leaves out.',
+                ],
+                credits: 2,
+              ),
+            ],
+          ),
+        );
+        final controller = KapyAiPanelController()..open();
+        addTearDown(controller.dispose);
+        await tester.pumpWidget(_harness(_panel(ai, controller)));
+
+        expect(
+          tester
+              .widget<Text>(find.byKey(const ValueKey('kapy-ai-media-n1')))
+              .data,
+          '2 pictures · budget.pdf',
+        );
+        expect(
+          tester
+              .widget<Text>(find.byKey(const ValueKey('kapy-ai-left-out')))
+              .data,
+          'Left out 4 pictures. Kapy AI looks at up to 8 in one answer. Left out 1 voice '
+          "note that isn't written out yet.",
+        );
+        expect(
+          find.textContaining('Kapy AI Cloud · 2 credits'),
+          findsOneWidget,
+        );
+      },
+    );
+
     testWidgets('an answer shows the notes it read, and each opens', (
       tester,
     ) async {
@@ -530,6 +1239,73 @@ void main() {
       expect(opened, ['n1']);
     });
 
+    testWidgets('an answer about the chip’s note says it read that note, and '
+        'an archived note says so beside its date', (tester) async {
+      final ai = FakeKapyAi();
+      ai.set(
+        current: _chat(
+          'c1',
+          'Pricing',
+          messages: [
+            _question('what do you think about these'),
+            _answer(
+              'Three tiers, with the annual plan first.',
+              read: [
+                KapyNoteRef(
+                  noteId: 'pricing',
+                  title: 'Pricing',
+                  edited: DateTime(2026, 9, 23),
+                ),
+              ],
+            ),
+          ],
+        ),
+      );
+      final controller = KapyAiPanelController()..open();
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        _harness(
+          _panel(
+            ai,
+            controller,
+            titles: const {'pricing': 'Pricing'},
+            archived: const {'pricing'},
+          ),
+        ),
+      );
+
+      expect(find.text('Read the note you asked about'), findsOneWidget);
+      final row = find.byKey(const ValueKey('kapy-ai-read-pricing'));
+      final archived = find.descendant(
+        of: row,
+        matching: find.text('Archived'),
+      );
+      expect(archived, findsOneWidget);
+      final title = tester.renderObject<RenderParagraph>(
+        find.descendant(of: row, matching: find.text('Pricing')),
+      );
+      final titleEnd = title.localToGlobal(
+        Offset(
+          title
+              .getBoxesForSelection(
+                const TextSelection(baseOffset: 0, extentOffset: 7),
+              )
+              .last
+              .right,
+          0,
+        ),
+      );
+      expect(
+        tester.getTopLeft(archived).dx - titleEnd.dx,
+        closeTo(8, 0.5),
+        reason: 'right after the title, apart from the edit date',
+      );
+      expect(
+        find.descendant(of: row, matching: find.text('23 Sep')),
+        findsOneWidget,
+      );
+    });
+
     testWidgets('each model names where an answer came from', (tester) async {
       final ai = FakeKapyAi();
       ai.set(
@@ -537,10 +1313,26 @@ void main() {
           'c1',
           'Sources',
           messages: [
-            _answer('one', model: KapyModel.cloud),
-            _answer('two', model: FakeKapyAi.gpt),
-            _answer('three', model: FakeKapyAi.sonnet),
-            _answer('four', model: FakeKapyAi.gemini),
+            for (final (i, model) in [
+              KapyModel.cloud,
+              FakeKapyAi.gpt,
+              FakeKapyAi.sonnet,
+              FakeKapyAi.gemini,
+            ].indexed) ...[
+              KapyMessage(
+                id: 'q$i',
+                role: KapyRole.user,
+                text: 'Where from?',
+                at: _now,
+              ),
+              KapyMessage(
+                id: 'a$i',
+                role: KapyRole.assistant,
+                text: 'Answer $i',
+                at: _now,
+                model: model,
+              ),
+            ],
           ],
         ),
       );
@@ -552,6 +1344,61 @@ void main() {
       expect(find.text('Codex on this Mac'), findsOneWidget);
       expect(find.text('Claude Code on this Mac'), findsOneWidget);
       expect(find.text('Through your key'), findsOneWidget);
+    });
+  });
+
+  group('dock', () {
+    testWidgets('while the panel is open beside the page, its bar leaves out '
+        'the list\'s New and keeps the way back to the list (D10)', (
+      tester,
+    ) async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      tester.view.physicalSize = const Size(1440, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final controller = KapyAiPanelController();
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: KapyTheme.dark(),
+          home: Scaffold(
+            body: KapyAiDock(
+              kapyAi: FakeKapyAi(),
+              controller: controller,
+              panel: const SizedBox.expand(),
+              child: Align(
+                alignment: Alignment.topCenter,
+                child: PageToolbar(
+                  path: const PagePath(
+                    icon: KapyIcons.noteOutlined,
+                    root: 'Notes',
+                  ),
+                  listVisible: false,
+                  onShowList: () {},
+                  create: (
+                    label: 'New note',
+                    tooltip: 'New note',
+                    onPressed: () {},
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      const newNote = ValueKey('page-new');
+      const showList = ValueKey('page-show-list');
+      expect(find.byKey(newNote), findsOneWidget);
+
+      controller.open(noteId: 'n1');
+      await tester.pump();
+      expect(find.byKey(newNote), findsNothing);
+      expect(find.byKey(showList), findsOneWidget);
+
+      controller.close();
+      await tester.pump();
+      expect(find.byKey(newNote), findsOneWidget);
     });
   });
 
@@ -620,7 +1467,7 @@ void main() {
 
       expect(find.text('On this device'), findsOneWidget);
       expect(find.text('Apple Intelligence'), findsWidgets);
-      expect(find.text('On this Mac'), findsNWidgets(2));
+      expect(find.text('On this Mac · words only'), findsNWidgets(2));
       expect(find.text('Codex on this Mac'), findsNothing);
       expect(find.text('Quick answers and short notes'), findsOneWidget);
       expect(find.text('Manage accounts…'), findsOneWidget);
@@ -697,7 +1544,7 @@ void main() {
         ],
         [
           'On this device',
-          'Answers stay on this computer',
+          'Answers stay on this computer · words only',
           'Kapy AI',
           'Kapy AI Cloud',
           'Part of Pro',
@@ -1137,6 +1984,40 @@ void main() {
       expect(ai.calls, ['proceed', 'answerWith:apple']);
     });
 
+    testWidgets('a server that does not answer says so, never "offline"', (
+      tester,
+    ) async {
+      final ai = await hold(
+        tester,
+        const KapyUnreachable(
+          model: KapyModel.cloud,
+          fallbacks: [FakeKapyAi.appleIntelligence, FakeKapyAi.sonnet],
+        ),
+      );
+
+      expect(find.text('Can’t reach Kapy AI right now'), findsOneWidget);
+      expect(
+        find.text('It may be busy for a moment. Your question is still here.'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('offline'), findsNothing);
+      await tester.tap(find.text('Try again'));
+      await tester.tap(find.text('Use Apple Intelligence'));
+      await tester.tap(find.text('Use ${FakeKapyAi.sonnet.plainLabel}'));
+      expect(ai.calls, [
+        'proceed',
+        'answerWith:apple',
+        'answerWith:${FakeKapyAi.sonnet.id}',
+      ]);
+
+      await hold(tester, const KapyUnreachable(model: FakeKapyAi.gemini));
+      expect(
+        find.text('Can’t get an answer with your key right now'),
+        findsOneWidget,
+      );
+      expect(find.text('Try again'), findsOneWidget);
+    });
+
     for (final (platform, word) in [
       (TargetPlatform.android, 'phone'),
       (TargetPlatform.windows, 'computer'),
@@ -1222,6 +2103,61 @@ void main() {
       expect(managed, 1);
     });
 
+    group('a new chat that Kapy AI Cloud cannot answer yet', () {
+      testWidgets('says so before anything is asked, with the ways on, in '
+          'place of the questions to start from', (tester) async {
+        final taps = <String>[];
+        final ai = _LockedUpFront(
+          const KapyCloudLocked(
+            signIn: true,
+            upgrade: true,
+            fallbacks: [FakeKapyAi.appleIntelligence],
+          ),
+        );
+        final controller = KapyAiPanelController()..open();
+        addTearDown(controller.dispose);
+        await tester.pumpWidget(
+          _harness(
+            _panel(
+              ai,
+              controller,
+              onManage: () => taps.add('own account'),
+              onSignIn: () => taps.add('sign in'),
+              onUpgrade: () => taps.add('upgrade'),
+            ),
+          ),
+        );
+
+        expect(find.text('Ask about anything in your notes'), findsOneWidget);
+        expect(find.text('Kapy AI Cloud is part of Pro'), findsOneWidget);
+        expect(find.text(kapyAiExamples.first), findsNothing);
+
+        await tester.tap(find.text('Sign in'));
+        await tester.tap(find.text('Upgrade'));
+        await tester.tap(find.text('Use your own account'));
+        expect(taps, ['sign in', 'upgrade', 'own account']);
+
+        await tester.tap(find.text('Use Apple Intelligence'));
+        expect(ai.calls, contains('pickModel:apple'));
+        expect(
+          ai.calls.where((call) => call.startsWith('answerWith')),
+          isEmpty,
+          reason: 'nothing was asked, so nothing is answered',
+        );
+      });
+
+      testWidgets('a way that can answer keeps the questions to start from', (
+        tester,
+      ) async {
+        final ai = _LockedUpFront(null);
+        final controller = KapyAiPanelController()..open();
+        addTearDown(controller.dispose);
+        await tester.pumpWidget(_harness(_panel(ai, controller)));
+        expect(find.text(kapyAiExamples.first), findsOneWidget);
+        expect(find.byKey(const ValueKey('kapy-ai-notice')), findsNothing);
+      });
+    });
+
     group('Kapy AI Cloud without Pro', () {
       late List<String> taps;
       Future<FakeKapyAi> locked(
@@ -1245,6 +2181,53 @@ void main() {
         );
       }
 
+      testWidgets('one button is the main one and every other way is quiet', (
+        tester,
+      ) async {
+        final kinds = {
+          for (final (signIn, upgrade) in [
+            (true, true),
+            (false, true),
+            (true, false),
+            (false, false),
+          ])
+            (signIn, upgrade): <String, String>{},
+        };
+        for (final MapEntry(key: (signIn, upgrade), value: seen)
+            in kinds.entries) {
+          await locked(tester, signIn: signIn, upgrade: upgrade);
+          for (final button in tester.widgetList<KapyAiButton>(
+            find.byType(KapyAiButton),
+          )) {
+            seen[button.label] = button.filled
+                ? 'filled'
+                : button.quiet
+                ? 'quiet'
+                : 'outlined';
+          }
+        }
+        expect(kinds[(true, true)], {
+          'Sign in': 'filled',
+          'Upgrade': 'quiet',
+          'Use your own account': 'quiet',
+          'Use Apple Intelligence': 'quiet',
+        });
+        expect(kinds[(false, true)], {
+          'Upgrade': 'filled',
+          'Use your own account': 'quiet',
+          'Use Apple Intelligence': 'quiet',
+        });
+        expect(kinds[(true, false)], {
+          'Sign in': 'filled',
+          'Use your own account': 'quiet',
+          'Use Apple Intelligence': 'quiet',
+        });
+        expect(kinds[(false, false)], {
+          'Use your own account': 'quiet',
+          'Use Apple Intelligence': 'quiet',
+        });
+      });
+
       testWidgets('signed out: Sign in, Upgrade and their own account', (
         tester,
       ) async {
@@ -1265,6 +2248,85 @@ void main() {
         expect(taps, ['sign in', 'upgrade', 'own account']);
         await tester.tap(find.text('Use Apple Intelligence'));
         expect(ai.calls, ['answerWith:apple']);
+      });
+
+      // KAP-828, KAPY-35 M1: with no account, a plain line comes first, as an
+      // answer would, naming the apps this platform lets the person connect,
+      // which answer without Pro. Where it offers none, the card says it all.
+      testWidgets('signed out: a plain line above the card names the apps '
+          'that answer without Pro', (tester) async {
+        KapyAccountState tool(KapyAccountKind kind, {bool on = false}) =>
+            KapyAccountState(
+              kind: kind,
+              status: on
+                  ? KapyAccountStatus.connected
+                  : KapyAccountStatus.notConnected,
+            );
+        final codex = tool(KapyAccountKind.codex);
+        final claude = tool(KapyAccountKind.claudeCode);
+        final key = tool(KapyAccountKind.openRouter);
+        final line = find.byKey(const ValueKey('kapy-ai-signed-out-line'));
+        for (final (accounts, said) in [
+          (
+            [codex, claude, key],
+            'Codex or Claude Code can answer without Pro. Connect one to ask '
+                'now.',
+          ),
+          (
+            [codex, key],
+            'Codex can answer without Pro. Connect it to ask now.',
+          ),
+          (
+            [tool(KapyAccountKind.codex, on: true), claude, key],
+            'Codex can answer this now. Switch to it below.',
+          ),
+          (
+            [
+              tool(KapyAccountKind.codex, on: true),
+              tool(KapyAccountKind.claudeCode, on: true),
+            ],
+            'Codex or Claude Code can answer this now. Switch to one below.',
+          ),
+        ]) {
+          await hold(
+            tester,
+            const KapyCloudLocked(signIn: true, upgrade: true),
+            ai: FakeKapyAi(accountList: accounts),
+            onSignIn: () {},
+            onUpgrade: () {},
+          );
+          expect(tester.widget<Text>(line).data, said);
+          expect(
+            tester.getRect(line).bottom,
+            lessThan(
+              tester.getRect(find.byKey(const ValueKey('kapy-ai-notice'))).top,
+            ),
+          );
+          expect(find.text('Kapy AI Cloud is part of Pro'), findsOneWidget);
+        }
+
+        await hold(
+          tester,
+          const KapyCloudLocked(signIn: true, upgrade: true),
+          ai: FakeKapyAi(accountList: [key]),
+          onSignIn: () {},
+          onUpgrade: () {},
+        );
+        expect(line, findsNothing, reason: 'no app to connect here');
+        await hold(
+          tester,
+          const KapyCloudLocked(signIn: false, upgrade: true),
+          ai: FakeKapyAi(accountList: [codex]),
+          onSignIn: () {},
+          onUpgrade: () {},
+        );
+        expect(line, findsNothing, reason: 'signed in already');
+        await hold(
+          tester,
+          const KapyCloudLocked(signIn: true, upgrade: true),
+          ai: FakeKapyAi(accountList: [codex]),
+        );
+        expect(line, findsNothing, reason: 'no way to sign in in this build');
       });
 
       testWidgets('signed in without Pro: Upgrade and their own account', (
@@ -1433,6 +2495,34 @@ void main() {
       expect(find.text('Today'), findsNothing);
     });
 
+    testWidgets('a search that matches no chat says so, and no chats at all '
+        'says what will fill the list', (tester) async {
+      await open(tester);
+      await tester.enterText(
+        find.byKey(const ValueKey('kapy-ai-chat-search')),
+        'zebra',
+      );
+      await tester.pump();
+      expect(find.text('No chats match'), findsOneWidget);
+
+      final empty = FakeKapyAi();
+      await tester.pumpWidget(
+        _harness(
+          KapyAiChats(
+            key: const ValueKey('no chats'),
+            kapyAi: empty,
+            now: _now,
+            onOpened: () {},
+          ),
+        ),
+      );
+      expect(find.text('No chats yet'), findsOneWidget);
+      expect(
+        find.text('Your questions and answers show up here.'),
+        findsOneWidget,
+      );
+    });
+
     testWidgets('opens a chat', (tester) async {
       final ai = await open(tester);
 
@@ -1513,6 +2603,40 @@ void main() {
 
       expect(ai.calls, ['deleteChat:today']);
       expect(find.text('Trip budget'), findsNothing);
+    });
+
+    testWidgets('a right-click on a chat offers Rename and Delete', (
+      tester,
+    ) async {
+      final ai = await open(tester);
+      Future<void> rightClick(String id) async {
+        await tester.tap(
+          find.byKey(ValueKey('kapy-ai-chat-$id')),
+          buttons: kSecondaryButton,
+          kind: PointerDeviceKind.mouse,
+        );
+        await tester.pumpAndSettle();
+      }
+
+      await rightClick('today');
+      expect(ai.calls, isEmpty);
+      await tester.tap(find.byKey(const ValueKey('kapy-ai-chat-menu-rename')));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const ValueKey('kapy-ai-rename-field')),
+        'Flights',
+      );
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pump();
+      expect(ai.calls, ['renameChat:today:Flights']);
+
+      await rightClick('week');
+      await tester.tap(find.byKey(const ValueKey('kapy-ai-chat-menu-delete')));
+      await tester.pumpAndSettle();
+      expect(ai.calls, ['renameChat:today:Flights']);
+      await tester.tap(find.text('Delete'));
+      await tester.pump();
+      expect(ai.calls, ['renameChat:today:Flights', 'deleteChat:week']);
     });
   });
 
@@ -1849,8 +2973,9 @@ void main() {
       Widget panel, {
       Brightness brightness = Brightness.dark,
       Future<void> Function()? then,
+      double width = 360,
     }) async {
-      tester.view.physicalSize = const Size(400, 760);
+      tester.view.physicalSize = Size(width + 40, 760);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
       await tester.pumpWidget(
@@ -1864,7 +2989,7 @@ void main() {
               child: Builder(
                 builder: (context) => Container(
                   key: frame,
-                  width: 360,
+                  width: width,
                   height: 720,
                   clipBehavior: Clip.antiAlias,
                   decoration: BoxDecoration(
@@ -1891,48 +3016,58 @@ void main() {
       );
     }
 
-    FakeKapyAi withAnswer({bool pro = true}) =>
+    FakeKapyAi withAnswer({bool pro = true, bool media = false}) =>
         FakeKapyAi(
-          pro: pro,
-          usage: CloudUsage(
-            remaining: 412,
-            limit: 500,
-            resetsAt: DateTime(2026, 12),
-          ),
-        )..set(
-          model: KapyModel.cloud,
-          current: _chat(
-            'c1',
-            'Trip budget',
-            messages: [
-              _question('How much have I set aside for flights?'),
-              _answer(
-                'You have set aside **900** for flights across two notes: '
-                '600 for the outbound leg and 300 for the return. The hotel is '
-                'budgeted separately.',
-                model: KapyModel.cloud,
-                matching: 7,
-                read: [
-                  KapyNoteRef(
-                    noteId: 'n1',
-                    title: 'Trip budget',
-                    edited: DateTime(2026, 11, 16),
-                  ),
-                  KapyNoteRef(
-                    noteId: 'n2',
-                    title: 'Lisbon flights',
-                    edited: DateTime(2026, 11, 3),
-                  ),
-                  KapyNoteRef(
-                    noteId: 'n3',
-                    title: 'Packing list',
-                    edited: DateTime(2026, 10, 21),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        );
+            pro: pro,
+            usage: CloudUsage(
+              remaining: 412,
+              limit: 500,
+              resetsAt: DateTime(2026, 12),
+            ),
+          )
+          ..set(
+            model: KapyModel.cloud,
+            current: _chat(
+              'c1',
+              'Trip budget',
+              messages: [
+                _question('How much have I set aside for flights?'),
+                _answer(
+                  'You have set aside **900** for flights across two notes: '
+                  '600 for the outbound leg and 300 for the return. The hotel is '
+                  'budgeted separately.',
+                  model: KapyModel.cloud,
+                  matching: 7,
+                  leftOut: [
+                    if (media)
+                      'Left out 4 pictures. Kapy AI looks at up to 8 in one answer.',
+                  ],
+                  credits: media ? 2 : null,
+                  read: [
+                    KapyNoteRef(
+                      noteId: 'n1',
+                      title: 'Trip budget',
+                      edited: DateTime(2026, 11, 16),
+                      media: media
+                          ? const KapyMediaRead(pictures: 2, files: ['abc'])
+                          : null,
+                    ),
+                    KapyNoteRef(
+                      noteId: 'n2',
+                      title: 'Lisbon flights',
+                      edited: DateTime(2026, 11, 3),
+                    ),
+                    KapyNoteRef(
+                      noteId: 'n3',
+                      title: 'Packing list',
+                      edited: DateTime(2026, 10, 21),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          )
+          ..media.addAll({if (media) 'n1': '2 pictures · budget.pdf'});
 
     Widget panelFor(FakeKapyAi ai, {String? noteId}) {
       final controller = KapyAiPanelController()..open(noteId: noteId);
@@ -1960,11 +3095,70 @@ void main() {
         );
       });
 
+      testWidgets('an answer that looked at pictures and a file, $suffix', (
+        tester,
+      ) async {
+        await shoot(
+          tester,
+          'panel_media_$suffix',
+          panelFor(withAnswer(media: true), noteId: 'n1'),
+          brightness: brightness,
+        );
+      });
+
+      testWidgets('the composer\'s cost on a phone-wide panel, $suffix', (
+        tester,
+      ) async {
+        await shoot(
+          tester,
+          'composer_cloud_narrow_$suffix',
+          panelFor(
+            FakeKapyAi(
+              pro: true,
+              usage: CloudUsage(
+                remaining: 1412,
+                limit: 2000,
+                resetsAt: DateTime(2026, 12),
+              ),
+            )..set(model: KapyModel.cloud),
+            noteId: 'n1',
+          ),
+          brightness: brightness,
+          width: 320,
+        );
+      });
+
       testWidgets('the empty panel, $suffix', (tester) async {
         await shoot(
           tester,
           'empty_$suffix',
           panelFor(FakeKapyAi(pro: true), noteId: 'n1'),
+          brightness: brightness,
+        );
+      });
+
+      testWidgets('a new chat Kapy AI Cloud cannot answer yet, $suffix', (
+        tester,
+      ) async {
+        final controller = KapyAiPanelController()..open(noteId: 'n1');
+        addTearDown(controller.dispose);
+        await shoot(
+          tester,
+          'locked_up_front_$suffix',
+          _panel(
+            _LockedUpFront(
+              const KapyCloudLocked(
+                signIn: true,
+                upgrade: true,
+                fallbacks: [FakeKapyAi.appleIntelligence],
+              ),
+            )..set(model: KapyModel.cloud),
+            controller,
+            titles: const {'n1': 'Trip budget'},
+            onManage: () {},
+            onSignIn: () {},
+            onUpgrade: () {},
+          ),
           brightness: brightness,
         );
       });
@@ -2163,5 +3357,249 @@ void main() {
         brightness: Brightness.light,
       );
     });
+
+    group('a change', () {
+      const kyoto = {'n1': 'Kyoto in April', 'n4': 'Kyoto packing'};
+      const tasks = KapyAct(
+        status: KapyActStatus.applied,
+        changed: 2,
+        tasks: 2,
+        noteId: 'n1',
+        lines: [
+          (added: false, text: 'Suica card'),
+          (added: false, text: 'rain jacket'),
+          (added: true, text: 'Buy a Suica card'),
+          (added: true, text: 'Pack the rain jacket'),
+        ],
+      );
+
+      KapyMessage answer(
+        String text, {
+        KapyAct? act,
+        KapyModel model = KapyModel.cloud,
+        List<String> leftOut = const [],
+        int? credits,
+      }) => KapyMessage(
+        id: 'a',
+        role: KapyRole.assistant,
+        text: text,
+        at: _now,
+        model: model,
+        leftOut: leftOut,
+        credits: credits,
+        act: act,
+      );
+
+      Future<void> change(
+        WidgetTester tester,
+        String name,
+        String question,
+        KapyMessage? reply, {
+        required Brightness brightness,
+        required bool phone,
+        bool undoable = false,
+        bool applicable = false,
+        KapyPending? pending,
+        Future<void> Function()? then,
+        bool attached = true,
+      }) {
+        final ai =
+            FakeKapyAi(
+              pro: true,
+              usage: CloudUsage(
+                remaining: 494,
+                limit: 500,
+                resetsAt: DateTime(2026, 12),
+              ),
+            )..set(
+              model: KapyModel.cloud,
+              current: _chat(
+                'c1',
+                'Kyoto in April',
+                messages: [_question(question), ?reply],
+              ),
+              pending: pending,
+            );
+        if (undoable) ai.undoable.add('a');
+        if (applicable) ai.applicable.add('a');
+        final controller = KapyAiPanelController()
+          ..open(noteId: attached ? 'n1' : null);
+        addTearDown(controller.dispose);
+        return shoot(
+          tester,
+          name,
+          _panel(ai, controller, titles: kyoto, inSheet: phone),
+          brightness: brightness,
+          width: phone ? 390 : 360,
+          then: then,
+        );
+      }
+
+      for (final brightness in Brightness.values) {
+        for (final phone in [false, true]) {
+          final where = '${phone ? 'phone' : 'desktop'}_${brightness.name}';
+
+          testWidgets('the card after a change, $where', (tester) async {
+            await change(
+              tester,
+              'change_made_$where',
+              'Turn these into tasks',
+              answer(
+                'The two lines under Before we go are tasks now.',
+                act: tasks,
+              ),
+              brightness: brightness,
+              phone: phone,
+              undoable: true,
+            );
+          });
+
+          testWidgets('Show changes open, $where', (tester) async {
+            await change(
+              tester,
+              'change_shown_$where',
+              'Turn these into tasks',
+              answer(
+                'The two lines under Before we go are tasks now.',
+                act: tasks,
+              ),
+              brightness: brightness,
+              phone: phone,
+              undoable: true,
+              then: () => tester.tap(find.text('Show changes')),
+            );
+          });
+
+          testWidgets('a change undone, $where', (tester) async {
+            await change(
+              tester,
+              'change_undone_$where',
+              'Turn these into tasks',
+              answer(
+                'The two lines under Before we go are tasks now.',
+                act: const KapyAct(
+                  status: KapyActStatus.undone,
+                  changed: 2,
+                  tasks: 2,
+                  noteId: 'n1',
+                ),
+              ),
+              brightness: brightness,
+              phone: phone,
+            );
+          });
+
+          testWidgets('a suggestion, $where', (tester) async {
+            await change(
+              tester,
+              'change_suggested_$where',
+              'Add a packing list',
+              answer(
+                'Here is a packing list for the trip, as a new note.',
+                act: const KapyAct(
+                  status: KapyActStatus.suggested,
+                  added: 4,
+                  lines: [
+                    (added: true, text: 'Kyoto packing'),
+                    (added: true, text: 'Passport'),
+                    (added: true, text: 'Plug adapter'),
+                    (added: true, text: 'Walking shoes'),
+                  ],
+                ),
+              ),
+              brightness: brightness,
+              phone: phone,
+              applicable: true,
+            );
+          });
+
+          testWidgets('a change the model here can’t make, $where', (
+            tester,
+          ) async {
+            await change(
+              tester,
+              'change_cant_$where',
+              'Turn these into tasks',
+              answer(
+                'With the model on this device, Kapy AI can only add to '
+                'notes. Pick Kapy AI Cloud to change what’s there.',
+                model: FakeKapyAi.appleIntelligence,
+              ),
+              brightness: brightness,
+              phone: phone,
+            );
+          });
+
+          testWidgets('a change asked to look something up, made from what '
+              'the model knows, $where', (tester) async {
+            await change(
+              tester,
+              'change_known_$where',
+              'Research when the cherry blossoms peak and add a section',
+              answer(
+                'Added a Cherry blossoms section after Day 1.',
+                leftOut: const [
+                  'Nothing was looked up online. This comes from what Kapy AI '
+                      'already knows.',
+                ],
+                act: const KapyAct(
+                  status: KapyActStatus.applied,
+                  added: 3,
+                  noteId: 'n1',
+                  lines: [
+                    (added: true, text: 'Cherry blossoms'),
+                    (added: true, text: 'Usually late March to early April.'),
+                    (added: true, text: 'Philosopher’s Path early in the day.'),
+                  ],
+                ),
+              ),
+              brightness: brightness,
+              phone: phone,
+              undoable: true,
+            );
+          });
+
+          testWidgets('what Kapy AI did in the app, with steps that wait for '
+              'a tap and what it couldn’t do, $where', (tester) async {
+            await change(
+              tester,
+              'change_actions_$where',
+              'Pin Pricing, turn on dark mode, delete Old list and sign me out',
+              answer(
+                'Pinned Pricing and turned on dark mode. Deleting Old list and '
+                'signing out are ready for you to confirm.',
+                act: const KapyAct(
+                  status: KapyActStatus.applied,
+                  done: ['Pinned “Pricing”', 'Set “Light or dark” to Dark'],
+                  steps: [
+                    KapyStep(
+                      KapyStepKind.deleteNote,
+                      'Delete “Old list”',
+                      id: 'old',
+                    ),
+                    KapyStep(KapyStepKind.signOut, 'Sign out of this device'),
+                  ],
+                  refused: ['There’s no note called “Taxes”.'],
+                ),
+              ),
+              brightness: brightness,
+              phone: phone,
+              undoable: true,
+              attached: false,
+            );
+          });
+        }
+      }
+    });
   });
+}
+
+/// A Kapy AI whose chosen way can't answer, said before anything is asked.
+class _LockedUpFront extends FakeKapyAi {
+  _LockedUpFront(this.locked);
+
+  final KapyCloudLocked? locked;
+
+  @override
+  KapyCloudLocked? get lockedUpFront => locked;
 }

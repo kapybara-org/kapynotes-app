@@ -15,7 +15,7 @@ import 'notes_store.dart';
 /// all three:
 ///
 ///  * **No currency.** A new install has no exchange rates until the first
-///    refresh lands, and until then `12.40 eur` evaluates to a bare `12.4`
+///    refresh lands, and until then `12.40 eur` evaluates to a bare `12.40`
 ///    with the currency quietly dropped. A first impression cannot afford a
 ///    line that is wrong until the network turns up.
 ///  * **One dimension throughout.** Every result folds into the running sum,
@@ -78,6 +78,7 @@ class Onboarding {
   Note? seedWelcomeNote(NotesStore notes) {
     if (hasSeenWelcome || !notes.isEmpty) return null;
     markWelcomeShown();
+    if (_store.read<bool>(setupKey) == null) _store.putNow(setupKey, false);
     return notes.create(body: welcomeNoteBody, authored: false);
   }
 
@@ -103,4 +104,13 @@ class Onboarding {
   /// also the launch most likely to be killed from the app switcher a moment
   /// later, and a coalesced write would greet them with it all over again.
   void markWelcomeShown() => _store.putNow(storeKey, welcomeRevision);
+
+  /// The first-run steps: due from the launch that seeds the welcome note
+  /// until they are finished or skipped. A device that had notes, or had met
+  /// the welcome note, before they existed never sees them after an update.
+  static const String setupKey = 'setup.v1';
+
+  bool get setupDue => _store.read<bool>(setupKey) == false;
+
+  void markSetupDone() => _store.putNow(setupKey, true);
 }

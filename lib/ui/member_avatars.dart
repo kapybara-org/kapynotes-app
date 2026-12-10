@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 
 import '../core/theme.dart';
@@ -13,6 +15,7 @@ class StackedAvatar {
     required this.name,
     this.image,
     this.tooltip,
+    this.tooltipDetail,
     this.highlight,
     this.pending = false,
   });
@@ -24,6 +27,9 @@ class StackedAvatar {
   final String name;
   final String? image;
   final String? tooltip;
+
+  /// What follows [tooltip] on its line, muted: "Pankaj · Can edit".
+  final String? tooltipDetail;
 
   /// A ring in this colour says the person is in the note right now — the
   /// colour of their caret, so the two can be matched at a glance.
@@ -48,6 +54,8 @@ class AvatarStack extends StatelessWidget {
     this.keyPrefix = 'avatar',
     this.reserve = 0,
     this.fitWidth = false,
+    this.tooltipBeside = false,
+    this.ring,
   });
 
   final List<StackedAvatar> avatars;
@@ -59,12 +67,20 @@ class AvatarStack extends StatelessWidget {
   /// a dialog sizing itself to its content cannot ask for a width.
   final bool fitWidth;
 
+  /// Shows each face's name to its left, level with it, rather than under it:
+  /// in a header, under is the tab titles.
+  final bool tooltipBeside;
+
   /// Each circle is keyed `$keyPrefix-$id`.
   final String keyPrefix;
 
   /// Width the caller spends around the stack, so it is not counted as room
   /// for another circle.
   final double reserve;
+
+  /// What the stack stands on, which rings each circle off the next. The
+  /// surface behind a bar unless a list's own ground is given.
+  final Color? ring;
 
   /// How much of the previous circle each one covers. Enough to read as one
   /// group, not so much that an initial is hidden.
@@ -84,6 +100,7 @@ class AvatarStack extends StatelessWidget {
 
   Widget _build(BuildContext context, double available) {
     final palette = context.palette;
+    final ring = this.ring ?? palette.surfaceBackground;
     final step = extent * (1 - overlap);
     final usable = available - reserve;
 
@@ -116,7 +133,7 @@ class AvatarStack extends StatelessWidget {
               child: _AvatarCircle(
                 key: ValueKey('$keyPrefix-more'),
                 extent: extent,
-                ring: palette.surfaceBackground,
+                ring: ring,
                 background: palette.controlBackground,
                 foreground: palette.textSecondary,
                 label: '+$hidden',
@@ -129,7 +146,8 @@ class AvatarStack extends StatelessWidget {
                 key: ValueKey('$keyPrefix-${shown[i].id}'),
                 avatar: shown[i],
                 extent: extent,
-                ring: palette.surfaceBackground,
+                ring: ring,
+                tooltipBeside: tooltipBeside,
               ),
             ),
         ],
@@ -151,12 +169,12 @@ class MemberAvatars extends StatelessWidget {
 
   final List<SpaceMember> members;
 
-  /// Whose account this is, so one avatar can read "You" rather than repeating
-  /// the address the user already knows.
+  /// Whose account this is. It's left out: the row shows who else has the
+  /// note, as the board draws it.
   final String currentUserId;
 
-  /// Everyone else in the note right now. They move up beside this account
-  /// and wear their caret's colour, so the row answers "who is here" as well
+  /// Everyone else in the note right now. They move to the front and wear
+  /// their caret's colour, so the row answers "who is here" as well
   /// as "who has it".
   final List<Collaborator> present;
 
@@ -172,10 +190,10 @@ class MemberAvatars extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (members.isEmpty) return const SizedBox.shrink();
-    final brightness = context.palette.brightness;
     final here = {for (final person in present) person.userId: person};
     final ordered = _ordered(here);
+    if (ordered.isEmpty) return const SizedBox.shrink();
+    final brightness = context.palette.brightness;
     final pressed = onPressed;
 
     final stack = AvatarStack(
@@ -183,6 +201,7 @@ class MemberAvatars extends StatelessWidget {
       extent: AppControlMetrics.avatarExtent,
       maxAvatars: maxAvatars,
       fitWidth: true,
+      tooltipBeside: true,
       reserve: pressed == null ? 0 : _tapPadding * 2,
       avatars: [
         for (final member in ordered)
@@ -193,27 +212,20 @@ class MemberAvatars extends StatelessWidget {
             highlight: here.containsKey(member.userId)
                 ? collaboratorColor(member.userId, on: brightness)
                 : null,
-            tooltip: [
-              member.userId == currentUserId
-                  ? '${member.displayName} (you)'
-                  : member.displayName,
-              [
-                member.role.accessLabel,
-                if (here[member.userId] case final person?)
-                  person.typing ? 'Typing' : 'Here now',
-              ].join(' · '),
-            ].join('\n'),
+            tooltip: member.displayName,
+            tooltipDetail: [
+              member.role.accessLabel,
+              if (here[member.userId] case final person?)
+                person.typing ? 'Typing' : 'Here now',
+            ].join(' · '),
           ),
       ],
     );
 
-    final names = ordered
-        .map((member) => memberName(member, currentUserId: currentUserId))
-        .join(', ');
+    final names = ordered.map((member) => member.displayName).join(', ');
     final hereNames = [
       for (final member in ordered)
-        if (here.containsKey(member.userId))
-          memberName(member, currentUserId: currentUserId),
+        if (here.containsKey(member.userId)) member.displayName,
     ];
 
     // One node for the whole cluster. Left to themselves the circles announce
@@ -244,11 +256,9 @@ class MemberAvatars extends StatelessWidget {
     );
   }
 
-  /// This account leads, so its avatar stays put as the roster changes around
-  /// it; whoever is in the note comes next, and the rest keep the order the
+  /// Whoever is in the note comes first, and the rest keep the order the
   /// space reports them in.
   List<SpaceMember> _ordered(Map<String, Collaborator> here) => [
-    ...members.where((member) => member.userId == currentUserId),
     ...members.where(
       (member) =>
           member.userId != currentUserId && here.containsKey(member.userId),
@@ -313,24 +323,19 @@ class SpacePeopleAvatars extends StatelessWidget {
   }
 }
 
-/// What to call a member in one word.
-///
-String memberName(SpaceMember member, {required String currentUserId}) {
-  if (member.userId == currentUserId) return 'You';
-  return member.displayName;
-}
-
 class _Face extends StatelessWidget {
   const _Face({
     super.key,
     required this.avatar,
     required this.extent,
     required this.ring,
+    required this.tooltipBeside,
   });
 
   final StackedAvatar avatar;
   final double extent;
   final Color ring;
+  final bool tooltipBeside;
 
   @override
   Widget build(BuildContext context) {
@@ -347,8 +352,37 @@ class _Face extends StatelessWidget {
     );
     if (avatar.pending) face = Opacity(opacity: 0.55, child: face);
     final tooltip = avatar.tooltip;
-    return tooltip == null ? face : Tooltip(message: tooltip, child: face);
+    if (tooltip == null) return face;
+    final detail = avatar.tooltipDetail;
+    return Tooltip(
+      message: detail == null ? tooltip : null,
+      richMessage: detail == null
+          ? null
+          : TextSpan(
+              text: tooltip,
+              children: [
+                TextSpan(
+                  text: ' · $detail',
+                  style: TextStyle(color: context.palette.textSecondary),
+                ),
+              ],
+            ),
+      positionDelegate: tooltipBeside ? _beside : null,
+      child: face,
+    );
   }
+
+  /// 8 to the left of the face, centred on it, and never off the window.
+  static Offset _beside(TooltipPositionContext context) => Offset(
+    math.max(
+      0,
+      context.target.dx -
+          context.targetSize.width / 2 -
+          8 -
+          context.tooltipSize.width,
+    ),
+    math.max(0, context.target.dy - context.tooltipSize.height / 2),
+  );
 }
 
 class _AvatarCircle extends StatelessWidget {

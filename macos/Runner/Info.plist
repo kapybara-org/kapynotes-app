@@ -86,6 +86,12 @@
 	<true/>
 	<key>SUAutomaticallyUpdate</key>
 	<true/>
+	<key>NSAppleEventsUsageDescription</key>
+	<string>Kapy Notes reads your notes in Notes when you import them. It doesn’t change them.</string>
+	<key>NSRemindersFullAccessUsageDescription</key>
+	<string>Kapy Notes reads your reminders when you import them. It doesn’t change them.</string>
+	<key>NSRemindersUsageDescription</key>
+	<string>Kapy Notes reads your reminders when you import them. It doesn’t change them.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>Kapy Notes uses the camera when you take a photo or record a video for a note.</string>
 	<key>NSMicrophoneUsageDescription</key>

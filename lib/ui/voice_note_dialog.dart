@@ -21,6 +21,7 @@ import 'editor/voice_chip.dart';
 import 'settings_rows.dart' show SettingsPie, SettingsSegmented;
 import 'tag_colours.dart';
 import 'tonal_button.dart';
+import 'touch_sheet.dart';
 import 'voice_note_ask.dart';
 
 /// What the dialog can offer beyond playback, decided by the caller.
@@ -106,18 +107,9 @@ Future<void> openVoiceNoteDialog(
     asSheet: asSheet,
   );
 
-  if (!AppPlatform.isMobile) {
-    return showDialog<void>(
-      context: context,
-      builder: (context) => build(asSheet: false),
-    );
-  }
-  return showModalBottomSheet<void>(
-    context: context,
-    isScrollControlled: true,
-    backgroundColor: Colors.transparent,
-    barrierColor: Theme.of(context).drawerTheme.scrimColor,
-    builder: (context) => build(asSheet: true),
+  return showSheetOrDialog<void>(
+    context,
+    builder: (asSheet) => build(asSheet: asSheet),
   );
 }
 
@@ -469,16 +461,17 @@ class _VoiceNoteViewState extends State<VoiceNoteView> {
     if (widget.asSheet) {
       // The keyboard lifts the whole sheet, so Ask's bar stays above it.
       final keyboard = MediaQuery.viewInsetsOf(context).bottom;
+      final card = inTouchCard(context);
       return Padding(
         padding: EdgeInsets.only(bottom: keyboard),
         child: FractionallySizedBox(
-          heightFactor: 0.92,
+          heightFactor: card ? 1 : 0.92,
           child: Container(
             decoration: BoxDecoration(
               color: palette.surfaceBackground,
-              borderRadius: const BorderRadius.vertical(
-                top: Radius.circular(16),
-              ),
+              borderRadius: card
+                  ? null
+                  : const BorderRadius.vertical(top: Radius.circular(16)),
             ),
             child: SafeArea(top: false, bottom: keyboard == 0, child: body),
           ),
@@ -668,9 +661,7 @@ class _VoiceNoteViewState extends State<VoiceNoteView> {
     );
   }
 
-  void _say(String message) => ScaffoldMessenger.maybeOf(
-    context,
-  )?.showSnackBar(SnackBar(content: Text(message)));
+  void _say(String message) => Toast.show(context, message);
 
   Future<void> _copy(String text) async {
     await Clipboard.setData(ClipboardData(text: text));
@@ -739,7 +730,7 @@ class _VoiceNoteViewState extends State<VoiceNoteView> {
               onPressed: () => Navigator.of(context).pop(false),
               child: const Text('Later'),
             ),
-            TextButton(
+            FilledButton(
               onPressed: () => Navigator.of(context).pop(true),
               child: const Text('Regenerate'),
             ),
@@ -822,6 +813,7 @@ class _VoiceNoteViewState extends State<VoiceNoteView> {
                         ),
                         fontVariations: AppWeight.wght(
                           lit ? AppWeight.semibold : AppWeight.regular,
+                          size: AppTypeScale.caption,
                         ),
                         color: lit || cited
                             ? palette.accentText
@@ -1045,11 +1037,8 @@ class _VoiceNoteViewState extends State<VoiceNoteView> {
     }
   }
 
-  Future<String?> _showMoreSheet(KapyMenu menu) => showModalBottomSheet<String>(
-    context: context,
-    isScrollControlled: true,
-    backgroundColor: Colors.transparent,
-    barrierColor: Theme.of(context).drawerTheme.scrimColor,
+  Future<String?> _showMoreSheet(KapyMenu menu) => showTouchSheet<String>(
+    context,
     builder: (sheetContext) {
       final palette = sheetContext.palette;
       final groups = menu.groups.where((group) => group.isNotEmpty).toList();
@@ -1150,8 +1139,9 @@ class _VoiceNoteViewState extends State<VoiceNoteView> {
             onPressed: () => Navigator.of(context).pop(false),
             child: const Text('Cancel'),
           ),
-          TextButton(
+          FilledButton(
             onPressed: () => Navigator.of(context).pop(true),
+            style: KapyTheme.destructiveButton(context),
             child: const Text('Delete'),
           ),
         ],
@@ -1215,13 +1205,7 @@ class _Header extends StatelessWidget {
                   title,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 17,
-                    height: 22 / 17,
-                    fontWeight: AppWeight.font(AppWeight.semibold),
-                    fontVariations: AppWeight.wght(AppWeight.semibold),
-                    color: palette.textPrimary,
-                  ),
+                  style: surfaceTitleStyle(palette),
                 ),
                 const SizedBox(height: 3),
                 Text(
@@ -1574,7 +1558,10 @@ class _NoisePill extends StatelessWidget {
             style: TextStyle(
               fontSize: AppTypeScale.caption,
               fontWeight: AppWeight.font(AppWeight.regular),
-              fontVariations: AppWeight.wght(AppWeight.regular),
+              fontVariations: AppWeight.wght(
+                AppWeight.regular,
+                size: AppTypeScale.caption,
+              ),
               color: color,
             ),
           ),
@@ -1766,7 +1753,10 @@ class _SpeedPill extends StatelessWidget {
               style: TextStyle(
                 fontSize: AppTypeScale.caption,
                 fontWeight: AppWeight.font(AppWeight.regular),
-                fontVariations: AppWeight.wght(AppWeight.regular),
+                fontVariations: AppWeight.wght(
+                  AppWeight.regular,
+                  size: AppTypeScale.caption,
+                ),
                 color: palette.textSecondary,
               ),
             ),
@@ -1870,6 +1860,7 @@ class _SwitchRow extends StatelessWidget {
                                   fontWeight: AppWeight.font(AppWeight.regular),
                                   fontVariations: AppWeight.wght(
                                     AppWeight.regular,
+                                    size: 12.5,
                                   ),
                                   color: colour,
                                 ),
@@ -2228,7 +2219,10 @@ class _SpeakerLabel extends StatelessWidget {
           style: TextStyle(
             fontSize: AppTypeScale.caption,
             fontWeight: AppWeight.font(AppWeight.regular),
-            fontVariations: AppWeight.wght(AppWeight.regular),
+            fontVariations: AppWeight.wght(
+              AppWeight.regular,
+              size: AppTypeScale.caption,
+            ),
             color: palette.textSecondary,
           ),
         ),
@@ -2284,7 +2278,10 @@ class _QuietButton extends StatelessWidget {
               style: TextStyle(
                 fontSize: AppTypeScale.caption,
                 fontWeight: AppWeight.font(AppWeight.regular),
-                fontVariations: AppWeight.wght(AppWeight.regular),
+                fontVariations: AppWeight.wght(
+                  AppWeight.regular,
+                  size: AppTypeScale.caption,
+                ),
                 color: palette.textSecondary,
               ),
             ),

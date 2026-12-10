@@ -9,6 +9,7 @@ import '../../files/file_ingest.dart';
 import '../../files/file_opener.dart';
 import '../../images/note_image_provider.dart';
 import '../context_menu.dart';
+import 'card_mover.dart';
 import 'note_image_layout.dart';
 import 'placeholder_scale.dart';
 
@@ -39,6 +40,7 @@ class NoteFileChip extends StatefulWidget {
     this.open = _defaultOpen,
     this.save = saveAttachmentFile,
     this.canOpen,
+    this.moves,
   });
 
   final NoteFileRef ref;
@@ -57,6 +59,9 @@ class NoteFileChip extends StatefulWidget {
 
   /// Overrides the platform answer, for tests.
   final bool? canOpen;
+
+  /// Null where the file does not have its line to itself.
+  final CardMoves? moves;
 
   static Future<FileHandoffOutcome> _defaultOpen(
     NoteFileRef ref, {
@@ -140,6 +145,14 @@ class _NoteFileChipState extends State<NoteFileChip> {
           height: 36,
           child: Text('Save a copy…'),
         ),
+        if (widget.moves?.up != null)
+          const PopupMenuItem(value: 'up', height: 36, child: Text('Move up')),
+        if (widget.moves?.down != null)
+          const PopupMenuItem(
+            value: 'down',
+            height: 36,
+            child: Text('Move down'),
+          ),
         if (widget.onRemove != null)
           const PopupMenuItem(
             value: 'remove',
@@ -151,6 +164,8 @@ class _NoteFileChipState extends State<NoteFileChip> {
     if (!mounted) return;
     if (choice == 'open') await _run(widget.open, saving: false);
     if (choice == 'save') await _run(widget.save, saving: true);
+    if (choice == 'up') widget.moves?.up?.call();
+    if (choice == 'down') widget.moves?.down?.call();
     if (choice == 'remove') widget.onRemove?.call();
   }
 
@@ -163,6 +178,10 @@ class _NoteFileChipState extends State<NoteFileChip> {
       label: '${ref.name}, ${formatFileSize(ref.bytes)}',
       hint: hint,
       button: true,
+      customSemanticsActions: switch (widget.moves?.semanticsActions) {
+        final actions? when actions.isNotEmpty => actions,
+        _ => null,
+      },
       child: Padding(
         padding: const EdgeInsets.only(bottom: noteImageGap),
         child: MouseRegion(
@@ -172,104 +191,107 @@ class _NoteFileChipState extends State<NoteFileChip> {
           child: PlaceholderTooltip(
             message: hint,
             triggerMode: TooltipTriggerMode.manual,
-            child: GestureDetector(
-              key: ValueKey('note-file-body-${ref.hash}'),
-              behavior: HitTestBehavior.opaque,
-              onTap: _primary,
-              onSecondaryTapDown: (details) =>
-                  _showMenu(details.globalPosition),
-              onLongPressStart: (details) => _showMenu(details.globalPosition),
-              child: Stack(
-                children: [
-                  Container(
-                    height: noteFileChipHeight,
-                    decoration: BoxDecoration(
-                      color: _hovered
-                          ? palette.highlightOn(palette.controlBackground)
-                          : palette.controlBackground,
-                      borderRadius: BorderRadius.circular(AppRadii.control),
-                      border: Border.all(color: palette.controlBorder),
-                    ),
-                    padding: EdgeInsets.only(
-                      left: 12,
-                      right: widget.onRemove == null ? 12 : 38,
-                    ),
-                    child: Row(
-                      children: [
-                        SizedBox.square(
-                          dimension: 20,
-                          child: _busy
-                              ? Padding(
-                                  padding: const EdgeInsets.all(2),
-                                  child: CircularProgressIndicator(
-                                    key: const ValueKey('note-file-busy'),
-                                    strokeWidth: 1.75,
+            child: CardMover(
+              moves: widget.moves,
+              onMenu: _showMenu,
+              child: GestureDetector(
+                key: ValueKey('note-file-body-${ref.hash}'),
+                behavior: HitTestBehavior.opaque,
+                onTap: _primary,
+                onSecondaryTapDown: (details) =>
+                    _showMenu(details.globalPosition),
+                child: Stack(
+                  children: [
+                    Container(
+                      height: noteFileChipHeight,
+                      decoration: BoxDecoration(
+                        color: _hovered
+                            ? palette.highlightOn(palette.controlBackground)
+                            : palette.controlBackground,
+                        borderRadius: BorderRadius.circular(AppRadii.control),
+                        border: Border.all(color: palette.controlBorder),
+                      ),
+                      padding: EdgeInsets.only(
+                        left: 12,
+                        right: widget.onRemove == null ? 12 : 38,
+                      ),
+                      child: Row(
+                        children: [
+                          SizedBox.square(
+                            dimension: 20,
+                            child: _busy
+                                ? Padding(
+                                    padding: const EdgeInsets.all(2),
+                                    child: CircularProgressIndicator(
+                                      key: const ValueKey('note-file-busy'),
+                                      strokeWidth: 1.75,
+                                      color: palette.textSecondary,
+                                    ),
+                                  )
+                                : KapyIcon(
+                                    _downloadFailed
+                                        ? KapyIcons.cloudOffRounded
+                                        : KapyIcons.fileOutlined,
+                                    size: 20,
                                     color: palette.textSecondary,
                                   ),
-                                )
-                              : KapyIcon(
-                                  _downloadFailed
-                                      ? KapyIcons.cloudOffRounded
-                                      : KapyIcons.fileOutlined,
-                                  size: 20,
-                                  color: palette.textSecondary,
-                                ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                ref.name,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: AppTypeScale.small,
-                                  color: palette.textPrimary,
-                                ),
-                              ),
-                              const SizedBox(height: 2),
-                              _Status(
-                                bytes: ref.bytes,
-                                uploaded: ref.isUploaded,
-                                progress: widget.uploadProgress,
-                                downloadFailed: _downloadFailed,
-                              ),
-                            ],
                           ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  if (widget.onRemove != null)
-                    Positioned(
-                      top: 0,
-                      bottom: 0,
-                      right: 6,
-                      child: Center(
-                        child: PlaceholderTooltip(
-                          message: 'Remove file',
-                          child: IconButton(
-                            key: const ValueKey('remove-note-file'),
-                            onPressed: widget.onRemove,
-                            visualDensity: VisualDensity.compact,
-                            padding: EdgeInsets.zero,
-                            constraints: const BoxConstraints.tightFor(
-                              width: 28,
-                              height: 28,
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  ref.name,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: AppTypeScale.small,
+                                    color: palette.textPrimary,
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                _Status(
+                                  bytes: ref.bytes,
+                                  uploaded: ref.isUploaded,
+                                  progress: widget.uploadProgress,
+                                  downloadFailed: _downloadFailed,
+                                ),
+                              ],
                             ),
-                            icon: KapyIcon(
-                              KapyIcons.closeRounded,
-                              size: 16,
-                              color: palette.textSecondary,
+                          ),
+                        ],
+                      ),
+                    ),
+                    if (widget.onRemove != null)
+                      Positioned(
+                        top: 0,
+                        bottom: 0,
+                        right: 6,
+                        child: Center(
+                          child: PlaceholderTooltip(
+                            message: 'Remove file',
+                            child: IconButton(
+                              key: const ValueKey('remove-note-file'),
+                              onPressed: widget.onRemove,
+                              visualDensity: VisualDensity.compact,
+                              padding: EdgeInsets.zero,
+                              constraints: const BoxConstraints.tightFor(
+                                width: 28,
+                                height: 28,
+                              ),
+                              icon: KapyIcon(
+                                KapyIcons.closeRounded,
+                                size: 16,
+                                color: palette.textSecondary,
+                              ),
                             ),
                           ),
                         ),
                       ),
-                    ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),

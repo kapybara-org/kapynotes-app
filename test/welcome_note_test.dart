@@ -46,6 +46,8 @@ Future<void> pumpLaunch(
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
+  // The note under the first-run steps; onboarding_test.dart has the steps.
+  store.data.putIfAbsent(Onboarding.setupKey, () => true);
 
   final notes = NotesStore(store);
   final prefs = LayoutPrefs(store);
@@ -71,15 +73,21 @@ NoteField _field(WidgetTester tester) => tester.widget<NoteField>(
   find.descendant(of: find.byType(NoteEditor), matching: noteField),
 );
 
+/// The page with nothing open on it, rather than an empty list.
+final Finder emptyPage = find.byWidgetPredicate(
+  (widget) => widget is EmptyState && !widget.inList,
+  description: 'the empty page',
+);
+
 void main() {
   setUpAll(loadTestFonts);
 
   group('what the welcome note computes', () {
     test('says the same thing with and without exchange rates', () {
       const expected = {
-        'Coffee: 12.40': '12.4',
+        'Coffee: 12.40': '12.40',
         'Oats: 3.99': '3.99',
-        'Pastries: 6.50': '6.5',
+        'Pastries: 6.50': '6.50',
         'total': '22.89',
       };
       // Exactly these lines, and no others: the prose has to stay silent
@@ -192,7 +200,7 @@ void main() {
     ) async {
       await pumpLaunch(tester, MemoryStore());
 
-      expect(find.byType(EmptyState), findsNothing);
+      expect(emptyPage, findsNothing);
       expect(_field(tester).controller.text, welcomeNoteBody);
     });
 
@@ -284,7 +292,7 @@ void main() {
       }
       await pumpLaunch(tester, store);
 
-      expect(find.byType(EmptyState), findsOneWidget);
+      expect(emptyPage, findsOneWidget);
       expect(find.byType(NoteEditor), findsNothing);
     });
   });

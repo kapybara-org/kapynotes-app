@@ -3,11 +3,8 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/theme.dart';
-import '../../recaps/recap_lines.dart';
 import '../../recaps/recap_period.dart';
 import '../../recaps/recap_story.dart';
-import '../../speech/moments.dart';
-import '../editor/voice_chip.dart';
 import '../sidebar_timestamp.dart';
 import '../tag_ui.dart' show TagDot, tagColourOf;
 
@@ -141,7 +138,7 @@ class RecapTones {
   /// the card colour for a single line, the page for the rest.
   Color surface(RecapCard card) => switch (card) {
     RecapCard.cover || RecapCard.closing => tint,
-    RecapCard.voice || RecapCard.line => this.card,
+    RecapCard.line => this.card,
     _ => page,
   };
 }
@@ -188,14 +185,6 @@ double _tracking(double size) => switch (size) {
   _ => 0.15,
 };
 
-/// What a card hands back to the viewer.
-class RecapCardActions {
-  const RecapCardActions({required this.openNote, required this.play});
-
-  final void Function(RecapHighlight highlight) openNote;
-  final void Function(RecapQuote quote) play;
-}
-
 /// One of [story]'s cards, without the viewer's progress, header or the
 /// closing card's buttons: what Share as image draws.
 class RecapCardBody extends StatelessWidget {
@@ -204,13 +193,11 @@ class RecapCardBody extends StatelessWidget {
     required this.story,
     required this.card,
     required this.tones,
-    required this.actions,
   });
 
   final RecapStory story;
   final RecapCard card;
   final RecapTones tones;
-  final RecapCardActions actions;
 
   @override
   Widget build(BuildContext context) {
@@ -218,12 +205,8 @@ class RecapCardBody extends StatelessWidget {
     return switch (card) {
       RecapCard.cover => _Cover(story, t),
       RecapCard.numbers => _Numbers(story, t),
-      RecapCard.week => _Week(story, t),
       RecapCard.calendar => _Calendar(story, t),
-      RecapCard.highlights => _Highlights(story, t, actions.openNote),
       RecapCard.topics => _Topics(story, t),
-      RecapCard.tasks => _Tasks(story, t),
-      RecapCard.voice => _Voice(story, t, actions.play),
       RecapCard.months => _Months(story, t),
       RecapCard.moments => _Moments(story, t),
       RecapCard.line => _Line(story, t),
@@ -275,21 +258,12 @@ Widget _label(String text, Color color) =>
 
 String _coverLabel(RecapStory story) {
   final first = story.period.first;
-  final last = story.period.last;
-  String month(DateTime day) => SidebarTimestamp.monthName(day);
-  return switch (story.kind) {
-    RecapKind.day => SidebarTimestamp.fullDay(first),
-    RecapKind.week =>
-      first.month == last.month
-          ? '${first.day}–${last.day} ${month(last)}'
-          : '${first.day} ${month(first)} – ${last.day} ${month(last)}',
-    RecapKind.month => '${month(first)} ${first.year}',
-    RecapKind.year => 'Your year in Kapy Notes',
-  };
+  return story.kind == RecapKind.year
+      ? 'Your year in Kapy Notes'
+      : '${SidebarTimestamp.monthName(first)} ${first.year}';
 }
 
-/// "6 notes, 4 tasks done and a voice note": a day names its voice notes,
-/// a longer period the time recorded.
+/// "6 notes, 4 tasks done and 2 hours recorded".
 String _counted(RecapStory story) {
   final counts = story.numbers.counts;
   String count(int n, String one, String many) =>
@@ -298,11 +272,7 @@ String _counted(RecapStory story) {
     count(counts.notes, 'note', 'notes'),
     if (counts.tasksDone > 0)
       count(counts.tasksDone, 'task done', 'tasks done'),
-    if (story.kind == RecapKind.day && counts.voiceNotes > 0)
-      counts.voiceNotes == 1
-          ? 'a voice note'
-          : '${counts.voiceNotes} voice notes',
-    if (story.kind != RecapKind.day && counts.voiceMinutes > 0)
+    if (counts.voiceMinutes > 0)
       '${recapDuration(counts.voiceMinutes)} recorded',
   ];
   return parts.length == 1
@@ -433,7 +403,10 @@ class _Figure extends StatelessWidget {
   if (minutes % 60 == 0) {
     return (recapFigures(hours), '${hours == 1 ? 'hour' : 'hours'}$unit');
   }
-  return ('$hours h ${minutes % 60}', unit.isEmpty ? 'recorded' : unit.trim());
+  return (
+    recapHoursAndMinutes(hours, minutes % 60),
+    unit.isEmpty ? 'recorded' : unit.trim(),
+  );
 }
 
 class _Numbers extends StatelessWidget {
@@ -445,7 +418,6 @@ class _Numbers extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final counts = story.numbers.counts;
-    final day = story.kind == RecapKind.day;
     final (minutes, recorded) = _recorded(counts.voiceMinutes);
     final run = story.numbers.longestRun;
     final figures = [
@@ -461,7 +433,7 @@ class _Numbers extends StatelessWidget {
           counts.tasksDone == 1 ? 'task done' : 'tasks done',
         ),
       if (counts.voiceMinutes > 0) (minutes, KapyIcons.micRounded, recorded),
-      if (!day && run > 1)
+      if (run > 1)
         (
           recapFigures(run),
           KapyIcons.fireOutlined,
@@ -470,20 +442,10 @@ class _Numbers extends StatelessWidget {
     ];
     return _Column(
       top: [
-        _eyebrow(day ? 'Your day in numbers' : 'Your year in numbers', t),
+        _eyebrow('Your year in numbers', t),
         const SizedBox(height: 8),
         for (final (i, (value, icon, label)) in figures.indexed)
           _Figure(value, icon, label, t, first: i == 0),
-      ],
-      bottom: [
-        if (day)
-          Padding(
-            padding: const EdgeInsets.only(top: 16),
-            child: Text(
-              story.comparison,
-              style: recapText(15, 22, 400, t.secondary, tabular: true),
-            ),
-          ),
       ],
     );
   }
@@ -656,57 +618,6 @@ class _Bars extends StatelessWidget {
             ),
         ],
       ),
-    );
-  }
-}
-
-const _weekdays = [
-  'Monday',
-  'Tuesday',
-  'Wednesday',
-  'Thursday',
-  'Friday',
-  'Saturday',
-  'Sunday',
-];
-
-class _Week extends StatelessWidget {
-  const _Week(this.story, this.t);
-
-  final RecapStory story;
-  final RecapTones t;
-
-  @override
-  Widget build(BuildContext context) {
-    final busiest = story.busiest;
-    final days = [
-      for (var i = 0; i < story.numbers.chart.length; i++) story.day(i),
-    ];
-    return _Column(
-      top: [
-        _eyebrow('Your week', t),
-        if (busiest != null)
-          _heading(
-            '${_weekdays[story.day(busiest).weekday - 1]} was the busiest day',
-            t,
-          ),
-        const SizedBox(height: 22),
-        _Bars(
-          values: story.numbers.chart,
-          labels: [for (final day in days) SidebarTimestamp.shortWeekday(day)],
-          names: [for (final day in days) SidebarTimestamp.fullDay(day)],
-          busiest: busiest,
-          height: 214,
-          width: 32,
-          t: t,
-        ),
-      ],
-      bottom: [
-        Padding(
-          padding: const EdgeInsets.only(top: 16),
-          child: _Tiles(story, t),
-        ),
-      ],
     );
   }
 }
@@ -893,76 +804,20 @@ class _Calendar extends StatelessWidget {
   }
 }
 
-/// A highlight: the note it is about, and Kapy AI's line about it. Tapping
-/// it opens the note.
-class _HighlightCard extends StatelessWidget {
-  const _HighlightCard(this.highlight, this.t, this.open);
-
-  final RecapHighlight highlight;
-  final RecapTones t;
-  final void Function(RecapHighlight highlight) open;
-
-  @override
-  Widget build(BuildContext context) {
-    final title = recapShown(highlight.title);
-    final line = recapShown(highlight.line);
-    return RecapPress(
-      label: 'Open $title. $line',
-      onTap: () => open(highlight),
-      child: _Panel(
-        t,
-        radius: 20,
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-        child: Row(
-          spacing: 12,
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                spacing: 4,
-                children: [
-                  Text(
-                    title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: recapText(15, 20, 500, t.text),
-                  ),
-                  Text(
-                    line,
-                    maxLines: 3,
-                    overflow: TextOverflow.ellipsis,
-                    style: recapText(14, 20, 400, t.secondary, tabular: true),
-                  ),
-                ],
-              ),
-            ),
-            KapyIcon(
-              KapyIcons.chevronRightRounded,
-              size: 16,
-              color: t.tertiary,
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
 /// A topic's row: its name, how many notes carry it, and Kapy AI's line.
 class _TopicRow extends StatelessWidget {
-  const _TopicRow(this.topic, this.t, {this.most});
+  const _TopicRow(this.topic, this.t, {required this.most});
 
   final RecapTopicRow topic;
   final RecapTones t;
 
-  /// The most notes any topic has, for a bar under each, or null for none.
-  final int? most;
+  /// The most notes any topic has, for the bar under each.
+  final int most;
 
   @override
   Widget build(BuildContext context) {
     final notes = topic.notes;
     final line = topic.line;
-    final most = this.most;
     return MergeSemantics(
       child: Container(
         padding: const EdgeInsets.symmetric(vertical: 12),
@@ -1008,7 +863,7 @@ class _TopicRow extends StatelessWidget {
                 overflow: TextOverflow.ellipsis,
                 style: recapText(14, 20, 400, t.secondary, tabular: true),
               ),
-            if (most != null && notes != null && most > 0)
+            if (notes != null && most > 0)
               ExcludeSemantics(
                 child: ClipRRect(
                   borderRadius: BorderRadius.circular(3),
@@ -1030,54 +885,6 @@ class _TopicRow extends StatelessWidget {
           ],
         ),
       ),
-    );
-  }
-}
-
-class _Highlights extends StatelessWidget {
-  const _Highlights(this.story, this.t, this.open);
-
-  final RecapStory story;
-  final RecapTones t;
-  final void Function(RecapHighlight highlight) open;
-
-  @override
-  Widget build(BuildContext context) {
-    final highlights = story.lines.highlights;
-    final week = story.kind == RecapKind.week;
-    return _Column(
-      top: [
-        _eyebrow('Highlights', t),
-        _heading(
-          week
-              ? 'What the week was about'
-              : highlights.length == 1
-              ? 'One note stood out'
-              : '${highlights.length} notes stood out',
-          t,
-        ),
-        if (week) ...[
-          const SizedBox(height: 14),
-          for (final topic in story.topics) _TopicRow(topic, t),
-        ],
-        const SizedBox(height: 22),
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          spacing: 8,
-          children: [for (final it in highlights) _HighlightCard(it, t, open)],
-        ),
-      ],
-      bottom: [
-        if (highlights.isNotEmpty)
-          Padding(
-            padding: const EdgeInsets.only(top: 16),
-            child: Text(
-              'Tap a note to open it',
-              textAlign: TextAlign.center,
-              style: recapText(13, 18, 400, t.tertiary),
-            ),
-          ),
-      ],
     );
   }
 }
@@ -1179,208 +986,6 @@ List<Widget> _taskList(
       ),
     ),
 ];
-
-class _Tasks extends StatelessWidget {
-  const _Tasks(this.story, this.t);
-
-  final RecapStory story;
-  final RecapTones t;
-
-  @override
-  Widget build(BuildContext context) {
-    final done = story.numbers.counts.tasksDone;
-    final total = done + story.numbers.tasksOpen;
-    final marks = math.min(total, 12);
-    final filled = total == 0 ? 0 : (done * marks / total).round();
-    return _Column(
-      top: [
-        _eyebrow('Tasks', t),
-        Padding(
-          padding: const EdgeInsets.only(top: 10),
-          child: MergeSemantics(
-            child: Wrap(
-              crossAxisAlignment: WrapCrossAlignment.end,
-              spacing: 10,
-              children: [
-                Text(
-                  recapFigures(done),
-                  style: recapText(
-                    76,
-                    80,
-                    600,
-                    t.text,
-                    tabular: true,
-                    spacing: -3,
-                  ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 12),
-                  child: Text(
-                    'of ${recapFigures(total)} done',
-                    style: recapText(22, 28, 500, t.secondary, tabular: true),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-        Padding(
-          padding: const EdgeInsets.only(top: 6),
-          child: ExcludeSemantics(
-            child: Row(
-              spacing: 4,
-              children: [
-                for (var i = 0; i < marks; i++)
-                  Expanded(
-                    child: Container(
-                      height: 6,
-                      decoration: BoxDecoration(
-                        color: i < filled ? t.text : t.fill,
-                        borderRadius: BorderRadius.circular(3),
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-          ),
-        ),
-        if (story.done.isNotEmpty) ...[
-          const SizedBox(height: 22),
-          ..._taskList('Done', story.done, true, t),
-        ],
-        if (story.open.isNotEmpty) ...[
-          const SizedBox(height: 12),
-          ..._taskList('Still open', story.open, false, t),
-        ],
-      ],
-    );
-  }
-}
-
-/// The voice quote, the recording's waveform played up to its moment, and
-/// Play this part.
-class _Voice extends StatelessWidget {
-  const _Voice(this.story, this.t, this.play);
-
-  final RecapStory story;
-  final RecapTones t;
-  final void Function(RecapQuote quote) play;
-
-  @override
-  Widget build(BuildContext context) {
-    final quote = story.lines.quote!;
-    final voice = story.voice;
-    final where =
-        '${recapShown(quote.title)} · at ${formatVoiceDuration(quote.at)}';
-    return _Column(
-      top: [
-        Row(
-          spacing: 10,
-          children: [
-            Container(
-              width: 30,
-              height: 30,
-              decoration: BoxDecoration(color: t.tint, shape: BoxShape.circle),
-              child: Center(
-                child: KapyIcon(
-                  KapyIcons.micRounded,
-                  size: 16,
-                  color: t.accentInk,
-                ),
-              ),
-            ),
-            Expanded(child: _eyebrow('From a voice note', t)),
-          ],
-        ),
-        Padding(
-          padding: const EdgeInsets.only(top: 44),
-          child: Text(
-            recapShown(quote.line),
-            maxLines: 7,
-            overflow: TextOverflow.ellipsis,
-            style: recapText(29, 38, 500, t.text, spacing: -0.5),
-          ),
-        ),
-      ],
-      bottom: [
-        if (voice != null)
-          ExcludeSemantics(
-            child: SizedBox(
-              height: 44,
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: CustomPaint(
-                  size: const Size(44 * 5, 30),
-                  painter: VoiceWaveformPainter(
-                    peaks: voice.peaks,
-                    progress: voice.durationMs == 0
-                        ? null
-                        : (quote.at.inMilliseconds / voice.durationMs)
-                              .clamp(0, 1)
-                              .toDouble(),
-                    played: t.text,
-                    unplayed: t.bar,
-                    bars: 44,
-                  ),
-                ),
-              ),
-            ),
-          ),
-        Padding(
-          padding: const EdgeInsets.only(top: 14),
-          child: RecapPress(
-            label: 'Play this part, $where',
-            onTap: () => play(quote),
-            child: Row(
-              spacing: 12,
-              children: [
-                Container(
-                  width: 48,
-                  height: 48,
-                  decoration: BoxDecoration(
-                    color: t.strongButton,
-                    shape: BoxShape.circle,
-                  ),
-                  child: Center(
-                    child: KapyIcon(
-                      KapyIcons.playRounded,
-                      size: 20,
-                      color: t.onStrongButton,
-                    ),
-                  ),
-                ),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    spacing: 2,
-                    children: [
-                      Text(
-                        'Play this part',
-                        style: recapText(15, 20, 500, t.text),
-                      ),
-                      Text(
-                        where,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: recapText(
-                          13,
-                          18,
-                          400,
-                          t.tertiary,
-                          tabular: true,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-}
 
 class _Months extends StatelessWidget {
   const _Months(this.story, this.t);

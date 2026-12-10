@@ -10,6 +10,7 @@ import 'package:flutter/widgets.dart';
 /// brought forward.
 typedef MenuBarWindowActions = ({
   ValueChanged<String> openNote,
+  ValueChanged<String> openNewNote,
   VoidCallback openTasks,
   VoidCallback find,
   VoidCallback newTask,
@@ -130,6 +131,7 @@ class MenuBarPanelController extends ChangeNotifier
 
   Future<bool>? _supported;
   int? _viewId;
+  double? _ratio;
   bool _open = false;
   bool _resized = false;
   double _height = 420;
@@ -255,9 +257,16 @@ class MenuBarPanelController extends ChangeNotifier
     if (_open) unawaited(_ask<void>('resize', {'height': fitted}));
   }
 
+  /// Also tells [MenuBarPanelView] when the panel lands on a screen of
+  /// another density, so its text is weighed again for that screen.
   @override
   void didChangeMetrics() {
+    final view = this.view;
     if (view != null && !(_arrival?.isCompleted ?? true)) _arrival!.complete();
+    if (view?.devicePixelRatio case final ratio? when ratio != _ratio) {
+      _ratio = ratio;
+      notifyListeners();
+    }
   }
 
   Future<Object?> _onNativeCall(MethodCall call) async {

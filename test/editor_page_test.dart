@@ -2,10 +2,12 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kapy_notes/data/note.dart';
 import 'package:kapy_notes/calc/engine.dart';
 import 'package:kapy_notes/calc/highlight.dart';
 import 'package:kapy_notes/core/editor_font.dart';
 import 'package:kapy_notes/core/platform.dart';
+import 'package:kapy_notes/core/appearance.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/data/local_store.dart';
 import 'package:kapy_notes/data/note_format.dart';
@@ -159,6 +161,83 @@ void main() {
     expect(roomBelow, lessThan(EditorMetrics.metaBottom + 10));
   });
 
+  group('a long first line (KAP-746)', () {
+    const pasted =
+        'This is a very long single line that somebody pasted into a brand '
+        'new note from a web page and it keeps going well past where any '
+        'title would stop';
+    final cut = Note.titleCut(pasted);
+
+    testWidgets('is set at the title size only as far as a title holds, '
+        'and the meta row stays under all of it', (tester) async {
+      window(tester);
+      await tester.pumpWidget(_page('$pasted\nThe writing'));
+      await tester.pumpAndSettle();
+
+      final title = (_spanAt(tester, 2) as TextSpan).style!;
+      final rest = (_spanAt(tester, cut + 2) as TextSpan).style!;
+      final writing = (_spanAt(tester, pasted.length + 3) as TextSpan).style!;
+      expect(title.fontSize, 28);
+      expect(rest.fontSize, writing.fontSize);
+      expect(rest.fontSize, lessThan(28));
+      expect(pasted.substring(0, cut).trimRight(), endsWith('into a'));
+
+      final editable = _editable(tester);
+      final origin = editable.toGlobal(Offset.zero);
+      final last = editable.caretRect(TextPosition(offset: pasted.length));
+      final meta = tester.getRect(find.byType(NoteMetaRow));
+      expect(meta.top, greaterThanOrEqualTo(origin.dy + last.bottom - 0.5));
+      final below = editable.caretRect(TextPosition(offset: pasted.length + 1));
+      expect(origin.dy + below.top, greaterThanOrEqualTo(meta.bottom));
+    });
+
+    testWidgets('a heading counts its title past its # marks, as the list '
+        'does', (tester) async {
+      window(tester);
+      await tester.pumpWidget(_page('# $pasted\nThe writing'));
+      await tester.pumpAndSettle();
+
+      final a = 2 + pasted.indexOf('into a') + 5;
+      final title = (_spanAt(tester, a) as TextSpan).style!;
+      final rest = (_spanAt(tester, 2 + cut + 1) as TextSpan).style!;
+      expect(title.fontSize, 28);
+      expect(rest.fontSize, lessThan(28));
+    });
+
+    testWidgets('a word typed across the limit keeps the size it started '
+        'in, and the next one starts at the writing size', (tester) async {
+      window(tester);
+      await tester.pumpWidget(_page('Short\nThe writing'));
+      await tester.pumpAndSettle();
+      final controller = tester.widget<NoteField>(noteField).controller;
+      final typing = '${'word ' * 11}crossing the limit';
+      final crossing = typing.indexOf('crossing');
+      expect(crossing, lessThan(Note.titleLimit));
+      expect(crossing + 'crossing'.length, greaterThan(Note.titleLimit));
+
+      for (var typed = crossing + 1; typed <= crossing + 9; typed++) {
+        final line = typing.substring(0, typed);
+        controller.value = TextEditingValue(
+          text: '$line\nThe writing',
+          selection: TextSelection.collapsed(offset: typed),
+        );
+        await tester.pump();
+        expect(
+          (_spanAt(tester, crossing) as TextSpan).style!.fontSize,
+          28,
+          reason: '"$line" keeps "crossing" at the title size',
+        );
+      }
+      final next = crossing + 'crossing '.length;
+      controller.value = TextEditingValue(
+        text: '${typing.substring(0, next + 1)}\nThe writing',
+        selection: TextSelection.collapsed(offset: next + 1),
+      );
+      await tester.pump();
+      expect((_spanAt(tester, next) as TextSpan).style!.fontSize, lessThan(28));
+    });
+  });
+
   testWidgets('an empty line under the title has a row of its own, below '
       'the meta row', (tester) async {
     window(tester);
@@ -189,7 +268,8 @@ void main() {
   });
 
   testWidgets(
-    'the writing is a 680px column of the interface face at weight 400',
+    'the writing is a Standard-width column of the interface face at weight '
+    '400',
     (tester) async {
       window(tester);
       await tester.pumpWidget(_page(_body));
@@ -198,11 +278,14 @@ void main() {
       final body =
           (_spanAt(tester, _body.indexOf('ahrefs')) as TextSpan).style!;
       expect(body.fontFamily, AppFonts.ui);
-      expect(body.fontSize, 16);
+      expect(body.fontSize, 15);
       expect(body.fontWeight, FontWeight.w400);
       final field = _editable(tester);
-      expect(field.columnWidth, closeTo(EditorMetrics.columnWidth, 0.5));
-      expect(field.toGlobal(Offset.zero).dx, closeTo((1200 - 680) / 2, 2));
+      expect(field.columnWidth, closeTo(PageWidth.standard.column, 0.5));
+      expect(
+        field.toGlobal(Offset.zero).dx,
+        closeTo((1200 - PageWidth.standard.column) / 2, 2),
+      );
 
       await tester.pumpWidget(_page(_body, width: 500));
       await tester.pumpAndSettle();
@@ -267,7 +350,7 @@ void main() {
           ),
         )
         .first;
-    expect(words.left, closeTo(32, 1));
+    expect(words.left, closeTo(27, 1));
 
     final field = _editable(tester);
     final glyph = field
@@ -290,7 +373,7 @@ void main() {
 
     final link = (_spanAt(tester, _body.indexOf('openseo')) as TextSpan).style!;
     expect(link.fontFamily, AppFonts.ui);
-    expect(link.fontSize, 12.5);
+    expect(link.fontSize, 15 * 12.5 / 16);
   });
 
   testWidgets('scrolled, the "+" stays on the caret\'s line', (tester) async {
@@ -314,6 +397,28 @@ void main() {
       tester.getRect(find.byKey(const ValueKey('line-commands'))).center.dy,
       closeTo(caret.dy, 2),
     );
+  });
+
+  testWidgets('in a narrow pane the "+" sits in the margin, not on the '
+      'divider', (tester) async {
+    tester.view.physicalSize = const Size(500, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final empty = _body.length + 1;
+    await tester.pumpWidget(_page('$_body\n\n', width: 500));
+    await tester.pumpAndSettle();
+    await tester.showNoteKeyboard();
+    final field = tester.widget<NoteField>(noteField);
+    field.controller.selection = TextSelection.collapsed(offset: empty);
+    await tester.pumpAndSettle();
+
+    final plus = tester.getRect(find.byKey(const ValueKey('line-commands')));
+    final editable = _editable(tester);
+    final text = editable.toGlobal(
+      editable.caretRect(TextPosition(offset: empty)).center,
+    );
+    expect(plus.left, greaterThanOrEqualTo(0));
+    expect(plus.center.dx, closeTo(text.dx / 2, 2));
   });
 
   testWidgets('no bar: an empty line has the "+", which opens Commands, and '
@@ -455,6 +560,32 @@ void main() {
     // One line's room, as M07 and M08 draw it: the gap under the row and the
     // first line's leading, with no second row kept under it (KAPY-35).
     expect(field.toGlobal(first.topLeft).dy - meta.bottom, lessThan(40));
+  });
+
+  testWidgets('a note that opens with a table keeps its meta row above the '
+      'grid, on the page, a tablet and a phone (KAP-734)', (tester) async {
+    window(tester);
+    addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+    const body = '| Day | Place |\n| --- | --- |\n| Mon | Lisbon |\n\nTrain';
+    for (final (name, platform, width, phone) in [
+      ('page', TargetPlatform.macOS, 1200.0, false),
+      ('tablet', TargetPlatform.iOS, 744.0, false),
+      ('phone', TargetPlatform.iOS, 390.0, true),
+      ('Android phone', TargetPlatform.android, 390.0, true),
+    ]) {
+      AppPlatform.debugTargetPlatformOverride = platform;
+      await tester.pumpWidget(_page(body, width: width, phone: phone));
+      await tester.pumpAndSettle();
+
+      final field = _editable(tester);
+      final meta = tester.getRect(find.byType(NoteMetaRow));
+      final grid = field.toGlobal(
+        field.caretRect(const TextPosition(offset: 0)).topLeft,
+      );
+      expect(meta.top, greaterThanOrEqualTo(0), reason: name);
+      expect(meta.bottom, lessThanOrEqualTo(grid.dy), reason: name);
+      expect(meta.left, moreOrLessEquals(grid.dx, epsilon: 1), reason: name);
+    }
   });
 
   testWidgets('a tablet keeps the tags on a line of their own', (tester) async {
