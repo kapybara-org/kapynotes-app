@@ -14,6 +14,7 @@ import '../../images/image_picker.dart';
 import '../../sync/account.dart';
 import '../../sync/device_name.dart';
 import '../../sync/key_bundle.dart';
+import '../../sync/link_api.dart' show cleanLinkName;
 import '../../sync/recovery_key.dart';
 import '../../sync/sync_service.dart';
 import '../editor/editor_context_menu.dart';
@@ -1631,7 +1632,10 @@ class DevicesGroup extends StatelessWidget {
             SettingsRow(
               key: ValueKey('device-$index'),
               leading: RowMark(_markFor(device.platform)),
-              title: device.name ?? _unnamed(device.platform),
+              title: switch (cleanLinkName(device.name ?? '')) {
+                '' => _unnamed(device.platform),
+                final name => name,
+              },
               trailing: SettingsValue(
                 device.current
                     ? 'This ${AppPlatform.isWindows ? 'PC' : thisDeviceKind}'
