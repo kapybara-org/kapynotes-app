@@ -18,9 +18,10 @@ import 'value.dart';
 class CalcScope {
   CalcScope({this.plainCurrency});
 
-  /// The currency a plain number is in, where one is known: a total in
-  /// money is shown in it, other currencies converted, and `500 in usd`
-  /// converts 500 of it.
+  /// The currency a plain number is in, where one is known: a total that
+  /// mixes currencies, or plain numbers with money, is shown in it, the rest
+  /// converted, and `500 in usd` converts 500 of it. A total all in one
+  /// currency stays in that one.
   final Unit? plainCurrency;
 
   final Map<String, CalcValue> _variables = {};
@@ -46,6 +47,9 @@ class CalcScope {
   int _bareCount = 0;
   CalcValue? _plainSum;
   int _plainCount = 0;
+
+  /// The currencies of the amounts in [_unitSum], by symbol.
+  final Set<String> _currencies = {};
 
   /// Whether an amount has come off the total since it was last added up.
   bool _stale = false;
@@ -140,8 +144,12 @@ class CalcScope {
     final sum = _unitSum;
     if (sum == null) return _bareSum;
     if (!_inMoney) return sum;
+    // All in one currency, the total stays in it. Mixed, or with plain
+    // numbers beside it, it is in the default currency, which the plain
+    // numbers are in.
     final home = plainCurrency;
-    final money = home == null ? sum : Arith.convert(sum, home);
+    final mixed = _plainSum != null || _currencies.length > 1;
+    final money = home == null || !mixed ? sum : Arith.convert(sum, home);
     return _plainSum == null ? money : Arith.add(money, _plainSum!);
   }
 
@@ -269,6 +277,7 @@ class CalcScope {
     _bareCount = 0;
     _plainSum = null;
     _plainCount = 0;
+    _currencies.clear();
     // Money first: the total is in the first currency amount, and only a
     // note with no money totals in the first unit it has.
     QuantityValue? first;
@@ -309,9 +318,11 @@ class CalcScope {
     if (sum is! QuantityValue) {
       _unitSum = amount;
       _unitCount = 1;
+      if (amount.unit.isCurrency) _currencies.add(amount.unit.format());
     } else if (sum.unit.dimension == amount.unit.dimension) {
       _unitSum = Arith.add(sum, amount);
       _unitCount++;
+      if (amount.unit.isCurrency) _currencies.add(amount.unit.format());
     } else if (amount.unit.isCurrency && !sum.unit.isCurrency) {
       _stale = true;
     } else {

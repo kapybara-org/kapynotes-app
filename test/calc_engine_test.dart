@@ -1223,8 +1223,46 @@ void main() {
       );
       expect(say(engine, 'rent 500\nlunch \$10\ntotal in usd', 2), '16.25 USD');
       expect(
-        engine.evaluateDocumentWithSummary('\$10\n\$5').totalText,
-        '1,200.00 INR',
+        engine.evaluateDocumentWithSummary('\$10\n50 eur').totalText,
+        '8,800.00 INR',
+        reason: 'two currencies, no plain number',
+      );
+    });
+
+    test('a total all in one currency stays in it, as before', () {
+      final engine = inr();
+      final euros = engine.evaluateDocumentWithSummary('100 eur\n50 eur');
+      expect(euros.totalText, '150.00 EUR');
+      expect(
+        say(engine, 'hotel 100 eur\ntrain 50 eur\ntotal', 2),
+        '150.00 EUR',
+      );
+      final dollars = engine.evaluateDocumentWithSummary('\$10\n\$5');
+      expect(dollars.totalText, '15.00 USD');
+      expect(say(engine, '\$10\n\$5\ntotal in eur', 2), '7.50 EUR');
+      expect(
+        engine.evaluateDocumentWithSummary('₹100\n₹50').totalText,
+        '150.00 INR',
+      );
+      expect(
+        engine
+            .evaluateDocumentWithSummary('Hotel: 7 nights\nnightly = 128 eur')
+            .totalText,
+        '128.00 EUR',
+        reason: 'a count of something is no plain number in the total',
+      );
+    });
+
+    test('a plain number beside one currency puts the total in the default '
+        'currency', () {
+      final engine = inr();
+      expect(
+        engine.evaluateDocumentWithSummary('\$10\n500').totalText,
+        '1,300.00 INR',
+      );
+      expect(
+        engine.evaluateDocumentWithSummary('100 eur\n2 lakh').totalText,
+        '216,000.00 INR',
       );
     });
 
@@ -1242,7 +1280,7 @@ void main() {
       final evaluation = inr().evaluateDocumentWithSummary(
         'Hotel: 7 nights\nnightly = 128 eur\ntotal',
       );
-      expect(evaluation.results[2]!.text, '20,480.00 INR');
+      expect(evaluation.results[2]!.text, '128.00 EUR');
       expect(evaluation.results[0]!.count!.mark, isTrue);
     });
 
