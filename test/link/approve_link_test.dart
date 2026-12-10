@@ -323,6 +323,31 @@ void main() {
       expect(find.byType(LinkTimePie), findsOneWidget);
     });
 
+    testWidgets('a failed unlock approves nothing and keeps the prompt, '
+        'ready to try again', (tester) async {
+      unlock.answer = DeviceAuthenticationResult.failed;
+      await pumpPane(tester);
+      await ask(tester);
+      await tester.tap(find.byKey(const ValueKey('link-approve')));
+      await tester.pumpAndSettle();
+      expect(unlock.asked, 1);
+      expect(link().calls.where((call) => call.startsWith('approve')), isEmpty);
+      expect(link().calls, ['offer']);
+      expect(find.byType(Dialog), findsOneWidget);
+      expect(
+        find.text('Link the device that just scanned this code?'),
+        findsOneWidget,
+      );
+      expect(
+        tester
+            .widget<LinkPrimaryButton>(
+              find.byKey(const ValueKey('link-approve')),
+            )
+            .onPressed,
+        isNotNull,
+      );
+    });
+
     testWidgets('a cancelled unlock links nothing and keeps the prompt', (
       tester,
     ) async {
