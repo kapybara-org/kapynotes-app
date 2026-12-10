@@ -6,6 +6,9 @@ import 'package:fake_async/fake_async.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/data/layout_prefs.dart';
+import 'package:kapy_notes/data/note_days.dart';
+import 'package:kapy_notes/data/notes_store.dart';
+import 'package:kapy_notes/notify/app_reminders.dart';
 import 'package:kapy_notes/notify/meeting_reminders.dart';
 import 'package:kapy_notes/notify/reminder.dart';
 import 'package:kapy_notes/notify/reminder_scheduler.dart';
@@ -144,6 +147,49 @@ void main() {
       expect(long.trim(), startsWith(title));
       expect(title, startsWith('🗓️'));
       reminders.dispose();
+    }, initialTime: start);
+  });
+
+  test("launch doesn't wait for the calendars: the notes' reminders are "
+      'handed over while the first meeting read is still out', () {
+    fakeAsync((async) {
+      final store = MemoryStore();
+      final notes = NotesStore(store, now: () => start);
+      final days = NoteDayStore(store, now: () => start);
+      final host = FakeHost();
+      final reads = _HeldCalendars();
+      on.value = true;
+      final meetings = MeetingReminders(
+        source: reads,
+        isOn: () => on.value,
+        switchChanges: on,
+      );
+      final scheduler = appReminders(
+        notes: notes,
+        days: days,
+        meetings: meetings,
+        host: host,
+        store: MemoryStore(),
+      );
+      var started = false;
+      scheduler.start().then((_) => started = true);
+      async.flushMicrotasks();
+      final note = notes.create(body: 'Quote for the deck');
+      days.setTime(note.id, DateTime(2026, 12, 10), 10 * 60, alert: true);
+      async.elapse(const Duration(seconds: 3));
+      expect(reads.reads, hasLength(1));
+      expect(reads.reads.single.isCompleted, isFalse);
+      expect(
+        started,
+        isTrue,
+        reason: 'the read never lands, and launch goes on',
+      );
+      expect(
+        [for (final s in host.pending.values) s.title],
+        ['Quote for the deck'],
+      );
+      scheduler.dispose();
+      meetings.dispose();
     }, initialTime: start);
   });
 
