@@ -8,6 +8,8 @@ import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/data/local_store.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/ui/calendar/calendar_memory.dart';
+import 'package:kapy_notes/ui/calendar/calendar_page.dart';
+import 'package:kapy_notes/ui/calendar/calendar_sidebar.dart';
 import 'package:kapy_notes/ui/calendar/calendar_parts.dart';
 import 'package:kapy_notes/ui/calendar/calendar_when.dart';
 import 'package:material_ui/material_ui.dart';
@@ -263,3 +265,71 @@ Future<void> pumpCalendar(
 }
 
 CalendarMemory memoryAt(DateTime now) => CalendarMemory(now: () => now);
+
+/// The Calendar page as the window lays it out: the sidebar, the title and
+/// view controls, and the view.
+Future<({CalendarMemory memory, ActionLog log, FakeCalendarTimes times})>
+pumpCalendarPage(
+  WidgetTester tester, {
+  CalendarSource? source,
+  ({CalendarAgenda agenda, FakeCalendarTimes times})? own,
+  CalendarView view = CalendarView.day,
+  DateTime? day,
+  CalendarRegion region = monday24,
+  Brightness brightness = Brightness.dark,
+}) async {
+  final memory = memoryAt(calendarNow);
+  memory.showDay(day ?? calendarToday);
+  memory.setView(view);
+  final log = ActionLog();
+  final (:agenda, :times) = own ?? boardAgenda();
+  await pumpCalendar(
+    tester,
+    region: region,
+    brightness: brightness,
+    Row(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SizedBox(
+          width: 260,
+          child: CalendarSidebar(
+            memory: memory,
+            source: source,
+            agenda: agenda,
+            actions: log.actions,
+            now: () => calendarNow,
+            windowBar: const SizedBox(height: 56),
+          ),
+        ),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              SizedBox(
+                height: 56,
+                child: Row(
+                  children: [
+                    CalendarPageTitle(memory: memory),
+                    const Spacer(),
+                    CalendarViewControls(memory: memory),
+                  ],
+                ),
+              ),
+              Expanded(
+                child: CalendarPageBody(
+                  memory: memory,
+                  source: source,
+                  agenda: agenda,
+                  times: times,
+                  actions: log.actions,
+                  now: () => calendarNow,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    ),
+  );
+  return (memory: memory, log: log, times: times);
+}

@@ -275,6 +275,9 @@ class CalendarPageBody extends StatelessWidget {
                 memory.setView(CalendarView.week),
             const SingleActivator(LogicalKeyboardKey.keyM): () =>
                 memory.setView(CalendarView.month),
+            if (memory.pagePick != null)
+              const SingleActivator(LogicalKeyboardKey.escape): () =>
+                  memory.pickOnPage(null),
           },
           child: FocusScope(
             child: Focus(
