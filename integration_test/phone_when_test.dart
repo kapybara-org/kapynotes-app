@@ -127,17 +127,23 @@ void main() {
     expect(find.byKey(const ValueKey('when-sheet')), findsOneWidget);
     await tap(find.byKey(const ValueKey('when-time-900')));
     await shot('p1-remind-me');
-    await tap(find.byKey(const ValueKey('when-save')));
+    await tester.tap(find.byKey(const ValueKey('when-save')));
 
-    // P2: the toast, and the bell and time in the info line.
-    expect(find.byKey(const ValueKey('when-sheet')), findsNothing);
-    expect(
-      find.text(
-        'Reminder set for '
-        '${reminderWhen(_now, 15 * 60, today: _now, midSentence: true)}',
-      ),
-      findsOneWidget,
+    // P2: the toast, and the bell and time in the info line. On a device a
+    // plain toast drains away in three seconds, and settling would wait for
+    // that, so the toast is looked for as the sheet goes.
+    final sheet = find.byKey(const ValueKey('when-sheet'));
+    final toast = find.text(
+      'Reminder set for '
+      '${reminderWhen(_now, 15 * 60, today: _now, midSentence: true)}',
     );
+    final clock = Stopwatch()..start();
+    while ((sheet.evaluate().isNotEmpty || toast.evaluate().isEmpty) &&
+        clock.elapsed < const Duration(seconds: 2)) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    expect(sheet, findsNothing);
+    expect(toast, findsOneWidget);
     expect(days.timeOf('arjun')?.alert, isTrue);
     expect(
       find.descendant(of: mark, matching: find.text(three())),
@@ -146,7 +152,8 @@ void main() {
     expect(bellIn(mark), findsOneWidget);
     await shot('p2-reminder-set');
     final close = find.byKey(const ValueKey('toast-close'));
-    if (close.evaluate().isNotEmpty) await tap(close);
+    if (close.evaluate().isNotEmpty) await tester.tap(close);
+    await tester.pumpAndSettle();
 
     // P4: home's row shows the time to come, with a grey bell.
     await tap(find.byKey(const ValueKey('note-back')));
