@@ -152,7 +152,7 @@ jobs:
   # Cheap gate, with no secrets and no approval: a typo in the inputs fails
   # here, before anyone is asked to approve a run.
   verify:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -421,7 +421,7 @@ jobs:
     needs: verify
     if: inputs.stores != 'ios'
     environment: store-release
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -442,6 +442,10 @@ jobs:
           cache: false
 
       - run: flutter pub get --enforce-lockfile
+
+      # The NDK Flutter asks for, with retries, before Gradle fetches it once
+      # with none (KAP-832).
+      - run: bash tool/ci/android_ndk.sh
         if: ${{ !inputs.android_promote_only }}
 
       # flutter_gemma's build hook fetches its native libraries from GitHub
