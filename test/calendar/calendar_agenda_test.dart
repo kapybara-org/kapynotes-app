@@ -44,9 +44,7 @@ void main() {
           tasks: {'Send the deck': (day: today, minute: 720, alert: false)},
         ),
       );
-      expect(agenda.timedTasksOn(today).map((t) => t.words), [
-        'Send the deck',
-      ]);
+      expect(agenda.timedTasksOn(today).map((t) => t.words), ['Send the deck']);
       expect(agenda.timedTasksOn(today).single.time!.minute, 720);
       expect(agenda.anytimeOn(yesterday).map((t) => t.words), [
         'Book the train',
@@ -113,8 +111,11 @@ void main() {
   group("the day's notes", () {
     test('a note is on the day it sits on, or its time\'s day, the last '
         'edited first; hidden, archived and trashed notes are left out', () {
-      final hidden = agendaNote('hidden', 'Secret', DateTime(2026, 12, 10, 7))
-          .copyWith(hiddenAt: DateTime(2026, 12, 10));
+      final hidden = agendaNote(
+        'hidden',
+        'Secret',
+        DateTime(2026, 12, 10, 7),
+      ).copyWith(hiddenAt: DateTime(2026, 12, 10));
       final quote = agendaNote(
         'quote',
         'Quote for the deck',
@@ -142,8 +143,13 @@ void main() {
     );
     final acme = event(work, 'acme', DateTime.utc(2026, 12, 14, 10, 30));
     final lunch = event(work, 'lunch', DateTime.utc(2026, 12, 14, 12));
-    final trip = event(work, 'trip', DateTime.utc(2026, 12, 14), allDay: true,
-        length: const Duration(days: 1));
+    final trip = event(
+      work,
+      'trip',
+      DateTime.utc(2026, 12, 14),
+      allDay: true,
+      length: const Duration(days: 1),
+    );
     expect(overlappingEvents([hiring, acme, lunch, trip]), {acme.key});
     expect(overlappingEvents(const <CalendarEvent>[]), isEmpty);
   });

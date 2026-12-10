@@ -38,11 +38,8 @@ CalendarAgenda agendaOf({
   open: open,
   done: done,
   notes: notes,
-  dayOf: (note) => DateTime(
-    note.updatedAt.year,
-    note.updatedAt.month,
-    note.updatedAt.day,
-  ),
+  dayOf: (note) =>
+      DateTime(note.updatedAt.year, note.updatedAt.month, note.updatedAt.day),
   dayOfInstant: (at) => DateTime(at.year, at.month, at.day),
   times: times ?? FakeCalendarTimes(),
 );

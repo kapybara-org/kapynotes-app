@@ -1,0 +1,265 @@
+import 'package:flutter/foundation.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:kapy_notes/calendar/calendar_agenda.dart';
+import 'package:kapy_notes/calendar/calendar_model.dart';
+import 'package:kapy_notes/calendar/calendar_region.dart';
+import 'package:kapy_notes/calendar/calendar_source.dart';
+import 'package:kapy_notes/core/platform.dart';
+import 'package:kapy_notes/data/local_store.dart';
+import 'package:kapy_notes/core/theme.dart';
+import 'package:kapy_notes/ui/calendar/calendar_memory.dart';
+import 'package:kapy_notes/ui/calendar/calendar_parts.dart';
+import 'package:kapy_notes/ui/calendar/calendar_when.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../calendar/agenda_fixtures.dart';
+import '../calendar/calendar_fakes.dart';
+
+/// Thursday 10 December 2026, 10:40, as the boards draw it.
+final calendarNow = DateTime(2026, 12, 10, 10, 40);
+final calendarToday = DateTime(2026, 12, 10);
+
+const monday24 = CalendarRegion(firstWeekday: DateTime.monday, use24Hour: true);
+const sunday12 = CalendarRegion(
+  firstWeekday: DateTime.sunday,
+  use24Hour: false,
+);
+
+final workCalendar = calendar(
+  googleAccount(),
+  'work',
+  'Work',
+  color: const Color(0xFF6D88BE),
+);
+final teamCalendar = calendar(
+  outlookAccount,
+  'team',
+  'Team',
+  color: const Color(0xFF9C77B4),
+);
+
+CalendarEvent meeting(
+  CalendarInfo calendar,
+  String id,
+  String title,
+  DateTime start,
+  Duration length, {
+  bool allDay = false,
+  Uri? videoLink,
+  List<CalendarPerson> attendees = const [],
+}) => CalendarEvent(
+  kind: calendar.kind,
+  accountId: calendar.accountId,
+  calendarId: calendar.id,
+  eventId: id,
+  title: title,
+  start: allDay ? start : start.toUtc(),
+  end: allDay ? start.add(length) : start.add(length).toUtc(),
+  allDay: allDay,
+  videoLink: videoLink,
+  attendees: attendees,
+  response: CalendarResponse.accepted,
+);
+
+/// The boards' Thursday: Ana's birthday all day, Standup done, Pricing review
+/// in 20 min on Meet, and two design reviews that overlap.
+List<CalendarEvent> boardMeetings() => [
+  meeting(
+    workCalendar,
+    'birthday',
+    "Ana's birthday",
+    DateTime.utc(2026, 12, 10),
+    const Duration(days: 1),
+    allDay: true,
+  ),
+  meeting(
+    workCalendar,
+    'standup',
+    'Standup',
+    DateTime(2026, 12, 10, 9, 30),
+    const Duration(minutes: 15),
+    videoLink: Uri.parse('https://meet.google.com/abc-defg-hij'),
+  ),
+  meeting(
+    workCalendar,
+    'pricing',
+    'Pricing review with Arjun',
+    DateTime(2026, 12, 10, 11),
+    const Duration(minutes: 45),
+    videoLink: Uri.parse('https://meet.google.com/xyz-abcd-efg'),
+    attendees: const [
+      CalendarPerson(name: 'Arjun Mehta'),
+      CalendarPerson(name: 'Nadia Khan'),
+      CalendarPerson(name: 'Sam', self: true),
+    ],
+  ),
+  meeting(
+    teamCalendar,
+    'design',
+    'Design review: Calendar',
+    DateTime(2026, 12, 10, 14),
+    const Duration(hours: 1),
+  ),
+  meeting(
+    teamCalendar,
+    'hiring',
+    'Hiring panel',
+    DateTime(2026, 12, 10, 14, 30),
+    const Duration(minutes: 30),
+  ),
+];
+
+/// A source with a Google and an Outlook account holding [events].
+Future<CalendarSource> boardSource(
+  WidgetTester tester, {
+  List<CalendarEvent>? events,
+  bool connected = true,
+  LocalStore? store,
+}) async {
+  final keychain = MemorySecureStore();
+  if (connected) {
+    await tester.runAsync(
+      () => connectAccounts(keychain, [googleAccount(), outlookAccount]),
+    );
+  }
+  final all = events ?? boardMeetings();
+  final source = fakeSource(
+    keychain: keychain,
+    store: store,
+    now: () => calendarNow,
+    providers: [
+      testProvider(CalendarKind.google),
+      testProvider(CalendarKind.outlook),
+    ],
+    readers: {
+      googleAccount().key: FakeReader(
+        [workCalendar],
+        {
+          'work': [
+            for (final e in all)
+              if (e.calendarId == 'work') e,
+          ],
+        },
+      ),
+      outlookAccount.key: FakeReader(
+        [teamCalendar],
+        {
+          'team': [
+            for (final e in all)
+              if (e.calendarId == 'team') e,
+          ],
+        },
+      ),
+    },
+  );
+  addTearDown(source.dispose);
+  return source;
+}
+
+/// The person's own things on the boards' Thursday: Standup notes with a
+/// task open and one ticked today, a Call note from yesterday with Send the
+/// deck at 12:00 and Book the train to plan, and Quote for the deck at
+/// 16:00 with a reminder.
+({CalendarAgenda agenda, FakeCalendarTimes times}) boardAgenda({
+  FakeCalendarTimes? times,
+}) {
+  final standup = agendaNote(
+    'standup',
+    'Standup notes\nShip the calendar boards today\n☐ Review KAP-598',
+    DateTime(2026, 12, 10, 9, 46),
+  );
+  final call = agendaNote(
+    'call',
+    'Call with Arjun\nPricing page by Friday',
+    DateTime(2026, 12, 9, 15),
+  );
+  final quote = agendaNote(
+    'quote',
+    'Quote for the deck\n40 seats × 12 = 480 a month',
+    DateTime(2026, 12, 10, 8),
+  );
+  final kept =
+      times ??
+      FakeCalendarTimes(
+        tasks: {
+          'Send the deck': (day: calendarToday, minute: 720, alert: false),
+        },
+        notes: {'quote': (day: calendarToday, minute: 960, alert: true)},
+      );
+  return (
+    agenda: agendaOf(
+      open: [
+        agendaItem(standup, 'Review KAP-598'),
+        agendaItem(call, 'Send the deck'),
+        agendaItem(call, 'Book the train'),
+      ],
+      done: [
+        agendaItem(
+          standup,
+          'Move the notes into the release page',
+          doneAt: DateTime(2026, 12, 10, 9),
+        ),
+      ],
+      notes: [standup, call, quote],
+      times: kept,
+    ),
+    times: kept,
+  );
+}
+
+/// What the calendar's actions were asked to do.
+class ActionLog {
+  final List<String> notes = [];
+  final List<String> tasks = [];
+  final List<DateTime> calendars = [];
+  final List<(String, bool)> ticks = [];
+  final List<CalendarEvent> meetingNotes = [];
+  final List<CalendarWhenFor> whens = [];
+  int connects = 0;
+
+  CalendarActions get actions => CalendarActions(
+    openNote: notes.add,
+    openTask: tasks.add,
+    openInCalendar: calendars.add,
+    setDone: (task, done) => ticks.add((task.words, done)),
+    connect: () => connects++,
+    meetingNote: meetingNotes.add,
+    when: (context, request, {anchor}) async => whens.add(request),
+  );
+}
+
+/// Runs a test on a Mac, as Flutter and the app both see it.
+final onMac = TargetPlatformVariant.only(TargetPlatform.macOS);
+final onLinux = TargetPlatformVariant.only(TargetPlatform.linux);
+
+/// [child] in a 1440 by 900 window in [brightness], on the region given, on
+/// the platform the test's variant sets.
+Future<void> pumpCalendar(
+  WidgetTester tester,
+  Widget child, {
+  Brightness brightness = Brightness.dark,
+  CalendarRegion region = monday24,
+  Size size = const Size(1440, 900),
+}) async {
+  AppPlatform.debugTargetPlatformOverride = defaultTargetPlatform;
+  CalendarRegion.debugOverride = region;
+  addTearDown(() {
+    AppPlatform.debugTargetPlatformOverride = null;
+    CalendarRegion.debugOverride = null;
+  });
+  tester.view.physicalSize = size;
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+  await tester.pumpWidget(
+    MaterialApp(
+      debugShowCheckedModeBanner: false,
+      theme: brightness == Brightness.dark
+          ? KapyTheme.dark()
+          : KapyTheme.light(),
+      home: Material(child: child),
+    ),
+  );
+  await tester.pumpAndSettle();
+}
+
+CalendarMemory memoryAt(DateTime now) => CalendarMemory(now: () => now);
