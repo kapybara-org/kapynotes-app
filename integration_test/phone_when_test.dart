@@ -12,6 +12,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/app.dart';
 import 'package:kapy_notes/core/appearance.dart';
+import 'package:kapy_notes/core/iconography.dart';
 import 'package:kapy_notes/core/region_time.dart';
 import 'package:kapy_notes/data/layout_prefs.dart';
 import 'package:kapy_notes/data/local_store.dart';
@@ -141,12 +142,13 @@ void main() {
     // P4: home's row shows the time to come, with a grey bell.
     await tap(find.byKey(const ValueKey('note-back')));
     expect(dateOf('arjun'), '15:00');
-    final bells = find.byKey(const ValueKey('note-row-bell'));
-    expect(bells, findsOneWidget);
+    final marked = find.byKey(const ValueKey('note-row-time'));
+    expect(marked, findsOneWidget);
     expect(
-      find.descendant(of: bells, matching: find.text('15:00')),
+      find.descendant(of: marked, matching: find.text('15:00')),
       findsOneWidget,
     );
+    expect(bellIn(marked), findsOneWidget);
 
     // Remind me off: a time with no bell and no toast.
     await tap(find.widgetWithText(NoteRow, 'Ideas'));
@@ -168,7 +170,15 @@ void main() {
     await tap(find.byKey(const ValueKey('note-back')));
     expect(dateOf('ideas'), '18:00');
     expect(dateOf('arjun'), '15:00');
-    expect(find.byKey(const ValueKey('note-row-bell')), findsOneWidget);
+    expect(marked, findsNWidgets(2));
+    expect(bellIn(marked), findsOneWidget);
+    expect(
+      find.descendant(
+        of: marked,
+        matching: findKapyIcon(KapyIcons.scheduleRounded),
+      ),
+      findsOneWidget,
+    );
     await shot('p4-list');
   });
 }

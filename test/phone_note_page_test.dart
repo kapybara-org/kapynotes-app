@@ -237,9 +237,8 @@ void main() {
     for (final mac in [true, false]) {
       final where = mac ? 'desktop' : 'phone';
       testWidgets("a time still to come takes the edit time's place, with a "
-          'grey bell when it reminds; a time gone by gives it back ($where)', (
-        tester,
-      ) async {
+          'grey bell when it reminds and a grey clock when it does not; a '
+          'time gone by gives it back ($where)', (tester) async {
         if (mac) AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
         final today = DateTime(2025, 11, 19);
         days.setTime('errands', today, 900, alert: true);
@@ -258,15 +257,26 @@ void main() {
         expect(dateOf('errands'), '15:00');
         expect(dateOf('tue'), '18:00');
         expect(dateOf('arjun'), '8:55', reason: '9:00 has gone by at 9:41');
-        final bell = find.byKey(const ValueKey('note-row-bell'));
-        expect(bell, findsOneWidget);
+        final marked = find.byKey(const ValueKey('note-row-time'));
+        expect(marked, findsNWidgets(2));
+        Finder markOf(String time) => find.ancestor(
+          of: find.descendant(of: marked, matching: find.text(time)),
+          matching: marked,
+        );
         expect(
-          find.descendant(of: bell, matching: find.text('15:00')),
+          find.descendant(
+            of: markOf('15:00'),
+            matching: findKapyIcon(ReminderIcons.bell),
+          ),
           findsOneWidget,
         );
         expect(
-          find.descendant(of: bell, matching: findKapyIcon(ReminderIcons.bell)),
+          find.descendant(
+            of: markOf('18:00'),
+            matching: findKapyIcon(KapyIcons.scheduleRounded),
+          ),
           findsOneWidget,
+          reason: "a time that doesn't remind is a clock, not an edit time",
         );
       });
     }

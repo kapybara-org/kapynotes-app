@@ -352,7 +352,7 @@ void main() {
     Future<void> pumpRow(
       WidgetTester tester, {
       required bool touch,
-      required bool reminds,
+      KapyIconData? timeMark,
     }) async {
       AppPlatform.debugTargetPlatformOverride = touch
           ? TargetPlatform.iOS
@@ -373,7 +373,7 @@ void main() {
                 note: note,
                 glance: NoteGlance.of(note, null),
                 date: 'Fri 10:00',
-                reminds: reminds,
+                timeMark: timeMark,
                 selected: false,
                 hovering: false,
                 touch: touch,
@@ -386,25 +386,39 @@ void main() {
 
     for (final touch in [false, true]) {
       final where = touch ? 'phone' : 'desktop';
-      testWidgets('a grey bell before the time when it reminds ($where)', (
-        tester,
-      ) async {
-        await pumpRow(tester, touch: touch, reminds: true);
-        final bell = find.byKey(const ValueKey('note-row-bell'));
-        expect(bell, findsOneWidget);
-        expect(
-          find.descendant(of: bell, matching: find.text('Fri 10:00')),
-          findsOneWidget,
-        );
-        final icon = tester.widget<KapyIcon>(
-          find.descendant(of: bell, matching: findKapyIcon(ReminderIcons.bell)),
-        );
-        expect(icon.color, tester.element(bell).palette.textTertiary);
+      for (final (mark, what) in [
+        (ReminderIcons.bell, 'a bell when it reminds'),
+        (KapyIcons.scheduleRounded, "a clock when it doesn't"),
+      ]) {
+        testWidgets('a grey glyph before the time: $what ($where)', (
+          tester,
+        ) async {
+          await pumpRow(tester, touch: touch, timeMark: mark);
+          final marked = find.byKey(const ValueKey('note-row-time'));
+          expect(marked, findsOneWidget);
+          expect(
+            find.descendant(of: marked, matching: find.text('Fri 10:00')),
+            findsOneWidget,
+          );
+          final icon = tester.widget<KapyIcon>(
+            find.descendant(of: marked, matching: findKapyIcon(mark)),
+          );
+          final palette = tester.element(marked).palette;
+          expect(icon.color, palette.textTertiary);
+          final bellSize = icon.size;
 
-        await pumpRow(tester, touch: touch, reminds: false);
-        expect(find.byKey(const ValueKey('note-row-bell')), findsNothing);
-        expect(find.text('Fri 10:00'), findsOneWidget);
-      });
+          await pumpRow(tester, touch: touch, timeMark: ReminderIcons.bell);
+          expect(
+            tester.widget<KapyIcon>(findKapyIcon(ReminderIcons.bell)).size,
+            bellSize,
+            reason: 'the clock takes the bell\'s size',
+          );
+
+          await pumpRow(tester, touch: touch);
+          expect(find.byKey(const ValueKey('note-row-time')), findsNothing);
+          expect(find.text('Fri 10:00'), findsOneWidget);
+        });
+      }
     }
   });
 }
