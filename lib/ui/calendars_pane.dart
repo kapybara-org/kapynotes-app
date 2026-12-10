@@ -61,12 +61,12 @@ List<SettingsSearchEntry<SettingsSection>> calendarSearchEntries(
   String onOff(bool on) => on ? 'On' : 'Off';
   final prefs = source.prefs;
   return [
-    if (source.apple != null)
+    if (source.device != null)
       entry(
         CalendarKind.apple.label,
         target: 'calendars-apple',
         group: _onThisMac,
-        value: onOff(prefs.appleCalendar),
+        value: onOff(prefs.deviceCalendarsOn),
         keywords: const ['iCloud', 'Mac'],
       ),
     if (source.providers.isNotEmpty || source.accounts.isNotEmpty)
@@ -154,21 +154,21 @@ class _CalendarsPaneState extends State<CalendarsPane> {
       key: const ValueKey('calendars-pane'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (source.apple != null) ...[
+        if (source.device != null) ...[
           const SettingsLabel(_onThisMac),
           SettingsGroup(
             children: [
-              _appleRow(source),
-              ..._calendarRows(source, _grouped(source.appleCalendars)),
+              _deviceRow(source),
+              ..._calendarRows(source, _grouped(source.deviceCalendars)),
             ],
           ),
-          if (_appleRefused(source))
+          if (_deviceRefused(source))
             SettingsNote(
               key: const ValueKey('calendars-apple-refused'),
               "Kapy Notes isn't allowed to see your calendars.",
               link: 'Open System Settings',
               linkKey: const ValueKey('calendars-apple-open-settings'),
-              onLink: () => unawaited(source.openAppleSettings()),
+              onLink: () => unawaited(source.openDeviceSettings()),
             )
           else
             const SettingsNote(
@@ -248,15 +248,15 @@ class _CalendarsPaneState extends State<CalendarsPane> {
     );
   }
 
-  bool _appleRefused(CalendarSource source) =>
-      source.appleAccess == PermissionState.denied ||
-      source.appleAccess == PermissionState.restricted;
+  bool _deviceRefused(CalendarSource source) =>
+      source.deviceAccess == PermissionState.denied ||
+      source.deviceAccess == PermissionState.restricted;
 
-  Widget _appleRow(CalendarSource source) {
+  Widget _deviceRow(CalendarSource source) {
     final on =
-        source.prefs.appleCalendar &&
-        source.appleAccess == PermissionState.allowed;
-    final restricted = source.appleAccess == PermissionState.restricted;
+        source.prefs.deviceCalendarsOn &&
+        source.deviceAccess == PermissionState.allowed;
+    final restricted = source.deviceAccess == PermissionState.restricted;
     return _HeadRow(
       key: const ValueKey('calendars-apple'),
       title: CalendarKind.apple.label,
@@ -264,7 +264,7 @@ class _CalendarsPaneState extends State<CalendarsPane> {
       toggled: on,
       onTap: restricted || !source.loaded
           ? null
-          : () => unawaited(source.setAppleCalendar(!on)),
+          : () => unawaited(source.setDeviceCalendars(!on)),
       trailing: ExcludeSemantics(
         child: SettingsSwitch(value: on, enabled: !restricted),
       ),

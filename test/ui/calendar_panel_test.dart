@@ -235,11 +235,11 @@ void main() {
       tester,
     ) async {
       final store = MemoryLocalStore();
-      final apple = FakeAppleCalendar();
+      final apple = FakeDeviceCalendar();
       final source = fakeSource(
         keychain: MemorySecureStore(),
         store: store,
-        apple: apple,
+        device: apple,
         providers: [
           testProvider(CalendarKind.google),
           testProvider(CalendarKind.outlook),
@@ -279,7 +279,7 @@ void main() {
       final again = fakeSource(
         keychain: MemorySecureStore(),
         store: store,
-        apple: FakeAppleCalendar(),
+        device: FakeDeviceCalendar(),
         providers: [testProvider(CalendarKind.google)],
         now: () => calendarNow,
       );

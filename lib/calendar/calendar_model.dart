@@ -1,9 +1,11 @@
 import 'package:flutter/painting.dart' show Color;
 
-/// Where a calendar comes from: the Mac's own calendars through EventKit, or
-/// an account connected straight to Google or Microsoft.
+/// Where a calendar comes from: Apple Calendar on a Mac or an iPhone through
+/// EventKit, an Android phone's own calendars through CalendarContract, or an
+/// account connected straight to Google or Microsoft.
 enum CalendarKind {
   apple('Apple Calendar'),
+  android("This phone's calendars"),
   google('Google Calendar'),
   outlook('Outlook');
 
@@ -66,9 +68,9 @@ class CalendarAccount {
   int get hashCode => Object.hash(kind, id, label, needsReconnecting);
 }
 
-/// The id every calendar on this Mac is filed under: EventKit has one store,
-/// whatever accounts System Settings holds.
-const String appleAccountId = 'this-mac';
+/// The id every calendar the device itself has is filed under: EventKit and
+/// CalendarContract each have one store, whatever accounts Settings holds.
+const String deviceAccountId = 'this-device';
 
 /// One calendar in an account.
 class CalendarInfo {
@@ -90,8 +92,8 @@ class CalendarInfo {
   /// The colour the calendar has where it lives, or null when it has none.
   final Color? color;
 
-  /// For a calendar on this Mac, the account System Settings files it
-  /// under: iCloud, a Google or Exchange account, or On My Mac.
+  /// For a calendar the device itself has, the account Settings files it
+  /// under: iCloud, a Google or Exchange account, or the device alone.
   final String? group;
 
   /// Whether it starts out shown: Google says which calendars the person

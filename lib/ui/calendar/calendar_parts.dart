@@ -151,7 +151,7 @@ String inMinutes(Duration ahead) {
 Color eventColor(CalendarSource? source, CalendarEvent event) {
   if (source != null) {
     final calendars = [
-      ...source.appleCalendars,
+      ...source.deviceCalendars,
       for (final account in source.accounts) ...source.calendarsOf(account),
     ];
     for (final calendar in calendars) {

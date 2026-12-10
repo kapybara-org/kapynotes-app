@@ -5,15 +5,14 @@ import 'package:http/http.dart' as http;
 
 import '../core/keyring.dart';
 import '../core/permissions.dart';
-import '../core/platform.dart';
 import '../data/local_store.dart';
 import '../sync/key_store.dart';
-import 'apple_calendar.dart';
 import 'calendar_http.dart';
 import 'calendar_model.dart';
 import 'calendar_oauth.dart';
 import 'calendar_prefs.dart';
 import 'calendar_tokens.dart';
+import 'device_calendar.dart';
 import 'google_calendar.dart';
 import 'outlook_calendar.dart';
 
@@ -22,14 +21,14 @@ import 'outlook_calendar.dart';
 /// Nothing happens at launch. The first [open] reads the connected accounts
 /// from the keychain, then the calendars, and, when the opener shows events,
 /// the events of the shown calendars. While anything is open they're read
-/// again every [refreshEvery], and on the Mac whenever Calendar says
-/// something changed. When the last opener closes, the timer and the Mac's
+/// again every [refreshEvery], and whenever the device's own calendars say
+/// something changed. When the last opener closes, the timer and those
 /// change notices stop. Events are held in memory only.
 class CalendarSource extends ChangeNotifier {
   CalendarSource({
     required this.prefs,
     required CalendarTokenStore tokens,
-    this.apple,
+    this.device,
     CalendarSignIn? signIn,
     List<CalendarProvider>? providers,
     RemoteCalendarReader Function(CalendarAccount account)? readerFor,
@@ -51,18 +50,18 @@ class CalendarSource extends ChangeNotifier {
     prefs.addListener(notifyListeners);
   }
 
-  /// What the app uses: the device's keychain, EventKit on the Mac, and the
-  /// providers this build has client ids for.
+  /// What the app uses: the device's keychain, the device's own calendars
+  /// where it has them, and the providers this build has client ids for.
   factory CalendarSource.forThisDevice(LocalStore store) => CalendarSource(
     prefs: CalendarPrefs(store),
     tokens: CalendarTokenStore(defaultSecureStore()),
-    apple: AppPlatform.isMacOS ? AppleCalendarChannel() : null,
+    device: DeviceCalendar.forThisDevice(),
   );
 
   final CalendarPrefs prefs;
 
-  /// Null off the Mac.
-  final AppleCalendar? apple;
+  /// The device's own calendars; null on Windows and Linux.
+  final DeviceCalendar? device;
   final Duration refreshEvery;
 
   final CalendarTokenStore _tokens;
@@ -93,30 +92,31 @@ class CalendarSource extends ChangeNotifier {
   List<CalendarAccount> _accounts = const [];
   bool _loaded = false;
   Future<void>? _loading;
-  PermissionState? _appleAccess;
+  PermissionState? _deviceAccess;
   CalendarKind? _connecting;
   CalendarAuthProblem? _connectProblem;
 
   int _opens = 0;
   int _eventOpens = 0;
   Timer? _timer;
-  Timer? _appleSettle;
+  Timer? _deviceSettle;
   Future<void>? _refreshing;
   bool _again = false;
   bool _disposed = false;
 
-  static String get _appleKey => '${CalendarKind.apple.name}:$appleAccountId';
+  String get _deviceKey => '${device?.kind.name}:$deviceAccountId';
 
   /// Whether the accounts have been read from the keychain yet.
   bool get loaded => _loaded;
   bool get isOpen => _opens > 0;
   List<CalendarAccount> get accounts => _accounts;
 
-  /// Where the Mac's calendar access stands, once asked; null off the Mac.
-  PermissionState? get appleAccess => _appleAccess;
+  /// Where access to the device's own calendars stands, once asked; null
+  /// where there are none.
+  PermissionState? get deviceAccess => _deviceAccess;
 
-  /// The Mac's calendars, when Apple Calendar is on and allowed.
-  List<CalendarInfo> get appleCalendars => _calendars[_appleKey] ?? const [];
+  /// The device's own calendars, when they're on and allowed.
+  List<CalendarInfo> get deviceCalendars => _calendars[_deviceKey] ?? const [];
 
   List<CalendarInfo> calendarsOf(CalendarAccount account) =>
       _calendars[account.key] ?? const [];
@@ -143,7 +143,7 @@ class CalendarSource extends ChangeNotifier {
     if (events) _eventOpens++;
     if (_opens == 1) {
       _timer = Timer.periodic(refreshEvery, (_) => unawaited(refresh()));
-      unawaited(apple?.watch(_appleChanged));
+      unawaited(device?.watch(_deviceChanged));
     }
     unawaited(refresh());
   }
@@ -155,16 +155,16 @@ class CalendarSource extends ChangeNotifier {
     if (_opens > 0) return;
     _timer?.cancel();
     _timer = null;
-    _appleSettle?.cancel();
-    _appleSettle = null;
-    unawaited(apple?.unwatch());
+    _deviceSettle?.cancel();
+    _deviceSettle = null;
+    unawaited(device?.unwatch());
   }
 
   /// Calendar changed something: read again once it has settled.
-  void _appleChanged() {
+  void _deviceChanged() {
     if (_opens == 0) return;
-    _appleSettle?.cancel();
-    _appleSettle = Timer(
+    _deviceSettle?.cancel();
+    _deviceSettle = Timer(
       const Duration(milliseconds: 500),
       () => unawaited(refresh()),
     );
@@ -191,7 +191,7 @@ class CalendarSource extends ChangeNotifier {
   List<CalendarEvent> eventsBetween(DateTime from, DateTime to) {
     final shown = <String>{
       for (final calendars in _calendars.entries)
-        if (calendars.key != _appleKey || prefs.appleCalendar)
+        if (calendars.key != _deviceKey || prefs.deviceCalendarsOn)
           for (final calendar in calendars.value)
             if (prefs.isShown(calendar)) calendar.key,
     };
@@ -254,7 +254,7 @@ class CalendarSource extends ChangeNotifier {
       final window = this.window;
       final withEvents = _eventOpens > 0 || _ranges.isNotEmpty;
       await Future.wait([
-        _refreshApple(window, withEvents: withEvents),
+        _refreshDevice(window, withEvents: withEvents),
         for (final account in _accounts)
           if (!account.needsReconnecting)
             _refreshAccount(account, window, withEvents: withEvents),
@@ -265,26 +265,26 @@ class CalendarSource extends ChangeNotifier {
     if (!_disposed) notifyListeners();
   }
 
-  Future<void> _refreshApple(
+  Future<void> _refreshDevice(
     CalendarWindow window, {
     required bool withEvents,
   }) async {
-    final apple = this.apple;
-    if (apple == null) return;
-    final access = _appleAccess = await apple.status();
-    if (!prefs.appleCalendar || access != PermissionState.allowed) {
-      _forget(_appleKey);
+    final device = this.device;
+    if (device == null) return;
+    final access = _deviceAccess = await device.status();
+    if (!prefs.deviceCalendarsOn || access != PermissionState.allowed) {
+      _forget(_deviceKey);
       return;
     }
-    final calendars = await apple.calendars();
-    _calendars[_appleKey] = calendars;
+    final calendars = await device.calendars();
+    _calendars[_deviceKey] = calendars;
     if (!withEvents) return;
     final shown = [
       for (final calendar in calendars)
         if (prefs.isShown(calendar)) calendar,
     ];
-    final events = await apple.events([for (final c in shown) c.id], window);
-    _events.removeWhere((key, _) => key.startsWith('$_appleKey:'));
+    final events = await device.events([for (final c in shown) c.id], window);
+    _events.removeWhere((key, _) => key.startsWith('$_deviceKey:'));
     for (final calendar in shown) {
       _events[calendar.key] = [
         for (final event in events)
@@ -423,27 +423,29 @@ class CalendarSource extends ChangeNotifier {
     }
   }
 
-  /// Turns Apple Calendar on, asking macOS the first time, or off. Turning
-  /// it off only hides the Mac's calendars here; macOS keeps its answer.
-  Future<void> setAppleCalendar(bool on) async {
-    final apple = this.apple;
-    if (apple == null) return;
+  /// Turns the device's own calendars on, asking the system the first time,
+  /// or off. Turning them off only hides them here; the system keeps its
+  /// answer.
+  Future<void> setDeviceCalendars(bool on) async {
+    final device = this.device;
+    if (device == null) return;
     if (!on) {
-      prefs.appleCalendar = false;
-      _forget(_appleKey);
+      prefs.deviceCalendarsOn = false;
+      _forget(_deviceKey);
       notifyListeners();
       return;
     }
-    var access = await apple.status();
-    if (access == PermissionState.notAsked) access = await apple.request();
-    _appleAccess = access;
-    prefs.appleCalendar = access == PermissionState.allowed;
+    var access = await device.status();
+    if (access == PermissionState.notAsked) access = await device.request();
+    _deviceAccess = access;
+    prefs.deviceCalendarsOn = access == PermissionState.allowed;
     notifyListeners();
-    if (prefs.appleCalendar) await refresh();
+    if (prefs.deviceCalendarsOn) await refresh();
   }
 
-  /// Opens the Calendars page of the Mac's Privacy & Security settings.
-  Future<bool> openAppleSettings() =>
+  /// Opens where calendar access is changed: the Calendars page of the Mac's
+  /// Privacy & Security settings, or Kapy Notes' own page in a phone's.
+  Future<bool> openDeviceSettings() =>
       _permissions.openSettings(AppPermission.calendars);
 
   void setShown(CalendarInfo calendar, bool shown) {
@@ -455,8 +457,8 @@ class CalendarSource extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     _timer?.cancel();
-    _appleSettle?.cancel();
-    if (_opens > 0) unawaited(apple?.unwatch());
+    _deviceSettle?.cancel();
+    if (_opens > 0) unawaited(device?.unwatch());
     prefs.removeListener(notifyListeners);
     unawaited(_signIn.cancel());
     _client?.close();

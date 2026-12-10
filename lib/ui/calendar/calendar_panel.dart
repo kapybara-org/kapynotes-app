@@ -108,8 +108,8 @@ class _CalendarPanelState extends State<CalendarPanel> {
       !source.prefs.panelIntroSeen &&
       source.loaded &&
       source.accounts.isEmpty &&
-      !source.prefs.appleCalendar &&
-      (source.apple != null || source.providers.isNotEmpty);
+      !source.prefs.deviceCalendarsOn &&
+      (source.device != null || source.providers.isNotEmpty);
 
   @override
   Widget build(BuildContext context) {
@@ -784,12 +784,12 @@ class _Intro extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = context.palette;
     final kinds = [
-      if (source.apple != null && AppPlatform.isMacOS) CalendarKind.apple,
+      if (source.device != null && AppPlatform.isMacOS) CalendarKind.apple,
       for (final provider in source.providers) provider.kind,
     ];
     void use(CalendarKind kind) => unawaited(
       kind == CalendarKind.apple
-          ? source.setAppleCalendar(true)
+          ? source.setDeviceCalendars(true)
           : source.connect(kind),
     );
     return Container(

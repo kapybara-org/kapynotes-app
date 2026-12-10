@@ -79,7 +79,7 @@ void main() {
     testWidgets('the panel\'s first run, $name', (tester) async {
       final source = fakeSource(
         keychain: MemorySecureStore(),
-        apple: FakeAppleCalendar(),
+        device: FakeDeviceCalendar(),
         providers: [
           testProvider(CalendarKind.google),
           testProvider(CalendarKind.outlook),

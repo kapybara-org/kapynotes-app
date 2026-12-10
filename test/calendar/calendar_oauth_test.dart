@@ -131,8 +131,8 @@ void main() {
       expect(good.$1, HttpStatus.ok);
       expect(good.$2, contains('You can close this tab and go back to Kapy'));
       final answer = await receiver.answer;
-      expect(answer, isA<LoopbackCode>());
-      expect((answer as LoopbackCode).code, 'the-code');
+      expect(answer, isA<RedirectCode>());
+      expect((answer as RedirectCode).code, 'the-code');
 
       await expectLater(
         _visit(port, '/?code=again&state=good'),
@@ -152,7 +152,7 @@ void main() {
         host: 'localhost',
       );
       expect(reply.$1, HttpStatus.ok);
-      expect(await receiver.answer, isA<LoopbackCode>());
+      expect(await receiver.answer, isA<RedirectCode>());
     });
 
     test('it listens on the loopback address alone', () async {
@@ -190,8 +190,8 @@ void main() {
         '/?error=access_denied&error_description=no&state=s',
       );
       final answer = await receiver.answer;
-      expect(answer, isA<LoopbackRefused>());
-      expect((answer as LoopbackRefused).error, 'access_denied');
+      expect(answer, isA<RedirectRefused>());
+      expect((answer as RedirectRefused).error, 'access_denied');
     });
 
     test('nobody coming back in time closes it', () async {
@@ -200,7 +200,7 @@ void main() {
         state: 's',
         timeout: const Duration(milliseconds: 50),
       );
-      expect(await receiver.answer, isA<LoopbackClosed>());
+      expect(await receiver.answer, isA<RedirectClosed>());
       await expectLater(
         _visit(receiver.port, '/?code=late&state=s'),
         throwsA(isA<SocketException>()),
@@ -213,7 +213,7 @@ void main() {
         state: 's',
       );
       unawaited(receiver.close());
-      expect(await receiver.answer, isA<LoopbackClosed>());
+      expect(await receiver.answer, isA<RedirectClosed>());
     });
   });
 

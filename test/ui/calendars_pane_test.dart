@@ -25,7 +25,7 @@ final _work = calendar(googleAccount(), 'work', 'Work', color: work);
 final _team = calendar(outlookAccount, 'team', 'Team', color: team);
 const _home = CalendarInfo(
   kind: CalendarKind.apple,
-  accountId: appleAccountId,
+  accountId: deviceAccountId,
   id: 'home',
   name: 'Home',
   color: Color(0xFF5FA071),
@@ -33,7 +33,7 @@ const _home = CalendarInfo(
 );
 const _holidays = CalendarInfo(
   kind: CalendarKind.apple,
-  accountId: appleAccountId,
+  accountId: deviceAccountId,
   id: 'holidays',
   name: 'Holidays in India',
   color: Color(0xFFC9A447),
@@ -81,12 +81,12 @@ Future<void> _open(
 
 void main() {
   late MemorySecureStore keychain;
-  late FakeAppleCalendar apple;
+  late FakeDeviceCalendar apple;
   late FakeSignIn signIn;
 
   setUp(() async {
     keychain = MemorySecureStore();
-    apple = FakeAppleCalendar(access: PermissionState.allowed)
+    apple = FakeDeviceCalendar(access: PermissionState.allowed)
       ..list = [_home, _holidays];
     signIn = FakeSignIn();
     KeyringStatus.debugReset();
@@ -104,7 +104,7 @@ void main() {
   }) {
     final source = fakeSource(
       keychain: keychain,
-      apple: withApple ? apple : null,
+      device: withApple ? apple : null,
       providers: providers,
       signIn: signIn,
       readers: {
@@ -127,7 +127,7 @@ void main() {
           testProvider(CalendarKind.outlook),
         ],
       );
-      source.prefs.appleCalendar = true;
+      source.prefs.deviceCalendarsOn = true;
       await _open(tester, source, brightness: brightness);
 
       expect(
@@ -200,14 +200,14 @@ void main() {
   testWidgets('turning Apple Calendar on asks macOS; refused, it points to '
       'System Settings', (tester) async {
     _follow();
-    apple = FakeAppleCalendar(grant: false)..list = [_home];
+    apple = FakeDeviceCalendar(grant: false)..list = [_home];
     final source = make();
     await _open(tester, source);
     expect(find.text('Home'), findsNothing);
     await tester.tap(find.byKey(const ValueKey('calendars-apple')));
     await tester.pumpAndSettle();
     expect(apple.requests, 1);
-    expect(source.prefs.appleCalendar, isFalse);
+    expect(source.prefs.deviceCalendarsOn, isFalse);
     expect(
       find.text("Kapy Notes isn't allowed to see your calendars."),
       findsOneWidget,
@@ -219,12 +219,12 @@ void main() {
     tester,
   ) async {
     _follow();
-    apple = FakeAppleCalendar()..list = [_home];
+    apple = FakeDeviceCalendar()..list = [_home];
     final source = make();
     await _open(tester, source);
     await tester.tap(find.byKey(const ValueKey('calendars-apple')));
     await tester.pumpAndSettle();
-    expect(source.prefs.appleCalendar, isTrue);
+    expect(source.prefs.deviceCalendarsOn, isTrue);
     expect(find.text('Home'), findsOneWidget);
   }, variant: _on(TargetPlatform.macOS));
 

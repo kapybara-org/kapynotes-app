@@ -2275,7 +2275,7 @@ void main() {
       final work = calendar(googleAccount(), 'work', 'Work', color: workColor);
       final source = fakeSource(
         keychain: keychain,
-        apple: FakeAppleCalendar(access: PermissionState.allowed)
+        device: FakeDeviceCalendar(access: PermissionState.allowed)
           ..list = [
             for (final (id, name, color) in const [
               ('home', 'Home', Color(0xFF5FA071)),
@@ -2284,7 +2284,7 @@ void main() {
             ])
               CalendarInfo(
                 kind: CalendarKind.apple,
-                accountId: appleAccountId,
+                accountId: deviceAccountId,
                 id: id,
                 name: name,
                 color: color,
@@ -2302,7 +2302,7 @@ void main() {
         ],
       );
       addTearDown(source.dispose);
-      source.prefs.appleCalendar = true;
+      source.prefs.deviceCalendarsOn = true;
       await pumpForGolden(
         tester,
         size: const Size(1440, 900),
@@ -2318,7 +2318,7 @@ void main() {
         find.byKey(const ValueKey('settings-section-calendars')),
       );
       await tester.pumpAndSettle();
-      final holidays = source.appleCalendars.firstWhere(
+      final holidays = source.deviceCalendars.firstWhere(
         (c) => c.id == 'holidays',
       );
       source.setShown(holidays, false);

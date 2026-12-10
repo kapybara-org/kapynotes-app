@@ -1,0 +1,172 @@
+import '../import/apple_channel.dart';
+import 'calendar_model.dart';
+import 'device_calendar.dart';
+
+/// The Android phone's own calendars through CalendarContract: every Google
+/// account on the phone and any other calendar app that shares its
+/// calendars there (android/.../PhoneCalendar.kt). Read only.
+class AndroidCalendarChannel extends DeviceCalendarChannel {
+  AndroidCalendarChannel([super.channel]);
+
+  @override
+  CalendarKind get kind => CalendarKind.android;
+
+  @override
+  CalendarInfo? calendarFrom(Map<String, Object?> json) =>
+      androidCalendarInfo(json);
+
+  @override
+  CalendarEvent? eventFrom(Map<String, Object?> json) => androidEvent(json);
+}
+
+/// What Settings files a calendar kept on the phone alone under.
+const String androidLocalGroup = 'On this phone';
+
+/// One of the phone's calendars: `{id, name, color, account, accountType,
+/// visible}`. It's filed under its account, so a Google calendar shows
+/// under the address it belongs to, and a calendar on the phone alone under
+/// [androidLocalGroup]. Android's own choice of shown calendars is where it
+/// starts.
+CalendarInfo? androidCalendarInfo(Map<String, Object?> json) {
+  final id = _id(json['id']);
+  if (id == null) return null;
+  final local = json['accountType'] == 'LOCAL';
+  return CalendarInfo(
+    kind: CalendarKind.android,
+    accountId: deviceAccountId,
+    id: id,
+    name: appleText(json['name']) ?? 'Calendar',
+    color: hexColor(json['color']),
+    group: local ? androidLocalGroup : appleText(json['account']),
+    shownByDefault: json['visible'] != false,
+  );
+}
+
+/// One instance from CalendarContract's Instances, with its attendees:
+/// `{calendar, id, originalId, begin, end, originalBegin, repeats, allDay,
+/// title, location, description, status, selfStatus, organizer, owner,
+/// attendees: [{name, email, status, relationship}]}`, times in
+/// milliseconds since the epoch.
+///
+/// Instances already has repeats expanded. An occurrence keeps its series'
+/// id, and the start the series gave it names it; a moved one has its own
+/// row whose `originalId` and `originalBegin` say which it replaced. An
+/// all-day instance is stored at midnight UTC of its dates, the end
+/// exclusive, and those dates are what it keeps, with no time zone
+/// conversion. `owner` is the calendar's own address, which says which
+/// attendee is the person.
+CalendarEvent? androidEvent(Map<String, Object?> json) {
+  final id = _id(json['id']);
+  final calendar = _id(json['calendar']);
+  final begin = _millis(json['begin']);
+  final finish = _millis(json['end']) ?? begin;
+  if (id == null || calendar == null || begin == null || finish == null) {
+    return null;
+  }
+  final allDay = json['allDay'] == true || json['allDay'] == 1;
+  final DateTime start;
+  final DateTime end;
+  if (allDay) {
+    start = _date(begin);
+    final last = _date(finish);
+    end = last.isAfter(start) ? last : start.add(const Duration(days: 1));
+  } else {
+    start = DateTime.fromMillisecondsSinceEpoch(begin, isUtc: true);
+    final ends = DateTime.fromMillisecondsSinceEpoch(finish, isUtc: true);
+    end = ends.isBefore(start) ? start : ends;
+  }
+  final originalId = _id(json['originalId']);
+  final repeats = json['repeats'] == true || originalId != null;
+  final owner = appleText(json['owner'])?.toLowerCase();
+  bool isOwner(String? email) => owner != null && email?.toLowerCase() == owner;
+
+  final attendees = <CalendarPerson>[];
+  CalendarPerson? organizer;
+  for (final who in appleMaps(json['attendees'])) {
+    final email = appleText(who['email']);
+    final person = CalendarPerson(
+      name: appleText(who['name']),
+      email: email,
+      response: androidResponse(who['status']),
+      self: isOwner(email),
+    );
+    if (who['relationship'] == _organizerRelationship) {
+      organizer = CalendarPerson(
+        name: person.name,
+        email: person.email,
+        response: CalendarResponse.organizer,
+        self: person.self,
+      );
+    } else {
+      attendees.add(person);
+    }
+  }
+  final organizerEmail = appleText(json['organizer']);
+  if (organizer == null && organizerEmail != null) {
+    organizer = CalendarPerson(
+      email: organizerEmail,
+      response: CalendarResponse.organizer,
+      self: isOwner(organizerEmail),
+    );
+  }
+  final response = organizer?.self ?? false
+      ? CalendarResponse.organizer
+      : androidResponse(json['selfStatus']);
+  final location = appleText(json['location']);
+  final originalBegin = _millis(json['originalBegin']);
+  return CalendarEvent(
+    kind: CalendarKind.android,
+    accountId: deviceAccountId,
+    calendarId: calendar,
+    eventId: originalId ?? id,
+    occurrence: repeats
+        ? DateTime.fromMillisecondsSinceEpoch(
+            originalBegin ?? begin,
+            isUtc: true,
+          )
+        : null,
+    title: appleText(json['title']) ?? '',
+    start: start,
+    end: end,
+    allDay: allDay,
+    location: location,
+    videoLink: videoLinkIn([location, appleText(json['description'])]),
+    organizer: organizer,
+    attendees: attendees,
+    response: response,
+    cancelled: json['status'] == _cancelledStatus,
+  );
+}
+
+/// An answer as CalendarContract writes it: ATTENDEE_STATUS and
+/// SELF_ATTENDEE_STATUS share the codes.
+CalendarResponse androidResponse(Object? status) => switch (status) {
+  1 => CalendarResponse.accepted,
+  2 => CalendarResponse.declined,
+  4 => CalendarResponse.tentative,
+  _ => CalendarResponse.none,
+};
+
+/// Events.STATUS_CANCELED.
+const int _cancelledStatus = 2;
+
+/// Attendees.RELATIONSHIP_ORGANIZER.
+const int _organizerRelationship = 2;
+
+String? _id(Object? value) => switch (value) {
+  final int id => '$id',
+  final String id when id.isNotEmpty => id,
+  _ => null,
+};
+
+int? _millis(Object? value) => switch (value) {
+  final int millis => millis,
+  final num millis => millis.toInt(),
+  _ => null,
+};
+
+/// The date midnight UTC [millis] falls on, as an all-day date.
+DateTime _date(int millis) {
+  final at = DateTime.fromMillisecondsSinceEpoch(millis, isUtc: true);
+  return DateTime.utc(at.year, at.month, at.day);
+}
