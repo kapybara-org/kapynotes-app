@@ -305,7 +305,12 @@ class _BubbleLayout extends MultiChildLayoutDelegate {
         math.min(size.height - safeArea.bottom, within.bottom) - _margin;
     final left = math.max(0.0, within.left) + _margin;
     final right = math.min(size.width, within.right) - _margin;
-    final bubbleSize = layoutChild(bubble, loose);
+    final bubbleSize = layoutChild(
+      bubble,
+      loose.copyWith(
+        maxWidth: math.max(0.0, math.min(loose.maxWidth, right - left)),
+      ),
+    );
     final placedAbove =
         below.bottom + _gap + bubbleSize.height > bottom &&
         above.top - _gap - bubbleSize.height >= top;
@@ -508,7 +513,8 @@ class _BubbleIconButton extends StatelessWidget {
   }
 }
 
-/// The bubble as an address field: ↵ links, esc goes back.
+/// The bubble as an address field: ↵ links, esc goes back. The field gives
+/// up width in a narrow pane, so Link and its ↵ always fit beside it.
 class _LinkField extends StatelessWidget {
   const _LinkField({required this.controller});
 
@@ -538,38 +544,40 @@ class _LinkField extends StatelessWidget {
             ),
           ),
         ),
-        Container(
-          width: 230,
-          height: 30,
-          padding: const EdgeInsets.symmetric(horizontal: 9),
-          alignment: Alignment.centerLeft,
-          decoration: BoxDecoration(
-            color: palette.surfaceBackground,
-            borderRadius: BorderRadius.circular(AppRadii.control),
-            border: Border.all(color: palette.controlBorder),
-          ),
-          child: Material(
-            type: MaterialType.transparency,
-            child: TextField(
-              key: const ValueKey('selection-link-field'),
-              contextMenuBuilder: kapyTextFieldMenu,
-              controller: controller._link,
-              focusNode: controller._linkFocus,
-              style: style,
-              cursorHeight: 16,
-              keyboardType: TextInputType.url,
-              decoration: InputDecoration(
-                hintText: 'Paste or type a link',
-                hintStyle: style.copyWith(color: palette.textTertiary),
-                border: InputBorder.none,
-                enabledBorder: InputBorder.none,
-                focusedBorder: InputBorder.none,
-                filled: false,
-                isDense: true,
-                contentPadding: EdgeInsets.zero,
+        Flexible(
+          child: Container(
+            width: 230,
+            height: 30,
+            padding: const EdgeInsets.symmetric(horizontal: 9),
+            alignment: Alignment.centerLeft,
+            decoration: BoxDecoration(
+              color: palette.surfaceBackground,
+              borderRadius: BorderRadius.circular(AppRadii.control),
+              border: Border.all(color: palette.controlBorder),
+            ),
+            child: Material(
+              type: MaterialType.transparency,
+              child: TextField(
+                key: const ValueKey('selection-link-field'),
+                contextMenuBuilder: kapyTextFieldMenu,
+                controller: controller._link,
+                focusNode: controller._linkFocus,
+                style: style,
+                cursorHeight: 16,
+                keyboardType: TextInputType.url,
+                decoration: InputDecoration(
+                  hintText: 'Paste or type a link',
+                  hintStyle: style.copyWith(color: palette.textTertiary),
+                  border: InputBorder.none,
+                  enabledBorder: InputBorder.none,
+                  focusedBorder: InputBorder.none,
+                  filled: false,
+                  isDense: true,
+                  contentPadding: EdgeInsets.zero,
+                ),
+                onSubmitted: (_) => controller._submitLink(),
+                onTapOutside: (_) => controller.hide(),
               ),
-              onSubmitted: (_) => controller._submitLink(),
-              onTapOutside: (_) => controller.hide(),
             ),
           ),
         ),

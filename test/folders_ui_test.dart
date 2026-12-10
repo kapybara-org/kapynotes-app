@@ -10,6 +10,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/data/folders.dart';
+import 'package:kapy_notes/data/note.dart';
 import 'package:kapy_notes/data/layout_prefs.dart';
 import 'package:kapy_notes/data/notes_store.dart';
 import 'package:kapy_notes/data/shortcut_prefs.dart';
@@ -250,6 +251,41 @@ void main() {
       await tapKey(tester, 'folder-chevron-${work.id}');
       expect(inTab(find.text('Pricing ideas')), findsNothing);
       expect(goldenPrefs.openFolders, isEmpty);
+    });
+
+    // KAP-828: the tree names a note as the list does, so one left titled
+    // New Note shows the line the list shows under that title.
+    testWidgets('a note left titled New Note shows its first line in the '
+        'tree, as the list does', (tester) async {
+      await pumpWindow(tester);
+      final work = goldenFolders.create('Work')!;
+      final untitled = goldenNotes.create(
+        body: '${Note.untitled}\nGroceries for Sunday',
+      );
+      final titled = goldenNotes.create(body: 'Pricing ideas\nTiers');
+      goldenFolders.file([untitled.id, titled.id], work.id);
+      await tester.pumpAndSettle();
+      await tapKey(tester, 'notes-switch-folders');
+      await tapKey(tester, 'folder-chevron-${work.id}');
+
+      expect(
+        inTab(
+          find.text(
+            '${Note.untitled}  Groceries for Sunday',
+            findRichText: true,
+          ),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        inTab(find.text('Pricing ideas', findRichText: true)),
+        findsOneWidget,
+      );
+      expect(
+        inTab(find.textContaining('Tiers', findRichText: true)),
+        findsNothing,
+        reason: 'a title of its own names the note alone',
+      );
     });
 
     testWidgets('a click on a folder opens it in a tab and in the tree; its '

@@ -4576,6 +4576,7 @@ class _NoteRowState extends State<NoteRow> {
       ),
       NoteRowStyle.filed => TreeNoteFace(
         note: note,
+        line: glance.line,
         inset: widget.inset,
         selected: widget.selected,
         hovering: lit,
@@ -4583,6 +4584,7 @@ class _NoteRowState extends State<NoteRow> {
       ),
       NoteRowStyle.phoneFiled => PhoneTreeNoteFace(
         note: note,
+        line: glance.line,
         inset: widget.inset,
         date: date,
         selected: selected,
