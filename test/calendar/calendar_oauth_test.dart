@@ -4,10 +4,12 @@ import 'dart:io';
 import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter/foundation.dart' show TargetPlatform;
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:kapy_notes/calendar/calendar_model.dart';
 import 'package:kapy_notes/calendar/calendar_oauth.dart';
+import 'package:kapy_notes/core/platform.dart';
 
 import 'calendar_fakes.dart';
 
@@ -103,6 +105,43 @@ void main() {
       expect(CalendarProvider.microsoft.configured, isFalse);
       expect(CalendarProvider.available, isEmpty);
     });
+
+    test("an iPhone signs in to Google with its own client, which this build "
+        "doesn't have, so Google isn't offered there", () {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      expect(
+        CalendarProvider.forKind(CalendarKind.google),
+        same(CalendarProvider.googleIPhone),
+      );
+      expect(CalendarProvider.onThisPlatform, [
+        CalendarProvider.googleIPhone,
+        CalendarProvider.microsoft,
+      ]);
+      expect(CalendarProvider.googleIPhone.configured, isFalse);
+      expect(CalendarProvider.available, isEmpty);
+    });
+
+    test('Android offers Outlook alone, its own calendars holding Google', () {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.android;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      expect(CalendarProvider.onThisPlatform, [CalendarProvider.microsoft]);
+    });
+
+    test('a computer offers Google and Outlook', () {
+      for (final platform in [
+        TargetPlatform.macOS,
+        TargetPlatform.windows,
+        TargetPlatform.linux,
+      ]) {
+        AppPlatform.debugTargetPlatformOverride = platform;
+        expect(CalendarProvider.onThisPlatform, [
+          CalendarProvider.google,
+          CalendarProvider.microsoft,
+        ], reason: platform.name);
+      }
+      AppPlatform.debugTargetPlatformOverride = null;
+    });
   });
 
   group('loopback', () {
@@ -131,8 +170,8 @@ void main() {
       expect(good.$1, HttpStatus.ok);
       expect(good.$2, contains('You can close this tab and go back to Kapy'));
       final answer = await receiver.answer;
-      expect(answer, isA<LoopbackCode>());
-      expect((answer as LoopbackCode).code, 'the-code');
+      expect(answer, isA<RedirectCode>());
+      expect((answer as RedirectCode).code, 'the-code');
 
       await expectLater(
         _visit(port, '/?code=again&state=good'),
@@ -152,7 +191,7 @@ void main() {
         host: 'localhost',
       );
       expect(reply.$1, HttpStatus.ok);
-      expect(await receiver.answer, isA<LoopbackCode>());
+      expect(await receiver.answer, isA<RedirectCode>());
     });
 
     test('it listens on the loopback address alone', () async {
@@ -190,8 +229,8 @@ void main() {
         '/?error=access_denied&error_description=no&state=s',
       );
       final answer = await receiver.answer;
-      expect(answer, isA<LoopbackRefused>());
-      expect((answer as LoopbackRefused).error, 'access_denied');
+      expect(answer, isA<RedirectRefused>());
+      expect((answer as RedirectRefused).error, 'access_denied');
     });
 
     test('nobody coming back in time closes it', () async {
@@ -200,7 +239,7 @@ void main() {
         state: 's',
         timeout: const Duration(milliseconds: 50),
       );
-      expect(await receiver.answer, isA<LoopbackClosed>());
+      expect(await receiver.answer, isA<RedirectClosed>());
       await expectLater(
         _visit(receiver.port, '/?code=late&state=s'),
         throwsA(isA<SocketException>()),
@@ -213,7 +252,7 @@ void main() {
         state: 's',
       );
       unawaited(receiver.close());
-      expect(await receiver.answer, isA<LoopbackClosed>());
+      expect(await receiver.answer, isA<RedirectClosed>());
     });
   });
 

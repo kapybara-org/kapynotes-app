@@ -53,6 +53,10 @@
          existing photo uses Android's system Photo Picker and needs no broad
          storage permission. -->
     <uses-permission android:name="android.permission.CAMERA"/>
+    <!-- The phone's own calendars, read for the Calendar tab and never
+         written (PhoneCalendar.kt). Asked for when the person chooses to use
+         them. -->
+    <uses-permission android:name="android.permission.READ_CALENDAR"/>
 
     <!-- Camera capture is useful but not required: tablets and emulators
          without one can still add pictures from their library. -->
@@ -168,6 +172,23 @@
                 android:name="android.appwidget.provider"
                 android:resource="@xml/widget_quick_actions_info" />
         </receiver>
+        <!-- Where Microsoft's sign-in page sends Outlook's answer, from the
+             browser tab over the app: it hands the answer to the open app and
+             closes the tab (CalendarSignIn.kt). Only this scheme and host, so
+             no other link lands here. -->
+        <activity
+            android:name=".CalendarRedirectActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.NoDisplay">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="msauth" android:host="com.kapybara.kapynotes" />
+            </intent-filter>
+        </activity>
         <!-- Which action a square widget performs. Exported because the
              launcher starts it, which is the whole of what a widget
              configuration activity is; it is reachable no other way and does
@@ -235,6 +256,12 @@
         <intent>
             <action android:name="android.intent.action.VIEW"/>
             <data android:scheme="https"/>
+        </intent>
+        <!-- url_launcher opens Outlook's sign-in page in a Custom Tab over
+             the app, which it can't find under package visibility without
+             this. -->
+        <intent>
+            <action android:name="android.support.customtabs.action.CustomTabsService"/>
         </intent>
     </queries>
 </manifest>

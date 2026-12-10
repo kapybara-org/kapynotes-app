@@ -19,6 +19,8 @@ import UserNotifications
   private var noiseBackgroundChannel: FlutterMethodChannel?
   private var storeUpdateChannel: FlutterMethodChannel?
   private var permissionsChannel: FlutterMethodChannel?
+  private var appleCalendar: AppleCalendar?
+  private var calendarSignInChannel: FlutterMethodChannel?
 
   override func application(
     _ application: UIApplication,
@@ -73,6 +75,12 @@ import UserNotifications
       with: engineBridge.applicationRegistrar.messenger()
     )
     permissionsChannel = Permissions.register(
+      with: engineBridge.applicationRegistrar.messenger()
+    )
+    appleCalendar = AppleCalendar.register(
+      with: engineBridge.applicationRegistrar.messenger()
+    )
+    calendarSignInChannel = CalendarSignIn.register(
       with: engineBridge.applicationRegistrar.messenger()
     )
     RecordingActivity.shared.register(with: engineBridge.applicationRegistrar.messenger())

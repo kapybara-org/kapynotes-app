@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'dart:ui';
 
 import 'package:flutter/foundation.dart';
-import 'package:kapy_notes/calendar/apple_calendar.dart';
+import 'package:kapy_notes/calendar/device_calendar.dart';
 import 'package:kapy_notes/calendar/calendar_http.dart';
 import 'package:kapy_notes/calendar/calendar_model.dart';
 import 'package:kapy_notes/calendar/calendar_oauth.dart';
@@ -172,11 +172,15 @@ class FakeReader implements RemoteCalendarReader {
   }
 }
 
-class FakeAppleCalendar implements AppleCalendar {
-  FakeAppleCalendar({
+class FakeDeviceCalendar implements DeviceCalendar {
+  FakeDeviceCalendar({
     this.access = PermissionState.notAsked,
     this.grant = true,
+    this.kind = CalendarKind.apple,
   });
+
+  @override
+  final CalendarKind kind;
 
   PermissionState access;
   final bool grant;
@@ -282,19 +286,21 @@ Future<void> connectAccounts(
 CalendarSource fakeSource({
   required MemorySecureStore keychain,
   LocalStore? store,
-  AppleCalendar? apple,
+  DeviceCalendar? device,
   Map<String, FakeReader> readers = const {},
   List<CalendarProvider> providers = const [],
   CalendarSignIn? signIn,
   DateTime Function()? now,
+  Permissions permissions = const Permissions(),
 }) => CalendarSource(
   prefs: CalendarPrefs(store ?? MemoryLocalStore()),
   tokens: CalendarTokenStore(keychain),
-  apple: apple,
+  device: device,
   providers: providers,
   signIn: signIn ?? FakeSignIn(),
   readerFor: (account) => readers[account.key] ?? FakeReader(const []),
   now: now,
+  permissions: permissions,
   probeKeyring: () async {},
 );
 

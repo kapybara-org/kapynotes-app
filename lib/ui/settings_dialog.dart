@@ -722,14 +722,13 @@ class _SettingsDialogState extends State<SettingsDialog>
   }
 
   /// A section appears only where its subject does: keys are a desktop
-  /// idea, as are the apps that connect to a computer; updates need the
-  /// checker or a store; the account needs a server; Kapy AI needs a build
-  /// that carries it.
+  /// idea, as are the apps that connect to a computer; calendars need the
+  /// app's calendars; updates need the checker or a store; the account needs
+  /// a server; Kapy AI needs a build that carries it.
   bool _isAvailable(SettingsSection section) => switch (section) {
     SettingsSection.shortcuts ||
     SettingsSection.connectedApps => AppPlatform.isDesktop,
-    SettingsSection.calendars =>
-      AppPlatform.isDesktop && CalendarScope.peek(context) != null,
+    SettingsSection.calendars => CalendarScope.peek(context) != null,
     SettingsSection.about =>
       widget.updates != null || widget.storeUpdates != null,
     SettingsSection.account ||
