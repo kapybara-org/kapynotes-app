@@ -1956,6 +1956,42 @@ void main() {
       await tester.pump(const Duration(seconds: 6));
     });
 
+    testWidgets("the info line's When reads the app's clock, not the "
+        "device's: Today, Tomorrow and the note's Fri 21, with Fri 21 lit "
+        'and no past-time line', (tester) async {
+      seed();
+      days.setTime('renewal', DateTime(2025, 11, 21), 600, alert: true);
+      await pump(tester);
+      await open(tester, 21);
+      await tester.tap(find.byKey(const ValueKey('note-time')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('when-sheet')), findsOneWidget);
+      for (final (date, label) in [
+        (19, 'Today'),
+        (20, 'Tomorrow'),
+        (21, 'Fri 21'),
+      ]) {
+        expect(
+          find.descendant(
+            of: find.byKey(ValueKey('when-day-11-$date')),
+            matching: find.text(label),
+          ),
+          findsOneWidget,
+        );
+      }
+      expect(
+        tester.getSemantics(find.byKey(const ValueKey('when-day-11-21'))),
+        isSemantics(isSelected: true),
+      );
+      expect(find.text('That time has passed.'), findsNothing);
+      expect(
+        tester
+            .widget<FilledButton>(find.byKey(const ValueKey('when-save')))
+            .onPressed,
+        isNotNull,
+      );
+    });
+
     testWidgets('a narrow Mac window gives Move to another day the popover, '
         'not the sheet', (tester) async {
       AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
