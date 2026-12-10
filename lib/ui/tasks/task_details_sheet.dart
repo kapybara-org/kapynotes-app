@@ -31,6 +31,7 @@ class TaskDetailsSheet extends StatefulWidget {
     required this.tasks,
     required this.onClose,
     required this.onOpenNote,
+    this.onShowInCalendar,
     this.images,
     this.phone = false,
   });
@@ -39,6 +40,10 @@ class TaskDetailsSheet extends StatefulWidget {
   final TasksController tasks;
   final VoidCallback onClose;
   final VoidCallback onOpenNote;
+
+  /// Opens the Calendar at the task's day (V08): Show in Calendar, under a
+  /// task's time. Null leaves it out.
+  final ValueChanged<DateTime>? onShowInCalendar;
   final BlobStore? images;
 
   /// On a phone's task page: the details alone, as M14 has them, larger and
@@ -164,9 +169,44 @@ class _TaskDetailsSheetState extends State<TaskDetailsSheet> {
     ].join();
   }
 
-  /// The task's Time row, opening When; null for a task with no time in a
-  /// note shared to view only.
+  /// The task's Time row, opening When, with Show in Calendar under a time
+  /// (V08); null for a task with no time in a note shared to view only.
   Widget? _timeRow(bool editable) {
+    final time = widget.item.entry.time.v;
+    final row = _whenRow(editable);
+    final show = widget.onShowInCalendar;
+    if (row == null || time == null || show == null) return row;
+    final palette = context.palette;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        row,
+        Align(
+          alignment: Alignment.centerRight,
+          child: TextButton(
+            key: const ValueKey('task-show-in-calendar'),
+            onPressed: () => show(time.day),
+            style: TextButton.styleFrom(
+              padding: const EdgeInsets.symmetric(horizontal: 4),
+              minimumSize: Size(0, widget.phone ? 44 : 28),
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            ),
+            child: Text(
+              'Show in Calendar ›',
+              style: uiStyle(
+                widget.phone ? 15 : 12,
+                widget.phone ? 20 : 16,
+                FontWeight.w400,
+                palette.textSecondary,
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget? _whenRow(bool editable) {
     final item = widget.item;
     final tasks = widget.tasks;
     final time = item.entry.time.v;
@@ -502,6 +542,7 @@ class PhoneTaskPage extends StatelessWidget {
     required this.label,
     required this.onBack,
     required this.onOpenNote,
+    this.onShowInCalendar,
     this.images,
   });
 
@@ -512,6 +553,7 @@ class PhoneTaskPage extends StatelessWidget {
   final String label;
   final VoidCallback onBack;
   final VoidCallback onOpenNote;
+  final ValueChanged<DateTime>? onShowInCalendar;
   final BlobStore? images;
 
   /// "Today, Wed 19", "Yesterday, Tue 18", then "Sat 14 Nov".
@@ -639,6 +681,7 @@ class PhoneTaskPage extends StatelessWidget {
                         tasks: tasks,
                         onClose: onBack,
                         onOpenNote: onOpenNote,
+                        onShowInCalendar: onShowInCalendar,
                         images: images,
                         phone: true,
                       ),

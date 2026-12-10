@@ -5196,6 +5196,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       displayTime: widget.prefs.displayTime,
       taskLabel: _taskNoteLabel,
       tasks: _taskController?.read(),
+      meetings: _foundMeetings(),
       folders: widget.folders?.tree,
       showHidden: _hiddenReachable,
       hiddenUnlocked: _hiddenMode,
@@ -5271,6 +5272,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             [note.id],
           ),
         );
+      case OpenMeetingChoice(:final event):
+        _showMeeting(event);
       case OpenTaskChoice(:final task):
         _showSpace(LibrarySpace.tasks);
         setState(() => _taskFilter = TaskFilter.note(task.note.id));
@@ -5303,6 +5306,45 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       case AskKapyAiChoice(:final text):
         _openKapyAi(question: text);
     }
+  }
+
+  /// The meetings Quick find can find: only those the calendar already
+  /// holds from a view opened before. Opening it reads nothing.
+  List<FoundMeeting>? _foundMeetings() {
+    final source = _calendars;
+    if (source == null) return null;
+    final window = source.window;
+    return [
+      for (final event in source.eventsBetween(window.start, window.end))
+        (event: event, color: eventColor(source, event)),
+    ];
+  }
+
+  /// A meeting found in Quick find: its day on the Calendar page with its
+  /// Details (V08), or on a phone the Calendar tab at its day with the
+  /// Details sheet (P04).
+  void _showMeeting(CalendarEvent event) {
+    final day = meetingDay(event);
+    if (!_touchLayout) {
+      _calendarMemory.showDay(day, inDay: true, pick: MeetingPick(event));
+      _showSpace(LibrarySpace.calendar);
+      return;
+    }
+    _openCalendarAt(day);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      unawaited(
+        showCalendarDetails(
+          context,
+          pick: MeetingPick(event),
+          agenda: _calendarAgenda(),
+          events: [event],
+          source: _calendars,
+          actions: _calendarActions,
+          now: widget.notes.now,
+        ),
+      );
+    });
   }
 
   /// Opens Tasks to add [text] to the end of the list, or, with no text, on
@@ -6876,6 +6918,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         steps: _taskSteps,
         onStep: _stepTasks,
         child: TasksScreen(
+          onShowInCalendar: _calendars == null ? null : _openCalendarAt,
           key: _tasksPage,
           controller: tasks,
           filter: filter,
@@ -7831,6 +7874,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
               HiddenWhileTurning(child: _phoneHomeHeader()),
               Expanded(
                 child: TasksScreen(
+                  onShowInCalendar: _calendars == null ? null : _openCalendarAt,
                   key: _tasksPage,
                   phone: true,
                   scrollController: _tasksScroll,
@@ -8713,6 +8757,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                   ),
                   Expanded(
                     child: TasksScreen(
+                      onShowInCalendar: _calendars == null
+                          ? null
+                          : _openCalendarAt,
                       phone: true,
                       sheet: true,
                       scrollController: scroll,

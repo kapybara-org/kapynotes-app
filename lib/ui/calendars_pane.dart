@@ -11,6 +11,7 @@ import '../core/keyring.dart';
 import '../core/permissions.dart';
 import '../core/platform.dart';
 import '../core/theme.dart';
+import '../sync/device_name.dart';
 import 'settings/settings_sections.dart';
 import 'settings_rows.dart';
 import 'settings_search.dart';
@@ -46,6 +47,13 @@ String get _deviceSources => AppPlatform.isAndroid
     : AppPlatform.isIOS
     ? 'iCloud and the accounts in Settings'
     : 'iCloud and the accounts in System Settings';
+
+/// The region line under Show (F12): "Week start and clock follow this
+/// Mac's region.", or this PC's, this iPhone's, this phone's or this
+/// computer's.
+String get regionCaption =>
+    "Week start and clock follow this ${AppPlatform.isWindows ? 'PC' : thisDeviceKind}'s region.";
+
 const String _accounts = 'Accounts';
 const String _show = 'Show';
 const String _meetingNotes = 'Meeting notes';
@@ -238,6 +246,7 @@ class _CalendarsPaneState extends State<CalendarsPane> {
             ),
           ],
         ),
+        SettingsNote(regionCaption, key: const ValueKey('calendars-region')),
         gap,
         const SettingsLabel(_meetingNotes),
         SettingsGroup(

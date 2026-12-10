@@ -5,8 +5,10 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../calendar/calendar_model.dart';
 import '../core/phone_keyboard.dart';
 import '../core/platform.dart';
+import '../core/region_time.dart';
 import '../core/popup_keyboard.dart';
 import '../core/theme.dart';
 import '../data/folders.dart' show Folder, FolderTree;
@@ -56,6 +58,15 @@ class MoveToFolderChoice extends CommandChoice {
 /// How far down the window the ⌘K menu sits, and a list that follows it,
 /// such as Move to folder…'s.
 double commandMenuTop(Size window) => (window.height * 0.1).clamp(16.0, 88.0);
+
+/// Open a meeting's day on the Calendar, with its Details.
+class OpenMeetingChoice extends CommandChoice {
+  const OpenMeetingChoice(this.event);
+  final CalendarEvent event;
+}
+
+/// A meeting Quick find can find, with its calendar's colour.
+typedef FoundMeeting = ({CalendarEvent event, Color color});
 
 /// Show a task in Tasks, among its note's.
 class OpenTaskChoice extends CommandChoice {
@@ -129,6 +140,7 @@ class AskKapyAiChoice extends CommandChoice {
 }
 
 /// Opens the ⌘K menu over the window: search, create and go to.
+/// [meetings] are found among only what the calendar already holds.
 ///
 /// [space] is where it was opened from, which decides what New note's key
 /// says: in Tasks and Drawings that key makes a task or a drawing instead.
@@ -153,6 +165,7 @@ Future<CommandChoice?> showCommandMenu(
   required DateTime Function(DateTime) displayTime,
   required String Function(Note) taskLabel,
   TaskBoard? tasks,
+  List<FoundMeeting>? meetings,
   FolderTree? folders,
   bool showHidden = false,
   bool hiddenUnlocked = false,
@@ -178,6 +191,7 @@ Future<CommandChoice?> showCommandMenu(
       displayTime: displayTime,
       taskLabel: taskLabel,
       tasks: tasks,
+      meetings: meetings,
       folders: folders,
       showHidden: showHidden,
       hiddenUnlocked: hiddenUnlocked,
@@ -242,6 +256,7 @@ class CommandMenu extends StatefulWidget {
     required this.taskLabel,
     required this.onChosen,
     this.tasks,
+    this.meetings,
     this.folders,
     this.showHidden = false,
     this.hiddenUnlocked = false,
@@ -280,6 +295,11 @@ class CommandMenu extends StatefulWidget {
   final String Function(Note) taskLabel;
   final ValueChanged<CommandChoice> onChosen;
   final TaskBoard? tasks;
+
+  /// The meetings the calendar already holds, which typing finds by title
+  /// or by who's in them. Finding reads no calendar. Null where the build
+  /// has no calendar.
+  final List<FoundMeeting>? meetings;
 
   /// The person's folders, which typing finds by name. Null where a folder
   /// can't open.
@@ -435,6 +455,42 @@ class _CommandMenuState extends State<CommandMenu> {
     return shown.year == now.year ? date : '$date ${shown.year}';
   }
 
+  /// What typing finds a meeting by: its title and who's in it.
+  static String _meetingWords(CalendarEvent event) => [
+    event.title,
+    for (final person in [?event.organizer, ...event.attendees])
+      if (!person.self) ...[?person.name, ?person.email],
+  ].join(' ').toLowerCase();
+
+  /// A meeting as a result (V08): its calendar's dot, its title, and when:
+  /// "Today · 11:00", or "Wed 9" further off.
+  _Line _meetingRow(FoundMeeting meeting, DateTime now) {
+    final event = meeting.event;
+    final start = eventStart(event);
+    final days = DateTime.utc(
+      start.year,
+      start.month,
+      start.day,
+    ).difference(DateTime.utc(now.year, now.month, now.day)).inDays;
+    final day = switch (days) {
+      0 => 'Today',
+      1 => 'Tomorrow',
+      _ => SidebarTimestamp.weekdayAndDay(start),
+    };
+    return _Line.row(
+      leading: Container(
+        width: 7,
+        height: 7,
+        decoration: BoxDecoration(color: meeting.color, shape: BoxShape.circle),
+      ),
+      title: event.title,
+      trailing: event.allDay || days.abs() > 1
+          ? day
+          : '$day · ${clockTime(start)}',
+      choice: OpenMeetingChoice(event),
+    );
+  }
+
   /// [TaskBoard.listsAsNote] while there are tasks to show.
   bool Function(Note note) get _listsAsNote => widget.tasks == null
       ? (_) => true
@@ -513,10 +569,21 @@ class _CommandMenuState extends State<CommandMenu> {
                   _Scope.all => true,
                   _Scope.notes => !note.isDrawing,
                   _Scope.drawings => note.isDrawing,
-                  _Scope.tasks => false,
+                  _Scope.tasks || _Scope.meetings => false,
                 })
           note,
     ].take(CommandMenu.perKind);
+    if (_scope == _Scope.meetings) {
+      final now = widget.notes.now();
+      return [
+        const _Line.heading('Meetings'),
+        for (final meeting in [
+          for (final meeting in widget.meetings ?? const <FoundMeeting>[])
+            if (eventEnd(meeting.event).isAfter(now)) meeting,
+        ].take(CommandMenu.perKind * 2))
+          _meetingRow(meeting, now),
+      ];
+    }
     if (_scope == _Scope.tasks) {
       return [
         const _Line.heading('Tasks'),
@@ -625,6 +692,17 @@ class _CommandMenuState extends State<CommandMenu> {
       for (final task in widget.tasks?.open ?? const <TaskItem>[])
         if (terms.every(task.words.toLowerCase().contains)) task,
     ].take(CommandMenu.perKind);
+    final now = widget.notes.now();
+    final meetings =
+        [
+          for (final meeting in widget.meetings ?? const <FoundMeeting>[])
+            if (terms.every(_meetingWords(meeting.event).contains)) meeting,
+        ]..sort(
+          (a, b) => a.event.start
+              .difference(now)
+              .abs()
+              .compareTo(b.event.start.difference(now).abs()),
+        );
     final tree = widget.folders;
     final folders = [
       for (final folder in tree?.folders ?? const <Folder>[])
@@ -682,6 +760,7 @@ class _CommandMenuState extends State<CommandMenu> {
         (all && settingsLines.isNotEmpty) ||
         (_shows(_Scope.notes) && (written.isNotEmpty || archived > 0)) ||
         (all && tree != null && folders.isNotEmpty) ||
+        (_shows(_Scope.meetings) && meetings.isNotEmpty) ||
         (_shows(_Scope.tasks) && tasks.isNotEmpty) ||
         (_shows(_Scope.drawings) && drawings.isNotEmpty);
     return [
@@ -690,6 +769,11 @@ class _CommandMenuState extends State<CommandMenu> {
         ...actions,
       ],
       if (all && settingsFirst) ...settingsLines,
+      if (_shows(_Scope.meetings) && meetings.isNotEmpty) ...[
+        const _Line.heading('Meetings'),
+        for (final meeting in meetings.take(CommandMenu.perKind))
+          _meetingRow(meeting, now),
+      ],
       if (_shows(_Scope.notes) && written.isNotEmpty) ...[
         const _Line.heading('Notes'),
         for (final note in written.take(CommandMenu.perKind))
@@ -723,6 +807,7 @@ class _CommandMenuState extends State<CommandMenu> {
         _Line.heading(switch (_scope) {
           _Scope.all => 'Nothing matches',
           _Scope.notes => 'No notes match',
+          _Scope.meetings => 'No meetings match',
           _Scope.tasks => 'No tasks match',
           _Scope.drawings => 'No drawings match',
         }),
@@ -1055,7 +1140,8 @@ class _CommandMenuState extends State<CommandMenu> {
       target: AppControlMetrics.iconButtonExtent,
       children: [
         for (final scope in _Scope.values)
-          if (scope != _Scope.tasks || widget.tasks != null)
+          if ((scope != _Scope.tasks || widget.tasks != null) &&
+              (scope != _Scope.meetings || widget.meetings != null))
             KeepsKeyboard(
               child: Semantics(
                 button: true,
@@ -1708,6 +1794,7 @@ class _CommandMenuState extends State<CommandMenu> {
 
 enum _Scope {
   all('All'),
+  meetings('Meetings'),
   notes('Notes'),
   tasks('Tasks'),
   drawings('Drawings');

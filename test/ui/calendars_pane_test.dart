@@ -152,6 +152,7 @@ void main() {
         'Meeting notes',
         'Put the time and people in the note',
         'Link earlier notes with the same people',
+        "Week start and clock follow this Mac's region.",
         'Kapy Notes only reads your calendars and never changes them.',
       ]) {
         expect(find.text(words), findsWidgets, reason: words);
@@ -164,6 +165,26 @@ void main() {
       expect(find.textContaining('Remind me'), findsNothing);
     }, variant: _on(TargetPlatform.macOS));
   }
+
+  test('the region line names the device it is on', () {
+    addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+    for (final (platform, words) in const [
+      (TargetPlatform.macOS, "Week start and clock follow this Mac's region."),
+      (TargetPlatform.windows, "Week start and clock follow this PC's region."),
+      (
+        TargetPlatform.linux,
+        "Week start and clock follow this computer's region.",
+      ),
+      (TargetPlatform.iOS, "Week start and clock follow this iPhone's region."),
+      (
+        TargetPlatform.android,
+        "Week start and clock follow this phone's region.",
+      ),
+    ]) {
+      AppPlatform.debugTargetPlatformOverride = platform;
+      expect(regionCaption, words, reason: platform.name);
+    }
+  });
 
   testWidgets('no client ids: no way to add an account, and no Accounts', (
     tester,
