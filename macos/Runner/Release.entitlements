@@ -25,7 +25,8 @@
 	<!-- Printing a note: the sandbox refuses the print window without it. -->
 	<key>com.apple.security.print</key>
 	<true/>
-	<!-- Import reads Reminders; the sandbox files reminders under calendars. -->
+	<!-- Calendars shows events, and Import reads Reminders, which the
+	     sandbox files under calendars. -->
 	<key>com.apple.security.personal-information.calendars</key>
 	<true/>
 	<!-- Import reads Notes over Apple Events. The hardened runtime refuses

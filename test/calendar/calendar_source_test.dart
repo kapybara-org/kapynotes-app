@@ -1,0 +1,361 @@
+import 'package:fake_async/fake_async.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:kapy_notes/calendar/calendar_http.dart';
+import 'package:kapy_notes/calendar/calendar_model.dart';
+import 'package:kapy_notes/calendar/calendar_oauth.dart';
+import 'package:kapy_notes/calendar/calendar_prefs.dart';
+import 'package:kapy_notes/calendar/calendar_source.dart';
+import 'package:kapy_notes/calendar/calendar_tokens.dart';
+import 'package:kapy_notes/core/permissions.dart';
+
+import 'calendar_fakes.dart';
+
+void main() {
+  final now = DateTime(2026, 12, 10, 9);
+  final today = DateTime(2026, 12, 10);
+  final tomorrow = DateTime(2026, 12, 11);
+
+  final workCal = calendar(googleAccount(), 'work', 'Work', color: work);
+  final holidays = calendar(
+    googleAccount(),
+    'holidays',
+    'Holidays',
+    shownByDefault: false,
+  );
+  final teamCal = calendar(outlookAccount, 'team', 'Team', color: team);
+
+  late MemorySecureStore keychain;
+  late FakeReader google;
+  late FakeReader outlook;
+  late FakeAppleCalendar apple;
+
+  setUp(() async {
+    keychain = MemorySecureStore();
+    await connectAccounts(keychain, [googleAccount(), outlookAccount]);
+    keychain.reads = 0;
+    google = FakeReader(
+      [workCal, holidays],
+      {
+        'work': [
+          event(workCal, 'standup', today.add(const Duration(hours: 10))),
+          event(
+            workCal,
+            'declined',
+            today.add(const Duration(hours: 11)),
+            response: CalendarResponse.declined,
+          ),
+          event(
+            workCal,
+            'off',
+            DateTime.utc(2026, 12, 10),
+            length: const Duration(days: 1),
+            allDay: true,
+          ),
+          event(
+            workCal,
+            'cancelled',
+            today.add(const Duration(hours: 12)),
+            cancelled: true,
+          ),
+        ],
+        'holidays': [event(holidays, 'h', today.add(const Duration(hours: 1)))],
+      },
+    );
+    outlook = FakeReader(
+      [teamCal],
+      {
+        'team': [event(teamCal, 'review', today.add(const Duration(hours: 9)))],
+      },
+    );
+    apple = FakeAppleCalendar(access: PermissionState.allowed);
+  });
+
+  CalendarSource make({
+    FakeSignIn? signIn,
+    List<CalendarProvider> providers = const [],
+  }) => fakeSource(
+    keychain: keychain,
+    apple: apple,
+    readers: {googleAccount().key: google, outlookAccount.key: outlook},
+    providers: providers,
+    signIn: signIn,
+    now: () => now,
+  );
+
+  test('nothing is read until something opens it', () {
+    fakeAsync((async) {
+      final source = make();
+      async.elapse(const Duration(hours: 1));
+      expect(keychain.reads, 0);
+      expect(google.calendarReads, 0);
+      expect(apple.watches, 0);
+      expect(source.loaded, isFalse);
+      source.dispose();
+    });
+  });
+
+  test('opening reads accounts once, then calendars and events', () async {
+    final source = make();
+    source.open();
+    await source.refresh();
+    expect(keychain.reads, 1);
+    expect(source.accounts, [googleAccount(), outlookAccount]);
+    expect(source.calendarsOf(googleAccount()), [workCal, holidays]);
+    expect(google.eventReads, 1, reason: 'Holidays is hidden, so not read');
+    expect(outlook.eventReads, 1);
+    expect(google.windows.single.start, DateTime(2026, 12, 3).toUtc());
+    expect(google.windows.single.end, DateTime(2027, 1, 21).toUtc());
+    source.close();
+    source.dispose();
+  });
+
+  test('Settings reads calendars without events', () async {
+    final source = make();
+    source.open(events: false);
+    await source.refresh();
+    expect(google.calendarReads, greaterThan(0));
+    expect(google.eventReads, 0);
+    expect(apple.eventReads, 0);
+    source.close(events: false);
+    source.dispose();
+  });
+
+  test('every five minutes while open, never once closed', () {
+    fakeAsync((async) {
+      final source = make();
+      source.open();
+      source.open(events: false);
+      async.flushMicrotasks();
+      final first = google.calendarReads;
+      async.elapse(const Duration(minutes: 5));
+      expect(google.calendarReads, first + 1);
+      source.close(events: false);
+      async.elapse(const Duration(minutes: 5));
+      expect(google.calendarReads, first + 2, reason: 'one opener is left');
+      source.close();
+      async.elapse(const Duration(minutes: 30));
+      expect(google.calendarReads, first + 2);
+      expect(apple.watches, 1);
+      expect(apple.unwatches, 1);
+      source.close();
+      expect(apple.unwatches, 1, reason: 'an extra close does nothing');
+      source.dispose();
+    });
+  });
+
+  test('Calendar on the Mac saying it changed reads again, once settled', () {
+    fakeAsync((async) {
+      apple.list = [
+        const CalendarInfo(
+          kind: CalendarKind.apple,
+          accountId: appleAccountId,
+          id: 'home',
+          name: 'Home',
+        ),
+      ];
+      final source = make();
+      source.prefs.appleCalendar = true;
+      source.open();
+      async.flushMicrotasks();
+      final before = apple.eventReads;
+      apple.onChange!();
+      apple.onChange!();
+      async.elapse(const Duration(seconds: 1));
+      expect(apple.eventReads, before + 1);
+      source.close();
+      expect(apple.onChange, isNull);
+      source.dispose();
+    });
+  });
+
+  test('the events shown leave out hidden calendars, cancelled ones, and '
+      'what Show turns off', () async {
+    final source = make();
+    source.open();
+    await source.refresh();
+    List<String> ids() => [
+      for (final e in source.eventsBetween(today, tomorrow)) e.eventId,
+    ];
+    expect(ids(), ['off', 'review', 'standup']);
+    source.prefs.declinedMeetings = true;
+    expect(ids(), ['off', 'review', 'standup', 'declined']);
+    source.prefs.allDayEvents = false;
+    expect(ids(), ['review', 'standup', 'declined']);
+    source.setShown(teamCal, false);
+    expect(ids(), ['standup', 'declined']);
+    source.close();
+    source.dispose();
+  });
+
+  test('a watched range is kept current and widens the window', () async {
+    final source = make();
+    final view = source.watchRange(DateTime(2027, 3, 1), DateTime(2027, 3, 8));
+    var changes = 0;
+    view.addListener(() => changes++);
+    source.open();
+    await source.refresh();
+    expect(google.windows.last.end, DateTime(2027, 3, 8).toUtc());
+    expect(view.value, isEmpty);
+    expect(changes, greaterThan(0));
+    view.dispose();
+    await source.refresh();
+    expect(google.windows.last.end, DateTime(2027, 1, 21).toUtc());
+    source.close();
+    source.dispose();
+  });
+
+  test('an account that needs reconnecting keeps its show choices', () async {
+    final source = make();
+    source.open();
+    await source.refresh();
+    source.setShown(workCal, false);
+    google.fail = const CalendarReadException(
+      CalendarReadProblem.needsReconnecting,
+    );
+    await source.refresh();
+    final account = source.accounts.first;
+    expect(account.needsReconnecting, isTrue);
+    expect(source.problemOf(account), CalendarReadProblem.needsReconnecting);
+    expect(source.prefs.isShown(workCal), isFalse);
+    expect(source.calendarsOf(account), [workCal, holidays]);
+    source.close();
+    source.dispose();
+  });
+
+  test(
+    'a work account an admin blocks says so; offline keeps the events',
+    () async {
+      final source = make();
+      source.open();
+      await source.refresh();
+      outlook.fail = const CalendarReadException(CalendarReadProblem.offline);
+      await source.refresh();
+      expect(source.problemOf(outlookAccount), CalendarReadProblem.offline);
+      expect(
+        source.eventsBetween(today, tomorrow).map((e) => e.eventId),
+        contains('review'),
+      );
+      outlook.fail = const CalendarReadException(
+        CalendarReadProblem.notAllowed,
+      );
+      await source.refresh();
+      expect(source.problemOf(outlookAccount), CalendarReadProblem.notAllowed);
+      source.close();
+      source.dispose();
+    },
+  );
+
+  test('removing an account deletes its tokens, revokes, and forgets its '
+      'choices and events', () async {
+    final signIn = FakeSignIn();
+    final source = make(signIn: signIn);
+    source.open();
+    await source.refresh();
+    source.setShown(holidays, true);
+    await source.remove(googleAccount());
+    expect(source.accounts, [outlookAccount]);
+    expect(signIn.revoked, ['refresh-g-1']);
+    expect(
+      [for (final a in await CalendarTokenStore(keychain).read()) a.account],
+      [outlookAccount],
+    );
+    expect(source.prefs.isShown(holidays), isFalse);
+    expect(source.eventsBetween(today, tomorrow).map((e) => e.eventId), [
+      'review',
+    ]);
+    source.close();
+    source.dispose();
+  });
+
+  test(
+    'connecting stores the tokens in the keychain and reads the account',
+    () async {
+      keychain = MemorySecureStore();
+      final signIn = FakeSignIn(
+        answer: (
+          account: googleAccount(),
+          tokens: CalendarTokens(
+            accessToken: 'a',
+            refreshToken: 'r',
+            expiresAt: DateTime.utc(2100),
+          ),
+        ),
+      );
+      final source = make(
+        signIn: signIn,
+        providers: [testProvider(CalendarKind.google)],
+      );
+      source.open(events: false);
+      await source.connect(CalendarKind.google);
+      expect(source.accounts, [googleAccount()]);
+      expect(source.connectProblem, isNull);
+      final stored = (await CalendarTokenStore(keychain).read()).single;
+      expect(stored.refreshToken, 'r');
+      expect(source.calendarsOf(googleAccount()), [workCal, holidays]);
+      await source.connect(CalendarKind.outlook);
+      expect(source.accounts, hasLength(1), reason: 'Outlook isn\'t offered');
+      source.close(events: false);
+      source.dispose();
+    },
+  );
+
+  test('a connect that fails says why; a cancelled one says nothing', () async {
+    keychain = MemorySecureStore();
+    final signIn = FakeSignIn(
+      failure: const CalendarAuthException(CalendarAuthProblem.needsAdmin),
+    );
+    final source = make(
+      signIn: signIn,
+      providers: [testProvider(CalendarKind.outlook)],
+    );
+    await source.connect(CalendarKind.outlook);
+    expect(source.connectProblem, CalendarAuthProblem.needsAdmin);
+    expect(source.accounts, isEmpty);
+    signIn.failure = const CalendarAuthException(CalendarAuthProblem.cancelled);
+    await source.connect(CalendarKind.outlook);
+    expect(source.connectProblem, isNull);
+    expect(keychain.entries, isEmpty);
+    source.dispose();
+  });
+
+  test('Apple Calendar asks macOS the first time, and stays off when '
+      'refused', () async {
+    apple = FakeAppleCalendar(grant: false);
+    final source = make();
+    await source.setAppleCalendar(true);
+    expect(apple.requests, 1);
+    expect(source.appleAccess, PermissionState.denied);
+    expect(source.prefs.appleCalendar, isFalse);
+
+    apple = FakeAppleCalendar();
+    final granted = make();
+    await granted.setAppleCalendar(true);
+    expect(granted.prefs.appleCalendar, isTrue);
+    await granted.setAppleCalendar(false);
+    expect(granted.prefs.appleCalendar, isFalse);
+    expect(apple.requests, 1);
+    source.dispose();
+    granted.dispose();
+  });
+
+  test('colours picked here win over the calendar\'s own', () {
+    final prefs = CalendarPrefs(MemoryLocalStore());
+    expect(prefs.colorOf(workCal), work);
+    prefs.setColor(workCal, calendarColors[5]);
+    expect(prefs.colorOf(workCal), calendarColors[5]);
+    expect(prefs.colorOf(teamCal), team);
+  });
+
+  test('the preferences never name a calendar or an address', () {
+    final store = MemoryLocalStore();
+    final prefs = CalendarPrefs(store);
+    final named = calendar(googleAccount(), 'sam@rivera.studio', 'Work');
+    prefs.setShown(named, false);
+    prefs.setColor(named, calendarColors.first);
+    final written = store.data.toString();
+    expect(written, isNot(contains('sam@')));
+    expect(written, isNot(contains('rivera')));
+    expect(written, isNot(contains('Work')));
+    expect(prefs.isShown(named), isFalse);
+  });
+}
