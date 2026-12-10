@@ -22,6 +22,11 @@ LinkCode fakeLinkCode([int n = 1]) {
 const samsIphone = LinkPeer(name: 'Sam’s iPhone', platform: 'iPhone');
 const samsMac = LinkPeer(name: 'Sam’s MacBook Air', platform: 'Mac');
 
+/// The names as the screens show them: inside a direction isolate, because
+/// each is whatever the other device says.
+const samsIphoneShown = '\u2068Sam’s iPhone\u2069';
+const samsMacShown = '\u2068Sam’s MacBook Air\u2069';
+
 /// A new device's link that records what the screens asked of it, and whose
 /// view a test sets to reach every state.
 class FakeJoiningLink extends ValueNotifier<LinkView> implements JoiningLink {

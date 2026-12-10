@@ -105,7 +105,7 @@ void main() {
         peer: samsIphone,
       );
       await tester.pumpAndSettle();
-      expect(find.text('Waiting for Sam’s iPhone'), findsOneWidget);
+      expect(find.text('Waiting for $samsIphoneShown'), findsOneWidget);
       expect(
         tester.widget<LinkCodeTile>(find.byType(LinkCodeTile)).dimmed,
         isTrue,
@@ -154,7 +154,7 @@ void main() {
 
       link.value = const LinkView(phase: LinkPhase.claimed, peer: samsMac);
       await tester.pumpAndSettle();
-      expect(find.text('Waiting for Sam’s MacBook Air'), findsOneWidget);
+      expect(find.text('Waiting for $samsMacShown'), findsOneWidget);
     });
 
     testWidgets('a code that isn\'t Kapy Notes\' leaves the camera looking', (
@@ -239,7 +239,7 @@ void main() {
         step: LinkStep.signingIn,
       );
       await tester.pumpAndSettle();
-      expect(find.text('Linking to Sam’s MacBook Air'), findsOneWidget);
+      expect(find.text('Linking to $samsMacShown'), findsOneWidget);
       expect(find.text('Signing in'), findsOneWidget);
       for (final other in ['Unlocking your notes', 'Bringing your notes']) {
         expect(find.text(other), findsNothing);
@@ -311,15 +311,27 @@ void main() {
     });
   });
 
+  testWidgets('a hostile name can’t flip the words around it', (tester) async {
+    await pumpJoin(tester, phone: false);
+    await tester.pumpAndSettle();
+    link.value = const LinkView(
+      phase: LinkPhase.failed,
+      failure: LinkFailure.declined,
+      peer: LinkPeer(name: 'Sam\u202E\u2067on dias\u0007', platform: 'Mac'),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('\u2068Samon dias\u2069 said no'), findsOneWidget);
+  });
+
   group('every failure says one title, one line and one action', () {
     final cases = <LinkFailure, (String, String?, String)>{
       LinkFailure.noAnswer: (
-        'Sam’s MacBook Air didn’t answer',
+        '$samsMacShown didn’t answer',
         'Nothing was shared',
         'Try again',
       ),
       LinkFailure.declined: (
-        'Sam’s MacBook Air said no',
+        '$samsMacShown said no',
         'Nothing was shared',
         'Try again',
       ),

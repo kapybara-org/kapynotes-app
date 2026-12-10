@@ -30,8 +30,8 @@ Future<bool> confirmWithDeviceUnlock(DeviceAuthenticator authenticator) async {
 DeviceAuthenticator _defaultAuthenticator() =>
     LocalDeviceAuthenticator(null, 'Link a device');
 
-/// The answer to "Link Sam’s iPhone?": whether to link, and whether to copy
-/// this device's settings once.
+/// The answer to "Link the device you just scanned?": whether to link, and
+/// whether to copy this device's settings once.
 typedef LinkAnswer = ({bool link, bool copySettings});
 
 /// Asks before anything moves: a dialog on a computer, a sheet on a phone.
@@ -39,21 +39,28 @@ typedef LinkAnswer = ({bool link, bool copySettings});
 Future<LinkAnswer?> showLinkPrompt(
   BuildContext context, {
   required ApprovingLink link,
+  required LinkMet met,
   required DeviceAuthenticator authenticator,
 }) => showSheetOrDialog<LinkAnswer>(
   context,
-  builder: (asSheet) =>
-      _LinkPrompt(link: link, asSheet: asSheet, authenticator: authenticator),
+  builder: (asSheet) => _LinkPrompt(
+    link: link,
+    met: met,
+    asSheet: asSheet,
+    authenticator: authenticator,
+  ),
 );
 
 class _LinkPrompt extends StatefulWidget {
   const _LinkPrompt({
     required this.link,
+    required this.met,
     required this.asSheet,
     required this.authenticator,
   });
 
   final ApprovingLink link;
+  final LinkMet met;
   final bool asSheet;
   final DeviceAuthenticator authenticator;
 
@@ -102,7 +109,8 @@ class _LinkPromptState extends State<_LinkPrompt> {
     final p = context.palette;
     final phone = widget.asSheet;
     final peer = widget.link.value.peer;
-    final title = 'Link ${linkPeerName(peer)}?';
+    final title = linkPromptTitle(widget.met);
+    final says = linkPromptSays(peer);
     final settings = Semantics(
       toggled: _copySettings,
       label: 'Your settings, copied once',
@@ -210,21 +218,22 @@ class _LinkPromptState extends State<_LinkPrompt> {
             color: p.textPrimary,
           ),
         ),
-        if (peer != null)
+        if (says != null)
           Text(
-            peer.platform,
+            says,
+            key: const ValueKey('link-prompt-says'),
             textAlign: TextAlign.center,
             style: chromeStyle(
               size: phone ? 14 : 12,
               line: phone ? 20 : 16,
               weight: AppWeight.regular,
-              color: p.textSecondary,
+              color: p.textTertiary,
             ),
           ),
         SizedBox(height: phone ? 14 : 12),
         Text(
-          'It will be able to read all your notes. Only link a device you '
-          'have with you.',
+          'It will be able to read all your notes. Only link it if it’s with '
+          'you right now',
           textAlign: TextAlign.center,
           style: chromeStyle(
             size: phone ? 16 : 13,
@@ -312,6 +321,9 @@ mixin _Approving<T extends StatefulWidget> on State<T> {
   DeviceAuthenticator get authenticator;
 
   late final ApprovingLink link = account.links!.approving();
+
+  /// How this device met the code: null while it shows its own.
+  LinkMet? met;
   bool _prompting = false;
   LinkView? _toasted;
 
@@ -349,6 +361,11 @@ mixin _Approving<T extends StatefulWidget> on State<T> {
     final answer = await showLinkPrompt(
       context,
       link: link,
+      met:
+          met ??
+          (linkPeerIsPhone(view.peer)
+              ? LinkMet.shownScanned
+              : LinkMet.shownTyped),
       authenticator: authenticator,
     );
     _prompting = false;
@@ -488,11 +505,13 @@ class _CodeCardState extends State<_CodeCard> with _Approving<_CodeCard> {
   @override
   void startOver() {
     _read = false;
+    met = null;
     unawaited(link.offer());
   }
 
   void _newCode() {
     setState(() => _read = false);
+    met = null;
     unawaited(link.offer());
   }
 
@@ -500,6 +519,7 @@ class _CodeCardState extends State<_CodeCard> with _Approving<_CodeCard> {
     final typed = _field.text.trim();
     if (typed.isEmpty || view.phase == LinkPhase.working) return;
     setState(() => _read = true);
+    met = LinkMet.typed;
     unawaited(link.readTyped(typed));
   }
 
@@ -854,6 +874,7 @@ class _LinkScanPageState extends State<LinkScanPage>
 
   Future<void> _scanned(String text) async {
     if (_found) return;
+    met = LinkMet.scanned;
     final ours = await link.readScanned(text);
     if (ours && mounted) setState(() => _found = true);
   }
@@ -861,6 +882,7 @@ class _LinkScanPageState extends State<LinkScanPage>
   void _submit() {
     final typed = _field.text.trim();
     if (typed.isEmpty || view.phase == LinkPhase.working) return;
+    met = LinkMet.typed;
     unawaited(link.readTyped(typed));
   }
 

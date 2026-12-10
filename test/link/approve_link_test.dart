@@ -128,6 +128,13 @@ void main() {
         find.text('Too many tries. Try again in 10 minutes'),
         findsOneWidget,
       );
+
+      link().value = const LinkView(phase: LinkPhase.asking, peer: samsIphone);
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Link the device whose code you typed?'),
+        findsOneWidget,
+      );
     });
 
     testWidgets('asks first; Link checks the device unlock, then sends with '
@@ -139,16 +146,22 @@ void main() {
         code: link().value.code,
       );
       await tester.pumpAndSettle();
-      expect(find.text('Waiting for Sam’s iPhone'), findsOneWidget);
+      expect(find.text('Waiting for $samsIphoneShown'), findsOneWidget);
 
       await ask(tester);
       expect(find.byType(Dialog), findsOneWidget);
-      expect(find.text('Link Sam’s iPhone?'), findsOneWidget);
-      expect(find.text('iPhone'), findsOneWidget);
+      expect(
+        find.text('Link the device that just scanned this code?'),
+        findsOneWidget,
+      );
+      expect(
+        find.text('Says it’s $samsIphoneShown · \u2068iPhone\u2069'),
+        findsOneWidget,
+      );
       expect(
         find.text(
-          'It will be able to read all your notes. Only link a device you '
-          'have with you.',
+          'It will be able to read all your notes. Only link it if it’s with '
+          'you right now',
         ),
         findsOneWidget,
       );
@@ -165,14 +178,75 @@ void main() {
       expect(find.byType(Dialog), findsNothing);
       // Sent only once the new device has collected.
       expect(find.textContaining('Sent.'), findsNothing);
-      expect(find.text('Waiting for Sam’s iPhone'), findsOneWidget);
+      expect(find.text('Waiting for $samsIphoneShown'), findsOneWidget);
 
       link().value = const LinkView(phase: LinkPhase.done, peer: samsIphone);
       await tester.pumpAndSettle();
-      expect(find.text('Sent. Finish on Sam’s iPhone'), findsOneWidget);
+      expect(find.text('Sent. Finish on $samsIphoneShown'), findsOneWidget);
       await tester.tap(find.text('Show a new code'));
       await tester.pumpAndSettle();
       expect(link().calls.last, 'offer');
+    });
+
+    testWidgets('a hostile name is stripped and isolated everywhere it shows', (
+      tester,
+    ) async {
+      const hostile = LinkPeer(
+        name: 'Sam\u202Egnp.exe\u200F\u0007\u2066',
+        platform: 'iPhone',
+      );
+      bool clean() => tester
+          .widgetList<Text>(find.byType(Text))
+          .map((text) => text.data ?? '')
+          .every(
+            (data) => !RegExp(
+              r'[\u0000-\u001F\u007F\u061C\u200E\u200F\u202A-\u202E\u2066\u2067]',
+            ).hasMatch(data),
+          );
+
+      await pumpPane(tester);
+      link().value = LinkView(
+        phase: LinkPhase.claimed,
+        peer: hostile,
+        code: link().value.code,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Waiting for \u2068Samgnp.exe\u2069'), findsOneWidget);
+      expect(clean(), isTrue);
+
+      await ask(tester, peer: hostile);
+      expect(
+        find.text('Link the device that just scanned this code?'),
+        findsOneWidget,
+      );
+      expect(
+        find.text('Says it’s \u2068Samgnp.exe\u2069 · \u2068iPhone\u2069'),
+        findsOneWidget,
+      );
+      expect(clean(), isTrue);
+      await tester.tap(find.byKey(const ValueKey('link-approve')));
+      await tester.pumpAndSettle();
+
+      link().value = const LinkView(phase: LinkPhase.done, peer: hostile);
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Sent. Finish on \u2068Samgnp.exe\u2069'),
+        findsOneWidget,
+      );
+      expect(clean(), isTrue);
+    });
+
+    testWidgets('a name of nothing but marks reads as your other device', (
+      tester,
+    ) async {
+      const blank = LinkPeer(name: '\u202E\u200F \u0000', platform: 'Mac');
+      await pumpPane(tester);
+      await ask(tester, peer: blank);
+      expect(find.byKey(const ValueKey('link-prompt-says')), findsNothing);
+      expect(
+        find.text('Link the device that just typed this code?'),
+        findsOneWidget,
+      );
     });
 
     testWidgets('settings can be left behind', (tester) async {
@@ -210,7 +284,10 @@ void main() {
       await tester.pumpAndSettle();
       expect(unlock.asked, 1);
       expect(link().calls, ['offer']);
-      expect(find.text('Link Sam’s iPhone?'), findsOneWidget);
+      expect(
+        find.text('Link the device that just scanned this code?'),
+        findsOneWidget,
+      );
     });
 
     testWidgets('a device with no lock set links on the prompt alone', (
@@ -229,7 +306,10 @@ void main() {
     ) async {
       await pumpPane(tester, platform: TargetPlatform.linux);
       await ask(tester, peer: samsMac);
-      expect(find.text('Link Sam’s MacBook Air?'), findsOneWidget);
+      expect(
+        find.text('Link the device that just typed this code?'),
+        findsOneWidget,
+      );
       await tester.tap(find.byKey(const ValueKey('link-approve')));
       await tester.pumpAndSettle();
       expect(unlock.asked, 0);
@@ -278,7 +358,7 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(
-        find.text('Sam’s iPhone didn’t finish in time. Nothing was shared'),
+        find.text('$samsIphoneShown didn’t finish in time. Nothing was shared'),
         findsOneWidget,
       );
       expect(find.textContaining('Sent'), findsNothing);
@@ -378,7 +458,7 @@ void main() {
       await ask(tester, peer: samsMac);
       expect(find.byKey(const ValueKey('link-prompt')), findsOneWidget);
       expect(find.byType(Dialog), findsNothing);
-      expect(find.text('Link Sam’s MacBook Air?'), findsOneWidget);
+      expect(find.text('Link the device you just scanned?'), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('link-approve')));
       await tester.pumpAndSettle();
       expect(unlock.asked, 1);
@@ -386,10 +466,10 @@ void main() {
 
       link().value = const LinkView(phase: LinkPhase.done, peer: samsMac);
       await tester.pumpAndSettle();
-      expect(find.text('Sent. Finish on Sam’s MacBook Air'), findsOneWidget);
+      expect(find.text('Sent. Finish on $samsMacShown'), findsOneWidget);
       await tester.tap(find.text('Done'));
       await tester.pumpAndSettle();
-      expect(find.text('Sent. Finish on Sam’s MacBook Air'), findsNothing);
+      expect(find.text('Sent. Finish on $samsMacShown'), findsNothing);
       expect(find.text('Link a device'), findsOneWidget);
       expect(link().calls.last, 'approve copySettings=true');
     });
