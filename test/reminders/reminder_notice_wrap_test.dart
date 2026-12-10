@@ -3,7 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/ui/reminders/reminder_notices.dart';
-import 'package:kapy_notes/ui/reminders/reminder_picker.dart';
+import 'package:kapy_notes/ui/reminders/when_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../test_fonts.dart';
@@ -29,8 +29,8 @@ void main() {
           theme: KapyTheme.dark(),
           home: Scaffold(
             body: Center(
-              child: ReminderPicker(
-                kind: ReminderFor.note,
+              child: WhenPicker(
+                kind: WhenFor.note,
                 now: () => DateTime(2025, 11, 19, 8),
                 noteDay: DateTime(2025, 11, 21),
                 phone: false,
@@ -41,7 +41,7 @@ void main() {
                   onAskPermission: () {},
                   onOpenSettings: () {},
                 ),
-                onSet: (_, _) {},
+                onSave: (_) {},
                 askPermission: () {},
               ),
             ),

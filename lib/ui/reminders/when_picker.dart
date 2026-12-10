@@ -10,30 +10,40 @@ import '../day_strip.dart';
 import '../editor/editor_context_menu.dart';
 import '../floating_surface.dart';
 import '../notes_grouping.dart';
+import '../settings_rows.dart';
 import '../sheet_grabber.dart';
 import 'reminder_notices.dart';
 import 'reminder_time.dart';
 
-/// What a [ReminderPicker] gives a time to.
-enum ReminderFor { note, task }
+/// What [WhenPicker] gives a time to: a note, which moves to the day picked;
+/// a task, which waits under Later until a later day; or something new from
+/// an empty hour, which takes a title and is added.
+enum WhenFor { note, task, added }
 
-/// The one picker for a note's reminder and a task's time (P1–P3, P6, D1–D3):
-/// a day, one of four quick times or one of your own, and a button that says
-/// what will happen. On a phone it is a sheet's contents, with Other… opening
-/// a wheel in place; on a desktop a popover's, with a field to type a time
-/// in and Return to set it, and the chip that matches the field lit.
+/// What [WhenPicker] saves: a day, a minute after midnight on it, whether it
+/// reminds, and for [WhenFor.added] the title typed.
+typedef WhenChoice = ({DateTime day, int minute, bool alert, String? title});
+
+/// When (F08): the one control that gives a note or a task a time, and
+/// gives an empty hour something new. A Day row (Today, Tomorrow, the day
+/// after and a date button), a Time field with four quick times under it,
+/// and Remind me, on by default. On a desktop it is a popover's contents,
+/// where a time is typed and Return saves; on a phone a sheet's (P1), where
+/// a chip is tapped and Other… opens a wheel in place.
 ///
-/// One day and one time are always picked. A time already past keeps the
-/// button off and says so. Setting or changing calls [askPermission] before
-/// [onSet], the only place the app asks for permission; Remove never asks.
-class ReminderPicker extends StatefulWidget {
-  const ReminderPicker({
+/// One day and one time are always picked. With Remind me on, a time
+/// already past keeps the button off and says so, and saving asks for
+/// permission first ([askPermission]), the only place the app asks; Remove
+/// and a time without a reminder never ask.
+class WhenPicker extends StatefulWidget {
+  const WhenPicker({
     super.key,
     required this.kind,
     required this.now,
-    required this.onSet,
+    required this.onSave,
     required this.askPermission,
     this.current,
+    this.opensAt,
     this.noteDay,
     this.onRemove,
     this.onCancel,
@@ -41,34 +51,37 @@ class ReminderPicker extends StatefulWidget {
     this.phone,
   });
 
-  final ReminderFor kind;
+  final WhenFor kind;
 
-  /// The clock: what today is, and whether a time has passed, both when the
-  /// picker opens and again when Set or Save is pressed.
+  /// The clock: what today is, and whether a time has passed, both when
+  /// When opens and again when Save is pressed.
   final DateTime Function() now;
 
-  /// The reminder or time there is, which makes this Change reminder with
-  /// Remove and Save; null to set a new one.
-  final ({DateTime day, int minute})? current;
+  /// The time there is, which offers Remove; null when there is none.
+  final ({DateTime day, int minute, bool alert})? current;
 
-  /// The note's own day. A new reminder starts on it while it's today or
-  /// later, a day row offers it, and for a note, picking another day says
-  /// the note moves.
+  /// Where a new time starts, without one to remove: an empty hour's day
+  /// and hour.
+  final ({DateTime day, int minute})? opensAt;
+
+  /// The note's own day. A new time starts on it while it's today or later,
+  /// the Day row offers it, and for a note, picking another day says the
+  /// note moves.
   final DateTime? noteDay;
 
-  final void Function(DateTime day, int minute) onSet;
+  final ValueChanged<WhenChoice> onSave;
 
   /// Asks the system for permission to show reminders, the first time.
   final VoidCallback askPermission;
 
-  /// Takes the reminder or time away. Shown only with [current].
+  /// Takes the time away. Shown only with [current].
   final VoidCallback? onRemove;
 
-  /// Closes a desktop popover without a change: Cancel and Escape.
+  /// Closes a desktop popover without a change: Escape.
   final VoidCallback? onCancel;
 
-  /// A line above the button about this device: [CantRemindLine] or
-  /// [MayComeLateLine].
+  /// A line above the button about this device, shown while Remind me is
+  /// on: [CantRemindLine] or [MayComeLateLine].
   final Widget? notice;
 
   /// Lays out as a phone's sheet rather than a desktop's popover. Defaults
@@ -76,31 +89,41 @@ class ReminderPicker extends StatefulWidget {
   final bool? phone;
 
   @override
-  State<ReminderPicker> createState() => _ReminderPickerState();
+  State<WhenPicker> createState() => _WhenPickerState();
 }
 
-class _ReminderPickerState extends State<ReminderPicker> {
+class _WhenPickerState extends State<WhenPicker> {
   late DateTime _day;
   late int _minute;
+  late bool _alert;
   bool _wheel = false;
   bool _month = false;
   late final TextEditingController _typed;
+  final TextEditingController _title = TextEditingController();
   final FocusNode _fieldFocus = FocusNode();
+  final FocusNode _titleFocus = FocusNode();
 
   DateTime get _today => dateOnly(widget.now());
 
   bool get _phone => widget.phone ?? !AppPlatform.hasPointer;
 
+  bool get _adds => widget.kind == WhenFor.added;
+
   @override
   void initState() {
     super.initState();
     final current = widget.current;
+    final opensAt = widget.opensAt;
     final noteDay = widget.noteDay;
     final now = widget.now();
     final today = dateOnly(now);
+    _alert = current?.alert ?? true;
     if (current != null) {
       _day = dateOnly(current.day);
       _minute = current.minute;
+    } else if (opensAt != null) {
+      _day = dateOnly(opensAt.day);
+      _minute = opensAt.minute;
     } else {
       _day = noteDay != null && !dateOnly(noteDay).isBefore(today)
           ? dateOnly(noteDay)
@@ -119,34 +142,47 @@ class _ReminderPickerState extends State<ReminderPicker> {
       extentOffset: _typed.text.length,
     );
     _fieldFocus.addListener(() => setState(() {}));
+    _titleFocus.addListener(() => setState(() {}));
   }
 
   @override
   void dispose() {
     _typed.dispose();
+    _title.dispose();
     _fieldFocus.dispose();
+    _titleFocus.dispose();
     super.dispose();
   }
 
   /// The time picked, or null while a desktop's field holds none.
   int? get _picked => _phone ? _minute : parseTypedTime(_typed.text);
 
+  /// Whether a reminder would go off in the past: a time without one may sit
+  /// anywhere on the calendar.
   bool get _past {
     final minute = _picked;
-    return minute != null && !atMinute(_day, minute).isAfter(widget.now());
+    return _alert &&
+        minute != null &&
+        !atMinute(_day, minute).isAfter(widget.now());
   }
 
-  bool get _ready => _picked != null && !_past;
+  bool get _ready =>
+      _picked != null && !_past && (!_adds || _title.text.trim().isNotEmpty);
 
-  void _set() {
+  void _save() {
     final minute = _picked;
-    if (minute == null) return;
+    if (minute == null || (_adds && _title.text.trim().isEmpty)) return;
     if (_past) {
       setState(() {});
       return;
     }
-    widget.askPermission();
-    widget.onSet(_day, minute);
+    if (_alert) widget.askPermission();
+    widget.onSave((
+      day: _day,
+      minute: minute,
+      alert: _alert,
+      title: _adds ? _title.text.trim() : null,
+    ));
   }
 
   void _pickMinute(int minute) => setState(() {
@@ -187,42 +223,36 @@ class _ReminderPickerState extends State<ReminderPicker> {
     builder: (context, _, _) => _phone ? _sheet(context) : _popover(context),
   );
 
-  String get _title => switch ((widget.kind, widget.current != null)) {
-    (ReminderFor.task, _) => 'Time',
-    (ReminderFor.note, false) => 'Remind me',
-    (ReminderFor.note, true) => 'Change reminder',
-  };
-
-  /// The one line over the buttons, if any: a past time, a note moving to
-  /// the day picked, or what a task's time does.
+  /// The one line over the buttons, if any: a reminder already past, a note
+  /// moving to the day picked, or a task waiting for a later day.
   String? get _line {
     if (_past) return 'That time has passed.';
     final noteDay = widget.noteDay;
     switch (widget.kind) {
-      case ReminderFor.note:
+      case WhenFor.note:
         if (noteDay == null || dateOnly(noteDay) == _day) return null;
         return 'The note moves to '
             '${reminderDay(_day, today: _today, midSentence: true)}.';
-      case ReminderFor.task:
-        if (_picked == null) return null;
+      case WhenFor.task:
         return _day.isAfter(_today)
-            ? 'You’ll get a reminder at this time. A later day keeps the task '
-                  'under Later until then.'
-            : 'You’ll get a reminder at this time.';
+            ? 'A later day keeps the task under Later until then.'
+            : null;
+      case WhenFor.added:
+        return null;
     }
   }
 
   /// Today, Tomorrow, then the day picked or the note's own day where it is
-  /// neither of those.
+  /// past tomorrow, else the day after tomorrow.
   List<DateTime> get _days {
     final tomorrow = DateTime(_today.year, _today.month, _today.day + 1);
     final noteDay = widget.noteDay;
-    final third = _day != _today && _day != tomorrow
+    final third = _day.isAfter(tomorrow)
         ? _day
         : noteDay != null && dateOnly(noteDay).isAfter(tomorrow)
         ? dateOnly(noteDay)
-        : null;
-    return [_today, tomorrow, ?third];
+        : DateTime(_today.year, _today.month, _today.day + 2);
+    return [_today, tomorrow, third];
   }
 
   TextStyle _text(
@@ -239,6 +269,9 @@ class _ReminderPickerState extends State<ReminderPicker> {
     tabular: tabular,
   );
 
+  /// A chip in the Day or Time row: lit with the grey selected fill, else a
+  /// hairline ring (tokens.md:41 keeps the orange fill for buttons and
+  /// switches).
   Widget _chip({
     required Key key,
     required String label,
@@ -252,22 +285,30 @@ class _ReminderPickerState extends State<ReminderPicker> {
       button: true,
       selected: lit,
       child: Material(
-        color: lit ? palette.accentFill : palette.controlBackground,
-        shape: const StadiumBorder(),
+        color: lit ? palette.selectedBackground : Colors.transparent,
+        shape: StadiumBorder(
+          side: lit
+              ? BorderSide.none
+              : BorderSide(
+                  color: palette.controlBorder,
+                  width: 0.5,
+                  strokeAlign: BorderSide.strokeAlignInside,
+                ),
+        ),
         child: InkWell(
           customBorder: const StadiumBorder(),
           onTap: onTap,
           child: Container(
-            height: phone ? 36 : 28,
-            padding: EdgeInsets.symmetric(horizontal: phone ? 12 : 11),
+            height: phone ? 36 : 30,
+            padding: const EdgeInsets.symmetric(horizontal: 12),
             child: Center(
               widthFactor: 1,
               child: Text(
                 label,
                 style: _text(
                   phone ? 15 : 13,
-                  phone ? 20 : 16,
-                  lit ? palette.onAccent : palette.textPrimary,
+                  phone ? 20 : 17,
+                  lit ? palette.textPrimary : palette.textSecondary,
                   weight: lit ? AppWeight.medium : AppWeight.regular,
                   tabular: true,
                 ),
@@ -282,15 +323,15 @@ class _ReminderPickerState extends State<ReminderPicker> {
   Widget _dayRow() {
     final palette = context.palette;
     final phone = _phone;
-    final extent = phone ? 36.0 : 28.0;
+    final extent = phone ? 36.0 : 30.0;
     return Wrap(
-      spacing: phone ? 8 : 6,
-      runSpacing: phone ? 8 : 6,
+      spacing: 6,
+      runSpacing: 6,
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
         for (final day in _days)
           _chip(
-            key: ValueKey('reminder-day-${day.month}-${day.day}'),
+            key: ValueKey('when-day-${day.month}-${day.day}'),
             label: reminderDay(day, today: _today),
             lit: day == _day,
             onTap: () => _pickDay(day),
@@ -298,9 +339,17 @@ class _ReminderPickerState extends State<ReminderPicker> {
         Tooltip(
           message: 'Another day',
           child: Material(
-            key: const ValueKey('reminder-month'),
-            color: _month ? palette.menuHighlight : palette.controlBackground,
-            shape: const CircleBorder(),
+            key: const ValueKey('when-month'),
+            color: _month ? palette.selectedBackground : Colors.transparent,
+            shape: CircleBorder(
+              side: _month
+                  ? BorderSide.none
+                  : BorderSide(
+                      color: palette.controlBorder,
+                      width: 0.5,
+                      strokeAlign: BorderSide.strokeAlignInside,
+                    ),
+            ),
             child: InkWell(
               customBorder: const CircleBorder(),
               onTap: _openMonth,
@@ -309,7 +358,7 @@ class _ReminderPickerState extends State<ReminderPicker> {
                 child: Center(
                   child: KapyIcon(
                     ReminderIcons.calendar,
-                    size: phone ? 18 : 15,
+                    size: phone ? 18 : 14,
                     color: palette.textSecondary,
                   ),
                 ),
@@ -331,14 +380,14 @@ class _ReminderPickerState extends State<ReminderPicker> {
       children: [
         for (final minute in reminderPresets)
           _chip(
-            key: ValueKey('reminder-time-$minute'),
+            key: ValueKey('when-time-$minute'),
             label: chipTime(minute),
             lit: phone ? !custom && minute == _minute : minute == typed,
             onTap: () => _pickMinute(minute),
           ),
         if (phone)
           _chip(
-            key: const ValueKey('reminder-time-other'),
+            key: const ValueKey('when-time-other'),
             label: custom ? chipTime(_minute) : 'Other…',
             lit: custom,
             onTap: () => setState(() {
@@ -350,49 +399,101 @@ class _ReminderPickerState extends State<ReminderPicker> {
     );
   }
 
-  Widget _timeField() {
+  /// A desktop's field: 36 tall on the track's fill, ringed in the accent
+  /// while it has focus.
+  Widget _field({
+    required Key key,
+    required TextEditingController controller,
+    required FocusNode focus,
+    required bool autofocus,
+    required bool tabular,
+    String? hint,
+    String? trailing,
+  }) {
     final palette = context.palette;
     return Container(
-      key: const ValueKey('reminder-field'),
-      height: 32,
-      padding: const EdgeInsets.symmetric(horizontal: 10),
+      key: key,
+      height: 36,
+      padding: const EdgeInsets.symmetric(horizontal: 12),
       decoration: BoxDecoration(
-        color: palette.controlBackground,
-        borderRadius: BorderRadius.circular(AppRadii.control),
-        border: Border.all(
-          color: _fieldFocus.hasFocus ? palette.accent : palette.fillEdge,
-          width: 1.5,
-          strokeAlign: BorderSide.strokeAlignOutside,
-        ),
+        color: palette.trackBackground,
+        borderRadius: BorderRadius.circular(AppRadii.group),
+        border: focus.hasFocus
+            ? Border.all(
+                color: palette.accent,
+                width: 1.5,
+                strokeAlign: BorderSide.strokeAlignInside,
+              )
+            : null,
       ),
       child: Row(
         children: [
           Expanded(
             child: TextField(
-              controller: _typed,
-              focusNode: _fieldFocus,
+              controller: controller,
+              focusNode: focus,
               contextMenuBuilder: kapyTextFieldMenu,
-              autofocus: true,
+              autofocus: autofocus,
               cursorColor: palette.accent,
               cursorWidth: 1.5,
-              style: _text(14, 18, palette.textPrimary, tabular: true),
-              decoration: const InputDecoration(
+              style: _text(14, 18, palette.textPrimary, tabular: tabular),
+              decoration: InputDecoration(
                 border: InputBorder.none,
                 filled: false,
                 isCollapsed: true,
                 contentPadding: EdgeInsets.zero,
+                hintText: hint,
+                hintStyle: _text(14, 18, palette.textTertiary),
               ),
               onChanged: (_) => setState(() {}),
-              onSubmitted: (_) => _set(),
+              onSubmitted: (_) => _save(),
             ),
           ),
-          ExcludeSemantics(
-            child: Text(
-              typedTimeHint(),
-              style: _text(12, 14, palette.textTertiary),
+          if (trailing != null)
+            ExcludeSemantics(
+              child: Text(trailing, style: _text(12, 16, palette.textTertiary)),
             ),
-          ),
         ],
+      ),
+    );
+  }
+
+  /// Remind me and its switch, the whole row the control.
+  Widget _remindRow() {
+    final palette = context.palette;
+    final phone = _phone;
+    return MergeSemantics(
+      child: Semantics(
+        toggled: _alert,
+        child: InkWell(
+          key: const ValueKey('when-remind'),
+          borderRadius: BorderRadius.circular(AppRadii.control),
+          onTap: () => setState(() => _alert = !_alert),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(minHeight: phone ? 44 : 20),
+            child: Row(
+              children: [
+                KapyIcon(
+                  ReminderIcons.bell,
+                  size: phone ? 18 : 15,
+                  color: palette.textSecondary,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Remind me',
+                    style: _text(
+                      phone ? 15 : 13,
+                      phone ? 20 : 17,
+                      palette.textPrimary,
+                    ),
+                  ),
+                ),
+                ExcludeFocus(child: SettingsSwitch(value: _alert)),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -403,7 +504,7 @@ class _ReminderPickerState extends State<ReminderPicker> {
     final phone = _phone;
     return Text(
       line,
-      key: const ValueKey('reminder-line'),
+      key: const ValueKey('when-line'),
       style: _text(
         phone ? 14 : 12,
         phone ? 20 : 16,
@@ -417,11 +518,14 @@ class _ReminderPickerState extends State<ReminderPicker> {
     return FilledButton.styleFrom(
       minimumSize: Size(0, height),
       fixedSize: Size.fromHeight(height),
-      padding: EdgeInsets.symmetric(horizontal: _phone ? 16 : 12),
+      padding: const EdgeInsets.symmetric(horizontal: 12),
       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(AppRadii.control),
+      ),
       textStyle: _text(
         _phone ? 16 : 13,
-        _phone ? 20 : 16,
+        _phone ? 20 : 17,
         palette.textPrimary,
         weight: AppWeight.medium,
         tabular: true,
@@ -440,18 +544,26 @@ class _ReminderPickerState extends State<ReminderPicker> {
     );
   }
 
+  /// The words on the main button: Add for something new; on a phone, a
+  /// new reminder says what will happen; everything else is Save.
+  String get _saveLabel {
+    if (_adds) return 'Add';
+    if (_phone && widget.current == null && _alert) {
+      return 'Remind me '
+          '${reminderWhen(_day, _minute, today: _today, midSentence: true)}';
+    }
+    return 'Save';
+  }
+
   Widget _sheet(BuildContext context) {
     final palette = context.palette;
     final line = _lineText();
     final bottom = MediaQuery.paddingOf(context).bottom;
-    final label = widget.current == null
-        ? 'Remind me ${reminderWhen(_day, _minute, today: _today, midSentence: true)}'
-        : 'Save';
-    final set = FilledButton(
-      key: const ValueKey('reminder-set'),
-      onPressed: _ready ? _set : null,
+    final save = FilledButton(
+      key: const ValueKey('when-save'),
+      onPressed: _ready ? _save : null,
       style: _button(filled: true, height: 48),
-      child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
+      child: Text(_saveLabel, maxLines: 1, overflow: TextOverflow.ellipsis),
     );
     Widget section(String name, Widget body) => Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -462,7 +574,7 @@ class _ReminderPickerState extends State<ReminderPicker> {
       ],
     );
     return Container(
-      key: const ValueKey('reminder-sheet'),
+      key: const ValueKey('when-sheet'),
       decoration: BoxDecoration(
         color: palette.cardBackground,
         borderRadius: const BorderRadius.vertical(
@@ -480,7 +592,7 @@ class _ReminderPickerState extends State<ReminderPicker> {
             Semantics(
               header: true,
               child: Text(
-                _title,
+                'When',
                 style: _text(
                   17,
                   22,
@@ -489,6 +601,17 @@ class _ReminderPickerState extends State<ReminderPicker> {
                 ),
               ),
             ),
+            if (_adds) ...[
+              const SizedBox(height: 18),
+              _field(
+                key: const ValueKey('when-title'),
+                controller: _title,
+                focus: _titleFocus,
+                autofocus: true,
+                tabular: false,
+                hint: 'Title',
+              ),
+            ],
             const SizedBox(height: 18),
             section('Day', _dayRow()),
             if (_month) ...[
@@ -512,27 +635,29 @@ class _ReminderPickerState extends State<ReminderPicker> {
                 onChanged: (minute) => setState(() => _minute = minute),
               ),
             ],
-            if (widget.notice case final notice?) ...[
-              const SizedBox(height: 18),
-              notice,
+            const SizedBox(height: 10),
+            _remindRow(),
+            if (_alert && widget.notice != null) ...[
+              const SizedBox(height: 10),
+              widget.notice!,
             ],
             if (line != null) ...[const SizedBox(height: 18), line],
             const SizedBox(height: 18),
             if (widget.current == null)
-              set
+              save
             else
               Row(
                 children: [
                   Expanded(
                     child: FilledButton(
-                      key: const ValueKey('reminder-remove'),
+                      key: const ValueKey('when-remove'),
                       onPressed: widget.onRemove,
                       style: _button(filled: false, height: 48),
                       child: const Text('Remove'),
                     ),
                   ),
                   const SizedBox(width: 10),
-                  Expanded(child: set),
+                  Expanded(child: save),
                 ],
               ),
           ],
@@ -541,39 +666,69 @@ class _ReminderPickerState extends State<ReminderPicker> {
     );
   }
 
+  /// F08's popover: 316 wide, 16 in, 14 between its parts.
   Widget _popover(BuildContext context) {
     final palette = context.palette;
     final line = _lineText();
     Widget section(String name, List<Widget> body) => Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text(name, style: _text(12, 14, palette.textSecondary)),
-        for (final part in body) ...[const SizedBox(height: 6), part],
+        Text(name, style: _text(12, 16, palette.textTertiary)),
+        for (final part in body) ...[const SizedBox(height: 8), part],
       ],
     );
-    final buttons = <Widget>[
-      if (widget.current != null)
-        FilledButton(
-          key: const ValueKey('reminder-remove'),
-          onPressed: widget.onRemove,
-          style: _button(filled: false, height: 30),
-          child: const Text('Remove'),
+    final parts = <Widget>[
+      Semantics(
+        header: true,
+        child: Text(
+          'When',
+          style: _text(13, 17, palette.textPrimary, weight: AppWeight.semibold),
         ),
-      const Spacer(),
-      if (widget.current == null) ...[
-        FilledButton(
-          key: const ValueKey('reminder-cancel'),
-          onPressed: widget.onCancel,
-          style: _button(filled: false, height: 30),
-          child: const Text('Cancel'),
+      ),
+      if (_adds)
+        _field(
+          key: const ValueKey('when-title'),
+          controller: _title,
+          focus: _titleFocus,
+          autofocus: true,
+          tabular: false,
+          hint: 'Title',
         ),
-        const SizedBox(width: 8),
-      ],
-      FilledButton(
-        key: const ValueKey('reminder-set'),
-        onPressed: _ready ? _set : null,
-        style: _button(filled: true, height: 30),
-        child: Text(widget.current == null ? 'Remind me' : 'Save'),
+      section('Day', [_dayRow()]),
+      section('Time', [
+        _field(
+          key: const ValueKey('when-field'),
+          controller: _typed,
+          focus: _fieldFocus,
+          autofocus: !_adds,
+          tabular: true,
+          trailing: typedTimeHint(),
+        ),
+        _timeChips(),
+      ]),
+      Padding(padding: const EdgeInsets.only(top: 2), child: _remindRow()),
+      if (_alert && widget.notice != null) widget.notice!,
+      ?line,
+      Padding(
+        padding: const EdgeInsets.only(top: 4),
+        child: Row(
+          children: [
+            if (widget.current != null && !_adds)
+              FilledButton(
+                key: const ValueKey('when-remove'),
+                onPressed: widget.onRemove,
+                style: _button(filled: false, height: 30),
+                child: const Text('Remove'),
+              ),
+            const Spacer(),
+            FilledButton(
+              key: const ValueKey('when-save'),
+              onPressed: _ready ? _save : null,
+              style: _button(filled: true, height: 30),
+              child: Text(_saveLabel),
+            ),
+          ],
+        ),
       ),
     ];
     return CallbackShortcuts(
@@ -585,8 +740,8 @@ class _ReminderPickerState extends State<ReminderPicker> {
         child: DefaultTextStyle(
           style: FloatingSurface.textStyle(context),
           child: Container(
-            key: const ValueKey('reminder-popover'),
-            width: widget.kind == ReminderFor.task ? 282 : 320,
+            key: const ValueKey('when-popover'),
+            width: 316,
             padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
               color: palette.cardBackground,
@@ -602,31 +757,8 @@ class _ReminderPickerState extends State<ReminderPicker> {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Semantics(
-                    header: true,
-                    child: Text(
-                      _title,
-                      style: _text(
-                        13,
-                        16,
-                        palette.textPrimary,
-                        weight: AppWeight.semibold,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-                  section('Day', [_dayRow()]),
-                  const SizedBox(height: 14),
-                  section('Time', [_timeField(), _timeChips()]),
-                  if (widget.notice case final notice?) ...[
-                    const SizedBox(height: 14),
-                    notice,
-                  ],
-                  if (line != null) ...[const SizedBox(height: 14), line],
-                  const SizedBox(height: 16),
-                  Row(children: buttons),
-                ],
+                spacing: 14,
+                children: parts,
               ),
             ),
           ),
@@ -735,7 +867,7 @@ class _TimeWheelState extends State<_TimeWheel> {
   Widget build(BuildContext context) {
     final palette = context.palette;
     return SizedBox(
-      key: const ValueKey('reminder-wheel'),
+      key: const ValueKey('when-wheel'),
       height: _row * 5,
       child: Stack(
         children: [
@@ -755,7 +887,7 @@ class _TimeWheelState extends State<_TimeWheel> {
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               _column(
-                key: const ValueKey('reminder-wheel-hour'),
+                key: const ValueKey('when-wheel-hour'),
                 controller: _hours,
                 count: _clock24 ? 24 : 12,
                 loop: true,
@@ -768,7 +900,7 @@ class _TimeWheelState extends State<_TimeWheel> {
               ),
               const SizedBox(width: 8),
               _column(
-                key: const ValueKey('reminder-wheel-minute'),
+                key: const ValueKey('when-wheel-minute'),
                 controller: _minutes,
                 count: 12,
                 loop: true,
@@ -781,7 +913,7 @@ class _TimeWheelState extends State<_TimeWheel> {
               if (!_clock24) ...[
                 const SizedBox(width: 8),
                 _column(
-                  key: const ValueKey('reminder-wheel-half'),
+                  key: const ValueKey('when-wheel-half'),
                   controller: _half,
                   count: 2,
                   loop: false,
