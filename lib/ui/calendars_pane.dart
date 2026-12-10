@@ -178,7 +178,6 @@ class _CalendarsPaneState extends State<CalendarsPane> {
         ],
         if (showAccounts) ...[
           const SettingsLabel(_accounts),
-          if (source.keyringMissing) const SettingsNote(KeyringNotice.connect),
           SettingsGroup(
             children: [
               for (final account in source.accounts) ...[
@@ -198,6 +197,7 @@ class _CalendarsPaneState extends State<CalendarsPane> {
               if (source.providers.isNotEmpty) _addRow(source),
             ],
           ),
+          if (source.keyringMissing) const SettingsNote(KeyringNotice.connect),
           if (connectProblem != null)
             SettingsNote(
               key: const ValueKey('calendars-connect-problem'),
