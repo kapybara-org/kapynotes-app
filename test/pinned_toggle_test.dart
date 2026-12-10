@@ -1,10 +1,13 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:kapy_notes/core/iconography.dart' show KapyIcon;
+import 'package:kapy_notes/core/platform.dart';
+import 'package:kapy_notes/core/theme.dart';
+import 'package:kapy_notes/data/notes_store.dart';
 import 'package:kapy_notes/data/layout_prefs.dart';
 import 'package:kapy_notes/ui/compact_icon_button.dart';
 import 'package:kapy_notes/ui/notes_list.dart';
+import 'package:kapy_notes/ui/sidebar.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'app_test.dart' show MemoryStore;
@@ -106,7 +109,8 @@ void main() {
     semantics.dispose();
   }, variant: macOS);
 
-  testWidgets('the count on the pin follows how many notes are pinned', (
+  testWidgets('the count is on the pin while the row is put away, follows '
+      'how many notes are pinned, and goes while the row shows', (
     tester,
   ) async {
     final app = await home(tester, pinned: ['arjun', 'morning']);
@@ -116,11 +120,17 @@ void main() {
     );
     expect(tester.widget<CountBadge>(count).count, 2);
 
-    app.notes.pinAll(['quote', 'keys'], pinned: true);
+    await tester.tap(toggle);
     await tester.pumpAndSettle();
-    expect(tester.widget<CountBadge>(count).count, 4);
+    expect(count, findsNothing);
 
-    app.notes.pinAll(['quote'], pinned: false);
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+    app.notes.pinAll(['quote'], pinned: true);
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+    expect(count, findsNothing);
+    await tester.tap(toggle);
     await tester.pumpAndSettle();
     expect(tester.widget<CountBadge>(count).count, 3);
   }, variant: macOS);
@@ -221,4 +231,71 @@ void main() {
     expect(find.byType(NoteListRowFace), findsNWidgets(4));
     expect(toggle, findsNothing);
   }, variant: macOS);
+
+  testWidgets('a search of the list shows the pinned notes it matches while '
+      'Pinned is put away', (tester) async {
+    final notes = NotesStore(MemoryStore());
+    await notes.load();
+    final lisbon = notes.create(body: 'Lisbon trip budget\nFlights for two');
+    notes.togglePinned(lisbon.id);
+    Future<void> pump(String query) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: KapyTheme.dark(),
+          home: Scaffold(
+            body: Sidebar(
+              notes: notes.search(query),
+              pinnedNoteIds: notes.pinnedNoteIds,
+              selectedId: null,
+              query: query,
+              displayTime: (time) => time,
+              onSearch: () {},
+              onSelect: (_) {},
+              windowBar: const SizedBox(),
+              onPinnedOnlyChanged: (_) {},
+              pinnedShown: false,
+              onPinnedShownChanged: (_) {},
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    await pump('');
+    expect(find.text('Lisbon trip budget'), findsNothing);
+    await pump('Lisbon');
+    expect(find.text('Lisbon trip budget'), findsWidgets);
+  }, variant: macOS);
+
+  for (final (name, size, padding) in const [
+    ('upright', Size(393, 852), FakeViewPadding(top: 59, bottom: 34)),
+    ('on its side', Size(956, 440), FakeViewPadding(left: 62, right: 62)),
+  ]) {
+    testWidgets('an iPhone $name has no pin, and shows Pinned as it always '
+        'did', (tester) async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(
+            const MethodChannel('kapynotes/window_material'),
+            (call) async => false,
+          );
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = size;
+      tester.view.padding = padding;
+      tester.view.viewPadding = padding;
+      addTearDown(tester.view.reset);
+      final app = TimelineApp()..sample();
+      app.store.data['pinnedNoteIds.v1'] = pins;
+      await tester.pumpWidget(await app.app(phone: true));
+      await tester.pumpAndSettle();
+      await TimelineApp.home(tester);
+      expect(toggle, findsNothing);
+      expect(
+        find.byKey(const ValueKey('sidebar-pinned-heading')),
+        findsOneWidget,
+      );
+    });
+  }
 }

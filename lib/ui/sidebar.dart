@@ -1457,9 +1457,13 @@ extension on Sidebar {
       : groups.pinned.take(phone ? 5 : _pinnedFit).toList();
 
   /// Whether Home's pinned row is put away. The page of every pinned note,
-  /// after View all, is the one place they always show.
+  /// after View all, and a search of the list always show them.
   bool get _pinnedPutAway =>
-      _pinnedRow && onPinnedShownChanged != null && !pinnedShown && !pinnedOnly;
+      _pinnedRow &&
+      onPinnedShownChanged != null &&
+      !pinnedShown &&
+      !pinnedOnly &&
+      query.trim().isEmpty;
 
   /// The pin beside the filter, once there is a pinned note to show or put
   /// away. Null where there is no row to put away: a phone, Drawings, the

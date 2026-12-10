@@ -1675,7 +1675,7 @@ class CountBadge extends StatelessWidget {
 }
 
 /// The pin beside the notes filter that puts the Pinned row away and brings
-/// it back, with how many notes are pinned.
+/// it back. While the row is away it says how many notes are pinned.
 class PinnedToggle extends StatelessWidget {
   const PinnedToggle({
     super.key,
@@ -1704,13 +1704,14 @@ class PinnedToggle extends StatelessWidget {
           onPressed: () => onChanged(!shown),
           icon: const KapyIcon(KapyIcons.pinOutlined, size: 16),
         ),
-        PositionedDirectional(
-          top: -5,
-          end: -2,
-          child: IgnorePointer(
-            child: ExcludeSemantics(child: CountBadge(count)),
+        if (!shown)
+          PositionedDirectional(
+            top: -5,
+            end: -2,
+            child: IgnorePointer(
+              child: ExcludeSemantics(child: CountBadge(count)),
+            ),
           ),
-        ),
       ],
     );
   }

@@ -5630,7 +5630,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
               onPinnedOnlyChanged: (value) =>
                   setState(() => _pinnedOnly = value),
               pinnedShown: widget.prefs.pinnedShown,
-              onPinnedShownChanged: (shown) => widget.prefs.pinnedShown = shown,
+              onPinnedShownChanged: phoneWindow(context)
+                  ? null
+                  : (shown) => widget.prefs.pinnedShown = shown,
               windowBar: SidebarWindowBar(
                 title: _showingPinnedOnly ? 'Pinned' : _listTitle,
                 count: _showingPinnedOnly
