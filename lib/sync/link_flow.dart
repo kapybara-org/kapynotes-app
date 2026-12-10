@@ -173,3 +173,12 @@ abstract class ApprovingLink implements ValueListenable<LinkView> {
   Future<void> decline();
   Future<void> cancel();
 }
+
+/// Where screens get a link from. [Account.links] holds it.
+abstract class LinkFlows {
+  /// For a signed-out device, from onboarding or signed-out Account.
+  JoiningLink joining();
+
+  /// For a ready device, from Settings › Link a device.
+  ApprovingLink approving();
+}

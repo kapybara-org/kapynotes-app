@@ -23,6 +23,7 @@ import 'identity.dart';
 import 'image_sync.dart';
 import 'joining.dart';
 import 'key_store.dart';
+import 'link_flow.dart';
 import 'recovery_key.dart';
 import 'sharing.dart';
 import 'space_keyring.dart';
@@ -240,6 +241,10 @@ class Account extends ChangeNotifier {
   /// let in. Null while signed out — and against an API that is not the real
   /// HTTP one, as in tests that drive [Account] with a fake server.
   Joining? get joining => _joining;
+
+  /// Linking a device: a new device's code and scanner, and a ready
+  /// device's approval. Null until link.dart sets it up.
+  LinkFlows? links;
 
   /// Transcription, once there is a session to do it under.
   ///
