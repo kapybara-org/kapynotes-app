@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart' show AppLifecycleState;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -406,6 +407,70 @@ void main() {
         signIn.signIn(testProvider(CalendarKind.outlook)),
         cancelled,
       );
+      // The right state, on a scheme other than the one the sheet was given.
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        final state = Uri.parse(
+          (call.arguments as Map)['url'] as String,
+        ).queryParameters['state'];
+        return 'msauth.com.someone.else://auth?code=c&state=$state';
+      });
+      await expectLater(
+        signIn.signIn(testProvider(CalendarKind.outlook)),
+        cancelled,
+      );
+      expect(posted, isEmpty);
+    });
+
+    testWidgets('Android: coming back from a tab closed without an answer '
+        'ends the sign-in as cancelled, not after the long wait', (
+      tester,
+    ) async {
+      messenger.setMockMethodCallHandler(
+        channel,
+        (call) async => Uint8List.fromList([1, 2, 3]),
+      );
+      final redirects = CalendarRedirects();
+      final signIn = CalendarSignIn(
+        client: tokenEndpoint(),
+        redirects: AppLinkRedirect.opener(
+          channel: channel,
+          browser: (_) async => true,
+          redirects: redirects,
+        ),
+      );
+      CalendarAuthProblem? problem;
+      var ended = false;
+      unawaited(
+        signIn
+            .signIn(testProvider(CalendarKind.outlook))
+            .then<void>(
+              (_) {},
+              onError: (Object error) =>
+                  problem = (error as CalendarAuthException).problem,
+            )
+            .whenComplete(() => ended = true),
+      );
+      await tester.pump();
+      expect(redirects.waiting, isTrue);
+
+      // The tab covers the app, and is closed without signing in.
+      for (final state in [
+        AppLifecycleState.inactive,
+        AppLifecycleState.hidden,
+        AppLifecycleState.paused,
+        AppLifecycleState.hidden,
+        AppLifecycleState.inactive,
+        AppLifecycleState.resumed,
+      ]) {
+        tester.binding.handleAppLifecycleStateChanged(state);
+      }
+      await tester.pump(redirects.settle - const Duration(milliseconds: 1));
+      expect(ended, isFalse, reason: 'an answer may still come just after');
+      await tester.pump(const Duration(milliseconds: 2));
+      await tester.pump();
+      expect(ended, isTrue);
+      expect(problem, CalendarAuthProblem.cancelled);
+      expect(redirects.waiting, isFalse);
       expect(posted, isEmpty);
     });
   });

@@ -92,6 +92,21 @@ void main() {
     expect(await CalendarTokenStore(keychain).read(), isEmpty);
   });
 
+  test("a device's own calendars are never read back as an account", () async {
+    final keychain = MemorySecureStore()
+      ..entries[CalendarTokenStore.entry] =
+          '[{"kind":"apple","id":"this-device","refresh":"r"},'
+          '{"kind":"android","id":"this-device","refresh":"r"},'
+          '{"kind":"outlook","id":"o-1","refresh":"r"}]';
+    expect(
+      [
+        for (final a in await CalendarTokenStore(keychain).read())
+          a.account.kind,
+      ],
+      [CalendarKind.outlook],
+    );
+  });
+
   test('Linux without a keyring keeps the connection until quit', () async {
     AppPlatform.debugTargetPlatformOverride = TargetPlatform.linux;
     debugDefaultTargetPlatformOverride = TargetPlatform.linux;

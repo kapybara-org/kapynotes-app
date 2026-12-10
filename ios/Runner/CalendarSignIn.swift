@@ -49,10 +49,13 @@ final class CalendarSignIn: NSObject, ASWebAuthenticationPresentationContextProv
 
   private func start(_ url: URL, _ scheme: String, _ result: @escaping FlutterResult) {
     session?.cancel()
+    // A session's answer clears the field only while it's still the one
+    // there: an earlier one, cancelled by this start, answers later.
+    weak var started: ASWebAuthenticationSession?
     let session = ASWebAuthenticationSession(url: url, callbackURLScheme: scheme) {
       [weak self] answer, error in
       DispatchQueue.main.async {
-        self?.session = nil
+        if let self, let started, self.session === started { self.session = nil }
         if let answer {
           result(answer.absoluteString)
         } else if let error = error as? ASWebAuthenticationSessionError,
@@ -64,6 +67,7 @@ final class CalendarSignIn: NSObject, ASWebAuthenticationPresentationContextProv
         }
       }
     }
+    started = session
     session.presentationContextProvider = self
     session.prefersEphemeralWebBrowserSession = false
     self.session = session
