@@ -1113,11 +1113,42 @@ void main() {
       brightness: Brightness.dark,
       withPinnedNote: true,
     );
+    goldenPrefs.pinnedShown = true;
+    await tester.pumpAndSettle();
     await expectLater(
       find.byType(KapyNotesApp),
       matchesGoldenFile('goldens/desktop_dark_note_pinned.png'),
     );
   });
+
+  // Pinned is put away until the pin beside the filter opens it, with how
+  // many notes are pinned on the pin.
+  for (final brightness in Brightness.values) {
+    for (final shown in [false, true]) {
+      testWidgets(
+        'desktop ${brightness.name} pinned ${shown ? 'shown' : 'put away'}',
+        (tester) async {
+          await pumpForGolden(
+            tester,
+            size: const Size(760, 520),
+            brightness: brightness,
+            withPinnedNote: true,
+          );
+          if (shown) {
+            await tester.tap(find.byKey(const ValueKey('notes-pinned-toggle')));
+            await tester.pumpAndSettle();
+          }
+          await expectLater(
+            find.byType(KapyNotesApp),
+            matchesGoldenFile(
+              'goldens/desktop_${brightness.name}_pinned_'
+              '${shown ? 'shown' : 'put_away'}.png',
+            ),
+          );
+        },
+      );
+    }
+  }
 
   testWidgets('desktop dark narrow, results at line ends', (tester) async {
     await pumpForGolden(

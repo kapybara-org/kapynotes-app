@@ -1674,6 +1674,49 @@ class CountBadge extends StatelessWidget {
   }
 }
 
+/// The pin beside the notes filter that puts the Pinned row away and brings
+/// it back. While the row is away it says how many notes are pinned.
+class PinnedToggle extends StatelessWidget {
+  const PinnedToggle({
+    super.key,
+    required this.shown,
+    required this.count,
+    required this.onChanged,
+  });
+
+  final bool shown;
+  final int count;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final label = shown ? 'Hide pinned' : 'Show pinned';
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        CompactIconButton(
+          key: const ValueKey('notes-pinned-toggle'),
+          tooltip: label,
+          semanticLabel: label,
+          extent: 28,
+          radius: AppRadii.control,
+          selected: shown,
+          onPressed: () => onChanged(!shown),
+          icon: const KapyIcon(KapyIcons.pinOutlined, size: 16),
+        ),
+        if (!shown)
+          PositionedDirectional(
+            top: -5,
+            end: -2,
+            child: IgnorePointer(
+              child: ExcludeSemantics(child: CountBadge(count)),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
 /// A section label over the notes list: small, quiet and in sentence case,
 /// set apart by the space round it rather than by size or a rule.
 TextStyle _sectionLabel(CalcPalette palette) => chromeStyle(
