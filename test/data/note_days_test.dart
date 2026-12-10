@@ -20,6 +20,7 @@ class _MemoryStore extends LocalStore {
 
 const noteA = '0195f0d0-1111-4222-8333-00000000000a';
 const noteB = '0195f0d0-1111-4222-8333-00000000000b';
+const noteC = '0195f0d0-1111-4222-8333-00000000000c';
 
 String noteIdFor(int i) =>
     '0195f0d0-2222-4333-8444-${i.toRadixString(16).padLeft(12, '0')}';
@@ -558,6 +559,44 @@ void main() {
       expect(days.meetingOf(noteA), standup(), reason: 'given again');
       days.startOn(noteB, DateTime(2026, 11, 21));
       expect(days.owedMeetings, isEmpty, reason: 'no day edit touched it');
+    });
+
+    test('an all-day meeting is whole UTC days, or it is not linked', () {
+      const day = Duration.millisecondsPerDay;
+      final dec10 = DateTime.utc(2026, 12, 10).millisecondsSinceEpoch;
+      NoteMeeting allDay({int? start, int? end, int? occurrence}) =>
+          NoteMeeting(
+            source: MeetingSource.apple,
+            calendar: 'cal-1',
+            event: 'evt-1',
+            title: 'Offsite',
+            start: start ?? dec10,
+            end: end ?? dec10 + 2 * day,
+            occurrence: occurrence,
+            allDay: true,
+          );
+      expect(days.setMeeting(noteA, allDay()), isTrue);
+      expect(days.meetingOf(noteA), allDay());
+      expect(days.setMeeting(noteB, allDay(occurrence: dec10)), isTrue);
+      const ist = 330 * 60 * 1000;
+      for (final bad in [
+        allDay(start: dec10 - ist, end: dec10 + day - ist),
+        allDay(end: dec10 + day - 1),
+        allDay(end: dec10),
+        allDay(occurrence: dec10 + 9 * 3600 * 1000),
+      ]) {
+        expect(days.setMeeting(noteC, bad), isFalse);
+        expect(bad.trimmed(), isNull);
+        expect(NoteMeeting.fromJson(bad.toJson()), isNull);
+      }
+      expect(days.meetingOf(noteC), isNull);
+      expect(
+        NoteMeeting.fromJson(
+          standup(start: dec10 + 1, end: dec10 + 2).toJson(),
+        ),
+        isNotNull,
+        reason: 'a timed meeting keeps any instant',
+      );
     });
 
     test('round-trips, and survives a reload', () async {

@@ -221,7 +221,11 @@ class NoteMeeting {
   final String title;
 
   /// Real instants, epoch milliseconds: a meeting happens at one moment for
-  /// everyone.
+  /// everyone. An all-day meeting has dates instead, written as whole UTC
+  /// days: [start] is 00:00 UTC of its first day, [end] 00:00 UTC of the day
+  /// after its last and [occurrence] 00:00 UTC of its date, so every device
+  /// reads the same dates. Whoever makes one converts the calendar's local
+  /// dates to that before writing.
   final int start;
   final int end;
   final bool allDay;
@@ -240,6 +244,16 @@ class NoteMeeting {
   };
 
   static bool _instant(Object? v) => v is int && v >= 0 && v <= _stampMax;
+
+  static const _utcDay = Duration.millisecondsPerDay;
+
+  /// Whether an all-day meeting sits on whole UTC days, as the contract asks.
+  static bool _wholeDays(bool allDay, int start, int end, int? occurrence) =>
+      !allDay ||
+      (start % _utcDay == 0 &&
+          end % _utcDay == 0 &&
+          end > start &&
+          (occurrence == null || occurrence % _utcDay == 0));
 
   /// Null for anything the contract would refuse.
   static NoteMeeting? fromJson(Object? raw) {
@@ -267,6 +281,7 @@ class NoteMeeting {
         !_instant(start) ||
         !_instant(end) ||
         end < start ||
+        !_wholeDays(allDay, start, end, occurrence as int?) ||
         calendar.isEmpty ||
         event.isEmpty ||
         !_plain(calendar, meetingIdMax) ||
@@ -281,7 +296,7 @@ class NoteMeeting {
       source: source,
       calendar: calendar,
       event: event,
-      occurrence: occurrence as int?,
+      occurrence: occurrence,
       title: title,
       start: start,
       end: end,
@@ -293,7 +308,8 @@ class NoteMeeting {
   /// As the contract takes it, to write: the title stripped and cut, people
   /// whose email is not plain ASCII left out and the first
   /// [meetingPeopleMax] kept. Null when an id is not plain ASCII within its
-  /// cap, or the meeting ends before it starts.
+  /// cap, the meeting ends before it starts, or an all-day meeting is not on
+  /// whole UTC days.
   NoteMeeting? trimmed() {
     if (calendar.isEmpty ||
         event.isEmpty ||
@@ -302,7 +318,8 @@ class NoteMeeting {
         !_instant(start) ||
         !_instant(end) ||
         end < start ||
-        (occurrence != null && !_instant(occurrence))) {
+        (occurrence != null && !_instant(occurrence)) ||
+        !_wholeDays(allDay, start, end, occurrence)) {
       return null;
     }
     return NoteMeeting(
