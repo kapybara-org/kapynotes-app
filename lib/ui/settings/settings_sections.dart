@@ -8,6 +8,7 @@ enum SettingsSection {
   general,
   appearance,
   notes,
+  calendars,
   voice,
   kapyAi,
   connectedApps,
@@ -23,6 +24,7 @@ extension SettingsSectionCopy on SettingsSection {
     SettingsSection.general => 'General',
     SettingsSection.appearance => 'Appearance',
     SettingsSection.notes => 'Notes',
+    SettingsSection.calendars => 'Calendars',
     SettingsSection.voice => 'Voice notes',
     SettingsSection.kapyAi => 'Kapy AI',
     SettingsSection.connectedApps => 'Connected apps',
@@ -38,6 +40,13 @@ extension SettingsSectionCopy on SettingsSection {
     SettingsSection.general => const ['window', 'startup', 'running'],
     SettingsSection.appearance => const ['theme', 'look', 'dark mode'],
     SettingsSection.notes => const ['typing', 'paper', 'font', 'tags'],
+    SettingsSection.calendars => const [
+      'meetings',
+      'events',
+      'Google Calendar',
+      'Outlook',
+      'Apple Calendar',
+    ],
     SettingsSection.voice => const ['voice & ai', 'recording', 'transcription'],
     SettingsSection.kapyAi => const ['voice & ai', 'assistant', 'chat'],
     SettingsSection.connectedApps => const [
@@ -67,6 +76,7 @@ extension SettingsSectionCopy on SettingsSection {
           : 'Startup, window, opening, numbers',
     SettingsSection.appearance => 'Light or dark, theme, size',
     SettingsSection.notes => 'Paper, font, typing, tags',
+    SettingsSection.calendars => 'Your calendars, and what they show',
     SettingsSection.voice => 'Recording, speech to text, translation',
     SettingsSection.kapyAi =>
       AppPlatform.isMobile
@@ -85,6 +95,7 @@ extension SettingsSectionCopy on SettingsSection {
     SettingsSection.general => KapyIcons.settingsOutlined,
     SettingsSection.appearance => KapyIcons.paintBoardOutlined,
     SettingsSection.notes => KapyIcons.noteOutlined,
+    SettingsSection.calendars => KapyIcons.calendarOutlined,
     SettingsSection.voice => KapyIcons.micRounded,
     SettingsSection.kapyAi => KapyIcons.sparklesOutlined,
     SettingsSection.connectedApps => KapyIcons.computerOutlined,
@@ -100,6 +111,7 @@ extension SettingsSectionCopy on SettingsSection {
     SettingsSection.general => KapyIcons.settingsGearOutlined,
     SettingsSection.appearance => KapyIcons.sunOutlined,
     SettingsSection.notes => KapyIcons.noteOutlined,
+    SettingsSection.calendars => KapyIcons.calendarOutlined,
     SettingsSection.voice => KapyIcons.micRounded,
     SettingsSection.kapyAi => KapyIcons.aiMagicOutlined,
     SettingsSection.connectedApps => KapyIcons.plugOutlined,
@@ -120,6 +132,7 @@ const settingsGroups = <({String label, List<SettingsSection> sections})>[
       SettingsSection.general,
       SettingsSection.appearance,
       SettingsSection.notes,
+      SettingsSection.calendars,
     ],
   ),
   (

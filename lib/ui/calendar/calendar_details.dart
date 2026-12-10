@@ -1,0 +1,483 @@
+import 'dart:async';
+
+import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:url_launcher/url_launcher.dart';
+
+import '../../calendar/calendar_agenda.dart';
+import '../../calendar/calendar_model.dart';
+import '../../calendar/calendar_region.dart';
+import '../../calendar/calendar_source.dart';
+import '../../calendar/calendar_times.dart';
+import '../../core/theme.dart';
+import '../notes_list.dart' show NoteGlance;
+import 'calendar_parts.dart';
+import 'calendar_when.dart';
+import 'calendar_memory.dart';
+
+/// Details (F07): one card for a meeting, a task, a note or a reminder, with
+/// one main action each, under a way back to the day. The same in the panel
+/// and on the page, at most 372 wide.
+class CalendarDetails extends StatelessWidget {
+  const CalendarDetails({
+    super.key,
+    required this.pick,
+    required this.agenda,
+    required this.events,
+    required this.source,
+    required this.actions,
+    required this.now,
+    required this.back,
+    required this.onBack,
+  });
+
+  static const double width = 372;
+
+  final CalendarPick pick;
+  final CalendarAgenda agenda;
+
+  /// The events on screen, so a meeting's Details follows its changes.
+  final List<CalendarEvent> events;
+  final CalendarSource? source;
+  final CalendarActions actions;
+  final DateTime now;
+
+  /// What the way back says: "Today", or the day, "Thu 10 Dec".
+  final String back;
+  final VoidCallback onBack;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final region = CalendarRegion.of(context);
+    final body = switch (pick) {
+      MeetingPick(:final event) => _meeting(
+        context,
+        events.where((e) => e.key == event.key).firstOrNull ?? event,
+        region,
+      ),
+      TaskPick(:final taskId) => switch (agenda.task(taskId)) {
+        final task? => _task(context, task, region),
+        null => null,
+      },
+      NotePick(:final noteId) => switch (agenda.note(noteId)) {
+        final note? => _note(context, note, region),
+        null => null,
+      },
+    };
+    return CallbackShortcuts(
+      bindings: {const SingleActivator(LogicalKeyboardKey.escape): onBack},
+      child: FocusScope(
+        autofocus: true,
+        child: Align(
+          alignment: Alignment.topLeft,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: width),
+            child: Column(
+              key: const ValueKey('calendar-details'),
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                CalendarTap(
+                  key: const ValueKey('calendar-details-back'),
+                  onTap: onBack,
+                  label: 'Back to $back',
+                  radius: AppRadii.small,
+                  hover: false,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 4),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      spacing: 4,
+                      children: [
+                        KapyIcon(
+                          KapyIcons.chevronLeftRounded,
+                          size: 14,
+                          color: palette.textTertiary,
+                        ),
+                        Text(
+                          back,
+                          style: chromeStyle(
+                            size: 13,
+                            line: 17,
+                            weight: AppWeight.regular,
+                            color: palette.textSecondary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 14),
+                ?body,
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _meeting(
+    BuildContext context,
+    CalendarEvent event,
+    CalendarRegion region,
+  ) {
+    final start = eventStart(event);
+    final end = eventEnd(event);
+    final when = event.allDay
+        ? relativeDay(start, now)
+        : [
+            relativeDay(start, now),
+            region.span(start, end),
+            if (start.isAfter(now) && start.difference(now).inMinutes < 60)
+              inMinutes(start.difference(now)),
+          ].join(' · ');
+    final place = eventPlace(event);
+    final people = peopleWords(event);
+    final link = event.videoLink;
+    final meetingNote = actions.meetingNote;
+    return _Card(
+      lead: Padding(
+        padding: const EdgeInsets.only(top: 6),
+        child: Container(
+          width: 8,
+          height: 8,
+          decoration: BoxDecoration(
+            color: eventColor(source, event),
+            shape: BoxShape.circle,
+          ),
+        ),
+      ),
+      title: event.title,
+      subtitle: when,
+      rows: [
+        if (place != null)
+          _Row(
+            icon: link == null ? CalendarIcons.place : CalendarIcons.video,
+            text: place,
+          ),
+        if (people != null) _Row(icon: CalendarIcons.people, text: people),
+      ],
+      buttons: [
+        CalendarButton(
+          key: const ValueKey('calendar-details-meeting-note'),
+          label: 'Meeting note',
+          icon: CalendarIcons.meetingNote,
+          main: true,
+          onPressed: () => meetingNote?.call(event),
+        ),
+        if (link != null)
+          CalendarButton(
+            key: const ValueKey('calendar-details-join'),
+            label: 'Join',
+            icon: CalendarIcons.video,
+            onPressed: () => unawaited(
+              launchUrl(link, mode: LaunchMode.externalApplication),
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _task(BuildContext context, AgendaTask task, CalendarRegion region) {
+    final note = task.note;
+    return _Card(
+      lead: CalendarTick(task: task, onChanged: actions.setDone),
+      title: task.words,
+      rows: [
+        _TimeRow(
+          time: task.time,
+          region: region,
+          now: now,
+          onPressed: (anchor) =>
+              actions.when(context, WhenForTask(task), anchor: anchor),
+        ),
+        _Row(
+          icon: KapyIcons.noteOutlined,
+          text: 'In ${note.title}',
+          detail: relativeDay(agenda.note(note.id)?.day ?? note.updatedAt, now),
+        ),
+      ],
+      buttons: [
+        CalendarButton(
+          key: const ValueKey('calendar-details-open-in-tasks'),
+          label: 'Open in Tasks',
+          main: true,
+          onPressed: () => actions.openTask(task.id),
+        ),
+      ],
+    );
+  }
+
+  Widget _note(BuildContext context, AgendaNote note, CalendarRegion region) {
+    final firstWords = NoteGlance.of(note.note, null).line;
+    return _Card(
+      lead: Padding(
+        padding: const EdgeInsets.only(top: 2),
+        child: KapyIcon(
+          KapyIcons.noteOutlined,
+          size: 16,
+          color: context.palette.textSecondary,
+        ),
+      ),
+      title: note.note.title,
+      subtitle: firstWords,
+      rows: [
+        _TimeRow(
+          time: note.time,
+          region: region,
+          now: now,
+          onPressed: (anchor) =>
+              actions.when(context, WhenForNote(note), anchor: anchor),
+        ),
+      ],
+      buttons: [
+        CalendarButton(
+          key: const ValueKey('calendar-details-open-note'),
+          label: 'Open note',
+          main: true,
+          onPressed: () => actions.openNote(note.note.id),
+        ),
+      ],
+    );
+  }
+}
+
+/// Who's in [event], as a person reads it: "Arjun Mehta, Nadia Khan and
+/// you", or "Asha, Ben and 3 more". Null for a meeting with no one listed.
+String? peopleWords(CalendarEvent event) {
+  final others = [
+    for (final person in event.attendees)
+      if (!person.self)
+        if (person.name?.trim() ?? person.email?.trim() case final name?
+            when name.isNotEmpty)
+          name,
+  ];
+  final you = event.attendees.any((person) => person.self);
+  if (others.isEmpty) return null;
+  final named = others.take(2).toList();
+  final rest = others.length - named.length;
+  final parts = [...named, if (rest > 0) '$rest more', if (you) 'you'];
+  if (parts.length == 1) return parts.single;
+  return '${parts.sublist(0, parts.length - 1).join(', ')} and ${parts.last}';
+}
+
+class _Card extends StatelessWidget {
+  const _Card({
+    required this.lead,
+    required this.title,
+    this.subtitle,
+    required this.rows,
+    required this.buttons,
+  });
+
+  final Widget lead;
+  final String title;
+  final String? subtitle;
+  final List<Widget> rows;
+  final List<Widget> buttons;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final subtitle = this.subtitle;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            SizedBox(width: 20, child: Center(child: lead)),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                spacing: 4,
+                children: [
+                  Semantics(
+                    header: true,
+                    child: Text(
+                      title,
+                      style: chromeStyle(
+                        size: 15,
+                        line: 20,
+                        weight: AppWeight.semibold,
+                        color: palette.textPrimary,
+                      ),
+                    ),
+                  ),
+                  if (subtitle != null && subtitle.isNotEmpty)
+                    Text(
+                      subtitle,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: chromeStyle(
+                        size: 12,
+                        line: 16,
+                        weight: AppWeight.regular,
+                        color: palette.textSecondary,
+                        tabular: true,
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 16),
+        for (final row in rows) ...[row, const SizedBox(height: 12)],
+        const SizedBox(height: 6),
+        Wrap(spacing: 8, runSpacing: 8, children: buttons),
+      ],
+    );
+  }
+}
+
+class _Row extends StatelessWidget {
+  const _Row({required this.icon, required this.text, this.detail});
+
+  final KapyIconData icon;
+  final String text;
+  final String? detail;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final detail = this.detail;
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SizedBox(
+          width: 20,
+          height: 17,
+          child: Center(
+            child: KapyIcon(icon, size: 15, color: palette.textTertiary),
+          ),
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            spacing: 2,
+            children: [
+              Text(
+                text,
+                style: chromeStyle(
+                  size: 13,
+                  line: 17,
+                  weight: AppWeight.regular,
+                  color: palette.textPrimary,
+                ),
+              ),
+              if (detail != null)
+                Text(
+                  detail,
+                  style: chromeStyle(
+                    size: 12,
+                    line: 16,
+                    weight: AppWeight.regular,
+                    color: palette.textTertiary,
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// The time chip, opening When: "Today · 12:00", tinted with a bell when it
+/// reminds, or "Add a time" for something with none.
+class _TimeRow extends StatelessWidget {
+  const _TimeRow({
+    required this.time,
+    required this.region,
+    required this.now,
+    required this.onPressed,
+  });
+
+  final CalendarTime? time;
+  final CalendarRegion region;
+  final DateTime now;
+  final void Function(Rect? anchor) onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final time = this.time;
+    final reminds = time?.alert ?? false;
+    final ink = reminds ? palette.accentText : palette.textPrimary;
+    return Row(
+      children: [
+        SizedBox(
+          width: 20,
+          child: Center(
+            child: KapyIcon(
+              CalendarIcons.clock,
+              size: 15,
+              color: palette.textTertiary,
+            ),
+          ),
+        ),
+        const SizedBox(width: 8),
+        Builder(
+          builder: (chip) => CalendarTap(
+            key: const ValueKey('calendar-details-time'),
+            radius: AppRadii.control,
+            label: time == null ? 'Add a time' : null,
+            onTap: () {
+              final box = chip.findRenderObject() as RenderBox?;
+              onPressed(
+                box == null || !box.hasSize
+                    ? null
+                    : box.localToGlobal(Offset.zero) & box.size,
+              );
+            },
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+              decoration: BoxDecoration(
+                color: time == null
+                    ? null
+                    : reminds
+                    ? palette.accentFill.withAlpha(0x26)
+                    : palette.selectedBackground,
+                border: time == null
+                    ? Border.all(
+                        color: palette.separator,
+                        width: AppHairline.of(context),
+                      )
+                    : null,
+                borderRadius: BorderRadius.circular(AppRadii.control),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                spacing: 5,
+                children: [
+                  if (time == null)
+                    KapyIcon(
+                      KapyIcons.addRounded,
+                      size: 12,
+                      color: palette.textSecondary,
+                    )
+                  else if (reminds)
+                    ReminderBell(size: 12, color: palette.accentText),
+                  Text(
+                    time == null ? 'Add a time' : timeWords(time, region, now),
+                    style: chromeStyle(
+                      size: 12,
+                      line: 16,
+                      weight: AppWeight.medium,
+                      color: time == null ? palette.textSecondary : ink,
+                      tabular: true,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}

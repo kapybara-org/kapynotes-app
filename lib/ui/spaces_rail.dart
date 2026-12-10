@@ -29,6 +29,7 @@ import 'window_drag_area.dart';
 enum LibrarySpace {
   notes,
   tasks,
+  calendar,
   drawings,
   shared;
 
@@ -37,6 +38,7 @@ enum LibrarySpace {
   String get title => switch (this) {
     LibrarySpace.notes => 'My notes',
     LibrarySpace.tasks => 'Tasks',
+    LibrarySpace.calendar => 'Calendar',
     LibrarySpace.drawings => 'Drawings',
     LibrarySpace.shared => 'Shared',
   };
@@ -62,6 +64,7 @@ class SpacesRail extends StatelessWidget {
     required this.onSettingsPressed,
     this.invitations,
     this.tasks = false,
+    this.calendar = false,
     this.streak,
     this.settingsShortcut,
     this.updates,
@@ -87,6 +90,10 @@ class SpacesRail extends StatelessWidget {
   /// Whether Tasks is on the rail: a build with no task index has none. It
   /// carries no count, as D01 draws it; only Shared has a badge.
   final bool tasks;
+
+  /// Whether Calendar is on the rail, after Tasks: on a computer, which
+  /// reads calendars.
+  final bool calendar;
 
   /// The run of days something has been written. Left out while there is no
   /// run to show: a zero would be a reproach rather than a record.
@@ -194,6 +201,14 @@ class SpacesRail extends StatelessWidget {
                                   LibrarySpace.tasks,
                                   icon: KapyIcons.checklistRounded,
                                   label: 'Tasks',
+                                ),
+                              ],
+                              if (calendar) ...[
+                                const SizedBox(height: 8),
+                                destination(
+                                  LibrarySpace.calendar,
+                                  icon: KapyIcons.calendarDateOutlined,
+                                  label: 'Calendar',
                                 ),
                               ],
                               const SizedBox(height: 8),

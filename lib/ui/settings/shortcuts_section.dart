@@ -247,6 +247,7 @@ extension on ShortcutAction {
     ShortcutAction.focusThirdPane => _ShortcutGroup.tabsAndPanes,
     ShortcutAction.showNotes ||
     ShortcutAction.showTasks ||
+    ShortcutAction.showCalendar ||
     ShortcutAction.showDrawings ||
     ShortcutAction.showShared ||
     ShortcutAction.showArchive ||

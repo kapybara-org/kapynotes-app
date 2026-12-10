@@ -30,6 +30,7 @@ const _everything = {
   'speechRecognition': 'denied',
   'camera': 'notAsked',
   'reminders': 'restricted',
+  'calendars': 'denied',
   'appleNotes': 'allowed',
 };
 
@@ -43,7 +44,7 @@ void main() {
   });
 
   group('read', () {
-    test('the Mac has all five, with the channel\'s words as states', () async {
+    test('the Mac has all six, with the channel\'s words as states', () async {
       _on(TargetPlatform.macOS);
       _answer(_everything);
       expect(await const Permissions().read(), {
@@ -51,20 +52,24 @@ void main() {
         AppPermission.speechRecognition: PermissionState.denied,
         AppPermission.camera: PermissionState.notAsked,
         AppPermission.reminders: PermissionState.restricted,
+        AppPermission.calendars: PermissionState.denied,
         AppPermission.appleNotes: PermissionState.allowed,
       });
     });
 
-    test('an iPhone has no Apple Notes, whatever the runner says', () async {
-      _on(TargetPlatform.iOS);
-      _answer(_everything);
-      expect((await const Permissions().read()).keys, [
-        AppPermission.microphone,
-        AppPermission.speechRecognition,
-        AppPermission.camera,
-        AppPermission.reminders,
-      ]);
-    });
+    test(
+      'an iPhone has no Calendars or Apple Notes, whatever the runner says',
+      () async {
+        _on(TargetPlatform.iOS);
+        _answer(_everything);
+        expect((await const Permissions().read()).keys, [
+          AppPermission.microphone,
+          AppPermission.speechRecognition,
+          AppPermission.camera,
+          AppPermission.reminders,
+        ]);
+      },
+    );
 
     test('Android has the microphone and camera only', () async {
       _on(TargetPlatform.android);
@@ -128,6 +133,7 @@ void main() {
         '${base}Privacy_SpeechRecognition',
         '${base}Privacy_Camera',
         '${base}Privacy_Reminders',
+        '${base}Privacy_Calendars',
         '${base}Privacy_Automation',
       ]);
     });
