@@ -62,10 +62,10 @@ class _OwnLinkState extends State<_OwnLink> {
 }
 
 /// Whether a link screen takes the first-run window's shape, as onboarding's
-/// steps do: beside a pointer, in room enough for it.
+/// steps do: beside a pointer, with room for the art and the words beside it.
 bool linkWindowLayout(BoxConstraints constraints) =>
     AppPlatform.hasPointer &&
-    constraints.maxWidth >= 720 &&
+    constraints.maxWidth >= 880 &&
     constraints.maxHeight >= 520;
 
 enum _Shows { scanner, square, typed }

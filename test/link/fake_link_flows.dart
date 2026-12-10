@@ -86,7 +86,9 @@ class FakeApprovingLink extends ValueNotifier<LinkView>
   @override
   Future<void> readTyped(String typed) async {
     calls.add('typed $typed');
-    value = LinkView(phase: LinkPhase.working, code: value.code);
+    // Reading another device's code voids this device's own, as the real
+    // link does.
+    value = const LinkView(phase: LinkPhase.working);
   }
 
   @override

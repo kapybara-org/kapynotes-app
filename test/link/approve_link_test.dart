@@ -122,7 +122,30 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.text('That code didn’t work'), findsOneWidget);
+      // The typing voided this device's code, so a fresh one takes its place
+      // and the field is ready for another try.
+      expect(link().calls.last, 'offer');
+      expect(link().value.phase, LinkPhase.showing);
+      expect(
+        tester.widget<LinkCodeTile>(find.byType(LinkCodeTile)).code,
+        isNotNull,
+      );
+      expect(find.byType(LinkTimePie), findsOneWidget);
+      expect(
+        tester
+            .widget<TextField>(find.byKey(const ValueKey('link-code-field')))
+            .controller!
+            .text,
+        isEmpty,
+      );
 
+      await tester.enterText(
+        find.byKey(const ValueKey('link-code-field')),
+        'P3VX8NWEQ2HC',
+      );
+      await tester.tap(find.byKey(const ValueKey('link-typed-submit')));
+      await tester.pump();
+      expect(find.text('That code didn’t work'), findsNothing);
       link().value = const LinkView(
         phase: LinkPhase.failed,
         failure: LinkFailure.tooManyTries,
