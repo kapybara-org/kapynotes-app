@@ -4,6 +4,7 @@ import 'package:kapy_notes/core/region_time.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/data/local_store.dart';
 import 'package:kapy_notes/data/note.dart';
+import 'package:kapy_notes/data/note_days.dart';
 import 'package:kapy_notes/data/notes_store.dart';
 import 'package:kapy_notes/data/task_board.dart';
 import 'package:kapy_notes/data/task_index.dart';
@@ -11,8 +12,10 @@ import 'package:kapy_notes/data/task_library.dart';
 import 'package:kapy_notes/notify/reminder_scheduler.dart';
 import 'package:kapy_notes/sync/doc_store.dart';
 import 'package:kapy_notes/ui/notes_list.dart';
-import 'package:kapy_notes/ui/reminders/when_route.dart' show showWhen;
-import 'package:kapy_notes/ui/reminders/when_picker.dart' show WhenFor;
+import 'package:kapy_notes/ui/reminders/when_route.dart'
+    show addChosen, showWhen;
+import 'package:kapy_notes/ui/reminders/when_picker.dart'
+    show WhenChoice, WhenFor;
 import 'package:kapy_notes/ui/reminders/reminder_scope.dart';
 import 'package:kapy_notes/ui/reminders/reminder_notices.dart';
 import 'package:kapy_notes/ui/reminders/reminder_time.dart';
@@ -332,6 +335,96 @@ void main() {
       expect(find.text('Add a time'), findsOneWidget);
       await settle(tester);
     });
+  });
+
+  group('addChosen makes what an empty hour chose', () {
+    late NoteDayStore days;
+
+    Future<void> setUpAdding() async {
+      await setUpTasks();
+      days = NoteDayStore(_MemoryStore(), now: tick);
+      await days.load();
+    }
+
+    WhenChoice chose(WhenFor kind, String title, {bool alert = true}) => (
+      kind: kind,
+      day: DateTime(2026, 11, 18),
+      minute: 15 * 60,
+      alert: alert,
+      title: title,
+    );
+
+    test('a task is added and given the time', () async {
+      await setUpAdding();
+      final before = notes.notes.length;
+      final id = await addChosen(
+        chose(WhenFor.task, ' Call the bank '),
+        tasks: tasks,
+        notes: notes,
+        days: days,
+      );
+      final item = tasks.read().byId(id!)!;
+      expect(item.words, 'Call the bank');
+      expect(timeOf(item), TaskTime(DateTime(2026, 11, 18), 900, alert: true));
+      expect(notes.notes.length, before + 1, reason: 'the tasks note, made');
+      expect(days.times, isEmpty);
+    });
+
+    test(
+      'a note is made, named by the title, on the day at the time',
+      () async {
+        await setUpAdding();
+        final id = await addChosen(
+          chose(WhenFor.note, 'Plan the offsite', alert: false),
+          tasks: tasks,
+          notes: notes,
+          days: days,
+        );
+        expect(notes.byId(id!)!.title, 'Plan the offsite');
+        expect(days.dayOf(id), DateTime(2026, 11, 18));
+        expect(days.timeOf(id)!.minute, 900);
+        expect(days.timeOf(id)!.alert, isFalse);
+        expect(
+          tasks.read().open.map((item) => item.words),
+          isNot(contains('Plan the offsite')),
+        );
+      },
+    );
+
+    test(
+      'without a title, or with no room for a day, nothing is made',
+      () async {
+        await setUpAdding();
+        final before = notes.notes.length;
+        for (final kind in [WhenFor.task, WhenFor.note]) {
+          expect(
+            await addChosen(
+              chose(kind, '   '),
+              tasks: tasks,
+              notes: notes,
+              days: days,
+            ),
+            isNull,
+          );
+        }
+        days.hold();
+        for (var i = 0; i < noteDayRecordsMax; i++) {
+          days.setDay('held-$i', DateTime(2026, 11, 17));
+        }
+        days.release();
+        expect(days.room, 0);
+        expect(
+          await addChosen(
+            chose(WhenFor.note, 'Plan the offsite'),
+            tasks: tasks,
+            notes: notes,
+            days: days,
+          ),
+          isNull,
+        );
+        expect(notes.notes.length, before);
+      },
+    );
   });
 
   group('listWhen', () {

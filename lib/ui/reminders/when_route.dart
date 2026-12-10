@@ -5,9 +5,12 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/platform.dart';
 import '../../core/toast.dart';
 import '../../data/note_days.dart';
+import '../../data/notes_store.dart';
+import '../../data/task_index.dart';
 import '../context_menu.dart';
 import '../tag_ui.dart' show PopoverAtPoint;
 import '../touch_sheet.dart';
+import '../tasks/tasks_controller.dart';
 import 'reminder_scope.dart';
 import 'reminder_time.dart';
 import 'when_picker.dart';
@@ -189,4 +192,37 @@ Future<void> editNoteTime(
       }
     },
   );
+}
+
+/// Makes what When chose from an empty hour: a task, added where Tasks adds
+/// one and given the time, or a note named by the title, on the day and at
+/// the time. Returns the new task's or note's id, or null, having made
+/// nothing, when there is no title, the task could not be added, or no more
+/// notes may be given a day.
+Future<String?> addChosen(
+  WhenChoice choice, {
+  required TasksController tasks,
+  required NotesStore notes,
+  required NoteDayStore days,
+}) async {
+  final title = choice.title?.trim() ?? '';
+  if (title.isEmpty) return null;
+  switch (choice.kind) {
+    case WhenFor.task:
+      final id = await tasks.add(title);
+      final item = id == null ? null : tasks.read().byId(id);
+      if (item == null) return null;
+      tasks.setTime(
+        item,
+        TaskTime(choice.day, choice.minute, alert: choice.alert),
+      );
+      return id;
+    case WhenFor.note:
+      if (days.room == 0) return null;
+      final note = notes.create(body: title);
+      days.setTime(note.id, choice.day, choice.minute, alert: choice.alert);
+      return note.id;
+    case WhenFor.added:
+      return null;
+  }
 }
