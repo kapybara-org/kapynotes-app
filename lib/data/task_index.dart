@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import '../crdt/note_doc.dart';
 import '../sync/doc_store.dart';
 import 'local_store.dart';
+import 'note_days.dart';
 import 'stamped.dart';
 import 'task_lines.dart';
 
@@ -17,6 +18,62 @@ String wordsDigest(String words) =>
 /// What every id minted on this device alone starts with: a task met while
 /// no account was there to name it. Never sent; see [TaskIndex.rekey].
 const String localTaskIdPrefix = 'local-';
+
+/// When a task is due: a minute of a calendar day, in the person's own time
+/// wherever they are, like a note's day, so 10:00 stays 10:00 after a flight,
+/// and whether it reminds. Mirrors `TaskTime` in packages/contract.
+@immutable
+class TaskTime {
+  const TaskTime(this.day, this.minute, {required this.alert});
+
+  /// Midnight of the day, local.
+  final DateTime day;
+
+  /// Minutes after midnight, 0 to 1439.
+  final int minute;
+
+  /// Whether a notification goes off at the time. A time without one still
+  /// shows everywhere a time does.
+  final bool alert;
+
+  /// The moment it names, on this device's clock as it is set now.
+  DateTime get start =>
+      DateTime(day.year, day.month, day.day, minute ~/ 60, minute % 60);
+
+  Map<String, Object?> toJson() => {
+    'day': dayKey(day),
+    'minute': minute,
+    'alert': alert,
+  };
+
+  /// Null for anything but a calendar day, a minute inside it and whether it
+  /// reminds.
+  static TaskTime? fromJson(Object? raw) {
+    if (raw is! Map) return null;
+    final key = raw['day'];
+    final minute = raw['minute'];
+    final alert = raw['alert'];
+    if (key is! String ||
+        minute is! int ||
+        minute < 0 ||
+        minute >= minutesInDay ||
+        alert is! bool) {
+      return null;
+    }
+    final day = dayOfKey(key);
+    return day == null ? null : TaskTime(day, minute, alert: alert);
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is TaskTime &&
+      dayKey(other.day) == dayKey(day) &&
+      other.minute == minute &&
+      other.alert == alert;
+
+  @override
+  int get hashCode => Object.hash(dayKey(day), minute, alert);
+}
 
 /// What the index holds about one task beyond its line: the plaintext of a
 /// task record. Mirrors `TaskPayload` in packages/contract.
@@ -34,6 +91,7 @@ class TaskEntry {
     this.doNow = const Stamped(false, 0),
     this.doneAt = const Stamped(null, 0),
     this.dismissed = const Stamped(false, 0),
+    this.time = const Stamped(null, 0),
     this.extra = const {},
   });
 
@@ -63,6 +121,11 @@ class TaskEntry {
   final Stamped<int?> doneAt;
   final Stamped<bool> dismissed;
 
+  /// When it is due; null when it has no time, and a stamp of 0 when it
+  /// never had one, which the payload leaves out. Written stamp first: see
+  /// [Stamped.toJsonStampFirst].
+  final Stamped<TaskTime?> time;
+
   /// Fields a later build wrote, kept and written back untouched.
   final Map<String, Object?> extra;
 
@@ -87,6 +150,7 @@ class TaskEntry {
     Stamped<bool>? doNow,
     Stamped<int?>? doneAt,
     Stamped<bool>? dismissed,
+    Stamped<TaskTime?>? time,
   }) => TaskEntry(
     id: id,
     noteId: noteId,
@@ -99,6 +163,7 @@ class TaskEntry {
     doNow: doNow ?? this.doNow,
     doneAt: doneAt ?? this.doneAt,
     dismissed: dismissed ?? this.dismissed,
+    time: time ?? this.time,
     extra: extra,
   );
 
@@ -120,6 +185,7 @@ class TaskEntry {
     doNow: doNow,
     doneAt: doneAt,
     dismissed: dismissed,
+    time: time,
     extra: extra,
   );
 
@@ -138,6 +204,7 @@ class TaskEntry {
     doNow: doNow.merge(other.doNow),
     doneAt: doneAt.merge(other.doneAt),
     dismissed: dismissed.merge(other.dismissed),
+    time: time.merge(other.time),
     extra: mergeExtra(extra, other.extra),
   );
 
@@ -153,7 +220,20 @@ class TaskEntry {
     'doNow': doNow.toJson(),
     'doneAt': doneAt.toJson(),
     'dismissed': dismissed.toJson(),
+    if (time.at != 0) 'time': time.toJsonStampFirst((t) => t?.toJson()),
   };
+
+  /// A task's time as a payload holds it, or null when it holds none this
+  /// build can read: that one stays in [extra], written back as it came.
+  static Stamped<TaskTime?>? _timeOf(Object? raw) {
+    if (raw is! Map || !raw.containsKey('v')) return null;
+    final at = raw['at'];
+    if (at is! int || at <= 0) return null;
+    final v = raw['v'];
+    if (v == null) return Stamped(null, at);
+    final time = TaskTime.fromJson(v);
+    return time == null ? null : Stamped(time, at);
+  }
 
   /// Null for a payload missing anything this build needs.
   static TaskEntry? fromPayload(String id, Object? raw) {
@@ -168,6 +248,7 @@ class TaskEntry {
     final doNow = Stamped.fromJson<bool>(raw['doNow']);
     final doneAt = Stamped.fromJson<int?>(raw['doneAt']);
     final dismissed = Stamped.fromJson<bool>(raw['dismissed']);
+    final time = _timeOf(raw['time']);
     if (noteId is! String ||
         anchor is! String ||
         words == null ||
@@ -192,9 +273,12 @@ class TaskEntry {
       doNow: doNow,
       doneAt: doneAt,
       dismissed: dismissed,
+      time: time ?? const Stamped(null, 0),
       extra: {
         for (final entry in raw.entries)
-          if (entry.key is String && !_known.contains(entry.key))
+          if (entry.key is String &&
+              !_known.contains(entry.key) &&
+              (entry.key != 'time' || time == null))
             entry.key as String: entry.value,
       },
     );

@@ -1,3 +1,4 @@
+import '../core/region_time.dart';
 import 'note.dart';
 
 /// The compact, plain-text section marker used to separate editing sessions.
@@ -30,9 +31,7 @@ class DailySeparator {
     DateTime Function(DateTime)? displayTime,
   }) {
     final displayed = (displayTime ?? _localTime)(timestamp);
-    final hour = displayed.hour.toString().padLeft(2, '0');
-    final minute = displayed.minute.toString().padLeft(2, '0');
-    return '// ─ ${displayed.day} ${_months[displayed.month - 1]} · $hour:$minute ─';
+    return '// ─ ${displayed.day} ${_months[displayed.month - 1]} · ${clockTime(displayed, padHour: true)} ─';
   }
 
   static bool isLine(String value) => _linePattern.hasMatch(value.trim());

@@ -287,6 +287,15 @@ class TasksController extends ChangeNotifier {
     return at;
   }
 
+  /// Gives [item] a time, or takes its time away with null.
+  void setTime(TaskItem item, TaskTime? time) {
+    final at = _stamp();
+    _change(
+      item,
+      (entry) => entry.copyWith(time: Stamped(time, at), touchedAt: at),
+    );
+  }
+
   /// Chosen: a dot, so it waits in Up next or is your choice so far.
   void dot(TaskItem item) {
     final at = _stamp();

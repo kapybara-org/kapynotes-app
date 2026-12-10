@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'region_time.dart';
+
 /// Light, dark, or whatever the machine is set to.
 enum AppearanceMode { system, light, dark }
 
@@ -93,10 +95,9 @@ class NightTheme {
   /// Whether the night theme is on screen at [wallClock].
   bool activeAt(DateTime wallClock) => enabled && covers(wallClock);
 
-  /// A minute after midnight as the picker writes it: 22:00.
+  /// A minute after midnight on the region's clock: 22:00, or 10:00 PM.
   static String clock(int minute) =>
-      '${(minute ~/ 60).toString().padLeft(2, '0')}:'
-      '${(minute % 60).toString().padLeft(2, '0')}';
+      clockTime(DateTime(2000, 1, 1, minute ~/ 60, minute % 60), padHour: true);
 
   NightTheme copyWith({bool? enabled, AppTheme? theme, int? from, int? to}) =>
       NightTheme(

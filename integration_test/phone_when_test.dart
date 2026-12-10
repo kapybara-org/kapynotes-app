@@ -1,0 +1,174 @@
+// When on a phone (P1, P2, P4): a reminder set from a note's ⋮, with its
+// toast and its bell in the info line, then a time with Remind me off, and
+// both in the notes list in place of the edit time. The whole app over notes
+// kept in memory, dark, on the week the boards draw.
+//
+//   flutter drive --driver test_driver/integration_test.dart \
+//     --target integration_test/phone_when_test.dart -d <device> \
+//     --dart-define=KAPYNOTES_SYNC=false
+//
+// The Phones workflow runs it through tool/ci/phone_screenshots.sh, and the
+// device shots land as build/screenshots/when-<board>-device.png.
+import 'package:flutter_test/flutter_test.dart';
+import 'package:kapy_notes/app.dart';
+import 'package:kapy_notes/core/appearance.dart';
+import 'package:kapy_notes/core/region_time.dart';
+import 'package:kapy_notes/data/layout_prefs.dart';
+import 'package:kapy_notes/data/local_store.dart';
+import 'package:kapy_notes/data/note_days.dart';
+import 'package:kapy_notes/data/notes_store.dart';
+import 'package:kapy_notes/data/onboarding.dart';
+import 'package:kapy_notes/data/shortcut_prefs.dart';
+import 'package:kapy_notes/ui/notes_list.dart' show NoteListRowFace;
+import 'package:kapy_notes/ui/reminders/reminder_notices.dart'
+    show ReminderIcons;
+import 'package:kapy_notes/ui/sidebar.dart' show NoteRow;
+import 'package:material_ui/material_ui.dart';
+
+import '../test/kapy_icon_finder.dart';
+import '../test/support/store_updates.dart';
+import 'keyboard_support.dart';
+import 'offline_binding.dart';
+import 'rates_support.dart';
+import 'screenshot.dart';
+
+class _MemoryStore extends LocalStore {
+  _MemoryStore() : super(fileName: 'phone-when-integration.json');
+
+  @override
+  Future<void> load() async {}
+
+  @override
+  Future<void> flush() async {}
+
+  @override
+  void put(String key, Object? value) => data[key] = value;
+}
+
+/// Wed 19 Nov 2025, 9:41: the week the boards draw.
+final _now = DateTime(2025, 11, 19, 9, 41);
+
+Map<String, Object?> _note(String id, String body, DateTime edited) => {
+  'id': id,
+  'body': body,
+  'createdAt': edited.millisecondsSinceEpoch,
+  'updatedAt': edited.millisecondsSinceEpoch,
+};
+
+void main() {
+  offlineBinding();
+
+  testWidgets('a time set with Remind me on and off shows in the info line '
+      'and the list', (tester) async {
+    RegionTime.current.value = const RegionTime(use24Hour: true);
+    addTearDown(() => RegionTime.current.value = const RegionTime());
+    final store = _MemoryStore();
+    store.data[Onboarding.storeKey] = Onboarding.welcomeRevision;
+    store.data['notes.v1'] = [
+      _note(
+        'ideas',
+        'Ideas\nA calmer week view',
+        DateTime(2025, 11, 19, 8, 20),
+      ),
+      _note(
+        'arjun',
+        'Call with Arjun\nPricing page by Friday.',
+        DateTime(2025, 11, 19, 8, 55),
+      ),
+    ];
+    final prefs = LayoutPrefs(store)..load();
+    prefs.appearance = AppearanceMode.dark;
+    final notes = NotesStore(store, now: () => _now);
+    final days = NoteDayStore(store, now: () => _now);
+    await notes.load();
+    await days.load();
+
+    await tester.pumpWidget(
+      KapyNotesApp(
+        store: store,
+        storeUpdates: quietStoreUpdates(store),
+        notes: notes,
+        rates: offlineRates(store),
+        prefs: prefs,
+        shortcuts: ShortcutPrefs(store)..load(),
+        days: days,
+      ),
+    );
+    await tester.pumpAndSettle(const Duration(seconds: 1));
+    FocusManager.instance.primaryFocus?.unfocus();
+    await settleKeyboard(tester, up: false);
+
+    Future<void> shot(String board) async {
+      expect(tester.takeException(), isNull, reason: board);
+      await screenshot('when-$board', device: true);
+    }
+
+    Future<void> tap(Finder target) async {
+      await tester.tap(target);
+      await tester.pumpAndSettle();
+    }
+
+    final mark = find.byKey(const ValueKey('note-time'));
+    Finder bellIn(Finder of) =>
+        find.descendant(of: of, matching: findKapyIcon(ReminderIcons.bell));
+    String dateOf(String id) => tester
+        .widgetList<NoteListRowFace>(find.byType(NoteListRowFace))
+        .firstWhere((face) => face.note.id == id)
+        .date;
+
+    // P1: ⋮ › Remind me… opens When as a sheet, Remind me on.
+    expect(mark, findsNothing);
+    await tap(find.byKey(const ValueKey('page-more')));
+    await tap(find.byKey(const ValueKey('page-more-when')));
+    expect(find.byKey(const ValueKey('when-sheet')), findsOneWidget);
+    await tap(find.byKey(const ValueKey('when-time-900')));
+    await shot('p1-remind-me');
+    await tap(find.byKey(const ValueKey('when-save')));
+
+    // P2: the toast, and the bell and time in the info line.
+    expect(find.byKey(const ValueKey('when-sheet')), findsNothing);
+    expect(find.text('Reminder set for today at 15:00'), findsOneWidget);
+    expect(days.timeOf('arjun')?.alert, isTrue);
+    expect(
+      find.descendant(of: mark, matching: find.text('15:00')),
+      findsOneWidget,
+    );
+    expect(bellIn(mark), findsOneWidget);
+    await shot('p2-reminder-set');
+    final close = find.byKey(const ValueKey('toast-close'));
+    if (close.evaluate().isNotEmpty) await tap(close);
+
+    // P4: home's row shows the time to come, with a grey bell.
+    await tap(find.byKey(const ValueKey('note-back')));
+    expect(dateOf('arjun'), '15:00');
+    final bells = find.byKey(const ValueKey('note-row-bell'));
+    expect(bells, findsOneWidget);
+    expect(
+      find.descendant(of: bells, matching: find.text('15:00')),
+      findsOneWidget,
+    );
+
+    // Remind me off: a time with no bell and no toast.
+    await tap(find.widgetWithText(NoteRow, 'Ideas'));
+    await tap(find.byKey(const ValueKey('page-more')));
+    await tap(find.byKey(const ValueKey('page-more-when')));
+    await tap(find.byKey(const ValueKey('when-time-1080')));
+    await tap(find.byKey(const ValueKey('when-remind')));
+    await shot('remind-me-off');
+    await tap(find.byKey(const ValueKey('when-save')));
+    expect(find.textContaining('Reminder set'), findsNothing);
+    expect(days.timeOf('ideas')?.alert, isFalse);
+    expect(
+      find.descendant(of: mark, matching: find.text('18:00')),
+      findsOneWidget,
+    );
+    expect(bellIn(mark), findsNothing);
+    await shot('time-without-reminder');
+
+    await tap(find.byKey(const ValueKey('note-back')));
+    expect(dateOf('ideas'), '18:00');
+    expect(dateOf('arjun'), '15:00');
+    expect(find.byKey(const ValueKey('note-row-bell')), findsOneWidget);
+    await shot('p4-list');
+  });
+}

@@ -166,6 +166,7 @@ void main() {
       openNote: (id) => window.add('note $id'),
       openNewNote: (id) => window.add('new note $id'),
       openTasks: () => window.add('tasks'),
+      openTask: (id) => window.add('task $id'),
       find: () => window.add('find'),
       newTask: () => window.add('new task'),
       openSettings: () => window.add('settings'),

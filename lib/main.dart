@@ -22,6 +22,7 @@ import 'core/focus_hold.dart';
 import 'core/font_licenses.dart';
 import 'core/platform.dart';
 import 'core/quick_capture.dart';
+import 'core/region_time.dart';
 import 'core/startup_log.dart';
 import 'core/window_placement.dart';
 import 'data/folders.dart';
@@ -35,6 +36,7 @@ import 'data/tags.dart';
 import 'data/task_library.dart';
 import 'data/update_checker.dart';
 import 'data/usage_counts.dart';
+import 'notify/app_reminders.dart';
 import 'speech/sherpa_transcriber.dart';
 import 'speech/speech_api.dart';
 import 'sync/account.dart';
@@ -96,6 +98,9 @@ Future<void> main([List<String> args = const []]) async {
   final tags = TagStore(store);
   final folders = FolderStore(store);
   final days = NoteDayStore(store);
+  // Reminders on notes and tasks, handed to the system or kept by the app.
+  // Nothing touches the system until start(), behind the first frame.
+  final reminders = appReminders(notes: notes, days: days, tasks: tasks);
   // Kapy AI's chats: on this device, and synced while signed in with Pro.
   final chats = KapyChatBook(store, ready: () => notes.isLoaded);
   // What Kapy AI remembers: on this device, and synced while signed in.
@@ -182,7 +187,11 @@ Future<void> main([List<String> args = const []]) async {
     // side by side rather than one behind the other. Mobile starts Flutter
     // immediately and hydrates behind an editable first frame inside
     // KapyNotesApp.
-    await Future.wait([notes.load(), windowManager.ensureInitialized()]);
+    await Future.wait([
+      notes.load(),
+      windowManager.ensureInitialized(),
+      RegionTime.refresh(),
+    ]);
     StartupLog.mark('notes-loaded');
     prefs.load();
     shortcuts.load();
@@ -192,6 +201,10 @@ Future<void> main([List<String> args = const []]) async {
     await _configureWindow(prefs);
     StartupLog.mark('show-requested');
     desktopIntegration = DesktopIntegration(layoutPrefs: prefs);
+  } else {
+    // One channel call, so the first frame already writes times and weeks
+    // the way the phone is set.
+    await RegionTime.refresh();
   }
 
   runApp(
@@ -209,6 +222,7 @@ Future<void> main([List<String> args = const []]) async {
       folders: folders,
       days: days,
       chats: chats,
+      reminders: reminders,
       memories: memories,
       // Here, where no test runs: see KapyNotesApp.deepLinks.
       deepLinks: DeepLinks.platform(),
@@ -237,6 +251,16 @@ Future<void> main([List<String> args = const []]) async {
   }
   unawaited(tags.load());
   unawaited(folders.load());
+  unawaited(reminders.start());
+}
+
+/// What Android's time-zone receiver runs with the app closed
+/// (ReminderClockReceiver.kt): the reminders handed over again in the zone
+/// the phone is in now.
+@pragma('vm:entry-point')
+Future<void> rescheduleReminders() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await rescheduleSavedReminders();
 }
 
 Future<void> _configureWindow(LayoutPrefs prefs) async {

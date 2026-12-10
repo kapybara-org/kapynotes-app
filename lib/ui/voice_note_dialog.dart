@@ -9,6 +9,7 @@ import '../audio/noise_removals.dart';
 import '../audio/voice_export.dart';
 import '../audio/voice_player.dart';
 import '../core/platform.dart';
+import '../core/region_time.dart';
 import '../core/theme.dart';
 import '../core/toast.dart';
 import '../data/note_attachment.dart';
@@ -535,9 +536,8 @@ class _VoiceNoteViewState extends State<VoiceNoteView> {
       'Dec',
     ];
     final year = at.year == DateTime.now().year ? '' : ' ${at.year}';
-    final minute = at.minute.toString().padLeft(2, '0');
     return '${weekdays[at.weekday - 1]} ${at.day} ${months[at.month - 1]}'
-        '$year · ${at.hour}:$minute · $duration';
+        '$year · ${clockTime(at)} · $duration';
   }
 
   Widget _content(CalcPalette palette) {

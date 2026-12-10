@@ -41,6 +41,7 @@ import '../data/daily_separator.dart';
 import '../data/editor_workspace.dart';
 import '../data/folders.dart';
 import '../data/note_days.dart';
+import '../notify/reminder.dart' show ReminderKind, ReminderTaps;
 import '../data/layout_prefs.dart';
 import '../data/local_store.dart';
 import '../data/tags.dart';
@@ -132,6 +133,8 @@ import 'note_hover_preview.dart';
 import 'note_picks.dart';
 import 'note_tabs.dart';
 import 'notes_grouping.dart';
+import 'reminders/reminder_notices.dart' show ReminderIcons;
+import 'reminders/when_route.dart' show editNoteTime, globalRectOf;
 import 'notes_list.dart';
 import 'page_pane.dart';
 import 'page_toolbar.dart';
@@ -228,6 +231,7 @@ class HomePage extends StatefulWidget {
     this.tags,
     this.folders,
     this.days,
+    this.reminderTaps,
     required this.store,
     this.welcomeNoteId,
     this.launchIntent = LaunchIntent.open,
@@ -279,6 +283,10 @@ class HomePage extends StatefulWidget {
   /// The times tasks and notes keep, for the calendar. Left out, the ones
   /// this build keeps; a test hands over its own.
   final CalendarTimes? calendarTimes;
+
+  /// Taps on reminders, for a phone's page to open: its note, or Tasks with
+  /// the task's Details. Null on a desktop, whose window opens them.
+  final ReminderTaps? reminderTaps;
 
   /// The order a person put each day's notes in as a phone's tabs, and the
   /// tabs they pinned. Null keeps every day in the order its notes came.
@@ -739,6 +747,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       openNote: _openTaskNote,
       openNewNote: _openNewNote,
       openTasks: () => _showSpace(LibrarySpace.tasks),
+      openTask: _openTask,
       find: () => unawaited(_openCommandMenu()),
       newTask: _newTask,
       openSettings: _showSettings,
@@ -748,6 +757,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     // editors; this is where a finished recording becomes a ref in one.
     widget.recording?.onFinished = _deliverRecording;
     widget.recording?.addListener(_onRecordingChanged);
+    widget.reminderTaps?.addListener(_openReminderTap);
     _reconcileSelection();
     // Keep timers and mascot work behind the first editable frame.
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -759,11 +769,13 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       // widget's Capture intent, so process recreation cannot open a second
       // camera over the picture the user just chose.
       unawaited(_runInitialImageAndWidgetActions());
+      _openReminderTap();
     });
   }
 
   @override
   void dispose() {
+    widget.reminderTaps?.removeListener(_openReminderTap);
     _tasksScroll.dispose();
     _writingBack?.cancel();
     widget.account?.sync?.leaveNote(_selectedId);
@@ -2728,6 +2740,33 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     }, focus: false);
   }
 
+  /// Remind me… or Change reminder…, opening When for [note].
+  KapyMenuAction _whenAction(Note note) => KapyMenuAction(
+    value: 'when',
+    label: widget.days?.timeOf(note.id) == null
+        ? 'Remind me…'
+        : 'Change reminder…',
+    icon: ReminderIcons.bell,
+  );
+
+  /// When for [note], from its menu: on a desktop under the page's top
+  /// right, as D1 has it.
+  Future<void> _editNoteTime(Note note) async {
+    final days = widget.days;
+    if (days == null) return;
+    final strip = _dayStrip.currentContext;
+    final bar = strip == null ? null : globalRectOf(strip);
+    await editNoteTime(
+      context,
+      days: days,
+      noteId: note.id,
+      noteDay:
+          days.shownDayOf(note.id) ?? noteDay(note, widget.prefs.displayTime),
+      anchor: bar == null ? null : Rect.fromLTWH(bar.right, bar.bottom, 0, 0),
+      now: widget.notes.now,
+    );
+  }
+
   /// Shows a note just made in a tab of its own right after the one in front,
   /// and the tab it was made from stays open as it was. Hidden Notes,
   /// Archive and Recently deleted show no tabs, so there it takes the place
@@ -2819,6 +2858,25 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           : LibrarySpace.notes,
     );
     _select(id);
+  }
+
+  /// Opens Tasks with [taskId]'s Details, as a tapped reminder asks.
+  void _openTask(String taskId) {
+    if (_onPhone) {
+      _showHome(tasks: true);
+    } else {
+      _showSpace(LibrarySpace.tasks);
+    }
+    _taskController?.requestSheet(taskId);
+  }
+
+  /// A phone's tapped reminder, once the page is up: its note, or Tasks with
+  /// the task's Details.
+  void _openReminderTap() {
+    final tap = mounted ? widget.reminderTaps?.take() : null;
+    if (tap == null) return;
+    if (tap.kind == ReminderKind.note) return _openTaskNote(tap.noteId);
+    _openTask(tap.recordId);
   }
 
   /// Opens a note made outside the page, as the menu bar panel's capture field
@@ -6233,6 +6291,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             label: 'Remove day',
             icon: KapyIcons.calendarRemoveOutlined,
           ),
+        _whenAction(note),
       ],
       if (mayEdit && !_specialMode && !note.isShared)
         const KapyMenuAction(
@@ -6312,6 +6371,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                 label: 'Remove day',
                 icon: KapyIcons.calendarRemoveOutlined,
               ),
+            _whenAction(note),
           ],
         ],
         [
@@ -6487,6 +6547,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         unawaited(_moveToAnotherDay(note));
       case 'undate':
         widget.days?.clearDay(note.id);
+      case 'when':
+        unawaited(_editNoteTime(note));
       case 'pin':
         _togglePinnedNote(note.id);
       case 'share':

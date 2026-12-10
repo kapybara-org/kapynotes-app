@@ -23,6 +23,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/app.dart';
 import 'package:kapy_notes/core/appearance.dart';
 import 'package:kapy_notes/core/platform.dart';
+import 'package:kapy_notes/core/region_time.dart';
 import 'package:kapy_notes/data/folders.dart';
 import 'package:kapy_notes/data/layout_prefs.dart';
 import 'package:kapy_notes/data/local_store.dart';
@@ -248,7 +249,8 @@ void main() {
     // Today's rows keep their time. A row under an earlier day's heading names
     // its weekday, as the heading names the day (15O3-0).
     for (final (title, day, stamp) in [
-      ('Call with Arjun', 0, '9:12'),
+      // Today's in the phone's own clock, 12- or 24-hour.
+      ('Call with Arjun', 0, clockTime(DateTime(2000, 1, 1, 9, 12))),
       ('Groceries', 1, 'Mon'),
       ('Offsite agenda', 2, 'Sat'),
     ]) {

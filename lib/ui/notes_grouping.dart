@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../core/region_time.dart';
 import '../data/layout_prefs.dart';
 import '../data/note.dart';
 import 'sidebar_timestamp.dart';
@@ -61,8 +62,12 @@ class DaySpan {
   bool covers(DateTime day) => !day.isBefore(first) && !day.isAfter(last);
 }
 
-/// The [DateTime.weekday] weeks start on where the app is used.
+/// The [DateTime.weekday] weeks start on where the app is used: the device's
+/// own setting when it gave one, else Sunday, which is what the app's
+/// localizations have always said. See [RegionTime].
 int firstWeekday(BuildContext context) {
+  final set = RegionTime.current.value.firstWeekday;
+  if (set != null) return set;
   final index = MaterialLocalizations.of(context).firstDayOfWeekIndex;
   return index == 0 ? DateTime.sunday : index;
 }

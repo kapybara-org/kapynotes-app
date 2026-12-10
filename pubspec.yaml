@@ -216,6 +216,12 @@ dependencies:
   # Registered on macOS and Android too, and never called there.
   purchases_flutter: ^10.12.0
   device_info_plus: ^13.3.0
+  # Reminders on notes and tasks (lib/notify/): the system's own schedule on
+  # iOS, macOS and Android, toasts on Windows, and the desktop's notification
+  # service on Linux. Pinned, because its Windows and Linux halves move with
+  # it. It and both halves need Dart 3.12, above the 3.10 floor stated here;
+  # Flutter 3.47 ships 3.13.
+  flutter_local_notifications: 23.0.4
 # The Apple halves of sherpa_onnx carry a 26 MB (iOS) or 56 MB (macOS) native
 # library the app never uses there: Apple's own on-device recogniser does the
 # job. These stand-ins have no native code. See packages/apple_stubs/README.md.

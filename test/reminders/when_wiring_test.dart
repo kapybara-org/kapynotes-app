@@ -1,0 +1,410 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:kapy_notes/core/platform.dart';
+import 'package:kapy_notes/core/region_time.dart';
+import 'package:kapy_notes/core/theme.dart';
+import 'package:kapy_notes/data/local_store.dart';
+import 'package:kapy_notes/data/note.dart';
+import 'package:kapy_notes/data/notes_store.dart';
+import 'package:kapy_notes/data/task_board.dart';
+import 'package:kapy_notes/data/task_index.dart';
+import 'package:kapy_notes/data/task_library.dart';
+import 'package:kapy_notes/sync/doc_store.dart';
+import 'package:kapy_notes/ui/notes_list.dart';
+import 'package:kapy_notes/ui/reminders/reminder_notices.dart';
+import 'package:kapy_notes/ui/reminders/reminder_time.dart';
+import 'package:kapy_notes/ui/tasks/task_details_sheet.dart';
+import 'package:kapy_notes/ui/tasks/task_marks.dart' show TaskFilter;
+import 'package:kapy_notes/ui/tasks/tasks_controller.dart';
+import 'package:kapy_notes/ui/tasks/tasks_screen.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../kapy_icon_finder.dart';
+import '../test_fonts.dart';
+
+class _MemoryStore extends LocalStore {
+  _MemoryStore() : super(fileName: 'when-wiring-test.json');
+
+  @override
+  Future<void> load() async {}
+
+  @override
+  Future<void> flush() async {}
+
+  @override
+  void put(String key, Object? value) => data[key] = value;
+}
+
+void main() {
+  setUpAll(loadTestFonts);
+  tearDown(() {
+    AppPlatform.debugTargetPlatformOverride = null;
+    RegionTime.current.value = const RegionTime();
+  });
+
+  late DateTime clock;
+  late NotesStore notes;
+  late TaskLibrary library;
+  late TasksController tasks;
+  late FocusNode addFocus;
+
+  DateTime tick() => clock = clock.add(const Duration(milliseconds: 1));
+
+  Future<void> setUpTasks({bool use24Hour = true}) async {
+    RegionTime.current.value = RegionTime(use24Hour: use24Hour);
+    // Tuesday 17 November, 9:00.
+    clock = DateTime(2026, 11, 17, 9);
+    final store = _MemoryStore();
+    notes = NotesStore(store);
+    library = TaskLibrary(
+      notes: notes,
+      store: store,
+      storage: MemoryDocStorage(),
+      now: tick,
+    );
+    await notes.load();
+    await library.load();
+    notes.create(body: 'Quote for the deck\n☐ Book the room\n☐ Call Arjun');
+    tasks = TasksController(
+      notes: notes,
+      library: library,
+      canEdit: (_) => true,
+      now: tick,
+    );
+    await tasks.reconcileNow();
+    // Something else is Do now, so the tasks under test sit in the list.
+    notes.create(body: 'Elsewhere\n☐ Doing now');
+    await tasks.reconcileNow();
+    tasks.doNow(tasks.read().open.last);
+    addFocus = FocusNode();
+    addTearDown(() {
+      addFocus.dispose();
+      tasks.dispose();
+      library.dispose();
+    });
+  }
+
+  Future<void> pumpScreen(WidgetTester tester, {bool phone = false}) async {
+    AppPlatform.debugTargetPlatformOverride = phone
+        ? TargetPlatform.iOS
+        : TargetPlatform.macOS;
+    await tester.binding.setSurfaceSize(
+      phone ? const Size(402, 874) : const Size(1200, 900),
+    );
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: KapyTheme.dark(),
+        home: Scaffold(
+          body: TasksScreen(
+            controller: tasks,
+            filter: const TaskFilter.all(),
+            addFocus: addFocus,
+            labelOf: (note) => note.title,
+            onOpenNote: (_) {},
+            onOpenDone: () {},
+            newTaskShortcut: '⌘N',
+            phone: phone,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+  }
+
+  /// Lets toasts and the store's writes run out, so no timer outlives a test.
+  Future<void> settle(WidgetTester tester) async {
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(seconds: 6));
+    await tester.pumpAndSettle();
+  }
+
+  TaskItem room() =>
+      tasks.read().open.firstWhere((item) => item.words == 'Book the room');
+
+  TaskTime? timeOf(TaskItem item) => tasks.index.byId(item.id)?.time.v;
+
+  Finder timeIn(TaskItem item) => find.descendant(
+    of: find.byKey(ValueKey(item.id)),
+    matching: find.byKey(const ValueKey('task-time')),
+  );
+
+  String textOf(WidgetTester tester, Finder finder) =>
+      tester.widget<Text>(finder).data!;
+
+  group('a task\'s Time row in Details opens When', () {
+    for (final use24Hour in [true, false]) {
+      final clockName = use24Hour ? '24-hour' : '12-hour';
+      testWidgets('saving a time with Remind me on sets it and says so '
+          '($clockName)', (tester) async {
+        await setUpTasks(use24Hour: use24Hour);
+        await pumpScreen(tester);
+        tasks.requestSheet(room().id);
+        await tester.pumpAndSettle();
+        expect(find.byType(TaskDetailsSheet), findsOneWidget);
+        expect(find.text('Add a time'), findsOneWidget);
+        expect(timeIn(room()), findsNothing);
+
+        await tester.tap(find.byKey(const ValueKey('task-time-row')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('when-popover')), findsOneWidget);
+        await tester.tap(find.byKey(const ValueKey('when-time-900')));
+        await tester.pump();
+        await tester.tap(find.byKey(const ValueKey('when-save')));
+        await tester.pumpAndSettle();
+
+        expect(find.byKey(const ValueKey('when-popover')), findsNothing);
+        expect(
+          timeOf(room()),
+          TaskTime(DateTime(2026, 11, 17), 900, alert: true),
+        );
+        final time = use24Hour ? '15:00' : '3:00 PM';
+        expect(find.text('Reminder set for today at $time'), findsOneWidget);
+        expect(find.text('Today at $time'), findsOneWidget);
+        expect(
+          find.descendant(
+            of: find.byKey(const ValueKey('task-time-row')),
+            matching: findKapyIcon(ReminderIcons.bell),
+          ),
+          findsOneWidget,
+        );
+        expect(textOf(tester, timeIn(room())), time);
+        await settle(tester);
+      });
+    }
+
+    testWidgets('with Remind me off the time has no bell and no toast', (
+      tester,
+    ) async {
+      await setUpTasks();
+      await pumpScreen(tester);
+      tasks.requestSheet(room().id);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('task-time-row')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('when-time-720')));
+      await tester.tap(find.byKey(const ValueKey('when-remind')));
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('when-save')));
+      await tester.pumpAndSettle();
+
+      expect(
+        timeOf(room()),
+        TaskTime(DateTime(2026, 11, 17), 720, alert: false),
+      );
+      expect(find.textContaining('Reminder set'), findsNothing);
+      expect(find.text('Today at 12:00'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('task-time-row')),
+          matching: findKapyIcon(ReminderIcons.bell),
+        ),
+        findsNothing,
+      );
+      await settle(tester);
+    });
+
+    testWidgets('✕ takes the time away, and Undo puts it back', (tester) async {
+      await setUpTasks();
+      final time = TaskTime(DateTime(2026, 11, 17), 900, alert: true);
+      tasks.setTime(room(), time);
+      await pumpScreen(tester);
+      tasks.requestSheet(room().id);
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const ValueKey('task-time-clear')));
+      await tester.pumpAndSettle();
+      expect(timeOf(room()), isNull);
+      expect(find.text('Add a time'), findsOneWidget);
+      expect(find.text('Reminder removed'), findsOneWidget);
+      await tester.tap(find.text('Undo'));
+      await tester.pumpAndSettle();
+      expect(timeOf(room()), time);
+      expect(find.text('Today at 15:00'), findsOneWidget);
+      await settle(tester);
+    });
+
+    testWidgets('Remove in When says "Time removed" for a time that does not '
+        'remind', (tester) async {
+      await setUpTasks();
+      tasks.setTime(
+        room(),
+        TaskTime(DateTime(2026, 11, 17), 900, alert: false),
+      );
+      await pumpScreen(tester);
+      tasks.requestSheet(room().id);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('task-time-row')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('when-remove')));
+      await tester.pumpAndSettle();
+      expect(timeOf(room()), isNull);
+      expect(find.text('Time removed'), findsOneWidget);
+      await settle(tester);
+    });
+  });
+
+  group('a task\'s time in its row', () {
+    testWidgets('desktop: before the note, quiet, without a bell', (
+      tester,
+    ) async {
+      await setUpTasks();
+      tasks.setTime(room(), TaskTime(DateTime(2026, 11, 17), 900, alert: true));
+      await pumpScreen(tester);
+      final time = timeIn(room());
+      expect(textOf(tester, time), '15:00');
+      final note = find.descendant(
+        of: find.byKey(ValueKey(room().id)),
+        matching: find.text('Quote for the deck'),
+      );
+      expect(tester.getRect(time).right, lessThan(tester.getRect(note).left));
+      expect(
+        find.descendant(
+          of: find.byKey(ValueKey(room().id)),
+          matching: findKapyIcon(ReminderIcons.bell),
+        ),
+        findsNothing,
+      );
+      await settle(tester);
+    });
+
+    for (final use24Hour in [true, false]) {
+      testWidgets('phone: after the note\'s name '
+          '(${use24Hour ? '24' : '12'}-hour)', (tester) async {
+        await setUpTasks(use24Hour: use24Hour);
+        tasks.setTime(
+          room(),
+          TaskTime(DateTime(2026, 11, 17), 900, alert: false),
+        );
+        await pumpScreen(tester, phone: true);
+        final time = timeIn(room());
+        expect(textOf(tester, time), use24Hour ? '·  15:00' : '·  3:00 PM');
+        final note = find.descendant(
+          of: find.byKey(ValueKey(room().id)),
+          matching: find.text('Quote for the deck'),
+        );
+        expect(
+          tester.getRect(time).left,
+          greaterThan(tester.getRect(note).right),
+        );
+        await settle(tester);
+      });
+    }
+
+    testWidgets('a past day reads with its weekday', (tester) async {
+      await setUpTasks();
+      tasks.setTime(room(), TaskTime(DateTime(2026, 11, 16), 540, alert: true));
+      await pumpScreen(tester);
+      expect(textOf(tester, timeIn(room())), 'Mon 9:00');
+      await settle(tester);
+    });
+
+    testWidgets('a time on a later day keeps the task under Later', (
+      tester,
+    ) async {
+      await setUpTasks();
+      tasks.setTime(room(), TaskTime(DateTime(2026, 11, 20), 540, alert: true));
+      await pumpScreen(tester);
+      expect(find.byKey(ValueKey(room().id)), findsNothing);
+      expect(find.text('Later'), findsOneWidget);
+      expect(find.text('1 task waits for its day'), findsOneWidget);
+      expect(find.text('Fri 20'), findsOneWidget);
+
+      tasks.setTime(room(), TaskTime(DateTime(2026, 11, 17), 540, alert: true));
+      await tester.pumpAndSettle();
+      expect(find.byKey(ValueKey(room().id)), findsOneWidget);
+      expect(find.text('Later'), findsNothing);
+      await settle(tester);
+    });
+
+    testWidgets('a phone asked for a task\'s Details opens its page', (
+      tester,
+    ) async {
+      await setUpTasks();
+      await pumpScreen(tester, phone: true);
+      tasks.requestSheet(room().id);
+      await tester.pumpAndSettle();
+      expect(find.byType(PhoneTaskPage), findsOneWidget);
+      expect(find.text('Add a time'), findsOneWidget);
+      await settle(tester);
+    });
+  });
+
+  group('listWhen', () {
+    final today = DateTime(2026, 11, 17);
+    test('the time alone today, the weekday within a week, else the date', () {
+      RegionTime.current.value = const RegionTime(use24Hour: true);
+      expect(listWhen(today, 600, today: today), '10:00');
+      expect(listWhen(DateTime(2026, 11, 20), 600, today: today), 'Fri 10:00');
+      expect(listWhen(DateTime(2026, 11, 12), 600, today: today), 'Thu 10:00');
+      expect(
+        listWhen(DateTime(2026, 11, 30), 600, today: today),
+        '30 Nov 10:00',
+      );
+      RegionTime.current.value = const RegionTime(use24Hour: false);
+      expect(
+        listWhen(DateTime(2026, 11, 20), 600, today: today),
+        'Fri 10:00 AM',
+      );
+    });
+  });
+
+  group('a note\'s row shows its time to come', () {
+    Future<void> pumpRow(
+      WidgetTester tester, {
+      required bool touch,
+      required bool reminds,
+    }) async {
+      AppPlatform.debugTargetPlatformOverride = touch
+          ? TargetPlatform.iOS
+          : TargetPlatform.macOS;
+      final note = Note(
+        id: 'note-1',
+        body: 'Call with Arjun\nPricing page',
+        createdAt: DateTime(2026, 11, 1),
+        updatedAt: DateTime(2026, 11, 17, 11, 15),
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: KapyTheme.light(),
+          home: Scaffold(
+            body: SizedBox(
+              width: 340,
+              child: NoteListRowFace(
+                note: note,
+                glance: NoteGlance.of(note, null),
+                date: 'Fri 10:00',
+                reminds: reminds,
+                selected: false,
+                hovering: false,
+                touch: touch,
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    for (final touch in [false, true]) {
+      final where = touch ? 'phone' : 'desktop';
+      testWidgets('a grey bell before the time when it reminds ($where)', (
+        tester,
+      ) async {
+        await pumpRow(tester, touch: touch, reminds: true);
+        final bell = find.byKey(const ValueKey('note-row-bell'));
+        expect(bell, findsOneWidget);
+        expect(
+          find.descendant(of: bell, matching: find.text('Fri 10:00')),
+          findsOneWidget,
+        );
+        final icon = tester.widget<KapyIcon>(
+          find.descendant(of: bell, matching: findKapyIcon(ReminderIcons.bell)),
+        );
+        expect(icon.color, tester.element(bell).palette.textTertiary);
+
+        await pumpRow(tester, touch: touch, reminds: false);
+        expect(find.byKey(const ValueKey('note-row-bell')), findsNothing);
+        expect(find.text('Fri 10:00'), findsOneWidget);
+      });
+    }
+  });
+}

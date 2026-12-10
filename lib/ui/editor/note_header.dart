@@ -121,6 +121,7 @@ class NoteMetaRow extends StatelessWidget {
     this.readOnlyLabel,
     this.readOnlyIcon,
     this.onReadOnlyPressed,
+    this.when,
     this.tags,
     this.addTag,
     this.phone = false,
@@ -155,6 +156,9 @@ class NoteMetaRow extends StatelessWidget {
   final String? readOnlyLabel;
   final KapyIconData? readOnlyIcon;
   final VoidCallback? onReadOnlyPressed;
+
+  /// The note's time, which opens When: after the facts, before the tags.
+  final Widget? when;
 
   /// The note's tag chips, at the end of the line.
   final Widget? tags;
@@ -370,6 +374,7 @@ class NoteMetaRow extends StatelessWidget {
             gap: _gap,
             items: facts,
           ),
+          ?when,
           ?tags,
         ],
       );
@@ -388,7 +393,7 @@ class NoteMetaRow extends StatelessWidget {
                 key: const ValueKey('note-facts'),
                 dot: dot,
                 gap: _gap,
-                items: facts,
+                items: [...facts, ?when],
               ),
             ),
             const SizedBox(height: 8),
@@ -429,6 +434,8 @@ class NoteMetaRow extends StatelessWidget {
                       item,
                     ],
                   ),
+          if (when case final time?)
+            Padding(padding: const EdgeInsets.only(left: 8), child: time),
           if (tags case final tags?)
             Padding(padding: const EdgeInsets.only(left: 6), child: tags),
           ?addTag,
