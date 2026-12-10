@@ -5,7 +5,8 @@ import 'package:kapy_notes/core/region_time.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/ui/calendar/calendar_when.dart';
 import 'package:kapy_notes/ui/reminders/when_picker.dart';
-import 'package:kapy_notes/ui/reminders/when_route.dart' show noteDayCapMessage;
+import 'package:kapy_notes/ui/reminders/when_route.dart'
+    show NotAdded, noteDayCapMessage;
 import 'package:material_ui/material_ui.dart';
 
 import '../calendar/agenda_fixtures.dart';
@@ -24,7 +25,7 @@ void main() {
 
   late FakeCalendarTimes times;
   late List<WhenChoice> added;
-  late String? made;
+  late NotAdded? why;
 
   Future<void> open(WidgetTester tester, CalendarWhenFor request) async {
     AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
@@ -40,7 +41,7 @@ void main() {
       now: () => DateTime(2026, 12, 10, 9),
       add: (choice) async {
         added.add(choice);
-        return made;
+        return (id: why == null ? 'made' : null, why: why);
       },
     );
     await tester.pumpWidget(
@@ -68,7 +69,7 @@ void main() {
   setUp(() {
     times = FakeCalendarTimes();
     added = [];
-    made = 'made';
+    why = null;
   });
 
   testWidgets("a task's time is saved through the calendar's times", (
@@ -134,7 +135,7 @@ void main() {
   });
 
   testWidgets('a note an empty hour could not make says why', (tester) async {
-    made = null;
+    why = NotAdded.dayLimit;
     await open(tester, WhenForNew(today, 13 * 60));
     await tester.enterText(
       find.descendant(

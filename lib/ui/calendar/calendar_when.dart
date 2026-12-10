@@ -43,7 +43,8 @@ typedef CalendarWhen =
 /// ([addChosen]), on [now]'s clock.
 CalendarWhen calendarWhen({
   required CalendarTimes times,
-  required Future<String?> Function(WhenChoice choice) add,
+  required Future<({String? id, NotAdded? why})> Function(WhenChoice choice)
+  add,
   required DateTime Function() now,
 }) => (context, request, {anchor}) {
   CalendarTime timeOf(WhenChoice choice) =>
@@ -87,8 +88,12 @@ CalendarWhen calendarWhen({
         now: now,
         opensAt: (day: day, minute: minute),
         onSave: (choice) async {
-          final made = await add(choice);
-          if (made == null && choice.kind == WhenFor.note) full();
+          switch ((await add(choice)).why) {
+            case NotAdded.dayLimit:
+              full();
+            case NotAdded.unavailable || NotAdded.refused || null:
+              break;
+          }
         },
       );
   }
