@@ -454,5 +454,19 @@ void main() {
       findsNothing,
     );
     await shot('tabs-from-another-day');
+    // A pinned note's tab on its own day says it is pinned: the list shows
+    // it under Pinned, not among the day's notes.
+    notes.pinAll(['oct-lunch'], pinned: true);
+    await tester.pumpAndSettle();
+    await pick('oct-lunch');
+    expect(
+      tester
+          .widget<Text>(
+            find.byKey(const ValueKey('phone-day-of-tab-oct-lunch')),
+          )
+          .data,
+      ' · Pinned',
+    );
+    await shot('tabs-pinned-note');
   });
 }

@@ -8037,15 +8037,28 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
   MarkdownTable? _tableAt(int start) =>
       markdownTableAt(_controller.markdownFor(_controller.text), start);
 
-  void _insertTableLine(TableFrame frame, TableAxis axis, int at) => unawaited(
-    axis == TableAxis.row
-        ? _runTableCommand(frame.table, TableCommand.rowBelow, row: at - 1)
-        : _runTableCommand(
-            frame.table,
-            TableCommand.columnRight,
-            column: at - 1,
-          ),
-  );
+  /// A "+" adds an empty row or column as number [at], and a cell open in
+  /// the table goes on into it: the new row's first cell, or the new
+  /// column's cell in the open cell's row.
+  void _insertTableLine(TableFrame frame, TableAxis axis, int at) {
+    final table = _tableAt(frame.table);
+    if (table == null || widget.readOnly) return;
+    final row = axis == TableAxis.row;
+    if (at < 1 ||
+        at > (row ? table.rows.length : markdownTableColumnCount(table))) {
+      return;
+    }
+    _applyTableEdit(
+      row
+          ? insertMarkdownTableRow(_controller.value, table, after: at - 1)
+          : insertMarkdownTableColumn(_controller.value, table, after: at - 1),
+    );
+    _followTableEdit(
+      table.start,
+      rows: row ? (_) => at : null,
+      columns: row ? (_) => 0 : (_) => at,
+    );
+  }
 
   void _moveTableLine(TableFrame frame, TableAxis axis, int from, int to) {
     final table = _tableAt(frame.table);

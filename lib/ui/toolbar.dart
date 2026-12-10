@@ -12,7 +12,8 @@ import '../data/update_checker.dart';
 /// In the title bar because the title bar is always there: the notes list
 /// starts every launch closed, so a button inside it would first need the
 /// list opened. Draws nothing at all until there is something to install,
-/// and listens to the checker itself, so a download counting up its percent
+/// or while a newer release downloads over it, as the updates row does, and
+/// listens to the checker itself, so a download counting up its percent
 /// rebuilds this and not the page under it.
 class UpdateRestartButton extends StatelessWidget {
   const UpdateRestartButton({
@@ -43,7 +44,9 @@ class UpdateRestartButton extends StatelessWidget {
     listenable: updates,
     builder: (context, _) {
       final staged = updates.staged;
-      if (staged == null) return const SizedBox.shrink();
+      if (staged == null || updates.isDownloading) {
+        return const SizedBox.shrink();
+      }
       final palette = context.palette;
       final installing = updates.isInstalling;
       final label = installing

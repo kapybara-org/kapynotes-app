@@ -189,6 +189,9 @@ class EditorWorkspace {
   /// The day the app last started on.
   int? _started;
 
+  /// Whether [dropPickedOffDay] has run, which it does once.
+  bool _pickedOffDayDropped = false;
+
   /// The other days' rows, the one shown longest ago first.
   final Map<int, _DayRow> _days = {};
 
@@ -304,6 +307,7 @@ class EditorWorkspace {
     _step = 0;
     _shown = null;
     _started = null;
+    _pickedOffDayDropped = false;
     _walkTab = null;
 
     final raw = _store.data[storeKey];
@@ -394,6 +398,7 @@ class EditorWorkspace {
         final int day => day,
         _ => null,
       };
+      _pickedOffDayDropped = raw['pickedOffDayDropped'] == true;
       if (raw['days'] case final Map days) {
         for (final MapEntry(:key, :value) in days.entries) {
           final day = int.tryParse('$key');
@@ -1102,6 +1107,45 @@ class EditorWorkspace {
     return changed;
   }
 
+  /// Once ever: closes, on every day's row, the tabs a day's pick opened on
+  /// its own for notes [offDay] says the list keeps off their day, and that
+  /// nobody has brought to the front since. Picks before 1.35.28 opened a
+  /// pinned note among its day's notes, though the list shows it under
+  /// Pinned (KAP-820). A row's tab in front stays, and so does one that was
+  /// ever in front, which the person may have written in, and one they
+  /// opened, used or moved. Nothing counts as closed.
+  /// Returns whether any closed.
+  bool dropPickedOffDay(bool Function(String noteId) offDay) {
+    if (_pickedOffDayDropped) return false;
+    _pickedOffDayDropped = true;
+    bool drops(EditorTab tab, EditorTab? front, List<_Place> used) =>
+        tab._byDay &&
+        !tab._pinned &&
+        tab != front &&
+        tab.folderId == null &&
+        tab.noteIds.length == 1 &&
+        !used.contains((id: tab.noteIds.single, folder: false)) &&
+        offDay(tab.noteIds.single);
+    final front = frontTab;
+    var changed = false;
+    for (var index = _tabs.length - 1; index >= 0; index--) {
+      if (drops(_tabs[index], front, _used)) {
+        _removeTab(index);
+        changed = true;
+      }
+    }
+    for (final row in _days.values) {
+      for (final tab in [...row.tabs]) {
+        if (drops(tab, row.front, row.used)) {
+          _dropFromRow(row, tab, tab.noteIds.single);
+          changed = true;
+        }
+      }
+    }
+    _persist();
+    return changed;
+  }
+
   /// Takes folders that were deleted out of the tabs, the closed ones and
   /// Back's walk. A folder's tab
   /// closes without counting as closed. Returns whether anything changed.
@@ -1505,6 +1549,7 @@ class EditorWorkspace {
       'closedAt': [for (final tab in _closed) tab.at],
       'shown': ?_shown,
       'started': ?_started,
+      if (_pickedOffDayDropped) 'pickedOffDayDropped': true,
       'days': {
         for (final MapEntry(:key, :value) in _days.entries)
           '$key': _rowJson(value),

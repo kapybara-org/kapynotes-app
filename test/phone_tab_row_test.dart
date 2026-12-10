@@ -24,7 +24,7 @@ void main() {
     WidgetTester tester, {
     required List<Note> notes,
     int pinned = 0,
-    Map<String, String> days = const {},
+    Map<String, String> listedUnder = const {},
     String? open,
   }) async {
     tester.view.physicalSize = const Size(430, 800);
@@ -39,7 +39,7 @@ void main() {
             child: PhoneTabRow(
               notes: notes,
               pinned: pinned,
-              days: days,
+              listedUnder: listedUnder,
               open: open,
               onOpen: (id) => calls.add('open $id'),
               onClose: (id) => calls.add('close $id'),
@@ -92,7 +92,7 @@ void main() {
     await pumpRow(
       tester,
       notes: [note('a', 'Refined Requirements'), note('b', 'SnowSEO Issues')],
-      days: {'b': 'Fri 4'},
+      listedUnder: {'b': 'Fri 4'},
       open: 'b',
     );
 

@@ -45,7 +45,7 @@ class NoteTab {
     required this.title,
     required this.icon,
     this.pinned,
-    this.day,
+    this.listedUnder,
     this.noteId,
     this.fileable = false,
   });
@@ -60,9 +60,9 @@ class NoteTab {
   /// place. Null for a tab that isn't one of a day's, which has no pin.
   final bool? pinned;
 
-  /// The day the tab's note sits on, where that is another day than the one
-  /// whose row holds it, muted after the title: "Fri 4".
-  final String? day;
+  /// Where the list shows the tab's note, where that isn't under the day
+  /// whose row holds it, muted after the title: "Fri 4" or "Pinned".
+  final String? listedUnder;
 
   /// The note the tab holds on its own, which dragging the tab to the editor
   /// opens in a pane. Null for a folder, or notes side by side in one tab.
@@ -157,10 +157,10 @@ class NoteTabRow extends StatefulWidget {
   static TextStyle _labelStyle(Color color) =>
       chromeStyle(size: 13, line: 18, weight: AppWeight.regular, color: color);
 
-  /// The muted " · Fri 4" after the title of a tab holding another day's
-  /// note.
-  static String? _dayText(NoteTab tab) => switch (tab.day) {
-    final day? => ' · $day',
+  /// The muted " · Fri 4" or " · Pinned" after the title of a tab whose
+  /// note the list shows elsewhere than under the day.
+  static String? _listedText(NoteTab tab) => switch (tab.listedUnder) {
+    final place? => ' · $place',
     null => null,
   };
 
@@ -253,7 +253,7 @@ class _NoteTabRowState extends State<NoteTabRow> {
     };
     final days = {
       for (final tab in tabs)
-        if (NoteTabRow._dayText(tab) case final day?)
+        if (NoteTabRow._listedText(tab) case final day?)
           tab.id: textWidth(day, labelStyle),
     };
     double labelOf(NoteTab tab) =>
@@ -875,7 +875,7 @@ class _TabChipState extends State<_TabChip> {
 
   /// [title], then the muted day of a tab holding another day's note.
   Widget _withDay(Widget title, CalcPalette palette) =>
-      switch (NoteTabRow._dayText(widget.tab)) {
+      switch (NoteTabRow._listedText(widget.tab)) {
         final day? => Row(
           children: [
             Flexible(child: title),
@@ -909,7 +909,7 @@ class _TabChipState extends State<_TabChip> {
     return Semantics(
       button: true,
       selected: active,
-      label: [widget.tab.title, ?widget.tab.day].join(', '),
+      label: [widget.tab.title, ?widget.tab.listedUnder].join(', '),
       excludeSemantics: true,
       onTap: widget.onSelect,
       customSemanticsActions: {
@@ -1288,7 +1288,7 @@ class _FoldedTabRow extends StatelessWidget {
                   ),
                 ),
               ),
-              if (NoteTabRow._dayText(tab) case final day?)
+              if (NoteTabRow._listedText(tab) case final day?)
                 Text(
                   day,
                   maxLines: 1,

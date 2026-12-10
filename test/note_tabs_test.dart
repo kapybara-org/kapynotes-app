@@ -145,7 +145,7 @@ void main() {
         id: 't1',
         title: 'SnowSEO Issues and every other thing it has to say',
         icon: KapyIcons.noteOutlined,
-        day: 'Fri 4',
+        listedUnder: 'Fri 4',
       ),
     ]);
 
