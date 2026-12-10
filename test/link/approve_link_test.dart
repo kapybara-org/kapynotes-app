@@ -66,10 +66,15 @@ void main() {
 
   FakeApprovingLink link() => flows.approval;
 
-  Future<void> ask(WidgetTester tester, {LinkPeer peer = samsIphone}) async {
+  Future<void> ask(
+    WidgetTester tester, {
+    LinkPeer peer = samsIphone,
+    LinkVia via = LinkVia.theyScanned,
+  }) async {
     link().value = LinkView(
       phase: LinkPhase.asking,
       peer: peer,
+      via: via,
       code: link().value.code,
     );
     await tester.pumpAndSettle();
@@ -129,7 +134,11 @@ void main() {
         findsOneWidget,
       );
 
-      link().value = const LinkView(phase: LinkPhase.asking, peer: samsIphone);
+      link().value = const LinkView(
+        phase: LinkPhase.asking,
+        peer: samsIphone,
+        via: LinkVia.typed,
+      );
       await tester.pumpAndSettle();
       expect(
         find.text('Link the device whose code you typed?'),
@@ -241,7 +250,7 @@ void main() {
     ) async {
       const blank = LinkPeer(name: '\u202E\u200F \u0000', platform: 'Mac');
       await pumpPane(tester);
-      await ask(tester, peer: blank);
+      await ask(tester, peer: blank, via: LinkVia.theyTyped);
       expect(find.byKey(const ValueKey('link-prompt-says')), findsNothing);
       expect(
         find.text('Link the device that just typed this code?'),
@@ -305,7 +314,7 @@ void main() {
       tester,
     ) async {
       await pumpPane(tester, platform: TargetPlatform.linux);
-      await ask(tester, peer: samsMac);
+      await ask(tester, peer: samsMac, via: LinkVia.theyTyped);
       expect(
         find.text('Link the device that just typed this code?'),
         findsOneWidget,
@@ -455,7 +464,7 @@ void main() {
       expect(link().calls, ['scanned $fakeLinkUrl']);
       expect(find.text('Checking the code'), findsOneWidget);
 
-      await ask(tester, peer: samsMac);
+      await ask(tester, peer: samsMac, via: LinkVia.scanned);
       expect(find.byKey(const ValueKey('link-prompt')), findsOneWidget);
       expect(find.byType(Dialog), findsNothing);
       expect(find.text('Link the device you just scanned?'), findsOneWidget);

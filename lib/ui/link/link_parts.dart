@@ -8,53 +8,45 @@ import 'package:qr/qr.dart';
 
 import '../../core/screen_capture.dart';
 import '../../core/theme.dart';
+import '../../sync/link_api.dart' show cleanLinkName;
 import '../../sync/link_flow.dart';
 import '../app_logo.dart';
 import '../checklist_pie.dart';
-import '../untrusted_text.dart';
 
 /// The other device as the words name it: "Sam’s iPhone", or "your other
 /// device" before it is known. The name is whatever that device says, so it
-/// is shown only through [isolateUntrusted].
+/// shows only cleaned and inside an isolate.
 String linkPeerName(LinkPeer? peer) => _named(peer) ?? 'your other device';
 
 /// Capitalised for the start of a title.
 String linkPeerTitle(LinkPeer? peer) => _named(peer) ?? 'Your other device';
 
-String? _named(LinkPeer? peer) => switch (isolateUntrusted(peer?.name ?? '')) {
+String? _named(LinkPeer? peer) => switch (_isolated(peer?.name ?? '')) {
   '' => null,
   final name => name,
 };
 
-/// How this device met the code the other device holds.
-enum LinkMet {
-  /// This device scanned the other's code.
-  scanned,
-
-  /// This device typed the other's code.
-  typed,
-
-  /// The other device scanned this device's code.
-  shownScanned,
-
-  /// The other device typed this device's code.
-  shownTyped,
-}
+/// Text another device chose, cleaned and set in a first-strong isolate so
+/// it reads in its own direction without moving the words around it.
+String _isolated(String text) => switch (cleanLinkName(text)) {
+  '' => '',
+  final clean => '\u2068$clean\u2069',
+};
 
 /// The prompt's question. It names the device by the code the person just
 /// used, never by what that device says about itself.
-String linkPromptTitle(LinkMet met) => switch (met) {
-  LinkMet.scanned => 'Link the device you just scanned?',
-  LinkMet.typed => 'Link the device whose code you typed?',
-  LinkMet.shownScanned => 'Link the device that just scanned this code?',
-  LinkMet.shownTyped => 'Link the device that just typed this code?',
+String linkPromptTitle(LinkVia? via) => switch (via) {
+  LinkVia.scanned => 'Link the device you just scanned?',
+  LinkVia.typed => 'Link the device whose code you typed?',
+  LinkVia.theyTyped => 'Link the device that just typed this code?',
+  LinkVia.theyScanned || null => 'Link the device that just scanned this code?',
 };
 
 /// The quiet line under the prompt's question: what the device says it is.
 String? linkPromptSays(LinkPeer? peer) {
   final name = _named(peer);
   if (name == null) return null;
-  final platform = isolateUntrusted(peer!.platform);
+  final platform = _isolated(peer!.platform);
   return platform.isEmpty ? 'Says it’s $name' : 'Says it’s $name · $platform';
 }
 

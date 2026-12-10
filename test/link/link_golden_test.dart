@@ -205,6 +205,7 @@ void main() {
           link.value = LinkView(
             phase: LinkPhase.asking,
             peer: samsIphone,
+            via: LinkVia.theyScanned,
             code: link.value.code,
           );
         },
@@ -298,7 +299,11 @@ void main() {
             await tester.tap(find.text('Type a code instead'));
           },
           'prompt': (tester, link) async {
-            link.value = const LinkView(phase: LinkPhase.asking, peer: samsMac);
+            link.value = const LinkView(
+              phase: LinkPhase.asking,
+              peer: samsMac,
+              via: LinkVia.scanned,
+            );
           },
           'sent': (tester, link) async {
             link.value = const LinkView(phase: LinkPhase.done, peer: samsMac);

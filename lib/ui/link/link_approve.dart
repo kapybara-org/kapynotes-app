@@ -9,6 +9,7 @@ import '../../core/toast.dart';
 import '../../images/camera_capture.dart' show CameraPhone;
 import '../../sync/account.dart' show Account, AccountState;
 import '../../sync/link_flow.dart';
+import '../editor/editor_context_menu.dart' show kapyTextFieldMenu;
 import '../hidden_notes_gate.dart';
 import '../settings_rows.dart';
 import '../sharing_sheet.dart';
@@ -39,28 +40,21 @@ typedef LinkAnswer = ({bool link, bool copySettings});
 Future<LinkAnswer?> showLinkPrompt(
   BuildContext context, {
   required ApprovingLink link,
-  required LinkMet met,
   required DeviceAuthenticator authenticator,
 }) => showSheetOrDialog<LinkAnswer>(
   context,
-  builder: (asSheet) => _LinkPrompt(
-    link: link,
-    met: met,
-    asSheet: asSheet,
-    authenticator: authenticator,
-  ),
+  builder: (asSheet) =>
+      _LinkPrompt(link: link, asSheet: asSheet, authenticator: authenticator),
 );
 
 class _LinkPrompt extends StatefulWidget {
   const _LinkPrompt({
     required this.link,
-    required this.met,
     required this.asSheet,
     required this.authenticator,
   });
 
   final ApprovingLink link;
-  final LinkMet met;
   final bool asSheet;
   final DeviceAuthenticator authenticator;
 
@@ -109,7 +103,7 @@ class _LinkPromptState extends State<_LinkPrompt> {
     final p = context.palette;
     final phone = widget.asSheet;
     final peer = widget.link.value.peer;
-    final title = linkPromptTitle(widget.met);
+    final title = linkPromptTitle(widget.link.value.via);
     final says = linkPromptSays(peer);
     final settings = Semantics(
       toggled: _copySettings,
@@ -321,9 +315,6 @@ mixin _Approving<T extends StatefulWidget> on State<T> {
   DeviceAuthenticator get authenticator;
 
   late final ApprovingLink link = account.links!.approving();
-
-  /// How this device met the code: null while it shows its own.
-  LinkMet? met;
   bool _prompting = false;
   LinkView? _toasted;
 
@@ -361,11 +352,6 @@ mixin _Approving<T extends StatefulWidget> on State<T> {
     final answer = await showLinkPrompt(
       context,
       link: link,
-      met:
-          met ??
-          (linkPeerIsPhone(view.peer)
-              ? LinkMet.shownScanned
-              : LinkMet.shownTyped),
       authenticator: authenticator,
     );
     _prompting = false;
@@ -505,13 +491,11 @@ class _CodeCardState extends State<_CodeCard> with _Approving<_CodeCard> {
   @override
   void startOver() {
     _read = false;
-    met = null;
     unawaited(link.offer());
   }
 
   void _newCode() {
     setState(() => _read = false);
-    met = null;
     unawaited(link.offer());
   }
 
@@ -519,7 +503,6 @@ class _CodeCardState extends State<_CodeCard> with _Approving<_CodeCard> {
     final typed = _field.text.trim();
     if (typed.isEmpty || view.phase == LinkPhase.working) return;
     setState(() => _read = true);
-    met = LinkMet.typed;
     unawaited(link.readTyped(typed));
   }
 
@@ -740,6 +723,7 @@ class LinkCodeField extends StatelessWidget {
       textAlign: phone ? TextAlign.center : TextAlign.start,
       inputFormatters: const [_TypedCodeFormatter()],
       onSubmitted: (_) => onSubmitted(),
+      contextMenuBuilder: kapyTextFieldMenu,
       style: linkTypedStyle(p, size: phone ? 22 : 15),
       decoration: InputDecoration(
         hintText: 'K7QM 2XD9 T4RB',
@@ -874,7 +858,6 @@ class _LinkScanPageState extends State<LinkScanPage>
 
   Future<void> _scanned(String text) async {
     if (_found) return;
-    met = LinkMet.scanned;
     final ours = await link.readScanned(text);
     if (ours && mounted) setState(() => _found = true);
   }
@@ -882,7 +865,6 @@ class _LinkScanPageState extends State<LinkScanPage>
   void _submit() {
     final typed = _field.text.trim();
     if (typed.isEmpty || view.phase == LinkPhase.working) return;
-    met = LinkMet.typed;
     unawaited(link.readTyped(typed));
   }
 

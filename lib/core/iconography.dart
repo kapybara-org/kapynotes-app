@@ -759,35 +759,9 @@ class KapyIcons {
     HugeIcons.strokeRoundedUnfoldMore,
   );
 
-  /// Link a device: a laptop with a phone beside it, as the KAPY-201 boards
-  /// draw it. Hugeicons' own pairs carry sync arrows the row doesn't mean.
-  static const linkDeviceOutlined = KapyIconData(0xE109, [
-    [
-      'path',
-      {
-        'd': 'M4 15V6.5A1.5 1.5 0 0 1 5.5 5h11A1.5 1.5 0 0 1 18 6.5V8',
-        ..._stroke,
-      },
-    ],
-    [
-      'path',
-      {'d': 'M2 18h10', ..._stroke},
-    ],
-    [
-      'path',
-      {
-        'd':
-            'M15.5 10h4A1.5 1.5 0 0 1 21 11.5v8a1.5 1.5 0 0 1-1.5 1.5h-4A1.5 '
-            '1.5 0 0 1 14 19.5v-8A1.5 1.5 0 0 1 15.5 10Z',
-        ..._stroke,
-      },
-    ],
-  ]);
-
-  static const _stroke = {
-    'stroke': 'currentColor',
-    'strokeWidth': '1.5',
-    'strokeLinecap': 'round',
-    'strokeLinejoin': 'round',
-  };
+  /// Link a device: a laptop with a phone beside it.
+  static const linkDeviceOutlined = KapyIconData(
+    0xE109,
+    HugeIcons.strokeRoundedLaptopPhoneSync,
+  );
 }
