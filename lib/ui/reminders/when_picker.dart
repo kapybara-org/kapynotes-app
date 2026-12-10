@@ -20,9 +20,18 @@ import 'reminder_time.dart';
 /// an empty hour, which takes a title and is added.
 enum WhenFor { note, task, added }
 
-/// What [WhenPicker] saves: a day, a minute after midnight on it, whether it
-/// reminds, and for [WhenFor.added] the title typed.
-typedef WhenChoice = ({DateTime day, int minute, bool alert, String? title});
+/// What [WhenPicker] saves: what the time is for, a day, a minute after
+/// midnight on it, and whether it reminds. Something added from an empty
+/// hour is a [WhenFor.task] or a [WhenFor.note], as its switch was left,
+/// and carries the title typed; anything else keeps the picker's own kind
+/// and no title.
+typedef WhenChoice = ({
+  WhenFor kind,
+  DateTime day,
+  int minute,
+  bool alert,
+  String? title,
+});
 
 /// When (F08): the one control that gives a note or a task a time, and
 /// gives an empty hour something new. A Day row (Today, Tomorrow, the day
@@ -98,6 +107,7 @@ class _WhenPickerState extends State<WhenPicker> {
   late bool _alert;
   bool _wheel = false;
   bool _month = false;
+  WhenFor _adding = WhenFor.task;
   late final TextEditingController _typed;
   final TextEditingController _title = TextEditingController();
   final FocusNode _fieldFocus = FocusNode();
@@ -178,6 +188,7 @@ class _WhenPickerState extends State<WhenPicker> {
     }
     if (_alert) widget.askPermission();
     widget.onSave((
+      kind: _adds ? _adding : widget.kind,
       day: _day,
       minute: minute,
       alert: _alert,
@@ -370,6 +381,23 @@ class _WhenPickerState extends State<WhenPicker> {
     );
   }
 
+  /// What something new from an empty hour becomes: a task, or a note.
+  Widget _addingRow() => Wrap(
+    spacing: 6,
+    children: [
+      for (final (kind, label) in const [
+        (WhenFor.task, 'Task'),
+        (WhenFor.note, 'Note'),
+      ])
+        _chip(
+          key: ValueKey('when-add-${kind.name}'),
+          label: label,
+          lit: kind == _adding,
+          onTap: () => setState(() => _adding = kind),
+        ),
+    ],
+  );
+
   Widget _timeChips() {
     final phone = _phone;
     final custom = _wheel || !reminderPresets.contains(_minute);
@@ -544,10 +572,15 @@ class _WhenPickerState extends State<WhenPicker> {
     );
   }
 
-  /// The words on the main button: Add for something new; on a phone, a
-  /// new reminder says what will happen; everything else is Save.
+  /// The words on the main button: something new says when it is added,
+  /// as does a phone's new reminder; everything else is Save.
   String get _saveLabel {
-    if (_adds) return 'Add';
+    if (_adds) {
+      final minute = _picked;
+      return minute == null
+          ? 'Add'
+          : 'Add ${reminderWhen(_day, minute, today: _today, midSentence: true)}';
+    }
     if (_phone && widget.current == null && _alert) {
       return 'Remind me '
           '${reminderWhen(_day, _minute, today: _today, midSentence: true)}';
@@ -611,6 +644,8 @@ class _WhenPickerState extends State<WhenPicker> {
                 tabular: false,
                 hint: 'Title',
               ),
+              const SizedBox(height: 10),
+              _addingRow(),
             ],
             const SizedBox(height: 18),
             section('Day', _dayRow()),
@@ -694,6 +729,7 @@ class _WhenPickerState extends State<WhenPicker> {
           tabular: false,
           hint: 'Title',
         ),
+      if (_adds) _addingRow(),
       section('Day', [_dayRow()]),
       section('Time', [
         _field(
@@ -720,12 +756,20 @@ class _WhenPickerState extends State<WhenPicker> {
                 style: _button(filled: false, height: 30),
                 child: const Text('Remove'),
               ),
-            const Spacer(),
-            FilledButton(
-              key: const ValueKey('when-save'),
-              onPressed: _ready ? _save : null,
-              style: _button(filled: true, height: 30),
-              child: Text(_saveLabel),
+            Expanded(
+              child: Align(
+                alignment: AlignmentDirectional.centerEnd,
+                child: FilledButton(
+                  key: const ValueKey('when-save'),
+                  onPressed: _ready ? _save : null,
+                  style: _button(filled: true, height: 30),
+                  child: Text(
+                    _saveLabel,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ),
             ),
           ],
         ),

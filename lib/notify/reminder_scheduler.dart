@@ -107,6 +107,10 @@ class ReminderScheduler {
   /// the app keeps the schedule.
   List<({Reminder reminder, DateTime at})> _kept = const [];
 
+  /// The meeting reminders this run showed itself: kept in memory, as the
+  /// meetings are, and never written with [_shownKey].
+  final Set<String> _meetingsShown = {};
+
   String? _zoneSeen;
   DateTime? _wallSeen;
   Stopwatch _awake = clock.stopwatch();
@@ -253,7 +257,10 @@ class ReminderScheduler {
         ),
       );
     }
-    _store.put(_planKey, [for (final p in wanted) p.reminder.toJson()]);
+    _store.put(_planKey, [
+      for (final p in wanted)
+        if (p.reminder.kind != ReminderKind.meeting) p.reminder.toJson(),
+    ]);
   }
 
   void _lookEachMinute() {
@@ -287,8 +294,13 @@ class ReminderScheduler {
     var changed = false;
     for (final (:reminder, :at) in _kept) {
       if (at.isAfter(now)) break;
-      if (!at.isAfter(reach) || shown.containsKey(reminder.key)) continue;
-      shown[reminder.key] = at.millisecondsSinceEpoch;
+      final meeting = reminder.kind == ReminderKind.meeting;
+      if (!at.isAfter(reach) ||
+          shown.containsKey(reminder.key) ||
+          (meeting && !_meetingsShown.add(reminder.key))) {
+        continue;
+      }
+      if (!meeting) shown[reminder.key] = at.millisecondsSinceEpoch;
       final late = now.difference(at) > _lateAfter;
       final ok = await _quietly('show', () async {
         await host.show(
@@ -300,9 +312,10 @@ class ReminderScheduler {
         return true;
       });
       if (ok == true) {
-        changed = true;
+        changed = !meeting || changed;
       } else {
         shown.remove(reminder.key);
+        _meetingsShown.remove(reminder.key);
       }
     }
     final forgotten = reach.subtract(lateReminderReach).millisecondsSinceEpoch;

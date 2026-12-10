@@ -13,6 +13,7 @@ typedef MenuBarWindowActions = ({
   ValueChanged<String> openNewNote,
   VoidCallback openTasks,
   ValueChanged<String> openTask,
+  ValueChanged<String> openMeeting,
   VoidCallback find,
   VoidCallback newTask,
   VoidCallback openSettings,

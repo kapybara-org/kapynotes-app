@@ -756,6 +756,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       openNewNote: _openNewNote,
       openTasks: () => _showSpace(LibrarySpace.tasks),
       openTask: _openTask,
+      openMeeting: _openMeeting,
       find: () => unawaited(_openCommandMenu()),
       newTask: _newTask,
       openSettings: _showSettings,
@@ -2885,13 +2886,32 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     _taskController?.requestSheet(taskId);
   }
 
-  /// A phone's tapped reminder, once the page is up: its note, or Tasks with
-  /// the task's Details.
+  /// Opens or starts the note for the meeting [meetingId] names, as a tapped
+  /// meeting-start reminder asks: the meeting note flow's entry point. Until
+  /// the calendar's flow takes it, it shows today's notes, the day the
+  /// meeting is on.
+  void _openMeeting(String meetingId) {
+    if (_onPhone) {
+      _showHome(tasks: false);
+    } else {
+      _showSpace(LibrarySpace.notes);
+    }
+    _pickDay(_todayShown, const []);
+  }
+
+  /// A phone's tapped reminder, once the page is up: its note, Tasks with
+  /// the task's Details, or its meeting's note.
   void _openReminderTap() {
     final tap = mounted ? widget.reminderTaps?.take() : null;
     if (tap == null) return;
-    if (tap.kind == ReminderKind.note) return _openTaskNote(tap.noteId);
-    _openTask(tap.recordId);
+    switch (tap.kind) {
+      case ReminderKind.note:
+        _openTaskNote(tap.noteId);
+      case ReminderKind.task:
+        _openTask(tap.recordId);
+      case ReminderKind.meeting:
+        _openMeeting(tap.recordId);
+    }
   }
 
   /// Opens a note made outside the page, as the menu bar panel's capture field

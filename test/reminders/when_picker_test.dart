@@ -207,6 +207,7 @@ void main() {
         await tester.pump();
         expect(calls.order, ['ask', 'save']);
         expect(calls.saved.single, (
+          kind: WhenFor.note,
           day: today,
           minute: 1080,
           alert: true,
@@ -280,9 +281,8 @@ void main() {
         );
       }, variant: variant);
 
-      testWidgets('an empty hour takes a title, starts on its hour and adds', (
-        tester,
-      ) async {
+      testWidgets('an empty hour takes a title, starts on its hour and adds '
+          'a task', (tester) async {
         final calls = await pumpWhen(
           tester,
           phone: phone,
@@ -291,8 +291,10 @@ void main() {
           opensAt: (day: today, minute: 15 * 60),
         );
         expect(find.byKey(const ValueKey('when-title')), findsOneWidget);
-        expect(find.text('Add'), findsOneWidget);
+        expect(find.text('Add today at 15:00'), findsOneWidget);
         expect(find.byKey(removeButton), findsNothing);
+        expect(lit(tester, const ValueKey('when-add-task')), isTrue);
+        expect(lit(tester, const ValueKey('when-add-note')), isFalse);
         expect(lit(tester, day(today)), isTrue);
         expect(lit(tester, time(900)), isTrue);
         expect(enabled(tester, saveButton), isFalse, reason: 'no title yet');
@@ -308,10 +310,49 @@ void main() {
         await tester.pump();
         expect(calls.order, ['ask', 'save']);
         expect(calls.saved.single, (
+          kind: WhenFor.task,
           day: today,
           minute: 900,
           alert: true,
           title: 'Call the bank',
+        ));
+      }, variant: variant);
+
+      testWidgets('switched to Note, an empty hour adds a note, and its '
+          'button names the day and time picked', (tester) async {
+        final calls = await pumpWhen(
+          tester,
+          phone: phone,
+          kind: WhenFor.added,
+          dated: false,
+          opensAt: (day: today, minute: 15 * 60),
+        );
+        await tester.tap(find.byKey(const ValueKey('when-add-note')));
+        await tester.pump();
+        expect(lit(tester, const ValueKey('when-add-note')), isTrue);
+        expect(lit(tester, const ValueKey('when-add-task')), isFalse);
+        await tester.tap(find.byKey(day(thursday)));
+        await tester.tap(find.byKey(time(1080)));
+        await tester.tap(find.byKey(remindRow));
+        await tester.pump();
+        expect(find.text('Add tomorrow at 18:00'), findsOneWidget);
+        await tester.enterText(
+          find.descendant(
+            of: find.byKey(const ValueKey('when-title')),
+            matching: find.byType(TextField),
+          ),
+          'Plan the offsite',
+        );
+        await tester.pump();
+        await tester.tap(find.byKey(saveButton));
+        await tester.pump();
+        expect(calls.order, ['save'], reason: 'no reminder, so no asking');
+        expect(calls.saved.single, (
+          kind: WhenFor.note,
+          day: thursday,
+          minute: 1080,
+          alert: false,
+          title: 'Plan the offsite',
         ));
       }, variant: variant);
 

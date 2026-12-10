@@ -20,7 +20,9 @@ const Duration lateReminderReach = Duration(hours: 12);
 const String hiddenReminderTitle = 'Reminder';
 const String hiddenReminderBody = 'From a hidden note';
 
-enum ReminderKind { note, task }
+/// What a reminder reminds of: a note's time, a task's, or a meeting
+/// starting (MeetingReminders), which lives in memory alone and has no note.
+enum ReminderKind { note, task, meeting }
 
 /// One reminder: what it reminds of, when on the person's own clock, and the
 /// words its notification shows.
@@ -43,6 +45,7 @@ class Reminder {
   final String recordId;
 
   /// The note it opens: the note itself, or the one the task lives in.
+  /// Empty for a meeting, whose note the meeting note flow finds or starts.
   final String noteId;
 
   /// The calendar day and the minute of it, in the person's own time wherever

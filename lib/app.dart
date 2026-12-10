@@ -781,8 +781,14 @@ class _KapyNotesAppState extends State<KapyNotesApp>
     final tap = taps.take()!;
     unawaited(
       integration.openInWindow((window) {
-        if (tap.kind == ReminderKind.note) return window.openNote(tap.noteId);
-        window.openTask(tap.recordId);
+        switch (tap.kind) {
+          case ReminderKind.note:
+            window.openNote(tap.noteId);
+          case ReminderKind.task:
+            window.openTask(tap.recordId);
+          case ReminderKind.meeting:
+            window.openMeeting(tap.recordId);
+        }
       }),
     );
   }
