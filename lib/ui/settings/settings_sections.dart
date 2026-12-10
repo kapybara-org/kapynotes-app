@@ -15,6 +15,7 @@ enum SettingsSection {
   privacy,
   account,
   sharing,
+  linkDevice,
   about,
 }
 
@@ -30,6 +31,7 @@ extension SettingsSectionCopy on SettingsSection {
     SettingsSection.privacy => 'Privacy & data',
     SettingsSection.account => 'Account & sync',
     SettingsSection.sharing => 'Sharing',
+    SettingsSection.linkDevice => 'Link a device',
     SettingsSection.about => 'About',
   };
 
@@ -55,6 +57,13 @@ extension SettingsSectionCopy on SettingsSection {
     ],
     SettingsSection.account => const ['profile', 'plan', 'sign in', 'devices'],
     SettingsSection.sharing => const ['people', 'invite', 'share'],
+    SettingsSection.linkDevice => const [
+      'new phone',
+      'new computer',
+      'sign in',
+      'scan',
+      'code',
+    ],
     SettingsSection.about => const ['about & updates', 'version', 'update'],
   };
 
@@ -77,6 +86,7 @@ extension SettingsSectionCopy on SettingsSection {
     SettingsSection.privacy => 'Permissions, Hidden Notes, backup',
     SettingsSection.account => 'Plan, sync, devices, security',
     SettingsSection.sharing => 'The people you share notes with',
+    SettingsSection.linkDevice => 'Sign in on a new phone or computer',
     SettingsSection.about => 'Version and updates',
   };
 
@@ -92,6 +102,7 @@ extension SettingsSectionCopy on SettingsSection {
     SettingsSection.privacy => KapyIcons.lockRounded,
     SettingsSection.account => KapyIcons.accountCircleOutlined,
     SettingsSection.sharing => KapyIcons.groupOutlined,
+    SettingsSection.linkDevice => KapyIcons.linkDeviceOutlined,
     SettingsSection.about => KapyIcons.infoOutlined,
   };
 
@@ -107,6 +118,7 @@ extension SettingsSectionCopy on SettingsSection {
     SettingsSection.privacy => KapyIcons.shieldOutlined,
     SettingsSection.account => KapyIcons.cloudRounded,
     SettingsSection.sharing => KapyIcons.groupOutlined,
+    SettingsSection.linkDevice => KapyIcons.linkDeviceOutlined,
     SettingsSection.about => KapyIcons.infoOutlined,
   };
 }
@@ -136,7 +148,11 @@ const settingsGroups = <({String label, List<SettingsSection> sections})>[
   ),
   (
     label: 'People and updates',
-    sections: [SettingsSection.sharing, SettingsSection.about],
+    sections: [
+      SettingsSection.sharing,
+      SettingsSection.linkDevice,
+      SettingsSection.about,
+    ],
   ),
 ];
 

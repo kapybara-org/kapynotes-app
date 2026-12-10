@@ -216,6 +216,16 @@ dependencies:
   # Registered on macOS and Android too, and never called there.
   purchases_flutter: ^10.12.0
   device_info_plus: ^13.3.0
+  # Link a device: drawing the square code a new device shows. Pure Dart, on
+  # every platform, BSD-3-Clause. Already in the build through another
+  # package; named here because this is a direct use.
+  qr: ^3.0.2
+  # Link a device: reading a square code from a phone's camera frames, on the
+  # phone itself. A pure-Dart port of ZXing, BSD-3-Clause, with no native
+  # code and nothing that reaches the network (unlike mobile_scanner, whose
+  # Android side sends ML Kit's usage to Google). Only phones build the
+  # scanner; computers show codes and never scan.
+  zxing2: ^0.2.4
 # The Apple halves of sherpa_onnx carry a 26 MB (iOS) or 56 MB (macOS) native
 # library the app never uses there: Apple's own on-device recogniser does the
 # job. These stand-ins have no native code. See packages/apple_stubs/README.md.

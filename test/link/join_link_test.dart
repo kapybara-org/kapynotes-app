@@ -1,0 +1,412 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:kapy_notes/sync/link_flow.dart';
+import 'package:kapy_notes/ui/link/link_join.dart';
+import 'package:kapy_notes/ui/link/link_parts.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../test_fonts.dart';
+import 'fake_link_flows.dart';
+import 'link_harness.dart';
+
+/// The new device's linking screens, every state through a fake link.
+void main() {
+  setUpAll(loadTestFonts);
+
+  late FakeJoiningLink link;
+  late List<String> said;
+
+  setUp(() {
+    link = FakeJoiningLink();
+    said = [];
+  });
+
+  Future<void> pumpJoin(
+    WidgetTester tester, {
+    required bool phone,
+    bool free = false,
+  }) => pumpLinkScreen(
+    tester,
+    JoinLinkScreen(
+      link: link,
+      onBack: () => said.add('back'),
+      onFinished: (settings) => said.add('finished settings=$settings'),
+      freePlan: () => free,
+    ),
+    platform: phone ? TargetPlatform.iOS : TargetPlatform.macOS,
+  );
+
+  group('a new computer', () {
+    testWidgets('shows its code with one line and the time left, and '
+        '"Linking from a computer?" swaps in the typed code', (tester) async {
+      await pumpJoin(tester, phone: false);
+      await tester.pumpAndSettle();
+      expect(link.calls, ['show']);
+      expect(link.shown, isTrue);
+      expect(
+        find.text(
+          'In Kapy Notes on your phone, open Settings › Link a device and '
+          'scan this code',
+        ),
+        findsOneWidget,
+      );
+      expect(find.byType(LinkCodeTile), findsOneWidget);
+      expect(find.byType(LinkTimePie), findsOneWidget);
+      expect(find.byKey(const ValueKey('onboarding-window')), findsOneWidget);
+
+      await tester.tap(find.text('Linking from a computer?'));
+      await tester.pumpAndSettle();
+      expect(
+        find.text(
+          'In Kapy Notes on your other computer, open Settings › Link a '
+          'device and type this code',
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('K7QM 2XD9 T4RB'), findsOneWidget);
+      expect(find.byType(LinkTimePie), findsNothing);
+
+      await tester.tap(find.text('Show the square code'));
+      await tester.pumpAndSettle();
+      expect(find.byType(LinkCodeTile), findsOneWidget);
+      // The same code, not a new one.
+      expect(link.calls, ['show']);
+    });
+
+    testWidgets('a code that ran out dims, and offers a new one', (
+      tester,
+    ) async {
+      await pumpJoin(tester, phone: false);
+      await tester.pumpAndSettle();
+      link.value = LinkView(
+        phase: LinkPhase.failed,
+        failure: LinkFailure.ranOut,
+        code: link.value.code,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('This code ran out'), findsOneWidget);
+      expect(
+        tester.widget<LinkCodeTile>(find.byType(LinkCodeTile)).dimmed,
+        isTrue,
+      );
+      await tester.tap(find.text('Show a new code'));
+      await tester.pumpAndSettle();
+      expect(link.calls, ['show', 'show']);
+      expect(find.text('This code ran out'), findsNothing);
+    });
+
+    testWidgets('once read, the code fades and it waits for the phone, '
+        'saying when it can\'t reach it', (tester) async {
+      await pumpJoin(tester, phone: false);
+      await tester.pumpAndSettle();
+      final code = link.value.code;
+      link.value = LinkView(
+        phase: LinkPhase.claimed,
+        code: code,
+        peer: samsIphone,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Waiting for Sam’s iPhone'), findsOneWidget);
+      expect(
+        tester.widget<LinkCodeTile>(find.byType(LinkCodeTile)).dimmed,
+        isTrue,
+      );
+      expect(find.textContaining('Can’t reach it yet'), findsNothing);
+      link.value = LinkView(
+        phase: LinkPhase.claimed,
+        code: code,
+        peer: samsIphone,
+        unreachable: true,
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Can’t reach it yet. Is it online with Kapy Notes open?'),
+        findsOneWidget,
+      );
+      // Still waiting: no button, and Back is the way out.
+      expect(find.byKey(const ValueKey('link-failure-action')), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('link-back')));
+      await tester.pumpAndSettle();
+      expect(link.calls.last, 'cancel');
+      expect(said, ['back']);
+    });
+  });
+
+  group('a new phone', () {
+    testWidgets('opens on the camera; a code it reads is checked', (
+      tester,
+    ) async {
+      fakeCamera(fakeLinkUrl);
+      await pumpJoin(tester, phone: true);
+      await tester.pumpAndSettle();
+      expect(link.calls, isEmpty);
+      expect(
+        find.text(
+          'In Kapy Notes on your computer, open Settings › Link a device and '
+          'point your camera at the code',
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('Show a code'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('fake-scan')));
+      await tester.pumpAndSettle();
+      expect(link.calls, ['scanned $fakeLinkUrl']);
+      expect(find.text('Checking the code'), findsOneWidget);
+
+      link.value = const LinkView(phase: LinkPhase.claimed, peer: samsMac);
+      await tester.pumpAndSettle();
+      expect(find.text('Waiting for Sam’s MacBook Air'), findsOneWidget);
+    });
+
+    testWidgets('a code that isn\'t Kapy Notes\' leaves the camera looking', (
+      tester,
+    ) async {
+      fakeCamera('https://example.com');
+      await pumpJoin(tester, phone: true);
+      await tester.tap(find.byKey(const ValueKey('fake-scan')));
+      await tester.pumpAndSettle();
+      expect(find.text('Checking the code'), findsNothing);
+    });
+
+    testWidgets('"Show a code" shows one, with "Linking from a computer?"', (
+      tester,
+    ) async {
+      fakeCamera(fakeLinkUrl);
+      await pumpJoin(tester, phone: true);
+      await tester.tap(find.text('Show a code'));
+      await tester.pumpAndSettle();
+      expect(link.calls, ['show']);
+      expect(
+        find.text(
+          'In Kapy Notes on your other phone, open Settings › Link a device '
+          'and scan this code',
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('Linking from a computer?'));
+      await tester.pumpAndSettle();
+      expect(
+        find.text(
+          'In Kapy Notes on your computer, open Settings › Link a device and '
+          'type this code',
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('with the camera off, it asks for it and still offers a code', (
+      tester,
+    ) async {
+      fakeCamera(fakeLinkUrl);
+      await pumpJoin(tester, phone: true);
+      await tester.tap(find.byKey(const ValueKey('fake-camera-off')));
+      await tester.pumpAndSettle();
+      expect(find.text('Allow the camera to scan'), findsOneWidget);
+      expect(
+        find.text('Kapy Notes uses it only on this screen'),
+        findsOneWidget,
+      );
+      expect(find.text('Open Settings'), findsOneWidget);
+      await tester.tap(find.text('Show a code'));
+      await tester.pumpAndSettle();
+      expect(link.calls, ['show']);
+    });
+
+    testWidgets('with no camera, it opens straight to a code', (tester) async {
+      fakeCamera(fakeLinkUrl);
+      await pumpJoin(tester, phone: true);
+      await tester.tap(find.byKey(const ValueKey('fake-no-camera')));
+      await tester.pumpAndSettle();
+      expect(link.calls, ['show']);
+      expect(find.byType(LinkCodeTile), findsOneWidget);
+    });
+  });
+
+  group('progress', () {
+    testWidgets('only the step in progress has words, each shows for at '
+        'least 450 ms, and All set comes after the last tick', (tester) async {
+      fakeCamera(fakeLinkUrl);
+      await pumpJoin(tester, phone: true);
+      const steps = [
+        LinkStep.signingIn,
+        LinkStep.unlocking,
+        LinkStep.notes,
+        LinkStep.settings,
+      ];
+      link.value = const LinkView(
+        phase: LinkPhase.progressing,
+        peer: samsMac,
+        steps: steps,
+        step: LinkStep.signingIn,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Linking to Sam’s MacBook Air'), findsOneWidget);
+      expect(find.text('Signing in'), findsOneWidget);
+      for (final other in ['Unlocking your notes', 'Bringing your notes']) {
+        expect(find.text(other), findsNothing);
+      }
+      expect(find.byType(LinkStepMarks), findsOneWidget);
+
+      // The link races to the end; the screen doesn't.
+      link.value = const LinkView(
+        phase: LinkPhase.done,
+        peer: samsMac,
+        steps: steps,
+      );
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text('Signing in'), findsOneWidget);
+      await tester.pump(const Duration(milliseconds: 200));
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(find.text('Unlocking your notes'), findsOneWidget);
+      expect(find.text('All set'), findsNothing);
+      await pace(tester);
+      await tester.pumpAndSettle();
+      expect(find.text('All set'), findsOneWidget);
+      expect(find.text('Your notes are still arriving'), findsOneWidget);
+
+      link.value = const LinkView(
+        phase: LinkPhase.done,
+        peer: samsMac,
+        steps: steps,
+        notesProgress: 1,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Your notes are all here'), findsOneWidget);
+
+      await tester.tap(find.text('Continue'));
+      expect(said, ['finished settings=true']);
+    });
+
+    testWidgets('without settings, three marks and Make it yours stays', (
+      tester,
+    ) async {
+      await pumpJoin(tester, phone: false);
+      link.value = const LinkView(
+        phase: LinkPhase.done,
+        peer: samsIphone,
+        steps: [LinkStep.signingIn, LinkStep.unlocking, LinkStep.notes],
+      );
+      await tester.pump();
+      expect(find.byKey(const ValueKey('link-step-settings')), findsNothing);
+      await pace(tester);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Continue'));
+      expect(said, ['finished settings=false']);
+    });
+
+    testWidgets('on Free, All set says the notes stay on each device', (
+      tester,
+    ) async {
+      await pumpJoin(tester, phone: false, free: true);
+      link.value = const LinkView(
+        phase: LinkPhase.done,
+        peer: samsIphone,
+        steps: [LinkStep.signingIn, LinkStep.unlocking],
+      );
+      await pace(tester);
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Your notes stay on each device on Free'),
+        findsOneWidget,
+      );
+    });
+  });
+
+  group('every failure says one title, one line and one action', () {
+    final cases = <LinkFailure, (String, String?, String)>{
+      LinkFailure.noAnswer: (
+        'Sam’s MacBook Air didn’t answer',
+        'Nothing was shared',
+        'Try again',
+      ),
+      LinkFailure.declined: (
+        'Sam’s MacBook Air said no',
+        'Nothing was shared',
+        'Try again',
+      ),
+      LinkFailure.notCollected: ('This link ran out', null, 'Start again'),
+      LinkFailure.offline: (
+        'You’re offline',
+        'Connect to link this device',
+        'Try again',
+      ),
+      LinkFailure.didntMatch: (
+        'This code didn’t match',
+        'Nothing was linked',
+        'Start again',
+      ),
+      LinkFailure.twoDevices: (
+        'Two devices tried this code',
+        'Nothing was linked',
+        'Show a new code',
+      ),
+      LinkFailure.lockChanged: (
+        'Your notes’ lock changed on another device',
+        'Nothing was linked',
+        'Start again',
+      ),
+      LinkFailure.other: (
+        'Something went wrong',
+        'Nothing was shared',
+        'Try again',
+      ),
+    };
+    for (final MapEntry(key: failure, value: (title, line, action))
+        in cases.entries) {
+      testWidgets(failure.name, (tester) async {
+        fakeCamera(fakeLinkUrl);
+        await pumpJoin(tester, phone: true);
+        link.value = LinkView(
+          phase: LinkPhase.failed,
+          failure: failure,
+          peer: samsMac,
+        );
+        await tester.pumpAndSettle();
+        expect(find.text(title), findsOneWidget);
+        if (line != null) expect(find.text(line), findsOneWidget);
+        expect(find.text(action), findsOneWidget);
+        await tester.tap(find.text(action));
+        await tester.pumpAndSettle();
+        if (action == 'Show a new code') {
+          expect(link.calls, ['show']);
+        } else {
+          // Back to the camera, which reads the next code.
+          expect(find.text(title), findsNothing);
+          expect(find.text('Show a code'), findsOneWidget);
+        }
+      });
+    }
+  });
+
+  testWidgets('no word on any screen is a technical one', (tester) async {
+    for (final failure in LinkFailure.values) {
+      final words = joiningFailureWords(failure, samsMac);
+      final approving = approvingFailureWords(failure, samsMac, scanned: true);
+      for (final text in [
+        words.title,
+        ?words.line,
+        words.action,
+        approving.title,
+        ?approving.line,
+        approving.action,
+        ?approvingFailureToast(failure),
+      ]) {
+        for (final banned in const [
+          'passphrase',
+          'token',
+          'key',
+          'encryption',
+          'QR',
+          'E2E',
+        ]) {
+          expect(
+            text.toLowerCase().contains(banned.toLowerCase()),
+            isFalse,
+            reason: '$text has $banned',
+          );
+        }
+        // Short strings carry no full stop.
+        expect(text.endsWith('.'), isFalse, reason: text);
+      }
+    }
+  });
+}

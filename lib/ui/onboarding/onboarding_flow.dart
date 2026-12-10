@@ -25,6 +25,9 @@ import '../settings_rows.dart' show SettingsSwitch;
 import '../editor/editor_context_menu.dart' show kapyTextFieldMenu;
 import '../import/import_notes.dart' show showImportNotes;
 import '../theme_cards.dart';
+import '../link/link_join.dart';
+import '../link/link_parts.dart';
+import '../../sync/link_flow.dart' show JoiningLink;
 import 'onboarding_art.dart';
 
 /// The first-run steps, in order. Each is left out where it has nothing to
@@ -129,6 +132,66 @@ class _FirstRunStepsState extends State<FirstRunSteps> {
   Widget build(BuildContext context) => widget.child;
 }
 
+/// A flat fill one step off the window, never a gradient or a tint: the
+/// first-run steps' picture panel.
+Color onboardingPanel(CalcPalette p, bool dark) => dark
+    ? Color.lerp(p.sidebarBackground, p.cardBackground, 0.5)!
+    : p.controlBackground;
+
+/// The first-run window on a computer, 960 by 600 at most: [visual] in the
+/// panel on the left, and [child], the words and actions, beside it.
+class OnboardingWindow extends StatelessWidget {
+  const OnboardingWindow({
+    super.key,
+    required this.visual,
+    required this.child,
+  });
+
+  final Widget visual;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 960, maxHeight: 600),
+        child: Material(
+          key: const ValueKey('onboarding-window'),
+          color: p.sidebarBackground,
+          borderRadius: BorderRadius.circular(AppRadii.surface),
+          clipBehavior: Clip.antiAlias,
+          child: Padding(
+            padding: const EdgeInsets.all(8),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                SizedBox(
+                  width: 432,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: onboardingPanel(p, dark),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Center(child: visual),
+                  ),
+                ),
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(32, 6, 24, 20),
+                    child: child,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class OnboardingFlow extends StatefulWidget {
   const OnboardingFlow({
     super.key,
@@ -153,6 +216,10 @@ class OnboardingFlow extends StatefulWidget {
 
 enum _SignIn { password, email, code }
 
+/// "I already have an account": the choice of how, then linking with the
+/// other device.
+enum _Way { choice, device }
+
 class _OnboardingFlowState extends State<OnboardingFlow> {
   OnboardingStep _step = OnboardingStep.welcome;
   bool _forward = true;
@@ -164,6 +231,18 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
   /// Desktop Pro buys on the web as an account, so a press there while signed
   /// out goes to the sign-in step and comes straight back after it.
   bool _proAfterSignIn = false;
+
+  /// Where "I already have an account" has led, or null on the steps.
+  _Way? _way;
+
+  /// The email form was reached from the choice, so Back returns there.
+  bool _emailFromChoice = false;
+  JoiningLink? _joining;
+
+  /// Signed in by linking: All set already said what Welcome back would,
+  /// and Make it yours is left out once settings came across.
+  bool _linked = false;
+  bool _settingsCame = false;
 
   /// Whether the account was signed out when the steps began. A device signed
   /// in already has nothing to sign in to.
@@ -212,14 +291,14 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
     final offerPro = billing != null && billing.canPurchase && !billing.hasPro;
     return [
       OnboardingStep.welcome,
-      if (_offerSignIn) OnboardingStep.account,
-      OnboardingStep.appearance,
+      if (_offerSignIn && !_linked) OnboardingStep.account,
+      if (!_settingsCame) OnboardingStep.appearance,
       if (!_returning) OnboardingStep.import,
       if (!_returning && widget.kapyAi != null) OnboardingStep.kapyAi,
       // Kept while it is on screen, so buying Pro there does not pull the
       // step out from under the press.
       if (offerPro || _step == OnboardingStep.pro) OnboardingStep.pro,
-      OnboardingStep.done,
+      if (!_linked) OnboardingStep.done,
     ];
   }
 
@@ -232,6 +311,7 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
         state != AccountState.signedOut &&
         state != AccountState.restoring;
     if (!signedIn || !mounted) return _refresh();
+    _emailFromChoice = false;
     // A new account still has to choose its name; any other state belongs
     // to an account that was there before this device. Steps already
     // passed keep the list they were passed with, so a restore that lands
@@ -270,12 +350,56 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
   }
 
   void _back() {
+    if (_way != null) {
+      return setState(() => _way = _way == _Way.device ? _Way.choice : null);
+    }
+    if (_step == OnboardingStep.account && _emailFromChoice) {
+      _emailFromChoice = false;
+      _go(OnboardingStep.welcome, forward: false);
+      return setState(() => _way = _Way.choice);
+    }
     final steps = _steps;
     final at = steps.indexOf(_step);
     if (at > 0) _go(steps[at - 1], forward: false);
   }
 
-  bool get _hasBack => _steps.indexOf(_step) > 0;
+  bool get _hasBack => _way != null || _steps.indexOf(_step) > 0;
+
+  /// Esc leaves the steps, except along "I already have an account", where
+  /// it goes back.
+  void _escape() =>
+      _way != null || _emailFromChoice ? _back() : widget.onFinish();
+
+  bool get _canLink => _account?.links != null;
+
+  void _haveAccount() {
+    if (_canLink) return setState(() => _way = _Way.choice);
+    _go(OnboardingStep.account, forward: true);
+  }
+
+  void _withDevice() => setState(() {
+    _joining = _account!.links!.joining();
+    _way = _Way.device;
+  });
+
+  void _withEmail() {
+    setState(() {
+      _way = null;
+      _emailFromChoice = true;
+    });
+    _go(OnboardingStep.account, forward: true);
+  }
+
+  /// Continue on All set: on to what's left, or into the app.
+  void _linkFinished(bool settingsCame) {
+    setState(() {
+      _way = null;
+      _linked = true;
+      _returning = true;
+      _settingsCame = settingsCame;
+    });
+    _next();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -287,18 +411,39 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
         _hasBack ? _back() : widget.onFinish();
       },
       child: CallbackShortcuts(
-        bindings: {
-          const SingleActivator(LogicalKeyboardKey.escape): widget.onFinish,
-        },
+        bindings: {const SingleActivator(LogicalKeyboardKey.escape): _escape},
         child: Focus(
           autofocus: true,
           child: LayoutBuilder(
-            builder: (context, constraints) =>
-                AppPlatform.hasPointer &&
-                    constraints.maxWidth >= 720 &&
-                    constraints.maxHeight >= 520
-                ? _desktop(context, reduce)
-                : _phone(context, reduce),
+            builder: (context, constraints) {
+              final window = linkWindowLayout(constraints);
+              return AnimatedSwitcher(
+                duration: Duration(milliseconds: reduce ? 150 : 200),
+                switchInCurve: reduce ? Curves.linear : Curves.easeOutCubic,
+                switchOutCurve: reduce ? Curves.linear : Curves.easeOutCubic,
+                layoutBuilder: (current, previous) => Stack(
+                  fit: StackFit.expand,
+                  children: [...previous, ?current],
+                ),
+                child: KeyedSubtree(
+                  key: ValueKey(_way),
+                  child: switch (_way) {
+                    null =>
+                      window
+                          ? _desktop(context, reduce)
+                          : _phone(context, reduce),
+                    _Way.choice => _choice(context, window: window),
+                    _Way.device => JoinLinkScreen(
+                      key: ObjectKey(_joining),
+                      link: _joining!,
+                      onBack: () => setState(() => _way = _Way.choice),
+                      onFinished: _linkFinished,
+                      freePlan: () => _account?.sync?.personalNeedsPro ?? false,
+                    ),
+                  },
+                ),
+              );
+            },
           ),
         ),
       ),
@@ -307,74 +452,37 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
 
   // ---------------------------------------------------------------- layout
 
-  Widget _desktop(BuildContext context, bool reduce) {
-    final p = context.palette;
-    final dark = Theme.of(context).brightness == Brightness.dark;
-    return Center(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 960, maxHeight: 600),
-        child: Material(
-          key: const ValueKey('onboarding-window'),
-          color: p.sidebarBackground,
-          borderRadius: BorderRadius.circular(AppRadii.surface),
-          clipBehavior: Clip.antiAlias,
-          child: Padding(
-            padding: const EdgeInsets.all(8),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
+  Widget _desktop(BuildContext context, bool reduce) => OnboardingWindow(
+    visual: _switcher(
+      reduce,
+      FittedBox(
+        fit: BoxFit.scaleDown,
+        child: OnboardingVisual(art: _art),
+      ),
+    ),
+    child: Column(
+      children: [
+        _top(context, reduce, phone: false),
+        Expanded(
+          child: _switcher(
+            reduce,
+            Column(
               children: [
-                SizedBox(
-                  width: 432,
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: _panel(p, dark),
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: Center(
-                      child: _switcher(
-                        reduce,
-                        FittedBox(
-                          fit: BoxFit.scaleDown,
-                          child: OnboardingVisual(art: _art),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
                 Expanded(
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(32, 6, 24, 20),
-                    child: Column(
-                      children: [
-                        _top(context, reduce, phone: false),
-                        Expanded(
-                          child: _switcher(
-                            reduce,
-                            Column(
-                              children: [
-                                Expanded(
-                                  child: Center(
-                                    child: SingleChildScrollView(
-                                      child: _words(context, phone: false),
-                                    ),
-                                  ),
-                                ),
-                                _actions(context, phone: false),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ],
+                  child: Center(
+                    child: SingleChildScrollView(
+                      child: _words(context, phone: false),
                     ),
                   ),
                 ),
+                _actions(context, phone: false),
               ],
             ),
           ),
         ),
-      ),
-    );
-  }
+      ],
+    ),
+  );
 
   Widget _phone(BuildContext context, bool reduce) {
     final p = context.palette;
@@ -407,7 +515,7 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
                           child: Container(
                             height: visualHeight,
                             decoration: BoxDecoration(
-                              color: _panel(p, dark),
+                              color: onboardingPanel(p, dark),
                               borderRadius: BorderRadius.circular(24),
                             ),
                             alignment: Alignment.center,
@@ -441,11 +549,6 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
       ),
     );
   }
-
-  /// A flat fill one step off the window, never a gradient or a tint.
-  static Color _panel(CalcPalette p, bool dark) => dark
-      ? Color.lerp(p.sidebarBackground, p.cardBackground, 0.5)!
-      : p.controlBackground;
 
   /// The step change: the old step fades out where it is while the new one
   /// fades in and slides 16 points from the side it comes from.
@@ -1097,6 +1200,99 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
     }
   }
 
+  // ---------------------------------------------------------------- choice
+
+  /// "How do you want to sign in?": the other device or email, side by side
+  /// on a computer and stacked on a phone, and nothing else but Back.
+  Widget _choice(BuildContext context, {required bool window}) {
+    final p = context.palette;
+    final title = Text(
+      'How do you want to sign in?',
+      textAlign: window ? TextAlign.center : TextAlign.start,
+      style: linkTitleStyle(p),
+    );
+    final cards = [
+      _WayCard(
+        key: const ValueKey('sign-in-with-device'),
+        icon: KapyIcons.linkDeviceOutlined,
+        title: 'With your other device',
+        line: 'The computer or phone you use Kapy Notes on',
+        phone: !window,
+        onTap: _withDevice,
+      ),
+      _WayCard(
+        key: const ValueKey('sign-in-with-email'),
+        icon: KapyIcons.mailOutlined,
+        title: 'With your email',
+        line: 'We’ll email you a code',
+        phone: !window,
+        onTap: _withEmail,
+      ),
+    ];
+    if (window) {
+      return OnboardingWindow(
+        visual: const FittedBox(
+          fit: BoxFit.scaleDown,
+          child: OnboardingVisual(art: OnboardingArt.welcome),
+        ),
+        child: Column(
+          children: [
+            SizedBox(
+              height: 28,
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: LinkBackButton(onPressed: _back, phone: false),
+              ),
+            ),
+            Expanded(
+              child: Center(
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      title,
+                      const SizedBox(height: 24),
+                      IntrinsicHeight(
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Expanded(child: cards[0]),
+                            const SizedBox(width: 10),
+                            Expanded(child: cards[1]),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+    return Material(
+      color: p.sidebarBackground,
+      child: SafeArea(
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+          children: [
+            Align(
+              alignment: Alignment.centerLeft,
+              child: LinkBackButton(onPressed: _back, phone: true),
+            ),
+            const SizedBox(height: 28),
+            Padding(padding: const EdgeInsets.only(left: 4), child: title),
+            const SizedBox(height: 20),
+            cards[0],
+            const SizedBox(height: 12),
+            cards[1],
+          ],
+        ),
+      ),
+    );
+  }
+
   // --------------------------------------------------------------- actions
 
   Widget _actions(BuildContext context, {required bool phone}) {
@@ -1155,7 +1351,17 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
 
     switch (_step) {
       case OnboardingStep.welcome:
-        return stack(primary('Get started', _next));
+        if (!_offerSignIn || _account == null) {
+          return stack(primary('Get started', _next));
+        }
+        return stack(
+          primary('Get started', _next),
+          quiet(
+            'I already have an account',
+            _haveAccount,
+            key: const ValueKey('onboarding-have-account'),
+          ),
+        );
       case OnboardingStep.account when _signedIn:
         return stack(primary('Continue', _next));
       case OnboardingStep.account:
@@ -1327,6 +1533,70 @@ class _PlanCard extends StatelessWidget {
                 ),
               ),
         ],
+      ),
+    );
+  }
+}
+
+/// One way to sign in: a grey line icon, a title and one short line.
+class _WayCard extends StatelessWidget {
+  const _WayCard({
+    super.key,
+    required this.icon,
+    required this.title,
+    required this.line,
+    required this.phone,
+    required this.onTap,
+  });
+
+  final KapyIconData icon;
+  final String title;
+  final String line;
+  final bool phone;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    final shape = RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(phone ? 16 : 12),
+      side: BorderSide(color: p.pageBorder, width: 0.5),
+    );
+    return Material(
+      color: p.cardBackground,
+      shape: shape,
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: EdgeInsets.all(phone ? 20 : 18),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              KapyIcon(icon, size: phone ? 22 : 20, color: p.textSecondary),
+              SizedBox(height: phone ? 12 : 10),
+              Text(
+                title,
+                style: chromeStyle(
+                  size: phone ? 17 : 15,
+                  line: phone ? 22 : 20,
+                  weight: AppWeight.medium,
+                  color: p.textPrimary,
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                line,
+                style: chromeStyle(
+                  size: phone ? 14 : 13,
+                  line: phone ? 19 : 18,
+                  weight: AppWeight.regular,
+                  color: p.textTertiary,
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

@@ -78,6 +78,7 @@ import 'store_update_notice.dart';
 import 'tag_ui.dart';
 import 'theme_cards.dart';
 import 'touch_sheet.dart';
+import 'link/link_approve.dart';
 import 'voice_consent_sheet.dart';
 import 'voice_note_dialog.dart';
 
@@ -538,6 +539,8 @@ class _SettingsDialogState extends State<SettingsDialog>
     }
     _search.addListener(_onSearchChanged);
     _shortcutFilter.addListener(() => setState(() {}));
+    _wasLinkable = _linkable;
+    widget.account?.addListener(_onAccountState);
     if (widget.asSheet) unawaited(_readVersion());
     // The store is asked here rather than on About & updates, so the list can
     // mark that row before it is opened. At most once a day, inside.
@@ -630,6 +633,7 @@ class _SettingsDialogState extends State<SettingsDialog>
 
   @override
   void dispose() {
+    widget.account?.removeListener(_onAccountState);
     _lifecycle?.dispose();
     if (!widget.asSheet) HardwareKeyboard.instance.removeHandler(_onFindKey);
     _search.dispose();
@@ -730,6 +734,7 @@ class _SettingsDialogState extends State<SettingsDialog>
       widget.updates != null || widget.storeUpdates != null,
     SettingsSection.account ||
     SettingsSection.sharing => widget.account != null,
+    SettingsSection.linkDevice => _linkable,
     SettingsSection.kapyAi => _kapyAi != null,
     SettingsSection.voice => widget.voicePrefs != null,
     SettingsSection.general ||
@@ -737,6 +742,30 @@ class _SettingsDialogState extends State<SettingsDialog>
     SettingsSection.notes ||
     SettingsSection.privacy => true,
   };
+
+  /// Link a device shows on a device that's signed in, in a build that links.
+  bool get _linkable {
+    final account = widget.account;
+    if (account?.links == null) return false;
+    final state = account!.state;
+    return state != AccountState.signedOut && state != AccountState.restoring;
+  }
+
+  bool? _wasLinkable;
+
+  /// Signing in or out adds or takes away Link a device.
+  void _onAccountState() {
+    final linkable = _linkable;
+    if (linkable == _wasLinkable) return;
+    _wasLinkable = linkable;
+    if (!linkable && _section == SettingsSection.linkDevice) {
+      _section = SettingsSection.general;
+    }
+    if (!linkable && _sheetSection == SettingsSection.linkDevice) {
+      _sheetSection = null;
+    }
+    if (mounted) setState(() {});
+  }
 
   List<SettingsSection> get _sections =>
       SettingsSection.values.where(_isAvailable).toList();
@@ -847,7 +876,8 @@ class _SettingsDialogState extends State<SettingsDialog>
     SettingsSection.about => _aboutGroups(),
     SettingsSection.connectedApps ||
     SettingsSection.account ||
-    SettingsSection.sharing => const [],
+    SettingsSection.sharing ||
+    SettingsSection.linkDevice => const [],
   };
 
   /// The groups a page one level in holds, by its id, for search. Only
@@ -878,6 +908,12 @@ class _SettingsDialogState extends State<SettingsDialog>
     SettingsSection.connectedApps => _connectedAppsPane(),
     SettingsSection.account => _accountPane(),
     SettingsSection.sharing => _sharingPane(),
+    SettingsSection.linkDevice => [
+      LinkDevicePane(
+        account: widget.account!,
+        onUnlock: () => _showSection(SettingsSection.account),
+      ),
+    ],
     SettingsSection.about => _aboutPane(),
     _ => _fromGroups(_groupsFor(section)),
   };
@@ -903,6 +939,17 @@ class _SettingsDialogState extends State<SettingsDialog>
   }
 
   void _openSheetSection(SettingsSection section) {
+    // A phone opens straight to the camera, a page of its own.
+    if (section == SettingsSection.linkDevice) {
+      unawaited(
+        openLinkOnPhone(
+          context,
+          account: widget.account!,
+          onUnlock: () => _openSheetSection(SettingsSection.account),
+        ),
+      );
+      return;
+    }
     // What's new is a row in About, so going there is seeing the pointer.
     if (section == SettingsSection.about) {
       widget.layoutPrefs.dismissWhatsNew(_version);

@@ -53,10 +53,15 @@ abstract interface class DeviceAuthenticator {
 }
 
 class LocalDeviceAuthenticator implements DeviceAuthenticator {
-  LocalDeviceAuthenticator([LocalAuthentication? authentication])
-    : _authentication = authentication ?? LocalAuthentication();
+  LocalDeviceAuthenticator([
+    LocalAuthentication? authentication,
+    this.reason = 'Unlock Hidden Notes',
+  ]) : _authentication = authentication ?? LocalAuthentication();
 
   final LocalAuthentication _authentication;
+
+  /// What the system's prompt says it is for.
+  final String reason;
 
   @override
   Future<DeviceAuthenticationResult> authenticate() async {
@@ -65,7 +70,7 @@ class LocalDeviceAuthenticator implements DeviceAuthenticator {
         return DeviceAuthenticationResult.unavailable;
       }
       final authenticated = await _authentication.authenticate(
-        localizedReason: 'Unlock Hidden Notes',
+        localizedReason: reason,
         biometricOnly: false,
         sensitiveTransaction: true,
         persistAcrossBackgrounding: true,
