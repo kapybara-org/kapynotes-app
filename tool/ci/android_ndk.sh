@@ -15,15 +15,16 @@ sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:?ANDROID_HOME is not set}}"
 ndk="$sdk/ndk/$version"
 manager="$sdk/cmdline-tools/latest/bin/sdkmanager"
 
-for attempt in 1 2 3 4; do
+for attempt in 0 1 2 3 4; do
   if [ -f "$ndk/source.properties" ]; then
     echo "NDK $version is in $ndk"
     exit 0
   fi
-  echo "Installing NDK $version, attempt $attempt"
+  [ "$attempt" = 4 ] && break
+  [ "$attempt" = 0 ] || sleep $((attempt * 15))
+  echo "Installing NDK $version, attempt $((attempt + 1))"
   rm -rf "$ndk"
   yes | "$manager" --install "ndk;$version" >/dev/null || true
-  [ -f "$ndk/source.properties" ] || sleep $((attempt * 15))
 done
 echo "::error::NDK $version did not install after 4 attempts"
 exit 1

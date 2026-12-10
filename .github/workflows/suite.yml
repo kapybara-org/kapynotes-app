@@ -5,7 +5,8 @@
 # needs a machine of its own to run the suite.
 #
 # To test a branch with main's copy of this workflow, with no merge of main
-# into the branch: `gh workflow run suite.yml --ref main -f ref=<branch or sha>`.
+# into the branch: `gh workflow run suite.yml --ref main -f ref=<branch>`. The
+# ref must be this repository's branch or tag, or the commit at one's tip.
 # The job then checks out `ref` and tests it, while the runner, the setup
 # steps and the CI scripts below come from main (KAP-832). The tests, the
 # lockfile and the baseline are the branch's own, so the comparison is against
@@ -48,6 +49,23 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
+      # A run from main with `ref` runs that tree's code where it can write to
+      # main's Actions cache, which the release builds restore. So `ref` must
+      # be this repository's own branch or tag, or the commit at one's tip,
+      # never a fork's pull request commit.
+      - name: Only this repository's branches and tags
+        if: inputs.ref != ''
+        env:
+          REF: ${{ inputs.ref }}
+          REPO: ${{ github.server_url }}/${{ github.repository }}
+        run: |
+          git ls-remote --heads --tags "$REPO" | awk -v r="$REF" '
+            (length(r) >= 7 && index($1, r) == 1) || $2 == r ||
+            $2 == "refs/heads/" r || $2 == "refs/tags/" r { found = 1 }
+            END { exit !found }' && exit 0
+          echo "::error::$REF is not a branch, a tag or a branch's latest commit in $REPO"
+          exit 1
+
       - uses: actions/checkout@v4
         with:
           ref: ${{ inputs.ref || github.ref }}
@@ -69,8 +87,10 @@ jobs:
           sparse-checkout-cone-mode: false
 
       - name: What is tested
+        env:
+          TESTED: ${{ inputs.ref || github.ref }}
         run: |
-          echo "Testing $(git rev-parse HEAD) (${{ inputs.ref || github.ref }}) with the workflow at $(git -C .ci rev-parse HEAD)" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "Testing $(git rev-parse HEAD) ($TESTED) with the workflow at $(git -C .ci rev-parse HEAD)" | tee -a "$GITHUB_STEP_SUMMARY"
           # The tested tree's own baseline and download scripts, or this
           # workflow's where the tree predates them.
           for f in tool/ci/linux-baseline.tsv tool/ci/gemma_natives.sh tool/ci/denoise_model.sh; do
