@@ -54,7 +54,7 @@ jobs:
   # release check, which skips android and ios with it.
   names:
     if: (github.event_name == 'workflow_dispatch' && !inputs.release_check) || github.event.label.name == 'phones'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@v4
         with:
@@ -65,7 +65,7 @@ jobs:
   # stalls or runs too long, with fake devices, beside the phone jobs.
   hangs:
     if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'phones'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
@@ -76,7 +76,7 @@ jobs:
   android:
     needs: names
     if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'phones'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     # The two steps with limits of their own add up to 75 minutes, which
     # leaves room around them for the setup, and for the steps after them to
     # save the log and upload what it took, its progress file included, even
@@ -108,6 +108,10 @@ jobs:
           flutter-version: ${{ env.FLUTTER_VERSION }}
 
       - run: flutter pub get --enforce-lockfile
+
+      # The NDK Flutter asks for, with retries, before Gradle fetches it once
+      # with none (KAP-832).
+      - run: bash tool/ci/android_ndk.sh
 
       # One build for every test file, as the ios job builds one: built per
       # file, the app took 30 to 50 seconds of Gradle and Dart each time, 20
@@ -169,7 +173,7 @@ jobs:
   # says what it checks.
   android-release:
     if: github.event_name == 'workflow_dispatch' && inputs.release_check
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
@@ -193,6 +197,10 @@ jobs:
           flutter-version: ${{ env.FLUTTER_VERSION }}
 
       - run: flutter pub get --enforce-lockfile
+
+      # The NDK Flutter asks for, with retries, before Gradle fetches it once
+      # with none (KAP-832).
+      - run: bash tool/ci/android_ndk.sh
 
       - name: Make a throwaway signing key
         run: |

@@ -57,7 +57,7 @@ jobs:
   # Cheap gate. A mismatched tag fails here, before the 10x-billed macOS runner
   # has spent anything.
   verify:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     outputs:
       version: ${{ steps.check.outputs.version }}
       build: ${{ steps.check.outputs.build }}
@@ -448,7 +448,7 @@ jobs:
 
   publish:
     needs: [verify, windows, macos]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     environment: release
     permissions:
       contents: write
@@ -655,7 +655,7 @@ jobs:
   # Linux entry in latest.json or the appcasts, so none is ever put there.
   linux-publish:
     needs: [verify, linux, publish]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     environment: release
     permissions:
       contents: write

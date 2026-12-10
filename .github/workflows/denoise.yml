@@ -113,7 +113,7 @@ jobs:
 
   collect:
     needs: build
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     steps:
       - uses: actions/download-artifact@v4
         with:
