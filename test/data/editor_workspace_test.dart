@@ -114,6 +114,24 @@ void main() {
     ]);
   });
 
+  test("the cleanup keeps a pick's tab that was once in front, where the "
+      'person may have written in it (KAP-820)', () {
+    final store = _MemoryStore();
+    EditorWorkspace(store)
+      ..load(availableNoteIds: _notes)
+      ..showDay(_today - 1, notes: () => ['bravo', 'alpha'])
+      ..activateTab(1)
+      ..showDay(_today, notes: () => ['charlie']);
+
+    final restarted = EditorWorkspace(store)..load(availableNoteIds: _notes);
+    expect(restarted.dropPickedOffDay({'bravo'}.contains), isFalse);
+    restarted.showDay(_today - 1, notes: () => ['bravo', 'alpha']);
+    expect(_tabsOf(restarted), [
+      ['bravo'],
+      ['alpha'],
+    ]);
+  });
+
   test('a note opens in the focused pane, and one already open is focused', () {
     final workspace = _opened('alpha');
     expect(_notesIn(workspace), ['alpha']);

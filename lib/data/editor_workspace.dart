@@ -1111,30 +1111,32 @@ class EditorWorkspace {
   /// its own for notes [offDay] says the list keeps off their day, and that
   /// nobody has brought to the front since. Picks before 1.35.28 opened a
   /// pinned note among its day's notes, though the list shows it under
-  /// Pinned (KAP-820). A row's tab in front stays, and a tab the person
-  /// opened, used or moved is never one of these. Nothing counts as closed.
+  /// Pinned (KAP-820). A row's tab in front stays, and so does one that was
+  /// ever in front, which the person may have written in, and one they
+  /// opened, used or moved. Nothing counts as closed.
   /// Returns whether any closed.
   bool dropPickedOffDay(bool Function(String noteId) offDay) {
     if (_pickedOffDayDropped) return false;
     _pickedOffDayDropped = true;
-    bool drops(EditorTab tab, EditorTab? front) =>
+    bool drops(EditorTab tab, EditorTab? front, List<_Place> used) =>
         tab._byDay &&
         !tab._pinned &&
         tab != front &&
         tab.folderId == null &&
         tab.noteIds.length == 1 &&
+        !used.contains((id: tab.noteIds.single, folder: false)) &&
         offDay(tab.noteIds.single);
     final front = frontTab;
     var changed = false;
     for (var index = _tabs.length - 1; index >= 0; index--) {
-      if (drops(_tabs[index], front)) {
+      if (drops(_tabs[index], front, _used)) {
         _removeTab(index);
         changed = true;
       }
     }
     for (final row in _days.values) {
       for (final tab in [...row.tabs]) {
-        if (drops(tab, row.front)) {
+        if (drops(tab, row.front, row.used)) {
           _dropFromRow(row, tab, tab.noteIds.single);
           changed = true;
         }
