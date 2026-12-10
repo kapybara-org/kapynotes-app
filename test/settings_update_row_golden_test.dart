@@ -54,6 +54,9 @@ void main() {
     if (then != null) await then(updates);
     await tester.pump();
     await shoot(tester, name);
+    // A restart that never happens leaves its watchdog timer running.
+    await tester.pumpWidget(const SizedBox.shrink());
+    updates.dispose();
   }
 
   for (final (mode, brightness) in [
