@@ -198,6 +198,21 @@ void main() {
     expect(find.byKey(const ValueKey('table-menu-deleteRow')), findsOneWidget);
   }, variant: desktopPlatforms);
 
+  testWidgets('a click from a mouse that has not moved opens the cell with '
+      'its row and column controls', (tester) async {
+    final (desk, frame) = await open(tester);
+    final at = cell(frame, 2, 0);
+    final pointer = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await pointer.addPointer(location: at);
+    addTearDown(pointer.removePointer);
+    await pointer.down(at);
+    await pointer.up();
+    await desk.settle();
+    expect(find.byKey(const ValueKey('table-cell-editor')), findsOneWidget);
+    expect(find.byKey(const ValueKey('table-row-grip-2')), findsOneWidget);
+    expect(find.byKey(const ValueKey('table-column-grip-0')), findsOneWidget);
+  }, variant: desktopPlatforms);
+
   group('the "+" controls', () {
     testWidgets('past the last row adds one, and one undo takes it away', (
       tester,
