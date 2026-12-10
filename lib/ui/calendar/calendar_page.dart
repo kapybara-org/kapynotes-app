@@ -9,7 +9,7 @@ import '../../calendar/calendar_region.dart';
 import '../../calendar/calendar_source.dart';
 import '../../calendar/calendar_times.dart';
 import '../../core/theme.dart';
-import '../notes_list.dart' show NoteGlance, listCardEdge;
+import 'calendar_day.dart';
 import 'calendar_details.dart';
 import 'calendar_memory.dart';
 import 'calendar_parts.dart';
@@ -1392,149 +1392,18 @@ class _DayNote extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final palette = context.palette;
-    final glance = NoteGlance.of(note.note, null);
-    final time = note.time;
-    final highlight = noteHighlight(
-      tasks: glance.boxes,
-      done: glance.done,
-      firstWords: glance.line,
-    );
-    final row = CalendarTap(
-      key: ValueKey('calendar-day-note-${note.note.id}'),
+    final row = CalendarNoteRow(
+      note: note,
+      region: args.region,
       onTap: () => args.actions.openNote(note.note.id),
-      label: note.note.title,
-      radius: 0,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          spacing: 4,
-          children: [
-            Row(
-              spacing: 6,
-              children: [
-                Expanded(
-                  child: Text(
-                    note.note.title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: chromeStyle(
-                      size: 14,
-                      line: 18,
-                      weight: AppWeight.medium,
-                      color: palette.textPrimary,
-                    ),
-                  ),
-                ),
-                if (note.reminds) const ReminderBell(),
-                Text(
-                  time == null
-                      ? args.region.time(note.note.updatedAt.toLocal())
-                      : args.region.minute(time.minute),
-                  style: chromeStyle(
-                    size: 12,
-                    line: 16,
-                    weight: AppWeight.regular,
-                    color: palette.textTertiary,
-                    tabular: true,
-                  ),
-                ),
-              ],
-            ),
-            if (highlight.isNotEmpty)
-              Text(
-                highlight,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: chromeStyle(
-                  size: 12,
-                  line: 16,
-                  weight: AppWeight.regular,
-                  color: palette.textSecondary,
-                ),
-              ),
-          ],
-        ),
-      ),
     );
-    return time == null
+    return note.time == null
         ? row
         : CalendarDraggable(
             drag: NoteDrag(note),
             label: note.note.title,
             child: row,
           );
-  }
-}
-
-/// A section's heading over its card: its name, and how many it holds.
-class CalendarHeading extends StatelessWidget {
-  const CalendarHeading({super.key, required this.title, this.count});
-
-  final String title;
-  final int? count;
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = context.palette;
-    final count = this.count;
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(4, 0, 4, 10),
-      child: Row(
-        children: [
-          Expanded(
-            child: Semantics(
-              header: true,
-              child: Text(
-                title,
-                style: chromeStyle(
-                  size: 13,
-                  line: 17,
-                  weight: AppWeight.semibold,
-                  color: palette.textPrimary,
-                ),
-              ),
-            ),
-          ),
-          if (count != null)
-            Text(
-              '$count',
-              style: chromeStyle(
-                size: 12,
-                line: 16,
-                weight: AppWeight.regular,
-                color: palette.textTertiary,
-                tabular: true,
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-}
-
-/// One card of hairline rows, as the lists draw them.
-class CalendarCard extends StatelessWidget {
-  const CalendarCard({super.key, required this.children});
-
-  final List<Widget> children;
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = context.palette;
-    return Container(
-      decoration: BoxDecoration(
-        color: palette.cardBackground,
-        borderRadius: BorderRadius.circular(AppRadii.card),
-        boxShadow: listCardEdge(palette),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: children,
-      ),
-    );
   }
 }
 

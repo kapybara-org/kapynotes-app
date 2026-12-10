@@ -132,6 +132,124 @@ class CalendarAgenda {
   ];
 }
 
+/// Something on one of a day's hours.
+sealed class AgendaTimed {
+  const AgendaTimed(this.at);
+
+  /// When it starts, on this device's clock.
+  final DateTime at;
+}
+
+class TimedMeeting extends AgendaTimed {
+  const TimedMeeting(super.at, this.event);
+  final CalendarEvent event;
+}
+
+class TimedTask extends AgendaTimed {
+  const TimedTask(super.at, this.task);
+  final AgendaTask task;
+}
+
+class TimedNote extends AgendaTimed {
+  const TimedNote(super.at, this.note);
+  final AgendaNote note;
+}
+
+/// What's on one day, in the order every calendar list shows it: All day,
+/// then Anytime, then the hours, then the day's notes. The panel, the
+/// phone's Calendar tab and the page's lists all read a day from here, so
+/// they never disagree.
+class AgendaDay {
+  AgendaDay._({
+    required this.day,
+    required this.allDay,
+    required this.anytime,
+    required this.timed,
+    required this.notes,
+    required this.overlapping,
+  });
+
+  /// [day] in [agenda], with [events], the shown events that touch it.
+  factory AgendaDay.of(
+    CalendarAgenda agenda,
+    DateTime day,
+    List<CalendarEvent> events,
+  ) {
+    const order = {TimedMeeting: 0, TimedTask: 1, TimedNote: 2};
+    final timed =
+        <AgendaTimed>[
+          for (final event in events)
+            if (!event.allDay) TimedMeeting(eventStart(event), event),
+          for (final task in agenda.timedTasksOn(day))
+            TimedTask(calendarTimeStart(task.time!), task),
+          for (final note in agenda.timedNotesOn(day))
+            TimedNote(calendarTimeStart(note.time!), note),
+        ]..sort((a, b) {
+          final at = a.at.compareTo(b.at);
+          return at != 0
+              ? at
+              : order[a.runtimeType]!.compareTo(order[b.runtimeType]!);
+        });
+    return AgendaDay._(
+      day: day,
+      allDay: [
+        for (final event in events)
+          if (event.allDay) event,
+      ],
+      anytime: agenda.anytimeOn(day),
+      timed: timed,
+      notes: agenda.notesOn(day),
+      overlapping: overlappingEvents(events),
+    );
+  }
+
+  final DateTime day;
+
+  /// The all-day events.
+  final List<CalendarEvent> allDay;
+
+  /// The tasks with no time: the open ones in the day's notes, then those
+  /// ticked on it.
+  final List<AgendaTask> anytime;
+
+  /// Meetings, tasks and notes with a time, soonest first; at the same
+  /// minute a meeting leads, then tasks, then notes.
+  final List<AgendaTimed> timed;
+
+  /// The day's notes, the last edited first.
+  final List<AgendaNote> notes;
+
+  /// The meetings that start before an earlier one has ended.
+  final Set<String> overlapping;
+
+  /// Whether the day has nothing on its hours, All day or Anytime.
+  bool get empty => allDay.isEmpty && anytime.isEmpty && timed.isEmpty;
+
+  /// The next meeting to start after [now], when it starts within the hour:
+  /// the one that says "in 20 min".
+  TimedMeeting? soonAfter(DateTime now) {
+    final next = timed
+        .whereType<TimedMeeting>()
+        .where((m) => m.at.isAfter(now))
+        .firstOrNull;
+    return next != null && next.at.difference(now).inMinutes < 60 ? next : null;
+  }
+
+  /// Where the Now line goes among [timed] on today: before the first thing
+  /// still to start, or after the last. Null on another day, or a day with
+  /// no hours.
+  int? nowIndex(DateTime now) {
+    if (timed.isEmpty ||
+        day.year != now.year ||
+        day.month != now.month ||
+        day.day != now.day) {
+      return null;
+    }
+    final next = timed.indexWhere((item) => item.at.isAfter(now));
+    return next < 0 ? timed.length : next;
+  }
+}
+
 /// The keys of [events] that start before an earlier one has ended: the
 /// meetings that say "overlaps". All-day events never overlap anything.
 Set<String> overlappingEvents(List<CalendarEvent> events) {

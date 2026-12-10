@@ -218,6 +218,13 @@ class CalendarEvent {
   }
 }
 
+/// [event]'s start and end on this device's clock: an all-day event's dates
+/// as they are.
+DateTime eventStart(CalendarEvent event) =>
+    event.allDay ? event.start : event.start.toLocal();
+DateTime eventEnd(CalendarEvent event) =>
+    event.allDay ? event.end : event.end.toLocal();
+
 /// The span of time events are read for.
 class CalendarWindow {
   CalendarWindow(DateTime start, DateTime end)

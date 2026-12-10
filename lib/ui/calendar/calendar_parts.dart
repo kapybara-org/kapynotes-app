@@ -8,6 +8,7 @@ import '../../calendar/calendar_region.dart';
 import '../../calendar/calendar_source.dart';
 import '../../calendar/calendar_times.dart';
 import '../../core/theme.dart';
+import '../notes_list.dart' show listCardEdge;
 import '../tasks/task_marks.dart';
 import 'calendar_when.dart';
 
@@ -175,12 +176,6 @@ String? eventPlace(CalendarEvent event) {
   final location = event.location?.trim();
   return location == null || location.isEmpty ? null : location;
 }
-
-/// [event]'s start and end on this device's clock.
-DateTime eventStart(CalendarEvent event) =>
-    event.allDay ? event.start : event.start.toLocal();
-DateTime eventEnd(CalendarEvent event) =>
-    event.allDay ? event.end : event.end.toLocal();
 
 /// A meeting's fill: the calendar's colour, fainter once it's over.
 Color eventFill(Color color, Brightness brightness, {bool past = false}) =>
@@ -380,11 +375,16 @@ class CalendarTick extends StatelessWidget {
   }
 }
 
-/// A task's words, struck through once it's ticked.
-TextStyle taskWordsStyle(CalcPalette palette, {required bool done}) =>
+/// A task's words, struck through once it's ticked, at [size] and its line
+/// height.
+TextStyle taskWordsStyle(
+  CalcPalette palette, {
+  required bool done,
+  (double, double) size = (13, 17),
+}) =>
     chromeStyle(
-      size: 13,
-      line: 17,
+      size: size.$1,
+      line: size.$2,
       weight: AppWeight.regular,
       color: done ? palette.textTertiary : palette.textPrimary,
     ).copyWith(
@@ -442,12 +442,16 @@ class CalendarButton extends StatelessWidget {
     required this.onPressed,
     this.icon,
     this.main = false,
+    this.large = false,
   });
 
   final String label;
   final VoidCallback? onPressed;
   final KapyIconData? icon;
   final bool main;
+
+  /// A phone sheet's or first run's: a full 48 high, words a step larger.
+  final bool large;
 
   @override
   Widget build(BuildContext context) {
@@ -457,8 +461,10 @@ class CalendarButton extends StatelessWidget {
     return TextButton(
       onPressed: onPressed,
       style: TextButton.styleFrom(
-        minimumSize: const Size(0, 30),
-        padding: EdgeInsets.only(left: icon == null ? 12 : 10, right: 12),
+        minimumSize: Size(0, large ? 48 : 30),
+        padding: large
+            ? const EdgeInsets.symmetric(horizontal: 16)
+            : EdgeInsets.only(left: icon == null ? 12 : 10, right: 12),
         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
         backgroundColor: main ? palette.accentFill : palette.controlBackground,
         foregroundColor: ink,
@@ -468,15 +474,16 @@ class CalendarButton extends StatelessWidget {
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
-        spacing: 6,
+        spacing: large ? 8 : 6,
         children: [
-          if (icon != null) KapyIcon(icon, size: 14, color: ink),
+          if (icon != null) KapyIcon(icon, size: large ? 18 : 14, color: ink),
           Text(
             label,
             maxLines: 1,
+            overflow: TextOverflow.ellipsis,
             style: chromeStyle(
-              size: 13,
-              line: 17,
+              size: large ? 16 : 13,
+              line: large ? 21 : 17,
               weight: AppWeight.medium,
               color: ink,
             ),
@@ -502,3 +509,81 @@ String noteHighlight({
 /// A time chip's words: "Today · 12:00".
 String timeWords(CalendarTime time, CalendarRegion region, DateTime today) =>
     '${relativeDay(time.day, today)} · ${region.minute(time.minute)}';
+
+/// A section's heading over its card: its name, and how many it holds.
+class CalendarHeading extends StatelessWidget {
+  const CalendarHeading({
+    super.key,
+    required this.title,
+    this.count,
+    this.phone = false,
+  });
+
+  final String title;
+  final int? count;
+
+  /// A phone's, a step larger (P01).
+  final bool phone;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final count = this.count;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(4, 0, 4, 10),
+      child: Row(
+        children: [
+          Expanded(
+            child: Semantics(
+              header: true,
+              child: Text(
+                title,
+                style: chromeStyle(
+                  size: phone ? 15 : 13,
+                  line: phone ? 20 : 17,
+                  weight: AppWeight.semibold,
+                  color: palette.textPrimary,
+                ),
+              ),
+            ),
+          ),
+          if (count != null)
+            Text(
+              '$count',
+              style: chromeStyle(
+                size: phone ? 13 : 12,
+                line: phone ? 17 : 16,
+                weight: AppWeight.regular,
+                color: palette.textTertiary,
+                tabular: true,
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// One card of hairline rows, as the lists draw them.
+class CalendarCard extends StatelessWidget {
+  const CalendarCard({super.key, required this.children});
+
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    return Container(
+      decoration: BoxDecoration(
+        color: palette.cardBackground,
+        borderRadius: BorderRadius.circular(AppRadii.card),
+        boxShadow: listCardEdge(palette),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: children,
+      ),
+    );
+  }
+}
