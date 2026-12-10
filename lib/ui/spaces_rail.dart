@@ -1049,7 +1049,7 @@ class TouchRail extends StatelessWidget {
                             ),
                           destination(
                             TouchSpace.calendar,
-                            KapyIcons.calendarOutlined,
+                            KapyIcons.calendarDateOutlined,
                             'Calendar',
                           ),
                         ],
@@ -1209,7 +1209,7 @@ class _PhoneSpacesState extends State<PhoneSpaces>
       // calendar is connected.
       (
         to: PhoneTab.calendar,
-        icon: KapyIcons.calendarOutlined,
+        icon: KapyIcons.calendarDateOutlined,
         label: 'Calendar',
       ),
       if (widget.showKapyAi)

@@ -253,6 +253,15 @@ void main() {
       find.byKey(const ValueKey('calendars-connect-outlook')),
       findsOneWidget,
     );
+    expect(
+      tester
+          .getTopLeft(find.byKey(const ValueKey('calendars-connect-google')))
+          .dy,
+      greaterThanOrEqualTo(
+        tester.getBottomLeft(find.text('Add an account')).dy,
+      ),
+      reason: "a phone's two buttons go under the words",
+    );
 
     await tester.tap(find.byKey(const ValueKey('calendars-apple')));
     await tester.pumpAndSettle();
@@ -289,10 +298,7 @@ void main() {
     await _open(tester, source);
     expect(find.text('On this phone'), findsOneWidget);
     expect(find.text("This phone's calendars"), findsOneWidget);
-    expect(
-      find.text('Google and your other accounts'),
-      findsOneWidget,
-    );
+    expect(find.text('Google and your other accounts'), findsOneWidget);
     expect(
       find.byKey(const ValueKey('calendars-connect-google')),
       findsNothing,

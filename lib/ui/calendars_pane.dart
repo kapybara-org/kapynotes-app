@@ -323,6 +323,38 @@ class _CalendarsPaneState extends State<CalendarsPane> {
 
   Widget _addRow(CalendarSource source) {
     final connecting = source.connecting;
+    final buttons = [
+      for (final provider in source.providers)
+        SettingsRowButton(
+          key: ValueKey('calendars-connect-${provider.kind.name}'),
+          label: provider.kind.label,
+          onPressed: () => unawaited(source.connect(provider.kind)),
+        ),
+    ];
+    // A phone has no room for two buttons beside the words, so they go
+    // under them.
+    if (connecting == null && buttons.length > 1 && AppPlatform.isMobile) {
+      return Padding(
+        key: const ValueKey('calendars-accounts'),
+        padding: EdgeInsets.fromLTRB(
+          SettingsMetrics.inset,
+          12,
+          SettingsMetrics.inset,
+          12,
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          spacing: 10,
+          children: [
+            const SettingsRowCopy(
+              title: 'Add an account',
+              titleWeight: AppWeight.regular,
+            ),
+            Wrap(spacing: 6, runSpacing: 6, children: buttons),
+          ],
+        ),
+      );
+    }
     return _HeadRow(
       key: const ValueKey('calendars-accounts'),
       title: 'Add an account',
@@ -336,20 +368,7 @@ class _CalendarsPaneState extends State<CalendarsPane> {
               label: 'Cancel',
               onPressed: () => unawaited(source.cancelConnect()),
             )
-          : Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                for (final provider in source.providers) ...[
-                  if (provider != source.providers.first)
-                    const SizedBox(width: 6),
-                  SettingsRowButton(
-                    key: ValueKey('calendars-connect-${provider.kind.name}'),
-                    label: provider.kind.label,
-                    onPressed: () => unawaited(source.connect(provider.kind)),
-                  ),
-                ],
-              ],
-            ),
+          : Row(mainAxisSize: MainAxisSize.min, spacing: 6, children: buttons),
     );
   }
 
