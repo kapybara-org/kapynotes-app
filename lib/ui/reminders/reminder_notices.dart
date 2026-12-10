@@ -117,9 +117,10 @@ class ReminderNotice extends StatelessWidget {
 /// syncs. Until the app has asked ([hasAsked] false), the line asks for the
 /// OK and its link shows the system's question, the only way that question
 /// appears. After a no, it says notifications are off and its link opens the
-/// system's settings. Linux has no question and no page to open: its line
-/// says what is true there, that the app has to be running, in the same
-/// words as its crossed-out bell.
+/// system's settings. Linux has no question: its line says what is true
+/// there, that the app has to be running, in the same words as its
+/// crossed-out bell, and its link opens Settings at Keep running. Without
+/// [onOpenSettings] the line has no link.
 class CantRemindLine extends StatelessWidget {
   const CantRemindLine({
     super.key,
@@ -138,7 +139,7 @@ class CantRemindLine extends StatelessWidget {
   /// never ends the box alone.
   final bool syncOn;
   final VoidCallback onAskPermission;
-  final VoidCallback onOpenSettings;
+  final VoidCallback? onOpenSettings;
 
   @override
   Widget build(BuildContext context) {
@@ -164,12 +165,14 @@ class CantRemindLine extends StatelessWidget {
     return ReminderNotice(
       icon: ReminderIcons.bellOff,
       text: text,
-      action: switch (device) {
-        ReminderDevice.phone => 'Turn on in Settings',
-        ReminderDevice.mac => 'Open System Settings',
-        ReminderDevice.pc => 'Open Windows Settings',
-        ReminderDevice.linux => null,
-      },
+      action: onOpenSettings == null
+          ? null
+          : switch (device) {
+              ReminderDevice.phone => 'Turn on in Settings',
+              ReminderDevice.mac => 'Open System Settings',
+              ReminderDevice.pc => 'Open Windows Settings',
+              ReminderDevice.linux => 'Keep running…',
+            },
       onAction: onOpenSettings,
     );
   }

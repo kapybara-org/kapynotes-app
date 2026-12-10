@@ -170,6 +170,7 @@ void main() {
       find: () => window.add('find'),
       newTask: () => window.add('new task'),
       openSettings: () => window.add('settings'),
+      openKeepRunning: () => window.add('keep running'),
       explainNoteLimit: () => window.add('limit'),
     )),
     isTaken: taken.contains,

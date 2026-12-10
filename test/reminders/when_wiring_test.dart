@@ -8,8 +8,12 @@ import 'package:kapy_notes/data/notes_store.dart';
 import 'package:kapy_notes/data/task_board.dart';
 import 'package:kapy_notes/data/task_index.dart';
 import 'package:kapy_notes/data/task_library.dart';
+import 'package:kapy_notes/notify/reminder_scheduler.dart';
 import 'package:kapy_notes/sync/doc_store.dart';
 import 'package:kapy_notes/ui/notes_list.dart';
+import 'package:kapy_notes/ui/reminders/when_route.dart' show showWhen;
+import 'package:kapy_notes/ui/reminders/when_picker.dart' show WhenFor;
+import 'package:kapy_notes/ui/reminders/reminder_scope.dart';
 import 'package:kapy_notes/ui/reminders/reminder_notices.dart';
 import 'package:kapy_notes/ui/reminders/reminder_time.dart';
 import 'package:kapy_notes/ui/tasks/task_details_sheet.dart';
@@ -19,6 +23,7 @@ import 'package:kapy_notes/ui/tasks/tasks_screen.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../kapy_icon_finder.dart';
+import '../notify/fakes.dart' show FakeHost;
 import '../test_fonts.dart';
 
 class _MemoryStore extends LocalStore {
@@ -420,5 +425,57 @@ void main() {
         });
       }
     }
+  });
+
+  testWidgets("on Linux, When's Keep running… closes When and opens Settings "
+      'at that row', (tester) async {
+    AppPlatform.debugTargetPlatformOverride = TargetPlatform.linux;
+    final reminders = ReminderScheduler(
+      host: FakeHost(),
+      read: () => const [],
+      store: _MemoryStore(),
+    );
+    addTearDown(reminders.dispose);
+    final opened = <String>[];
+    await tester.binding.setSurfaceSize(const Size(1000, 800));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: KapyTheme.dark(),
+        builder: (context, child) => ReminderScope(
+          reminders: reminders,
+          syncOn: () => false,
+          keepsRunning: () => false,
+          openKeepRunning: () => opened.add('keep running'),
+          child: child!,
+        ),
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => TextButton(
+              onPressed: () => showWhen(
+                context,
+                kind: WhenFor.task,
+                now: () => DateTime(2026, 11, 17, 9),
+                onSave: (_) {},
+              ),
+              child: const Text('Open'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('when-popover')), findsOneWidget);
+    expect(
+      find.text(
+        'Kapy Notes needs to be running on this computer to remind you.',
+      ),
+      findsOneWidget,
+    );
+    await tester.tap(find.text('Keep running\u2026'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('when-popover')), findsNothing);
+    expect(opened, ['keep running']);
   });
 }

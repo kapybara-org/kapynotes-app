@@ -719,6 +719,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       find: () => unawaited(_openCommandMenu()),
       newTask: _newTask,
       openSettings: _showSettings,
+      openKeepRunning: () => _showSettings(
+        section: SettingsSection.general,
+        reveal: 'keep-running-toggle',
+      ),
       explainNoteLimit: () => unawaited(_explainNoteLimit(creating: true)),
     );
     // The controller owns the microphone but knows nothing about notes or

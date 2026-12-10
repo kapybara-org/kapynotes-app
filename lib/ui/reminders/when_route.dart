@@ -44,7 +44,7 @@ Future<void> showWhen(
       opensAt: opensAt,
       noteDay: noteDay,
       phone: phone,
-      notice: scope?.notice(),
+      notice: scope?.notice(leave: close),
       askPermission: () => scope?.askPermission(),
       onSave: (choice) {
         close();

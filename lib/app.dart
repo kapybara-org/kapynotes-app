@@ -1158,6 +1158,11 @@ class _KapyNotesAppState extends State<KapyNotesApp>
                 reminders: reminders,
                 syncOn: () => widget.account?.user != null,
                 keepsRunning: () => widget.prefs.keepRunningInBackground,
+                openKeepRunning: switch (widget.desktopIntegration) {
+                  null => null,
+                  final integration =>
+                    () => integration.window?.openKeepRunning(),
+                },
                 child: result,
               );
             }
