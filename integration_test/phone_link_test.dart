@@ -17,7 +17,6 @@ import 'dart:io';
 import 'package:camera/camera.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:local_auth/local_auth.dart';
 import 'package:kapy_notes/core/screen_capture.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/data/layout_prefs.dart';
@@ -39,38 +38,26 @@ import '../test/sync/fake_server.dart';
 import 'offline_binding.dart';
 import 'screenshot.dart';
 
-/// The device's own unlock the first time, and what it answered. Later
-/// times stand for the person unlocking with the system's own prompt, which
-/// a test can't answer.
+/// The device's own unlock the first time in the app's run, and what it
+/// answered. Later times stand for the person unlocking with the system's
+/// own prompt, which a test can't answer: a simulator asked again after a
+/// failure doesn't answer at all.
 class _Recorded implements DeviceAuthenticator {
   final _real = LocalDeviceAuthenticator(null, 'Link a device');
   final answers = <DeviceAuthenticationResult>[];
 
-  /// Why local_auth refused, when it did.
-  String? refusal;
-
   @override
   Future<DeviceAuthenticationResult> authenticate() async {
-    if (answers.isNotEmpty) {
-      answers.add(DeviceAuthenticationResult.authenticated);
-      return answers.last;
-    }
-    final answer = await _real.authenticate();
-    if (answer == DeviceAuthenticationResult.failed) {
-      try {
-        await LocalAuthentication().authenticate(localizedReason: 'Link');
-      } on LocalAuthException catch (error) {
-        refusal = '${error.code.name}: ${error.description}';
-      } on PlatformException catch (error) {
-        refusal = 'PlatformException ${error.code}: ${error.message}';
-      }
-      debugPrint('The device unlock answered failed ($refusal)');
-    }
+    final answer = answers.isEmpty
+        ? await _real.authenticate()
+        : DeviceAuthenticationResult.authenticated;
     // Recorded once the unlock is over, so the prompt is ready again.
     answers.add(answer);
     return answer;
   }
 }
+
+final _unlock = _Recorded();
 
 void main() {
   offlineBinding();
@@ -227,7 +214,8 @@ void main() {
       addTearDown(account.dispose);
       final flows = FakeLinkFlows();
       account.links = flows;
-      final unlock = _Recorded();
+      final unlock = _unlock;
+      final before = unlock.answers.length;
       await show(
         tester,
         Builder(
@@ -291,23 +279,22 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('link-approve')));
       // The system's own unlock: none is set on a simulator or an emulator,
       // and a device with none links on the prompt alone.
-      for (var i = 0; i < 300 && unlock.answers.isEmpty; i++) {
+      for (var i = 0; i < 300 && unlock.answers.length == before; i++) {
         await tester.pump(const Duration(milliseconds: 100));
       }
       await tester.pumpAndSettle();
-      expect(unlock.answers, hasLength(1));
-      final answer = unlock.answers.single;
-      if (answer == DeviceAuthenticationResult.unavailable) {
-        // An emulator with no screen lock: the prompt was the only check.
+      expect(unlock.answers, hasLength(before + 1));
+      final answer = unlock.answers.last;
+      debugPrint('The device unlock answered ${answer.name}');
+      if (answer != DeviceAuthenticationResult.failed) {
+        // An emulator with no screen lock links on the prompt alone, and so
+        // does a person who unlocked.
+        expect(answer, isNot(DeviceAuthenticationResult.canceled));
         expect(link.calls.last, 'approve copySettings=true');
       } else {
         // A simulator offers the unlock but can't show it, and answers that
-        // it failed: nothing is approved and the prompt stays to try again.
-        expect(
-          answer,
-          DeviceAuthenticationResult.failed,
-          reason: unlock.refusal,
-        );
+        // it failed (local_auth's unknownError, "Authentication failure"):
+        // nothing is approved and the prompt stays to try again.
         expect(link.calls.where((call) => call.startsWith('approve')), isEmpty);
         expect(
           find.text('Link the device whose code you typed?'),
@@ -316,7 +303,7 @@ void main() {
         await screenshot('link-prompt-unlock-failed-$look');
         // The person unlocks with the system's own prompt.
         await tester.tap(find.byKey(const ValueKey('link-approve')));
-        for (var i = 0; i < 50 && unlock.answers.length < 2; i++) {
+        for (var i = 0; i < 50 && unlock.answers.length < before + 2; i++) {
           await tester.pump(const Duration(milliseconds: 100));
         }
         await tester.pumpAndSettle();
@@ -334,6 +321,7 @@ void main() {
     testWidgets('new phone, $look: a no says so, with one way on', (
       tester,
     ) async {
+      darkField();
       final link = FakeJoiningLink();
       await show(
         tester,
