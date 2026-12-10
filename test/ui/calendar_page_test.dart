@@ -63,6 +63,53 @@ void main() {
     expect(key('calendar-day-empty'), findsNothing);
   }, variant: onMac);
 
+  testWidgets('Day\'s rows end with their time or note name flush right, '
+      'and a long task gives way before it', (tester) async {
+    final standup = agendaNote(
+      'standup',
+      'Standup notes\nShip it',
+      DateTime(2026, 12, 10, 9),
+    );
+    const long =
+        'Write up every decision from the pricing review and send it to '
+        'the whole team before Friday';
+    await pumpCalendarPage(
+      tester,
+      own: (
+        agenda: agendaOf(
+          open: [agendaItem(standup, long), agendaItem(standup, 'Short')],
+          notes: [standup],
+        ),
+        times: FakeCalendarTimes(),
+      ),
+    );
+    for (final words in [long, 'Short']) {
+      final row = key('calendar-day-task-standup:$words');
+      final name = find.descendant(
+        of: row,
+        matching: find.text('Standup notes'),
+      );
+      expect(
+        tester.getTopRight(name).dx,
+        closeTo(tester.getTopRight(row).dx - 14, 0.5),
+        reason: words,
+      );
+      final text = find.descendant(of: row, matching: find.text(words));
+      expect(
+        tester.getTopRight(text).dx,
+        lessThanOrEqualTo(tester.getTopLeft(name).dx),
+        reason: words,
+      );
+    }
+    final note = key('calendar-day-note-standup');
+    expect(
+      tester
+          .getTopRight(find.descendant(of: note, matching: find.text('9:00')))
+          .dx,
+      closeTo(tester.getTopRight(note).dx - 14, 0.5),
+    );
+  }, variant: onMac);
+
   testWidgets('a meeting opens its Details in Day\'s right half, and the way '
       'back returns to the lists', (tester) async {
     final source = await boardSource(tester);

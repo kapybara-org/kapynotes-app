@@ -1,7 +1,9 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/calendar/calendar_agenda.dart';
+import 'package:flutter/rendering.dart';
 import 'package:kapy_notes/calendar/calendar_model.dart';
+import 'package:kapy_notes/calendar/calendar_region.dart';
 import 'package:kapy_notes/calendar/calendar_source.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/ui/calendar/calendar_memory.dart';
@@ -25,11 +27,13 @@ void main() {
     CalendarAgenda? agenda,
     DateTime? day,
     DateTime? now,
+    CalendarRegion region = monday24,
   }) async {
     final memory = memoryAt(now ?? calendarNow)..setPanelOpen(true);
     final log = ActionLog();
     await pumpCalendar(
       tester,
+      region: region,
       SizedBox(
         width: calendarPanelWidth,
         child: CalendarPanel(
@@ -85,6 +89,21 @@ void main() {
       ),
       findsOneWidget,
     );
+  }, variant: onMac);
+
+  testWidgets('on a 12-hour clock every time fits on one line in its '
+      'column', (tester) async {
+    final source = await boardSource(tester);
+    await panel(tester, source: source, region: sunday12);
+    for (final time in ['9:30 AM', '10:40 AM', '11:00 AM', '12:00 PM']) {
+      final text = tester.renderObject<RenderParagraph>(find.text(time).first);
+      expect(
+        text.getMaxIntrinsicWidth(double.infinity),
+        lessThanOrEqualTo(text.size.width),
+        reason: time,
+      );
+    }
+    expect(find.text('11:00 AM–11:45 AM · Google Meet'), findsOneWidget);
   }, variant: onMac);
 
   testWidgets('it holds the calendars open while it is on screen, and closes '

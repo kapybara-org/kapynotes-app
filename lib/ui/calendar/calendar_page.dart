@@ -1249,7 +1249,8 @@ class _DayLists extends StatelessWidget {
                             ),
                           ),
                           if (!task.done)
-                            Flexible(
+                            ConstrainedBox(
+                              constraints: const BoxConstraints(maxWidth: 160),
                               child: Text(
                                 switch (task.time) {
                                   final time? => region.minute(time.minute),

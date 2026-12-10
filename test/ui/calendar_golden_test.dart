@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/calendar/calendar_model.dart';
+import 'package:kapy_notes/calendar/calendar_region.dart';
 import 'package:kapy_notes/calendar/calendar_source.dart';
 import 'package:kapy_notes/ui/calendar/calendar_memory.dart';
 import 'package:kapy_notes/ui/calendar/calendar_panel.dart';
@@ -14,7 +15,8 @@ void main() {
 
   Future<void> panel(
     WidgetTester tester,
-    Brightness brightness, {
+    Brightness brightness,
+    CalendarRegion region, {
     CalendarSource? source,
     CalendarPick? pick,
   }) async {
@@ -22,6 +24,7 @@ void main() {
     await pumpCalendar(
       tester,
       brightness: brightness,
+      region: region,
       size: const Size(calendarPanelWidth, 900),
       CalendarPanel(
         window: memory,
@@ -38,11 +41,21 @@ void main() {
     }
   }
 
-  for (final brightness in Brightness.values) {
+  // As the boards draw them: dark on a Monday-first, 24-hour region, and
+  // light on a Sunday-first, 12-hour one.
+  for (final (brightness, region) in [
+    (Brightness.dark, monday24),
+    (Brightness.light, sunday12),
+  ]) {
     final name = brightness.name;
 
     testWidgets('the panel, $name', (tester) async {
-      await panel(tester, brightness, source: await boardSource(tester));
+      await panel(
+        tester,
+        brightness,
+        region,
+        source: await boardSource(tester),
+      );
       await expectLater(
         find.byType(CalendarPanel),
         matchesGoldenFile('goldens/calendar_panel_macos_$name.png'),
@@ -53,6 +66,7 @@ void main() {
       await panel(
         tester,
         brightness,
+        region,
         source: await boardSource(tester),
         pick: MeetingPick(boardMeetings()[2]),
       );
@@ -73,7 +87,7 @@ void main() {
         now: () => calendarNow,
       );
       addTearDown(source.dispose);
-      await panel(tester, brightness, source: source);
+      await panel(tester, brightness, region, source: source);
       await expectLater(
         find.byType(CalendarPanel),
         matchesGoldenFile('goldens/calendar_panel_first_run_macos_$name.png'),
@@ -87,6 +101,7 @@ void main() {
           source: await boardSource(tester),
           view: view,
           brightness: brightness,
+          region: region,
         );
         await expectLater(
           find.byType(Row).first,
@@ -102,6 +117,7 @@ void main() {
         tester,
         source: await boardSource(tester),
         brightness: brightness,
+        region: region,
       );
       memory.pickOnPage(MeetingPick(boardMeetings()[2]));
       await tester.pumpAndSettle();
@@ -112,7 +128,7 @@ void main() {
     }, variant: onMac);
 
     testWidgets('the page with no calendar connected, $name', (tester) async {
-      await pumpCalendarPage(tester, brightness: brightness);
+      await pumpCalendarPage(tester, brightness: brightness, region: region);
       await expectLater(
         find.byType(Row).first,
         matchesGoldenFile(

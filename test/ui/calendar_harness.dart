@@ -12,6 +12,7 @@ import 'package:kapy_notes/ui/calendar/calendar_page.dart';
 import 'package:kapy_notes/ui/calendar/calendar_sidebar.dart';
 import 'package:kapy_notes/ui/calendar/calendar_parts.dart';
 import 'package:kapy_notes/ui/calendar/calendar_when.dart';
+import 'package:kapy_notes/ui/sidebar.dart' show SidebarWindowBar;
 import 'package:material_ui/material_ui.dart';
 
 import '../calendar/agenda_fixtures.dart';
@@ -298,7 +299,13 @@ pumpCalendarPage(
             agenda: agenda,
             actions: log.actions,
             now: () => calendarNow,
-            windowBar: const SizedBox(height: 56),
+            windowBar: SidebarWindowBar(
+              title: 'Calendar',
+              count: agenda.toPlan(calendarToday).length,
+              noun: 'task',
+              countLabel: 'to plan',
+              onHide: () {},
+            ),
           ),
         ),
         Expanded(

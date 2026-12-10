@@ -220,12 +220,11 @@ class _PanelDay extends StatelessWidget {
   final Widget? intro;
   final ValueChanged<CalendarPick?> onPick;
 
-  static const double _label = 52;
-
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
     final region = CalendarRegion.of(context);
+    final labelWidth = region.use24Hour ? 52.0 : 68.0;
     final today = sameDay(day, now);
     final allDay = [
       for (final event in events)
@@ -296,7 +295,7 @@ class _PanelDay extends StatelessWidget {
     var nowShown = !today;
     void nowLine() {
       nowShown = true;
-      rows.add(_NowLine(label: region.time(now), width: _label));
+      rows.add(_NowLine(label: region.time(now), width: labelWidth));
     }
 
     for (final item in timed) {
@@ -307,7 +306,7 @@ class _PanelDay extends StatelessWidget {
       rows.add(
         _Slot(
           label: shown,
-          width: _label,
+          width: labelWidth,
           top: item is _TimedMeeting ? 8 : 6,
           child: switch (item) {
             _TimedMeeting(:final event) => _PanelMeeting(
@@ -347,7 +346,7 @@ class _PanelDay extends StatelessWidget {
           if (allDay.isNotEmpty)
             _Slot(
               label: 'All day',
-              width: _label,
+              width: labelWidth,
               top: 4,
               child: Wrap(
                 spacing: 6,
@@ -365,7 +364,7 @@ class _PanelDay extends StatelessWidget {
           for (final (index, task) in anytime.indexed)
             _Slot(
               label: index == 0 ? 'Anytime' : null,
-              width: _label,
+              width: labelWidth,
               top: 6,
               child: _PanelTask(
                 task: task,
