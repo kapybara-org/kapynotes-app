@@ -68,6 +68,11 @@ enum LinkFailure {
   other,
 }
 
+/// How this device met the code, for the words of the prompt: it scanned
+/// or typed the other device's code, or it showed its own and the other
+/// device scanned or typed it.
+enum LinkVia { scanned, typed, theyScanned, theyTyped }
+
 /// The progress steps on the new device. [settings] is present only when the
 /// grant carried settings.
 enum LinkStep { signingIn, unlocking, notes, settings }
@@ -112,6 +117,7 @@ class LinkView {
     this.steps = const [],
     this.notesProgress,
     this.unreachable = false,
+    this.via,
   });
 
   final LinkPhase phase;
@@ -130,6 +136,10 @@ class LinkView {
   /// Waiting, but the other side hasn't been heard from for a while: "Can't
   /// reach it yet. Is it online with Kapy Notes open?"
   final bool unreachable;
+
+  /// Set once the code has been read. Null on a new device that showed its
+  /// own code, which can't know how the other device read it.
+  final LinkVia? via;
 }
 
 /// The new, signed-out device.
