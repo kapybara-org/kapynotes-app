@@ -264,6 +264,14 @@ void main() {
       expect(find.text('Use Apple Calendar'), findsOneWidget);
       expect(find.text('Google Calendar'), findsOneWidget);
       expect(find.text('Outlook'), findsOneWidget);
+      double top(String kind) =>
+          tester.getTopLeft(key('calendar-intro-$kind')).dy;
+      double left(String kind) =>
+          tester.getTopLeft(key('calendar-intro-$kind')).dx;
+      expect(top('google'), greaterThan(top('apple')));
+      expect(top('outlook'), top('google'));
+      expect(left('google'), left('apple'));
+      expect(left('outlook'), greaterThan(left('google')));
       expect(
         find.text('Kapy Notes only reads your calendars.'),
         findsOneWidget,
@@ -315,6 +323,11 @@ void main() {
           .resolve({})!;
       expect(fill('google'), palette.accentFill);
       expect(fill('outlook'), palette.controlBackground);
+      expect(key('calendar-intro-apple'), findsNothing);
+      final google = tester.getTopLeft(key('calendar-intro-google'));
+      final outlook = tester.getTopLeft(key('calendar-intro-outlook'));
+      expect(outlook.dy, greaterThan(google.dy));
+      expect(outlook.dx, google.dx);
     }, variant: onLinux);
 
     testWidgets('with a calendar connected, there is no first run', (

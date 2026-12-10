@@ -207,7 +207,7 @@ class SpacesRail extends StatelessWidget {
                                 const SizedBox(height: 8),
                                 destination(
                                   LibrarySpace.calendar,
-                                  icon: KapyIcons.calendarOutlined,
+                                  icon: KapyIcons.calendarDateOutlined,
                                   label: 'Calendar',
                                 ),
                               ],

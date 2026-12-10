@@ -52,7 +52,7 @@ class CalendarPanelButton extends StatelessWidget {
         selectedBackground: palette.tonalBackground,
         foregroundColor: open ? palette.tonalForeground : null,
         onPressed: window.togglePanel,
-        icon: const KapyIcon(KapyIcons.calendarOutlined, size: 16),
+        icon: const KapyIcon(KapyIcons.calendarDateOutlined, size: 16),
       );
     },
   );
@@ -792,6 +792,12 @@ class _Intro extends StatelessWidget {
           ? source.setAppleCalendar(true)
           : source.connect(kind),
     );
+    Widget button(CalendarKind kind, {bool main = false}) => CalendarButton(
+      key: ValueKey('calendar-intro-${kind.name}'),
+      label: kind == CalendarKind.apple ? 'Use Apple Calendar' : kind.label,
+      main: main,
+      onPressed: source.connecting == null ? () => use(kind) : null,
+    );
     return Container(
       key: const ValueKey('calendar-panel-intro'),
       padding: const EdgeInsets.fromLTRB(16, 20, 16, 18),
@@ -826,21 +832,15 @@ class _Intro extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 14),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              for (final (index, kind) in kinds.indexed)
-                CalendarButton(
-                  key: ValueKey('calendar-intro-${kind.name}'),
-                  label: kind == CalendarKind.apple
-                      ? 'Use Apple Calendar'
-                      : kind.label,
-                  main: index == 0,
-                  onPressed: source.connecting == null ? () => use(kind) : null,
-                ),
-            ],
-          ),
+          if (kinds.isNotEmpty) button(kinds.first, main: true),
+          if (kinds.length > 1) ...[
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [for (final kind in kinds.skip(1)) button(kind)],
+            ),
+          ],
           const SizedBox(height: 12),
           Text(
             'Kapy Notes only reads your calendars.',
