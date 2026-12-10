@@ -14,10 +14,7 @@ void main() {
   setUp(() => AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS);
   tearDown(() => AppPlatform.debugTargetPlatformOverride = null);
 
-  for (final (mode, theme) in [
-    ('dark', KapyTheme.dark()),
-    ('light', KapyTheme.light()),
-  ]) {
+  for (final mode in ['dark', 'light']) {
     for (final (state, wroteToday) in [('waiting', false), ('written', true)]) {
       testWidgets('rail streak, $mode, $state', (tester) async {
         tester.view.physicalSize = const Size(160, 420);
@@ -25,7 +22,7 @@ void main() {
         addTearDown(tester.view.reset);
         await tester.pumpWidget(
           MaterialApp(
-            theme: theme,
+            theme: mode == 'dark' ? KapyTheme.dark() : KapyTheme.light(),
             home: Material(
               child: RepaintBoundary(
                 key: const ValueKey('shot'),
