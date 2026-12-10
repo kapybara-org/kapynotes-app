@@ -59,6 +59,34 @@ void main() {
     expect((LayoutPrefs(store)..load()).meetingStartReminders, isTrue);
   });
 
+  test('only the switch turning reads again, not every other setting the '
+      'same settings tell of', () {
+    fakeAsync((async) {
+      final store = MemoryStore();
+      final prefs = LayoutPrefs(store)..load();
+      final reminders = MeetingReminders(
+        source: calendars,
+        isOn: () => prefs.meetingStartReminders,
+        switchChanges: prefs,
+      );
+      reminders.start();
+      async.flushMicrotasks();
+      expect(calendars.reads, isEmpty);
+      prefs.meetingStartReminders = true;
+      async.flushMicrotasks();
+      expect(calendars.reads, hasLength(1));
+      prefs.notifyListeners();
+      prefs.notifyListeners();
+      async.flushMicrotasks();
+      expect(calendars.reads, hasLength(1));
+      prefs.meetingStartReminders = false;
+      prefs.meetingStartReminders = true;
+      async.flushMicrotasks();
+      expect(calendars.reads, hasLength(2));
+      reminders.dispose();
+    }, initialTime: start);
+  });
+
   test('with the switch off the calendars are never read', () {
     fakeAsync((async) {
       final reminders = meetingReminders();

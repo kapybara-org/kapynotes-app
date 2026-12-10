@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 
 import '../data/local_store.dart';
@@ -31,7 +33,9 @@ ReminderScheduler appReminders({
     // Every task time too, so none of them looks new on the next pass and
     // asks for permission at launch.
     await tasks?.load();
-    await meetings?.start();
+    // The first read follows on its own, so slow calendars never hold up
+    // the notes' and tasks' reminders.
+    if (meetings != null) unawaited(meetings.start());
   },
   changes: Listenable.merge([notes, days, ?tasks, ?meetings]),
   read: () {

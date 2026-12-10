@@ -53,6 +53,7 @@ class MeetingReminders extends ChangeNotifier {
   List<Reminder> _reminders = const [];
   Timer? _timer;
   bool _started = false;
+  bool _on = false;
   bool _disposed = false;
   int _reads = 0;
 
@@ -69,6 +70,7 @@ class MeetingReminders extends ChangeNotifier {
   Future<void> start() async {
     if (_started || _disposed) return;
     _started = true;
+    _on = _isOn();
     _switchChanges?.addListener(_switched);
     await _follow();
   }
@@ -77,7 +79,13 @@ class MeetingReminders extends ChangeNotifier {
   /// runs.
   Future<void> refresh() => _isOn() ? _read() : Future.value();
 
-  void _switched() => unawaited(_follow());
+  /// Follows the switch as it turns, and nothing else [switchChanges] tells.
+  void _switched() {
+    final on = _isOn();
+    if (on == _on) return;
+    _on = on;
+    unawaited(_follow());
+  }
 
   Future<void> _follow() async {
     _timer?.cancel();
