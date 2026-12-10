@@ -16,6 +16,8 @@ Future<List<String>> pumpRow(
   bool phone = true,
   bool dark = true,
   bool use24Hour = true,
+  bool off = false,
+  bool readOnly = false,
 }) async {
   RegionTime.current.value = RegionTime(use24Hour: use24Hour);
   addTearDown(() => RegionTime.current.value = const RegionTime());
@@ -31,8 +33,9 @@ Future<List<String>> pumpRow(
               time: time,
               today: today,
               phone: phone,
-              onTap: () => calls.add('open'),
-              onClear: () => calls.add('clear'),
+              off: off,
+              onTap: readOnly ? null : () => calls.add('open'),
+              onClear: readOnly ? null : () => calls.add('clear'),
             ),
           ),
         ),
@@ -136,4 +139,44 @@ void main() {
       expect(line.color, palette.pageBorder);
     });
   }
+
+  testWidgets('a time that does not remind has no bell', (tester) async {
+    await pumpRow(
+      tester,
+      time: TaskTime(DateTime(2025, 11, 19), 900, alert: false),
+    );
+    expect(find.text('Today at 15:00'), findsOneWidget);
+    expect(findKapyIcon(ReminderIcons.bell), findsNothing);
+    expect(findKapyIcon(ReminderIcons.bellOff), findsNothing);
+    expect(find.byKey(const ValueKey('task-time-clear')), findsOneWidget);
+  });
+
+  testWidgets("while this device can't remind the bell is crossed out", (
+    tester,
+  ) async {
+    await pumpRow(
+      tester,
+      off: true,
+      time: TaskTime(DateTime(2025, 11, 19), 900, alert: true),
+    );
+    final palette = tester.element(find.byType(TaskTimeRow)).palette;
+    expect(findKapyIcon(ReminderIcons.bell), findsNothing);
+    expect(
+      tester.widget<KapyIcon>(findKapyIcon(ReminderIcons.bellOff)).color,
+      palette.textTertiary,
+    );
+  });
+
+  testWidgets('a row that only reads has no ✕ and opens nothing', (
+    tester,
+  ) async {
+    final calls = await pumpRow(
+      tester,
+      readOnly: true,
+      time: TaskTime(DateTime(2025, 11, 19), 900, alert: true),
+    );
+    expect(find.byKey(const ValueKey('task-time-clear')), findsNothing);
+    await tester.tap(find.text('Today at 15:00'));
+    expect(calls, isEmpty);
+  });
 }
