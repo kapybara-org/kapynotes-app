@@ -6635,6 +6635,7 @@ void main() {
 
     testWidgets('a card works its money sum out again when the rates land '
         '(KAP-548)', (tester) async {
+      store.data['pinnedShown.v1'] = true;
       rates = RatesRepository(
         store,
         client: MockClient(
@@ -7398,6 +7399,7 @@ void main() {
     testWidgets("once, a pinned note's tab that a day's pick before 1.35.28 "
         'opened on its own, and that was never opened since, leaves the '
         "day's tabs (KAP-820)", (tester) async {
+      store.data['pinnedShown.v1'] = true;
       store.data[EditorWorkspace.storeKey] = {
         'shown': WritingStreak.dayOf(DateTime(2026, 11, 18)),
         'tabs': [
@@ -18835,6 +18837,7 @@ void main() {
     testWidgets('Pinned is one row of cards, and View all opens the rest', (
       tester,
     ) async {
+      store.data['pinnedShown.v1'] = true;
       final semantics = tester.ensureSemantics();
       await notes.load();
       for (var i = 1; i <= 6; i++) {
@@ -18924,6 +18927,7 @@ void main() {
     testWidgets('View all takes Enter, and Esc goes back to Home', (
       tester,
     ) async {
+      store.data['pinnedShown.v1'] = true;
       await notes.load();
       for (var i = 1; i <= 5; i++) {
         notes.togglePinned(notes.create(body: 'Pinned $i').id);
@@ -18953,6 +18957,7 @@ void main() {
     testWidgets('a row with room for every pinned note has no View all', (
       tester,
     ) async {
+      store.data['pinnedShown.v1'] = true;
       await notes.load();
       for (var i = 1; i <= 2; i++) {
         notes.togglePinned(notes.create(body: 'Pinned $i').id);
@@ -18976,6 +18981,7 @@ void main() {
 
     testWidgets('at 2× text the row takes one wide card and its title stays '
         'whole', (tester) async {
+      store.data['pinnedShown.v1'] = true;
       await notes.load();
       for (final body in [
         'Lisbon budget\n412.00 EUR',
@@ -19004,6 +19010,7 @@ void main() {
 
     testWidgets('a narrow list shows one pinned card, with View all for the '
         'rest', (tester) async {
+      store.data['pinnedShown.v1'] = true;
       await notes.load();
       for (var i = 1; i <= 3; i++) {
         notes.togglePinned(notes.create(body: 'Pinned $i').id);
@@ -20240,6 +20247,7 @@ void main() {
 
     testWidgets("a pinned note for a later day stays under Pinned, naming "
         'its day', (tester) async {
+      store.data['pinnedShown.v1'] = true;
       final days = NoteDayStore(store);
       await days.load();
       final renewal = notes.create(body: 'Renewal notes\nRead the contract');
