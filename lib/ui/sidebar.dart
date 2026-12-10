@@ -4626,7 +4626,12 @@ class _NoteRowState extends State<NoteRow> {
         date: date,
         live: touch ? live : null,
         viewOnly: widget.viewOnly,
-        snippet: snippet,
+        snippet:
+            snippet ??
+            switch (NoteDayScope.maybeOf(context)?.meetingOf(note.id)) {
+              final meeting? => meetingLine(meeting.title, glance.listed),
+              null => null,
+            },
         people: switch (widget.shareGroup) {
           final group? => _SharePeople(group: group),
           null => null,

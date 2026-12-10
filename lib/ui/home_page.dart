@@ -12,8 +12,11 @@ import 'package:material_ui/material_ui.dart';
 
 import '../audio/noise_removals.dart';
 import '../calendar/calendar_agenda.dart';
+import '../calendar/calendar_model.dart';
+import '../calendar/calendar_region.dart';
 import '../calendar/calendar_source.dart';
 import '../calendar/calendar_times.dart';
+import '../calendar/meeting_notes.dart';
 import '../audio/voice_player.dart';
 import '../audio/voice_recording_controller.dart';
 import '../billing/note_limit.dart';
@@ -161,6 +164,7 @@ import 'calendar/calendar_panel.dart';
 import 'calendar/calendar_parts.dart';
 import 'calendar/calendar_sidebar.dart';
 import 'calendar/calendar_when.dart';
+import 'calendar/meeting_line.dart';
 import 'calendar/phone_calendar.dart';
 import 'store_update_notice.dart';
 import 'storage_full_sheet.dart';
@@ -600,7 +604,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   );
 
   late final CalendarTimes _calendarTimes =
-      widget.calendarTimes ?? KeptCalendarTimes(widget.days);
+      widget.calendarTimes ??
+      KeptCalendarTimes(widget.days, setTaskTime: _taskController?.setTime);
 
   /// The note that was open when a space it is not in was chosen, and the
   /// item that space opened in its place. Choosing a space that holds the
@@ -4712,6 +4717,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       dayOf: _dayOfNote,
       dayOfInstant: (at) => dayShown(at, widget.prefs.displayTime),
       times: _calendarTimes,
+      meetingOf: widget.days?.meetingOf,
     );
   }
 
@@ -4724,7 +4730,111 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       unawaited(_taskController?.setDone(task.item, done: done));
     },
     connect: () => _showSettings(section: SettingsSection.calendars),
+    meetingNote: _meetingNote,
+    meetingNoteOf: _meetingNoteOf,
+    earlierNoteOf: _earlierNoteOf,
+    when: (context, request, {anchor}) => openCalendarWhen(
+      context,
+      request,
+      anchor: anchor,
+      times: _calendarTimes,
+      add: _addFromWhen,
+      now: widget.notes.now,
+    ),
   );
+
+  /// The note made from [event], this occurrence of it, if one is left.
+  String? _meetingNoteOf(CalendarEvent event) => switch (widget.days) {
+    final days? => meetingNoteOf(event, days, widget.notes.byId),
+    null => null,
+  };
+
+  /// The last note with any of [event]'s people, while Settings links them.
+  String? _earlierNoteOf(CalendarEvent event) {
+    final days = widget.days;
+    if (days == null || !(_calendars?.prefs.linkEarlierNotes ?? false)) {
+      return null;
+    }
+    return earlierNoteWithSamePeople(event, days, widget.notes.byId);
+  }
+
+  /// Meeting note (F10, P04): a new note titled after [event], on its day,
+  /// linked to it, starting with its time and people while Settings says
+  /// so. It opens in a tab on a computer and as the page on a phone. Once
+  /// this occurrence has one, that note opens instead.
+  void _meetingNote(CalendarEvent event) {
+    if (_meetingNoteOf(event) case final made?) {
+      return _openCalendarNote(made);
+    }
+    final days = widget.days;
+    final body = meetingNoteBody(
+      event,
+      details: _calendars?.prefs.meetingDetails ?? true,
+      region: CalendarRegion.of(context),
+    );
+    final link = meetingLinkOf(event);
+    final day = meetingDay(event);
+    if (_calendarMode) _showSpace(LibrarySpace.notes);
+    if (_touchLayout && _phoneTab == PhoneTab.calendar) {
+      _selectPhoneTab(PhoneTab.notes);
+    }
+    _createNote(
+      body: body,
+      onMade: (id) {
+        days?.setDay(id, day);
+        if (link != null) days?.setMeeting(id, link);
+      },
+    );
+  }
+
+  /// [child] with meeting notes' lines leading to their meetings, in a
+  /// build that has calendars.
+  Widget _withMeetingLines(Widget child) => _calendars == null
+      ? child
+      : MeetingLineScope(
+          open: _openNoteMeeting,
+          colorOf: _meetingColor,
+          child: child,
+        );
+
+  Color _meetingColor(NoteMeeting meeting) =>
+      eventColor(_calendars, meetingEventOf(meeting, _calendars));
+
+  /// A note's meeting line: the meeting's Details, in the panel on a
+  /// computer and as a sheet on a phone, from the calendar where this device
+  /// has it and from the note's copy where it doesn't.
+  void _openNoteMeeting(String noteId, NoteMeeting meeting) {
+    final source = _calendars;
+    final event = meetingEventOf(meeting, source);
+    if (_touchLayout) {
+      unawaited(
+        showCalendarDetails(
+          context,
+          pick: MeetingPick(event),
+          agenda: _calendarAgenda(),
+          events: [event],
+          source: source,
+          actions: _calendarActions,
+          now: widget.notes.now,
+        ),
+      );
+      return;
+    }
+    _calendarMemory
+      ..setPanelOpen(true)
+      ..pickInPanel(MeetingPick(event));
+  }
+
+  /// What When's Add makes from the calendar: a task, in the note for tasks
+  /// with no note, at the time picked.
+  Future<bool> _addFromWhen(String title, CalendarTime time) async {
+    final tasks = _taskController;
+    if (tasks == null) return false;
+    final id = await tasks.add(title);
+    if (id == null || !mounted) return false;
+    final item = tasks.read().open.where((task) => task.id == id).firstOrNull;
+    return item != null && _calendarTimes.setTask(item, time);
+  }
 
   /// A note from the calendar, in Notes: from the page, where it lives; from
   /// the panel, beside it, leaving the list as it is.
@@ -5558,11 +5668,13 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     // golden harness captures this boundary directly.
     return LayoutBuilder(
       builder: (context, constraints) {
-        final page = _withTags(switch (_windowLayout) {
-          WindowLayout.phone => _buildPhone(context),
-          WindowLayout.regular => _buildRegular(context),
-          WindowLayout.desktop => _buildWide(context),
-        });
+        final page = _withMeetingLines(
+          _withTags(switch (_windowLayout) {
+            WindowLayout.phone => _buildPhone(context),
+            WindowLayout.regular => _buildRegular(context),
+            WindowLayout.desktop => _buildWide(context),
+          }),
+        );
         // Over the open note, and wherever no closer place takes them, a
         // swipe and the mouse's Back and Forward walk the notes shown.
         final content = ImportDropTarget(

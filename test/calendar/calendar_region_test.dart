@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/calendar/calendar_region.dart';
+import 'package:kapy_notes/core/region_time.dart';
 import 'package:material_ui/material_ui.dart';
 
 void main() {
@@ -46,7 +47,10 @@ void main() {
   });
 
   group('of', () {
-    tearDown(() => CalendarRegion.debugOverride = null);
+    tearDown(() {
+      CalendarRegion.debugOverride = null;
+      RegionTime.current.value = const RegionTime();
+    });
 
     Future<CalendarRegion> regionIn(
       WidgetTester tester, {
@@ -75,12 +79,31 @@ void main() {
       return region;
     }
 
-    testWidgets('takes the language\'s week and clock until the region\'s '
-        'own lands', (tester) async {
-      expect(await regionIn(tester), sunday12);
+    testWidgets('takes the language\'s week and the 24-hour clock where '
+        'the region says nothing', (tester) async {
       expect(
-        await regionIn(tester, always24: true),
+        await regionIn(tester),
         const CalendarRegion(firstWeekday: DateTime.sunday, use24Hour: true),
+      );
+    });
+
+    testWidgets('follows the device\'s region, and its changes', (
+      tester,
+    ) async {
+      RegionTime.current.value = const RegionTime(
+        firstWeekday: DateTime.monday,
+        use24Hour: false,
+      );
+      expect(
+        await regionIn(tester),
+        const CalendarRegion(firstWeekday: DateTime.monday, use24Hour: false),
+      );
+      RegionTime.current.value = const RegionTime(
+        firstWeekday: DateTime.saturday,
+      );
+      expect(
+        await regionIn(tester),
+        const CalendarRegion(firstWeekday: DateTime.saturday, use24Hour: true),
       );
     });
 

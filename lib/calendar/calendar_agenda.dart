@@ -1,7 +1,9 @@
 import '../data/note.dart';
+import '../data/note_days.dart';
 import '../data/task_board.dart';
 import 'calendar_model.dart';
 import 'calendar_times.dart';
+import 'meeting_notes.dart';
 
 /// A task as the calendar shows it: its line, and its time where it has one.
 class AgendaTask {
@@ -19,11 +21,19 @@ class AgendaTask {
 /// A note as the calendar shows it: on its day, and on its hour when it has
 /// a time.
 class AgendaNote {
-  const AgendaNote(this.note, {required this.day, required this.time});
+  const AgendaNote(
+    this.note, {
+    required this.day,
+    required this.time,
+    this.meeting,
+  });
 
   final Note note;
   final DateTime day;
   final CalendarTime? time;
+
+  /// The meeting it was made from, as its link keeps it.
+  final NoteMeeting? meeting;
 
   /// Whether it reminds: a time with its alert on.
   bool get reminds => time?.alert ?? false;
@@ -43,21 +53,32 @@ class CalendarAgenda {
     required DateTime Function(Note note) dayOf,
     required DateTime Function(DateTime instant) dayOfInstant,
     required CalendarTimes times,
+    NoteMeeting? Function(String noteId)? meetingOf,
   }) {
     for (final note in notes) {
       if (note.isTrashed || note.isArchived || note.isHidden) continue;
       if (note.isDrawing && !note.hasTextBesideDrawing) continue;
       final time = times.ofNote(note.id);
       final day = time?.day ?? dayOf(note);
+      final meeting = meetingOf?.call(note.id);
       _noteDays[note.id] = dayOf(note);
-      final agendaNote = AgendaNote(note, day: day, time: time);
+      final agendaNote = AgendaNote(
+        note,
+        day: day,
+        time: time,
+        meeting: meeting,
+      );
       _noteIndex[note.id] = agendaNote;
       (_notes[_key(day)] ??= []).add(agendaNote);
+      if (meeting != null) {
+        (_meetingNotes[meetingKey(meeting)] ??= []).add(agendaNote);
+      }
     }
     for (final item in open) {
       final time = times.ofTask(item.entry);
       final task = AgendaTask(item, time: time, done: false);
       _taskIndex[task.id] = task;
+      (_openByNote[item.note.id] ??= []).add(task);
       if (time != null) {
         (_tasks[_key(time.day)] ??= []).add(task);
       } else if (_noteDays[item.note.id] case final day?) {
@@ -81,10 +102,25 @@ class CalendarAgenda {
     for (final list in _tasks.values) {
       list.sort((a, b) => a.time!.minute.compareTo(b.time!.minute));
     }
-    for (final list in _notes.values) {
+    for (final list in [..._notes.values, ..._meetingNotes.values]) {
       list.sort((a, b) => b.note.updatedAt.compareTo(a.note.updatedAt));
     }
   }
+
+  final Map<String, List<AgendaNote>> _meetingNotes = {};
+  final Map<String, List<AgendaTask>> _openByNote = {};
+
+  /// The tasks still open in [noteId].
+  List<AgendaTask> openTasksIn(String noteId) =>
+      _openByNote[noteId] ?? const [];
+
+  /// The notes made from [event], this occurrence of it, the last edited
+  /// first.
+  List<AgendaNote> notesOfMeeting(CalendarEvent event) =>
+      switch (eventMeetingKey(event)) {
+        final key? => _meetingNotes[key] ?? const [],
+        null => const [],
+      };
 
   final Map<int, List<AgendaTask>> _tasks = {};
   final Map<int, List<AgendaTask>> _anytime = {};

@@ -217,9 +217,7 @@ void main() {
 
   group('sheets', () {
     testWidgets("a meeting's Details come up as a sheet, with Join for its "
-        'video link and the Meeting note action left to its callback', (
-      tester,
-    ) async {
+        'video link, and Meeting note leaves it for the note', (tester) async {
       final source = await boardSource(tester);
       final (memory: _, :log) = await pumpPhoneCalendar(tester, source: source);
       await tester.tap(find.text('Pricing review with Arjun'));
@@ -241,9 +239,6 @@ void main() {
         [for (final e in log.meetingNotes) e.title],
         ['Pricing review with Arjun'],
       );
-
-      Navigator.of(tester.element(sheet)).pop();
-      await tester.pumpAndSettle();
       expect(sheet, findsNothing);
       await tester.tap(find.text('Hiring panel'));
       await tester.pumpAndSettle();

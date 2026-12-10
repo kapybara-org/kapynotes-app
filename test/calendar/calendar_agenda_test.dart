@@ -3,6 +3,10 @@ import 'package:kapy_notes/calendar/calendar_agenda.dart';
 import 'package:kapy_notes/calendar/calendar_model.dart';
 import 'package:kapy_notes/calendar/calendar_times.dart';
 import 'package:kapy_notes/data/note_days.dart';
+import 'package:kapy_notes/data/stamped.dart';
+import 'package:kapy_notes/data/task_board.dart';
+import 'package:kapy_notes/data/task_index.dart';
+import 'package:kapy_notes/ui/calendar/calendar_page.dart';
 
 import '../app_test.dart' show MemoryStore;
 import 'agenda_fixtures.dart';
@@ -155,29 +159,102 @@ void main() {
   });
 
   group('the times this build keeps', () {
-    test('read none, and write only a note\'s day, until KAPY-116 lands', () {
-      final days = NoteDayStore(MemoryStore(), now: () => today);
-      final times = KeptCalendarTimes(days);
+    TaskItem timed(TaskItem item, TaskTime? time) => TaskItem(
+      entry: item.entry.copyWith(time: Stamped(time, 2)),
+      note: item.note,
+      words: item.words,
+      line: item.line,
+    );
+
+    test("a task's time and alert are read from its record", () {
+      final times = KeptCalendarTimes(null);
       addTearDown(times.dispose);
       expect(times.ofTask(deck.entry), isNull);
-      expect(times.ofNote('standup'), isNull);
+      expect(
+        times.ofTask(timed(deck, TaskTime(today, 600, alert: true)).entry),
+        (day: today, minute: 600, alert: true),
+      );
+    });
+
+    test(
+      "a task's time is written through Tasks, and taken away with null",
+      () {
+        final written = <(TaskItem, TaskTime?)>[];
+        final times = KeptCalendarTimes(
+          null,
+          setTaskTime: (task, time) => written.add((task, time)),
+        );
+        addTearDown(times.dispose);
+        expect(
+          times.setTask(deck, (
+            day: DateTime(2026, 12, 10, 15, 20),
+            minute: 600,
+            alert: true,
+          )),
+          isTrue,
+        );
+        expect(times.setTask(deck, null), isTrue);
+        expect(written.map((w) => w.$1), [deck, deck]);
+        expect(written.first.$2, TaskTime(today, 600, alert: true));
+        expect(written.last.$2, isNull);
+      },
+    );
+
+    test('without Tasks, a task keeps no time', () {
+      final times = KeptCalendarTimes(null);
+      addTearDown(times.dispose);
       expect(
         times.setTask(deck, (day: today, minute: 600, alert: false)),
         isFalse,
       );
+    });
+
+    test("a note's time sits on its day; a drop into All day clears the "
+        'time and keeps the day; a drop on an hour keeps the alert', () {
+      final days = NoteDayStore(MemoryStore(), now: () => today);
+      final times = KeptCalendarTimes(days);
+      addTearDown(times.dispose);
+      var told = 0;
+      times.addListener(() => told++);
+      expect(times.ofNote('standup'), isNull);
       expect(
         times.setNote('standup', today, (day: today, minute: 60, alert: true)),
-        isFalse,
+        isTrue,
       );
-      expect(days.dayOf('standup'), isNull);
-      expect(times.setNote('standup', yesterday, null), isTrue);
-      expect(days.dayOf('standup'), yesterday);
+      expect(times.ofNote('standup'), (day: today, minute: 60, alert: true));
+      expect(told, greaterThan(0));
+      final drop = dropOnCalendar(
+        times,
+        NoteDrag(
+          AgendaNote(
+            standup,
+            day: today,
+            time: (day: today, minute: 60, alert: true),
+          ),
+        ),
+        yesterday,
+        minute: 14 * 60,
+      );
+      expect(drop, isTrue);
+      expect(times.ofNote('standup'), (
+        day: yesterday,
+        minute: 14 * 60,
+        alert: true,
+      ));
+      expect(times.setNote('standup', today, null), isTrue);
+      expect(times.ofNote('standup'), isNull);
+      expect(days.dayOf('standup'), today);
+      expect(days.timeOf('standup'), isNull);
     });
 
     test('without the notes\' days, nothing is written', () {
       final times = KeptCalendarTimes(null);
       addTearDown(times.dispose);
       expect(times.setNote('standup', today, null), isFalse);
+      expect(
+        times.setNote('standup', today, (day: today, minute: 1, alert: false)),
+        isFalse,
+      );
     });
   });
 

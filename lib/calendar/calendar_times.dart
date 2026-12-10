@@ -18,11 +18,9 @@ DateTime calendarTimeStart(CalendarTime time) => DateTime(
 );
 
 /// The times tasks and notes keep, read and written for the calendar: the
-/// one place the panel and the page reach them.
-///
-/// KAPY-116 keeps them: a task's on its record (TaskEntry `time`, with its
-/// alert), a note's on its day record (NoteDay `time`). Until those land,
-/// [KeptCalendarTimes] reads none and writes only a note's day.
+/// one place the panel and the page reach them. A task's is on its record
+/// (TaskEntry `time`, with its alert), a note's on its day record (NoteDay
+/// `time`).
 abstract class CalendarTimes implements Listenable {
   CalendarTime? ofTask(TaskEntry entry);
 
@@ -38,37 +36,61 @@ abstract class CalendarTimes implements Listenable {
   bool setNote(String noteId, DateTime day, CalendarTime? time);
 }
 
-/// The times this build keeps.
-///
-/// TODO(KAPY-116): read and write the times once `kapy116/task-times` and
-/// `kapy116/reminders` are on next/calendar:
-/// - [ofTask]: `entry.time.v` as (day, minute, alert);
-/// - [ofNote]: `days.timeOf(noteId)` on `days.dayOf(noteId)`;
-/// - [setTask]: the task index's `setTime` with a `TaskTime`, or null;
-/// - [setNote]: `days.setTime`, or `days.clearTime` then `setDay`.
+/// The times this build keeps: a note's on [days], a task's on its record,
+/// written through [setTaskTime], the Tasks controller's own.
 class KeptCalendarTimes extends ChangeNotifier implements CalendarTimes {
-  KeptCalendarTimes(this.days) {
+  KeptCalendarTimes(this.days, {this.setTaskTime}) {
     days?.addListener(notifyListeners);
   }
 
   /// The notes' own days. Null in a build without them.
   final NoteDayStore? days;
 
-  @override
-  CalendarTime? ofTask(TaskEntry entry) => null;
+  /// Writes a task's time, or takes it away with null. Null in a build
+  /// without Tasks.
+  final void Function(TaskItem task, TaskTime? time)? setTaskTime;
 
   @override
-  CalendarTime? ofNote(String noteId) => null;
+  CalendarTime? ofTask(TaskEntry entry) => switch (entry.time.v) {
+    final time? => (day: time.day, minute: time.minute, alert: time.alert),
+    null => null,
+  };
 
   @override
-  bool setTask(TaskItem task, CalendarTime? time) => false;
+  CalendarTime? ofNote(String noteId) {
+    final days = this.days;
+    final time = days?.timeOf(noteId);
+    final day = days?.dayOf(noteId);
+    if (time == null || day == null) return null;
+    return (day: day, minute: time.minute, alert: time.alert);
+  }
+
+  @override
+  bool setTask(TaskItem task, CalendarTime? time) {
+    final set = setTaskTime;
+    if (set == null) return false;
+    set(
+      task,
+      time == null
+          ? null
+          : TaskTime(_date(time.day), time.minute, alert: time.alert),
+    );
+    return true;
+  }
 
   @override
   bool setNote(String noteId, DateTime day, CalendarTime? time) {
     final days = this.days;
-    if (days == null || time != null) return false;
-    return days.setDay(noteId, day);
+    if (days == null) return false;
+    if (time != null) {
+      return days.setTime(noteId, _date(day), time.minute, alert: time.alert);
+    }
+    if (!days.setDay(noteId, _date(day))) return false;
+    days.clearTime(noteId);
+    return true;
   }
+
+  static DateTime _date(DateTime day) => DateTime(day.year, day.month, day.day);
 
   @override
   void dispose() {

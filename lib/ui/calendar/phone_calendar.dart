@@ -209,40 +209,16 @@ class _PhoneCalendarState extends State<PhoneCalendar> {
     return days;
   }
 
-  /// A meeting's or a task's Details as a sheet (P03): the same card as the
-  /// desktop's. What it opens leaves the sheet first.
   Future<void> _details(CalendarPick pick, List<CalendarEvent> events) =>
-      showCalendarSheet<void>(
+      showCalendarDetails(
         context,
-        key: const ValueKey('phone-calendar-details'),
-        builder: (sheet) {
-          void leave(VoidCallback go) {
-            Navigator.of(sheet).pop();
-            go();
-          }
-
-          final actions = widget.actions;
-          return ListenableBuilder(
-            listenable: Listenable.merge([widget.memory, ?widget.source]),
-            builder: (sheet, _) => CalendarDetails(
-              pick: pick,
-              agenda: widget.agenda,
-              events: events,
-              source: widget.source,
-              now: widget.now(),
-              sheet: true,
-              actions: CalendarActions(
-                openNote: (id) => leave(() => actions.openNote(id)),
-                openTask: (id) => leave(() => actions.openTask(id)),
-                openInCalendar: actions.openInCalendar,
-                setDone: actions.setDone,
-                connect: actions.connect,
-                meetingNote: actions.meetingNote,
-                when: actions.when,
-              ),
-            ),
-          );
-        },
+        pick: pick,
+        agenda: widget.agenda,
+        events: events,
+        source: widget.source,
+        actions: widget.actions,
+        now: widget.now,
+        changes: widget.memory,
       );
 
   /// To plan (P02): the open tasks with no time from other days, each giving
@@ -333,6 +309,51 @@ class _PhoneCalendarState extends State<PhoneCalendar> {
 
 /// A calendar sheet on a phone: the grabber, then [builder]'s content on
 /// the paper, clear of the home indicator.
+/// A meeting's, a task's or a note's Details as a sheet (P03): the same
+/// card as the desktop's. What it opens leaves the sheet first.
+Future<void> showCalendarDetails(
+  BuildContext context, {
+  required CalendarPick pick,
+  required CalendarAgenda agenda,
+  required List<CalendarEvent> events,
+  required CalendarSource? source,
+  required CalendarActions actions,
+  required DateTime Function() now,
+  Listenable? changes,
+}) => showCalendarSheet<void>(
+  context,
+  key: const ValueKey('phone-calendar-details'),
+  builder: (sheet) {
+    void leave(VoidCallback go) {
+      Navigator.of(sheet).pop();
+      go();
+    }
+
+    return ListenableBuilder(
+      listenable: Listenable.merge([?changes, ?source]),
+      builder: (sheet, _) => CalendarDetails(
+        pick: pick,
+        agenda: agenda,
+        events: events,
+        source: source,
+        now: now(),
+        sheet: true,
+        actions: CalendarActions(
+          openNote: (id) => leave(() => actions.openNote(id)),
+          openTask: (id) => leave(() => actions.openTask(id)),
+          openInCalendar: actions.openInCalendar,
+          setDone: actions.setDone,
+          connect: actions.connect,
+          meetingNote: (event) => leave(() => actions.meetingNote?.call(event)),
+          meetingNoteOf: actions.meetingNoteOf,
+          earlierNoteOf: actions.earlierNoteOf,
+          when: actions.when,
+        ),
+      ),
+    );
+  },
+);
+
 Future<T?> showCalendarSheet<T>(
   BuildContext context, {
   required Key key,

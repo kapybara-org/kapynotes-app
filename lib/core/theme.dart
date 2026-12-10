@@ -829,6 +829,11 @@ class EditorMetrics {
   static double get metaRow => AppPlatform.isMobile ? 16 + 8 + 22 : 17.5;
   static double get metaBottom => AppPlatform.isMobile ? 22 : 29;
   static double get titleReserve => metaGap + metaRow + metaBottom;
+
+  /// A meeting note's line under the meta row (V08): [meetingGap] below it,
+  /// and on the page a 24 chip. A phone's meta row is measured, line and all.
+  static const double meetingGap = 8;
+  static const double meetingRoom = meetingGap + 24;
   static const double phoneMetaRow = 16;
 
   /// While the page's days have the bar's top left, a filed note's folders

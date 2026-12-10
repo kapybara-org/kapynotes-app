@@ -185,6 +185,20 @@ class CalendarDay extends StatelessWidget {
     Widget nowLine() =>
         _NowLine(label: region.time(now), width: labelWidth, style: style);
 
+    Iterable<Widget> notesOf(CalendarEvent event) => [
+      for (final note in agenda.notesOfMeeting(event))
+        slot(
+          null,
+          4,
+          _DayTimedNote(
+            note: note,
+            style: style,
+            edited: region.time(note.note.updatedAt.toLocal()),
+            onTap: () => actions.openNote(note.note.id),
+          ),
+        ),
+    ];
+
     final rows = <Widget>[];
     String? lastLabel;
     for (final (index, item) in list.timed.indexed) {
@@ -221,6 +235,7 @@ class CalendarDay extends StatelessWidget {
           },
         ),
       );
+      if (item is TimedMeeting) rows.addAll(notesOf(item.event));
     }
     if (nowAt == list.timed.length) rows.add(nowLine());
 
@@ -250,6 +265,7 @@ class CalendarDay extends StatelessWidget {
                 ],
               ),
             ),
+          for (final event in list.allDay) ...notesOf(event),
           for (final (index, task) in list.anytime.indexed)
             slot(
               index == 0 ? 'Anytime' : null,
@@ -546,17 +562,25 @@ class _DayTimedNote extends StatelessWidget {
     required this.note,
     required this.style,
     required this.onTap,
+    this.edited,
   });
 
   final AgendaNote note;
   final CalendarDayStyle style;
   final VoidCallback onTap;
 
+  /// For a meeting's note under its meeting: when it was last written in.
+  final String? edited;
+
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
+    final edited = this.edited;
     return CalendarTap(
-      key: ValueKey('calendar-note-${note.note.id}'),
+      key: ValueKey(
+        '${edited == null ? 'calendar-note' : 'calendar-meeting-note'}-'
+        '${note.note.id}',
+      ),
       onTap: onTap,
       label: note.note.title,
       child: Padding(
@@ -583,6 +607,8 @@ class _DayTimedNote extends StatelessWidget {
               ),
             ),
             if (note.reminds) const ReminderBell(),
+            if (edited != null)
+              Text(edited, style: style.text(style.line, palette.textTertiary)),
           ],
         ),
       ),
@@ -712,6 +738,7 @@ class CalendarNoteRow extends StatelessWidget {
     final glance = NoteGlance.of(note.note, null);
     final time = note.time;
     final highlight = noteHighlight(
+      meeting: note.meeting?.title,
       tasks: glance.boxes,
       done: glance.done,
       firstWords: glance.line,

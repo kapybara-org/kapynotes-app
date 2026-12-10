@@ -1,12 +1,11 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../core/region_time.dart';
+
 /// The weekday weeks start on and the clock times are written on, for the
-/// calendar's days and hours.
-///
-/// TODO(KAPY-116): once `kapy116/region-clock` is on next/calendar, [of]
-/// reads `RegionTime.current.value.firstWeekday` (falling back to the
-/// language's, as now) and `RegionTime.clock24`, and listens to
-/// `RegionTime.current`. Until then it takes the language's defaults.
+/// calendar's days and hours: the device's region (RegionTime), with the
+/// language's week where the platform didn't say. The app redraws every
+/// time when the region changes, so [of] follows it.
 @immutable
 class CalendarRegion {
   const CalendarRegion({required this.firstWeekday, required this.use24Hour});
@@ -23,18 +22,12 @@ class CalendarRegion {
   static CalendarRegion of(BuildContext context) {
     final pinned = debugOverride;
     if (pinned != null) return pinned;
-    final words = MaterialLocalizations.of(context);
-    final first = words.firstDayOfWeekIndex;
-    final format = words.timeOfDayFormat(
-      alwaysUse24HourFormat: MediaQuery.alwaysUse24HourFormatOf(context),
-    );
+    final region = RegionTime.current.value;
+    final first = MaterialLocalizations.of(context).firstDayOfWeekIndex;
     return CalendarRegion(
-      firstWeekday: first == 0 ? DateTime.sunday : first,
-      use24Hour:
-          format == TimeOfDayFormat.HH_colon_mm ||
-          format == TimeOfDayFormat.H_colon_mm ||
-          format == TimeOfDayFormat.HH_dot_mm ||
-          format == TimeOfDayFormat.frenchCanadian,
+      firstWeekday:
+          region.firstWeekday ?? (first == 0 ? DateTime.sunday : first),
+      use24Hour: RegionTime.clock24,
     );
   }
 

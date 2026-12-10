@@ -606,6 +606,10 @@ class _DayColumn extends StatelessWidget {
             color: eventColor(args.source, event),
             region: region,
             past: !end.isAfter(args.now),
+            notes: [
+              for (final note in args.agenda.notesOfMeeting(event))
+                note.note.title,
+            ],
             onTap: () => args.open(day, MeetingPick(event)),
           ),
         ),
@@ -732,6 +736,7 @@ class _GridMeeting extends StatelessWidget {
     required this.region,
     required this.past,
     required this.onTap,
+    this.notes = const [],
   });
 
   final CalendarEvent event;
@@ -739,6 +744,10 @@ class _GridMeeting extends StatelessWidget {
   final CalendarRegion region;
   final bool past;
   final VoidCallback onTap;
+
+  /// The titles of the notes made from it, under its time where there's
+  /// room.
+  final List<String> notes;
 
   @override
   Widget build(BuildContext context) {
@@ -795,6 +804,36 @@ class _GridMeeting extends StatelessWidget {
                             weight: AppWeight.regular,
                             color: palette.textSecondary,
                             tabular: true,
+                          ),
+                        ),
+                      if (notes.isNotEmpty && box.maxHeight >= 52)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 3),
+                          child: Row(
+                            key: ValueKey(
+                              'calendar-meeting-notes-${event.key}',
+                            ),
+                            spacing: 4,
+                            children: [
+                              KapyIcon(
+                                KapyIcons.noteOutlined,
+                                size: 11,
+                                color: palette.textSecondary,
+                              ),
+                              Flexible(
+                                child: Text(
+                                  notes.first,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: chromeStyle(
+                                    size: 11,
+                                    line: 14,
+                                    weight: AppWeight.regular,
+                                    color: palette.textSecondary,
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
                         ),
                     ],

@@ -1,0 +1,328 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:kapy_notes/calendar/calendar_model.dart';
+import 'package:kapy_notes/calendar/calendar_region.dart';
+import 'package:kapy_notes/calendar/meeting_notes.dart';
+import 'package:kapy_notes/data/note.dart';
+import 'package:kapy_notes/data/note_days.dart';
+
+import '../app_test.dart' show MemoryStore;
+
+/// A meeting note's link and words. All-day meetings are dates, never
+/// instants, so run this file under a zone east of UTC and one west of it
+/// too, as all_day_test.dart says:
+///
+///     TZ=Asia/Kolkata flutter test test/calendar/meeting_notes_test.dart
+///     TZ=America/Los_Angeles flutter test test/calendar/meeting_notes_test.dart
+void main() {
+  const monday24 = CalendarRegion(
+    firstWeekday: DateTime.monday,
+    use24Hour: true,
+  );
+  final today = DateTime(2026, 12, 10);
+
+  CalendarEvent meeting({
+    String id = 'pricing',
+    CalendarKind kind = CalendarKind.google,
+    String title = 'Pricing review with Arjun',
+    DateTime? start,
+    Duration length = const Duration(minutes: 45),
+    DateTime? occurrence,
+    bool allDay = false,
+    List<CalendarPerson> people = const [
+      CalendarPerson(name: 'Arjun Mehta', email: 'arjun@example.com'),
+      CalendarPerson(name: 'Nadia Khan', email: 'nadia@example.com'),
+      CalendarPerson(name: 'Me', email: 'me@example.com', self: true),
+    ],
+  }) {
+    final at = start ?? DateTime(2026, 12, 10, 11).toUtc();
+    return CalendarEvent(
+      kind: kind,
+      accountId: 'person-1',
+      calendarId: 'work@example.com',
+      eventId: id,
+      occurrence: occurrence,
+      title: title,
+      start: at,
+      end: at.add(length),
+      allDay: allDay,
+      attendees: people,
+    );
+  }
+
+  group('the link', () {
+    test('copies which event it is, its title, time and the people other '
+        'than this device\'s', () {
+      final link = meetingLinkOf(meeting())!;
+      expect(link.source, MeetingSource.google);
+      expect(link.calendar, 'work@example.com');
+      expect(link.event, 'pricing');
+      expect(link.occurrence, isNull);
+      expect(link.title, 'Pricing review with Arjun');
+      expect(link.start, DateTime(2026, 12, 10, 11).millisecondsSinceEpoch);
+      expect(
+        [for (final p in link.people) p.name],
+        ['Arjun Mehta', 'Nadia Khan'],
+      );
+    });
+
+    test('copies at most 8 people, and the note\'s words name no more', () {
+      final twelve = [
+        for (var i = 1; i <= 12; i++)
+          CalendarPerson(name: 'Person $i', email: 'p$i@example.com'),
+      ];
+      final event = meeting(people: twelve);
+      final link = meetingLinkOf(event)!;
+      expect(link.people, hasLength(meetingPeopleMax));
+      expect(link.people.last.name, 'Person 8');
+      final body = meetingNoteBody(event, details: true, region: monday24);
+      expect(body, contains('Person 8'));
+      expect(body, isNot(contains('Person 9')));
+      expect(body, isNot(contains('p9@example.com')));
+      expect(body, isNot(contains('Person 12')));
+    });
+
+    test('each source keeps its own name; a phone\'s own calendars on '
+        'Android make no link yet', () {
+      expect(meetingSourceOf(CalendarKind.apple), MeetingSource.apple);
+      expect(meetingSourceOf(CalendarKind.google), MeetingSource.google);
+      expect(meetingSourceOf(CalendarKind.outlook), MeetingSource.microsoft);
+      expect(meetingSourceOf(CalendarKind.android), isNull);
+      final android = meeting(kind: CalendarKind.android);
+      expect(meetingLinkOf(android), isNull);
+      expect(eventMeetingKey(android), isNull);
+      expect(
+        meetingNoteBody(android, details: true, region: monday24),
+        startsWith('Pricing review with Arjun\n'),
+      );
+    });
+
+    test('an id the contract can\'t keep makes no link', () {
+      expect(meetingLinkOf(meeting(id: 'ünïcode')), isNull);
+      expect(meetingLinkOf(meeting(id: 'x' * 161)), isNull);
+    });
+
+    test('each occurrence of a repeating meeting is its own', () {
+      final first = meeting(
+        id: 'standup',
+        occurrence: DateTime.utc(2026, 12, 10, 4),
+      );
+      final second = meeting(
+        id: 'standup',
+        start: DateTime.utc(2026, 12, 11, 4),
+        occurrence: DateTime.utc(2026, 12, 11, 4),
+      );
+      expect(
+        meetingLinkOf(first)!.occurrence,
+        first.occurrence!.millisecondsSinceEpoch,
+      );
+      expect(eventMeetingKey(first), isNot(eventMeetingKey(second)));
+      expect(meetingKey(meetingLinkOf(first)!), eventMeetingKey(first));
+    });
+  });
+
+  group('all day', () {
+    final christmas = DateTime.utc(2026, 12, 25);
+    final holiday = meeting(
+      id: 'holiday',
+      title: 'Christmas',
+      start: christmas,
+      length: const Duration(days: 1),
+      allDay: true,
+    );
+
+    test('is kept as midnight UTC of its dates, the end exclusive', () {
+      final link = meetingLinkOf(holiday)!;
+      expect(link.allDay, isTrue);
+      expect(link.start, christmas.millisecondsSinceEpoch);
+      expect(link.end, DateTime.utc(2026, 12, 26).millisecondsSinceEpoch);
+    });
+
+    test('is read back as its dates, wherever the device is', () {
+      final back = eventFromCopy(meetingLinkOf(holiday)!);
+      expect(back.allDay, isTrue);
+      expect(back.start, christmas);
+      expect(back.end, DateTime.utc(2026, 12, 26));
+      expect(meetingDay(back), DateTime(2026, 12, 25));
+      expect(meetingDay(holiday), DateTime(2026, 12, 25));
+      expect(meetingTime(meetingLinkOf(holiday)!, monday24), 'All day');
+    });
+
+    test('an occurrence the calendar gave at local midnight is its date', () {
+      final repeating = meeting(
+        id: 'holiday',
+        title: 'Christmas',
+        start: christmas,
+        length: const Duration(days: 1),
+        allDay: true,
+        kind: CalendarKind.apple,
+        occurrence: DateTime(2026, 12, 25).toUtc(),
+      );
+      final link = meetingLinkOf(repeating)!;
+      expect(link.occurrence, christmas.millisecondsSinceEpoch);
+      expect(eventMeetingKey(eventFromCopy(link)), eventMeetingKey(repeating));
+    });
+  });
+
+  group('the note\'s words', () {
+    test('start with the title, then the time and people when asked', () {
+      expect(
+        meetingNoteBody(meeting(), details: true, region: monday24),
+        'Pricing review with Arjun\n'
+        '11:00–11:45 · With Arjun Mehta and Nadia Khan\n\n',
+      );
+      expect(
+        meetingNoteBody(meeting(), details: false, region: monday24),
+        'Pricing review with Arjun\n\n',
+      );
+    });
+
+    test('a calendar\'s words make no heading, list or task, and no '
+        'second line', () {
+      final body = meetingNoteBody(
+        meeting(title: '- [ ] # Pay\nme now', people: const []),
+        details: false,
+        region: monday24,
+      );
+      expect(body, 'Pay me now\n\n');
+      expect(
+        meetingNoteBody(
+          meeting(title: '☐  ', people: const []),
+          details: true,
+          region: monday24,
+        ),
+        'Meeting\n11:00–11:45\n\n',
+      );
+    });
+
+    test('the line names three people, then how many more', () {
+      final people = [
+        for (final name in ['Asha Rao', 'Ben Ode', 'Nadia Khan', 'D', 'E'])
+          MeetingPerson(name: name, email: ''),
+      ];
+      expect(meetingPeople(people, named: 3), 'Asha, Ben, Nadia and 2 more');
+      expect(
+        meetingPeople(people.take(2).toList(), named: 3),
+        'Asha Rao and Ben Ode',
+      );
+      expect(meetingPeople(const []), '');
+    });
+  });
+
+  group('notes made from a meeting', () {
+    late NoteDayStore days;
+    late Map<String, Note> notes;
+
+    Note note(String id, {DateTime? trashed, DateTime? hidden, int at = 0}) {
+      final made = Note(
+        id: id,
+        body: id,
+        createdAt: today,
+        updatedAt: today.add(Duration(minutes: at)),
+        trashedAt: trashed,
+        hiddenAt: hidden,
+      );
+      return notes[id] = made;
+    }
+
+    setUp(() {
+      days = NoteDayStore(MemoryStore(), now: () => today);
+      notes = {};
+    });
+
+    test('the note for an occurrence is found; another occurrence has '
+        'none', () {
+      final first = meeting(
+        id: 'standup',
+        occurrence: DateTime.utc(2026, 12, 10, 4),
+      );
+      final second = meeting(
+        id: 'standup',
+        start: DateTime.utc(2026, 12, 11, 4),
+        occurrence: DateTime.utc(2026, 12, 11, 4),
+      );
+      note('n1');
+      expect(meetingNoteOf(first, days, notes.get), isNull);
+      expect(days.setMeeting('n1', meetingLinkOf(first)), isTrue);
+      expect(meetingNoteOf(first, days, notes.get), 'n1');
+      expect(meetingNoteOf(second, days, notes.get), isNull);
+    });
+
+    test('a deleted, trashed or hidden note no longer counts', () {
+      final event = meeting();
+      days.setMeeting('gone', meetingLinkOf(event));
+      expect(meetingNoteOf(event, days, notes.get), isNull);
+      note('trashed', trashed: today);
+      days.setMeeting('trashed', meetingLinkOf(event));
+      note('hidden', hidden: today);
+      days.setMeeting('hidden', meetingLinkOf(event));
+      expect(meetingNoteOf(event, days, notes.get), isNull);
+      note('kept');
+      days.setMeeting('kept', meetingLinkOf(event));
+      expect(meetingNoteOf(event, days, notes.get), 'kept');
+    });
+
+    test('the link survives every day edit to the note', () {
+      final event = meeting();
+      note('n1');
+      days.setMeeting('n1', meetingLinkOf(event));
+      days.setDay('n1', DateTime(2026, 12, 12));
+      days.setTime('n1', DateTime(2026, 12, 13), 600, alert: true);
+      days.clearTime('n1');
+      days.clearDay('n1');
+      expect(days.meetingOf('n1'), meetingLinkOf(event));
+      expect(meetingNoteOf(event, days, notes.get), 'n1');
+    });
+
+    test('earlier notes with the same people: the last meeting before it '
+        'with any of them', () {
+      const arjun = CalendarPerson(name: 'Arjun', email: 'ARJUN@example.com');
+      const ben = CalendarPerson(name: 'Ben', email: 'ben@example.com');
+      final now = meeting(
+        people: const [
+          CalendarPerson(name: 'Arjun Mehta', email: 'arjun@example.com'),
+        ],
+      );
+      final older = meeting(
+        id: 'call-1',
+        start: DateTime.utc(2026, 12, 1, 9),
+        people: const [arjun],
+      );
+      final last = meeting(
+        id: 'call-2',
+        start: DateTime.utc(2026, 12, 9, 9),
+        people: const [arjun, ben],
+      );
+      final later = meeting(
+        id: 'call-3',
+        start: DateTime.utc(2026, 12, 20, 9),
+        people: const [arjun],
+      );
+      final strangers = meeting(
+        id: 'other',
+        start: DateTime.utc(2026, 12, 9, 10),
+        people: const [ben],
+      );
+      for (final (id, event) in [
+        ('older', older),
+        ('last', last),
+        ('later', later),
+        ('strangers', strangers),
+        ('own', now),
+      ]) {
+        note(id);
+        days.setMeeting(id, meetingLinkOf(event));
+      }
+      expect(earlierNoteWithSamePeople(now, days, notes.get), 'last');
+      notes['last'] = note('last', trashed: today);
+      expect(earlierNoteWithSamePeople(now, days, notes.get), 'older');
+      expect(
+        earlierNoteWithSamePeople(meeting(people: const []), days, notes.get),
+        isNull,
+      );
+    });
+  });
+}
+
+extension on Map<String, Note> {
+  Note? get(String id) => this[id];
+}

@@ -148,6 +148,11 @@ class CalendarDetails extends StatelessWidget {
     final people = peopleWords(event);
     final link = event.videoLink;
     final meetingNote = actions.meetingNote;
+    final made = actions.meetingNoteOf?.call(event) != null;
+    final earlier = switch (actions.earlierNoteOf?.call(event)) {
+      final id? => agenda.note(id),
+      null => null,
+    };
     return _Card(
       sheet: sheet,
       lead: Padding(
@@ -170,11 +175,27 @@ class CalendarDetails extends StatelessWidget {
             text: place,
           ),
         if (people != null) _Row(icon: CalendarIcons.people, text: people),
+        if (earlier != null)
+          CalendarTap(
+            key: const ValueKey('calendar-details-last-time'),
+            onTap: () => actions.openNote(earlier.note.id),
+            label: 'Last time: ${earlier.note.title}',
+            radius: AppRadii.small,
+            hover: false,
+            child: _Row(
+              icon: KapyIcons.noteOutlined,
+              text: 'Last time: ${earlier.note.title}',
+              detail: [
+                relativeDay(earlier.day, now),
+                ?stillOpen(agenda.openTasksIn(earlier.note.id)),
+              ].join(' · '),
+            ),
+          ),
       ],
       buttons: [
         CalendarButton(
           key: const ValueKey('calendar-details-meeting-note'),
-          label: 'Meeting note',
+          label: made ? 'Open note' : 'Meeting note',
           icon: CalendarIcons.meetingNote,
           main: true,
           large: sheet,
@@ -261,6 +282,14 @@ class CalendarDetails extends StatelessWidget {
     );
   }
 }
+
+/// "Send the deck is still open", or "Send the deck and 2 more are still
+/// open"; null with none open.
+String? stillOpen(List<AgendaTask> open) => switch (open.length) {
+  0 => null,
+  1 => '${open.first.words} is still open',
+  final n => '${open.first.words} and ${n - 1} more are still open',
+};
 
 /// Who's in [event], as a person reads it: "Arjun Mehta, Nadia Khan and
 /// you", or "Asha, Ben and 3 more". Null for a meeting with no one listed.

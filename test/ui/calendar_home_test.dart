@@ -264,6 +264,11 @@ void main() {
       await tester.pumpAndSettle();
       expect(key('phone-new-note'), findsNothing);
       expect(find.byType(PhoneCalendar), findsOneWidget);
+      expect(key('when-title'), findsOneWidget);
+      expect(find.widgetWithText(FilledButton, 'Add'), findsOneWidget);
+      Navigator.of(tester.element(key('when-title'))).pop();
+      await tester.pumpAndSettle();
+      expect(key('when-title'), findsNothing);
 
       await tester.longPress(key('phone-new'));
       await tester.pumpAndSettle();
