@@ -343,8 +343,8 @@ void main() {
       // Real stamps: thirteen digits, as every one since 2001 is.
       const t1 = 1764500000000;
       const t2 = 1764500060000;
-      final nine = TaskTime(DateTime(2026, 12, 1), 9 * 60);
-      final six = TaskTime(DateTime(2026, 12, 2), 18 * 60 + 30);
+      final nine = TaskTime(DateTime(2026, 12, 1), 9 * 60, alert: true);
+      final six = TaskTime(DateTime(2026, 12, 2), 18 * 60 + 30, alert: false);
 
       test('is left out until a task first has one', () {
         expect(base().toPayload().containsKey('time'), isFalse);
@@ -356,7 +356,7 @@ void main() {
         final payload = timed.toPayload();
         expect(
           jsonEncode(payload['time']),
-          '{"at":$t1,"v":{"day":"2026-12-01","minute":540}}',
+          '{"at":$t1,"v":{"day":"2026-12-01","minute":540,"alert":true}}',
         );
         final read = TaskEntry.fromPayload('id', payload)!;
         expect(read.time, Stamped<TaskTime?>(nine, t1));
@@ -365,11 +365,24 @@ void main() {
         expect(read, timed);
       });
 
+      test('a time without an alert reads back without one', () {
+        final quiet = base().copyWith(time: Stamped(six, t1));
+        final read = TaskEntry.fromPayload('id', quiet.toPayload())!;
+        expect(read.time.v!.alert, isFalse);
+        expect(read.time.v, isNot(TaskTime(six.day, six.minute, alert: true)));
+      });
+
       test('the later edit wins either way round, a removal included', () {
         final set = base().copyWith(time: Stamped(nine, t1));
         final moved = base().copyWith(time: Stamped(six, t2));
         expect(set.merge(moved).time.v, six);
         expect(moved.merge(set).time.v, six);
+
+        final rings = base().copyWith(
+          time: Stamped(TaskTime(six.day, six.minute, alert: true), t2 + 1),
+        );
+        expect(moved.merge(rings).time.v!.alert, isTrue);
+        expect(rings.merge(moved).time.v!.alert, isTrue);
 
         final removed = base().copyWith(
           time: const Stamped<TaskTime?>(null, t2),
@@ -416,6 +429,14 @@ void main() {
           {
             'at': t1,
             'v': {'day': '2026-12-01'},
+          },
+          {
+            'at': t1,
+            'v': {'day': '2026-12-01', 'minute': 540},
+          },
+          {
+            'at': t1,
+            'v': {'day': '2026-12-01', 'minute': 540, 'alert': 'yes'},
           },
           {'at': '1', 'v': null},
           {'at': t1},

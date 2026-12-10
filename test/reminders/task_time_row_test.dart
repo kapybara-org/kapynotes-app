@@ -51,7 +51,7 @@ void main() {
       final calls = await pumpRow(
         tester,
         phone: phone,
-        time: TaskTime(DateTime(2025, 11, 19), 900),
+        time: TaskTime(DateTime(2025, 11, 19), 900, alert: true),
       );
       expect(find.text('Time'), findsOneWidget);
       expect(find.text('Today at 15:00'), findsOneWidget);
@@ -71,12 +71,18 @@ void main() {
     await pumpRow(
       tester,
       use24Hour: false,
-      time: TaskTime(DateTime(2025, 11, 19), 900),
+      time: TaskTime(DateTime(2025, 11, 19), 900, alert: true),
     );
     expect(find.text('Today at 3:00 PM'), findsOneWidget);
-    await pumpRow(tester, time: TaskTime(DateTime(2025, 11, 20), 540));
+    await pumpRow(
+      tester,
+      time: TaskTime(DateTime(2025, 11, 20), 540, alert: true),
+    );
     expect(find.text('Tomorrow at 9:00'), findsOneWidget);
-    await pumpRow(tester, time: TaskTime(DateTime(2025, 11, 21), 600));
+    await pumpRow(
+      tester,
+      time: TaskTime(DateTime(2025, 11, 21), 600, alert: true),
+    );
     expect(find.text('Fri 21 at 10:00'), findsOneWidget);
   });
 
@@ -96,7 +102,7 @@ void main() {
       await pumpRow(
         tester,
         dark: dark,
-        time: TaskTime(DateTime(2025, 11, 19), 900),
+        time: TaskTime(DateTime(2025, 11, 19), 900, alert: true),
       );
       final palette = Theme.of(
         tester.element(find.byType(TaskTimeRow)),

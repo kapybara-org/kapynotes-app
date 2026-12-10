@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/data/note.dart';
+import 'package:kapy_notes/data/note_days.dart';
 import 'package:kapy_notes/sync/sync_api.dart';
 
 import 'fake_server.dart';
@@ -34,24 +35,31 @@ void main() {
     expect(b.days.owed, isEmpty, reason: b.name);
   }
 
-  test('a reminder reaches the other device, moves there, and goes', () async {
+  test('a time reaches the other device, moves there, and goes', () async {
     final (a, b) = await pair();
     final note = a.notes.create(body: 'Call the bank');
     await passes([a, b]);
 
-    expect(a.days.setReminder(note.id, DateTime(2026, 11, 21), 600), isTrue);
+    expect(
+      a.days.setTime(note.id, DateTime(2026, 11, 21), 600, alert: true),
+      isTrue,
+    );
     await passes([a, b]);
     expect(b.days.dayOf(note.id), DateTime(2026, 11, 21));
-    expect(b.days.reminderOf(note.id), 600);
+    expect(b.days.timeOf(note.id), const NoteTime(600, alert: true));
+
+    b.days.setTime(note.id, DateTime(2026, 11, 21), 600, alert: false);
+    await passes([b, a]);
+    expect(a.days.timeOf(note.id), const NoteTime(600, alert: false));
 
     b.days.setDay(note.id, DateTime(2026, 11, 22));
     await passes([b, a]);
     expect(a.days.dayOf(note.id), DateTime(2026, 11, 22));
-    expect(a.days.reminderOf(note.id), 600);
+    expect(a.days.timeOf(note.id), const NoteTime(600, alert: false));
 
-    a.days.clearReminder(note.id);
+    a.days.clearTime(note.id);
     await passes([a, b]);
-    expect(b.days.reminderOf(note.id), isNull);
+    expect(b.days.timeOf(note.id), isNull);
     expect(b.days.dayOf(note.id), DateTime(2026, 11, 22));
     expectSettled(a, b);
     a.dispose();

@@ -47,6 +47,51 @@ DateTime? dayOfKey(String key) {
   return dayKey(day) == key ? day : null;
 }
 
+/// A note's time on its own day: minutes after midnight, in the person's own
+/// time like the day, and whether it reminds. Mirrors `NoteTime` in
+/// packages/contract.
+@immutable
+class NoteTime {
+  const NoteTime(this.minute, {required this.alert});
+
+  /// Minutes after midnight, 0 to 1439.
+  final int minute;
+
+  /// Whether a notification goes off at the time. A time without one still
+  /// shows everywhere a time does.
+  final bool alert;
+
+  Map<String, Object?> toJson() => {'minute': minute, 'alert': alert};
+
+  /// Null for anything but a minute inside a day and whether it reminds.
+  static NoteTime? fromJson(Object? raw) {
+    if (raw is! Map) return null;
+    final minute = raw['minute'];
+    final alert = raw['alert'];
+    if (minute is! int || minute < 0 || minute >= minutesInDay) return null;
+    return alert is bool ? NoteTime(minute, alert: alert) : null;
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is NoteTime && other.minute == minute && other.alert == alert;
+
+  @override
+  int get hashCode => Object.hash(minute, alert);
+}
+
+/// A stamped field as a payload holds it, or null when it holds none this
+/// build can read.
+Stamped<T?>? _fieldOf<T>(Object? raw, T? Function(Object? v) read) {
+  if (raw is! Map || !raw.containsKey('v')) return null;
+  final at = raw['at'];
+  final v = raw['v'];
+  if (at is! int || at < 0 || at > _stampMax) return null;
+  if (v == null) return Stamped(null, at);
+  final value = read(v);
+  return value == null ? null : Stamped(value, at);
+}
+
 /// A note's own day: the calendar date it was given. A note with no record of
 /// its own sits on the day it was last edited, as it always has.
 @immutable
@@ -54,7 +99,7 @@ class NoteDay {
   const NoteDay({
     required this.noteId,
     required this.day,
-    this.remindAt = const Stamped(null, 0),
+    this.time = const Stamped(null, 0),
     this.extra = const {},
   });
 
@@ -63,23 +108,22 @@ class NoteDay {
   final String noteId;
   final Stamped<String> day;
 
-  /// When to remind the person of the note, as minutes after midnight on
-  /// [day]; null when there is no reminder, and a stamp of 0 when there never
-  /// was one, which the payload leaves out. Written stamp first: see
-  /// [Stamped.toJsonStampFirst].
-  final Stamped<int?> remindAt;
+  /// The note's time on [day]; null when it has none, and a stamp of 0 when
+  /// it never had one, which the payload leaves out. Written stamp first:
+  /// see [Stamped.toJsonStampFirst].
+  final Stamped<NoteTime?> time;
 
   /// Fields a later build wrote, kept and written back untouched.
   final Map<String, Object?> extra;
 
   static const _known = {'kind', 'noteId', 'day'};
 
-  /// The later day and the later reminder win, each on its own, the same
+  /// The later day and the later time win, each on its own, the same
   /// whichever side merges.
   NoteDay merge(NoteDay other) => NoteDay(
     noteId: noteId,
     day: day.merge(other.day),
-    remindAt: remindAt.merge(other.remindAt),
+    time: time.merge(other.time),
     extra: mergeExtra(extra, other.extra),
   );
 
@@ -88,19 +132,8 @@ class NoteDay {
     'kind': kind,
     'noteId': noteId,
     'day': day.toJson(),
-    if (remindAt.at != 0) 'remindAt': remindAt.toJsonStampFirst((v) => v),
+    if (time.at != 0) 'time': time.toJsonStampFirst((v) => v?.toJson()),
   };
-
-  /// A reminder as a payload holds it, or null when it holds none this build
-  /// can read: that one stays in [extra], written back as it came.
-  static Stamped<int?>? _reminderOf(Object? raw) {
-    if (raw is! Map || !raw.containsKey('v')) return null;
-    final at = raw['at'];
-    final v = raw['v'];
-    if (at is! int || at <= 0 || at > _stampMax) return null;
-    if (v == null) return Stamped(null, at);
-    return v is int && v >= 0 && v < minutesInDay ? Stamped(v, at) : null;
-  }
 
   /// Null for a payload missing anything this build needs, or for a day that
   /// is not a calendar date.
@@ -111,12 +144,14 @@ class NoteDay {
     if (noteId is! String || day == null || dayOfKey(day.v) == null) {
       return null;
     }
-    final remindAt = _reminderOf(raw['remindAt']);
+    // A time this build can't read stays in [extra], written back as it
+    // came.
+    final time = _fieldOf(raw['time'], NoteTime.fromJson);
     return NoteDay(
       noteId: noteId,
       day: day,
-      remindAt: remindAt ?? const Stamped(null, 0),
-      extra: extraOf(raw, remindAt == null ? _known : {..._known, 'remindAt'}),
+      time: time != null && time.at > 0 ? time : const Stamped(null, 0),
+      extra: extraOf(raw, {..._known, if (time != null && time.at > 0) 'time'}),
     );
   }
 }
@@ -209,67 +244,59 @@ class NoteDayStore extends ChangeNotifier {
   }
 
   /// Gives [note]'s a day of its own. False, changing nothing, once the
-  /// account holds [noteDayRecordsMax] of them. A reminder it has moves with
-  /// it, at the same time of day.
+  /// account holds [noteDayRecordsMax] of them. A time it has moves with it,
+  /// at the same time of day.
   bool setDay(String noteId, DateTime day) => _put(noteId, day);
 
-  /// The minute of its day [noteId] reminds at, or null when it has no
-  /// reminder.
-  int? reminderOf(String noteId) {
+  NoteDay? _live(String noteId) {
     final slot = _days.slots[noteId];
-    return slot == null || slot.deleted ? null : slot.value.remindAt.v;
+    return slot == null || slot.deleted ? null : slot.value;
   }
 
-  /// Every reminder this device holds, by note: its day and minute.
-  Iterable<({String noteId, DateTime day, int minute})> get reminders sync* {
+  /// [noteId]'s time on its day, or null when it has none.
+  NoteTime? timeOf(String noteId) => _live(noteId)?.time.v;
+
+  /// Every time this device holds, by note: its day, its minute and whether
+  /// it reminds.
+  Iterable<({String noteId, DateTime day, int minute, bool alert})>
+  get times sync* {
     for (final MapEntry(key: noteId, value: slot) in _days.slots.entries) {
-      final minute = slot.value.remindAt.v;
+      final time = slot.value.time.v;
       final day = dayOfKey(slot.value.day.v);
-      if (slot.deleted || minute == null || day == null) continue;
-      yield (noteId: noteId, day: day, minute: minute);
+      if (slot.deleted || time == null || day == null) continue;
+      yield (noteId: noteId, day: day, minute: time.minute, alert: time.alert);
     }
   }
 
-  /// Reminds of [noteId] at [minute] on [day], moving the note to that day:
-  /// a reminder belongs to the note's day. An undated note is given the day
-  /// as its own. False, changing nothing, once the account holds
-  /// [noteDayRecordsMax] days and this note has none.
-  bool setReminder(String noteId, DateTime day, int minute) {
+  /// Gives [noteId] a time, [minute] on [day], reminding when [alert] is on,
+  /// and moves the note to that day: a time belongs to the note's day. An
+  /// undated note is given the day as its own. False, changing nothing, once
+  /// the account holds [noteDayRecordsMax] days and this note has none.
+  bool setTime(String noteId, DateTime day, int minute, {required bool alert}) {
     assert(minute >= 0 && minute < minutesInDay);
-    return _put(noteId, day, minute: minute);
+    return _put(noteId, day, time: (NoteTime(minute, alert: alert),));
   }
 
-  /// Takes the reminder away and leaves the day. False, changing nothing,
-  /// when there was none.
-  bool clearReminder(String noteId) {
-    final slot = _days.slots[noteId];
-    if (slot == null || slot.deleted || slot.value.remindAt.v == null) {
-      return false;
-    }
-    final now = _stamp();
-    final held = slot.value;
-    _days.write(
-      noteId,
-      NoteDay(
-        noteId: noteId,
-        day: held.day,
-        remindAt: _over(held.remindAt, null, now),
-        extra: held.extra,
-      ),
-      now,
-    );
-    _changed();
-    return true;
+  /// Takes the time away and leaves the day. False, changing nothing, when
+  /// there was none.
+  bool clearTime(String noteId) {
+    final held = _live(noteId);
+    if (held == null || held.time.v == null) return false;
+    return _put(noteId, dayOfKey(held.day.v)!, time: (null,));
   }
 
-  /// [noteId] on [day], and reminding at [minute] when one is given, in one
-  /// write.
-  bool _put(String noteId, DateTime day, {int? minute}) {
+  /// [noteId] on [day], with [time] where given, in one write. A cleared day
+  /// took its time with it, so a day given again starts without one, stamped
+  /// past the clear like the day.
+  bool _put(String noteId, DateTime day, {(NoteTime?,)? time}) {
     final wanted = dayKey(day);
     final slot = _days.slots[noteId];
     final held = slot == null || slot.deleted ? null : slot.value;
-    final sameReminder = minute == null || held?.remindAt.v == minute;
-    if (held?.day.v == wanted && sameReminder) return true;
+    if (held != null &&
+        held.day.v == wanted &&
+        (time == null || held.time.v == time.$1)) {
+      return true;
+    }
     if (held == null && room < 1) return false;
     _unwritten.remove(noteId);
     final now = _stamp();
@@ -282,20 +309,19 @@ class NoteDayStore extends ChangeNotifier {
       ),
       final slot => _over(slot.value.day, wanted, now),
     };
-    // A cleared day took its reminder with it, so a day given again starts
-    // without one, stamped past the clear like the day.
-    final Stamped<int?> remindAt = switch (held) {
-      null when minute == null => const Stamped(null, 0),
-      null => Stamped(minute, stamped.at),
-      final held when sameReminder => held.remindAt,
-      final held => _over(held.remindAt, minute, now),
+    final Stamped<NoteTime?> stampedTime = switch ((held?.time, time)) {
+      (final kept, null) => kept ?? const Stamped(null, 0),
+      (null, (null,)) => const Stamped(null, 0),
+      (null, (final v,)) => Stamped(v, stamped.at),
+      (final kept?, (final v,)) when kept.v == v => kept,
+      (final kept?, (final v,)) => _over(kept, v, now),
     };
     _days.write(
       noteId,
       NoteDay(
         noteId: noteId,
         day: stamped,
-        remindAt: remindAt,
+        time: stampedTime,
         extra: slot?.value.extra ?? const {},
       ),
       now,

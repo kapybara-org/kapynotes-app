@@ -52,15 +52,17 @@ void main() {
   }
 
   /// Gives every task of [noteId] a time on [day] at [minute].
-  void timeTasks(String noteId, int minute) {
+  void timeTasks(String noteId, int minute, {bool alert = true}) {
     for (final entry
         in index.entries.where((e) => e.noteId == noteId).toList()) {
-      index.update(entry.copyWith(time: Stamped(TaskTime(day, minute), 1)));
+      index.update(
+        entry.copyWith(time: Stamped(TaskTime(day, minute, alert: alert), 1)),
+      );
     }
   }
 
   List<Reminder> read() => readReminders(
-    noteReminders: days.reminders,
+    noteTimes: days.times,
     tasks: index.entries,
     noteOf: (id) => notes[id],
     docOf: (id) => docs[id],
@@ -68,7 +70,7 @@ void main() {
 
   test("a note's reminder shows its name and the first line under it", () {
     note('a', '# Trip to Goa\n\n- Pack the charger\nBook a cab');
-    days.setReminder('a', day, 600);
+    days.setTime('a', day, 600, alert: true);
     final reminder = read().single;
     expect(reminder.kind, ReminderKind.note);
     expect(reminder.title, 'Trip to Goa');
@@ -79,7 +81,7 @@ void main() {
 
   test("a note with nothing under its name has an empty body", () {
     note('a', 'Trip\n');
-    days.setReminder('a', day, 600);
+    days.setTime('a', day, 600, alert: true);
     expect(read().single.body, '');
   });
 
@@ -99,7 +101,7 @@ void main() {
 
   test('a hidden note never shows its name or words', () {
     note('a', 'Diary\nSecret line\n☐ Secret task', hiddenAt: DateTime(2026));
-    days.setReminder('a', day, 600);
+    days.setTime('a', day, 600, alert: true);
     timeTasks('a', 700);
     final reminders = read();
     expect(reminders, hasLength(2));
@@ -116,11 +118,22 @@ void main() {
     note('trashed', 'T\n☐ t', trashedAt: DateTime(2026));
     note('gone', 'G\n☐ g');
     for (final id in ['archived', 'trashed', 'gone']) {
-      days.setReminder(id, day, 600);
+      days.setTime(id, day, 600, alert: true);
       timeTasks(id, 700);
     }
     notes.remove('gone');
     expect(read(), isEmpty);
+  });
+
+  test('a time with its alert off shows but reminds of nothing', () {
+    note('a', 'Errands\n☐ Call the bank');
+    note('b', 'Plan\n☐ Write it');
+    days.setTime('a', day, 600, alert: false);
+    timeTasks('a', 700, alert: false);
+    days.setTime('b', day, 610, alert: true);
+    timeTasks('b', 710);
+    expect(days.times.where((t) => t.noteId == 'a'), hasLength(1));
+    expect([for (final r in read()) r.title], ['Plan', 'Write it']);
   });
 
   test('a done or dismissed task reminds of nothing', () {

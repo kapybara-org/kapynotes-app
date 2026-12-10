@@ -217,12 +217,12 @@ void main() {
       'kind': 'noteDay',
       'noteId': noteA,
       'day': {'v': '2026-11-21', 'at': 4},
-      'remindAt': {'v': 540, 'at': 4},
+      'colour': {'v': 'teal', 'at': 4},
     })!;
     days.applyRemote(later, 4);
     expect(days.owed, isEmpty);
     days.setDay(noteA, DateTime(2026, 11, 22));
-    expect(days.owed.single.payload!['remindAt'], {'v': 540, 'at': 4});
+    expect(days.owed.single.payload!['colour'], {'v': 'teal', 'at': 4});
   });
 
   test(
@@ -325,55 +325,68 @@ void main() {
     expect(jsonEncode(store.data['noteDays.v1']), contains('2026-11-21'));
   });
 
-  group('reminder', () {
+  group('time', () {
     test('an undated note given one takes its day, and it reads back', () {
-      expect(days.setReminder(noteA, DateTime(2026, 11, 21), 600), isTrue);
+      expect(
+        days.setTime(noteA, DateTime(2026, 11, 21), 600, alert: true),
+        isTrue,
+      );
       expect(days.dayOf(noteA), DateTime(2026, 11, 21));
-      expect(days.reminderOf(noteA), 600);
+      expect(days.timeOf(noteA), const NoteTime(600, alert: true));
       final payload = days.owed.single.payload!;
-      expect(payload['remindAt'], {
+      expect(payload['time'], {
         'at': (payload['day']! as Map)['at'],
-        'v': 600,
+        'v': {'minute': 600, 'alert': true},
       });
-      expect(days.reminders.toList(), [
-        (noteId: noteA, day: DateTime(2026, 11, 21), minute: 600),
+      expect(days.times.toList(), [
+        (noteId: noteA, day: DateTime(2026, 11, 21), minute: 600, alert: true),
       ]);
+    });
+
+    test('a time without an alert is kept and shown, and says so', () {
+      days.setTime(noteA, DateTime(2026, 11, 21), 840, alert: false);
+      expect(days.timeOf(noteA), const NoteTime(840, alert: false));
+      expect(days.times.single.alert, isFalse);
+      final read = NoteDay.fromPayload(days.owed.single.payload)!;
+      expect(read.time.v, const NoteTime(840, alert: false));
+      days.setTime(noteA, DateTime(2026, 11, 21), 840, alert: true);
+      expect(days.timeOf(noteA)!.alert, isTrue, reason: 'Remind me turned on');
     });
 
     test('is written stamp first, and left out until there is one', () {
       days.setDay(noteA, DateTime(2026, 11, 21));
-      expect(days.owed.single.payload!.containsKey('remindAt'), isFalse);
-      days.setReminder(noteA, DateTime(2026, 11, 21), 600);
+      expect(days.owed.single.payload!.containsKey('time'), isFalse);
+      days.setTime(noteA, DateTime(2026, 11, 21), 600, alert: true);
       expect(
-        jsonEncode(days.owed.single.payload!['remindAt']),
+        jsonEncode(days.owed.single.payload!['time']),
         startsWith('{"at":'),
       );
     });
 
-    test('picking another day moves the note, and moving keeps it', () {
-      days.setReminder(noteA, DateTime(2026, 11, 21), 600);
-      days.setReminder(noteA, DateTime(2026, 11, 22), 615);
+    test('a time on another day moves the note, and moving keeps it', () {
+      days.setTime(noteA, DateTime(2026, 11, 21), 600, alert: true);
+      days.setTime(noteA, DateTime(2026, 11, 22), 615, alert: false);
       expect(days.dayOf(noteA), DateTime(2026, 11, 22));
-      expect(days.reminderOf(noteA), 615);
+      expect(days.timeOf(noteA), const NoteTime(615, alert: false));
 
       days.setDay(noteA, DateTime(2026, 11, 25));
-      expect(days.reminderOf(noteA), 615);
+      expect(days.timeOf(noteA), const NoteTime(615, alert: false));
     });
 
     test('removing keeps the day; clearing the day takes it with it', () {
-      days.setReminder(noteA, DateTime(2026, 11, 21), 600);
-      expect(days.clearReminder(noteA), isTrue);
-      expect(days.reminderOf(noteA), isNull);
+      days.setTime(noteA, DateTime(2026, 11, 21), 600, alert: true);
+      expect(days.clearTime(noteA), isTrue);
+      expect(days.timeOf(noteA), isNull);
       expect(days.dayOf(noteA), DateTime(2026, 11, 21));
-      expect((days.owed.single.payload!['remindAt']! as Map)['v'], isNull);
-      expect(days.clearReminder(noteA), isFalse);
+      expect((days.owed.single.payload!['time']! as Map)['v'], isNull);
+      expect(days.clearTime(noteA), isFalse);
 
-      days.setReminder(noteA, DateTime(2026, 11, 21), 600);
+      days.setTime(noteA, DateTime(2026, 11, 21), 600, alert: true);
       days.clearDay(noteA);
-      expect(days.reminderOf(noteA), isNull);
-      expect(days.reminders, isEmpty);
+      expect(days.timeOf(noteA), isNull);
+      expect(days.times, isEmpty);
       days.setDay(noteA, DateTime(2026, 11, 21));
-      expect(days.reminderOf(noteA), isNull, reason: 'not back with the day');
+      expect(days.timeOf(noteA), isNull, reason: 'not back with the day');
     });
 
     test('the later edit wins on each side, a removal included', () {
@@ -381,41 +394,83 @@ void main() {
       final set = NoteDay(
         noteId: noteA,
         day: day,
-        remindAt: const Stamped(600, 6),
+        time: const Stamped(NoteTime(600, alert: true), 6),
       );
       final moved = NoteDay(
         noteId: noteA,
         day: day,
-        remindAt: const Stamped(660, 8),
+        time: const Stamped(NoteTime(660, alert: false), 8),
       );
       final removed = NoteDay(
         noteId: noteA,
         day: day,
-        remindAt: const Stamped(null, 9),
+        time: const Stamped(null, 9),
       );
-      expect(set.merge(moved).remindAt.v, 660);
-      expect(moved.merge(set).remindAt.v, 660);
-      expect(set.merge(moved).merge(removed).remindAt.v, isNull);
-      expect(removed.merge(moved).merge(set).remindAt.v, isNull);
+      expect(set.merge(moved).time.v, const NoteTime(660, alert: false));
+      expect(moved.merge(set).time.v, const NoteTime(660, alert: false));
+      expect(set.merge(moved).merge(removed).time.v, isNull);
+      expect(removed.merge(moved).merge(set).time.v, isNull);
+    });
+
+    test('a pulled time merges into one set here, the later winning', () {
+      days.setTime(noteA, DateTime(2026, 11, 21), 600, alert: true);
+      acknowledgeAll(days);
+      final at = clock.millisecondsSinceEpoch + 1000;
+      days.applyRemote(
+        NoteDay(
+          noteId: noteA,
+          day: const Stamped('2026-11-21', 1),
+          time: Stamped(const NoteTime(720, alert: false), at),
+        ),
+        at,
+      );
+      expect(days.timeOf(noteA), const NoteTime(720, alert: false));
+      days.applyRemote(
+        NoteDay(
+          noteId: noteA,
+          day: const Stamped('2026-11-21', 1),
+          time: const Stamped(NoteTime(540, alert: true), 2),
+        ),
+        at + 1,
+      );
+      expect(days.timeOf(noteA), const NoteTime(720, alert: false));
     });
 
     test('an older build that only keeps it keeps the later edit', () {
-      Object? kept(Stamped<int?> remindAt) =>
-          jsonDecode(jsonEncode(remindAt.toJsonStampFirst((v) => v)));
-      final older = {'remindAt': kept(const Stamped(1439, 1764500000000))};
-      final newer = {'remindAt': kept(const Stamped(0, 1764500000001))};
-      final removed = {'remindAt': kept(const Stamped(null, 1764500060000))};
+      Object? kept(Stamped<NoteTime?> time) =>
+          jsonDecode(jsonEncode(time.toJsonStampFirst((v) => v?.toJson())));
+      final older = {
+        'time': kept(const Stamped(NoteTime(1439, alert: true), 1764500000000)),
+      };
+      final newer = {
+        'time': kept(const Stamped(NoteTime(0, alert: false), 1764500000001)),
+      };
+      final removed = {'time': kept(const Stamped(null, 1764500060000))};
       expect(mergeExtra(older, newer), newer);
       expect(mergeExtra(newer, older), newer);
       expect(mergeExtra(removed, older), removed);
+      expect(mergeExtra(older, removed), removed);
     });
 
     test('one this build cannot read stays as it came', () {
       for (final odd in <Object?>[
-        {'at': 4, 'v': 1440},
-        {'at': 4, 'v': -1},
-        {'at': 4, 'v': '10:00'},
-        {'at': 0, 'v': 600},
+        {
+          'at': 4,
+          'v': {'minute': 1440, 'alert': true},
+        },
+        {
+          'at': 4,
+          'v': {'minute': -1, 'alert': true},
+        },
+        {
+          'at': 4,
+          'v': {'minute': 600},
+        },
+        {'at': 4, 'v': 600},
+        {
+          'at': 0,
+          'v': {'minute': 600, 'alert': true},
+        },
         {'at': 4},
         720,
       ]) {
@@ -423,14 +478,27 @@ void main() {
           'kind': 'noteDay',
           'noteId': noteA,
           'day': {'v': '2026-11-21', 'at': 4},
-          'remindAt': odd,
+          'time': odd,
         });
-        expect(read!.remindAt.v, isNull, reason: '$odd');
-        expect(read.toPayload()['remindAt'], odd, reason: '$odd');
+        expect(read!.time.v, isNull, reason: '$odd');
+        expect(read.toPayload()['time'], odd, reason: '$odd');
       }
     });
 
-    test('a full account gives no undated note a reminder', () {
+    test('remindAt, which never shipped, is just a field this build keeps', () {
+      final read = NoteDay.fromPayload({
+        'kind': 'noteDay',
+        'noteId': noteA,
+        'day': {'v': '2026-11-21', 'at': 4},
+        'remindAt': {'at': 4, 'v': 600},
+      })!;
+      expect(read.time.v, isNull);
+      expect(read.extra, {
+        'remindAt': {'at': 4, 'v': 600},
+      });
+    });
+
+    test('a full account gives no undated note a time', () {
       days.hold();
       for (var i = 0; i < noteDayRecordsMax; i++) {
         days.applyRemote(
@@ -439,10 +507,13 @@ void main() {
         );
       }
       days.release();
-      expect(days.setReminder(noteA, DateTime(2026, 11, 21), 600), isFalse);
-      expect(days.reminderOf(noteA), isNull);
       expect(
-        days.setReminder(noteIdFor(0), DateTime(2026, 11, 21), 600),
+        days.setTime(noteA, DateTime(2026, 11, 21), 600, alert: true),
+        isFalse,
+      );
+      expect(days.timeOf(noteA), isNull);
+      expect(
+        days.setTime(noteIdFor(0), DateTime(2026, 11, 21), 600, alert: true),
         isTrue,
       );
     });

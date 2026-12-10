@@ -10,7 +10,8 @@ const int _bodyLimit = 120;
 final RegExp _lineMarker = RegExp(r'^(#{1,6}\s+|[-*+]\s+(\[[ xX]\]\s+)?)');
 
 /// Every reminder the synced data holds that can still go off: each note
-/// day's reminder and each task's time. A note that is gone, archived or in
+/// day's time and each task's time whose alert is on. A time without one
+/// reminds of nothing. A note that is gone, archived or in
 /// Recently deleted reminds of nothing, and neither do its tasks; a task done
 /// or dismissed reminds of nothing either. A hidden note's reminder says only
 /// that it comes from a hidden note.
@@ -19,13 +20,15 @@ final RegExp _lineMarker = RegExp(r'^(#{1,6}\s+|[-*+]\s+(\[[ xX]\]\s+)?)');
 /// read yet or the line went before the record caught up, is left out until
 /// it can be.
 List<Reminder> readReminders({
-  required Iterable<({String noteId, DateTime day, int minute})> noteReminders,
+  required Iterable<({String noteId, DateTime day, int minute, bool alert})>
+  noteTimes,
   required Iterable<TaskEntry> tasks,
   required Note? Function(String noteId) noteOf,
   required NoteDoc? Function(String noteId) docOf,
 }) {
   final reminders = <Reminder>[];
-  for (final reminder in noteReminders) {
+  for (final reminder in noteTimes) {
+    if (!reminder.alert) continue;
     final note = _live(noteOf(reminder.noteId));
     if (note == null) continue;
     reminders.add(
@@ -42,7 +45,8 @@ List<Reminder> readReminders({
   }
   for (final task in tasks) {
     final time = task.time.v;
-    if (time == null || task.doneAt.v != null || task.dismissed.v) continue;
+    if (time == null || !time.alert) continue;
+    if (task.doneAt.v != null || task.dismissed.v) continue;
     final note = _live(noteOf(task.noteId));
     final doc = note == null ? null : docOf(note.id);
     if (note == null || doc == null) continue;

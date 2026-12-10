@@ -51,7 +51,7 @@ void main() {
     await laptop.pass();
     await phone.pass();
 
-    final at = TaskTime(DateTime(2026, 12, 1), 15 * 60);
+    final at = TaskTime(DateTime(2026, 12, 1), 15 * 60, alert: false);
     final mine = laptop.tasks.entries.single;
     laptop.tasks.update(
       mine.copyWith(time: Stamped(at, laptop.tick().millisecondsSinceEpoch)),

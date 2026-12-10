@@ -36,7 +36,7 @@ ReminderScheduler appReminders({
     };
     final library = tasks != null && tasks.isLoaded ? tasks : null;
     return readReminders(
-      noteReminders: days.reminders,
+      noteTimes: days.times,
       tasks: library?.index.entries ?? const [],
       noteOf: (id) => byId[id],
       docOf: (id) => library?.docs.get(id)?.doc,
