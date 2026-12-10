@@ -422,12 +422,18 @@ class CalendarSignIn {
         'redirect_uri': receiver.redirectUri,
         'code_verifier': keys.verifier,
       });
+      // Nothing keeps tokens it refuses, so the provider shouldn't either.
+      Future<Never> refuse(CalendarAuthProblem problem) async {
+        await revoke(provider, tokens.refreshToken ?? tokens.accessToken);
+        throw CalendarAuthException(problem);
+      }
+
       if (!_grants(provider, tokens.scope)) {
-        throw const CalendarAuthException(CalendarAuthProblem.missingAccess);
+        await refuse(CalendarAuthProblem.missingAccess);
       }
       final who = identityIn(tokens.idToken);
       if (who == null || tokens.refreshToken == null) {
-        throw const CalendarAuthException(CalendarAuthProblem.failed);
+        await refuse(CalendarAuthProblem.failed);
       }
       return (
         account: CalendarAccount(

@@ -329,6 +329,46 @@ void main() {
       );
     });
 
+    test('tokens it refuses are given back to Google', () async {
+      tokenReply['scope'] =
+          'openid https://www.googleapis.com/auth/calendar.calendarlist.readonly';
+      final signIn = CalendarSignIn(
+        client: tokenEndpoint(),
+        browser: returning(approve),
+      );
+      await expectLater(
+        signIn.signIn(
+          testProvider(
+            CalendarKind.google,
+            wantedScopes: CalendarProvider.google.wantedScopes,
+          ),
+        ),
+        throwsA(isA<CalendarAuthException>()),
+      );
+      expect(posted.last.url, CalendarProvider.google.revokeUrl);
+      expect(posted.last.bodyFields['token'], 'refresh');
+    });
+
+    test('a sign-in with no identity gives its tokens back too', () async {
+      tokenReply.remove('id_token');
+      final signIn = CalendarSignIn(
+        client: tokenEndpoint(),
+        browser: returning(approve),
+      );
+      await expectLater(
+        signIn.signIn(testProvider(CalendarKind.google)),
+        throwsA(
+          isA<CalendarAuthException>().having(
+            (e) => e.problem,
+            'problem',
+            CalendarAuthProblem.failed,
+          ),
+        ),
+      );
+      expect(posted.last.url, CalendarProvider.google.revokeUrl);
+      expect(posted.last.bodyFields['token'], 'refresh');
+    });
+
     test('a work account an admin must allow says so', () async {
       final signIn = CalendarSignIn(
         client: tokenEndpoint(),
