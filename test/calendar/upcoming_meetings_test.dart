@@ -159,6 +159,52 @@ void main() {
     });
   });
 
+  test('a calendar that shows all-day events and declined meetings still '
+      'reminds of neither, nor of one already under way', () async {
+    keychain = MemorySecureStore();
+    await connectAccounts(keychain, [googleAccount()]);
+    final reader = FakeReader(
+      [workCal],
+      {
+        'sam@rivera.studio': [
+          event(workCal, 'standup', DateTime(2026, 12, 10, 10)),
+          event(
+            workCal,
+            'declined',
+            DateTime(2026, 12, 10, 11),
+            response: CalendarResponse.declined,
+          ),
+          event(
+            workCal,
+            'off',
+            DateTime(2026, 12, 11),
+            length: const Duration(days: 1),
+            allDay: true,
+          ),
+          event(
+            workCal,
+            'running',
+            DateTime(2026, 12, 10, 8, 30),
+            length: const Duration(hours: 2),
+          ),
+        ],
+      },
+    );
+    final source = fakeSource(
+      keychain: keychain,
+      readers: {googleAccount().key: reader},
+      now: () => now,
+    );
+    addTearDown(source.dispose);
+    source.prefs
+      ..allDayEvents = true
+      ..declinedMeetings = true;
+    final meetings = await CalendarMeetings(
+      source,
+    ).between(now, now.add(const Duration(hours: 24)));
+    expect([for (final m in meetings) m.title], ['Event standup']);
+  });
+
   group('reminder ids', () {
     test('name the meeting and its start, an @ in its ids or not', () {
       final standup = event(

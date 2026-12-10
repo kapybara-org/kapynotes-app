@@ -578,6 +578,32 @@ void main() {
       expect(cantRemind(), findsNothing);
     }, variant: _on(TargetPlatform.macOS));
 
+    testWidgets('turning it on asks for permission the first time only, and '
+        'a refusal shows the line', (tester) async {
+      _follow();
+      final host = FakeHost()..permitted = false;
+      final asking = ReminderScheduler(
+        host: host,
+        store: notify.MemoryStore(),
+        read: () => const [],
+      );
+      addTearDown(asking.dispose);
+      final source = fakeSource(keychain: keychain);
+      addTearDown(source.dispose);
+      await _open(tester, source, reminders: asking);
+      expect(host.asked, 0, reason: 'opening Settings asks nothing');
+      await tester.tap(row());
+      await tester.pumpAndSettle();
+      expect(source.prefs.meetingStartReminders, isTrue);
+      expect(host.asked, 1);
+      expect(cantRemind(), findsOneWidget);
+      await tester.tap(row());
+      await tester.pumpAndSettle();
+      await tester.tap(row());
+      await tester.pumpAndSettle();
+      expect(host.asked, 1, reason: 'asked once per install');
+    }, variant: _on(TargetPlatform.macOS));
+
     testWidgets('on while this Mac can remind, nothing is said until it '
         "can't", (tester) async {
       _follow();
