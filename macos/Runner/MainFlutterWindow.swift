@@ -22,6 +22,7 @@ class MainFlutterWindow: NSWindow {
   private var updaterChannel: FlutterMethodChannel?
   private var toolRunnerChannel: FlutterMethodChannel?
   private var permissionsChannel: FlutterMethodChannel?
+  private var appleCalendar: AppleCalendar?
   private var menuBarPanel: MenuBarPanel?
   private var menuBarIcon: MenuBarIcon?
 
@@ -112,6 +113,9 @@ class MainFlutterWindow: NSWindow {
       with: flutterViewController.engine.binaryMessenger
     )
     permissionsChannel = Permissions.register(
+      with: flutterViewController.engine.binaryMessenger
+    )
+    appleCalendar = AppleCalendar.register(
       with: flutterViewController.engine.binaryMessenger
     )
 

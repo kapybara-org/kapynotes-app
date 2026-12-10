@@ -10,6 +10,9 @@ import 'package:image/image.dart' as img;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/testing.dart';
+import 'package:kapy_notes/calendar/calendar_model.dart';
+import 'package:kapy_notes/calendar/calendar_source.dart';
+import 'package:kapy_notes/core/permissions.dart';
 import 'package:kapy_notes/ai/kapy_ai.dart';
 import 'package:kapy_notes/app.dart';
 import 'package:kapy_notes/billing/billing.dart';
@@ -47,6 +50,7 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'app_test.dart' show MemoryStore, openNoteBody;
 import 'billing/billing_fakes.dart';
 import 'fake_kapy_ai.dart';
+import 'calendar/calendar_fakes.dart';
 import 'fake_update_installer.dart';
 import 'support/note_driver.dart';
 import 'support/store_updates.dart';
@@ -174,6 +178,9 @@ Future<void> pumpForGolden(
 
   /// Kapy AI, for the images that show it.
   KapyAi? kapyAi,
+
+  /// The calendars, for Settings › Calendars.
+  CalendarSource? calendars,
 
   /// Which build the image is of.
   ///
@@ -438,6 +445,7 @@ Future<void> pumpForGolden(
       days: withDays ? goldenDays : days,
       tasks: tasks,
       kapyAi: kapyAi,
+      calendars: calendars,
       titleModel: _GoldenTitles(),
     ),
   );
@@ -2251,6 +2259,75 @@ void main() {
         find.byType(KapyNotesApp),
         matchesGoldenFile(
           'goldens/desktop_${brightness.name}_settings_$pane.png',
+        ),
+      );
+    });
+  }
+
+  // F12 of the calendar boards: Settings › Calendars on a Mac, with Apple
+  // Calendar on, a Google and an Outlook account, and Work's colours open.
+  for (final brightness in Brightness.values) {
+    testWidgets('desktop ${brightness.name} settings, calendars', (
+      tester,
+    ) async {
+      final keychain = MemorySecureStore();
+      await connectAccounts(keychain, [googleAccount(), outlookAccount]);
+      final work = calendar(googleAccount(), 'work', 'Work', color: workColor);
+      final source = fakeSource(
+        keychain: keychain,
+        apple: FakeAppleCalendar(access: PermissionState.allowed)
+          ..list = [
+            for (final (id, name, color) in const [
+              ('home', 'Home', Color(0xFF5FA071)),
+              ('family', 'Family', Color(0xFFC46F84)),
+              ('holidays', 'Holidays in India', Color(0xFFC9A447)),
+            ])
+              CalendarInfo(
+                kind: CalendarKind.apple,
+                accountId: appleAccountId,
+                id: id,
+                name: name,
+                color: color,
+              ),
+          ],
+        readers: {
+          googleAccount().key: FakeReader([work]),
+          outlookAccount.key: FakeReader([
+            calendar(outlookAccount, 'team', 'Team', color: teamColor),
+          ]),
+        },
+        providers: [
+          testProvider(CalendarKind.google),
+          testProvider(CalendarKind.outlook),
+        ],
+      );
+      addTearDown(source.dispose);
+      source.prefs.appleCalendar = true;
+      await pumpForGolden(
+        tester,
+        size: const Size(1440, 900),
+        brightness: brightness,
+        withUpdates: true,
+        signedIn: true,
+        platform: TargetPlatform.macOS,
+        calendars: source,
+      );
+      await tapSettings(tester);
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('settings-section-calendars')),
+      );
+      await tester.pumpAndSettle();
+      final holidays = source.appleCalendars.firstWhere(
+        (c) => c.id == 'holidays',
+      );
+      source.setShown(holidays, false);
+      await tester.tap(find.bySemanticsLabel('Colour for Work'));
+      await tester.pumpAndSettle();
+      await expectLater(
+        find.byType(KapyNotesApp),
+        matchesGoldenFile(
+          'goldens/desktop_${brightness.name}_settings_calendars.png',
         ),
       );
     });
