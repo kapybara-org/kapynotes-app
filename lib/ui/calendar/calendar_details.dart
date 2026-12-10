@@ -17,7 +17,8 @@ import 'calendar_memory.dart';
 
 /// Details (F07): one card for a meeting, a task, a note or a reminder, with
 /// one main action each, under a way back to the day. The same in the panel
-/// and on the page, at most 372 wide.
+/// and on the page, at most 372 wide, and as a phone's sheet (P03), where the
+/// sheet itself is the way back and the buttons share its width.
 class CalendarDetails extends StatelessWidget {
   const CalendarDetails({
     super.key,
@@ -27,9 +28,10 @@ class CalendarDetails extends StatelessWidget {
     required this.source,
     required this.actions,
     required this.now,
-    required this.back,
-    required this.onBack,
-  });
+    this.back,
+    this.onBack,
+    this.sheet = false,
+  }) : assert(sheet || (back != null && onBack != null));
 
   static const double width = 372;
 
@@ -42,9 +44,11 @@ class CalendarDetails extends StatelessWidget {
   final CalendarActions actions;
   final DateTime now;
 
-  /// What the way back says: "Today", or the day, "Thu 10 Dec".
-  final String back;
-  final VoidCallback onBack;
+  /// What the way back says: "Today", or the day, "Thu 10 Dec". None in a
+  /// sheet.
+  final String? back;
+  final VoidCallback? onBack;
+  final bool sheet;
 
   @override
   Widget build(BuildContext context) {
@@ -65,6 +69,14 @@ class CalendarDetails extends StatelessWidget {
         null => null,
       },
     };
+    final back = this.back;
+    final onBack = this.onBack;
+    if (sheet || back == null || onBack == null) {
+      return KeyedSubtree(
+        key: const ValueKey('calendar-details'),
+        child: body ?? const SizedBox.shrink(),
+      );
+    }
     return CallbackShortcuts(
       bindings: {const SingleActivator(LogicalKeyboardKey.escape): onBack},
       child: FocusScope(
@@ -137,6 +149,7 @@ class CalendarDetails extends StatelessWidget {
     final link = event.videoLink;
     final meetingNote = actions.meetingNote;
     return _Card(
+      sheet: sheet,
       lead: Padding(
         padding: const EdgeInsets.only(top: 6),
         child: Container(
@@ -164,6 +177,7 @@ class CalendarDetails extends StatelessWidget {
           label: 'Meeting note',
           icon: CalendarIcons.meetingNote,
           main: true,
+          large: sheet,
           onPressed: () => meetingNote?.call(event),
         ),
         if (link != null)
@@ -171,6 +185,7 @@ class CalendarDetails extends StatelessWidget {
             key: const ValueKey('calendar-details-join'),
             label: 'Join',
             icon: CalendarIcons.video,
+            large: sheet,
             onPressed: () => unawaited(
               launchUrl(link, mode: LaunchMode.externalApplication),
             ),
@@ -182,6 +197,7 @@ class CalendarDetails extends StatelessWidget {
   Widget _task(BuildContext context, AgendaTask task, CalendarRegion region) {
     final note = task.note;
     return _Card(
+      sheet: sheet,
       lead: CalendarTick(task: task, onChanged: actions.setDone),
       title: task.words,
       rows: [
@@ -203,6 +219,7 @@ class CalendarDetails extends StatelessWidget {
           key: const ValueKey('calendar-details-open-in-tasks'),
           label: 'Open in Tasks',
           main: true,
+          large: sheet,
           onPressed: () => actions.openTask(task.id),
         ),
       ],
@@ -212,6 +229,7 @@ class CalendarDetails extends StatelessWidget {
   Widget _note(BuildContext context, AgendaNote note, CalendarRegion region) {
     final firstWords = NoteGlance.of(note.note, null).line;
     return _Card(
+      sheet: sheet,
       lead: Padding(
         padding: const EdgeInsets.only(top: 2),
         child: KapyIcon(
@@ -236,6 +254,7 @@ class CalendarDetails extends StatelessWidget {
           key: const ValueKey('calendar-details-open-note'),
           label: 'Open note',
           main: true,
+          large: sheet,
           onPressed: () => actions.openNote(note.note.id),
         ),
       ],
@@ -264,6 +283,7 @@ String? peopleWords(CalendarEvent event) {
 
 class _Card extends StatelessWidget {
   const _Card({
+    required this.sheet,
     required this.lead,
     required this.title,
     this.subtitle,
@@ -276,12 +296,14 @@ class _Card extends StatelessWidget {
   final String? subtitle;
   final List<Widget> rows;
   final List<Widget> buttons;
+  final bool sheet;
 
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
     final subtitle = this.subtitle;
     return Column(
+      mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Row(
@@ -299,8 +321,8 @@ class _Card extends StatelessWidget {
                     child: Text(
                       title,
                       style: chromeStyle(
-                        size: 15,
-                        line: 20,
+                        size: sheet ? 17 : 15,
+                        line: sheet ? 22 : 20,
                         weight: AppWeight.semibold,
                         color: palette.textPrimary,
                       ),
@@ -312,8 +334,8 @@ class _Card extends StatelessWidget {
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: chromeStyle(
-                        size: 12,
-                        line: 16,
+                        size: sheet ? 13 : 12,
+                        line: sheet ? 17 : 16,
                         weight: AppWeight.regular,
                         color: palette.textSecondary,
                         tabular: true,
@@ -327,7 +349,16 @@ class _Card extends StatelessWidget {
         const SizedBox(height: 16),
         for (final row in rows) ...[row, const SizedBox(height: 12)],
         const SizedBox(height: 6),
-        Wrap(spacing: 8, runSpacing: 8, children: buttons),
+        if (sheet)
+          Row(
+            spacing: 8,
+            children: [
+              Expanded(child: buttons.first),
+              ...buttons.skip(1),
+            ],
+          )
+        else
+          Wrap(spacing: 8, runSpacing: 8, children: buttons),
       ],
     );
   }

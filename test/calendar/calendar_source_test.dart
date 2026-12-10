@@ -27,7 +27,7 @@ void main() {
   late MemorySecureStore keychain;
   late FakeReader google;
   late FakeReader outlook;
-  late FakeAppleCalendar apple;
+  late FakeDeviceCalendar apple;
 
   setUp(() async {
     keychain = MemorySecureStore();
@@ -67,7 +67,7 @@ void main() {
         'team': [event(teamCal, 'review', today.add(const Duration(hours: 9)))],
       },
     );
-    apple = FakeAppleCalendar(access: PermissionState.allowed);
+    apple = FakeDeviceCalendar(access: PermissionState.allowed);
   });
 
   CalendarSource make({
@@ -75,7 +75,7 @@ void main() {
     List<CalendarProvider> providers = const [],
   }) => fakeSource(
     keychain: keychain,
-    apple: apple,
+    device: apple,
     readers: {googleAccount().key: google, outlookAccount.key: outlook},
     providers: providers,
     signIn: signIn,
@@ -148,13 +148,13 @@ void main() {
       apple.list = [
         const CalendarInfo(
           kind: CalendarKind.apple,
-          accountId: appleAccountId,
+          accountId: deviceAccountId,
           id: 'home',
           name: 'Home',
         ),
       ];
       final source = make();
-      source.prefs.appleCalendar = true;
+      source.prefs.deviceCalendarsOn = true;
       source.open();
       async.flushMicrotasks();
       final before = apple.eventReads;
@@ -320,19 +320,19 @@ void main() {
 
   test('Apple Calendar asks macOS the first time, and stays off when '
       'refused', () async {
-    apple = FakeAppleCalendar(grant: false);
+    apple = FakeDeviceCalendar(grant: false);
     final source = make();
-    await source.setAppleCalendar(true);
+    await source.setDeviceCalendars(true);
     expect(apple.requests, 1);
-    expect(source.appleAccess, PermissionState.denied);
-    expect(source.prefs.appleCalendar, isFalse);
+    expect(source.deviceAccess, PermissionState.denied);
+    expect(source.prefs.deviceCalendarsOn, isFalse);
 
-    apple = FakeAppleCalendar();
+    apple = FakeDeviceCalendar();
     final granted = make();
-    await granted.setAppleCalendar(true);
-    expect(granted.prefs.appleCalendar, isTrue);
-    await granted.setAppleCalendar(false);
-    expect(granted.prefs.appleCalendar, isFalse);
+    await granted.setDeviceCalendars(true);
+    expect(granted.prefs.deviceCalendarsOn, isTrue);
+    await granted.setDeviceCalendars(false);
+    expect(granted.prefs.deviceCalendarsOn, isFalse);
     expect(apple.requests, 1);
     source.dispose();
     granted.dispose();

@@ -1,0 +1,426 @@
+import 'package:flutter/foundation.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:kapy_notes/calendar/calendar_model.dart';
+import 'package:kapy_notes/core/permissions.dart';
+import 'package:kapy_notes/core/theme.dart';
+import 'package:kapy_notes/ui/calendar/calendar_when.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../calendar/agenda_fixtures.dart';
+import '../calendar/calendar_fakes.dart';
+import '../test_fonts.dart';
+import 'calendar_harness.dart';
+
+void main() {
+  setUpAll(loadTestFonts);
+
+  Finder key(String name) => find.byKey(ValueKey(name));
+  Finder cell(int month, int day) => key('phone-calendar-day-2026-$month-$day');
+  double x(WidgetTester tester, Finder f) => tester.getCenter(f).dx;
+  double y(WidgetTester tester, Finder f) => tester.getTopLeft(f).dy;
+
+  /// The days the strip shows, left to right.
+  List<int> strip(WidgetTester tester) {
+    final cells =
+        find
+            .descendant(
+              of: key('phone-calendar-week'),
+              matching: find.byWidgetPredicate(
+                (w) =>
+                    w.key is ValueKey<String> &&
+                    (w.key! as ValueKey<String>).value.startsWith(
+                      'phone-calendar-day-2',
+                    ),
+              ),
+            )
+            .evaluate()
+            .map((e) => e.widget.key! as ValueKey<String>)
+            .toList()
+          ..sort(
+            (a, b) =>
+                x(tester, find.byKey(a)).compareTo(x(tester, find.byKey(b))),
+          );
+    return [for (final k in cells) int.parse(k.value.split('-').last)];
+  }
+
+  group('the tab', () {
+    testWidgets('"Calendar", the month, the week from Monday, and the day as '
+        "one list in the panel's order", (tester) async {
+      final source = await boardSource(tester);
+      await pumpPhoneCalendar(tester, source: source);
+
+      expect(find.text('Calendar'), findsOneWidget);
+      expect(find.text('December'), findsOneWidget);
+      expect(key('phone-calendar-month-grid'), findsNothing);
+      expect(strip(tester), [7, 8, 9, 10, 11, 12, 13]);
+      expect(find.text('Mon'), findsOneWidget);
+      expect(
+        tester.getSemantics(cell(12, 10)),
+        matchesSemantics(
+          label: 'Thursday 10 December, today, 10 things',
+          isButton: true,
+          isSelected: true,
+          hasSelectedState: true,
+          hasTapAction: true,
+        ),
+      );
+
+      expect(find.text('Today'), findsOneWidget);
+      expect(find.text('All day'), findsOneWidget);
+      expect(find.text('Anytime'), findsOneWidget);
+      final order = [
+        find.text("Ana's birthday"),
+        find.text('Standup'),
+        find.text('Pricing review with Arjun'),
+        find.text('Send the deck'),
+        find.text('Design review: Calendar'),
+        find.text('Hiring panel'),
+      ];
+      for (var i = 1; i < order.length; i++) {
+        expect(
+          y(tester, order[i]),
+          greaterThan(y(tester, order[i - 1])),
+          reason: '$i',
+        );
+      }
+      expect(find.text('in 20 min'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    }, variant: onPhones);
+
+    testWidgets('a Sunday-first region starts the week on Sunday, on a '
+        '12-hour clock', (tester) async {
+      final source = await boardSource(tester);
+      await pumpPhoneCalendar(tester, source: source, region: sunday12);
+      expect(strip(tester), [6, 7, 8, 9, 10, 11, 12]);
+      expect(find.textContaining('AM'), findsWidgets);
+    }, variant: onIPhone);
+
+    testWidgets('a day in the strip shows that day, and a swipe goes a week '
+        'on or back', (tester) async {
+      final source = await boardSource(tester);
+      final (:memory, log: _) = await pumpPhoneCalendar(tester, source: source);
+      await tester.tap(cell(12, 12));
+      await tester.pumpAndSettle();
+      expect(memory.day, DateTime(2026, 12, 12));
+      expect(find.text('Saturday'), findsOneWidget);
+      expect(find.text('Standup'), findsNothing);
+
+      await tester.fling(
+        key('phone-calendar-week'),
+        const Offset(-300, 0),
+        1000,
+      );
+      await tester.pumpAndSettle();
+      expect(memory.day, DateTime(2026, 12, 19));
+      expect(strip(tester), [14, 15, 16, 17, 18, 19, 20]);
+
+      await tester.fling(
+        key('phone-calendar-week'),
+        const Offset(300, 0),
+        1000,
+      );
+      await tester.pumpAndSettle();
+      expect(strip(tester), [7, 8, 9, 10, 11, 12, 13]);
+    }, variant: onPhones);
+
+    testWidgets('the month opens from its name over the day, and closes once '
+        "a day is picked, the strip then showing that day's week", (
+      tester,
+    ) async {
+      final source = await boardSource(tester);
+      final (:memory, log: _) = await pumpPhoneCalendar(tester, source: source);
+      expect(
+        tester.getSemantics(key('phone-calendar-month')),
+        matchesSemantics(
+          label: 'Show the month',
+          isButton: true,
+          hasExpandedState: true,
+          hasTapAction: true,
+        ),
+      );
+      await tester.tap(key('phone-calendar-month'));
+      await tester.pumpAndSettle();
+      expect(key('phone-calendar-month-grid'), findsOneWidget);
+      expect(key('phone-calendar-week'), findsNothing);
+      // Monday 30 November to Sunday 3 January: five whole weeks.
+      expect(cell(11, 30), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('phone-calendar-day-2027-1-3')),
+        findsOneWidget,
+      );
+      expect(cell(11, 29), findsNothing);
+      expect(
+        y(tester, key('phone-calendar-month-grid')),
+        lessThan(y(tester, find.text('Today'))),
+      );
+
+      await tester.tap(cell(12, 24));
+      await tester.pumpAndSettle();
+      expect(memory.day, DateTime(2026, 12, 24));
+      expect(key('phone-calendar-month-grid'), findsNothing);
+      expect(strip(tester), [21, 22, 23, 24, 25, 26, 27]);
+
+      await tester.tap(key('phone-calendar-month'));
+      await tester.pumpAndSettle();
+      await tester.tap(key('phone-calendar-month'));
+      await tester.pumpAndSettle();
+      expect(key('phone-calendar-month-grid'), findsNothing);
+      expect(memory.day, DateTime(2026, 12, 24));
+    }, variant: onPhones);
+
+    for (final (brightness, fill) in const [
+      (Brightness.light, Color(0xFFEDEDED)),
+      (Brightness.dark, Color(0xFF1E1E1E)),
+    ]) {
+      testWidgets(
+        'in ${brightness.name} an all-day chip stands on the theme\'s '
+        'fill, apart from the page',
+        (tester) async {
+          final source = await boardSource(tester);
+          await pumpPhoneCalendar(
+            tester,
+            source: source,
+            brightness: brightness,
+          );
+          final chip = find.ancestor(
+            of: find.text("Ana's birthday"),
+            matching: find.byWidgetPredicate(
+              (w) =>
+                  w is Container &&
+                  w.decoration is BoxDecoration &&
+                  (w.decoration! as BoxDecoration).borderRadius != null,
+            ),
+          );
+          final color =
+              (tester.widget<Container>(chip.first).decoration!
+                      as BoxDecoration)
+                  .color;
+          expect(color, fill);
+          final page = tester.element(chip.first).palette.sidebarBackground;
+          expect(color, isNot(page));
+        },
+        variant: onIPhone,
+      );
+    }
+
+    testWidgets('an empty day says so', (tester) async {
+      await pumpPhoneCalendar(
+        tester,
+        agenda: agendaOf(),
+        day: DateTime(2026, 12, 20),
+      );
+      expect(find.text('Sunday'), findsOneWidget);
+      expect(find.text('Nothing on this day'), findsOneWidget);
+      expect(key('phone-calendar-to-plan-row'), findsNothing);
+    }, variant: onPhones);
+  });
+
+  group('sheets', () {
+    testWidgets("a meeting's Details come up as a sheet, with Join for its "
+        'video link and the Meeting note action left to its callback', (
+      tester,
+    ) async {
+      final source = await boardSource(tester);
+      final (memory: _, :log) = await pumpPhoneCalendar(tester, source: source);
+      await tester.tap(find.text('Pricing review with Arjun'));
+      await tester.pumpAndSettle();
+      final sheet = key('phone-calendar-details');
+      expect(sheet, findsOneWidget);
+      expect(
+        find.descendant(
+          of: sheet,
+          matching: find.text('Pricing review with Arjun'),
+        ),
+        findsOneWidget,
+      );
+      expect(key('calendar-details-join'), findsOneWidget);
+      expect(key('calendar-details-back'), findsNothing);
+      await tester.tap(key('calendar-details-meeting-note'));
+      await tester.pumpAndSettle();
+      expect(
+        [for (final e in log.meetingNotes) e.title],
+        ['Pricing review with Arjun'],
+      );
+
+      Navigator.of(tester.element(sheet)).pop();
+      await tester.pumpAndSettle();
+      expect(sheet, findsNothing);
+      await tester.tap(find.text('Hiring panel'));
+      await tester.pumpAndSettle();
+      expect(key('calendar-details-join'), findsNothing);
+    }, variant: onPhones);
+
+    testWidgets("a task's Details leave the sheet for Tasks", (tester) async {
+      final source = await boardSource(tester);
+      final (memory: _, :log) = await pumpPhoneCalendar(tester, source: source);
+      await tester.tap(find.text('Send the deck'));
+      await tester.pumpAndSettle();
+      expect(key('phone-calendar-details'), findsOneWidget);
+      await tester.tap(key('calendar-details-open-in-tasks'));
+      await tester.pumpAndSettle();
+      expect(log.tasks, hasLength(1));
+      expect(key('phone-calendar-details'), findsNothing);
+    }, variant: onPhones);
+
+    testWidgets('To plan is one row at the foot, its sheet listing the tasks '
+        'to plan, each asking When', (tester) async {
+      final source = await boardSource(tester);
+      final (memory: _, :log) = await pumpPhoneCalendar(tester, source: source);
+      final row = key('phone-calendar-to-plan-row');
+      await tester.scrollUntilVisible(
+        row,
+        200,
+        scrollable: find.byType(Scrollable).last,
+      );
+      expect(
+        find.descendant(of: row, matching: find.text('1')),
+        findsOneWidget,
+      );
+      await tester.tap(row);
+      await tester.pumpAndSettle();
+      final sheet = key('phone-calendar-to-plan');
+      expect(sheet, findsOneWidget);
+      expect(
+        find.descendant(of: sheet, matching: find.text('Book the train')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: sheet, matching: find.text('Call with Arjun')),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('Book the train'));
+      await tester.pumpAndSettle();
+      expect(log.whens, hasLength(1));
+      expect((log.whens.single as WhenForTask).task.words, 'Book the train');
+    }, variant: onPhones);
+  });
+
+  group('the first run', () {
+    testWidgets("on an iPhone, Use Apple Calendar leads, with Google Calendar "
+        'and Outlook quiet, and one line on reading', (tester) async {
+      final store = MemoryLocalStore();
+      final apple = FakeDeviceCalendar();
+      final source = fakeSource(
+        keychain: MemorySecureStore(),
+        store: store,
+        device: apple,
+        providers: [
+          testProvider(CalendarKind.google),
+          testProvider(CalendarKind.outlook),
+        ],
+        now: () => calendarNow,
+      );
+      addTearDown(source.dispose);
+      await pumpPhoneCalendar(tester, source: source);
+
+      expect(find.text('See your meetings here'), findsOneWidget);
+      final use = key('calendar-intro-apple');
+      expect(find.text('Use Apple Calendar'), findsOneWidget);
+      expect(y(tester, use), lessThan(y(tester, key('calendar-intro-google'))));
+      final google = tester.getCenter(key('calendar-intro-google'));
+      final outlook = tester.getCenter(key('calendar-intro-outlook'));
+      expect(
+        google.dy < outlook.dy || google.dx < outlook.dx,
+        isTrue,
+        reason: 'Google Calendar comes before Outlook',
+      );
+      expect(
+        find.text('Kapy Notes only reads your calendars.'),
+        findsOneWidget,
+      );
+      expect(tester.getSize(use).height, greaterThanOrEqualTo(44));
+
+      await tester.tap(use);
+      await tester.pumpAndSettle();
+      expect(apple.requests, 1);
+      expect(source.prefs.deviceCalendarsOn, isTrue);
+
+      await tester.pumpWidget(const SizedBox());
+      expect(source.prefs.panelIntroSeen, isTrue);
+    }, variant: onIPhone);
+
+    testWidgets("on Android, Use this phone's calendars leads, then Outlook, "
+        'and Google Calendar is not offered', (tester) async {
+      final source = fakeSource(
+        keychain: MemorySecureStore(),
+        device: FakeDeviceCalendar(kind: CalendarKind.android),
+        providers: [testProvider(CalendarKind.outlook)],
+        now: () => calendarNow,
+      );
+      addTearDown(source.dispose);
+      await pumpPhoneCalendar(tester, source: source);
+      expect(find.text("Use this phone's calendars"), findsOneWidget);
+      expect(key('calendar-intro-outlook'), findsOneWidget);
+      expect(key('calendar-intro-google'), findsNothing);
+      expect(find.text('Use Apple Calendar'), findsNothing);
+    }, variant: onAndroid);
+
+    for (final refused in [
+      PermissionState.denied,
+      PermissionState.restricted,
+    ]) {
+      testWidgets('with calendars ${refused.name}, the one way is Open '
+          "Settings, to the app's own page", (tester) async {
+        var opened = 0;
+        final device = FakeDeviceCalendar(
+          access: refused,
+          kind: defaultTargetPlatform == TargetPlatform.iOS
+              ? CalendarKind.apple
+              : CalendarKind.android,
+        );
+        final source = fakeSource(
+          keychain: MemorySecureStore(),
+          device: device,
+          providers: [testProvider(CalendarKind.outlook)],
+          now: () => calendarNow,
+          permissions: Permissions(
+            launcher: (_) async => fail('a phone opened a link'),
+            appSettings: () async => opened++,
+          ),
+        );
+        addTearDown(source.dispose);
+        await pumpPhoneCalendar(tester, source: source);
+        expect(
+          find.text("Kapy Notes isn't allowed to see your calendars."),
+          findsOneWidget,
+        );
+        expect(find.text('Open Settings'), findsOneWidget);
+        expect(find.text('Open System Settings'), findsNothing);
+        await tester.tap(key('calendar-intro-settings'));
+        await tester.pumpAndSettle();
+        expect(opened, 1);
+        expect(device.requests, 0);
+      }, variant: onPhones);
+    }
+  });
+
+  testWidgets('it reads the calendars only while the tab is up and the app '
+      'is in front', (tester) async {
+    final source = await boardSource(tester);
+    await pumpPhoneCalendar(tester, source: source);
+    expect(source.isOpen, isTrue);
+
+    for (final state in [
+      AppLifecycleState.inactive,
+      AppLifecycleState.hidden,
+      AppLifecycleState.paused,
+    ]) {
+      tester.binding.handleAppLifecycleStateChanged(state);
+    }
+    await tester.pump();
+    expect(source.isOpen, isFalse);
+
+    for (final state in [
+      AppLifecycleState.hidden,
+      AppLifecycleState.inactive,
+      AppLifecycleState.resumed,
+    ]) {
+      tester.binding.handleAppLifecycleStateChanged(state);
+    }
+    await tester.pump();
+    expect(source.isOpen, isTrue);
+
+    await tester.pumpWidget(const SizedBox());
+    expect(source.isOpen, isFalse);
+  }, variant: onPhones);
+}

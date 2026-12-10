@@ -5,7 +5,9 @@ import 'package:kapy_notes/calendar/calendar_source.dart';
 import 'package:kapy_notes/ui/calendar/calendar_memory.dart';
 import 'package:kapy_notes/ui/calendar/calendar_page.dart';
 import 'package:kapy_notes/ui/calendar/calendar_panel.dart';
+import 'package:kapy_notes/ui/calendar/phone_calendar.dart';
 import 'package:kapy_notes/ui/kapy_ai/kapy_ai_panel.dart';
+import 'package:kapy_notes/ui/spaces_rail.dart' show PhoneSpaces, PhoneTab;
 import 'package:material_ui/material_ui.dart';
 
 import '../fake_kapy_ai.dart';
@@ -163,4 +165,109 @@ void main() {
     expect(find.byType(CalendarPageBody), findsOneWidget);
     expect(find.byType(CalendarPanel), findsNothing);
   }, variant: onMac);
+
+  group('on a phone', () {
+    Future<CalendarSource> phone(WidgetTester tester) async {
+      final source = await boardSource(tester);
+      await pumpForGolden(
+        tester,
+        size: const Size(393, 852),
+        brightness: Brightness.dark,
+        platform: TargetPlatform.iOS,
+        withNote: false,
+        withTasks: true,
+        calendars: source,
+      );
+      final back = key('note-back');
+      if (back.evaluate().isNotEmpty) {
+        await tester.tap(back);
+        await tester.pumpAndSettle();
+      }
+      return source;
+    }
+
+    PhoneTab lit(WidgetTester tester) =>
+        tester.widget<PhoneSpaces>(find.byType(PhoneSpaces)).tab;
+
+    testWidgets('Calendar follows Tasks on the bar and opens the Calendar tab; '
+        'the calendars are read only while it shows', (tester) async {
+      final source = await phone(tester);
+      expect(
+        tester.getCenter(key('bar-calendar')).dx,
+        greaterThan(tester.getCenter(key('bar-tasks')).dx),
+      );
+      expect(source.isOpen, isFalse);
+
+      await tester.tap(key('bar-calendar'));
+      await tester.pumpAndSettle();
+      expect(lit(tester), PhoneTab.calendar);
+      expect(find.byType(PhoneCalendar), findsOneWidget);
+      expect(source.isOpen, isTrue);
+      expect(find.text('Today'), findsOneWidget);
+      expect(find.text('September'), findsOneWidget);
+
+      await tester.tap(key('bar-notes'));
+      await tester.pumpAndSettle();
+      expect(find.byType(PhoneCalendar), findsNothing);
+      expect(source.isOpen, isFalse);
+    }, variant: onIPhone);
+
+    testWidgets('Calendar again goes back to today', (tester) async {
+      await phone(tester);
+      await tester.tap(key('bar-calendar'));
+      await tester.pumpAndSettle();
+      await tester.tap(key('phone-calendar-day-2026-9-3'));
+      await tester.pumpAndSettle();
+      expect(find.text('Thursday'), findsOneWidget);
+      expect(find.text('Today'), findsNothing);
+
+      await tester.tap(key('bar-calendar'));
+      await tester.pumpAndSettle();
+      expect(find.text('Today'), findsOneWidget);
+      expect(find.text('Thursday'), findsNothing);
+    }, variant: onIPhone);
+
+    testWidgets("a note's date, tapped again in its week, opens Calendar at "
+        'that day', (tester) async {
+      final source = await boardSource(tester);
+      await pumpForGolden(
+        tester,
+        size: const Size(393, 852),
+        brightness: Brightness.dark,
+        platform: TargetPlatform.iOS,
+        withDays: true,
+        calendars: source,
+      );
+      final shown = key('day-strip-2026-9-1');
+      if (shown.evaluate().isEmpty) {
+        await tester.tap(key('page-day'));
+        await tester.pumpAndSettle();
+      }
+      await tester.tap(shown);
+      await tester.pumpAndSettle();
+      expect(lit(tester), PhoneTab.calendar);
+      expect(find.byType(PhoneCalendar), findsOneWidget);
+      expect(find.text('Today'), findsOneWidget);
+      expect(source.isOpen, isTrue);
+    }, variant: onIPhone);
+
+    testWidgets('on Calendar the + adds to Calendar, and a hold still opens '
+        'New', (tester) async {
+      await phone(tester);
+      await tester.tap(key('bar-calendar'));
+      await tester.pumpAndSettle();
+      expect(
+        tester.getSemantics(key('phone-new')).label,
+        contains('Add to Calendar'),
+      );
+      await tester.tap(key('phone-new'));
+      await tester.pumpAndSettle();
+      expect(key('phone-new-note'), findsNothing);
+      expect(find.byType(PhoneCalendar), findsOneWidget);
+
+      await tester.longPress(key('phone-new'));
+      await tester.pumpAndSettle();
+      expect(key('phone-new-note'), findsOneWidget);
+    }, variant: onIPhone);
+  });
 }

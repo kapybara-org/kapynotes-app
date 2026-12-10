@@ -11,6 +11,19 @@ import 'package:material_ui/material_ui.dart';
 
 import 'kapy_icon_finder.dart';
 
+/// The bar's tabs from left to right, by name.
+List<String> barOrder(WidgetTester tester) {
+  final tabs = [
+    for (final tab in PhoneTab.values)
+      if (find.byKey(ValueKey('bar-${tab.name}')).evaluate().isNotEmpty)
+        (
+          tab.name,
+          tester.getCenter(find.byKey(ValueKey('bar-${tab.name}'))).dx,
+        ),
+  ]..sort((a, b) => a.$2.compareTo(b.$2));
+  return [for (final (name, _) in tabs) name];
+}
+
 void main() {
   Future<void> pumpBar(
     WidgetTester tester, {
@@ -225,8 +238,8 @@ void main() {
     }
   });
 
-  testWidgets("at 393 the bar is the board's 280 from 20, three 90 tabs, and "
-      'labels at 11.5 / 14 with +0.1', (tester) async {
+  testWidgets("at 393 the bar is the board's 280 from 20, four 67.5 tabs, "
+      'and labels at 11.5 / 14 with +0.1', (tester) async {
     AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
     addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
     await pumpBar(tester, scale: 1, size: const Size(393, 852));
@@ -237,6 +250,7 @@ void main() {
     for (final (name, label) in [
       ('notes', 'Notes'),
       ('tasks', 'Tasks'),
+      ('calendar', 'Calendar'),
       ('kapyAi', 'Kapy AI'),
     ]) {
       final tab = find
@@ -245,7 +259,7 @@ void main() {
             matching: find.byType(Container),
           )
           .first;
-      expect(tester.getSize(tab), const Size(90, 48), reason: name);
+      expect(tester.getSize(tab), const Size(67.5, 48), reason: name);
       final style = tester.widget<Text>(find.text(label)).style!;
       expect(style.fontSize, 11.5, reason: name);
       expect(style.height, 14 / 11.5, reason: name);
@@ -388,8 +402,10 @@ void main() {
       );
     });
 
-    testWidgets('on ${platform.name} the bar is Notes, Tasks and Kapy AI, '
-        'each tab handing back its own, with + on its own', (tester) async {
+    testWidgets('on ${platform.name} the bar is Notes, Tasks, Calendar and '
+        'Kapy AI, each tab handing back its own, with + on its own', (
+      tester,
+    ) async {
       AppPlatform.debugTargetPlatformOverride = platform;
       addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
       final chosen = <PhoneTab>[];
@@ -423,6 +439,16 @@ void main() {
         tester.getCenter(tabs[1]).dx,
         lessThan(tester.getCenter(tabs[2]).dx),
       );
+      expect(
+        tester.getCenter(tabs[2]).dx,
+        lessThan(tester.getCenter(tabs[3]).dx),
+      );
+      expect(PhoneTab.values, [
+        PhoneTab.notes,
+        PhoneTab.tasks,
+        PhoneTab.calendar,
+        PhoneTab.kapyAi,
+      ]);
       for (final tab in tabs) {
         expect(find.descendant(of: bar, matching: tab), findsOneWidget);
       }
@@ -472,6 +498,7 @@ void main() {
       expect(find.byKey(const ValueKey('bar-tasks')), findsOneWidget);
       expect(find.byKey(const ValueKey('bar-kapyAi')), findsNothing);
       expect(find.text('Kapy AI'), findsNothing);
+      expect(barOrder(tester), ['notes', 'tasks', 'calendar']);
     });
 
     testWidgets('on ${platform.name} a build without Tasks leaves its tab '
@@ -487,6 +514,26 @@ void main() {
       expect(find.byKey(const ValueKey('bar-notes')), findsOneWidget);
       expect(find.byKey(const ValueKey('bar-tasks')), findsNothing);
       expect(find.byKey(const ValueKey('bar-kapyAi')), findsOneWidget);
+      expect(barOrder(tester), ['notes', 'calendar', 'kapyAi']);
+    });
+
+    testWidgets('on ${platform.name} with neither Tasks nor Kapy AI, Calendar '
+        'still stands beside Notes', (tester) async {
+      AppPlatform.debugTargetPlatformOverride = platform;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      await pumpBar(
+        tester,
+        scale: 1,
+        size: const Size(393, 852),
+        showTasks: false,
+        showKapyAi: false,
+      );
+      expect(barOrder(tester), ['notes', 'calendar']);
+      expect(
+        tester.getRect(find.byKey(const ValueKey('phone-bar'))).width,
+        280,
+        reason: 'the bar keeps its width, and the + stays on its own',
+      );
     });
 
     testWidgets('on ${platform.name} a + with a tap of its own, as Tasks\' '
@@ -622,7 +669,13 @@ void main() {
     addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
     await pumpBar(tester, scale: 3.1, size: const Size(375, 667));
     expect(tester.takeException(), isNull);
-    for (final key in ['bar-notes', 'bar-tasks', 'bar-kapyAi', 'phone-new']) {
+    for (final key in [
+      'bar-notes',
+      'bar-tasks',
+      'bar-calendar',
+      'bar-kapyAi',
+      'phone-new',
+    ]) {
       final size = tester.getSize(find.byKey(ValueKey(key)));
       expect(size.width, greaterThanOrEqualTo(44), reason: key);
       expect(size.height, greaterThanOrEqualTo(44), reason: key);

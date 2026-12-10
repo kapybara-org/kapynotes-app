@@ -23,14 +23,17 @@ class WhenForNote extends CalendarWhenFor {
   final AgendaNote note;
 }
 
-/// Something new on an empty hour of the page, which When names (F08).
+/// Something new on an empty hour of the page, which When names (F08), or
+/// from + on a phone's Calendar tab at the next hour of the day shown (P03).
 class WhenForNew extends CalendarWhenFor {
   const WhenForNew(this.day, this.minute);
   final DateTime day;
   final int minute;
 }
 
-/// The one door from the calendar to When, under [anchor].
+/// The one door from the calendar to When, under [anchor] on a computer.
+/// A phone passes no anchor: there When is time-plan P1's sheet, from a
+/// task's or a note's Details, a row of To plan, and + on Calendar.
 typedef CalendarWhen =
     Future<void> Function(
       BuildContext context,

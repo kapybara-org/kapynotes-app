@@ -4,8 +4,10 @@ import 'package:kapy_notes/calendar/calendar_region.dart';
 import 'package:kapy_notes/calendar/calendar_source.dart';
 import 'package:kapy_notes/ui/calendar/calendar_memory.dart';
 import 'package:kapy_notes/ui/calendar/calendar_panel.dart';
+import 'package:kapy_notes/ui/calendar/phone_calendar.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../calendar/agenda_fixtures.dart';
 import '../calendar/calendar_fakes.dart';
 import '../test_fonts.dart';
 import 'calendar_harness.dart';
@@ -79,7 +81,7 @@ void main() {
     testWidgets('the panel\'s first run, $name', (tester) async {
       final source = fakeSource(
         keychain: MemorySecureStore(),
-        apple: FakeAppleCalendar(),
+        device: FakeDeviceCalendar(),
         providers: [
           testProvider(CalendarKind.google),
           testProvider(CalendarKind.outlook),
@@ -136,5 +138,118 @@ void main() {
         ),
       );
     }, variant: onMac);
+    testWidgets('the phone\'s tab, $name', (tester) async {
+      await pumpPhoneCalendar(
+        tester,
+        source: await boardSource(tester),
+        brightness: brightness,
+        region: region,
+      );
+      await expectLater(
+        find.byType(PhoneCalendar),
+        matchesGoldenFile('goldens/calendar_phone_$name.png'),
+      );
+    }, variant: onIPhone);
+
+    testWidgets('the phone\'s month, $name', (tester) async {
+      await pumpPhoneCalendar(
+        tester,
+        source: await boardSource(tester),
+        brightness: brightness,
+        region: region,
+      );
+      await tester.tap(find.byKey(const ValueKey('phone-calendar-month')));
+      await tester.pumpAndSettle();
+      await expectLater(
+        find.byType(PhoneCalendar),
+        matchesGoldenFile('goldens/calendar_phone_month_$name.png'),
+      );
+    }, variant: onIPhone);
+
+    testWidgets('a meeting\'s Details as a phone\'s sheet, $name', (
+      tester,
+    ) async {
+      await pumpPhoneCalendar(
+        tester,
+        source: await boardSource(tester),
+        brightness: brightness,
+        region: region,
+      );
+      await tester.tap(find.text('Pricing review with Arjun'));
+      await tester.pumpAndSettle();
+      await expectLater(
+        find.byType(MaterialApp),
+        matchesGoldenFile('goldens/calendar_phone_details_$name.png'),
+      );
+    }, variant: onIPhone);
+  }
+
+  testWidgets('a phone\'s empty day, dark', (tester) async {
+    await pumpPhoneCalendar(
+      tester,
+      source: await boardSource(tester),
+      agenda: agendaOf(),
+      day: DateTime(2026, 12, 20),
+    );
+    await expectLater(
+      find.byType(PhoneCalendar),
+      matchesGoldenFile('goldens/calendar_phone_empty_dark.png'),
+    );
+  }, variant: onIPhone);
+
+  testWidgets('To plan as a phone\'s sheet, dark', (tester) async {
+    await pumpPhoneCalendar(tester, source: await boardSource(tester));
+    final row = find.byKey(const ValueKey('phone-calendar-to-plan-row'));
+    await tester.scrollUntilVisible(
+      row,
+      200,
+      scrollable: find.byType(Scrollable).last,
+    );
+    await tester.tap(row);
+    await tester.pumpAndSettle();
+    await expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile('goldens/calendar_phone_to_plan_dark.png'),
+    );
+  }, variant: onIPhone);
+
+  for (final (platform, kind, providers, brightness) in [
+    (
+      TargetPlatform.iOS,
+      CalendarKind.apple,
+      [CalendarKind.google, CalendarKind.outlook],
+      Brightness.dark,
+    ),
+    (
+      TargetPlatform.android,
+      CalendarKind.android,
+      [CalendarKind.outlook],
+      Brightness.light,
+    ),
+  ]) {
+    final phone = platform == TargetPlatform.iOS ? 'iphone' : 'android';
+    testWidgets('the phone\'s first run, $phone, ${brightness.name}', (
+      tester,
+    ) async {
+      final source = fakeSource(
+        keychain: MemorySecureStore(),
+        device: FakeDeviceCalendar(kind: kind),
+        providers: [for (final kind in providers) testProvider(kind)],
+        now: () => calendarNow,
+      );
+      addTearDown(source.dispose);
+      await pumpPhoneCalendar(
+        tester,
+        source: source,
+        brightness: brightness,
+        region: brightness == Brightness.dark ? monday24 : sunday12,
+      );
+      await expectLater(
+        find.byType(PhoneCalendar),
+        matchesGoldenFile(
+          'goldens/calendar_phone_first_run_${phone}_${brightness.name}.png',
+        ),
+      );
+    }, variant: TargetPlatformVariant.only(platform));
   }
 }

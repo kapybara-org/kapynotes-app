@@ -8,7 +8,9 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:url_launcher/url_launcher.dart';
 
+import '../core/platform.dart';
 import 'calendar_model.dart';
+import 'calendar_redirects.dart';
 
 /// How a Google or Microsoft sign-in is set up for this build.
 ///
@@ -54,6 +56,12 @@ class CalendarProvider {
   static const String _googleClientId = String.fromEnvironment(
     'KAPYNOTES_GOOGLE_CLIENT_ID',
   );
+
+  /// The iPhone's own Google client, which has no secret and answers to its
+  /// id turned around as a scheme.
+  static const String _googleIPhoneClientId = String.fromEnvironment(
+    'KAPYNOTES_GOOGLE_IOS_CLIENT_ID',
+  );
   static const String _googleClientSecret = String.fromEnvironment(
     'KAPYNOTES_GOOGLE_CLIENT_SECRET',
   );
@@ -90,6 +98,19 @@ class CalendarProvider {
     extraParameters: const {'access_type': 'offline', 'prompt': 'consent'},
   );
 
+  /// Google on an iPhone, signing in through iOS's own sign-in sheet.
+  static final CalendarProvider googleIPhone = CalendarProvider(
+    kind: CalendarKind.google,
+    clientId: _googleIPhoneClientId,
+    authorizeUrl: google.authorizeUrl,
+    tokenUrl: google.tokenUrl,
+    revokeUrl: google.revokeUrl,
+    scopes: google.scopes,
+    wantedScopes: google.wantedScopes,
+    loopbackHost: googleLoopbackHost,
+    extraParameters: google.extraParameters,
+  );
+
   static final CalendarProvider microsoft = CalendarProvider(
     kind: CalendarKind.outlook,
     clientId: _microsoftClientId,
@@ -105,13 +126,24 @@ class CalendarProvider {
     extraParameters: const {'prompt': 'select_account'},
   );
 
+  /// This device's provider for [kind]: an iPhone has a Google client of
+  /// its own.
   static CalendarProvider forKind(CalendarKind kind) =>
-      kind == CalendarKind.google ? google : microsoft;
+      kind == CalendarKind.google
+      ? (AppPlatform.isIOS ? googleIPhone : google)
+      : microsoft;
 
-  /// The providers this build can connect, saying once in a debug build
+  /// The providers this platform offers, with or without a client id. An
+  /// Android phone's own calendars already hold its Google accounts, so it
+  /// offers Outlook alone.
+  static List<CalendarProvider> get onThisPlatform => AppPlatform.isAndroid
+      ? [microsoft]
+      : [forKind(CalendarKind.google), microsoft];
+
+  /// The providers this build can connect here, saying once in a debug build
   /// which ones it left out and why.
   static List<CalendarProvider> get available {
-    final providers = [google, microsoft];
+    final providers = onThisPlatform;
     if (kDebugMode && !_saidMissing) {
       _saidMissing = true;
       for (final provider in providers) {
@@ -165,27 +197,93 @@ class Pkce {
   );
 }
 
-/// What came back to the loopback address.
-sealed class LoopbackAnswer {
-  const LoopbackAnswer();
+/// What came back to the redirect: the loopback address on a computer, or
+/// the app's own address on a phone.
+sealed class RedirectAnswer {
+  const RedirectAnswer();
 }
 
-class LoopbackCode extends LoopbackAnswer {
-  const LoopbackCode(this.code);
+class RedirectCode extends RedirectAnswer {
+  const RedirectCode(this.code);
   final String code;
 }
 
 /// The provider said no: the person cancelled, or an admin hasn't allowed
 /// the app. [error] is the provider's code, [description] its words.
-class LoopbackRefused extends LoopbackAnswer {
-  const LoopbackRefused(this.error, this.description);
+class RedirectRefused extends RedirectAnswer {
+  const RedirectRefused(this.error, this.description);
   final String error;
   final String? description;
 }
 
 /// Nobody came back before the wait ran out, or the wait was cancelled.
-class LoopbackClosed extends LoopbackAnswer {
-  const LoopbackClosed();
+class RedirectClosed extends RedirectAnswer {
+  const RedirectClosed();
+}
+
+/// What a redirect's query says, when its state is the one [state] names:
+/// the code, or the provider's refusal. Null for any other state, which is
+/// not this sign-in's answer.
+RedirectAnswer? redirectAnswer(Map<String, String> query, String state) {
+  if (query['state'] != state) return null;
+  final code = query['code'];
+  if (code != null && code.isNotEmpty) return RedirectCode(code);
+  return RedirectRefused(
+    query['error'] ?? 'no_code',
+    query['error_description'],
+  );
+}
+
+/// Where one sign-in's answer comes back, opened for it alone.
+abstract class SignInRedirect {
+  /// The redirect the provider is handed, and the token endpoint again.
+  String get redirectUri;
+
+  /// Shows the provider's page at [authorize] and waits for its answer.
+  Future<RedirectAnswer> answer(Uri authorize);
+
+  /// Stops waiting. The answer, if not given yet, is [RedirectClosed].
+  Future<void> close();
+}
+
+/// Opens a [SignInRedirect] for [provider], whose answer carries [state].
+typedef SignInRedirects =
+    Future<SignInRedirect> Function(
+      CalendarProvider provider,
+      String state,
+      Duration timeout,
+    );
+
+/// A computer's redirect: the system browser, answering to a [LoopbackReceiver].
+class LoopbackRedirect implements SignInRedirect {
+  LoopbackRedirect._(this._receiver, this._browser);
+
+  static SignInRedirects opener(BrowserLauncher browser) =>
+      (provider, state, timeout) async => LoopbackRedirect._(
+        await LoopbackReceiver.start(
+          host: provider.loopbackHost,
+          state: state,
+          timeout: timeout,
+        ),
+        browser,
+      );
+
+  final LoopbackReceiver _receiver;
+  final BrowserLauncher _browser;
+
+  @override
+  String get redirectUri => _receiver.redirectUri;
+
+  @override
+  Future<RedirectAnswer> answer(Uri authorize) async {
+    if (!await _browser(authorize)) {
+      throw const CalendarAuthException(CalendarAuthProblem.failed);
+    }
+    return _receiver.answer;
+  }
+
+  @override
+  Future<void> close() => _receiver.close();
 }
 
 /// A one-shot listener on 127.0.0.1 for the browser's redirect.
@@ -217,14 +315,14 @@ class LoopbackReceiver {
   final String host;
   final String _state;
   late final Timer _timer;
-  final Completer<LoopbackAnswer> _answer = Completer();
+  final Completer<RedirectAnswer> _answer = Completer();
 
   final int port;
 
   /// The redirect to hand the provider: no path, as both have it registered.
   String get redirectUri => 'http://$host:$port';
 
-  Future<LoopbackAnswer> get answer => _answer.future;
+  Future<RedirectAnswer> get answer => _answer.future;
 
   static const String _closePage =
       '<!doctype html><html><head><meta charset="utf-8">'
@@ -260,15 +358,7 @@ class LoopbackReceiver {
       await _finish(response);
       return;
     }
-    final code = query['code'];
-    final error = query['error'];
-    if (code != null && code.isNotEmpty) {
-      _answer.complete(LoopbackCode(code));
-    } else {
-      _answer.complete(
-        LoopbackRefused(error ?? 'no_code', query['error_description']),
-      );
-    }
+    _answer.complete(redirectAnswer(query, _state)!);
     response
       ..statusCode = HttpStatus.ok
       ..headers.contentType = ContentType.html
@@ -285,7 +375,7 @@ class LoopbackReceiver {
 
   Future<void> close() async {
     _timer.cancel();
-    if (!_answer.isCompleted) _answer.complete(const LoopbackClosed());
+    if (!_answer.isCompleted) _answer.complete(const RedirectClosed());
     await _server.close(force: true);
   }
 }
@@ -367,24 +457,32 @@ Future<bool> _openInBrowser(Uri uri) =>
     launchUrl(uri, mode: LaunchMode.externalApplication);
 
 /// Signs in to Google or Microsoft in the browser, and keeps the sign-in
-/// working: authorization code with PKCE, a loopback redirect, refreshes,
-/// and Google's revoke. Nothing here keeps tokens; [CalendarTokenStore]
-/// does.
+/// working: authorization code with PKCE, refreshes, and Google's revoke.
+/// The answer comes back to a loopback address on a computer, to iOS's own
+/// sign-in sheet on an iPhone, and to the app's own link on Android (see
+/// [phoneRedirects]). Nothing here keeps tokens; [CalendarTokenStore] does.
 class CalendarSignIn {
   CalendarSignIn({
     http.Client? client,
     this.browser = _openInBrowser,
+    SignInRedirects? redirects,
     this.timeout = const Duration(minutes: 5),
     DateTime Function()? now,
   }) : _client = client ?? http.Client(),
+       _redirects =
+           redirects ??
+           (AppPlatform.isMobile
+               ? phoneRedirects()
+               : LoopbackRedirect.opener(browser)),
        _now = now ?? DateTime.now;
 
   final http.Client _client;
   final BrowserLauncher browser;
+  final SignInRedirects _redirects;
   final Duration timeout;
   final DateTime Function() _now;
 
-  LoopbackReceiver? _waiting;
+  SignInRedirect? _waiting;
 
   /// Stops a sign-in waiting on the browser.
   Future<void> cancel() async => _waiting?.close();
@@ -396,30 +494,23 @@ class CalendarSignIn {
     Pkce? pkce,
   }) async {
     final keys = pkce ?? Pkce.generate();
-    final receiver = await LoopbackReceiver.start(
-      host: provider.loopbackHost,
-      state: keys.state,
-      timeout: timeout,
-    );
-    _waiting = receiver;
+    final redirect = await _redirects(provider, keys.state, timeout);
+    _waiting = redirect;
     try {
-      final uri = authorizeUri(provider, keys, receiver.redirectUri);
-      if (!await browser(uri)) {
-        throw const CalendarAuthException(CalendarAuthProblem.failed);
-      }
-      final answer = await receiver.answer;
+      final uri = authorizeUri(provider, keys, redirect.redirectUri);
+      final answer = await redirect.answer(uri);
       final code = switch (answer) {
-        LoopbackCode(:final code) => code,
-        LoopbackRefused(:final error, :final description) =>
+        RedirectCode(:final code) => code,
+        RedirectRefused(:final error, :final description) =>
           throw CalendarAuthException(_refusal(error, description)),
-        LoopbackClosed() => throw const CalendarAuthException(
+        RedirectClosed() => throw const CalendarAuthException(
           CalendarAuthProblem.cancelled,
         ),
       };
       final tokens = await _token(provider, {
         'grant_type': 'authorization_code',
         'code': code,
-        'redirect_uri': receiver.redirectUri,
+        'redirect_uri': redirect.redirectUri,
         'code_verifier': keys.verifier,
       });
       // Nothing keeps tokens it refuses, so the provider shouldn't either.
@@ -444,8 +535,8 @@ class CalendarSignIn {
         tokens: tokens,
       );
     } finally {
-      if (identical(_waiting, receiver)) _waiting = null;
-      await receiver.close();
+      if (identical(_waiting, redirect)) _waiting = null;
+      await redirect.close();
     }
   }
 

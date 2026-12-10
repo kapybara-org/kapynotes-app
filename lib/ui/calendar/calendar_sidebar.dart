@@ -164,8 +164,8 @@ class _Calendars extends StatelessWidget {
                   : account.kind.label,
               source.calendarsOf(account),
             ),
-        if (source.prefs.appleCalendar && source.appleCalendars.isNotEmpty)
-          ('On this Mac', source.appleCalendars),
+        if (source.prefs.deviceCalendarsOn && source.deviceCalendars.isNotEmpty)
+          ('On this Mac', source.deviceCalendars),
       ],
     ];
     return Column(

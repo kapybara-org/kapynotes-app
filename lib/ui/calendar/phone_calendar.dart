@@ -1,0 +1,743 @@
+import 'dart:async';
+
+import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../calendar/calendar_agenda.dart';
+import '../../calendar/calendar_model.dart';
+import '../../calendar/calendar_region.dart';
+import '../../calendar/calendar_source.dart';
+import '../../core/theme.dart';
+import '../notes_list.dart' show listCardEdge;
+import '../sheet_grabber.dart';
+import '../sidebar.dart' show PhoneListTitle;
+import '../touch_sheet.dart';
+import 'calendar_day.dart';
+import 'calendar_details.dart';
+import 'calendar_memory.dart';
+import 'calendar_parts.dart';
+import 'calendar_when.dart';
+
+/// The phone's Calendar tab (P01, P02, P05): "Calendar" with the month and
+/// the account, a week strip, and the day as one list. The month opens from
+/// its name, over the day, and closes once a day is picked, the strip then
+/// showing that day's week. A meeting or a task opens its Details as a
+/// sheet, and To plan's row a sheet of the tasks still to plan, each opening
+/// When.
+///
+/// On screen, and only while the app is in front, the calendars are open:
+/// read, and read again every few minutes and whenever the phone's own say
+/// they changed.
+class PhoneCalendar extends StatefulWidget {
+  const PhoneCalendar({
+    super.key,
+    required this.memory,
+    required this.source,
+    required this.agenda,
+    required this.actions,
+    required this.now,
+    this.account,
+  });
+
+  /// Which day is shown, kept by the window.
+  final CalendarMemory memory;
+  final CalendarSource? source;
+  final CalendarAgenda agenda;
+  final CalendarActions actions;
+  final DateTime Function() now;
+
+  /// The account's avatar, which opens Settings, at the title's end.
+  final Widget? account;
+
+  @override
+  State<PhoneCalendar> createState() => _PhoneCalendarState();
+}
+
+class _PhoneCalendarState extends State<PhoneCalendar> {
+  bool _monthOpen = false;
+  bool _introShown = false;
+
+  @override
+  void dispose() {
+    if (_introShown) widget.source?.prefs.panelIntroSeen = true;
+    super.dispose();
+  }
+
+  void _pick(DateTime day) {
+    setState(() => _monthOpen = false);
+    widget.memory.showDay(day);
+  }
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: Listenable.merge([widget.memory, ?widget.source]),
+    builder: (context, _) {
+      final region = CalendarRegion.of(context);
+      final day = widget.memory.day;
+      final now = widget.now();
+      final today = dateOf(now);
+      final week = region.weekOf(day);
+      final grid = _monthGrid(day, region);
+      final from = _monthOpen ? grid.first : week;
+      final to = _monthOpen
+          ? grid.last.add(const Duration(days: 1))
+          : DateTime(week.year, week.month, week.day + 7);
+      return CalendarEvents(
+        source: widget.source,
+        from: from,
+        to: to,
+        foregroundOnly: true,
+        builder: (context, events) {
+          final dayEvents = [
+            for (final event in events)
+              if (event.overlaps(
+                day,
+                DateTime(day.year, day.month, day.day + 1),
+              ))
+                event,
+          ];
+          final source = widget.source;
+          final intro = source != null && offersCalendarIntro(source);
+          if (intro) _introShown = true;
+          final toPlan = widget.agenda.toPlan(today);
+          return Column(
+            key: const ValueKey('phone-calendar'),
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              PhoneListTitle(
+                title: 'Calendar',
+                handwritten: true,
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    _MonthButton(
+                      month: monthName(day),
+                      open: _monthOpen,
+                      onPressed: () => setState(() => _monthOpen = !_monthOpen),
+                    ),
+                    ?widget.account,
+                  ],
+                ),
+              ),
+              if (_monthOpen)
+                _Month(
+                  days: grid,
+                  month: day,
+                  today: today,
+                  picked: day,
+                  region: region,
+                  marks: (date) => _marks(date, events, source),
+                  onPick: _pick,
+                )
+              else
+                _WeekStrip(
+                  week: week,
+                  today: today,
+                  picked: day,
+                  region: region,
+                  marks: (date) => _marks(date, events, source).length,
+                  onPick: _pick,
+                  onSwipe: (weeks) => widget.memory.showDay(
+                    DateTime(day.year, day.month, day.day + 7 * weeks),
+                  ),
+                ),
+              Container(
+                height: AppHairline.of(context),
+                color: context.palette.separator,
+              ),
+              Expanded(
+                child: CalendarDay(
+                  key: ValueKey('phone-calendar-day-${day.toIso8601String()}'),
+                  day: day,
+                  now: now,
+                  events: dayEvents,
+                  source: source,
+                  agenda: widget.agenda,
+                  actions: widget.actions,
+                  style: CalendarDayStyle.phone,
+                  intro: intro
+                      ? CalendarIntro(
+                          source: source,
+                          style: CalendarDayStyle.phone,
+                        )
+                      : null,
+                  onPick: (pick) {
+                    if (pick != null) unawaited(_details(pick, dayEvents));
+                  },
+                  after: toPlan.isEmpty
+                      ? null
+                      : _ToPlanRow(
+                          count: toPlan.length,
+                          onTap: () => unawaited(_showToPlan(today)),
+                        ),
+                  bottom: MediaQuery.paddingOf(context).bottom + 16,
+                ),
+              ),
+            ],
+          );
+        },
+      );
+    },
+  );
+
+  /// What's on [date], for its dots: each meeting in its calendar's colour,
+  /// then the person's own tasks and notes in grey.
+  List<Color?> _marks(
+    DateTime date,
+    List<CalendarEvent> events,
+    CalendarSource? source,
+  ) {
+    final next = DateTime(date.year, date.month, date.day + 1);
+    return [
+      for (final event in events)
+        if (event.overlaps(date, next)) eventColor(source, event),
+      for (final _ in widget.agenda.tasksOn(date)) null,
+      for (final _ in widget.agenda.notesOn(date)) null,
+    ];
+  }
+
+  /// Every day the month's grid shows: whole weeks from the one the 1st is
+  /// in to the one the last day is in.
+  static List<DateTime> _monthGrid(DateTime day, CalendarRegion region) {
+    final first = region.weekOf(DateTime(day.year, day.month));
+    final last = DateTime(day.year, day.month + 1, 0);
+    final days = <DateTime>[];
+    for (var at = first; !at.isAfter(last) || days.length % 7 != 0;) {
+      days.add(at);
+      at = DateTime(at.year, at.month, at.day + 1);
+    }
+    return days;
+  }
+
+  /// A meeting's or a task's Details as a sheet (P03): the same card as the
+  /// desktop's. What it opens leaves the sheet first.
+  Future<void> _details(CalendarPick pick, List<CalendarEvent> events) =>
+      showCalendarSheet<void>(
+        context,
+        key: const ValueKey('phone-calendar-details'),
+        builder: (sheet) {
+          void leave(VoidCallback go) {
+            Navigator.of(sheet).pop();
+            go();
+          }
+
+          final actions = widget.actions;
+          return ListenableBuilder(
+            listenable: Listenable.merge([widget.memory, ?widget.source]),
+            builder: (sheet, _) => CalendarDetails(
+              pick: pick,
+              agenda: widget.agenda,
+              events: events,
+              source: widget.source,
+              now: widget.now(),
+              sheet: true,
+              actions: CalendarActions(
+                openNote: (id) => leave(() => actions.openNote(id)),
+                openTask: (id) => leave(() => actions.openTask(id)),
+                openInCalendar: actions.openInCalendar,
+                setDone: actions.setDone,
+                connect: actions.connect,
+                meetingNote: actions.meetingNote,
+                when: actions.when,
+              ),
+            ),
+          );
+        },
+      );
+
+  /// To plan (P02): the open tasks with no time from other days, each giving
+  /// itself a time with When.
+  Future<void> _showToPlan(DateTime today) => showCalendarSheet<void>(
+    context,
+    key: const ValueKey('phone-calendar-to-plan'),
+    builder: (sheet) {
+      final palette = sheet.palette;
+      final tasks = widget.agenda.toPlan(today);
+      final hairline = AppHairline.of(sheet);
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          CalendarHeading(title: 'To plan', count: tasks.length, phone: true),
+          Flexible(
+            child: SingleChildScrollView(
+              child: CalendarCard(
+                children: [
+                  for (final (index, task) in tasks.indexed) ...[
+                    if (index > 0)
+                      Container(
+                        height: hairline,
+                        margin: const EdgeInsets.only(left: 16),
+                        color: palette.pageBorder,
+                      ),
+                    CalendarTap(
+                      key: ValueKey('phone-calendar-plan-${task.id}'),
+                      onTap: () => unawaited(
+                        widget.actions.when(sheet, WhenForTask(task)),
+                      ),
+                      label: task.words,
+                      radius: 0,
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 12, 14, 12),
+                        child: Row(
+                          spacing: 10,
+                          children: [
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                spacing: 2,
+                                children: [
+                                  Text(
+                                    task.words,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: taskWordsStyle(
+                                      palette,
+                                      done: false,
+                                      size: (15, 20),
+                                    ),
+                                  ),
+                                  Text(
+                                    task.note.title,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: chromeStyle(
+                                      size: 13,
+                                      line: 17,
+                                      weight: AppWeight.regular,
+                                      color: palette.textTertiary,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            KapyIcon(
+                              KapyIcons.chevronRightRounded,
+                              size: 16,
+                              color: palette.textTertiary,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        ],
+      );
+    },
+  );
+}
+
+/// A calendar sheet on a phone: the grabber, then [builder]'s content on
+/// the paper, clear of the home indicator.
+Future<T?> showCalendarSheet<T>(
+  BuildContext context, {
+  required Key key,
+  required WidgetBuilder builder,
+}) => showTouchSheet<T>(
+  context,
+  useSafeArea: true,
+  builder: (sheet) {
+    final palette = sheet.palette;
+    final card = inTouchCard(sheet);
+    return DecoratedBox(
+      key: key,
+      decoration: BoxDecoration(
+        color: palette.paperColor,
+        borderRadius: card
+            ? null
+            : const BorderRadius.vertical(top: Radius.circular(16)),
+      ),
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(
+          20,
+          card ? 20 : 0,
+          20,
+          MediaQuery.paddingOf(sheet).bottom + 16,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (!card) const SheetPill(),
+            if (!card) const SizedBox(height: 16),
+            Flexible(child: Builder(builder: builder)),
+          ],
+        ),
+      ),
+    );
+  },
+);
+
+/// "December ⌄": the month's name, which opens the month over the day and
+/// closes it again, on the grey fill while it's open.
+class _MonthButton extends StatelessWidget {
+  const _MonthButton({
+    required this.month,
+    required this.open,
+    required this.onPressed,
+  });
+
+  final String month;
+  final bool open;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    return Semantics(
+      button: true,
+      expanded: open,
+      label: open ? 'Close the month' : 'Show the month',
+      excludeSemantics: true,
+      onTap: onPressed,
+      child: GestureDetector(
+        key: const ValueKey('phone-calendar-month'),
+        behavior: HitTestBehavior.opaque,
+        onTap: onPressed,
+        child: SizedBox(
+          height: 44,
+          child: Center(
+            child: Container(
+              padding: const EdgeInsets.fromLTRB(12, 6, 10, 6),
+              decoration: BoxDecoration(
+                color: open ? palette.controlBackground : null,
+                borderRadius: BorderRadius.circular(AppRadii.pill),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                spacing: 4,
+                children: [
+                  Text(
+                    month,
+                    style: chromeStyle(
+                      size: 14,
+                      line: 18,
+                      weight: AppWeight.medium,
+                      color: palette.textPrimary,
+                    ),
+                  ),
+                  KapyIcon(
+                    open
+                        ? KapyIcons.chevronUpRounded
+                        : KapyIcons.chevronDownRounded,
+                    size: 14,
+                    color: palette.textTertiary,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A day's cell: its number, today an orange pill, the picked day on the
+/// grey fill, then its dots.
+class _DayCell extends StatelessWidget {
+  const _DayCell({
+    required this.day,
+    required this.today,
+    required this.picked,
+    required this.dots,
+    required this.onTap,
+    this.weekday,
+    this.faded = false,
+  });
+
+  final DateTime day;
+  final bool today;
+  final bool picked;
+  final List<Color?> dots;
+  final VoidCallback onTap;
+
+  /// The weekday's name over the number, in the week strip.
+  final String? weekday;
+  final bool faded;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final weekday = this.weekday;
+    final number = Container(
+      width: 32,
+      height: 32,
+      alignment: Alignment.center,
+      decoration: today
+          ? BoxDecoration(color: palette.accentFill, shape: BoxShape.circle)
+          : null,
+      child: Text(
+        '${day.day}',
+        style: chromeStyle(
+          size: 16,
+          line: 21,
+          weight: today || picked ? AppWeight.semibold : AppWeight.medium,
+          color: today
+              ? palette.onAccent
+              : faded
+              ? palette.textTertiary
+              : palette.textPrimary,
+          tabular: true,
+        ),
+      ),
+    );
+    return Semantics(
+      button: true,
+      selected: picked,
+      label: [
+        longDate(day),
+        if (today) 'today',
+        if (dots.isNotEmpty)
+          dots.length == 1 ? '1 thing' : '${dots.length} things',
+      ].join(', '),
+      excludeSemantics: true,
+      onTap: onTap,
+      child: GestureDetector(
+        key: ValueKey('phone-calendar-day-${day.year}-${day.month}-${day.day}'),
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: Container(
+          margin: const EdgeInsets.symmetric(horizontal: 3),
+          padding: const EdgeInsets.symmetric(vertical: 6),
+          decoration: BoxDecoration(
+            color: picked && !today ? palette.controlBackground : null,
+            borderRadius: BorderRadius.circular(AppRadii.surface),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (weekday != null) ...[
+                Text(
+                  weekday,
+                  style: chromeStyle(
+                    size: 11,
+                    line: 14,
+                    weight: AppWeight.regular,
+                    color: palette.textTertiary,
+                  ),
+                ),
+                const SizedBox(height: 4),
+              ],
+              number,
+              const SizedBox(height: 4),
+              SizedBox(
+                height: 4,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  spacing: 3,
+                  children: [
+                    for (final color in dots.take(weekday == null ? 4 : 3))
+                      Container(
+                        width: 4,
+                        height: 4,
+                        decoration: BoxDecoration(
+                          color: weekday == null
+                              ? color ?? palette.textTertiary
+                              : palette.textTertiary,
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The week the shown day is in (P01): each day's short name and number,
+/// with dots for what's on it. A swipe goes a week back or on.
+class _WeekStrip extends StatelessWidget {
+  const _WeekStrip({
+    required this.week,
+    required this.today,
+    required this.picked,
+    required this.region,
+    required this.marks,
+    required this.onPick,
+    required this.onSwipe,
+  });
+
+  final DateTime week;
+  final DateTime today;
+  final DateTime picked;
+  final CalendarRegion region;
+  final int Function(DateTime day) marks;
+  final ValueChanged<DateTime> onPick;
+  final ValueChanged<int> onSwipe;
+
+  @override
+  Widget build(BuildContext context) => GestureDetector(
+    key: const ValueKey('phone-calendar-week'),
+    onHorizontalDragEnd: (drag) {
+      final speed = drag.primaryVelocity ?? 0;
+      if (speed.abs() < 200) return;
+      unawaited(HapticFeedback.selectionClick());
+      onSwipe(speed < 0 ? 1 : -1);
+    },
+    child: Padding(
+      padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
+      child: Row(
+        children: [
+          for (var i = 0; i < 7; i++)
+            if (DateTime(week.year, week.month, week.day + i) case final day)
+              Expanded(
+                child: _DayCell(
+                  day: day,
+                  weekday: shortWeekday(day),
+                  today: sameDay(day, today),
+                  picked: sameDay(day, picked),
+                  dots: List.filled(marks(day), null),
+                  onTap: () => onPick(day),
+                ),
+              ),
+        ],
+      ),
+    ),
+  );
+}
+
+/// The month (P02), whole weeks from the region's first weekday, the days of
+/// the months either side faded.
+class _Month extends StatelessWidget {
+  const _Month({
+    required this.days,
+    required this.month,
+    required this.today,
+    required this.picked,
+    required this.region,
+    required this.marks,
+    required this.onPick,
+  });
+
+  final List<DateTime> days;
+  final DateTime month;
+  final DateTime today;
+  final DateTime picked;
+  final CalendarRegion region;
+  final List<Color?> Function(DateTime day) marks;
+  final ValueChanged<DateTime> onPick;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    return Padding(
+      key: const ValueKey('phone-calendar-month-grid'),
+      padding: const EdgeInsets.fromLTRB(12, 4, 12, 10),
+      child: Column(
+        children: [
+          Row(
+            children: [
+              for (final weekday in region.weekdays)
+                Expanded(
+                  child: Center(
+                    child: Text(
+                      shortWeekday(DateTime(2024, 1, weekday))[0],
+                      style: chromeStyle(
+                        size: 11,
+                        line: 14,
+                        weight: AppWeight.regular,
+                        color: palette.textTertiary,
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          for (var row = 0; row < days.length ~/ 7; row++)
+            Row(
+              children: [
+                for (final day in days.sublist(row * 7, row * 7 + 7))
+                  Expanded(
+                    child: _DayCell(
+                      day: day,
+                      today: sameDay(day, today),
+                      picked: sameDay(day, picked),
+                      faded: day.month != month.month,
+                      dots: marks(day),
+                      onTap: () => onPick(day),
+                    ),
+                  ),
+              ],
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// To plan, as one row at the day's foot, with how many wait.
+class _ToPlanRow extends StatelessWidget {
+  const _ToPlanRow({required this.count, required this.onTap});
+
+  final int count;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      child: Container(
+        decoration: BoxDecoration(
+          color: palette.cardBackground,
+          borderRadius: BorderRadius.circular(AppRadii.card),
+          boxShadow: listCardEdge(palette),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: CalendarTap(
+          key: const ValueKey('phone-calendar-to-plan-row'),
+          onTap: onTap,
+          label: 'To plan, $count',
+          radius: 0,
+          child: SizedBox(
+            height: 48,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 14, 0),
+              child: Row(
+                spacing: 8,
+                children: [
+                  Expanded(
+                    child: Text(
+                      'To plan',
+                      style: chromeStyle(
+                        size: 15,
+                        line: 20,
+                        weight: AppWeight.regular,
+                        color: palette.textPrimary,
+                      ),
+                    ),
+                  ),
+                  Text(
+                    '$count',
+                    style: chromeStyle(
+                      size: 13,
+                      line: 17,
+                      weight: AppWeight.regular,
+                      color: palette.textTertiary,
+                      tabular: true,
+                    ),
+                  ),
+                  KapyIcon(
+                    KapyIcons.chevronRightRounded,
+                    size: 14,
+                    color: palette.textTertiary,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

@@ -12,6 +12,7 @@ import 'package:kapy_notes/ui/calendar/calendar_page.dart';
 import 'package:kapy_notes/ui/calendar/calendar_sidebar.dart';
 import 'package:kapy_notes/ui/calendar/calendar_parts.dart';
 import 'package:kapy_notes/ui/calendar/calendar_when.dart';
+import 'package:kapy_notes/ui/calendar/phone_calendar.dart';
 import 'package:kapy_notes/ui/page_pane.dart';
 import 'package:kapy_notes/ui/page_toolbar.dart';
 import 'package:kapy_notes/ui/sidebar.dart' show SidebarWindowBar;
@@ -236,6 +237,12 @@ class ActionLog {
 /// Runs a test on a Mac, as Flutter and the app both see it.
 final onMac = TargetPlatformVariant.only(TargetPlatform.macOS);
 final onLinux = TargetPlatformVariant.only(TargetPlatform.linux);
+final onIPhone = TargetPlatformVariant.only(TargetPlatform.iOS);
+final onAndroid = TargetPlatformVariant.only(TargetPlatform.android);
+final onPhones = TargetPlatformVariant(const {
+  TargetPlatform.iOS,
+  TargetPlatform.android,
+});
 
 /// [child] in a 1440 by 900 window in [brightness], on the region given, on
 /// the platform the test's variant sets.
@@ -347,4 +354,32 @@ pumpCalendarPage(
     ),
   );
   return (memory: memory, log: log, times: times);
+}
+
+/// The Calendar tab on a 393 by 852 phone, on the boards' Thursday.
+Future<({CalendarMemory memory, ActionLog log})> pumpPhoneCalendar(
+  WidgetTester tester, {
+  CalendarSource? source,
+  CalendarAgenda? agenda,
+  DateTime? day,
+  CalendarRegion region = monday24,
+  Brightness brightness = Brightness.dark,
+}) async {
+  final memory = memoryAt(calendarNow);
+  if (day != null) memory.showDay(day);
+  final log = ActionLog();
+  await pumpCalendar(
+    tester,
+    region: region,
+    brightness: brightness,
+    size: const Size(393, 852),
+    PhoneCalendar(
+      memory: memory,
+      source: source,
+      agenda: agenda ?? boardAgenda().agenda,
+      actions: log.actions,
+      now: () => calendarNow,
+    ),
+  );
+  return (memory: memory, log: log);
 }

@@ -2275,7 +2275,7 @@ void main() {
       final work = calendar(googleAccount(), 'work', 'Work', color: workColor);
       final source = fakeSource(
         keychain: keychain,
-        apple: FakeAppleCalendar(access: PermissionState.allowed)
+        device: FakeDeviceCalendar(access: PermissionState.allowed)
           ..list = [
             for (final (id, name, color) in const [
               ('home', 'Home', Color(0xFF5FA071)),
@@ -2284,7 +2284,7 @@ void main() {
             ])
               CalendarInfo(
                 kind: CalendarKind.apple,
-                accountId: appleAccountId,
+                accountId: deviceAccountId,
                 id: id,
                 name: name,
                 color: color,
@@ -2302,7 +2302,7 @@ void main() {
         ],
       );
       addTearDown(source.dispose);
-      source.prefs.appleCalendar = true;
+      source.prefs.deviceCalendarsOn = true;
       await pumpForGolden(
         tester,
         size: const Size(1440, 900),
@@ -2318,7 +2318,7 @@ void main() {
         find.byKey(const ValueKey('settings-section-calendars')),
       );
       await tester.pumpAndSettle();
-      final holidays = source.appleCalendars.firstWhere(
+      final holidays = source.deviceCalendars.firstWhere(
         (c) => c.id == 'holidays',
       );
       source.setShown(holidays, false);
@@ -2328,6 +2328,75 @@ void main() {
         find.byType(KapyNotesApp),
         matchesGoldenFile(
           'goldens/desktop_${brightness.name}_settings_calendars.png',
+        ),
+      );
+    });
+  }
+
+  // Settings › Calendars on a phone: an iPhone's Apple Calendar in dark,
+  // and an Android phone's own calendars in light, each with what it can
+  // connect besides.
+  for (final (platform, kind, brightness) in const [
+    (TargetPlatform.iOS, CalendarKind.apple, Brightness.dark),
+    (TargetPlatform.android, CalendarKind.android, Brightness.light),
+  ]) {
+    final phone = platform == TargetPlatform.iOS ? 'iphone' : 'android';
+    testWidgets('$phone ${brightness.name} settings, calendars', (
+      tester,
+    ) async {
+      final keychain = MemorySecureStore();
+      await connectAccounts(keychain, [outlookAccount]);
+      final source = fakeSource(
+        keychain: keychain,
+        device: FakeDeviceCalendar(access: PermissionState.allowed, kind: kind)
+          ..list = [
+            for (final (id, name, color) in const [
+              ('home', 'Home', Color(0xFF5FA071)),
+              ('family', 'Family', Color(0xFFC46F84)),
+            ])
+              CalendarInfo(
+                kind: kind,
+                accountId: deviceAccountId,
+                id: id,
+                name: name,
+                color: color,
+              ),
+          ],
+        readers: {
+          outlookAccount.key: FakeReader([
+            calendar(outlookAccount, 'team', 'Team', color: teamColor),
+          ]),
+        },
+        providers: [
+          if (kind == CalendarKind.apple) testProvider(CalendarKind.google),
+          testProvider(CalendarKind.outlook),
+        ],
+      );
+      addTearDown(source.dispose);
+      source.prefs.deviceCalendarsOn = true;
+      await pumpForGolden(
+        tester,
+        size: const Size(393, 852),
+        brightness: brightness,
+        platform: platform,
+        calendars: source,
+      );
+      for (final key in [
+        'note-back',
+        'phone-account',
+        'settings-section-calendars',
+      ]) {
+        await tester.tap(find.byKey(ValueKey(key)));
+        await tester.pumpAndSettle();
+      }
+      expect(
+        find.text(phone == 'iphone' ? 'On this iPhone' : 'On this phone'),
+        findsOneWidget,
+      );
+      await expectLater(
+        find.byType(KapyNotesApp),
+        matchesGoldenFile(
+          'goldens/${phone}_${brightness.name}_settings_calendars.png',
         ),
       );
     });
