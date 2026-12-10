@@ -215,11 +215,8 @@ CalendarEvent? googleEvent(Map<String, Object?> json, CalendarInfo calendar) {
   if (json['conferenceData'] case {'entryPoints': final List points}) {
     for (final point in points.whereType<Map<String, Object?>>()) {
       if (point['entryPointType'] != 'video') continue;
-      final uri = Uri.tryParse(_text(point['uri']) ?? '');
-      if (uri != null && uri.scheme == 'https') {
-        video = uri;
-        break;
-      }
+      video = isVideoLink(_text(point['uri']) ?? '');
+      if (video != null) break;
     }
   }
   video ??= isVideoLink(_text(json['hangoutLink']) ?? '');

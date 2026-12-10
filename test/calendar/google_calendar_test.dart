@@ -159,6 +159,23 @@ void main() {
       expect(googleEvent(_timed('none'), _work)!.videoLink, isNull);
     });
 
+    test('a video entry point outside Meet, Teams and Zoom is not a link', () {
+      final odd = googleEvent(
+        _timed(
+          'o',
+          extra: {
+            'conferenceData': {
+              'entryPoints': [
+                {'entryPointType': 'video', 'uri': 'https://example.com/join'},
+              ],
+            },
+          },
+        ),
+        _work,
+      )!;
+      expect(odd.videoLink, isNull);
+    });
+
     test('working-location markers and timeless entries are left out', () {
       expect(
         googleEvent(
