@@ -215,6 +215,37 @@ void main() {
       expect(meetingNoteOf(nextWeek, goldenDays, goldenNotes.byId), isNull);
     }, variant: onMac);
 
+    for (final on in [true, false]) {
+      testWidgets(
+        on
+            ? 'with "Link earlier notes with the same people" on, Details '
+                  'names the last note with them'
+            : 'with it off, Details links no earlier note',
+        (tester) async {
+          final source = await app(tester);
+          source.prefs.linkEarlierNotes = on;
+          final note = goldenNotes.notes.firstWhere((n) => !n.isDrawing);
+          expect(
+            goldenDays.setMeeting(
+              note.id,
+              meetingCopyOf(
+                pricing(id: 'last-week', start: DateTime(2026, 8, 25, 16)),
+              ),
+            ),
+            isTrue,
+          );
+          await openPanel(tester);
+          await tester.tap(key('calendar-meeting-${pricing().key}'));
+          await tester.pumpAndSettle();
+          expect(
+            find.textContaining('Last time: ${note.title}'),
+            on ? findsOneWidget : findsNothing,
+          );
+        },
+        variant: onMac,
+      );
+    }
+
     testWidgets('the meeting line of a note whose calendar this device '
         'doesn\'t have opens Details from the note\'s copy', (tester) async {
       await app(tester, events: const []);
@@ -298,6 +329,7 @@ void main() {
       required bool on,
       TargetPlatform platform = TargetPlatform.macOS,
       Size size = const Size(1440, 900),
+      List<CalendarEvent>? events,
     }) async {
       final reminders = ReminderScheduler(
         host: notify.FakeHost(),
@@ -306,7 +338,7 @@ void main() {
         now: () => calendarNow,
       );
       addTearDown(reminders.dispose);
-      final source = await boardSource(tester, events: [pricing()]);
+      final source = await boardSource(tester, events: events ?? [pricing()]);
       source.prefs
         ..panelIntroSeen = true
         ..meetingStartReminders = on;
@@ -352,6 +384,20 @@ void main() {
 
       await tap(tester, reminders, event);
       expect(goldenNotes.notes, hasLength(before + 1));
+    }, variant: onMac);
+
+    testWidgets('of two meetings starting in the same minute, it takes notes '
+        'for the one it was for', (tester) async {
+      final first = pricing();
+      final second = pricing(id: 'second');
+      final reminders = await withReminders(
+        tester,
+        on: true,
+        events: [first, second],
+      );
+      await tap(tester, reminders, second);
+      expect(madeFrom(second), isNotNull);
+      expect(madeFrom(first), isNull);
     }, variant: onMac);
 
     testWidgets('on a phone, the note opens as the page', (tester) async {

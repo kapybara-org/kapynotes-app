@@ -1,3 +1,5 @@
+import '../calendar/calendar_model.dart';
+
 /// What a "Get me ready" answer may name and open (F11, V10).
 enum KapyLinkKind { meeting, note, task }
 
@@ -110,4 +112,23 @@ int? namedMeeting(String question, List<String> titles, {int? next}) {
   }
   if (best != null) return best;
   return _next.hasMatch(question) ? next : null;
+}
+
+/// The meeting of [events] that [question] asks to get ready for: a timed
+/// one, since an all-day event is no meeting, or for "get me ready" naming
+/// none, the next not over by [now]. Null for a question about no meeting.
+CalendarEvent? askedMeeting(
+  String question,
+  List<CalendarEvent> events, {
+  required DateTime now,
+}) {
+  final timed = [
+    for (final event in events)
+      if (!event.allDay) event,
+  ];
+  final next = timed.indexWhere((event) => event.end.isAfter(now));
+  final picked = namedMeeting(question, [
+    for (final event in timed) event.title,
+  ], next: next < 0 ? null : next);
+  return picked == null ? null : timed[picked];
 }

@@ -4922,25 +4922,23 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// "Get me ready" (F11): the meeting a question asks about, today's or
   /// tomorrow's among what the calendar already holds, with the last note
   /// with any of the same people and what's still open in it. Reads no
-  /// calendar: only what a calendar view read before.
+  /// calendar: only what a calendar view read before. The last note is read
+  /// even with "Link earlier notes" off, which only turns off the link
+  /// Details shows.
   KapyMeetingBrief? _meetingBrief(String question) {
     final source = _calendars;
     if (source == null) return null;
     final now = widget.notes.now();
     final today = DateTime(now.year, now.month, now.day);
-    final events = [
-      for (final event in source.eventsBetween(
+    final event = askedMeeting(
+      question,
+      source.eventsBetween(
         today,
         DateTime(today.year, today.month, today.day + 2),
-      ))
-        if (!event.allDay) event,
-    ];
-    final next = events.indexWhere((event) => event.end.isAfter(now));
-    final picked = namedMeeting(question, [
-      for (final event in events) event.title,
-    ], next: next < 0 ? null : next);
-    if (picked == null) return null;
-    final event = events[picked];
+      ),
+      now: now,
+    );
+    if (event == null) return null;
     final days = widget.days;
     final earlierId = days == null
         ? null

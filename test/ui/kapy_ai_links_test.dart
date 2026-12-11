@@ -4,6 +4,7 @@ import 'package:kapy_notes/ai/kapy_ai.dart';
 import 'package:kapy_notes/ai/meeting_brief.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/ui/kapy_ai/kapy_ai_links.dart';
+import 'package:kapy_notes/ui/kapy_ai/kapy_ai_markdown.dart';
 import 'package:kapy_notes/ui/kapy_ai/kapy_ai_panel.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -164,6 +165,53 @@ void main() {
       });
     }
     expect(spans, isEmpty);
+  });
+
+  group('names in an answer', () {
+    const short = KapyLink(KapyLinkKind.note, 'n2', 'Al');
+    const text = 'Al moved the Pricing review to 11:00.';
+
+    Future<List<String>> linked(
+      WidgetTester tester, {
+      bool streaming = false,
+    }) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: KapyTheme.dark(),
+          home: Scaffold(
+            body: KapyAiMarkdown(
+              text,
+              sources: text,
+              streaming: streaming,
+              links: const [short, meeting],
+              onLink: (_) {},
+            ),
+          ),
+        ),
+      );
+      final names = <String>[];
+      for (final rich in tester.widgetList<RichText>(find.byType(RichText))) {
+        rich.text.visitChildren((span) {
+          if (span is TextSpan && span.recognizer is TapGestureRecognizer) {
+            names.add(span.text!);
+          }
+          return true;
+        });
+      }
+      return names;
+    }
+
+    testWidgets('a name shorter than 3 characters is never linked', (
+      tester,
+    ) async {
+      expect(await linked(tester), ['Pricing review']);
+    });
+
+    testWidgets('nothing is linked while the answer is still coming', (
+      tester,
+    ) async {
+      expect(await linked(tester, streaming: true), isEmpty);
+    });
   });
 
   test('the read line counts what it read in plain words', () {

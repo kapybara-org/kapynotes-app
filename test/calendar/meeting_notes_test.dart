@@ -215,7 +215,13 @@ void main() {
     late NoteDayStore days;
     late Map<String, Note> notes;
 
-    Note note(String id, {DateTime? trashed, DateTime? hidden, int at = 0}) {
+    Note note(
+      String id, {
+      DateTime? trashed,
+      DateTime? hidden,
+      DateTime? archived,
+      int at = 0,
+    }) {
       final made = Note(
         id: id,
         body: id,
@@ -223,6 +229,7 @@ void main() {
         updatedAt: today.add(Duration(minutes: at)),
         trashedAt: trashed,
         hiddenAt: hidden,
+        archivedAt: archived,
       );
       return notes[id] = made;
     }
@@ -318,6 +325,12 @@ void main() {
       expect(earlierNoteWithSamePeople(now, days, notes.get), 'last');
       notes['last'] = note('last', trashed: today);
       expect(earlierNoteWithSamePeople(now, days, notes.get), 'older');
+      notes['older'] = note('older', archived: today);
+      expect(
+        earlierNoteWithSamePeople(now, days, notes.get),
+        isNull,
+        reason: 'an archived note is skipped too',
+      );
       expect(
         earlierNoteWithSamePeople(meeting(people: const []), days, notes.get),
         isNull,

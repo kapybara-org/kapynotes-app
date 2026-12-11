@@ -206,7 +206,10 @@ class CalendarSource extends ChangeNotifier {
                 event.overlaps(from, to))
               event,
     ];
-    events.sort((a, b) => a.start.compareTo(b.start));
+    DateTime startOf(CalendarEvent event) => event.allDay
+        ? DateTime(event.start.year, event.start.month, event.start.day)
+        : event.start;
+    events.sort((a, b) => startOf(a).compareTo(startOf(b)));
     return events;
   }
 

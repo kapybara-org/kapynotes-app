@@ -46,6 +46,40 @@ void main() {
     });
   });
 
+  test('all-day events stay out of Get me ready', () {
+    CalendarEvent event(String id, String title, {bool allDay = false}) =>
+        CalendarEvent(
+          kind: CalendarKind.google,
+          accountId: 'a',
+          calendarId: 'work',
+          eventId: id,
+          title: title,
+          allDay: allDay,
+          start: allDay
+              ? DateTime.utc(2026, 12, 10)
+              : DateTime.utc(2026, 12, 10, 11),
+          end: allDay
+              ? DateTime.utc(2026, 12, 11)
+              : DateTime.utc(2026, 12, 10, 12),
+        );
+    final offsite = event('offsite', 'Pricing offsite', allDay: true);
+    final standup = event('standup', 'Standup');
+    final now = DateTime.utc(2026, 12, 10, 9);
+    expect(
+      askedMeeting('Get me ready for the pricing offsite', [
+        offsite,
+        standup,
+      ], now: now),
+      standup,
+      reason: 'naming none of the timed ones, "get me ready" means the next',
+    );
+    expect(askedMeeting('Get me ready', [offsite], now: now), isNull);
+    expect(
+      askedMeeting('Prepare for the pricing offsite', [offsite], now: now),
+      isNull,
+    );
+  });
+
   group('meetingBriefText', () {
     const region = CalendarRegion(
       firstWeekday: DateTime.monday,

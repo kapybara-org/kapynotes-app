@@ -604,6 +604,25 @@ void main() {
       expect(host.asked, 1, reason: 'asked once per install');
     }, variant: _on(TargetPlatform.macOS));
 
+    testWidgets('turning it off never asks for permission', (tester) async {
+      _follow();
+      final host = FakeHost()..permitted = false;
+      final asking = ReminderScheduler(
+        host: host,
+        store: notify.MemoryStore(),
+        read: () => const [],
+      );
+      addTearDown(asking.dispose);
+      final source = fakeSource(keychain: keychain)
+        ..prefs.meetingStartReminders = true;
+      addTearDown(source.dispose);
+      await _open(tester, source, reminders: asking);
+      await tester.tap(row());
+      await tester.pumpAndSettle();
+      expect(source.prefs.meetingStartReminders, isFalse);
+      expect(host.asked, 0);
+    }, variant: _on(TargetPlatform.macOS));
+
     testWidgets('on while this Mac can remind, nothing is said until it '
         "can't", (tester) async {
       _follow();

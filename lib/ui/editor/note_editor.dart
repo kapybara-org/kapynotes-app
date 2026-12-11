@@ -9485,10 +9485,12 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
   /// [meta] with the note's meeting line under it, for a note made from a
   /// meeting.
   Widget _withMeetingLine(Widget meta) {
+    final text = _controller.text;
+    final end = text.indexOf('\n');
     final line = noteMeetingLine(
       context,
       noteId: widget.noteId,
-      noteTitle: _controller.text.split('\n').first,
+      noteTitle: end < 0 ? text : text.substring(0, end),
       phone: widget.phone,
     );
     if (line == null) return meta;
