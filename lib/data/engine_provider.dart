@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import '../calc/engine.dart';
 import '../calc/format.dart';
 import '../calc/highlight.dart';
+import '../core/region_time.dart';
 import 'layout_prefs.dart';
 import 'rates.dart';
 
@@ -12,7 +13,9 @@ import 'rates.dart';
 ///
 /// The engine is immutable in both, so either change means building a new
 /// one rather than patching it — which also guarantees no line is ever
-/// evaluated against a half-updated currency table.
+/// evaluated against a half-updated currency table. The region's clock is
+/// one more: a time answer read on the other clock goes with the old engine,
+/// so every note shows its times one way.
 class EngineProvider extends ChangeNotifier {
   final RatesRepository _rates;
   final LayoutPrefs _prefs;
@@ -24,14 +27,17 @@ class EngineProvider extends ChangeNotifier {
   late DigitGrouping _grouping;
   String? _timeZoneId;
   late String _currency;
+  late bool _clock24;
 
   EngineProvider(this._rates, this._prefs, this._now) {
     _grouping = _prefs.digitGrouping;
     _timeZoneId = _prefs.timeZoneId;
     _currency = _prefs.defaultCurrency;
+    _clock24 = RegionTime.clock24;
     _rebuild();
     _rates.addListener(_onRatesChanged);
     _prefs.addListener(_onPrefsChanged);
+    RegionTime.current.addListener(_onRegionChanged);
   }
 
   CalcEngine get engine => _engine;
@@ -63,10 +69,20 @@ class EngineProvider extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// The region also says how weeks start, which no answer shows.
+  void _onRegionChanged() {
+    final clock24 = RegionTime.clock24;
+    if (clock24 == _clock24) return;
+    _clock24 = clock24;
+    _rebuild();
+    notifyListeners();
+  }
+
   void _rebuild() {
     _engine = CalcEngine(
       ratesPerUsd: _rates.rates,
       grouping: _grouping,
+      clock24: _clock24,
       timeZoneId: _timeZoneId,
       now: _now,
       ratesAsOf: _rates.refreshedDate.isEmpty ? null : _rates.refreshedDate,
@@ -79,6 +95,7 @@ class EngineProvider extends ChangeNotifier {
   void dispose() {
     _rates.removeListener(_onRatesChanged);
     _prefs.removeListener(_onPrefsChanged);
+    RegionTime.current.removeListener(_onRegionChanged);
     super.dispose();
   }
 }

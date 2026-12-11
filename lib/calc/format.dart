@@ -38,14 +38,16 @@ class ResultFormatter {
     'Dec',
   ];
 
-  /// Grouped, at most 6 decimal places — what the user sees.
+  /// Grouped, at most 6 decimal places — what the user sees. A time of day
+  /// reads on the 24-hour clock unless [clock24] is false.
   static String display(
     CalcValue value, {
     DigitGrouping grouping = DigitGrouping.international,
+    bool clock24 = true,
   }) {
     if (value is BooleanValue) return value.value ? 'true' : 'false';
     if (value is PhraseValue) return value.text;
-    if (value is DateTimeValue) return _temporal(value);
+    if (value is DateTimeValue) return _temporal(value, clock24: clock24);
     if (value is FormattedNumberValue) return _notation(value);
     if (value is PercentValue) {
       return _number(value.fraction, 6, group: true, grouping: grouping);
@@ -79,11 +81,12 @@ class ResultFormatter {
   static String sample(DigitGrouping grouping, [double value = 12345678]) =>
       _number(value, 0, group: true, grouping: grouping);
 
-  /// Ungrouped and full precision — what lands on the clipboard.
-  static String copy(CalcValue value) {
+  /// Ungrouped and full precision — what lands on the clipboard. A time of
+  /// day reads on the clock [display] uses.
+  static String copy(CalcValue value, {bool clock24 = true}) {
     if (value is BooleanValue) return value.value ? 'true' : 'false';
     if (value is PhraseValue) return value.text;
-    if (value is DateTimeValue) return _temporal(value);
+    if (value is DateTimeValue) return _temporal(value, clock24: clock24);
     if (value is FormattedNumberValue) return _notation(value);
     if (value is PercentValue) return _number(value.fraction, 12);
     if (value is NumberValue) {
@@ -172,18 +175,27 @@ class ResultFormatter {
     PhraseValue() => null,
   };
 
-  static String _temporal(DateTimeValue value) {
+  /// A date, a time or both: "6 Sep 2026, 18:40:05 GMT", or with [clock24]
+  /// false "6:40:05 PM GMT". Seconds show only when there are any.
+  static String _temporal(DateTimeValue value, {required bool clock24}) {
     final shown = AppTimeZones.convert(value.instant, value.timeZoneId);
     final date = '${shown.day} ${_monthNames[shown.month]} ${shown.year}';
-    final hour = shown.hour % 12 == 0 ? 12 : shown.hour % 12;
+    final hour = clock24
+        ? shown.hour
+        : shown.hour % 12 == 0
+        ? 12
+        : shown.hour % 12;
     final minute = shown.minute.toString().padLeft(2, '0');
     final second = shown.second == 0
         ? ''
         : ':${shown.second.toString().padLeft(2, '0')}';
-    final meridiem = shown.hour < 12 ? 'AM' : 'PM';
+    final meridiem = clock24
+        ? ''
+        : shown.hour < 12
+        ? ' AM'
+        : ' PM';
     final zone = shown.timeZoneName.trim();
-    final time =
-        '$hour:$minute$second $meridiem${zone.isEmpty ? '' : ' $zone'}';
+    final time = '$hour:$minute$second$meridiem${zone.isEmpty ? '' : ' $zone'}';
     return switch (value.display) {
       TemporalDisplay.date => date,
       TemporalDisplay.time => time,

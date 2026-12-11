@@ -25,6 +25,7 @@ import 'package:kapy_notes/core/appearance.dart';
 import 'package:kapy_notes/core/desktop_integration.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/quick_capture.dart';
+import 'package:kapy_notes/core/region_time.dart';
 import 'package:kapy_notes/core/status_bar.dart';
 import 'package:kapy_notes/core/editor_font.dart';
 import 'package:kapy_notes/core/theme.dart';
@@ -4184,6 +4185,34 @@ void main() {
     await tester.tap(credit);
     await tester.pumpAndSettle();
     expect(launched, ['https://www.exchangerate-api.com']);
+  });
+
+  testWidgets("a time answer follows the region's clock as it changes", (
+    tester,
+  ) async {
+    addTearDown(() => RegionTime.current.value = const RegionTime());
+    await pumpApp(tester);
+    await tester.tap(emptyStateNewNote());
+    await tester.pumpAndSettle();
+    await tester.enterNote('Call\ntime in London');
+    await tester.pumpAndSettle();
+    Finder chip(Pattern text) => find.descendant(
+      of: find.byType(ResultChip),
+      matching: find.textContaining(text),
+    );
+    final clock24 = RegExp(r'^\d{1,2}:\d\d(:\d\d)?\s(GMT|BST)$');
+    final clock12 = RegExp(r'^\d{1,2}:\d\d(:\d\d)?\s[AP]M\s(GMT|BST)$');
+    expect(chip(clock24), findsOneWidget);
+
+    // The open note re-evaluates against the new engine without being touched.
+    RegionTime.current.value = const RegionTime(use24Hour: false);
+    await tester.pumpAndSettle();
+    expect(chip(clock12), findsOneWidget);
+    expect(chip(clock24), findsNothing);
+
+    RegionTime.current.value = const RegionTime(use24Hour: true);
+    await tester.pumpAndSettle();
+    expect(chip(clock24), findsOneWidget);
   });
 
   testWidgets('switches the number system and reformats live', (tester) async {
