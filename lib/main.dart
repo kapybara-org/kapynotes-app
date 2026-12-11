@@ -15,6 +15,8 @@ import 'billing/note_limit.dart';
 import 'billing/plan_terms.dart';
 import 'billing/purchase_store.dart';
 import 'billing/revenuecat_store.dart';
+import 'calendar/calendar_source.dart';
+import 'calendar/upcoming_meetings.dart';
 import 'core/app_zoom.dart';
 import 'core/deep_links.dart';
 import 'core/desktop_integration.dart';
@@ -37,6 +39,7 @@ import 'data/task_library.dart';
 import 'data/update_checker.dart';
 import 'data/usage_counts.dart';
 import 'notify/app_reminders.dart';
+import 'notify/meeting_reminders.dart';
 import 'speech/sherpa_transcriber.dart';
 import 'speech/speech_api.dart';
 import 'sync/account.dart';
@@ -98,9 +101,22 @@ Future<void> main([List<String> args = const []]) async {
   final tags = TagStore(store);
   final folders = FolderStore(store);
   final days = NoteDayStore(store);
-  // Reminders on notes and tasks, handed to the system or kept by the app.
-  // Nothing touches the system until start(), behind the first frame.
-  final reminders = appReminders(notes: notes, days: days, tasks: tasks);
+  // The person's calendars, read only once a calendar view or Settings opens
+  // them, and by the meeting-start reminder while its switch is on.
+  final calendars = CalendarSource.forThisDevice(store);
+  // Reminders on notes, tasks and, while its switch is on, meetings, handed
+  // to the system or kept by the app. Nothing touches the system until
+  // start(), behind the first frame.
+  final reminders = appReminders(
+    notes: notes,
+    days: days,
+    tasks: tasks,
+    meetings: MeetingReminders(
+      source: CalendarMeetings(calendars),
+      isOn: () => calendars.prefs.meetingStartReminders,
+      switchChanges: calendars.prefs,
+    ),
+  );
   // Kapy AI's chats: on this device, and synced while signed in with Pro.
   final chats = KapyChatBook(store, ready: () => notes.isLoaded);
   // What Kapy AI remembers: on this device, and synced while signed in.
@@ -223,6 +239,7 @@ Future<void> main([List<String> args = const []]) async {
       days: days,
       chats: chats,
       reminders: reminders,
+      calendars: calendars,
       memories: memories,
       // Here, where no test runs: see KapyNotesApp.deepLinks.
       deepLinks: DeepLinks.platform(),

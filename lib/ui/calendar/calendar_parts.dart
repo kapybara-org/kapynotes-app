@@ -20,8 +20,10 @@ class CalendarActions {
     required this.openInCalendar,
     required this.setDone,
     required this.connect,
-    this.meetingNote,
     required this.when,
+    this.meetingNote,
+    this.meetingNoteOf,
+    this.earlierNoteOf,
   });
 
   /// Opens a note in Notes.
@@ -39,9 +41,16 @@ class CalendarActions {
   /// Where a calendar is connected: Settings › Calendars.
   final VoidCallback connect;
 
-  /// Makes or opens a meeting's note. Null leaves Meeting note in Details
-  /// doing nothing yet.
+  /// Makes a meeting's note, or opens the one made already.
   final ValueChanged<CalendarEvent>? meetingNote;
+
+  /// The note made from a meeting, this occurrence of it, when there is
+  /// one: Meeting note then reads Open note.
+  final String? Function(CalendarEvent event)? meetingNoteOf;
+
+  /// The note of the last meeting with any of the same people, while "Link
+  /// earlier notes with the same people" is on.
+  final String? Function(CalendarEvent event)? earlierNoteOf;
 
   /// Opens When for a task's or a note's time, or an empty hour's new
   /// task or note.
@@ -532,16 +541,19 @@ class CalendarButton extends StatelessWidget {
   }
 }
 
-/// What a day's note says under its title on the page: how many tasks it
-/// holds and how many are done, then its first words.
+/// What a day's note says under its title: how many tasks it holds and how
+/// many are done, then its first words. A meeting's note leads with its
+/// meeting in place of its first words: "● Standup · 2 tasks · 1 done".
 String noteHighlight({
   required int tasks,
   required int done,
   required String? firstWords,
+  String? meeting,
 }) => [
+  if (meeting != null) '● $meeting',
   if (tasks > 0) tasks == 1 ? '1 task' : '$tasks tasks',
   if (tasks > 0 && done > 0) '$done done',
-  ?firstWords,
+  if (meeting == null) ?firstWords,
 ].join(' · ');
 
 /// A time chip's words: "Today · 12:00".

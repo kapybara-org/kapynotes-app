@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kapy_notes/calendar/calendar_prefs.dart';
 import 'package:kapy_notes/data/note_days.dart';
 import 'package:kapy_notes/data/notes_store.dart';
 import 'package:kapy_notes/notify/app_reminders.dart';
@@ -78,6 +79,17 @@ void main() {
 
   UpcomingMeeting meeting(String id, String title, Duration from) =>
       (id: id, title: title, start: start.add(from));
+
+  test('the switch is off until turned on, and stays as it was left', () {
+    final store = MemoryStore();
+    final prefs = CalendarPrefs(store);
+    expect(prefs.meetingStartReminders, isFalse);
+    var told = 0;
+    prefs.addListener(() => told++);
+    prefs.meetingStartReminders = true;
+    expect(told, 1);
+    expect(CalendarPrefs(store).meetingStartReminders, isTrue);
+  });
 
   test('only the switch turning reads again, not every other setting the '
       'same settings tell of', () {

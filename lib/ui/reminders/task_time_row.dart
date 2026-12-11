@@ -21,6 +21,7 @@ class TaskTimeRow extends StatelessWidget {
     this.onClear,
     this.off = false,
     this.phone,
+    this.onShowInCalendar,
   });
 
   final TaskTime? time;
@@ -35,6 +36,10 @@ class TaskTimeRow extends StatelessWidget {
 
   /// Lays out for a finger rather than a pointer. Defaults to the platform.
   final bool? phone;
+
+  /// Opens the time's day in Calendar from "Show in Calendar ›" (V08): at
+  /// the row's end when the whole time still fits beside it, else under it.
+  final VoidCallback? onShowInCalendar;
 
   @override
   Widget build(BuildContext context) => ValueListenableBuilder<RegionTime>(
@@ -85,7 +90,7 @@ class TaskTimeRow extends StatelessWidget {
         ),
       ),
     );
-    return Semantics(
+    Widget bar(Widget? trailing) => Semantics(
       button: onTap != null,
       child: InkWell(
         key: const ValueKey('task-time-row'),
@@ -145,10 +150,66 @@ class TaskTimeRow extends StatelessWidget {
                   ],
                 ),
               ),
+              if (trailing != null) ...[const SizedBox(width: 12), trailing],
             ],
           ),
         ),
       ),
+    );
+    final show = onShowInCalendar;
+    if (time == null || show == null) return bar(null);
+    final linkStyle = chromeStyle(
+      size: phone ? 15 : 12,
+      line: phone ? 20 : 16,
+      weight: AppWeight.regular,
+      color: palette.textSecondary,
+    );
+    final link = TextButton(
+      key: const ValueKey('task-show-in-calendar'),
+      onPressed: show,
+      style: TextButton.styleFrom(
+        padding: const EdgeInsets.symmetric(horizontal: 4),
+        minimumSize: Size(0, phone ? 44 : 28),
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      ),
+      child: Text('Show in Calendar ›', style: linkStyle),
+    );
+    return LayoutBuilder(
+      builder: (context, box) {
+        final scaler = MediaQuery.textScalerOf(context);
+        double width(String text, TextStyle style) {
+          final painter = TextPainter(
+            text: TextSpan(text: text, style: style),
+            textDirection: TextDirection.ltr,
+            textScaler: scaler,
+            maxLines: 1,
+          )..layout();
+          final width = painter.width;
+          painter.dispose();
+          return width.ceilToDouble();
+        }
+
+        final needs =
+            width('Time', words(palette.textSecondary)) +
+            12 +
+            (time.alert ? (phone ? 16 : 13) + 6 : 0) +
+            width(
+              reminderWhen(time.day, time.minute, today: today),
+              words(palette.textPrimary, tabular: true),
+            ) +
+            (onClear == null ? 0 : (phone ? 52 : 28)) +
+            12 +
+            width('Show in Calendar ›', linkStyle) +
+            8;
+        if (needs <= box.maxWidth) return bar(link);
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            bar(null),
+            Align(alignment: Alignment.centerRight, child: link),
+          ],
+        );
+      },
     );
   }
 }

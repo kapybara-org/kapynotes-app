@@ -606,6 +606,10 @@ class _DayColumn extends StatelessWidget {
             color: eventColor(args.source, event),
             region: region,
             past: !end.isAfter(args.now),
+            notes: [
+              for (final note in args.agenda.notesOfMeeting(event))
+                note.note.title,
+            ],
             onTap: () => args.open(day, MeetingPick(event)),
           ),
         ),
@@ -732,6 +736,7 @@ class _GridMeeting extends StatelessWidget {
     required this.region,
     required this.past,
     required this.onTap,
+    this.notes = const [],
   });
 
   final CalendarEvent event;
@@ -739,6 +744,10 @@ class _GridMeeting extends StatelessWidget {
   final CalendarRegion region;
   final bool past;
   final VoidCallback onTap;
+
+  /// The titles of the notes made from it: a note mark after its title
+  /// (V03), naming them on hover.
+  final List<String> notes;
 
   @override
   Widget build(BuildContext context) {
@@ -772,18 +781,37 @@ class _GridMeeting extends StatelessWidget {
                         ? MainAxisAlignment.center
                         : MainAxisAlignment.start,
                     children: [
-                      Text(
-                        event.title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: chromeStyle(
-                          size: 11.5,
-                          line: 15,
-                          weight: AppWeight.medium,
-                          color: past
-                              ? palette.textSecondary
-                              : palette.textPrimary,
-                        ),
+                      Row(
+                        spacing: 4,
+                        children: [
+                          Flexible(
+                            child: Text(
+                              event.title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: chromeStyle(
+                                size: 11.5,
+                                line: 15,
+                                weight: AppWeight.medium,
+                                color: past
+                                    ? palette.textSecondary
+                                    : palette.textPrimary,
+                              ),
+                            ),
+                          ),
+                          if (notes.isNotEmpty)
+                            Tooltip(
+                              message: notes.join('\n'),
+                              child: KapyIcon(
+                                KapyIcons.noteOutlined,
+                                key: ValueKey(
+                                  'calendar-meeting-notes-${event.key}',
+                                ),
+                                size: 11,
+                                color: palette.textSecondary,
+                              ),
+                            ),
+                        ],
                       ),
                       if (box.maxHeight >= 34)
                         Text(

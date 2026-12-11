@@ -31,6 +31,7 @@ import 'answer_engine.dart';
 import 'cloud_client.dart';
 import 'device_model.dart';
 import 'kapy_ai.dart';
+import 'meeting_brief.dart';
 import 'kapy_ai_store.dart';
 import 'kapy_chat_book.dart';
 import 'kapy_memory.dart';
@@ -958,6 +959,12 @@ class KapyAiController extends KapyAi {
 
   KapyPeriodReader? _periods;
 
+  /// Each meeting answer's links, by answer, for this run of the app only.
+  final _meetingLinks = <String, List<KapyLink>>{};
+
+  @override
+  List<KapyLink>? linksOf(KapyMessage answer) => _meetingLinks[answer.id];
+
   /// What each period held when last read, until a note, a tag or a folder
   /// changes.
   final _periodReads = <RecapPeriod, KapyPeriodRead?>{};
@@ -1196,12 +1203,18 @@ class KapyAiController extends KapyAi {
   ) async {
     final memories = _memoriesFor(question.text);
     final facts = await _factsFor(question, voice: voice, chat: chat);
+    final meeting = voice == null && chat.scope == null
+        ? meetings?.call(question.text)
+        : null;
     var budget = memories.isEmpty
         ? _budgetFor(using)
         : _budgetFor(
             using,
           ).less(notes: 1, chars: memoriesNote(memories).length);
     if (facts != null) budget = budget.less(notes: 1, chars: facts.length);
+    if (meeting != null) {
+      budget = budget.less(notes: 1, chars: meeting.text.length);
+    }
     final heard = voice == null
         ? null
         : readRecording(voice.note, voice.ref, budget);
@@ -1231,6 +1244,7 @@ class KapyAiController extends KapyAi {
                         KapyMentionKind.note => [mention.id],
                         _ => mention.noteIds,
                       },
+                    ...?meeting?.noteIds,
                   ]
                 : const [],
             budget: budget,
@@ -1354,6 +1368,13 @@ class KapyAiController extends KapyAi {
         ...media.notes,
         if (facts != null)
           ReadNote(id: '', title: kapyFactsTitle, text: facts, edited: _now()),
+        if (meeting != null)
+          ReadNote(
+            id: '',
+            title: kapyMeetingTitle,
+            text: meeting.text,
+            edited: _now(),
+          ),
       ],
       images: media.images,
       leftOut: unread,
@@ -1438,6 +1459,7 @@ class KapyAiController extends KapyAi {
         ...leftOut,
       ].take(NoteMediaCaps.leftOut).toList();
     }
+    if (meeting != null) _meetingLinks[id] = meeting.links;
     final now = _chat(chat.id);
     if (now != null) {
       _replace(

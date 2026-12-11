@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kapy_notes/calendar/calendar_model.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/popup_keyboard.dart';
 import 'package:kapy_notes/core/theme.dart';
@@ -111,6 +112,7 @@ void main() {
     FolderTree? folders,
     bool phone = false,
     Future<void> Function(TaskItem item, {required bool done})? onSetTaskDone,
+    List<FoundMeeting>? meetings,
   }) async {
     await tester.binding.setSurfaceSize(
       phone ? const Size(393, 852) : const Size(1000, 900),
@@ -134,6 +136,7 @@ void main() {
             displayTime: (instant) => instant,
             taskLabel: (note) => note.title,
             tasks: board,
+            meetings: meetings,
             folders: folders,
             hiddenUnlocked: hiddenUnlocked,
             askKapyAi: askKapyAi,
@@ -1384,6 +1387,115 @@ void main() {
         expect(chosen, isA<GoToChoice>());
         expect((chosen! as GoToChoice).space, LibrarySpace.tasks);
       });
+    });
+  });
+
+  group('meetings', () {
+    CalendarEvent meeting(String id, String title, DateTime start) =>
+        CalendarEvent(
+          kind: CalendarKind.google,
+          accountId: 'a',
+          calendarId: 'work',
+          eventId: id,
+          title: title,
+          start: start.toUtc(),
+          end: start.add(const Duration(minutes: 45)).toUtc(),
+          attendees: const [
+            CalendarPerson(name: 'Arjun Mehta', email: 'arjun@example.com'),
+          ],
+        );
+    final pricing = meeting(
+      'pricing',
+      'Pricing review',
+      DateTime(2026, 11, 17, 17),
+    );
+    final call = meeting('call', 'Call with Asha', DateTime(2026, 11, 11, 9));
+    const blue = Color(0xFF6D88BE);
+    final found = <FoundMeeting>[
+      (event: call, color: blue),
+      (event: pricing, color: blue),
+    ];
+
+    testWidgets('typing finds meetings by title and by who is in them, '
+        'soonest first, before notes', (tester) async {
+      await setUpNotes(tester);
+      await pumpMenu(tester, meetings: found);
+      await type(tester, 'arjun');
+      expect(find.text('Meetings'), findsOneWidget);
+      expect(row('Pricing review'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: row('Pricing review'),
+          matching: find.text('Today · 17:00'),
+        ),
+        findsOneWidget,
+      );
+      expect(row('Call with Asha'), findsOneWidget);
+      expect(
+        tester.getTopLeft(row('Pricing review')).dy,
+        lessThan(tester.getTopLeft(row('Call with Asha')).dy),
+      );
+      await tester.tap(row('Pricing review'));
+      await tester.pump();
+      expect((chosen! as OpenMeetingChoice).event.key, pricing.key);
+
+      await type(tester, 'asha');
+      expect(row('Call with Asha'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: row('Call with Asha'),
+          matching: find.text('Wed 11'),
+        ),
+        findsOneWidget,
+      );
+      expect(row('Pricing review'), findsNothing);
+    });
+
+    testWidgets('typing finds meetings, dark', (tester) async {
+      await setUpNotes(tester);
+      await pumpMenu(tester, meetings: found);
+      await type(tester, 'pricing');
+      await expectLater(
+        find.byKey(const ValueKey('command-menu')),
+        matchesGoldenFile('goldens/command_menu_dark_meetings.png'),
+      );
+    });
+
+    testWidgets("a phone's field names meetings only while there are some "
+        'to find', (tester) async {
+      await setUpNotes(tester);
+      await pumpMenu(tester, phone: true, meetings: found);
+      expect(find.text('Search notes, tasks and meetings'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+      await pumpMenu(tester, phone: true);
+      expect(find.text('Search notes and tasks'), findsOneWidget);
+      expect(find.textContaining('meetings'), findsNothing);
+    });
+
+    testWidgets('with no calendar there is no Meetings group or pill', (
+      tester,
+    ) async {
+      await setUpNotes(tester);
+      await pumpMenu(tester, phone: true);
+      expect(
+        find.byKey(const ValueKey('command-scope-meetings')),
+        findsNothing,
+      );
+      await type(tester, 'arjun');
+      expect(find.text('Meetings'), findsNothing);
+    });
+
+    testWidgets('a phone narrows to Meetings, which lists those still to '
+        'come before anything is typed', (tester) async {
+      await setUpNotes(tester);
+      await pumpMenu(tester, phone: true, meetings: found);
+      await tester.tap(find.byKey(const ValueKey('command-scope-meetings')));
+      await tester.pumpAndSettle();
+      expect(row('Pricing review'), findsOneWidget);
+      expect(row('Call with Asha'), findsNothing);
+      await type(tester, 'sintra');
+      expect(find.text('No meetings match'), findsOneWidget);
+      expect(find.text('Trip budget'), findsNothing);
     });
   });
 }

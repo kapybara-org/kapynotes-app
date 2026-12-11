@@ -11,6 +11,8 @@ import '../core/keyring.dart';
 import '../core/permissions.dart';
 import '../core/platform.dart';
 import '../core/theme.dart';
+import '../sync/device_name.dart';
+import 'reminders/reminder_scope.dart';
 import 'settings/settings_sections.dart';
 import 'settings_rows.dart';
 import 'settings_search.dart';
@@ -46,6 +48,13 @@ String get _deviceSources => AppPlatform.isAndroid
     : AppPlatform.isIOS
     ? 'iCloud and the accounts in Settings'
     : 'iCloud and the accounts in System Settings';
+
+/// The region line under Show (F12): "Week start and clock follow this
+/// Mac's region.", or this PC's, this iPhone's, this phone's or this
+/// computer's.
+String get regionCaption =>
+    "Week start and clock follow this ${AppPlatform.isWindows ? 'PC' : thisDeviceKind}'s region.";
+
 const String _accounts = 'Accounts';
 const String _show = 'Show';
 const String _meetingNotes = 'Meeting notes';
@@ -119,6 +128,13 @@ List<SettingsSearchEntry<SettingsSection>> calendarSearchEntries(
       group: _meetingNotes,
       value: onOff(prefs.linkEarlierNotes),
     ),
+    entry(
+      'Remind me to take notes when a meeting starts',
+      target: 'calendars-meeting-start',
+      group: _meetingNotes,
+      value: onOff(prefs.meetingStartReminders),
+      keywords: const ['reminder', 'notification'],
+    ),
   ];
 }
 
@@ -126,7 +142,10 @@ List<SettingsSearchEntry<SettingsSection>> calendarSearchEntries(
 /// Outlook accounts with their calendars, what's shown, and how meeting
 /// notes start.
 class CalendarsPane extends StatefulWidget {
-  const CalendarsPane({super.key});
+  const CalendarsPane({super.key, this.keepRunning});
+
+  /// Shows General's Keep running, for Linux's can't-remind line.
+  final VoidCallback? keepRunning;
 
   @override
   State<CalendarsPane> createState() => _CalendarsPaneState();
@@ -238,6 +257,7 @@ class _CalendarsPaneState extends State<CalendarsPane> {
             ),
           ],
         ),
+        SettingsNote(regionCaption, key: const ValueKey('calendars-region')),
         gap,
         const SettingsLabel(_meetingNotes),
         SettingsGroup(
@@ -254,8 +274,29 @@ class _CalendarsPaneState extends State<CalendarsPane> {
               value: prefs.linkEarlierNotes,
               onChanged: (on) => prefs.linkEarlierNotes = on,
             ),
+            SettingsToggleRow(
+              key: const ValueKey('calendars-meeting-start'),
+              title: 'Remind me to take notes when a meeting starts',
+              value: prefs.meetingStartReminders,
+              onChanged: (on) {
+                prefs.meetingStartReminders = on;
+                if (on) ReminderScope.maybeOf(context)?.askPermission();
+              },
+            ),
           ],
         ),
+        if (prefs.meetingStartReminders)
+          if (ReminderScope.maybeOf(context) case final reminders?
+              when reminders.cantRemind)
+            Padding(
+              key: const ValueKey('calendars-meeting-start-cant-remind'),
+              padding: EdgeInsets.only(top: SettingsMetrics.headingGap),
+              child: reminders.notice(
+                leave: () {},
+                keepRunning: widget.keepRunning,
+                synced: false,
+              ),
+            ),
         const SettingsNote(
           'Kapy Notes only reads your calendars and never changes them.',
         ),

@@ -68,14 +68,21 @@ class CalendarPrefs extends ChangeNotifier {
   bool get declinedMeetings => _flag('declined', false);
   set declinedMeetings(bool value) => _setFlag('declined', value);
 
-  /// A note made from a meeting starts with its time and the people in it.
-  bool get meetingDetails => _flag('meetingDetails', true);
+  /// A note made from a meeting starts with its time and the people in it,
+  /// under its title. Off until turned on: the meeting line already says them.
+  bool get meetingDetails => _flag('meetingDetails', false);
   set meetingDetails(bool value) => _setFlag('meetingDetails', value);
 
   /// A note made from a meeting links the notes of earlier meetings with the
   /// same people.
   bool get linkEarlierNotes => _flag('linkEarlier', true);
   set linkEarlierNotes(bool value) => _setFlag('linkEarlier', value);
+
+  /// "Remind me to take notes when a meeting starts": off until the person
+  /// turns it on. Only while it is on are the calendars read for it, the
+  /// next day's meetings at a time (see MeetingReminders).
+  bool get meetingStartReminders => _flag('meetingStart', false);
+  set meetingStartReminders(bool value) => _setFlag('meetingStart', value);
 
   /// Whether the calendar panel has shown its first run, the one time it
   /// offers to connect a calendar.

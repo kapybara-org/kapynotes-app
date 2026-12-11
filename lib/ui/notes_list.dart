@@ -59,6 +59,11 @@ enum NoteMedia {
       ticked.length == values.length || inNote(note).any(ticked.contains);
 }
 
+/// A meeting note's line under its title in the notes list: its meeting,
+/// then its first words, "● Standup · Ship the boards today".
+String meetingLine(String meeting, String? words) =>
+    words == null || words.isEmpty ? '● $meeting' : '● $meeting · $words';
+
 /// What the notes list shows of a note under its title.
 ///
 /// Read once per version of a note: notes are immutable, so a card that

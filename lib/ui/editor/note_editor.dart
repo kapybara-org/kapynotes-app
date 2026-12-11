@@ -74,6 +74,7 @@ import 'note_find.dart';
 import 'note_footer.dart';
 import 'phone_format_bar.dart';
 import '../note_day_scope.dart';
+import '../calendar/meeting_line.dart';
 import '../reminders/note_time_mark.dart';
 import '../reminders/reminder_time.dart' show dateOnly, listWhen;
 import 'note_header.dart';
@@ -9572,46 +9573,85 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
         },
         child: _ReportsHeight(
           onHeight: widget.phone ? _onPhoneMetaHeight : null,
-          child: NoteMetaRow(
-            day: NoteDayScope.maybeOf(context)?.shownDayOf(widget.noteId),
-            when: noteTimeMark(
-              context,
-              noteId: widget.noteId,
-              noteDay:
-                  NoteDayScope.maybeOf(context)?.shownDayOf(widget.noteId) ??
-                  dateOnly(displayTime(widget.lastUpdatedAt ?? now)),
+          child: _withMeetingLine(
+            NoteMetaRow(
+              day: NoteDayScope.maybeOf(context)?.shownDayOf(widget.noteId),
+              when: noteTimeMark(
+                context,
+                noteId: widget.noteId,
+                noteDay:
+                    NoteDayScope.maybeOf(context)?.shownDayOf(widget.noteId) ??
+                    dateOnly(displayTime(widget.lastUpdatedAt ?? now)),
+                phone: widget.phone,
+                now: widget.now ?? DateTime.now,
+              ),
+              edited: displayTime(widget.lastUpdatedAt ?? now),
+              today: displayTime(now),
+              done: checklist.done,
+              tasks: checklist.total,
+              total: widget.calculationsHidden ? null : _totalText,
+              describeTotal: _describeTotal,
+              totalLeavesOut: _totalLeavesOut,
+              typing: widget.typing,
+              readOnlyLabel: widget.readOnly ? widget.readOnlyLabel : null,
+              readOnlyIcon: widget.readOnlyIcon,
+              onReadOnlyPressed: widget.onReadOnlyPressed,
+              tags: shelved ? NoteTagChips(noteId: widget.noteId) : null,
+              addTag: shelved && !widget.phone
+                  ? NoteAddTag(noteId: widget.noteId)
+                  : null,
               phone: widget.phone,
-              now: widget.now ?? DateTime.now,
+              width: column,
             ),
-            edited: displayTime(widget.lastUpdatedAt ?? now),
-            today: displayTime(now),
-            done: checklist.done,
-            tasks: checklist.total,
-            total: widget.calculationsHidden ? null : _totalText,
-            describeTotal: _describeTotal,
-            totalLeavesOut: _totalLeavesOut,
-            typing: widget.typing,
-            readOnlyLabel: widget.readOnly ? widget.readOnlyLabel : null,
-            readOnlyIcon: widget.readOnlyIcon,
-            onReadOnlyPressed: widget.onReadOnlyPressed,
-            tags: shelved ? NoteTagChips(noteId: widget.noteId) : null,
-            addTag: shelved && !widget.phone
-                ? NoteAddTag(noteId: widget.noteId)
-                : null,
-            phone: widget.phone,
-            width: column,
           ),
         ),
       ),
     );
   }
 
+  /// [meta] with the note's meeting line under it, for a note made from a
+  /// meeting.
+  Widget _withMeetingLine(Widget meta) {
+    final text = _controller.text;
+    final end = text.indexOf('\n');
+    final line = noteMeetingLine(
+      context,
+      noteId: widget.noteId,
+      noteTitle: end < 0 ? text : text.substring(0, end),
+      phone: widget.phone,
+    );
+    if (line == null) return meta;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        meta,
+        SizedBox(height: EditorMetrics.meetingGap),
+        line,
+      ],
+    );
+  }
+
+  /// Whether the note shows a meeting line under its meta row, which takes
+  /// room of its own between the title and the body.
+  bool get _hasMeetingLine =>
+      context.getInheritedWidgetOfExactType<MeetingLineScope>() != null &&
+      context
+              .getInheritedWidgetOfExactType<NoteDayScope>()
+              ?.notifier
+              ?.meetingOf(widget.noteId) !=
+          null;
+
   /// The room between the title and the body, for the meta row. On a phone
   /// that is its one line, or as many lines as it wraps onto.
   double _titleRoom(TextScaler textScaler) {
     final scale = widget.editorTextScale;
     if (!widget.phone) {
-      return textScaler.scale(EditorMetrics.titleReserve * scale);
+      return textScaler.scale(
+        (EditorMetrics.titleReserve +
+                (_hasMeetingLine ? EditorMetrics.meetingRoom : 0)) *
+            scale,
+      );
     }
     return textScaler.scale(
           (EditorMetrics.metaGap + EditorMetrics.metaBottom) * scale,

@@ -22,6 +22,7 @@ import '../../recaps/recap_period.dart';
 import '../mobile_data_sheet.dart';
 import '../settings_rows.dart' show SettingsPie;
 import 'kapy_ai_change.dart';
+import 'kapy_ai_links.dart';
 import 'kapy_ai_markdown.dart';
 import 'kapy_ai_memory.dart';
 import 'kapy_ai_mentions.dart';
@@ -908,6 +909,9 @@ class _Answer extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = context.palette;
     final source = this.source;
+    // An answer about a meeting names its meeting, notes and tasks as links
+    // in place of the notes box (V10).
+    final links = kapyAi.linksOf(message);
     // Stopped before any words came: only its "Stopped" line.
     final said = message.shown.trim().isNotEmpty;
     final copy = KapyAiIconButton(
@@ -1025,6 +1029,8 @@ class _Answer extends StatelessWidget {
             message.shown,
             sources: sources,
             style: compact ? kapyText(15, 22, palette.textPrimary) : null,
+            links: links ?? const [],
+            onLink: KapyLinkScope.maybeOf(context)?.open,
           ),
         if (message.act != null) ...[
           const SizedBox(height: 10),
@@ -1034,6 +1040,14 @@ class _Answer extends StatelessWidget {
               message: message,
               noteOf: noteOf,
               onOpenNote: onOpenNote,
+            ),
+          ),
+        ] else if (links != null) ...[
+          const SizedBox(height: 10),
+          SelectionContainer.disabled(
+            child: KapyMeetingFooter(
+              links: links,
+              notesRead: message.read.length,
             ),
           ),
         ] else if (message.read.isNotEmpty) ...[

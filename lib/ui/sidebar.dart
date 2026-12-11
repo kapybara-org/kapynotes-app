@@ -13,6 +13,7 @@ import '../core/platform.dart';
 import '../core/theme.dart';
 import '../core/toast.dart';
 import '../calc/engine.dart';
+import '../calendar/calendar_region.dart';
 import '../data/folders.dart';
 import '../data/layout_prefs.dart' show LayoutPrefs, NotesGrouping;
 import '../data/note.dart';
@@ -22,6 +23,7 @@ import '../sync/safety.dart';
 import '../sync/sharing.dart';
 import '../sync/spaces.dart';
 import '../sync/sync_api.dart' show SyncRefusedException;
+import 'calendar/meeting_line.dart' show meetingMention;
 import 'collaborator_colors.dart';
 import 'compact_icon_button.dart';
 import 'context_menu.dart';
@@ -4701,7 +4703,15 @@ class _NoteRowState extends State<NoteRow> {
         date: date,
         live: touch ? live : null,
         viewOnly: widget.viewOnly,
-        snippet: snippet,
+        snippet:
+            snippet ??
+            switch (NoteDayScope.maybeOf(context)?.meetingOf(note.id)) {
+              final meeting? => meetingLine(
+                meetingMention(meeting, note.title, CalendarRegion.of(context)),
+                glance.listed,
+              ),
+              null => null,
+            },
         people: switch (widget.shareGroup) {
           final group? => _SharePeople(group: group),
           null => null,

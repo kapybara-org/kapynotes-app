@@ -56,23 +56,31 @@ class ReminderScope extends InheritedNotifier<Listenable> {
 
   /// The line When shows above its button, if any: this device can't remind
   /// (P10, D5), or Android may run a reminder late (P9). A link that leads
-  /// elsewhere in the app first calls [leave], which closes When.
-  Widget? notice({required VoidCallback leave}) {
+  /// elsewhere in the app first calls [leave], which closes When. Settings,
+  /// already open, passes [keepRunning] to take Linux's link to Keep running
+  /// itself. With [synced] false, for what only this device reminds of, the
+  /// line never says the other devices will.
+  Widget? notice({
+    required VoidCallback leave,
+    VoidCallback? keepRunning,
+    bool synced = true,
+  }) {
     if (cantRemind) {
       return CantRemindLine(
         device: device,
         hasAsked: reminders.hasAsked,
-        syncOn: syncOn(),
+        syncOn: synced && syncOn(),
         onAskPermission: askPermission,
         onOpenSettings: device != ReminderDevice.linux
             ? () => unawaited(_openSettings())
-            : switch (openKeepRunning) {
-                null => null,
-                final open => () {
-                  leave();
-                  open();
-                },
-              },
+            : keepRunning ??
+                  switch (openKeepRunning) {
+                    null => null,
+                    final open => () {
+                      leave();
+                      open();
+                    },
+                  },
       );
     }
     if (reminders.mayComeLate.value) {

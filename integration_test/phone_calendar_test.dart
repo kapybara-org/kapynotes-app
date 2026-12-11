@@ -20,6 +20,7 @@ import 'package:kapy_notes/calendar/calendar_source.dart';
 import 'package:kapy_notes/core/appearance.dart';
 import 'package:kapy_notes/data/layout_prefs.dart';
 import 'package:kapy_notes/data/local_store.dart';
+import 'package:kapy_notes/data/note_days.dart';
 import 'package:kapy_notes/data/notes_store.dart';
 import 'package:kapy_notes/data/onboarding.dart';
 import 'package:kapy_notes/data/shortcut_prefs.dart';
@@ -57,8 +58,9 @@ void main() {
   /// note of the day holding a task.
   Future<LayoutPrefs> pumpApp(
     WidgetTester tester,
-    CalendarSource calendars,
-  ) async {
+    CalendarSource calendars, {
+    NoteDayStore? days,
+  }) async {
     final store = _MemoryStore();
     store.data[Onboarding.storeKey] = Onboarding.welcomeRevision;
     store.data[Onboarding.setupKey] = true;
@@ -85,6 +87,7 @@ void main() {
         prefs: prefs,
         shortcuts: ShortcutPrefs(store)..load(),
         tasks: library,
+        days: days,
         calendars: calendars,
       ),
     );
@@ -146,6 +149,31 @@ void main() {
     await tap(tester, key('bar-calendar'));
     expect(find.text('11:00 AM–11:45 AM · Google Meet'), findsOneWidget);
     await screenshot('calendar-tab-light');
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets("a meeting's note: made from its Details, opened as the page "
+      'with its line, and opened again from there', (tester) async {
+    CalendarRegion.debugOverride = monday24;
+    final source = await boardSource(tester);
+    final days = NoteDayStore(_MemoryStore());
+    final prefs = await pumpApp(tester, source, days: days);
+    prefs.appearance = AppearanceMode.dark;
+    await openCalendar(tester);
+    await tap(tester, find.text('Pricing review with Arjun'));
+    expect(find.text('Meeting note'), findsOneWidget);
+    await tap(tester, key('calendar-details-meeting-note'));
+    expect(key('phone-calendar-details'), findsNothing);
+    expect(key('note-meeting-line'), findsOneWidget);
+    expect(days.meetingNoteIds, hasLength(1));
+    await screenshot('calendar-meeting-note-dark');
+
+    await tap(tester, key('note-meeting-line'));
+    expect(key('phone-calendar-details'), findsOneWidget);
+    expect(find.text('Open note'), findsOneWidget);
+    await screenshot('calendar-meeting-open-note-dark');
+    Navigator.of(tester.element(key('phone-calendar-details'))).pop();
+    await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
   });
 

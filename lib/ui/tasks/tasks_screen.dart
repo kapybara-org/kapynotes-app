@@ -79,6 +79,7 @@ class TasksScreen extends StatefulWidget {
     required this.labelOf,
     required this.onOpenNote,
     this.onOpenTask,
+    this.onShowInCalendar,
     required this.onOpenDone,
     this.images,
     this.displayTime,
@@ -144,6 +145,10 @@ class TasksScreen extends StatefulWidget {
   /// Opens a task's note at the task's line, from a phone's task page.
   /// Without it the page opens the note as [onOpenNote] does.
   final ValueChanged<TaskItem>? onOpenTask;
+
+  /// Opens the Calendar at a day: Show in Calendar in a timed task's
+  /// Details. Null in a build without a calendar.
+  final ValueChanged<DateTime>? onShowInCalendar;
 
   /// Opens the Done view, from the evening's "N finished today".
   final VoidCallback onOpenDone;
@@ -820,6 +825,7 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
                 tasks: _tasks,
                 onClose: () => setState(() => _sheetId = null),
                 onOpenNote: () => widget.onOpenNote(details.note.id),
+                onShowInCalendar: widget.onShowInCalendar,
                 images: widget.images,
               ),
             ),
@@ -918,6 +924,13 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
                 open == null
                     ? widget.onOpenNote(current.note.id)
                     : open(current);
+              },
+              onShowInCalendar: switch (widget.onShowInCalendar) {
+                final show? => (day) {
+                  Navigator.of(context).pop();
+                  show(day);
+                },
+                null => null,
               },
             ),
           );

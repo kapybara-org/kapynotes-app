@@ -206,7 +206,10 @@ class CalendarSource extends ChangeNotifier {
                 event.overlaps(from, to))
               event,
     ];
-    events.sort((a, b) => a.start.compareTo(b.start));
+    DateTime startOf(CalendarEvent event) => event.allDay
+        ? DateTime(event.start.year, event.start.month, event.start.day)
+        : event.start;
+    events.sort((a, b) => startOf(a).compareTo(startOf(b)));
     return events;
   }
 
@@ -219,6 +222,53 @@ class CalendarSource extends ChangeNotifier {
   }
 
   void _unwatch((DateTime, DateTime) range) => _ranges.remove(range);
+
+  /// The timed meetings starting from [from] up to [to] on the calendars the
+  /// person shows, read fresh for the meeting-start reminder, soonest first:
+  /// none cancelled or declined. Nothing it reads is kept, and nothing the
+  /// views show changes. A calendar that can't be read is left out.
+  Future<List<CalendarEvent>> readMeetings(DateTime from, DateTime to) async {
+    await _load();
+    final window = CalendarWindow(from, to);
+    final read = <CalendarEvent>[];
+    final device = this.device;
+    if (device != null &&
+        prefs.deviceCalendarsOn &&
+        await device.status() == PermissionState.allowed) {
+      try {
+        final shown = [
+          for (final calendar in await device.calendars())
+            if (prefs.isShown(calendar)) calendar.id,
+        ];
+        if (shown.isNotEmpty) read.addAll(await device.events(shown, window));
+      } catch (error) {
+        debugPrint('KapyNotes: calendar not read: ${error.runtimeType}');
+      }
+    }
+    for (final account in _accounts) {
+      if (account.needsReconnecting) continue;
+      final reader = _reader(account);
+      try {
+        final calendars = _calendars[account.key] ?? await reader.calendars();
+        for (final calendar in calendars) {
+          if (!prefs.isShown(calendar)) continue;
+          read.addAll(await reader.events(calendar, window));
+        }
+      } catch (error) {
+        debugPrint('KapyNotes: calendar not read: ${error.runtimeType}');
+      }
+    }
+    final meetings = [
+      for (final event in read)
+        if (!event.cancelled &&
+            !event.allDay &&
+            event.response != CalendarResponse.declined &&
+            !event.start.isBefore(window.start) &&
+            event.start.isBefore(window.end))
+          event,
+    ]..sort((a, b) => a.start.compareTo(b.start));
+    return meetings;
+  }
 
   /// Reads everything again now. A call while a read is running asks for
   /// one more read after it.
