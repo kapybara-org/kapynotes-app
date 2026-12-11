@@ -871,7 +871,12 @@ class SettingsResetButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final extent = AppPlatform.hasPointer ? 24.0 : 34.0;
+    // A fingertip's whole target on a phone, around the same 14 px icon.
+    final extent = AppPlatform.hasPointer
+        ? 24.0
+        : AppPlatform.isAndroid
+        ? 48.0
+        : 44.0;
     return IconButton(
       key: const ValueKey('settings-reset'),
       onPressed: onPressed,
