@@ -340,6 +340,98 @@ void main() {
         ));
       }, variant: variant);
 
+      testWidgets('an hour already gone today opens ready, Remind me off, '
+          'and Remind me on says it has passed until a later time', (
+        tester,
+      ) async {
+        final calls = await pumpWhen(
+          tester,
+          phone: phone,
+          kind: WhenFor.added,
+          dated: false,
+          now: () => DateTime(2025, 11, 19, 23, 20),
+          opensAt: (day: today, minute: 23 * 60),
+        );
+        expect(reminds(tester), isFalse);
+        expect(lineText(tester), isNull);
+        expect(find.text('Add today at 23:00'), findsOneWidget);
+        await tester.enterText(
+          find.descendant(
+            of: find.byKey(const ValueKey('when-title')),
+            matching: find.byType(TextField),
+          ),
+          'Write up the day',
+        );
+        await tester.pump();
+        expect(enabled(tester, saveButton), isTrue);
+        await tester.tap(find.byKey(remindRow));
+        await tester.pump();
+        expect(lineText(tester), 'That time has passed.');
+        expect(enabled(tester, saveButton), isFalse);
+        await tester.tap(find.byKey(day(thursday)));
+        await tester.pump();
+        expect(lineText(tester), isNull);
+        expect(enabled(tester, saveButton), isTrue);
+        await tester.tap(find.byKey(saveButton));
+        await tester.pump();
+        expect(calls.order, ['ask', 'save']);
+        expect(calls.saved.single, (
+          kind: WhenFor.task,
+          day: thursday,
+          minute: 23 * 60,
+          alert: true,
+          title: 'Write up the day',
+        ));
+      }, variant: variant);
+
+      testWidgets('a past day opens ready with Remind me off, and adds '
+          'without asking', (tester) async {
+        final monday = DateTime(2025, 11, 17);
+        final calls = await pumpWhen(
+          tester,
+          phone: phone,
+          kind: WhenFor.added,
+          dated: false,
+          opensAt: (day: monday, minute: 9 * 60),
+        );
+        expect(reminds(tester), isFalse);
+        expect(lineText(tester), isNull);
+        expect(find.text('Add Mon 17 Nov at 9:00'), findsOneWidget);
+        await tester.enterText(
+          find.descendant(
+            of: find.byKey(const ValueKey('when-title')),
+            matching: find.byType(TextField),
+          ),
+          'Notes from standup',
+        );
+        await tester.pump();
+        expect(enabled(tester, saveButton), isTrue);
+        await tester.tap(find.byKey(saveButton));
+        await tester.pump();
+        expect(calls.order, ['save']);
+        expect(calls.saved.single, (
+          kind: WhenFor.task,
+          day: monday,
+          minute: 9 * 60,
+          alert: false,
+          title: 'Notes from standup',
+        ));
+      }, variant: variant);
+
+      testWidgets('a time of its own that has passed keeps its reminder', (
+        tester,
+      ) async {
+        await pumpWhen(
+          tester,
+          phone: phone,
+          kind: WhenFor.task,
+          now: () => DateTime(2025, 11, 19, 10),
+          current: (day: today, minute: 9 * 60, alert: true),
+        );
+        expect(reminds(tester), isTrue);
+        expect(lineText(tester), 'That time has passed.');
+      }, variant: variant);
+
       testWidgets('switched to Note, an empty hour adds a note, and its '
           'button names the day and time picked', (tester) async {
         final calls = await pumpWhen(
