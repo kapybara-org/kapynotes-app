@@ -89,6 +89,7 @@ import 'package:kapy_notes/ui/hidden_notes_gate.dart';
 import 'package:kapy_notes/ui/home_page.dart';
 import 'package:kapy_notes/ui/import/import_notes.dart';
 import 'package:kapy_notes/ui/keycap.dart';
+import 'package:kapy_notes/ui/reminders/when_picker.dart' show WhenPicker;
 import 'package:kapy_notes/core/window_chrome.dart';
 import 'package:kapy_notes/ui/settings_dialog.dart';
 import 'package:kapy_notes/ui/tasks/tasks_screen.dart';
@@ -2491,6 +2492,59 @@ void main() {
         ),
         findsOneWidget,
       );
+    });
+
+    testWidgets("⌘K sets the open note's time as its menu does: Remind me… "
+        'with none, then Change reminder… or Change time… (KAP-848)', (
+      tester,
+    ) async {
+      final days = NoteDayStore(store);
+      await days.load();
+      await notes.load();
+      final note = notes.create(body: 'Renew passport');
+      await pumpApp(tester, days: days);
+
+      Future<Finder> quickFind(String typed, String action) async {
+        await pressShortcut(
+          tester,
+          shortcuts.bindingFor(ShortcutAction.findNotes)!,
+        );
+        await tester.enterText(
+          find.byKey(const ValueKey('command-menu-field')),
+          typed,
+        );
+        await tester.pumpAndSettle();
+        return find.byKey(ValueKey('command-menu-row-$action'));
+      }
+
+      expect(await quickFind('remind', 'Remind me…'), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('command-menu')), findsNothing);
+      expect(find.byType(WhenPicker), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('when-save')));
+      await tester.pumpAndSettle();
+      expect(find.byType(WhenPicker), findsNothing);
+      expect(days.timeOf(note.id)?.alert, isTrue);
+
+      expect(await quickFind('change', 'Change reminder…'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('command-menu-row-Remind me…')),
+        findsNothing,
+      );
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(find.byType(WhenPicker), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(find.byType(WhenPicker), findsNothing);
+
+      final time = days.timeOf(note.id)!;
+      days.setTime(note.id, days.dayOf(note.id)!, time.minute, alert: false);
+      await tester.pumpAndSettle();
+      expect(await quickFind('change', 'Change time…'), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
     });
 
     testWidgets("a note's tag is a small pill with its dot and its name, as "

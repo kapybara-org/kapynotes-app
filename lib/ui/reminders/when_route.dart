@@ -151,6 +151,15 @@ const noteDayCapMessage =
     "Couldn't give this note a time. 20,000 notes already have a day, "
     'the most Kapy Notes keeps.';
 
+/// What opens When for a note, in its menu and ⌘K, by the time it has:
+/// Remind me… with none, Change reminder… with one that reminds, else
+/// Change time….
+String noteTimeAction(NoteTime? time) => switch (time) {
+  null => 'Remind me…',
+  NoteTime(alert: true) => 'Change reminder…',
+  _ => 'Change time…',
+};
+
 /// When for a note: its time on [days]. [noteDay] is the day the note sits
 /// on, its own or its last edit's.
 Future<void> editNoteTime(
