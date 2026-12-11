@@ -666,7 +666,8 @@ class _TableCellEditorBody extends StatelessWidget {
   );
 }
 
-/// Its child, except where [test] says a press belongs to what is under it.
+/// The whole overlay, or only the part between [left] and [right] when the
+/// table under the field scrolls sideways inside that frame.
 class _Sideways extends CustomClipper<Rect> {
   const _Sideways(this.left, this.right);
 
@@ -681,6 +682,7 @@ class _Sideways extends CustomClipper<Rect> {
   bool shouldReclip(_Sideways old) => old.left != left || old.right != right;
 }
 
+/// Its child, except where [test] says a press belongs to what is under it.
 class _PassThrough extends SingleChildRenderObjectWidget {
   const _PassThrough({required this.test, required super.child});
 

@@ -375,6 +375,53 @@ void main() {
         expect(desk.editor.debugTableFrames.single.columnEdges.first, first);
         expect(desk.text, contains('| Item |'));
       }, variant: desktopPlatforms);
+
+      testWidgets('brings a cell back that is closed and opened again', (
+        tester,
+      ) async {
+        final desk = await openCell(tester);
+        final first = desk.editor.debugTableFrames.single.columnEdges.first;
+        await wheel(
+          tester,
+          desk.editor.debugTableFrames.single.grid.center,
+          const Offset(30, 0),
+        );
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await desk.settle();
+        expect(desk.editor.debugEditingCell, isNull);
+        final moved = desk.editor.debugTableFrames.single;
+        expect(moved.columnEdges.first, lessThan(first));
+        await desk.click(
+          Offset(
+            (moved.view!.left + moved.columnEdges[1]) / 2,
+            (moved.rowEdges[0] + moved.rowEdges[1]) / 2,
+          ),
+        );
+        expect(desk.editor.debugEditingCell?.column, 0);
+        expect(desk.editor.debugTableFrames.single.columnEdges.first, first);
+      }, variant: desktopPlatforms);
+
+      testWidgets('brings the open cell back when the frame changes width', (
+        tester,
+      ) async {
+        final desk = await openCell(tester);
+        final first = desk.editor.debugTableFrames.single.columnEdges.first;
+        await wheel(
+          tester,
+          desk.editor.debugTableFrames.single.grid.center,
+          const Offset(30, 0),
+        );
+        expect(
+          desk.editor.debugTableFrames.single.columnEdges.first,
+          lessThan(first),
+        );
+        tester.view.physicalSize = const Size(380, 700);
+        await desk.settle();
+        final frame = desk.editor.debugTableFrames.single;
+        expect(frame.view, isNotNull);
+        expect(desk.editor.debugEditingCell?.column, 0);
+        expect(frame.columnEdges.first, closeTo(frame.view!.left, 0.5));
+      }, variant: desktopPlatforms);
     });
 
     testWidgets('follows the stronger way a trackpad swipe goes', (
