@@ -37,6 +37,10 @@ import 'table_controls.dart';
 class TableCellEditor extends ChangeNotifier {
   OverlayEntry? _entry;
   Rect _anchor = Rect.zero;
+
+  /// The left and right of the frame a table scrolls sideways in, which the
+  /// field is cut to, as the cell it is over is: null for a table that fits.
+  ({double left, double right})? _view;
   TextStyle _style = const TextStyle();
   String? _hint;
   Color _hintColor = const Color(0x00000000);
@@ -352,6 +356,7 @@ class TableCellEditor extends ChangeNotifier {
   void show(
     BuildContext context, {
     required Rect anchor,
+    ({double left, double right})? view,
     required String text,
     required bool caretAtStart,
     required bool reset,
@@ -384,6 +389,7 @@ class TableCellEditor extends ChangeNotifier {
     _intoNote = intoNote;
     _passThrough = passThrough;
     _anchor = anchor;
+    _view = view;
     _style = style;
     _hint = hint;
     _hintColor = hintColor;
@@ -439,10 +445,17 @@ class TableCellEditor extends ChangeNotifier {
 
   /// Moves an already open editor, for a scroll or a re-layout, with its
   /// words [top] below the anchor's top.
-  void moveTo(Rect anchor, {required double top}) {
-    if (_entry == null || (anchor == _anchor && top == _top)) return;
+  void moveTo(
+    Rect anchor, {
+    required double top,
+    ({double left, double right})? view,
+  }) {
+    if (_entry == null || (anchor == _anchor && top == _top && view == _view)) {
+      return;
+    }
     _anchor = anchor;
     _top = top;
+    _view = view;
     _entry!.markNeedsBuild();
   }
 
@@ -532,56 +545,52 @@ class _TableCellEditorBody extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final anchor = editor._anchor;
-    return Stack(
-      children: [
-        Positioned(
-          left: anchor.left,
-          top: anchor.top,
-          width: anchor.width,
-          // Deliberately no height. The cell is at least as tall as its
-          // painted row, and grows with its words rather than scrolling them
-          // away, exactly as the row itself will once they reach the note.
-          child: _PassThrough(
-            test: editor._passThrough,
-            child: TapRegion(
-              groupId: editor,
-              // This remains active even while the field briefly loses
-              // focus during a note rebuild. Unlike a full-screen Listener,
-              // it observes the press without blocking the note underneath.
-              onTapOutside: (event) =>
-                  editor._onTapOutside?.call(event.position),
-              child: Material(
-                // A TextField requires a Material ancestor, and the root
-                // overlay sits above the one the Scaffold provides. Opaque:
-                // the painted words under it must not show through.
-                color: editor._background,
-                child: DecoratedBox(
-                  // In front of the words rather than around them, so the
-                  // outline takes no room and moves nothing.
-                  position: DecorationPosition.foreground,
-                  decoration: BoxDecoration(
-                    border: Border.all(color: border, width: 1.5),
-                    borderRadius: BorderRadius.circular(2),
-                  ),
-                  child: ConstrainedBox(
-                    constraints: BoxConstraints(minHeight: anchor.height),
-                    child: Align(
-                      // At the top of the row, where the grid draws its words.
-                      alignment: Alignment.topLeft,
-                      heightFactor: 1,
-                      child: Padding(
-                        padding: EdgeInsets.fromLTRB(
-                          editor._padding,
-                          editor._top,
-                          math.max(0, editor._padding - _caretMargin),
-                          0,
-                        ),
-                        child: Listener(
-                          onPointerDown: editor._fieldPressed,
-                          onPointerUp: editor._fieldReleased,
-                          child: _field(),
-                        ),
-                      ),
+    final view = editor._view;
+    final cell = Positioned(
+      left: anchor.left,
+      top: anchor.top,
+      width: anchor.width,
+      // Deliberately no height. The cell is at least as tall as its
+      // painted row, and grows with its words rather than scrolling them
+      // away, exactly as the row itself will once they reach the note.
+      child: _PassThrough(
+        test: editor._passThrough,
+        child: TapRegion(
+          groupId: editor,
+          // This remains active even while the field briefly loses
+          // focus during a note rebuild. Unlike a full-screen Listener,
+          // it observes the press without blocking the note underneath.
+          onTapOutside: (event) => editor._onTapOutside?.call(event.position),
+          child: Material(
+            // A TextField requires a Material ancestor, and the root
+            // overlay sits above the one the Scaffold provides. Opaque:
+            // the painted words under it must not show through.
+            color: editor._background,
+            child: DecoratedBox(
+              // In front of the words rather than around them, so the
+              // outline takes no room and moves nothing.
+              position: DecorationPosition.foreground,
+              decoration: BoxDecoration(
+                border: Border.all(color: border, width: 1.5),
+                borderRadius: BorderRadius.circular(2),
+              ),
+              child: ConstrainedBox(
+                constraints: BoxConstraints(minHeight: anchor.height),
+                child: Align(
+                  // At the top of the row, where the grid draws its words.
+                  alignment: Alignment.topLeft,
+                  heightFactor: 1,
+                  child: Padding(
+                    padding: EdgeInsets.fromLTRB(
+                      editor._padding,
+                      editor._top,
+                      math.max(0, editor._padding - _caretMargin),
+                      0,
+                    ),
+                    child: Listener(
+                      onPointerDown: editor._fieldPressed,
+                      onPointerUp: editor._fieldReleased,
+                      child: _field(),
                     ),
                   ),
                 ),
@@ -589,7 +598,14 @@ class _TableCellEditorBody extends StatelessWidget {
             ),
           ),
         ),
-      ],
+      ),
+    );
+    // Cut to the frame of a table that scrolls sideways, as the cell under
+    // it is, so that the field never shows past the table's edges. Always
+    // there, so the field is never rebuilt when the table starts to scroll.
+    return ClipRect(
+      clipper: _Sideways(view?.left, view?.right),
+      child: Stack(children: [cell]),
     );
   }
 
@@ -651,6 +667,20 @@ class _TableCellEditorBody extends StatelessWidget {
 }
 
 /// Its child, except where [test] says a press belongs to what is under it.
+class _Sideways extends CustomClipper<Rect> {
+  const _Sideways(this.left, this.right);
+
+  final double? left;
+  final double? right;
+
+  @override
+  Rect getClip(Size size) =>
+      Rect.fromLTRB(left ?? 0, 0, right ?? size.width, size.height);
+
+  @override
+  bool shouldReclip(_Sideways old) => old.left != left || old.right != right;
+}
+
 class _PassThrough extends SingleChildRenderObjectWidget {
   const _PassThrough({required this.test, required super.child});
 

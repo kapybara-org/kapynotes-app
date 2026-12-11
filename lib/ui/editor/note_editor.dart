@@ -593,6 +593,12 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
   /// sideways inside its frame.
   final Map<int, double> _tableScrolls = {};
 
+  /// The open cell, the note's words and the width of its table's frame when
+  /// that cell was last brought into sight. It is brought into sight again
+  /// only when one of them changes, so that a sideways scroll can still move
+  /// the table while the cell is open.
+  Object? _cellInSight;
+
   /// The field that opens over a cell, and which cell it is over.
   ///
   /// While it is open the note is still being edited, even though the main field
@@ -7935,6 +7941,21 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
       ..ensureVisualUpdate();
   }
 
+  /// The left and right of [table]'s frame on the screen, when it is wider
+  /// than the frame and scrolls sideways inside it.
+  ({double left, double right})? _tableView(
+    NoteFieldState field,
+    MarkdownTable table,
+  ) {
+    final geometry = _tableGrids[table];
+    final box = field.box;
+    if (geometry == null || box == null || geometry.maxScroll <= 0) {
+      return null;
+    }
+    final left = box.localToGlobal(Offset.zero).dx + geometry.frameLeft;
+    return (left: left, right: left + geometry.frameWidth);
+  }
+
   /// Where one cell is drawn, in global coordinates.
   Rect? _cellRect(
     NoteFieldState field,
@@ -8019,12 +8040,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
                 max: geometry.maximumWidth(c) ?? double.infinity,
               ),
           ],
-          view: geometry.maxScroll > 0
-              ? (
-                  left: left + geometry.frameLeft,
-                  right: left + geometry.frameLeft + geometry.frameWidth,
-                )
-              : null,
+          view: _tableView(field, table),
         ),
       );
     }
@@ -8033,6 +8049,9 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
 
   @visibleForTesting
   List<TableFrame> get debugTableFrames => _tableFrames();
+
+  @visibleForTesting
+  ({int tableStart, int row, int column})? get debugEditingCell => _editingCell;
 
   MarkdownTable? _tableAt(int start) =>
       markdownTableAt(_controller.markdownFor(_controller.text), start);
@@ -8749,6 +8768,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     _cellEditor.moveTo(
       rect,
       top: _cellWordsTop(active.table, active.row, active.column, rect),
+      view: _tableView(field, active.table),
     );
   }
 
@@ -8946,6 +8966,10 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     _cellEditor.show(
       context,
       anchor: rect,
+      view: switch (_field) {
+        final field? => _tableView(field, table),
+        null => null,
+      },
       text: source,
       caretAtStart: caretAtStart,
       reset: moved,
@@ -10093,20 +10117,27 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
                       },
                     ),
                 };
+                if (_editingCell == null) _cellInSight = null;
                 for (final (i, table) in markdown.tables.indexed) {
                   final grid = _tableGrids[table]!
                     ..scroll = _tableScrolls[i] ?? 0;
-                  // The cell being edited is kept in sight as it is opened and
-                  // typed in, its start first where it is wider than the frame.
+                  // The cell being edited is brought into sight as it is opened
+                  // and typed in, its start first where it is wider than the
+                  // frame. In between, the table scrolls as it is told to.
                   if (_editingCell case final cell?
                       when cell.tableStart == table.start &&
                           cell.column < grid.columns.length) {
-                    final start = grid.columnLeft(cell.column) - grid.left;
-                    final end = start + grid.columns[cell.column];
-                    if (start < grid.scroll || end - start > grid.frameWidth) {
-                      grid.scroll = start;
-                    } else if (end > grid.scroll + grid.frameWidth) {
-                      grid.scroll = end - grid.frameWidth;
+                    final sight = (cell, _controller.text, grid.frameWidth);
+                    if (sight != _cellInSight) {
+                      _cellInSight = sight;
+                      final start = grid.columnLeft(cell.column) - grid.left;
+                      final end = start + grid.columns[cell.column];
+                      if (start < grid.scroll ||
+                          end - start > grid.frameWidth) {
+                        grid.scroll = start;
+                      } else if (end > grid.scroll + grid.frameWidth) {
+                        grid.scroll = end - grid.frameWidth;
+                      }
                     }
                   }
                   _tableScrolls[i] = grid.scroll;
