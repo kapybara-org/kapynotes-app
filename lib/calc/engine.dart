@@ -65,6 +65,19 @@ class LineResult {
   /// The same result with what the total says about it.
   LineResult withCount(CountNote count) => _copy(count: count, shows: shows);
 
+  /// The same result, as [amount].
+  LineResult _as(CalcValue amount) => LineResult(
+    line: line,
+    value: amount,
+    text: ResultFormatter.display(amount, grouping: grouping),
+    copyText: ResultFormatter.copy(amount),
+    grouping: grouping,
+    isTotal: isTotal,
+    count: count,
+    calculates: calculates,
+    shows: shows,
+  );
+
   LineResult _copy({required CountNote? count, required bool shows}) =>
       LineResult(
         line: line,
@@ -319,6 +332,7 @@ class CalcEngine {
       for (final MapEntry(key: line, value: result) in results.entries)
         if (!result.calculates &&
             !dates.contains(line) &&
+            !_scaled(pass.lines[line]) &&
             !counted.contains(line) &&
             !_givesAName(pass.lines[line]))
           line,
@@ -346,6 +360,20 @@ class CalcEngine {
       final result = results[line]!;
       results[line] = result._copy(count: result.count, shows: false);
     }
+    // A plain number in a total of money is in the default currency, so it
+    // shows as that, as the note's other amounts show theirs.
+    final home = scope.plainCurrency;
+    if (home != null && scope.totalsMoney) {
+      for (final entry in scope.counted) {
+        final result = results[entry.line];
+        if (result == null || !result.shows) continue;
+        if (result.value case NumberValue(:final value, :final decimals)) {
+          results[entry.line] = result._as(
+            QuantityValue(value, home, decimals),
+          );
+        }
+      }
+    }
     final notes = scope.notes();
     final describe = scope.runningSum == null
         ? null
@@ -371,6 +399,23 @@ class CalcEngine {
       totalLeavesOut: leavesOut,
       grouping: grouping,
     );
+  }
+
+  /// Whether [line] scales a number with a word, as `1.5 crore` and
+  /// `5 lakh INR` do: what it counts as is not what is written, so it shows.
+  static bool _scaled(String line) {
+    final tokens = [
+      for (final token in Lexer(line).tokenize())
+        if (token.type != TokenType.whitespace) token,
+    ];
+    for (var i = 1; i < tokens.length; i++) {
+      if (tokens[i - 1].type == TokenType.number &&
+          tokens[i].type == TokenType.identifier &&
+          numberScaleNames.containsKey(tokens[i].text.toLowerCase())) {
+        return true;
+      }
+    }
+    return false;
   }
 
   /// Whether [line] gives a name its value with `=`, as `flights = 412` does.

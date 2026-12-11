@@ -1229,6 +1229,46 @@ void main() {
       );
     });
 
+    // KAP-859: a line that shows, and counts in a total of money, shows it in
+    // the default currency, the way the total counts it.
+    test('a shown plain number in a total of money is in the default '
+        'currency', () {
+      final engine = inr();
+      Map<int, String> shown(String body) => {
+        for (final MapEntry(key: line, value: result)
+            in engine.evaluateDocumentWithSummary(body).results.entries)
+          if (result.shows) line: result.text,
+      };
+      final mixed = engine.evaluateDocumentWithSummary(
+        'rent: 500\nbooks ₹1000\nlunch \$10\n1.5 crore',
+      );
+      expect(mixed.results[3]!.text, '15,000,000.00 INR');
+      expect(mixed.results[3]!.copyText, contains('INR'));
+      expect(shown('rent: 500\nbooks ₹1000\nlunch \$10\n1.5 crore'), {
+        3: '15,000,000.00 INR',
+      }, reason: 'a bare 500 stays clean');
+      expect(shown('₹10\n1.5 crore\ntotal'), {
+        0: '10.00 INR',
+        1: '15,000,000.00 INR',
+        2: '15,000,010.00 INR',
+      });
+      expect(shown('food: 300 + 50\n\$10'), {0: '350.00 INR'});
+      expect(shown('1.5 crore\n500 + 2'), {
+        0: '15,000,000',
+        1: '502',
+      }, reason: 'a plain-only note keeps plain numbers');
+      expect(shown('Hotel: 7 nights\nnightly = 128 eur'), {
+        1: '128.00 EUR',
+      }, reason: 'a count of something is not money');
+      expect(
+        CalcEngine(
+          ratesPerUsd: _rates,
+        ).evaluateDocument('2 lakh\n\$10')[0]!.text,
+        '200,000',
+        reason: 'with no default currency a plain number stays plain',
+      );
+    });
+
     test('a total all in one currency stays in it, as before', () {
       final engine = inr();
       final euros = engine.evaluateDocumentWithSummary('100 eur\n50 eur');
@@ -2208,6 +2248,19 @@ void main() {
         isNot(contains(1)),
         reason: 'the total is above it',
       );
+    });
+
+    // KAP-859: a number a word scales counts as something other than what is
+    // written, so it shows what it counts as; a bare number still shows
+    // nothing.
+    test('a lakh or crore shows what it counts as', () {
+      expect(shown('1.5 crore'), {0: '15,000,000'});
+      expect(shown('2 lakh\n500'), {0: '200,000'});
+      expect(shown('5 lakh INR'), {0: '500,000.00 INR'});
+      expect(shown('₹2 lakh'), {0: '200,000.00 INR'});
+      expect(shown('-3 lakh'), {0: '-300,000'});
+      expect(shown('500\n₹1000\nrent: 1200'), isEmpty);
+      expect(shown('budget 3 crore'), isEmpty, reason: 'prose (KAP-122)');
     });
 
     test('a date shows only when the line is the date and nothing else', () {

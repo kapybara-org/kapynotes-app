@@ -1,4 +1,5 @@
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
+import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/theme.dart';
@@ -247,6 +248,103 @@ void main() {
     expect(find.text('3 days'), findsOneWidget);
     expect(
       find.byTooltip('Write today to keep your 3-day streak'),
+      findsOneWidget,
+    );
+  });
+
+  // KAP-859: a click on the flame opens a small card: the streak in words and
+  // the last 7 days, those written on filled and today ringed till it is.
+  testWidgets('clicking the flame opens a card with the streak in words and '
+      'the last 7 days', (tester) async {
+    const week = [false, true, false, true, true, true, true];
+    await tester.pumpWidget(
+      harness(
+        rail(
+          streak: const WritingStreak(days: 4, wroteToday: true, week: week),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final mark = find.byKey(const ValueKey('rail-streak'));
+    final card = find.byKey(const ValueKey('streak-card'));
+    expect(card, findsNothing);
+
+    await tester.tap(mark);
+    await tester.pumpAndSettle();
+    expect(card, findsOneWidget);
+    expect(find.text('4 days in a row'), findsOneWidget);
+    expect(find.text('You wrote today.'), findsOneWidget);
+    final flame = Theme.of(tester.element(card)).colorScheme.error;
+    for (var index = 0; index < 7; index++) {
+      final square = tester.widget<Container>(
+        find.descendant(
+          of: find.byKey(ValueKey('streak-day-$index')),
+          matching: find.byType(Container),
+        ),
+      );
+      final fill = (square.decoration! as BoxDecoration).color;
+      expect(fill == flame, week[index], reason: 'day $index');
+    }
+    expect(
+      tester.getRect(card).left,
+      greaterThan(tester.getRect(mark).right),
+      reason: 'beside the rail, not over it',
+    );
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(card, findsNothing);
+  });
+
+  testWidgets('the card says a streak waiting on today, and rings today', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: KapyTheme.dark(),
+        home: Material(
+          child: Center(
+            child: StreakCard(
+              streak: const WritingStreak(
+                days: 1,
+                wroteToday: false,
+                week: [false, false, false, false, false, true, false],
+              ),
+              today: DateTime(2026, 12, 11),
+            ),
+          ),
+        ),
+      ),
+    );
+    expect(find.text('1 day so far'), findsOneWidget);
+    expect(
+      find.text('Write something today to keep it going.'),
+      findsOneWidget,
+    );
+    expect(
+      [
+        for (var index = 0; index < 7; index++)
+          tester
+              .widget<Text>(
+                find.descendant(
+                  of: find.byKey(ValueKey('streak-day-$index')),
+                  matching: find.byType(Text),
+                ),
+              )
+              .data,
+      ],
+      ['S', 'S', 'M', 'T', 'W', 'T', 'F'],
+      reason: 'the 7 days up to Friday 11 Dec',
+    );
+    final today = tester.widget<Container>(
+      find.descendant(
+        of: find.byKey(const ValueKey('streak-day-6')),
+        matching: find.byType(Container),
+      ),
+    );
+    expect((today.decoration! as BoxDecoration).border, isNotNull);
+    expect(
+      find.bySemanticsLabel('Written on Thu of the last 7 days'),
       findsOneWidget,
     );
   });
