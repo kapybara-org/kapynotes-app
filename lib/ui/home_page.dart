@@ -9085,7 +9085,7 @@ class _HomeKapyHost implements KapyHost {
   void openDay(DateTime day) {
     if (!_page.mounted) return;
     final date = DateTime(day.year, day.month, day.day);
-    _page._pickDay(date, _page._notesOn(date));
+    _page._pickDay(date, _page._listedOn(date));
   }
 
   @override

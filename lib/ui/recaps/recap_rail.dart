@@ -57,12 +57,13 @@ String recapSpokenCounts(RecapCounts counts) {
   ].join(', ');
 }
 
-/// The heading over the folded cards a [RecapSectionRow] gathers: "Earlier
-/// in November", "Earlier in 2026" or "Earlier years".
+/// The heading over the folded cards a [RecapSectionRow] gathers: this
+/// month by its name, "November 2026", then "Earlier this year" or "Earlier
+/// years". Neither of the first two is over yet, so neither says "Earlier in".
 String recapSectionLabel(RecapPeriod? period) => switch (period) {
   RecapPeriod(kind: RecapKind.month, :final first) =>
-    'Earlier in ${SidebarTimestamp.monthName(first)}',
-  RecapPeriod(kind: RecapKind.year, :final first) => 'Earlier in ${first.year}',
+    '${SidebarTimestamp.monthName(first)} ${first.year}',
+  RecapPeriod(kind: RecapKind.year) => 'Earlier this year',
   _ => 'Earlier years',
 };
 

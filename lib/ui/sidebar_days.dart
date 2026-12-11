@@ -249,8 +249,8 @@ class _RingPainter extends CustomPainter {
   bool shouldRepaint(_RingPainter old) => old.color != color;
 }
 
-/// The words over a run of a desktop's days or folded cards: "Earlier in
-/// December", "Earlier this week", "Earlier in 2026" or "Earlier years",
+/// The words over a run of a desktop's days or folded cards: "December
+/// 2026", "Earlier this week", "Earlier this year" or "Earlier years",
 /// then the period's recap icon at the row's end, if it has one, with its
 /// mark's edge on the times in the cards under it.
 class SidebarSectionLabel extends StatelessWidget {

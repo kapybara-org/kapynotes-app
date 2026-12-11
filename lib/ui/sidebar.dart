@@ -1713,11 +1713,13 @@ extension on Sidebar {
     }
 
     // A desktop's pinned cards are the list's own, with its hover and its
-    // open-elsewhere ring; a phone's are its sideways cards.
+    // open-elsewhere ring; a phone's are its sideways cards. A day picked
+    // never scrolls to one, which sits under Pinned rather than its day.
     Widget pinnedCard(Note note) => _row(
       note,
       shared: sharing != null && note.isShared,
       style: phone ? NoteRowStyle.phoneCard : NoteRowStyle.card,
+      reveals: false,
     );
 
     // One card a section, [lead] in past the timeline's rail, built a row at
@@ -2460,8 +2462,12 @@ extension on Sidebar {
 
   double get _listTop => phone ? 4 : 3;
 
+  /// The list of [rows]. A desktop's opens again at its top, under Pinned,
+  /// as the pin beside the filter shows or puts away the pinned row; a pin
+  /// or an unpin on its own keeps the list's place.
   Widget _list(List<WidgetBuilder> rows, {int? revealAt, List<_Held>? held}) {
     final list = ListView.builder(
+      key: ValueKey(_pinnedRow && pinnedShown),
       physics: phone ? const AlwaysScrollableScrollPhysics() : null,
       // A phone's list clears the floating bar and its +.
       padding: EdgeInsets.only(top: _listTop, bottom: phone ? 120 : 40),

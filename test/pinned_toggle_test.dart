@@ -233,6 +233,105 @@ void main() {
     expect(toggle, findsNothing);
   }, variant: macOS);
 
+  /// Pinned's heading, with View all on it, in full sight above the cards.
+  void expectHeadingInView(WidgetTester tester) {
+    expect(heading, findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('sidebar-view-all-pinned')),
+      findsOneWidget,
+    );
+    final list = tester.getRect(
+      find.ancestor(of: heading, matching: find.byType(Scrollable)).first,
+    );
+    final top = tester.getRect(heading);
+    expect(top.top, greaterThanOrEqualTo(list.top));
+    expect(top.bottom, lessThanOrEqualTo(tester.getRect(row).top));
+  }
+
+  testWidgets('a day picked before its first note was pinned never scrolls '
+      'Pinned away, and View all still lists every pinned note', (
+    tester,
+  ) async {
+    final app = await home(tester, pinned: ['quote', 'keys']);
+    final list = find.byType(Scrollable).hitTestable();
+    await tester.tap(find.byKey(const ValueKey('day-date-day-2026-11-18')));
+    await tester.pumpAndSettle();
+    await tester.drag(list.first, const Offset(0, 600));
+    await tester.pumpAndSettle();
+
+    app.notes.pinAll(['standup'], pinned: true);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('standup')), findsOneWidget);
+    expectHeadingInView(tester);
+
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+    expectHeadingInView(tester);
+
+    await tester.tap(find.byKey(const ValueKey('sidebar-view-all-pinned')));
+    await tester.pumpAndSettle();
+    expect(find.byType(NoteListRowFace), findsNWidgets(3));
+  }, variant: macOS);
+
+  testWidgets('turning Pinned on with the list scrolled opens it at its top, '
+      'under Pinned', (tester) async {
+    await home(tester);
+    await tester.tap(find.byKey(const ValueKey('day-date-day-2026-11-18')));
+    await tester.pumpAndSettle();
+    expect(heading, findsNothing);
+
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+    expectHeadingInView(tester);
+  }, variant: macOS);
+
+  testWidgets('pinning or unpinning a note keeps the list where it was', (
+    tester,
+  ) async {
+    final app = TimelineApp()..sample();
+    app.store.data['pinnedNoteIds.v1'] = ['quote'];
+    app.store.data['pinnedShown.v1'] = true;
+    await home(tester, again: app);
+    final list = find
+        .ancestor(of: heading, matching: find.byType(Scrollable))
+        .first;
+    final scrollable = tester.state<ScrollableState>(list);
+    await tester.drag(list, const Offset(0, -600));
+    await tester.pumpAndSettle();
+    expect(scrollable.position.pixels, greaterThan(0));
+
+    app.notes.pinAll(['quote'], pinned: false);
+    await tester.pumpAndSettle();
+    expect(scrollable.mounted, isTrue);
+    expect(scrollable.position.pixels, greaterThan(0));
+    app.notes.pinAll(['quote'], pinned: true);
+    await tester.pumpAndSettle();
+    expect(scrollable.mounted, isTrue);
+    expect(scrollable.position.pixels, greaterThan(0));
+  }, variant: macOS);
+
+  testWidgets('Kapy AI opening a day whose earliest note is pinned brings '
+      'the day to the top, with Pinned and its heading left above', (
+    tester,
+  ) async {
+    final app = TimelineApp()..sample();
+    app.store.data['pinnedNoteIds.v1'] = ['quote', 'keys', 'launch'];
+    app.store.data['pinnedShown.v1'] = true;
+    await home(tester, again: app);
+    expectHeadingInView(tester);
+
+    app.ai.host!.openDay(DateTime(2026, 11, 18));
+    await tester.pumpAndSettle();
+    final day = find.byKey(const ValueKey('day-date-day-2026-11-18'));
+    final list = tester.getRect(
+      find.ancestor(of: day, matching: find.byType(Scrollable)).first,
+    );
+    expect(tester.getRect(day).top - list.top, moreOrLessEquals(3, epsilon: 1));
+    expect(tester.widget<Sidebar>(find.byType(Sidebar)).revealId, 'gym');
+  }, variant: macOS);
+
   testWidgets('a search of the list shows the pinned notes it matches while '
       'Pinned is put away', (tester) async {
     final notes = NotesStore(MemoryStore());
