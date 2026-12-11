@@ -88,6 +88,7 @@ import 'share_dialog.dart';
 import '../data/shortcut_prefs.dart';
 import '../data/store_updates.dart';
 import '../data/task_folds.dart';
+import '../data/task_index.dart' show wordsDigest;
 import '../data/update_checker.dart';
 import '../data/writing_streak.dart';
 import '../images/camera_capture.dart';
@@ -648,6 +649,20 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       library: tasks,
       canEdit: _canEditNote,
       now: widget.notes.now,
+    ),
+    null => null,
+  };
+
+  /// The times a note's open tasks have, for its editor to draw after
+  /// their words.
+  late final NoteTaskTimes? _noteTaskTimes = switch (_taskController) {
+    final tasks? => (
+      changes: tasks,
+      of: (noteId) => {
+        for (final item in tasks.read().open)
+          if (item.entry.time.v case final time? when item.note.id == noteId)
+            wordsDigest(item.words): time,
+      },
     ),
     null => null,
   };
@@ -8774,6 +8789,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           onSlashCommandChosen: (command) =>
               widget.prefs.lastSlashCommand = command.name,
           now: widget.notes.now,
+          taskTimes: _noteTaskTimes,
           shortcuts: widget.shortcuts,
           spellCheckEnabled: widget.prefs.spellCheckEnabled,
           markdownEnabled: widget.prefs.markdownEnabled,
@@ -8890,6 +8906,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           onSlashCommandChosen: (command) =>
               widget.prefs.lastSlashCommand = command.name,
           now: widget.notes.now,
+          taskTimes: _noteTaskTimes,
           shortcuts: widget.shortcuts,
           spellCheckEnabled: widget.prefs.spellCheckEnabled,
           markdownEnabled: widget.prefs.markdownEnabled,

@@ -1,0 +1,235 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:kapy_notes/calc/engine.dart';
+import 'package:kapy_notes/calc/highlight.dart';
+import 'package:kapy_notes/core/editor_font.dart';
+import 'package:kapy_notes/core/platform.dart';
+import 'package:kapy_notes/core/region_time.dart';
+import 'package:kapy_notes/core/theme.dart';
+import 'package:kapy_notes/data/local_store.dart';
+import 'package:kapy_notes/data/shortcut_prefs.dart';
+import 'package:kapy_notes/data/task_index.dart';
+import 'package:kapy_notes/ui/editor/note_editor.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'support/note_driver.dart';
+import 'test_fonts.dart';
+
+class _MemoryStore extends LocalStore {
+  _MemoryStore() : super(fileName: 'task-time-in-editor-test.json');
+
+  @override
+  Future<void> load() async {}
+
+  @override
+  Future<void> flush() async {}
+
+  @override
+  void put(String key, Object? value) => data[key] = value;
+}
+
+/// The times the tasks have, by their words, and a tell when they change.
+class _Times extends ChangeNotifier {
+  _Times(this.byWords);
+
+  Map<String, TaskTime> byWords;
+  int asked = 0;
+
+  Map<String, TaskTime> of(String noteId) {
+    asked++;
+    return {
+      for (final MapEntry(key: words, value: time) in byWords.entries)
+        wordsDigest(words): time,
+    };
+  }
+
+  void set(Map<String, TaskTime> next) {
+    byWords = next;
+    notifyListeners();
+  }
+
+  void tell() => notifyListeners();
+}
+
+/// Fri 21 Nov 2025, 9:00.
+final _now = DateTime(2025, 11, 21, 9);
+final _friday = DateTime(2025, 11, 21);
+final _tuesday = DateTime(2025, 11, 25);
+
+void main() {
+  setUpAll(loadTestFonts);
+  setUp(() => AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS);
+  tearDown(() {
+    AppPlatform.debugTargetPlatformOverride = null;
+    RegionTime.current.value = const RegionTime();
+  });
+
+  late List<String> saved;
+
+  Future<_Times> pumpNote(
+    WidgetTester tester,
+    String body,
+    Map<String, TaskTime> times,
+  ) async {
+    final engine = CalcEngine(ratesPerUsd: const {'EUR': 0.86});
+    final source = _Times(times);
+    saved = [];
+    await tester.binding.setSurfaceSize(const Size(900, 560));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: KapyTheme.dark(),
+        home: Scaffold(
+          body: NoteEditor(
+            noteId: 'timed',
+            initialBody: body,
+            initialFormats: const [],
+            resultsVisible: true,
+            writingFont: WritingFont.clean,
+            engine: engine,
+            highlighter: Highlighter(engine.registry),
+            onDocumentChanged: (body, formats, attachments, edit) =>
+                saved.add(body),
+            onSettingsPressed: () {},
+            shortcuts: ShortcutPrefs(_MemoryStore()),
+            now: () => _now,
+            taskTimes: (changes: source, of: source.of),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    return source;
+  }
+
+  Finder timeOn(int line) => find.byKey(ValueKey('task-time-$line'));
+
+  String timeText(WidgetTester tester, int line) =>
+      tester.widget<Text>(timeOn(line)).data!;
+
+  /// Where [words] stop on their row, on the screen.
+  Offset endOf(WidgetTester tester, String words) {
+    final driver = NoteDriver(tester);
+    final text = driver.value.text;
+    final end = text.indexOf(words) + words.length;
+    final caret = driver.caretRect(TextPosition(offset: end));
+    return driver.toGlobal(caret.centerRight);
+  }
+
+  testWidgets("a task's time sits after its words, in the quiet ink, and "
+      'only on tasks that have one', (tester) async {
+    await pumpNote(
+      tester,
+      'Call with Arjun\n☐ Send the deck\n☐ Book a room\n',
+      {'Send the deck': TaskTime(_friday, 15 * 60, alert: false)},
+    );
+
+    expect(timeOn(1), findsOneWidget);
+    expect(timeText(tester, 1), '15:00');
+    expect(timeOn(2), findsNothing);
+
+    final words = endOf(tester, 'Send the deck');
+    final time = tester.getRect(timeOn(1));
+    expect(time.left, greaterThan(words.dx));
+    expect(time.left - words.dx, lessThan(24));
+    expect((time.center.dy - words.dy).abs(), lessThan(4));
+
+    final context = tester.element(timeOn(1));
+    expect(
+      tester.widget<Text>(timeOn(1)).style?.color,
+      context.palette.textSecondary,
+    );
+  });
+
+  testWidgets("a task that wraps keeps its time after the words on its last "
+      'row, and its writing the full width', (tester) async {
+    const words =
+        'Book the room for the offsite and ask Nadia which of the two dates '
+        'in March suits the whole team better, then send everyone the '
+        'agenda with the room booked';
+    await pumpNote(tester, 'Plans\n☐ $words\n', {
+      words: TaskTime(_friday, 10 * 60, alert: false),
+    });
+    final driver = NoteDriver(tester);
+    final text = driver.value.text;
+    final first = driver.caretRect(TextPosition(offset: text.indexOf('Book')));
+    final last = endOf(tester, words);
+    expect(driver.toGlobal(first.center).dy, lessThan(last.dy - 4));
+    final time = tester.getRect(timeOn(1));
+    expect(time.left, greaterThan(last.dx));
+    expect(time.left - last.dx, lessThan(24));
+    expect((time.center.dy - last.dy).abs(), lessThan(4));
+  });
+
+  testWidgets("it reads in the region's clock, and a later day by its "
+      'weekday, as Tasks lists it', (tester) async {
+    RegionTime.current.value = const RegionTime(use24Hour: false);
+    await pumpNote(tester, 'Plans\n☐ Send the deck\n☐ Pay rent\n', {
+      'Send the deck': TaskTime(_friday, 15 * 60, alert: true),
+      'Pay rent': TaskTime(_tuesday, 9 * 60, alert: false),
+    });
+    expect(timeText(tester, 1), '3:00 PM');
+    expect(timeText(tester, 2), 'Tue 9:00 AM');
+  });
+
+  testWidgets('a done task shows no time', (tester) async {
+    await pumpNote(tester, 'Plans\n☑ Send the deck\n', {
+      'Send the deck': TaskTime(_friday, 15 * 60, alert: false),
+    });
+    expect(timeOn(1), findsNothing);
+  });
+
+  testWidgets('the time is never in the text: typing in the task keeps it '
+      'beside the words, and what is saved holds only the words', (
+    tester,
+  ) async {
+    final times = await pumpNote(tester, 'Plans\n☐ Send the deck\n', {
+      'Send the deck': TaskTime(_friday, 15 * 60, alert: false),
+    });
+    final driver = NoteDriver(tester);
+    expect(driver.value.text, 'Plans\n☐ Send the deck\n');
+
+    await tester.enterNote('Plans\n☐ Send the deck to Arjun\n');
+    await tester.pumpAndSettle();
+    expect(timeOn(1), findsOneWidget, reason: 'kept while the tasks catch up');
+    expect(saved.last, 'Plans\n☐ Send the deck to Arjun\n');
+    expect(saved.any((body) => body.contains('15:00')), isFalse);
+
+    final words = endOf(tester, 'Send the deck to Arjun');
+    expect(tester.getRect(timeOn(1)).left, greaterThan(words.dx));
+
+    times.set({
+      'Send the deck to Arjun': TaskTime(_friday, 16 * 60, alert: false),
+    });
+    await tester.pumpAndSettle();
+    expect(timeText(tester, 1), '16:00');
+    expect(driver.value.text, 'Plans\n☐ Send the deck to Arjun\n');
+  });
+
+  testWidgets('the time follows its task when a line goes in above it, and '
+      'goes when the task loses it', (tester) async {
+    final times = await pumpNote(tester, 'Plans\n☐ Send the deck\n', {
+      'Send the deck': TaskTime(_friday, 15 * 60, alert: false),
+    });
+    await tester.enterNote('Plans\nBefore the call\n☐ Send the deck\n');
+    await tester.pumpAndSettle();
+    expect(timeOn(1), findsNothing);
+    expect(timeText(tester, 2), '15:00');
+
+    times.set({});
+    await tester.pumpAndSettle();
+    expect(timeOn(2), findsNothing);
+  });
+
+  testWidgets('a tell that changes no time draws nothing again', (
+    tester,
+  ) async {
+    final times = await pumpNote(tester, 'Plans\n☐ Send the deck\n', {
+      'Send the deck': TaskTime(_friday, 15 * 60, alert: false),
+    });
+    final before = tester.widget<Text>(timeOn(1));
+    times.tell();
+    await tester.pump();
+    expect(times.asked, greaterThan(1));
+    expect(identical(tester.widget<Text>(timeOn(1)), before), isTrue);
+  });
+}
