@@ -33,7 +33,6 @@ extension _KapyAiSection on _SettingsDialogState {
             'Answers from your notes in a panel beside the page',
             value: ai.enabled,
             onChanged: (value) => ai.enabled = value,
-            byDefault: true,
             keys: keys,
             keywords: [
               'ai',
@@ -195,7 +194,6 @@ extension _KapyAiSection on _SettingsDialogState {
               'answers',
           value: memories.on,
           onChanged: (value) => memories.on = value,
-          byDefault: true,
           keywords: ['Memory', 'remember', 'memories', 'forget', 'personal'],
         ),
         _Setting(

@@ -772,6 +772,9 @@ class _SettingsDialogState extends State<SettingsDialog>
 
   /// A switch. [about] is what a search result says of it, since the row is
   /// one line; [keys] is the shortcut that does the same, said at its end.
+  /// [byDefault] gives it ↺ while it's off its default. Leave it out for a
+  /// choice about what leaves the device, so turning sharing off never looks
+  /// like something to put right.
   _Setting _toggle(
     String id,
     String title,

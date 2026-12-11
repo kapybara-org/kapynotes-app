@@ -113,8 +113,11 @@ Future<void> _open(
   CloudAccess? cloudAccess,
   NoteNamer? namer,
   KapyAi? kapyAi,
+  bool asSheet = false,
 }) async {
-  tester.view.physicalSize = const Size(1000, 820);
+  tester.view.physicalSize = asSheet
+      ? const Size(390, 844)
+      : const Size(1000, 820);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
   await tester.pumpWidget(
@@ -132,6 +135,7 @@ Future<void> _open(
           namer: namer,
           kapyAi: kapyAi,
           section: section,
+          asSheet: asSheet,
         ),
       ),
     ),
@@ -196,6 +200,7 @@ void main() {
       WidgetTester tester,
       String microphone, {
       KapyAi? kapyAi,
+      bool asSheet = false,
     }) async {
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .setMockMethodCallHandler(
@@ -212,7 +217,12 @@ void main() {
         () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
             .setMockMethodCallHandler(channel, null),
       );
-      await _open(tester, section: SettingsSection.general, kapyAi: kapyAi);
+      await _open(
+        tester,
+        section: asSheet ? null : SettingsSection.general,
+        kapyAi: kapyAi,
+        asSheet: asSheet,
+      );
     }
 
     final action = find.byKey(const ValueKey('suggestion-microphone-action'));
@@ -267,6 +277,26 @@ void main() {
       expect(dot, findsNothing);
       expect(
         find.descendant(of: general, matching: find.text('1')),
+        findsNothing,
+      );
+    });
+
+    testWidgets("on a phone's list the suggestion carries the dot itself, and "
+        'General, which no longer holds it, counts nothing', (tester) async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
+      await openWith(tester, 'denied', asSheet: true);
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('suggestion-microphone')),
+          matching: find.byKey(const ValueKey('settings-attention-dot')),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('settings-section-general')),
+          matching: find.text('1'),
+        ),
         findsNothing,
       );
     });
@@ -434,6 +464,15 @@ void main() {
       expect(result, findsOneWidget);
       expect(find.descendant(of: result, matching: reset), findsNothing);
       expect(dot, findsNothing);
+    });
+
+    testWidgets('a choice about what leaves the device has no ↺, so turning '
+        'sharing off never looks like something to undo', (tester) async {
+      prefs.shareUsageCounts = false;
+      await _open(tester, section: SettingsSection.privacy);
+      final row = find.byKey(const ValueKey('share-usage-counts'));
+      await tester.ensureVisible(row);
+      expect(find.descendant(of: row, matching: reset), findsNothing);
     });
 
     testWidgets('a shortcut given other keys keeps its own reset, and its '

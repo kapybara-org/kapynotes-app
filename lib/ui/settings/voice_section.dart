@@ -735,7 +735,6 @@ extension _VoiceSection on _SettingsDialogState {
                 : null,
             value: prefs.summarize,
             onChanged: (value) => prefs.summarize = value,
-            byDefault: true,
             keywords: ['summarise', 'summarize', 'recording', 'voice note'],
           ),
           if (deviceSummariesPossible)

@@ -181,6 +181,11 @@ void main() {
     final dot = find.byKey(const ValueKey('settings-attention-dot'));
     await _pump(tester, TargetPlatform.iOS, store, updates);
     expect(find.descendant(of: _about, matching: dot), findsOneWidget);
+    // The dot stands for the words, which don't fit beside it.
+    expect(
+      find.descendant(of: _about, matching: find.text('Update available')),
+      findsNothing,
+    );
 
     await _tap(tester, _about);
     expect(find.descendant(of: _release, matching: dot), findsOneWidget);
@@ -191,6 +196,21 @@ void main() {
     await _tap(tester, _about);
     expect(find.text('Version 1.35.5 is out'), findsOneWidget);
     expect(dot, findsNothing);
+  });
+
+  testWidgets('the list follows the store: the dot goes as soon as the update '
+      'is seen anywhere', (tester) async {
+    final store = _Store();
+    final updates = fakeStoreUpdates(
+      store,
+      releases: aboutReleases(),
+      answer: () async => const StoreOffer(version: '1.35.5'),
+    );
+    await _pump(tester, TargetPlatform.iOS, store, updates);
+    expect(_aboutDot, findsOneWidget);
+    updates.markSeen();
+    await tester.pumpAndSettle();
+    expect(_aboutDot, findsNothing);
   });
 
   testWidgets('the App Store button opens the App Store, or its page on the '
