@@ -320,16 +320,20 @@ class _TimeZoneOption extends StatelessWidget {
 /// it. On a phone they sit under the name and scroll sideways, the last one
 /// peeking past the card's edge.
 class _PictureRow extends StatelessWidget {
-  const _PictureRow({required this.title, required this.choices});
+  const _PictureRow({required this.title, required this.choices, this.onReset});
 
   final String title;
   final Widget choices;
+
+  /// See [SettingsRow.onReset].
+  final VoidCallback? onReset;
 
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
     final inset = SettingsMetrics.inset;
     const ring = _PictureChoices.ring;
+    final onReset = this.onReset;
     final name = Text(
       title,
       style: chromeStyle(
@@ -346,8 +350,13 @@ class _PictureRow extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Padding(
-              padding: const EdgeInsets.only(left: ring),
-              child: name,
+              padding: EdgeInsets.only(left: ring, right: inset - ring),
+              child: Row(
+                children: [
+                  Expanded(child: name),
+                  if (onReset != null) SettingsResetButton(onPressed: onReset),
+                ],
+              ),
             ),
             const SizedBox(height: 10 - ring),
             SingleChildScrollView(
@@ -365,6 +374,10 @@ class _PictureRow extends StatelessWidget {
         children: [
           Expanded(child: name),
           SizedBox(width: SettingsMetrics.gap),
+          if (onReset != null) ...[
+            SettingsResetButton(onPressed: onReset),
+            const SizedBox(width: 4),
+          ],
           Flexible(
             flex: 3,
             child: Align(

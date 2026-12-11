@@ -329,7 +329,7 @@ class SettingsDialog extends StatefulWidget {
 /// One setting: the row a page draws, and the entry a search finds.
 ///
 /// Written once so the two cannot drift apart, and so whether it has moved
-/// off its default is decided in one place too.
+/// off its default, and how to put it back, is decided in one place too.
 class _Setting {
   const _Setting(
     this.id,
@@ -338,7 +338,7 @@ class _Setting {
     this.about,
     this.keywords = const [],
     this.value,
-    this.changed = false,
+    this.reset,
     this.control,
     this.wide = false,
     this.onTap,
@@ -361,7 +361,10 @@ class _Setting {
 
   /// What it is set to, in a word, for a search result.
   final String? value;
-  final bool changed;
+
+  /// Puts it back to its default, and so marks it as moved off it. Null
+  /// while it is at its default.
+  final VoidCallback? reset;
   final Widget? control;
   final bool wide;
   final VoidCallback? onTap;
@@ -384,6 +387,7 @@ class _Setting {
           wide: wide,
           onTap: onTap,
           destructive: destructive,
+          onReset: reset,
         ),
   );
 }
@@ -779,7 +783,9 @@ class _SettingsDialogState extends State<SettingsDialog>
     String? keys,
     List<String> keywords = const [],
   }) {
-    final changed = byDefault != null && value != byDefault;
+    final reset = byDefault != null && value != byDefault && onChanged != null
+        ? () => onChanged(byDefault)
+        : null;
     return _Setting(
       id,
       title,
@@ -787,16 +793,22 @@ class _SettingsDialogState extends State<SettingsDialog>
       about: about,
       keywords: keywords,
       value: value ? 'On' : 'Off',
-      changed: changed,
+      reset: reset,
       row: SettingsToggleRow(
         title: title,
         subtitle: subtitle,
         value: value,
         onChanged: onChanged,
         keys: keys,
+        onReset: reset,
       ),
     );
   }
+
+  /// What puts a setting at [value] back to [byDefault], or null while it
+  /// is there already.
+  VoidCallback? _resetTo<T>(T value, T byDefault, ValueSetter<T> set) =>
+      value == byDefault ? null : () => set(byDefault);
 
   /// A row whose value opens a list to pick from: a pop-up button beside a
   /// pointer, the value and a chevron on a phone, where the whole row taps.
@@ -809,7 +821,7 @@ class _SettingsDialogState extends State<SettingsDialog>
     String? subtitle,
     String? hint,
     Widget? leading,
-    bool changed = false,
+    VoidCallback? reset,
     List<String> keywords = const [],
     Key? buttonKey,
   }) {
@@ -821,7 +833,7 @@ class _SettingsDialogState extends State<SettingsDialog>
       about: about,
       keywords: keywords,
       value: value,
-      changed: changed,
+      reset: reset,
       wide: !touch,
       onTap: touch ? onPressed : null,
       control: touch
@@ -1480,7 +1492,6 @@ class _SettingsDialogState extends State<SettingsDialog>
     keywords: setting.keywords,
     description: setting.description,
     value: setting.value,
-    changed: setting.changed,
   );
 
   /// Everything a search can reach: every row of every page, read from the
@@ -1590,6 +1601,7 @@ class _SettingsDialogState extends State<SettingsDialog>
             ?widget.cloudAccess,
             ?widget.localModels,
             ?widget.updates,
+            ?widget.storeUpdates,
             ?_kapyAi,
             ?widget.namer,
           ]),
@@ -1689,10 +1701,6 @@ class _SettingsDialogState extends State<SettingsDialog>
           : null,
       counts: _sectionCounts,
       onSelect: _selectFromRail,
-      changed: {
-        for (final entry in _searchIndex())
-          if (entry.changed) entry.section,
-      },
       body: body,
       footer:
           updates != null &&
@@ -1833,16 +1841,24 @@ class _SettingsDialogState extends State<SettingsDialog>
     return true;
   }
 
-  /// What the sidebar counts beside a section: suggestions waiting in
-  /// General, an update ready in About, and invitations in Sharing, which
-  /// is the one drawn as a badge.
+  /// What needs the person in each section, which the list marks beside
+  /// it: suggestions waiting in General, an update ready in About, a key
+  /// Kapy AI can no longer use, and invitations in Sharing. Each is a row
+  /// that wears the same mark inside, and goes once it's done.
   Map<SettingsSection, int> get _sectionCounts => {
     SettingsSection.general: _suggestions().length,
-    if ((widget.updates?.hasUpdate ?? false) || widget.updates?.staged != null)
-      SettingsSection.about: 1,
-    if (widget.storeUpdates?.updateUnseen ?? false) SettingsSection.about: 1,
+    if (_updateNeedsYou) SettingsSection.about: 1,
+    if (_kapyAi?.accounts.any(kapyAccountNeedsYou) ?? false)
+      SettingsSection.kapyAi: 1,
     SettingsSection.sharing: _waitingInvites,
   };
+
+  /// An update ready to download or install, or a new version in the store
+  /// not yet looked at.
+  bool get _updateNeedsYou =>
+      (widget.updates?.hasUpdate ?? false) ||
+      widget.updates?.staged != null ||
+      (widget.storeUpdates?.updateUnseen ?? false);
 
   /// Invitations waiting for an answer. None on Free, where sharing waits
   /// for Pro and the sidebar shows no count.
@@ -1995,6 +2011,8 @@ class _SettingsDialogState extends State<SettingsDialog>
         ),
     ].where((group) => group.shown.isNotEmpty).toList();
     final suggestions = _suggestionsGroup();
+    // The suggestions sit on this list itself rather than in General.
+    final counts = {..._sectionCounts}..remove(SettingsSection.general);
     return [
       if (widget.account case final account?) ...[
         _PhoneAccountCard(
@@ -2020,7 +2038,7 @@ class _SettingsDialogState extends State<SettingsDialog>
                 key: ValueKey('settings-section-${section.name}'),
                 section: section,
                 value: _phoneSectionValue(section),
-                badge: section == SettingsSection.sharing ? _waitingInvites : 0,
+                count: counts[section] ?? 0,
                 onTap: () => _openSheetSection(section),
               ),
           ],
@@ -2057,10 +2075,10 @@ class _SettingsDialogState extends State<SettingsDialog>
           ? '${widget.layoutPrefs.appearance.label} · '
                 '${widget.layoutPrefs.theme.label}'
           : widget.layoutPrefs.appearance.label,
+    // A new version is the dot beside About, with the words under the list.
     SettingsSection.about =>
-      (widget.storeUpdates?.updateUnseen ?? false)
-          ? 'Update available'
-          : widget.layoutPrefs.showWhatsNew(_version)
+      !(widget.storeUpdates?.updateUnseen ?? false) &&
+              widget.layoutPrefs.showWhatsNew(_version)
           ? "What's new"
           : null,
     _ => null,

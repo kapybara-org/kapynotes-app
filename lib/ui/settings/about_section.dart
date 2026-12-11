@@ -235,6 +235,7 @@ class _UpdateRow extends StatelessWidget {
       return SettingsRow(
         title: _title(),
         wide: true,
+        attention: updates.hasUpdate || ready,
         // Beside the words the status takes at most 220; under them, where
         // the row bounds it, whatever the button leaves.
         trailing: LayoutBuilder(
@@ -746,6 +747,11 @@ class _StoreAboutPaneState extends State<_StoreAboutPane> {
   /// arriving while this is open reads the entry it names.
   String? _readFor;
 
+  /// Whether the update was new when it came on screen. Seeing it clears
+  /// the list's dot at once, and its card keeps the dot while it's open, so
+  /// the person still sees which row the dot was for.
+  bool _arrivedUnseen = false;
+
   @override
   void initState() {
     super.initState();
@@ -769,6 +775,7 @@ class _StoreAboutPaneState extends State<_StoreAboutPane> {
     // An update on screen has been seen. After the frame, because the list
     // under this page rebuilds to drop its mark.
     if (updates.updateUnseen) {
+      _arrivedUnseen = true;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) widget.updates.markSeen();
       });
@@ -793,6 +800,7 @@ class _StoreAboutPaneState extends State<_StoreAboutPane> {
               ? 'A new version is out'
               : 'Version $named is out',
           day: note?.date ?? offer.released,
+          attention: _arrivedUnseen,
           note: note,
           storeNotes: offer.notes,
           // Its words wrap rather than overflow at the largest text sizes.
@@ -881,6 +889,7 @@ class _StoreReleaseCard extends StatelessWidget {
     super.key,
     required this.title,
     required this.day,
+    this.attention = false,
     this.latest = false,
     this.note,
     this.storeNotes = '',
@@ -889,6 +898,9 @@ class _StoreReleaseCard extends StatelessWidget {
 
   final String title;
   final String day;
+
+  /// Whether this is the row About's dot in the list points to.
+  final bool attention;
 
   /// Whether the store has nothing newer, which the day's line then says.
   final bool latest;
@@ -944,14 +956,24 @@ class _StoreReleaseCard extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text(
-                title,
-                style: chromeStyle(
-                  size: SettingsMetrics.titleSize,
-                  line: SettingsMetrics.titleLine,
-                  weight: AppWeight.semibold,
-                  color: palette.textPrimary,
-                ),
+              Row(
+                children: [
+                  Flexible(
+                    child: Text(
+                      title,
+                      style: chromeStyle(
+                        size: SettingsMetrics.titleSize,
+                        line: SettingsMetrics.titleLine,
+                        weight: AppWeight.semibold,
+                        color: palette.textPrimary,
+                      ),
+                    ),
+                  ),
+                  if (attention) ...[
+                    const SizedBox(width: 7),
+                    const SettingsAttentionDot(),
+                  ],
+                ],
               ),
               if (subtitle.isNotEmpty)
                 Text(

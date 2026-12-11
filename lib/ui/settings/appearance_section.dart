@@ -27,6 +27,22 @@ extension _AppearanceSection on _SettingsDialogState {
         night.from != const NightTheme().from ||
         night.to != const NightTheme().to;
     const hoursKeywords = ['from', 'bedtime', 'hours', 'time', 'until'];
+    final resetHours = hoursChanged
+        ? () => prefs.nightTheme = night.copyWith(
+            from: const NightTheme().from,
+            to: const NightTheme().to,
+          )
+        : null;
+    final resetAppearance = _resetTo(
+      prefs.appearance,
+      AppearanceMode.system,
+      (mode) => prefs.appearance = mode,
+    );
+    final resetTheme = _resetTo(
+      prefs.theme,
+      AppTheme.riverbank,
+      (theme) => prefs.theme = theme,
+    );
     return [
       _Group(
         null,
@@ -46,9 +62,10 @@ extension _AppearanceSection on _SettingsDialogState {
               'color',
             ],
             value: prefs.appearance.label,
-            changed: prefs.appearance != AppearanceMode.system,
+            reset: resetAppearance,
             row: _PictureRow(
               title: 'Light or dark',
+              onReset: resetAppearance,
               choices: _PictureChoices<AppearanceMode>(
                 options: AppearanceMode.values,
                 selected: prefs.appearance,
@@ -76,9 +93,10 @@ extension _AppearanceSection on _SettingsDialogState {
               for (final theme in AppTheme.values) theme.label,
             ],
             value: prefs.theme.label,
-            changed: prefs.theme != AppTheme.riverbank,
+            reset: resetTheme,
             row: _PictureRow(
               title: 'Theme',
+              onReset: resetTheme,
               choices: _PictureChoices<AppTheme>(
                 options: AppTheme.values,
                 selected: prefs.theme,
@@ -149,7 +167,11 @@ extension _AppearanceSection on _SettingsDialogState {
             'Night theme',
             value: night.theme.label,
             leading: touch ? null : ThemeSwatch(night.theme, size: 11),
-            changed: night.theme != const NightTheme().theme,
+            reset: _resetTo(
+              night.theme,
+              const NightTheme().theme,
+              (theme) => prefs.nightTheme = night.copyWith(theme: theme),
+            ),
             buttonKey: const ValueKey('night-theme-button'),
             keywords: ['bedtime', 'evening'],
             onPressed: () => unawaited(_chooseNightTheme()),
@@ -159,7 +181,7 @@ extension _AppearanceSection on _SettingsDialogState {
               'night-hours-setting',
               'Hours',
               value: hours,
-              changed: hoursChanged,
+              reset: resetHours,
               buttonKey: const ValueKey('night-hours-button'),
               keywords: hoursKeywords,
               onPressed: () => unawaited(_chooseNightHours()),
@@ -170,7 +192,7 @@ extension _AppearanceSection on _SettingsDialogState {
               'Hours',
               keywords: hoursKeywords,
               value: hours,
-              changed: hoursChanged,
+              reset: resetHours,
               control: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
@@ -216,7 +238,11 @@ extension _AppearanceSection on _SettingsDialogState {
               'larger',
             ],
             value: prefs.appTextSize.label,
-            changed: prefs.appTextSize != AppTextSize.standard,
+            reset: _resetTo(
+              prefs.appTextSize,
+              AppTextSize.standard,
+              (size) => prefs.appTextSize = size,
+            ),
             control: touch
                 ? _textSizeStepper(prefs)
                 : _TextSizeChoice(
@@ -238,7 +264,7 @@ extension _AppearanceSection on _SettingsDialogState {
                 'text size',
               ],
               value: zoomPercent,
-              changed: zoom != 1,
+              reset: zoom != 1 ? prefs.resetZoom : null,
               control: SettingsStepper(
                 label: zoomPercent,
                 onDecrease: zoom > LayoutPrefs.zoomLevels.first
@@ -269,7 +295,9 @@ extension _AppearanceSection on _SettingsDialogState {
               'opacity',
             ],
             value: prefs.transparencyEnabled ? 'On' : 'Off',
-            changed: prefs.transparencyEnabled,
+            reset: prefs.transparencyEnabled
+                ? () => prefs.transparencyEnabled = false
+                : null,
             wide: true,
             control: _TransparencySlider(
               value: transparency,

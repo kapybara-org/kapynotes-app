@@ -264,11 +264,11 @@ void main() {
     });
   });
 
-  testWidgets('a downloaded update counts on About from every other page', (
-    tester,
-  ) async {
+  testWidgets('a downloaded update puts a dot beside About from every other '
+      'page, and on the update row inside', (tester) async {
     final store = _MemoryStore();
     final (checker, _) = await _readyChecker(store);
+    final dot = find.byKey(const ValueKey('settings-attention-dot'));
     for (final section in [
       SettingsSection.general,
       SettingsSection.appearance,
@@ -279,12 +279,21 @@ void main() {
       expect(
         find.descendant(
           of: find.byKey(const ValueKey('settings-section-about')),
-          matching: find.text('1'),
+          matching: dot,
         ),
         findsOneWidget,
         reason: 'on ${section.name}',
       );
     }
+    await tester.tap(find.byKey(const ValueKey('settings-section-about')));
+    await tester.pumpAndSettle();
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('update-row')),
+        matching: dot,
+      ),
+      findsOneWidget,
+    );
   });
 
   testWidgets('a downloaded update is one button that installs it', (

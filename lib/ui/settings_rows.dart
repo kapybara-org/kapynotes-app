@@ -346,7 +346,7 @@ class SettingsRowCopy extends StatelessWidget {
     this.subtitleColor,
     this.titleWeight = AppWeight.regular,
     this.maxSubtitleLines = 2,
-    this.changed = false,
+    this.attention = false,
   });
 
   final String title;
@@ -358,8 +358,9 @@ class SettingsRowCopy extends StatelessWidget {
   /// Regular for a setting; medium for a suggestion, which leads its card.
   final double titleWeight;
 
-  /// Marks the setting as moved off its default.
-  final bool changed;
+  /// Marks the row as the one that needs the person, as its section's dot
+  /// in the list says.
+  final bool attention;
 
   @override
   Widget build(BuildContext context) {
@@ -380,12 +381,12 @@ class SettingsRowCopy extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
-        if (changed)
+        if (attention)
           Row(
             children: [
               Flexible(child: name),
               const SizedBox(width: 7),
-              const SettingsChangedDot(),
+              const SettingsAttentionDot(),
             ],
           )
         else
@@ -409,18 +410,19 @@ class SettingsRowCopy extends StatelessWidget {
   }
 }
 
-/// The quiet dot beside a setting that is no longer at its default.
-class SettingsChangedDot extends StatelessWidget {
-  const SettingsChangedDot({super.key});
+/// The dot for something that needs the person: beside a section in the
+/// list, and beside the row in it that needs them. It goes once that's done.
+class SettingsAttentionDot extends StatelessWidget {
+  const SettingsAttentionDot({super.key});
 
   @override
   Widget build(BuildContext context) => DecoratedBox(
-    key: const ValueKey('settings-changed-dot'),
+    key: const ValueKey('settings-attention-dot'),
     decoration: BoxDecoration(
-      color: context.palette.textTertiary,
+      color: context.palette.accent,
       shape: BoxShape.circle,
     ),
-    child: const SizedBox.square(dimension: 5),
+    child: const SizedBox.square(dimension: 6),
   );
 }
 
@@ -437,6 +439,8 @@ class SettingsRow extends StatelessWidget {
     this.below,
     this.onTap,
     this.destructive = false,
+    this.attention = false,
+    this.onReset,
   });
 
   final String title;
@@ -458,6 +462,13 @@ class SettingsRow extends StatelessWidget {
 
   /// Red words, for an action that deletes or can't be undone. It asks first.
   final bool destructive;
+
+  /// Whether this is the row its section's dot in the list points to.
+  final bool attention;
+
+  /// Puts the setting back to its default. Non-null only while it's off its
+  /// default, so its button also says the setting was changed.
+  final VoidCallback? onReset;
 
   /// A [wide] control goes under the words in a row narrower than 420. Other
   /// rows measure nothing, so a dialog can still ask them their size.
@@ -481,7 +492,17 @@ class SettingsRow extends StatelessWidget {
         value is SettingsValue &&
         value.label.isNotEmpty;
     final subtitle = valueBelow ? value.label : this.subtitle;
-    final control = valueBelow ? null : trailing;
+    final end = valueBelow ? null : trailing;
+    final onReset = this.onReset;
+    final control = onReset == null
+        ? end
+        : Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              SettingsResetButton(onPressed: onReset),
+              if (end != null) ...[const SizedBox(width: 4), end],
+            ],
+          );
     final below = this.below;
     final leading = this.leading;
     final stacked = below != null || (under && control != null);
@@ -507,6 +528,7 @@ class SettingsRow extends StatelessWidget {
                   title: title,
                   subtitle: subtitle,
                   titleColor: destructive ? danger : null,
+                  attention: attention,
                 ),
               ),
               if (!under && control != null) ...[
@@ -567,6 +589,7 @@ class SettingsToggleRow extends StatelessWidget {
     this.subtitle,
     this.keys,
     this.trailing,
+    this.onReset,
   });
 
   final String title;
@@ -578,6 +601,9 @@ class SettingsToggleRow extends StatelessWidget {
   /// What goes before the switch besides keys: a state such as "Found".
   final Widget? trailing;
 
+  /// Flips the switch back to its default; see [SettingsRow.onReset].
+  final VoidCallback? onReset;
+
   @override
   Widget build(BuildContext context) {
     final onChanged = this.onChanged;
@@ -586,6 +612,7 @@ class SettingsToggleRow extends StatelessWidget {
     final row = SettingsRow(
       title: title,
       subtitle: subtitle,
+      onReset: onReset,
       trailing: Row(
         mainAxisSize: MainAxisSize.min,
         children: [

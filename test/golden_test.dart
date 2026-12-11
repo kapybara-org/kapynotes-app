@@ -2779,7 +2779,7 @@ void main() {
             expect(
               find.descendant(
                 of: find.byKey(const ValueKey('settings-section-about')),
-                matching: find.text('Update available'),
+                matching: find.byKey(const ValueKey('settings-attention-dot')),
               ),
               waiting ? findsOneWidget : findsNothing,
             );
