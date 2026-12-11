@@ -13,7 +13,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/app.dart';
 import 'package:kapy_notes/core/appearance.dart';
 import 'package:kapy_notes/core/iconography.dart';
-import 'package:kapy_notes/core/region_time.dart';
 import 'package:kapy_notes/data/layout_prefs.dart';
 import 'package:kapy_notes/data/local_store.dart';
 import 'package:kapy_notes/data/note_days.dart';
@@ -23,6 +22,8 @@ import 'package:kapy_notes/data/shortcut_prefs.dart';
 import 'package:kapy_notes/ui/notes_list.dart' show NoteListRowFace;
 import 'package:kapy_notes/ui/reminders/reminder_notices.dart'
     show ReminderIcons;
+import 'package:kapy_notes/ui/reminders/reminder_time.dart'
+    show minuteTime, reminderWhen;
 import 'package:kapy_notes/ui/sidebar.dart' show NoteRow;
 import 'package:material_ui/material_ui.dart';
 
@@ -61,8 +62,6 @@ void main() {
 
   testWidgets('a time set with Remind me on and off shows in the info line '
       'and the list', (tester) async {
-    RegionTime.current.value = const RegionTime(use24Hour: true);
-    addTearDown(() => RegionTime.current.value = const RegionTime());
     final store = _MemoryStore();
     store.data[Onboarding.storeKey] = Onboarding.welcomeRevision;
     store.data['notes.v1'] = [
@@ -109,6 +108,10 @@ void main() {
       await tester.pumpAndSettle();
     }
 
+    // Times read as the device writes them, as the app reads its region at
+    // launch: 15:00, or 3:00 PM on a 12-hour phone.
+    String three() => minuteTime(15 * 60);
+    String six() => minuteTime(18 * 60);
     final mark = find.byKey(const ValueKey('note-time'));
     Finder bellIn(Finder of) =>
         find.descendant(of: of, matching: findKapyIcon(ReminderIcons.bell));
@@ -124,28 +127,41 @@ void main() {
     expect(find.byKey(const ValueKey('when-sheet')), findsOneWidget);
     await tap(find.byKey(const ValueKey('when-time-900')));
     await shot('p1-remind-me');
-    await tap(find.byKey(const ValueKey('when-save')));
+    await tester.tap(find.byKey(const ValueKey('when-save')));
 
-    // P2: the toast, and the bell and time in the info line.
-    expect(find.byKey(const ValueKey('when-sheet')), findsNothing);
-    expect(find.text('Reminder set for today at 15:00'), findsOneWidget);
+    // P2: the toast, and the bell and time in the info line. On a device a
+    // plain toast drains away in three seconds, and settling would wait for
+    // that, so the toast is looked for as the sheet goes.
+    final sheet = find.byKey(const ValueKey('when-sheet'));
+    final toast = find.text(
+      'Reminder set for '
+      '${reminderWhen(_now, 15 * 60, today: _now, midSentence: true)}',
+    );
+    final clock = Stopwatch()..start();
+    while ((sheet.evaluate().isNotEmpty || toast.evaluate().isEmpty) &&
+        clock.elapsed < const Duration(seconds: 2)) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    expect(sheet, findsNothing);
+    expect(toast, findsOneWidget);
     expect(days.timeOf('arjun')?.alert, isTrue);
     expect(
-      find.descendant(of: mark, matching: find.text('15:00')),
+      find.descendant(of: mark, matching: find.text(three())),
       findsOneWidget,
     );
     expect(bellIn(mark), findsOneWidget);
     await shot('p2-reminder-set');
     final close = find.byKey(const ValueKey('toast-close'));
-    if (close.evaluate().isNotEmpty) await tap(close);
+    if (close.evaluate().isNotEmpty) await tester.tap(close);
+    await tester.pumpAndSettle();
 
     // P4: home's row shows the time to come, with a grey bell.
     await tap(find.byKey(const ValueKey('note-back')));
-    expect(dateOf('arjun'), '15:00');
+    expect(dateOf('arjun'), three());
     final marked = find.byKey(const ValueKey('note-row-time'));
     expect(marked, findsOneWidget);
     expect(
-      find.descendant(of: marked, matching: find.text('15:00')),
+      find.descendant(of: marked, matching: find.text(three())),
       findsOneWidget,
     );
     expect(bellIn(marked), findsOneWidget);
@@ -161,15 +177,15 @@ void main() {
     expect(find.textContaining('Reminder set'), findsNothing);
     expect(days.timeOf('ideas')?.alert, isFalse);
     expect(
-      find.descendant(of: mark, matching: find.text('18:00')),
+      find.descendant(of: mark, matching: find.text(six())),
       findsOneWidget,
     );
     expect(bellIn(mark), findsNothing);
     await shot('time-without-reminder');
 
     await tap(find.byKey(const ValueKey('note-back')));
-    expect(dateOf('ideas'), '18:00');
-    expect(dateOf('arjun'), '15:00');
+    expect(dateOf('ideas'), six());
+    expect(dateOf('arjun'), three());
     expect(marked, findsNWidgets(2));
     expect(bellIn(marked), findsOneWidget);
     expect(

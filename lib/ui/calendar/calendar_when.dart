@@ -3,8 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../calendar/calendar_agenda.dart';
 import '../../calendar/calendar_times.dart';
 import '../../core/toast.dart';
-import '../reminders/reminder_time.dart';
-import '../reminders/when_picker.dart' show WhenChoice, WhenFor;
+import '../reminders/when_picker.dart';
 import '../reminders/when_route.dart';
 
 /// What When is opened for from the calendar.
@@ -42,96 +41,67 @@ typedef CalendarWhen =
       Rect? anchor,
     });
 
-/// Makes what When's Add chose: a task or a note, named by its title, at its
-/// time. False, having made nothing, when it can't be kept.
-typedef CalendarAdd = Future<bool> Function(WhenChoice choice);
-
-/// When (F08, P1) for [request]: a task's or a note's time set, changed or
-/// removed through [times], or something new added at an empty hour through
-/// [add].
-Future<void> openCalendarWhen(
-  BuildContext context,
-  CalendarWhenFor request, {
+/// The calendar's When: a task's or a note's time set, changed or removed
+/// through [times], and an empty hour's task or note made through [add]
+/// ([addChosen]), on [now]'s clock. A note the free plan has no room for
+/// goes to [noteLimit], which says so as New note does.
+CalendarWhen calendarWhen({
   required CalendarTimes times,
-  required CalendarAdd add,
-  Rect? anchor,
-  DateTime Function()? now,
-}) {
-  final clock = now ?? DateTime.now;
+  required Future<({String? id, NotAdded? why})> Function(WhenChoice choice)
+  add,
+  required VoidCallback noteLimit,
+  required DateTime Function() now,
+}) => (context, request, {anchor}) {
+  CalendarTime timeOf(WhenChoice choice) =>
+      (day: choice.day, minute: choice.minute, alert: choice.alert);
   final overlay = Overlay.of(context, rootOverlay: true);
-  void say(String words, {bool error = false}) =>
-      Toast.showOn(overlay, words, isError: error);
-  ({DateTime day, int minute, bool alert})? shown(CalendarTime? time) =>
-      time == null
-      ? null
-      : (day: time.day, minute: time.minute, alert: time.alert);
+  void full() => Toast.showOn(overlay, noteDayCapMessage, isError: true);
   switch (request) {
     case WhenForTask(:final task):
-      final time = task.time;
       return editTime(
         context,
         kind: WhenFor.task,
         anchor: anchor,
-        now: clock,
-        current: shown(time),
-        set: (choice) => times.setTask(task.item, (
-          day: choice.day,
-          minute: choice.minute,
-          alert: choice.alert,
-        )),
+        now: now,
+        current: task.time,
+        set: (choice) => times.setTask(task.item, timeOf(choice)),
         clear: () => times.setTask(task.item, null),
-        restore: () => times.setTask(task.item, time),
+        restore: () => times.setTask(task.item, task.time),
       );
     case WhenForNote(:final note):
-      final time = note.time;
+      final id = note.note.id;
       return editTime(
         context,
         kind: WhenFor.note,
         anchor: anchor,
-        now: clock,
+        now: now,
         noteDay: note.day,
-        current: shown(time),
+        current: note.time,
         set: (choice) {
-          final saved = times.setNote(note.note.id, choice.day, (
-            day: choice.day,
-            minute: choice.minute,
-            alert: choice.alert,
-          ));
-          if (!saved) {
-            say(
-              "Couldn't give this note a time. 20,000 notes already have a "
-              'day, the most Kapy Notes keeps.',
-              error: true,
-            );
-          }
+          final saved = times.setNote(id, choice.day, timeOf(choice));
+          if (!saved) full();
           return saved;
         },
-        clear: () => times.setNote(note.note.id, note.day, null),
-        restore: () => times.setNote(note.note.id, note.day, time),
+        clear: () => times.setNote(id, note.day, null),
+        restore: () => times.setNote(id, note.day, note.time),
       );
     case WhenForNew(:final day, :final minute):
       return showWhen(
         context,
         kind: WhenFor.added,
         anchor: anchor,
-        now: clock,
-        opensAt: (day: dateOnly(day), minute: minute),
+        now: now,
+        opensAt: (day: day, minute: minute),
         onSave: (choice) async {
-          final title = choice.title?.trim() ?? '';
-          if (title.isEmpty) return;
-          final added = await add(choice);
-          if (!added) {
-            say("Couldn't add it here.", error: true);
-          } else if (choice.alert) {
-            final when = reminderWhen(
-              choice.day,
-              choice.minute,
-              today: dateOnly(clock()),
-              midSentence: true,
-            );
-            say('Reminder set for $when');
+          switch ((await add(choice)).why) {
+            case NotAdded.noteLimit:
+              noteLimit();
+            case NotAdded.dayLimit:
+              full();
+            case NotAdded.unavailable || NotAdded.refused || null:
+              break;
           }
         },
       );
   }
-}
+};

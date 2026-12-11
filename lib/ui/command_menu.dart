@@ -1094,6 +1094,8 @@ class _CommandMenuState extends State<CommandMenu> {
                               ? 'Search drawings'
                               : widget.tasks == null
                               ? 'Search notes'
+                              : widget.meetings != null
+                              ? 'Search notes, tasks and meetings'
                               : 'Search notes and tasks',
                           hintStyle: style.copyWith(
                             color: palette.textTertiary,

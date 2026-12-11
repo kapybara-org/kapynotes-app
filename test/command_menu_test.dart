@@ -1402,6 +1402,17 @@ void main() {
       );
     });
 
+    testWidgets("a phone's field names meetings only while there are some "
+        'to find', (tester) async {
+      await setUpNotes(tester);
+      await pumpMenu(tester, phone: true, meetings: found);
+      expect(find.text('Search notes, tasks and meetings'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+      await pumpMenu(tester, phone: true);
+      expect(find.text('Search notes and tasks'), findsOneWidget);
+      expect(find.textContaining('meetings'), findsNothing);
+    });
+
     testWidgets('with no calendar there is no Meetings group or pill', (
       tester,
     ) async {

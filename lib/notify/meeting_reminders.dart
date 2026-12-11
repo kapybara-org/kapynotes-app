@@ -9,16 +9,16 @@ import 'reminder.dart';
 /// occurrence, its title as the calendar has it, and when it starts.
 typedef UpcomingMeeting = ({String id, String title, DateTime start});
 
-/// The person's calendars, read for the meeting-start reminder. The calendar
-/// reader implements it; nothing here reads a calendar itself.
+/// The person's calendars, read for the meeting-start reminder. The caller
+/// supplies it, and it reads only the window it is asked for, the next 24
+/// hours, never the wider span a calendar view keeps. Nothing here reads a
+/// calendar itself.
 abstract interface class UpcomingMeetings {
-  /// The meetings starting from [from] up to [to], read fresh. Throws when
-  /// the calendars can't be read; the last read then stands.
+  /// The meetings starting from [from] up to [to], read fresh for that window
+  /// alone. Throws when the calendars can't be read; the last read then
+  /// stands.
   Future<List<UpcomingMeeting>> between(DateTime from, DateTime to);
 }
-
-/// What the meeting-start reminder says under a meeting's title.
-const String meetingReminderBody = 'Starting now. Tap to take notes.';
 
 /// "Remind me to take notes when a meeting starts": one reminder per meeting
 /// starting in the next [ahead], for the scheduler to hand over with the
@@ -27,9 +27,14 @@ const String meetingReminderBody = 'Starting now. Tap to take notes.';
 /// The calendars are read only while [isOn] says the switch is on: when it
 /// starts, every [every] while the app runs, on [refresh] (the system's
 /// background refresh, where there is one), and as the switch turns on.
-/// What a read finds is kept in memory alone and replaces the read before
-/// it; turning the switch off drops it. Nothing of it is written anywhere,
-/// synced or sent, and none of it asks for permission.
+/// Each read asks [source], which the caller supplies, for the next [ahead]
+/// alone (24 hours), so the source must read only that window.
+/// What a read finds is kept in memory and replaces the read before it;
+/// turning the switch off drops it. The app writes none of it down, syncs
+/// it or sends it, and none of it asks for permission. The system's
+/// notification store holds each reminder handed to it, title included,
+/// until it goes off or is taken back; Android's backups and device
+/// transfers leave that store out.
 class MeetingReminders extends ChangeNotifier {
   MeetingReminders({
     required this.source,
@@ -56,6 +61,7 @@ class MeetingReminders extends ChangeNotifier {
   List<Reminder> _reminders = const [];
   Timer? _timer;
   bool _started = false;
+  bool _on = false;
   bool _disposed = false;
   int _reads = 0;
 
@@ -72,6 +78,7 @@ class MeetingReminders extends ChangeNotifier {
   Future<void> start() async {
     if (_started || _disposed) return;
     _started = true;
+    _on = _isOn();
     _switchChanges?.addListener(_switched);
     await _follow();
   }
@@ -80,7 +87,13 @@ class MeetingReminders extends ChangeNotifier {
   /// runs.
   Future<void> refresh() => _isOn() ? _read() : Future.value();
 
-  void _switched() => unawaited(_follow());
+  /// Follows the switch as it turns, and nothing else [switchChanges] tells.
+  void _switched() {
+    final on = _isOn();
+    if (on == _on) return;
+    _on = on;
+    unawaited(_follow());
+  }
 
   Future<void> _follow() async {
     _timer?.cancel();
@@ -127,7 +140,7 @@ class MeetingReminders extends ChangeNotifier {
       day: DateTime(start.year, start.month, start.day),
       minute: start.hour * 60 + start.minute,
       title: String.fromCharCodes(title.runes.take(80)),
-      body: meetingReminderBody,
+      body: 'Starting now',
     );
   }
 

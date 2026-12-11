@@ -146,6 +146,11 @@ void removeTime(
   );
 }
 
+/// Why a note can't be given a time, once 20,000 notes have a day.
+const noteDayCapMessage =
+    "Couldn't give this note a time. 20,000 notes already have a day, "
+    'the most Kapy Notes keeps.';
+
 /// When for a note: its time on [days]. [noteDay] is the day the note sits
 /// on, its own or its last edit's.
 Future<void> editNoteTime(
@@ -176,12 +181,7 @@ Future<void> editNoteTime(
         alert: choice.alert,
       );
       if (!saved) {
-        Toast.showOn(
-          overlay,
-          "Couldn't give this note a time. 20,000 notes already have a day, "
-          'the most Kapy Notes keeps.',
-          isError: true,
-        );
+        Toast.showOn(overlay, noteDayCapMessage, isError: true);
       }
       return saved;
     },
@@ -194,35 +194,63 @@ Future<void> editNoteTime(
   );
 }
 
+/// Why [addChosen] made nothing.
+enum NotAdded {
+  /// No title, or nowhere to keep that kind: no tasks or no days.
+  unavailable,
+
+  /// The free plan's notes are all used.
+  noteLimit,
+
+  /// No more notes may be given a day.
+  dayLimit,
+
+  /// The task couldn't be added to its note.
+  refused,
+}
+
 /// Makes what When chose from an empty hour: a task, added where Tasks adds
-/// one and given the time, or a note named by the title, on the day and at
-/// the time. Returns the new task's or note's id, or null, having made
-/// nothing, when there is no title, the task could not be added, or no more
-/// notes may be given a day.
-Future<String?> addChosen(
+/// one, with the time, or a note named by the title, on the day and at the
+/// time. Returns the new task's or note's id, or, having made nothing at
+/// all, why. A note is made only while [canCreateNote] allows one.
+Future<({String? id, NotAdded? why})> addChosen(
   WhenChoice choice, {
-  required TasksController tasks,
+  required TasksController? tasks,
   required NotesStore notes,
-  required NoteDayStore days,
+  required NoteDayStore? days,
+  bool Function()? canCreateNote,
 }) async {
+  const unavailable = (id: null, why: NotAdded.unavailable);
   final title = choice.title?.trim() ?? '';
-  if (title.isEmpty) return null;
+  if (title.isEmpty) return unavailable;
   switch (choice.kind) {
     case WhenFor.task:
-      final id = await tasks.add(title);
-      final item = id == null ? null : tasks.read().byId(id);
-      if (item == null) return null;
-      tasks.setTime(
-        item,
-        TaskTime(choice.day, choice.minute, alert: choice.alert),
+      if (tasks == null) return unavailable;
+      final id = await tasks.add(
+        title,
+        time: TaskTime(choice.day, choice.minute, alert: choice.alert),
       );
-      return id;
+      return id == null
+          ? (id: null, why: NotAdded.refused)
+          : (id: id, why: null);
     case WhenFor.note:
-      if (days.room == 0) return null;
+      if (days == null) return unavailable;
+      if (!(canCreateNote?.call() ?? true)) {
+        return (id: null, why: NotAdded.noteLimit);
+      }
+      if (days.room == 0) return (id: null, why: NotAdded.dayLimit);
       final note = notes.create(body: title);
-      days.setTime(note.id, choice.day, choice.minute, alert: choice.alert);
-      return note.id;
+      if (!days.setTime(
+        note.id,
+        choice.day,
+        choice.minute,
+        alert: choice.alert,
+      )) {
+        notes.delete(note.id);
+        return (id: null, why: NotAdded.dayLimit);
+      }
+      return (id: note.id, why: null);
     case WhenFor.added:
-      return null;
+      return unavailable;
   }
 }

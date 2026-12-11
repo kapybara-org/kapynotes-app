@@ -680,9 +680,10 @@ void main() {
         final long = standup(
           title: 'Plan\u0007 the ${'q' * 100}',
           people: [
+            const MeetingPerson(name: 'Zoë', email: 'zoë@example.com'),
+            const MeetingPerson(name: 'Quote', email: '"q"@x.io'),
             for (var i = 0; i < 10; i++)
               MeetingPerson(name: 'Person $i ${'n' * 40}', email: 'p$i@x.io'),
-            const MeetingPerson(name: 'Zoë', email: 'zoë@example.com'),
             const MeetingPerson(name: '\u0000', email: ''),
           ],
         );

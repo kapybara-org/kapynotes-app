@@ -3,9 +3,9 @@ import 'package:material_ui/material_ui.dart';
 import '../core/region_time.dart';
 
 /// The weekday weeks start on and the clock times are written on, for the
-/// calendar's days and hours: the device's region (RegionTime), with the
-/// language's week where the platform didn't say. The app redraws every
-/// time when the region changes, so [of] follows it.
+/// calendar's days and hours: the region's own, as the rest of the app reads
+/// them ([RegionTime]). The app redraws every time on screen when they
+/// change.
 @immutable
 class CalendarRegion {
   const CalendarRegion({required this.firstWeekday, required this.use24Hour});
@@ -19,14 +19,15 @@ class CalendarRegion {
   /// What a test pins, in place of the device's.
   static CalendarRegion? debugOverride;
 
+  /// The region's week, else the language's, and the region's clock.
   static CalendarRegion of(BuildContext context) {
     final pinned = debugOverride;
     if (pinned != null) return pinned;
-    final region = RegionTime.current.value;
     final first = MaterialLocalizations.of(context).firstDayOfWeekIndex;
     return CalendarRegion(
       firstWeekday:
-          region.firstWeekday ?? (first == 0 ? DateTime.sunday : first),
+          RegionTime.current.value.firstWeekday ??
+          (first == 0 ? DateTime.sunday : first),
       use24Hour: RegionTime.clock24,
     );
   }

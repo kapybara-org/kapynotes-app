@@ -52,6 +52,8 @@ class CalendarActions {
   /// earlier notes with the same people" is on.
   final String? Function(CalendarEvent event)? earlierNoteOf;
 
+  /// Opens When for a task's or a note's time, or an empty hour's new
+  /// task or note.
   final CalendarWhen when;
 }
 

@@ -13,7 +13,7 @@ import 'package:kapy_notes/notify/reminder_scheduler.dart';
 import 'package:kapy_notes/sync/doc_store.dart';
 import 'package:kapy_notes/ui/notes_list.dart';
 import 'package:kapy_notes/ui/reminders/when_route.dart'
-    show addChosen, showWhen;
+    show NotAdded, addChosen, showWhen;
 import 'package:kapy_notes/ui/reminders/when_picker.dart'
     show WhenChoice, WhenFor;
 import 'package:kapy_notes/ui/reminders/reminder_scope.dart';
@@ -28,6 +28,19 @@ import 'package:material_ui/material_ui.dart';
 import '../kapy_icon_finder.dart';
 import '../notify/fakes.dart' show FakeHost;
 import '../test_fonts.dart';
+
+/// Days that refuse every time, as a full account would.
+class _RefusingDays extends NoteDayStore {
+  _RefusingDays(super.store);
+
+  @override
+  bool setTime(
+    String noteId,
+    DateTime day,
+    int minute, {
+    required bool alert,
+  }) => false;
+}
 
 class _MemoryStore extends LocalStore {
   _MemoryStore() : super(fileName: 'when-wiring-test.json');
@@ -354,16 +367,19 @@ void main() {
       title: title,
     );
 
+    Future<({String? id, NotAdded? why})> add(
+      WhenChoice choice, {
+      NoteDayStore? on,
+    }) => addChosen(choice, tasks: tasks, notes: notes, days: on ?? days);
+
+    List<String> bodies() => [for (final note in notes.notes) note.body];
+
     test('a task is added and given the time', () async {
       await setUpAdding();
       final before = notes.notes.length;
-      final id = await addChosen(
-        chose(WhenFor.task, ' Call the bank '),
-        tasks: tasks,
-        notes: notes,
-        days: days,
-      );
-      final item = tasks.read().byId(id!)!;
+      final added = await add(chose(WhenFor.task, ' Call the bank '));
+      expect(added.why, isNull);
+      final item = tasks.read().byId(added.id!)!;
       expect(item.words, 'Call the bank');
       expect(timeOf(item), TaskTime(DateTime(2026, 11, 18), 900, alert: true));
       expect(notes.notes.length, before + 1, reason: 'the tasks note, made');
@@ -374,13 +390,11 @@ void main() {
       'a note is made, named by the title, on the day at the time',
       () async {
         await setUpAdding();
-        final id = await addChosen(
+        final added = await add(
           chose(WhenFor.note, 'Plan the offsite', alert: false),
-          tasks: tasks,
-          notes: notes,
-          days: days,
         );
-        expect(notes.byId(id!)!.title, 'Plan the offsite');
+        final id = added.id!;
+        expect(notes.byId(id)!.title, 'Plan the offsite');
         expect(days.dayOf(id), DateTime(2026, 11, 18));
         expect(days.timeOf(id)!.minute, 900);
         expect(days.timeOf(id)!.alert, isFalse);
@@ -395,17 +409,12 @@ void main() {
       'without a title, or with no room for a day, nothing is made',
       () async {
         await setUpAdding();
-        final before = notes.notes.length;
+        final before = bodies();
         for (final kind in [WhenFor.task, WhenFor.note]) {
-          expect(
-            await addChosen(
-              chose(kind, '   '),
-              tasks: tasks,
-              notes: notes,
-              days: days,
-            ),
-            isNull,
-          );
+          expect(await add(chose(kind, '   ')), (
+            id: null,
+            why: NotAdded.unavailable,
+          ));
         }
         days.hold();
         for (var i = 0; i < noteDayRecordsMax; i++) {
@@ -413,16 +422,70 @@ void main() {
         }
         days.release();
         expect(days.room, 0);
-        expect(
-          await addChosen(
-            chose(WhenFor.note, 'Plan the offsite'),
+        expect(await add(chose(WhenFor.note, 'Plan the offsite')), (
+          id: null,
+          why: NotAdded.dayLimit,
+        ));
+        expect(bodies(), before);
+      },
+    );
+
+    test('past the free plan\'s note limit, no note is made, and a task '
+        'still is', () async {
+      await setUpAdding();
+      final before = bodies();
+      Future<({String? id, NotAdded? why})> limited(WhenChoice choice) =>
+          addChosen(
+            choice,
             tasks: tasks,
             notes: notes,
             days: days,
-          ),
-          isNull,
-        );
-        expect(notes.notes.length, before);
+            canCreateNote: () => false,
+          );
+      expect(await limited(chose(WhenFor.note, 'Plan the offsite')), (
+        id: null,
+        why: NotAdded.noteLimit,
+      ));
+      expect(bodies(), before);
+      expect(days.times, isEmpty);
+      expect(
+        (await limited(chose(WhenFor.task, 'Call the bank'))).id,
+        isNotNull,
+      );
+    });
+
+    test('a note whose time is refused is taken back', () async {
+      await setUpAdding();
+      final before = bodies();
+      final refusing = _RefusingDays(_MemoryStore());
+      expect(await add(chose(WhenFor.note, 'Plan the offsite'), on: refusing), (
+        id: null,
+        why: NotAdded.dayLimit,
+      ));
+      expect(bodies(), before);
+    });
+
+    test(
+      'a task the index never takes in leaves no line and no note behind',
+      () async {
+        await setUpAdding();
+        library.attachSync(() async {});
+        final before = bodies();
+        expect(await add(chose(WhenFor.task, 'Call the bank')), (
+          id: null,
+          why: NotAdded.refused,
+        ));
+        expect(bodies(), before, reason: 'the tasks note it made is gone');
+        library.detachSync();
+        final home = notes.create(body: '${TaskBoard.homeTitle}\n☐ First');
+        await tasks.reconcileNow();
+        library.attachSync(() async {});
+        expect(await add(chose(WhenFor.task, 'Call the bank')), (
+          id: null,
+          why: NotAdded.refused,
+        ));
+        expect(notes.byId(home.id)!.body, '${TaskBoard.homeTitle}\n☐ First');
+        library.detachSync();
       },
     );
   });

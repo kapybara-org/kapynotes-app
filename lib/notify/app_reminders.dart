@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 
 import '../data/local_store.dart';
@@ -7,6 +9,7 @@ import '../data/notes_store.dart';
 import '../data/task_library.dart';
 import 'meeting_reminders.dart';
 import 'plugin_reminder_host.dart';
+import 'reminder_host.dart';
 import 'reminder_scheduler.dart';
 import 'reminder_source.dart';
 
@@ -22,16 +25,20 @@ ReminderScheduler appReminders({
   required NoteDayStore days,
   TaskLibrary? tasks,
   MeetingReminders? meetings,
+  @visibleForTesting ReminderHost? host,
+  @visibleForTesting LocalStore? store,
 }) => ReminderScheduler(
-  host: PluginReminderHost(),
-  store: LocalStore(fileName: remindersFileName),
+  host: host ?? PluginReminderHost(),
+  store: store ?? LocalStore(fileName: remindersFileName),
   ready: () async {
     await notes.load();
     await days.load();
     // Every task time too, so none of them looks new on the next pass and
     // asks for permission at launch.
     await tasks?.load();
-    await meetings?.start();
+    // The first read follows on its own, so slow calendars never hold up
+    // the notes' and tasks' reminders.
+    if (meetings != null) unawaited(meetings.start());
   },
   changes: Listenable.merge([notes, days, ?tasks, ?meetings]),
   read: () {

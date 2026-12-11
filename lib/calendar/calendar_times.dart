@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import '../data/note_days.dart';
 import '../data/task_board.dart';
 import '../data/task_index.dart';
+import '../ui/tasks/tasks_controller.dart';
 
 /// A time on the calendar: a minute of a local day, and whether it reminds.
 /// The same shape as When's own, so a time passes between them as it is.
@@ -36,19 +37,20 @@ abstract class CalendarTimes implements Listenable {
   bool setNote(String noteId, DateTime day, CalendarTime? time);
 }
 
-/// The times this build keeps: a note's on [days], a task's on its record,
-/// written through [setTaskTime], the Tasks controller's own.
+/// The times this build keeps: the tasks' through [tasks], the notes'
+/// through [days]. Either may be missing in a build without it, and its
+/// times are then none and can't be set. Tells whenever either changes.
 class KeptCalendarTimes extends ChangeNotifier implements CalendarTimes {
-  KeptCalendarTimes(this.days, {this.setTaskTime}) {
+  KeptCalendarTimes(this.days, {this.tasks}) {
     days?.addListener(notifyListeners);
+    tasks?.index.addListener(notifyListeners);
   }
 
-  /// The notes' own days. Null in a build without them.
+  /// The notes' own days and times.
   final NoteDayStore? days;
 
-  /// Writes a task's time, or takes it away with null. Null in a build
-  /// without Tasks.
-  final void Function(TaskItem task, TaskTime? time)? setTaskTime;
+  /// The tasks, whose records keep their times.
+  final TasksController? tasks;
 
   @override
   CalendarTime? ofTask(TaskEntry entry) => switch (entry.time.v) {
@@ -67,13 +69,17 @@ class KeptCalendarTimes extends ChangeNotifier implements CalendarTimes {
 
   @override
   bool setTask(TaskItem task, CalendarTime? time) {
-    final set = setTaskTime;
-    if (set == null) return false;
-    set(
+    final tasks = this.tasks;
+    if (tasks == null || tasks.index.byId(task.id) == null) return false;
+    tasks.setTime(
       task,
       time == null
           ? null
-          : TaskTime(_date(time.day), time.minute, alert: time.alert),
+          : TaskTime(
+              DateTime(time.day.year, time.day.month, time.day.day),
+              time.minute,
+              alert: time.alert,
+            ),
     );
     return true;
   }
@@ -83,18 +89,16 @@ class KeptCalendarTimes extends ChangeNotifier implements CalendarTimes {
     final days = this.days;
     if (days == null) return false;
     if (time != null) {
-      return days.setTime(noteId, _date(day), time.minute, alert: time.alert);
+      return days.setTime(noteId, day, time.minute, alert: time.alert);
     }
-    if (!days.setDay(noteId, _date(day))) return false;
     days.clearTime(noteId);
-    return true;
+    return days.setDay(noteId, day);
   }
-
-  static DateTime _date(DateTime day) => DateTime(day.year, day.month, day.day);
 
   @override
   void dispose() {
     days?.removeListener(notifyListeners);
+    tasks?.index.removeListener(notifyListeners);
     super.dispose();
   }
 }

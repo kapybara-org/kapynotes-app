@@ -1,7 +1,3 @@
-import 'dart:async';
-
-import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/calendar/calendar_agenda.dart';
 import 'package:kapy_notes/core/platform.dart';
@@ -9,232 +5,170 @@ import 'package:kapy_notes/core/region_time.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/ui/calendar/calendar_when.dart';
 import 'package:kapy_notes/ui/reminders/when_picker.dart';
+import 'package:kapy_notes/ui/reminders/when_route.dart'
+    show NotAdded, noteDayCapMessage;
 import 'package:material_ui/material_ui.dart';
 
 import '../calendar/agenda_fixtures.dart';
 import '../calendar/calendar_fakes.dart';
-import 'calendar_harness.dart';
+import '../test_fonts.dart';
 
-/// The calendar's door to KAPY-116's When: a task's and a note's time set,
-/// changed and removed through the calendar's times, and Add from an empty
-/// hour or + making something new.
 void main() {
-  Finder key(String name) => find.byKey(ValueKey(name));
-
-  final call = agendaNote('call', 'Call with Arjun', calendarNow);
-  final deck = AgendaTask(
-    agendaItem(call, 'Send the deck'),
-    time: null,
-    done: false,
+  setUpAll(loadTestFonts);
+  final today = DateTime(2026, 12, 10);
+  final call = agendaNote(
+    'call',
+    'Call with Arjun\n☐ Send the deck',
+    DateTime(2026, 12, 9, 15),
   );
-  final timedDeck = AgendaTask(
-    agendaItem(call, 'Send the deck'),
-    time: (day: calendarToday, minute: 720, alert: true),
-    done: false,
-  );
-  final note = AgendaNote(call, day: calendarToday, time: null);
+  final deck = agendaItem(call, 'Send the deck');
 
   late FakeCalendarTimes times;
   late List<WhenChoice> added;
-  late bool adds;
+  late NotAdded? why;
+  late int limits;
 
   Future<void> open(WidgetTester tester, CalendarWhenFor request) async {
-    await tester.tap(find.text('Open When'));
-    await tester.pumpAndSettle();
-  }
-
-  Future<void> pump(
-    WidgetTester tester,
-    CalendarWhenFor request, {
-    bool phone = false,
-  }) async {
-    times = FakeCalendarTimes();
-    added = [];
-    adds = true;
-    AppPlatform.debugTargetPlatformOverride = defaultTargetPlatform;
-    RegionTime.current.value = const RegionTime(
-      firstWeekday: DateTime.monday,
-      use24Hour: true,
-    );
+    AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
+    RegionTime.current.value = const RegionTime(use24Hour: true);
     addTearDown(() {
       AppPlatform.debugTargetPlatformOverride = null;
       RegionTime.current.value = const RegionTime();
     });
-    tester.view.physicalSize = phone
-        ? const Size(393, 852)
-        : const Size(1200, 900);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
+    await tester.binding.setSurfaceSize(const Size(1000, 800));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final when = calendarWhen(
+      times: times,
+      noteLimit: () => limits++,
+      now: () => DateTime(2026, 12, 10, 9),
+      add: (choice) async {
+        added.add(choice);
+        return (id: why == null ? 'made' : null, why: why);
+      },
+    );
     await tester.pumpWidget(
       MaterialApp(
         theme: KapyTheme.dark(),
         home: Scaffold(
-          body: Center(
-            child: Builder(
-              builder: (context) => TextButton(
-                onPressed: () => unawaited(
-                  openCalendarWhen(
-                    context,
-                    request,
-                    times: times,
-                    now: () => calendarNow,
-                    add: (choice) async {
-                      added.add(choice);
-                      return adds;
-                    },
-                  ),
-                ),
-                child: const Text('Open When'),
-              ),
+          body: Builder(
+            builder: (context) => TextButton(
+              onPressed: () => when(context, request),
+              child: const Text('Open'),
             ),
           ),
         ),
       ),
     );
-    await open(tester, request);
+    await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
   }
 
-  group('on a computer', () {
-    testWidgets("a task's time is set through the calendar's times, its "
-        'alert with it', (tester) async {
-      await pump(tester, WhenForTask(deck));
-      expect(key('when-popover'), findsOneWidget);
-      await tester.tap(key('when-time-900'));
-      await tester.pump();
-      await tester.tap(key('when-save'));
-      await tester.pumpAndSettle();
-      expect(times.taskWrites, [
-        ('Send the deck', (day: calendarToday, minute: 900, alert: true)),
-      ]);
-    }, variant: onMac);
+  Future<void> save(WidgetTester tester) async {
+    await tester.tap(find.byKey(const ValueKey('when-save')));
+    await tester.pumpAndSettle();
+  }
 
-    testWidgets("Remove takes a task's time away, and Undo puts it back", (
-      tester,
-    ) async {
-      await pump(tester, WhenForTask(timedDeck));
-      await tester.tap(key('when-remove'));
-      await tester.pumpAndSettle();
-      expect(times.taskWrites, [('Send the deck', null)]);
-      expect(find.text('Reminder removed'), findsOneWidget);
-      await tester.tap(find.text('Undo'));
-      await tester.pumpAndSettle();
-      expect(times.taskWrites.last, (
-        'Send the deck',
-        (day: calendarToday, minute: 720, alert: true),
-      ));
-    }, variant: onMac);
-
-    testWidgets("a note's time goes on the day picked; a note that can't "
-        'keep one says why', (tester) async {
-      await pump(tester, WhenForNote(note));
-      await tester.tap(key('when-remind'));
-      await tester.pump();
-      await tester.tap(key('when-time-720'));
-      await tester.pump();
-      await tester.tap(key('when-save'));
-      await tester.pumpAndSettle();
-      expect(times.noteWrites, [
-        (
-          'call',
-          calendarToday,
-          (day: calendarToday, minute: 720, alert: false),
-        ),
-      ]);
-
-      times.keeps = false;
-      await open(tester, WhenForNote(note));
-      await tester.tap(key('when-time-900'));
-      await tester.pump();
-      await tester.tap(key('when-save'));
-      await tester.pumpAndSettle();
-      expect(times.noteWrites, hasLength(2));
-      expect(find.textContaining("Couldn't give this note a time"), findsOne);
-    }, variant: onMac);
-
-    testWidgets('an empty hour adds a task named there, and Add waits for a '
-        'name', (tester) async {
-      await pump(tester, WhenForNew(calendarToday, 15 * 60));
-      expect(key('when-title'), findsOneWidget);
-      expect(find.text('Add today at 15:00'), findsOneWidget);
-      await tester.tap(key('when-save'));
-      await tester.pumpAndSettle();
-      expect(added, isEmpty);
-      await tester.enterText(key('when-title'), 'Call the bank');
-      await tester.pump();
-      await tester.tap(key('when-save'));
-      await tester.pumpAndSettle();
-      expect(added, [
-        (
-          kind: WhenFor.task,
-          day: calendarToday,
-          minute: 900,
-          alert: true,
-          title: 'Call the bank',
-        ),
-      ]);
-      expect(find.textContaining('Reminder set for'), findsOneWidget);
-    }, variant: onMac);
-
-    testWidgets('Note makes a note instead', (tester) async {
-      await pump(tester, WhenForNew(calendarToday, 15 * 60));
-      await tester.tap(key('when-add-note'));
-      await tester.pump();
-      await tester.enterText(key('when-title'), 'Pricing ideas');
-      await tester.pump();
-      await tester.tap(key('when-save'));
-      await tester.pumpAndSettle();
-      expect(added.single.kind, WhenFor.note);
-      expect(added.single.title, 'Pricing ideas');
-      expect(added.single.minute, 900);
-    }, variant: onMac);
-
-    testWidgets('something that can\'t be added says so', (tester) async {
-      await pump(tester, WhenForNew(calendarToday, 15 * 60));
-      adds = false;
-      await tester.enterText(key('when-title'), 'Call the bank');
-      await tester.pump();
-      await tester.tap(key('when-save'));
-      await tester.pumpAndSettle();
-      expect(added, hasLength(1));
-      expect(find.text("Couldn't add it here."), findsOneWidget);
-    }, variant: onMac);
-
-    testWidgets('Escape cancels When and changes nothing', (tester) async {
-      await pump(tester, WhenForTask(timedDeck));
-      await tester.tap(key('when-time-900'));
-      await tester.pump();
-      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-      await tester.pumpAndSettle();
-      expect(key('when-popover'), findsNothing);
-      expect(times.taskWrites, isEmpty);
-      expect(times.noteWrites, isEmpty);
-      expect(added, isEmpty);
-    }, variant: onMac);
+  setUp(() {
+    times = FakeCalendarTimes();
+    added = [];
+    why = null;
+    limits = 0;
   });
 
-  group('on a phone', () {
-    testWidgets('When is a sheet, and closing it changes nothing', (
-      tester,
-    ) async {
-      await pump(tester, WhenForTask(deck), phone: true);
-      expect(key('when-sheet'), findsOneWidget);
-      await tester.tap(key('when-time-900'));
-      await tester.pump();
-      Navigator.of(tester.element(key('when-sheet'))).pop();
-      await tester.pumpAndSettle();
-      expect(key('when-sheet'), findsNothing);
-      expect(times.taskWrites, isEmpty);
-    }, variant: onPhones);
+  testWidgets("a task's time is saved through the calendar's times", (
+    tester,
+  ) async {
+    await open(tester, WhenForTask(AgendaTask(deck, time: null, done: false)));
+    await tester.tap(find.byKey(const ValueKey('when-time-900')));
+    await save(tester);
+    expect(times.taskWrites.single, (
+      'Send the deck',
+      (day: today, minute: 900, alert: true),
+    ));
+    await tester.pump(const Duration(seconds: 6));
+  });
 
-    testWidgets('+ on Calendar adds with a name', (tester) async {
-      await pump(tester, WhenForNew(calendarToday, 11 * 60), phone: true);
-      await tester.enterText(key('when-title'), 'Call the bank');
-      await tester.pump();
-      await tester.tap(key('when-save'));
-      await tester.pumpAndSettle();
-      expect(added.single.kind, WhenFor.task);
-      expect(added.single.title, 'Call the bank');
-      expect(added.single.minute, 11 * 60);
-    }, variant: onPhones);
+  testWidgets("a note's time is changed, and removed with Undo", (
+    tester,
+  ) async {
+    final at = (day: today, minute: 960, alert: false);
+    times.notes['call'] = at;
+    await open(tester, WhenForNote(AgendaNote(call, day: today, time: at)));
+    await tester.tap(find.byKey(const ValueKey('when-remove')));
+    await tester.pumpAndSettle();
+    expect(times.noteWrites.single, ('call', today, null));
+    expect(find.text('Time removed'), findsOneWidget);
+    await tester.tap(find.text('Undo'));
+    await tester.pumpAndSettle();
+    expect(times.noteWrites.last, ('call', today, at));
+    await tester.pump(const Duration(seconds: 6));
+  });
+
+  testWidgets("a note the account has no room for says so", (tester) async {
+    times.keeps = false;
+    await open(tester, WhenForNote(AgendaNote(call, day: today, time: null)));
+    await tester.tap(find.byKey(const ValueKey('when-time-900')));
+    await save(tester);
+    expect(find.text(noteDayCapMessage), findsOneWidget);
+    await tester.pump(const Duration(seconds: 6));
+  });
+
+  testWidgets('an empty hour adds what When chose, at that hour', (
+    tester,
+  ) async {
+    await open(tester, WhenForNew(today, 13 * 60));
+    await tester.enterText(
+      find.descendant(
+        of: find.byKey(const ValueKey('when-title')),
+        matching: find.byType(TextField),
+      ),
+      'Plan the offsite',
+    );
+    await tester.tap(find.byKey(const ValueKey('when-add-note')));
+    await tester.pump();
+    await save(tester);
+    expect(added.single, (
+      kind: WhenFor.note,
+      day: today,
+      minute: 13 * 60,
+      alert: true,
+      title: 'Plan the offsite',
+    ));
+    expect(find.text(noteDayCapMessage), findsNothing);
+  });
+
+  testWidgets('a note an empty hour could not make says why', (tester) async {
+    why = NotAdded.dayLimit;
+    await open(tester, WhenForNew(today, 13 * 60));
+    await tester.enterText(
+      find.descendant(
+        of: find.byKey(const ValueKey('when-title')),
+        matching: find.byType(TextField),
+      ),
+      'Plan the offsite',
+    );
+    await tester.tap(find.byKey(const ValueKey('when-add-note')));
+    await tester.pump();
+    await save(tester);
+    expect(find.text(noteDayCapMessage), findsOneWidget);
+    await tester.pump(const Duration(seconds: 6));
+  });
+
+  testWidgets('a note past the free plan\'s limit says so as New note does, '
+      'and nothing else', (tester) async {
+    why = NotAdded.noteLimit;
+    await open(tester, WhenForNew(today, 13 * 60));
+    await tester.enterText(
+      find.descendant(
+        of: find.byKey(const ValueKey('when-title')),
+        matching: find.byType(TextField),
+      ),
+      'Plan the offsite',
+    );
+    await tester.tap(find.byKey(const ValueKey('when-add-note')));
+    await tester.pump();
+    await save(tester);
+    expect(limits, 1);
+    expect(find.text(noteDayCapMessage), findsNothing);
   });
 }

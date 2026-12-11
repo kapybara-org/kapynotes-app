@@ -1,9 +1,14 @@
+import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/calendar/calendar_prefs.dart';
+import 'package:kapy_notes/data/note_days.dart';
+import 'package:kapy_notes/data/notes_store.dart';
+import 'package:kapy_notes/notify/app_reminders.dart';
 import 'package:kapy_notes/notify/meeting_reminders.dart';
 import 'package:kapy_notes/notify/reminder.dart';
 import 'package:kapy_notes/notify/reminder_scheduler.dart';
@@ -27,6 +32,33 @@ class _Calendars implements UpcomingMeetings {
           meeting,
     ];
   }
+}
+
+/// Calendars whose reads land only when a test says, in any order.
+class _HeldCalendars implements UpcomingMeetings {
+  final List<Completer<List<UpcomingMeeting>>> reads = [];
+
+  @override
+  Future<List<UpcomingMeeting>> between(DateTime from, DateTime to) {
+    final read = Completer<List<UpcomingMeeting>>();
+    reads.add(read);
+    return read.future;
+  }
+}
+
+/// Settings that tell of the meeting-start switch turning and of every other
+/// setting kept with it.
+class _Settings extends ChangeNotifier {
+  bool _meetingStart = false;
+
+  bool get meetingStart => _meetingStart;
+
+  set meetingStart(bool value) {
+    _meetingStart = value;
+    notifyListeners();
+  }
+
+  void otherChanged() => notifyListeners();
 }
 
 void main() {
@@ -57,6 +89,122 @@ void main() {
     prefs.meetingStartReminders = true;
     expect(told, 1);
     expect(CalendarPrefs(store).meetingStartReminders, isTrue);
+  });
+
+  test('only the switch turning reads again, not every other setting the '
+      'same settings tell of', () {
+    fakeAsync((async) {
+      final settings = _Settings();
+      final reminders = MeetingReminders(
+        source: calendars,
+        isOn: () => settings.meetingStart,
+        switchChanges: settings,
+      );
+      reminders.start();
+      async.flushMicrotasks();
+      expect(calendars.reads, isEmpty);
+      settings.meetingStart = true;
+      async.flushMicrotasks();
+      expect(calendars.reads, hasLength(1));
+      settings.otherChanged();
+      settings.otherChanged();
+      async.flushMicrotasks();
+      expect(calendars.reads, hasLength(1));
+      settings.meetingStart = false;
+      settings.meetingStart = true;
+      async.flushMicrotasks();
+      expect(calendars.reads, hasLength(2));
+      reminders.dispose();
+    }, initialTime: start);
+  });
+
+  test('a slow read that lands after a newer one is dropped', () {
+    fakeAsync((async) {
+      final held = _HeldCalendars();
+      on.value = true;
+      final reminders = MeetingReminders(
+        source: held,
+        isOn: () => on.value,
+        switchChanges: on,
+      );
+      reminders.start();
+      reminders.refresh();
+      async.flushMicrotasks();
+      expect(held.reads, hasLength(2));
+      held.reads[1].complete([
+        meeting('new', 'Pricing review', const Duration(hours: 1)),
+      ]);
+      async.flushMicrotasks();
+      held.reads[0].complete([
+        meeting('old', 'Cancelled sync', const Duration(hours: 2)),
+      ]);
+      async.flushMicrotasks();
+      expect([for (final r in reminders.reminders) r.recordId], ['new']);
+      reminders.dispose();
+    }, initialTime: start);
+  });
+
+  test('a title is cut at 80 characters, emoji whole, and a meeting with no '
+      'id is left out', () {
+    fakeAsync((async) {
+      on.value = true;
+      final long = '🗓️ Quarterly ${'planning ' * 12}';
+      calendars.meetings = [
+        meeting('', 'No id', const Duration(hours: 1)),
+        meeting('m1', long, const Duration(hours: 2)),
+      ];
+      final reminders = meetingReminders()..start();
+      async.flushMicrotasks();
+      final title = reminders.reminders.single.title;
+      expect(reminders.reminders.single.recordId, 'm1');
+      expect(title.runes, hasLength(80));
+      expect(long.trim(), startsWith(title));
+      expect(title, startsWith('🗓️'));
+      reminders.dispose();
+    }, initialTime: start);
+  });
+
+  test("launch doesn't wait for the calendars: the notes' reminders are "
+      'handed over while the first meeting read is still out', () {
+    fakeAsync((async) {
+      final store = MemoryStore();
+      final notes = NotesStore(store, now: () => start);
+      final days = NoteDayStore(store, now: () => start);
+      final host = FakeHost();
+      final reads = _HeldCalendars();
+      on.value = true;
+      final meetings = MeetingReminders(
+        source: reads,
+        isOn: () => on.value,
+        switchChanges: on,
+      );
+      final scheduler = appReminders(
+        notes: notes,
+        days: days,
+        meetings: meetings,
+        host: host,
+        store: MemoryStore(),
+      );
+      var started = false;
+      scheduler.start().then((_) => started = true);
+      async.flushMicrotasks();
+      final note = notes.create(body: 'Quote for the deck');
+      days.setTime(note.id, DateTime(2026, 12, 10), 10 * 60, alert: true);
+      async.elapse(const Duration(seconds: 3));
+      expect(reads.reads, hasLength(1));
+      expect(reads.reads.single.isCompleted, isFalse);
+      expect(
+        started,
+        isTrue,
+        reason: 'the read never lands, and launch goes on',
+      );
+      expect(
+        [for (final s in host.pending.values) s.title],
+        ['Quote for the deck'],
+      );
+      scheduler.dispose();
+      meetings.dispose();
+    }, initialTime: start);
   });
 
   test('with the switch off the calendars are never read', () {
@@ -100,7 +248,7 @@ void main() {
       expect(first.kind, ReminderKind.meeting);
       expect(first.noteId, isEmpty);
       expect(first.title, 'Pricing review');
-      expect(first.body, meetingReminderBody);
+      expect(first.body, 'Starting now');
       expect(first.wallClock, start.add(const Duration(hours: 1)));
       expect(read[1].title, 'Standup notes', reason: 'one line');
 
@@ -251,4 +399,18 @@ void main() {
       }, initialTime: start);
     });
   }
+
+  test("Android's backups leave out the system's copy of a scheduled "
+      "reminder, which holds a meeting's title", () {
+    const rule =
+        '<exclude domain="sharedpref" path="scheduled_notifications.xml"/>';
+    final legacy = File(
+      'android/app/src/main/res/xml/backup_rules.xml',
+    ).readAsStringSync();
+    final modern = File(
+      'android/app/src/main/res/xml/data_extraction_rules.xml',
+    ).readAsStringSync();
+    expect(legacy, contains(rule));
+    expect(RegExp(RegExp.escape(rule)).allMatches(modern), hasLength(2));
+  });
 }

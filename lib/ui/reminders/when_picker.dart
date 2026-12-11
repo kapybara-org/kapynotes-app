@@ -36,7 +36,8 @@ typedef WhenChoice = ({
 /// When (F08): the one control that gives a note or a task a time, and
 /// gives an empty hour something new. A Day row (Today, Tomorrow, the day
 /// after and a date button), a Time field with four quick times under it,
-/// and Remind me, on by default. On a desktop it is a popover's contents,
+/// and Remind me, on by default unless the time it opens at has already
+/// passed. On a desktop it is a popover's contents,
 /// where a time is typed and Return saves; on a phone a sheet's (P1), where
 /// a chip is tapped and Other… opens a wheel in place.
 ///
@@ -127,7 +128,6 @@ class _WhenPickerState extends State<WhenPicker> {
     final noteDay = widget.noteDay;
     final now = widget.now();
     final today = dateOnly(now);
-    _alert = current?.alert ?? true;
     if (current != null) {
       _day = dateOnly(current.day);
       _minute = current.minute;
@@ -146,6 +146,7 @@ class _WhenPickerState extends State<WhenPicker> {
       }
       _minute = ahead.firstOrNull ?? reminderPresets.first;
     }
+    _alert = current?.alert ?? atMinute(_day, _minute).isAfter(now);
     _typed = TextEditingController(text: minuteTime(_minute));
     _typed.selection = TextSelection(
       baseOffset: 0,
@@ -572,18 +573,24 @@ class _WhenPickerState extends State<WhenPicker> {
     );
   }
 
+  /// The heading: what something new will be, as its switch says, else
+  /// When.
+  String get _heading => !_adds
+      ? 'When'
+      : _adding == WhenFor.note
+      ? 'New note'
+      : 'New task';
+
   /// The words on the main button: something new says when it is added,
-  /// as does a phone's new reminder; everything else is Save.
+  /// and a phone's new time says what will happen then; everything else is
+  /// Save.
   String get _saveLabel {
-    if (_adds) {
-      final minute = _picked;
-      return minute == null
-          ? 'Add'
-          : 'Add ${reminderWhen(_day, minute, today: _today, midSentence: true)}';
-    }
-    if (_phone && widget.current == null && _alert) {
-      return 'Remind me '
-          '${reminderWhen(_day, _minute, today: _today, midSentence: true)}';
+    final minute = _picked;
+    String when() =>
+        reminderWhen(_day, minute!, today: _today, midSentence: true);
+    if (_adds) return minute == null ? 'Add' : 'Add ${when()}';
+    if (_phone && widget.current == null) {
+      return _alert ? 'Remind me ${when()}' : 'Set for ${when()}';
     }
     return 'Save';
   }
@@ -625,7 +632,7 @@ class _WhenPickerState extends State<WhenPicker> {
             Semantics(
               header: true,
               child: Text(
-                'When',
+                _heading,
                 style: _text(
                   17,
                   22,
@@ -716,7 +723,7 @@ class _WhenPickerState extends State<WhenPicker> {
       Semantics(
         header: true,
         child: Text(
-          'When',
+          _heading,
           style: _text(13, 17, palette.textPrimary, weight: AppWeight.semibold),
         ),
       ),

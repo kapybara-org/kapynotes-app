@@ -139,7 +139,6 @@ import 'note_picks.dart';
 import 'note_tabs.dart';
 import 'notes_grouping.dart';
 import 'reminders/reminder_notices.dart' show ReminderIcons;
-import 'reminders/when_picker.dart' show WhenChoice;
 import 'reminders/when_route.dart' show addChosen, editNoteTime, globalRectOf;
 import 'notes_list.dart';
 import 'page_pane.dart';
@@ -288,13 +287,13 @@ class HomePage extends StatefulWidget {
   /// as in a build that has no folders either.
   final NoteDayStore? days;
 
-  /// The times tasks and notes keep, for the calendar. Left out, the ones
-  /// this build keeps; a test hands over its own.
-  final CalendarTimes? calendarTimes;
-
   /// Taps on reminders, for a phone's page to open: its note, or Tasks with
   /// the task's Details. Null on a desktop, whose window opens them.
   final ReminderTaps? reminderTaps;
+
+  /// The times tasks and notes keep, for the calendar. Left out, the ones
+  /// this build keeps; a test hands over its own.
+  final CalendarTimes? calendarTimes;
 
   /// The order a person put each day's notes in as a phone's tabs, and the
   /// tabs they pinned. Null keeps every day in the order its notes came.
@@ -609,7 +608,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 
   late final CalendarTimes _calendarTimes =
       widget.calendarTimes ??
-      KeptCalendarTimes(widget.days, setTaskTime: _taskController?.setTime);
+      KeptCalendarTimes(widget.days, tasks: _taskController);
 
   /// The note that was open when a space it is not in was chosen, and the
   /// item that space opened in its place. Choosing a space that holds the
@@ -4782,13 +4781,17 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     meetingNote: _meetingNote,
     meetingNoteOf: _meetingNoteOf,
     earlierNoteOf: _earlierNoteOf,
-    when: (context, request, {anchor}) => openCalendarWhen(
-      context,
-      request,
-      anchor: anchor,
+    when: calendarWhen(
       times: _calendarTimes,
-      add: _addFromWhen,
       now: widget.notes.now,
+      add: (choice) => addChosen(
+        choice,
+        tasks: _taskController,
+        notes: widget.notes,
+        days: widget.days,
+        canCreateNote: () => _noteLimit?.canCreate ?? true,
+      ),
+      noteLimit: () => unawaited(_explainNoteLimit(creating: true)),
     ),
   );
 
@@ -4995,21 +4998,6 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     _calendarMemory
       ..setPanelOpen(true)
       ..pickInPanel(MeetingPick(event));
-  }
-
-  /// What When's Add makes from the calendar: a task or a note, as its
-  /// switch was left, at the time picked.
-  Future<bool> _addFromWhen(WhenChoice choice) async {
-    final tasks = _taskController;
-    final days = widget.days;
-    if (tasks == null || days == null) return false;
-    final id = await addChosen(
-      choice,
-      tasks: tasks,
-      notes: widget.notes,
-      days: days,
-    );
-    return id != null;
   }
 
   /// A note from the calendar, in Notes: from the page, where it lives; from
@@ -5485,15 +5473,17 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   }
 
   /// The meetings Quick find can find: only those the calendar already
-  /// holds from a view opened before. Opening it reads nothing.
+  /// holds from a view opened before, or null with none, which leaves
+  /// meetings out of Quick find. Opening it reads nothing.
   List<FoundMeeting>? _foundMeetings() {
     final source = _calendars;
     if (source == null) return null;
     final window = source.window;
-    return [
+    final found = [
       for (final event in source.eventsBetween(window.start, window.end))
         (event: event, color: eventColor(source, event)),
     ];
+    return found.isEmpty ? null : found;
   }
 
   /// A meeting found in Quick find: its day on the Calendar page with its

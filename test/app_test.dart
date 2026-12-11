@@ -93,6 +93,7 @@ import 'package:kapy_notes/ui/settings_dialog.dart';
 import 'package:kapy_notes/ui/tasks/tasks_screen.dart';
 import 'package:kapy_notes/ui/tasks/tasks_sidebar.dart';
 import 'package:kapy_notes/ui/settings_rows.dart';
+import 'package:kapy_notes/ui/settings_search.dart' show SettingsFlashLayer;
 import 'package:kapy_notes/ui/note_tabs.dart';
 import 'package:kapy_notes/ui/notes_list.dart';
 import 'package:kapy_notes/ui/sidebar.dart';
@@ -4792,9 +4793,20 @@ void main() {
     await tester.pumpAndSettle();
 
     integration.window!.openKeepRunning();
-    await tester.pumpAndSettle();
+    await tester.pump();
     final keepRunning = find.byKey(const ValueKey('keep-running-toggle'));
     expect(keepRunning, findsOneWidget);
+    // Revealed: the row it was sent to is lit for a moment, which a plain
+    // open of General never does.
+    var lit = false;
+    for (var frame = 0; frame < 20 && !lit; frame++) {
+      await tester.pump(const Duration(milliseconds: 100));
+      lit = tester
+          .renderObjectList(find.byType(SettingsFlashLayer))
+          .any((light) => ((paints..rrect()) as Matcher).matches(light, {}));
+    }
+    expect(lit, isTrue, reason: 'Keep running was never revealed');
+    await tester.pumpAndSettle();
     final row = tester.getRect(keepRunning);
     final screen = tester.getRect(find.byType(MaterialApp).first);
     expect(row.top, greaterThanOrEqualTo(screen.top));
