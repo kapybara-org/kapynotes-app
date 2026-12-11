@@ -538,7 +538,9 @@ void main() {
     // size as well: the shot draws the app's layers, not the screen.
     tester.view.physicalSize = boardSize * tester.view.devicePixelRatio;
     addTearDown(tester.view.resetPhysicalSize);
-    prefs.appearance = AppearanceMode.dark;
+    prefs
+      ..appearance = AppearanceMode.dark
+      ..pinnedShown = true;
     await tester.pumpAndSettle();
     expect(
       find.descendant(

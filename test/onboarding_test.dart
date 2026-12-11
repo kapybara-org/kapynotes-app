@@ -1,3 +1,4 @@
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/ai/kapy_ai.dart';
@@ -836,5 +837,53 @@ void main() {
       await _tap(tester, find.byKey(const ValueKey('onboarding-back')));
       expect(find.text('Welcome back'), findsNothing);
     });
+  });
+
+  group('Skip on a phone', () {
+    for (final platform in [TargetPlatform.android, TargetPlatform.iOS]) {
+      for (final scale in [1.0, 1.15, 1.3, 2.0]) {
+        testWidgets(
+          '${platform.name} shows the whole word at text scale $scale',
+          (tester) async {
+            tester.platformDispatcher.textScaleFactorTestValue = scale;
+            addTearDown(
+              tester.platformDispatcher.clearTextScaleFactorTestValue,
+            );
+            await _launch(
+              tester,
+              MemoryStore(),
+              size: _iPhone,
+              platform: platform,
+            );
+            final skip = find.byKey(const ValueKey('onboarding-skip'));
+            final word = tester.renderObject<RenderParagraph>(
+              find.descendant(of: skip, matching: find.text('Skip')),
+            );
+            expect(
+              word.size.width,
+              greaterThanOrEqualTo(word.getMaxIntrinsicWidth(double.infinity)),
+              reason: 'the label is drawn at its own width, not cut to a box',
+            );
+            expect(word.didExceedMaxLines, isFalse);
+
+            final button = tester.getRect(skip);
+            expect(
+              button.right,
+              _iPhone.width - 8,
+              reason: 'it keeps its place',
+            );
+            expect(button.height, greaterThanOrEqualTo(40));
+            expect(button.width, greaterThanOrEqualTo(48));
+            expect(
+              tester
+                  .getRect(find.byKey(const ValueKey('onboarding-dot-0')))
+                  .right,
+              lessThan(button.left),
+              reason: 'the dots stay clear of it',
+            );
+          },
+        );
+      }
+    }
   });
 }
