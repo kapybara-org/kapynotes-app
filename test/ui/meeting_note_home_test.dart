@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/calendar/calendar_model.dart';
+import 'package:kapy_notes/calendar/calendar_region.dart';
 import 'package:kapy_notes/calendar/calendar_source.dart';
 import 'package:kapy_notes/calendar/meeting_notes.dart';
 import 'package:kapy_notes/calendar/upcoming_meetings.dart';
@@ -9,6 +10,7 @@ import 'package:kapy_notes/notify/reminder.dart';
 import 'package:kapy_notes/notify/reminder_scheduler.dart';
 import 'package:kapy_notes/ui/calendar/calendar_page.dart';
 import 'package:kapy_notes/ui/calendar/calendar_panel.dart';
+import 'package:kapy_notes/ui/calendar/meeting_line.dart' show meetingMention;
 import 'package:material_ui/material_ui.dart';
 
 import '../golden_test.dart'
@@ -106,9 +108,8 @@ void main() {
 
   group('on a computer', () {
     testWidgets('Meeting note makes a note titled after the meeting on its '
-        'day, linked to it, with its time and people, open in a tab', (
-      tester,
-    ) async {
+        'day, linked to it, open in a tab: the title, then a line to type '
+        'on, with the time and people in its meeting line', (tester) async {
       final event = pricing();
       await app(tester);
       await openPanel(tester);
@@ -117,13 +118,7 @@ void main() {
 
       expect(goldenNotes.notes, hasLength(before + 1));
       final note = madeFrom(event)!;
-      expect(
-        note.body,
-        startsWith(
-          'Pricing review with Arjun\n'
-          '16:00–16:45 · With Arjun Mehta and Nadia Khan\n',
-        ),
-      );
+      expect(note.body, 'Pricing review with Arjun\n\n');
       expect(goldenDays.dayOf(note.id), day);
       final link = goldenDays.meetingOf(note.id)!;
       expect(link.source, MeetingSource.google);
@@ -134,6 +129,16 @@ void main() {
       );
       expect(key('note-meeting-line'), findsOneWidget);
       expect(find.text('16:00–16:45 · Arjun Mehta and Nadia Khan'), findsOne);
+      // The list row names the meeting by its time and people, never its
+      // title a second time.
+      expect(
+        find.textContaining('● 16:00–16:45 · Arjun Mehta', findRichText: true),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining('● Pricing review', findRichText: true),
+        findsNothing,
+      );
 
       // Its Details now open it, and it sits under its meeting.
       expect(find.text('Open note'), findsOneWidget);
@@ -148,7 +153,8 @@ void main() {
     testWidgets('a meeting with twelve people copies eight, in the link and '
         'in the note', (tester) async {
       final event = pricing(people: 12);
-      await app(tester, events: [event]);
+      final source = await app(tester, events: [event]);
+      source.prefs.meetingDetails = true;
       await openPanel(tester);
       await meetingNote(tester, event);
       final note = madeFrom(event)!;
@@ -158,14 +164,18 @@ void main() {
       expect(note.body, isNot(contains('Person 12')));
     }, variant: onMac);
 
-    testWidgets('with "Put the time and people in the note" off, the note '
-        'starts with the title alone', (tester) async {
+    testWidgets('with "Put the time and people in the note" on, the body '
+        'starts with them under the title', (tester) async {
       final event = pricing();
       final source = await app(tester);
-      source.prefs.meetingDetails = false;
+      source.prefs.meetingDetails = true;
       await openPanel(tester);
       await meetingNote(tester, event);
-      expect(madeFrom(event)!.body, 'Pricing review with Arjun\n\n');
+      expect(
+        madeFrom(event)!.body,
+        'Pricing review with Arjun\n'
+        '16:00–16:45 · With Arjun Mehta and Nadia Khan\n\n',
+      );
     }, variant: onMac);
 
     testWidgets('a deleted note no longer counts: Meeting note makes another', (
@@ -471,5 +481,22 @@ void main() {
         );
       }, variant: onIPhone);
     }
+  });
+
+  test('a row names a meeting by its title only where the note is named '
+      'otherwise', () {
+    final meeting = meetingCopyOf(pricing())!;
+    const region = CalendarRegion(
+      firstWeekday: DateTime.monday,
+      use24Hour: true,
+    );
+    expect(
+      meetingMention(meeting, 'Pricing review with Arjun', region),
+      '16:00–16:45 · Arjun Mehta and Nadia Khan',
+    );
+    expect(
+      meetingMention(meeting, 'Pricing prep', region),
+      'Pricing review with Arjun',
+    );
   });
 }

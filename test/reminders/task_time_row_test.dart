@@ -1,3 +1,4 @@
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/core/region_time.dart';
 import 'package:kapy_notes/core/theme.dart';
@@ -7,6 +8,7 @@ import 'package:kapy_notes/ui/reminders/task_time_row.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../kapy_icon_finder.dart';
+import '../test_fonts.dart';
 
 final today = DateTime(2025, 11, 19, 8);
 
@@ -18,6 +20,8 @@ Future<List<String>> pumpRow(
   bool use24Hour = true,
   bool off = false,
   bool readOnly = false,
+  double? width,
+  VoidCallback? onShowInCalendar,
 }) async {
   RegionTime.current.value = RegionTime(use24Hour: use24Hour);
   addTearDown(() => RegionTime.current.value = const RegionTime());
@@ -28,7 +32,7 @@ Future<List<String>> pumpRow(
       home: Scaffold(
         body: Center(
           child: SizedBox(
-            width: phone ? 352 : 260,
+            width: width ?? (phone ? 352 : 260),
             child: TaskTimeRow(
               time: time,
               today: today,
@@ -36,6 +40,7 @@ Future<List<String>> pumpRow(
               off: off,
               onTap: readOnly ? null : () => calls.add('open'),
               onClear: readOnly ? null : () => calls.add('clear'),
+              onShowInCalendar: onShowInCalendar,
             ),
           ),
         ),
@@ -178,5 +183,72 @@ void main() {
     expect(find.byKey(const ValueKey('task-time-clear')), findsNothing);
     await tester.tap(find.text('Today at 15:00'));
     expect(calls, isEmpty);
+  });
+
+  group('Show in Calendar', () {
+    setUpAll(loadTestFonts);
+    Finder link() => find.byKey(const ValueKey('task-show-in-calendar'));
+    Finder row() => find.byKey(const ValueKey('task-time-row'));
+    final friday = TaskTime(DateTime(2025, 11, 21), 600, alert: true);
+
+    testWidgets("sits at the Time row's end when the whole time fits", (
+      tester,
+    ) async {
+      var shown = 0;
+      await pumpRow(
+        tester,
+        phone: false,
+        width: 360,
+        time: friday,
+        onShowInCalendar: () => shown++,
+      );
+      expect(find.descendant(of: row(), matching: link()), findsOneWidget);
+      final time = find.text('Fri 21 at 10:00');
+      expect(
+        tester.getTopRight(time).dx,
+        lessThan(tester.getTopLeft(link()).dx),
+      );
+      expect(
+        tester.renderObject<RenderParagraph>(time).didExceedMaxLines,
+        isFalse,
+      );
+      await tester.tap(link());
+      expect(shown, 1);
+    });
+
+    for (final phone in [false, true]) {
+      testWidgets(
+        'goes under the row when it has no room, and the time stays whole '
+        '(${phone ? 'phone' : 'desktop'})',
+        (tester) async {
+          var shown = 0;
+          await pumpRow(
+            tester,
+            phone: phone,
+            time: friday,
+            onShowInCalendar: () => shown++,
+          );
+          expect(link(), findsOneWidget);
+          expect(find.descendant(of: row(), matching: link()), findsNothing);
+          expect(
+            tester.getTopLeft(link()).dy,
+            greaterThanOrEqualTo(tester.getBottomLeft(row()).dy),
+          );
+          expect(
+            tester
+                .renderObject<RenderParagraph>(find.text('Fri 21 at 10:00'))
+                .didExceedMaxLines,
+            isFalse,
+          );
+          await tester.tap(link());
+          expect(shown, 1);
+        },
+      );
+    }
+
+    testWidgets('a row with no time offers none', (tester) async {
+      await pumpRow(tester, phone: false, width: 400, onShowInCalendar: () {});
+      expect(link(), findsNothing);
+    });
   });
 }

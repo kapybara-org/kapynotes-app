@@ -68,8 +68,9 @@ class CalendarPrefs extends ChangeNotifier {
   bool get declinedMeetings => _flag('declined', false);
   set declinedMeetings(bool value) => _setFlag('declined', value);
 
-  /// A note made from a meeting starts with its time and the people in it.
-  bool get meetingDetails => _flag('meetingDetails', true);
+  /// A note made from a meeting starts with its time and the people in it,
+  /// under its title. Off until turned on: the meeting line already says them.
+  bool get meetingDetails => _flag('meetingDetails', false);
   set meetingDetails(bool value) => _setFlag('meetingDetails', value);
 
   /// A note made from a meeting links the notes of earlier meetings with the

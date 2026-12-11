@@ -149,10 +149,52 @@ void main() {
     tasks.requestSheet(room().id);
     await tester.pumpAndSettle();
     expect(find.byType(PhoneTaskPage), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('task-time-row')),
+        matching: show(),
+      ),
+      findsNothing,
+      reason: 'the row has no room for it beside the time',
+    );
+    expect(
+      tester.getTopLeft(show()).dy,
+      greaterThanOrEqualTo(
+        tester.getBottomLeft(find.byKey(const ValueKey('task-time-row'))).dy,
+      ),
+    );
     await tester.tap(show());
     await tester.pumpAndSettle();
     expect(shown, [friday]);
     expect(find.byType(PhoneTaskPage), findsNothing);
+    await tester.pump(const Duration(seconds: 6));
+  }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+
+  testWidgets('golden: a timed task\'s Details on a computer, dark', (
+    tester,
+  ) async {
+    await setUpTasks();
+    tasks.setTime(room(), TaskTime(friday, 600, alert: true));
+    await pump(tester);
+    tasks.requestSheet(room().id);
+    await tester.pumpAndSettle();
+    await expectLater(
+      find.byType(TaskDetailsSheet),
+      matchesGoldenFile('goldens/task_details_show_in_calendar_macos_dark.png'),
+    );
+    await tester.pump(const Duration(seconds: 6));
+  }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
+
+  testWidgets('golden: a timed task\'s page on a phone, dark', (tester) async {
+    await setUpTasks();
+    tasks.setTime(room(), TaskTime(friday, 600, alert: true));
+    await pump(tester, phone: true);
+    tasks.requestSheet(room().id);
+    await tester.pumpAndSettle();
+    await expectLater(
+      find.byType(PhoneTaskPage),
+      matchesGoldenFile('goldens/task_details_show_in_calendar_phone_dark.png'),
+    );
     await tester.pump(const Duration(seconds: 6));
   }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 }

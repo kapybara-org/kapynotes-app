@@ -11,6 +11,7 @@ import '../../core/theme.dart';
 import '../notes_list.dart' show NoteGlance, listCardEdge;
 import 'calendar_memory.dart';
 import 'calendar_parts.dart';
+import 'meeting_line.dart' show meetingMention;
 
 /// The sizes one day's list is drawn at: the panel's beside a note, or a
 /// phone's Calendar tab (P01), which is the same list a step larger.
@@ -738,7 +739,10 @@ class CalendarNoteRow extends StatelessWidget {
     final glance = NoteGlance.of(note.note, null);
     final time = note.time;
     final highlight = noteHighlight(
-      meeting: note.meeting?.title,
+      meeting: switch (note.meeting) {
+        final meeting? => meetingMention(meeting, note.note.title, region),
+        null => null,
+      },
       tasks: glance.boxes,
       done: glance.done,
       firstWords: glance.line,

@@ -4830,7 +4830,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     final days = widget.days;
     final body = meetingNoteBody(
       event,
-      details: _calendars?.prefs.meetingDetails ?? true,
+      details: _calendars?.prefs.meetingDetails ?? false,
       region: CalendarRegion.of(context),
     );
     final link = meetingCopyOf(event);

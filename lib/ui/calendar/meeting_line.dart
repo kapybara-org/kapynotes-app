@@ -49,6 +49,17 @@ String meetingLineWords(
   ].join(' · ');
 }
 
+/// How a list row or a Day row names a note's meeting after its dot: the
+/// meeting's title, or for a note named after it, its time and people, so
+/// the row never says the title twice.
+String meetingMention(
+  NoteMeeting meeting,
+  String noteTitle,
+  CalendarRegion region,
+) => meeting.title.trim() == noteTitle.trim() || meeting.title.isEmpty
+    ? meetingLineWords(meeting, noteTitle, region)
+    : meeting.title;
+
 /// The meeting line under a meeting note's title (V08, P04): a quiet chip
 /// with the meeting's time and people that opens its Details. Null for a
 /// note made from no meeting.

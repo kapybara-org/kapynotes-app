@@ -169,44 +169,9 @@ class _TaskDetailsSheetState extends State<TaskDetailsSheet> {
     ].join();
   }
 
-  /// The task's Time row, opening When, with Show in Calendar under a time
+  /// The task's Time row, opening When, with Show in Calendar for a time
   /// (V08); null for a task with no time in a note shared to view only.
   Widget? _timeRow(bool editable) {
-    final time = widget.item.entry.time.v;
-    final row = _whenRow(editable);
-    final show = widget.onShowInCalendar;
-    if (row == null || time == null || show == null) return row;
-    final palette = context.palette;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        row,
-        Align(
-          alignment: Alignment.centerRight,
-          child: TextButton(
-            key: const ValueKey('task-show-in-calendar'),
-            onPressed: () => show(time.day),
-            style: TextButton.styleFrom(
-              padding: const EdgeInsets.symmetric(horizontal: 4),
-              minimumSize: Size(0, widget.phone ? 44 : 28),
-              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-            ),
-            child: Text(
-              'Show in Calendar ›',
-              style: uiStyle(
-                widget.phone ? 15 : 12,
-                widget.phone ? 20 : 16,
-                FontWeight.w400,
-                palette.textSecondary,
-              ),
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget? _whenRow(bool editable) {
     final item = widget.item;
     final tasks = widget.tasks;
     final time = item.entry.time.v;
@@ -217,6 +182,10 @@ class _TaskDetailsSheetState extends State<TaskDetailsSheet> {
         time: time,
         today: dateOnly(tasks.now()),
         phone: widget.phone,
+        onShowInCalendar: switch ((time, widget.onShowInCalendar)) {
+          (final time?, final show?) => () => show(time.day),
+          _ => null,
+        },
         off: ReminderScope.maybeOf(row)?.cantRemind ?? false,
         onTap: !editable
             ? null

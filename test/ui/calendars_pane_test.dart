@@ -498,7 +498,7 @@ void main() {
     final prefs = CalendarPrefs(store);
     expect(prefs.allDayEvents, isFalse);
     expect(prefs.declinedMeetings, isTrue);
-    expect(prefs.meetingDetails, isFalse);
+    expect(prefs.meetingDetails, isTrue, reason: 'off until turned on');
     expect(prefs.linkEarlierNotes, isFalse);
   }, variant: _on(TargetPlatform.macOS));
 
