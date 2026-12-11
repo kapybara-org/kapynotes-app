@@ -1681,10 +1681,6 @@ extension on Sidebar {
     // the list's top while they scroll under it.
     final held = <_Held>[];
 
-    // Whether a desktop's row of pinned cards leads the list, which opens at
-    // its top, under Pinned, as the row comes or goes.
-    var pinnedRowShown = false;
-
     void heading(
       Widget heading, {
       bool onAxis = true,
@@ -2365,7 +2361,6 @@ extension on Sidebar {
           below: 6,
         );
         if (_pinnedRow) {
-          pinnedRowShown = true;
           rows.add(
             (_) => Padding(
               padding: EdgeInsets.only(left: margin, right: end),
@@ -2422,10 +2417,7 @@ extension on Sidebar {
       }
       if (_timeline case final timeline?) {
         byDay(timeline);
-        return _fading(
-          context,
-          _list(rows, revealAt: revealAt, held: held, top: pinnedRowShown),
-        );
+        return _fading(context, _list(rows, revealAt: revealAt, held: held));
       }
       final grouped = groupNotes(
         groups.mine,
@@ -2454,10 +2446,7 @@ extension on Sidebar {
       }
     }
 
-    return _fading(
-      context,
-      _list(rows, revealAt: revealAt, top: pinnedRowShown),
-    );
+    return _fading(context, _list(rows, revealAt: revealAt));
   }
 
   /// What clicking [day]'s heading does: picks it, with [notes] under it.
@@ -2473,15 +2462,12 @@ extension on Sidebar {
 
   double get _listTop => phone ? 4 : 3;
 
-  /// The list of [rows], opened again at its top whenever [top] changes.
-  Widget _list(
-    List<WidgetBuilder> rows, {
-    int? revealAt,
-    List<_Held>? held,
-    bool top = false,
-  }) {
+  /// The list of [rows]. A desktop's opens again at its top, under Pinned,
+  /// as the pin beside the filter shows or puts away the pinned row; a pin
+  /// or an unpin on its own keeps the list's place.
+  Widget _list(List<WidgetBuilder> rows, {int? revealAt, List<_Held>? held}) {
     final list = ListView.builder(
-      key: ValueKey(top),
+      key: ValueKey(_pinnedRow && pinnedShown),
       physics: phone ? const AlwaysScrollableScrollPhysics() : null,
       // A phone's list clears the floating bar and its +.
       padding: EdgeInsets.only(top: _listTop, bottom: phone ? 120 : 40),

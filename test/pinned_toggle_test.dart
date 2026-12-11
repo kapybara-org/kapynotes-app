@@ -287,6 +287,31 @@ void main() {
     expectHeadingInView(tester);
   }, variant: macOS);
 
+  testWidgets('pinning or unpinning a note keeps the list where it was', (
+    tester,
+  ) async {
+    final app = TimelineApp()..sample();
+    app.store.data['pinnedNoteIds.v1'] = ['quote'];
+    app.store.data['pinnedShown.v1'] = true;
+    await home(tester, again: app);
+    final list = find
+        .ancestor(of: heading, matching: find.byType(Scrollable))
+        .first;
+    final scrollable = tester.state<ScrollableState>(list);
+    await tester.drag(list, const Offset(0, -600));
+    await tester.pumpAndSettle();
+    expect(scrollable.position.pixels, greaterThan(0));
+
+    app.notes.pinAll(['quote'], pinned: false);
+    await tester.pumpAndSettle();
+    expect(scrollable.mounted, isTrue);
+    expect(scrollable.position.pixels, greaterThan(0));
+    app.notes.pinAll(['quote'], pinned: true);
+    await tester.pumpAndSettle();
+    expect(scrollable.mounted, isTrue);
+    expect(scrollable.position.pixels, greaterThan(0));
+  }, variant: macOS);
+
   testWidgets('Kapy AI opening a day whose earliest note is pinned brings '
       'the day to the top, with Pinned and its heading left above', (
     tester,
