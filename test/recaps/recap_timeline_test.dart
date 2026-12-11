@@ -817,7 +817,7 @@ void main() {
   });
 
   group("a desktop's layout, today apart (E3)", () {
-    test('a week that starts in this month goes under Earlier in the month, '
+    test('a week that starts in this month goes under its month\'s name, '
         'with the month\'s own days before the week', () {
       world
         ..note('dec6', '2026-12-06T05:00:00Z')

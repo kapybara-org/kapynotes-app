@@ -6741,10 +6741,10 @@ void main() {
       // and October is folded into a card under the year's.
       expect(headings(tester), [
         'Today',
-        'Earlier in November',
+        'November 2026',
         'Wed 18',
         'Tue 17',
-        'Earlier in 2026',
+        'Earlier this year',
         'October',
       ]);
       expect(find.text('October plan'), findsNothing);
@@ -6917,9 +6917,9 @@ void main() {
       await tester.pumpAndSettle();
       expect(headings(tester), [
         'Today',
-        'Earlier in November',
+        'November 2026',
         'Tue 17',
-        'Earlier in 2026',
+        'Earlier this year',
         'October',
       ]);
       expect(lit(tester), isEmpty);
@@ -8154,10 +8154,10 @@ void main() {
 
         expect(headings(tester), [
           'Today',
-          'Earlier in November',
+          'November 2026',
           'Wed 18',
           'Tue 17',
-          'Earlier in 2026',
+          'Earlier this year',
           'October',
         ]);
         // October's note is under its folded month.
