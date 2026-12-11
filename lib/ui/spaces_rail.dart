@@ -546,6 +546,7 @@ class StreakMark extends StatelessWidget {
       container: true,
       button: true,
       label: describe(streak),
+      excludeSemantics: true,
       onTap: () => unawaited(showStreakCard(context, streak)),
       child: MouseRegion(
         cursor: SystemMouseCursors.click,

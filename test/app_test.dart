@@ -14423,7 +14423,18 @@ void main() {
         ),
         findsOneWidget,
       );
-      expect(find.byTooltip('1-day writing streak'), findsOneWidget);
+      // KAP-859: a tap opens the streak card, so a phone names the streak to
+      // a screen reader rather than in a tooltip.
+      final semantics = tester.ensureSemantics();
+      expect(
+        tester.getSemantics(streak),
+        isSemantics(
+          label: '1-day writing streak',
+          isButton: true,
+          hasTapAction: true,
+        ),
+      );
+      semantics.dispose();
       final circle = find.descendant(
         of: avatar,
         matching: find.byKey(const ValueKey('account-circle')),
