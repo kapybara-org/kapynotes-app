@@ -3,9 +3,10 @@
 // signing in with another device, a signed-in phone approving one, and a
 // failure. The camera is the device's own where it has none (a simulator, or
 // CI's emulator), and a dark field otherwise, so the scanner draws too. The
-// device unlock before Link is the real one; a simulator or an emulator has
-// none set, which counts as unlocked. On Android the code's window is checked
-// for FLAG_SECURE.
+// device unlock before Link answers as each test says, since a simulator's
+// own may never answer; the page is checked to use the system's unlock with
+// Link a device's reason, and Face ID and fingerprint are checked on a real
+// phone. On Android the code's window is checked for FLAG_SECURE.
 //
 //   flutter drive --driver test_driver/integration_test.dart \
 //     --target integration_test/phone_link_test.dart -d <device> \
@@ -17,6 +18,7 @@ import 'dart:io';
 import 'package:camera/camera.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:local_auth/local_auth.dart';
 import 'package:kapy_notes/core/screen_capture.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/data/layout_prefs.dart';
@@ -37,27 +39,6 @@ import '../test/sync/encryption_pane_test.dart' show unlocked;
 import '../test/sync/fake_server.dart';
 import 'offline_binding.dart';
 import 'screenshot.dart';
-
-/// The device's own unlock the first time in the app's run, and what it
-/// answered. Later times stand for the person unlocking with the system's
-/// own prompt, which a test can't answer: a simulator asked again after a
-/// failure doesn't answer at all.
-class _Recorded implements DeviceAuthenticator {
-  final _real = LocalDeviceAuthenticator(null, 'Link a device');
-  final answers = <DeviceAuthenticationResult>[];
-
-  @override
-  Future<DeviceAuthenticationResult> authenticate() async {
-    final answer = answers.isEmpty
-        ? await _real.authenticate()
-        : DeviceAuthenticationResult.authenticated;
-    // Recorded once the unlock is over, so the prompt is ready again.
-    answers.add(answer);
-    return answer;
-  }
-}
-
-final _unlock = _Recorded();
 
 void main() {
   offlineBinding();
@@ -214,8 +195,14 @@ void main() {
       addTearDown(account.dispose);
       final flows = FakeLinkFlows();
       account.links = flows;
-      final unlock = _unlock;
-      final before = unlock.answers.length;
+      // Dark: a phone with no lock set links on the prompt alone. Light: the
+      // unlock fails once, then the person unlocks.
+      final dark = brightness == Brightness.dark;
+      final unlock = FakeUnlock(
+        dark
+            ? DeviceAuthenticationResult.unavailable
+            : DeviceAuthenticationResult.failed,
+      );
       await show(
         tester,
         Builder(
@@ -276,39 +263,21 @@ void main() {
       expect(find.text('Don’t link'), findsOneWidget);
       await screenshot('link-prompt-$look');
 
-      await tester.tap(find.byKey(const ValueKey('link-approve')));
-      // The system's own unlock: none is set on a simulator or an emulator,
-      // and a device with none links on the prompt alone.
-      for (var i = 0; i < 300 && unlock.answers.length == before; i++) {
-        await tester.pump(const Duration(milliseconds: 100));
-      }
-      await tester.pumpAndSettle();
-      expect(unlock.answers, hasLength(before + 1));
-      final answer = unlock.answers.last;
-      debugPrint('The device unlock answered ${answer.name}');
-      if (answer != DeviceAuthenticationResult.failed) {
-        // An emulator with no screen lock links on the prompt alone, and so
-        // does a person who unlocked.
-        expect(answer, isNot(DeviceAuthenticationResult.canceled));
-        expect(link.calls.last, 'approve copySettings=true');
-      } else {
-        // A simulator offers the unlock but can't show it, and answers that
-        // it failed (local_auth's unknownError, "Authentication failure"):
-        // nothing is approved and the prompt stays to try again.
+      await tap(tester, find.byKey(const ValueKey('link-approve')));
+      expect(unlock.asked, 1);
+      if (!dark) {
+        // Nothing is approved, and the prompt stays to try again.
         expect(link.calls.where((call) => call.startsWith('approve')), isEmpty);
         expect(
           find.text('Link the device whose code you typed?'),
           findsOneWidget,
         );
         await screenshot('link-prompt-unlock-failed-$look');
-        // The person unlocks with the system's own prompt.
-        await tester.tap(find.byKey(const ValueKey('link-approve')));
-        for (var i = 0; i < 50 && unlock.answers.length < before + 2; i++) {
-          await tester.pump(const Duration(milliseconds: 100));
-        }
-        await tester.pumpAndSettle();
-        expect(link.calls.last, 'approve copySettings=true');
+        unlock.answer = DeviceAuthenticationResult.authenticated;
+        await tap(tester, find.byKey(const ValueKey('link-approve')));
+        expect(unlock.asked, 2);
       }
+      expect(link.calls.last, 'approve copySettings=true');
 
       link.value = const LinkView(phase: LinkPhase.done, peer: samsMac);
       await tester.pumpAndSettle();
@@ -398,5 +367,22 @@ void main() {
     await tap(tester, find.text('Open Link a device'));
     await waitFor(tester, find.text('Type the code your new device shows'));
     await screenshot('link-no-camera-signed-in');
+
+    // Left to itself, the page asks the system's own unlock, for Link a
+    // device. Only whether the phone offers one is asked here, never the
+    // prompt itself.
+    final page = tester.widget<LinkScanPage>(find.byType(LinkScanPage));
+    expect(page.authenticator, isA<LocalDeviceAuthenticator>());
+    expect(
+      (page.authenticator as LocalDeviceAuthenticator).reason,
+      'Link a device',
+    );
+    final offered = await tester.runAsync(
+      () => LocalAuthentication().isDeviceSupported().timeout(
+        const Duration(seconds: 10),
+        onTimeout: () => false,
+      ),
+    );
+    debugPrint('The phone offers a device unlock: $offered');
   });
 }
