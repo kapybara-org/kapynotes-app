@@ -239,6 +239,9 @@ class Sidebar extends StatelessWidget {
     this.filterChip,
     this.pinnedOnly = false,
     this.onPinnedOnlyChanged,
+    this.pinnedShown = true,
+    this.onPinnedShownChanged,
+    this.pinnedListed = false,
     this.grouping = NotesGrouping.byDate,
     this.ownDay,
     this.when = NotesWhen.anyTime,
@@ -479,6 +482,17 @@ class Sidebar extends StatelessWidget {
   final bool pinnedOnly;
   final ValueChanged<bool>? onPinnedOnlyChanged;
 
+  /// Whether Home's pinned row shows. A desktop list puts it away until the
+  /// pin beside the filter asks for it; null leaves that pin out and always
+  /// shows it.
+  final bool pinnedShown;
+  final ValueChanged<bool>? onPinnedShownChanged;
+
+  /// Whether the list's own notes, before a filter or a search narrows them,
+  /// include a pinned one. The pin stays while they do, so a filter that
+  /// leaves none in view never takes it away.
+  final bool pinnedListed;
+
   /// How the list beside the rail groups what Pinned leaves.
   final NotesGrouping grouping;
 
@@ -548,6 +562,7 @@ class Sidebar extends StatelessWidget {
                   phone: phone,
                   trailing: switch ([
                     if (!phone && !_foldersTab) ?controls,
+                    if (!phone) ?_pinnedToggle(),
                     if (phone && controls != null && onFiltersToggled != null)
                       PhoneFiltersButton(
                         key: const ValueKey('phone-filters'),
@@ -571,7 +586,7 @@ class Sidebar extends StatelessWidget {
                       ),
                   ]) {
                     [] => null,
-                    [final button] => button,
+                    [final button] when phone => button,
                     final buttons => Row(
                       mainAxisSize: MainAxisSize.min,
                       children: buttons,
@@ -1444,10 +1459,52 @@ extension on Sidebar {
   /// of the most recent as fit Home's one row of cards on a desktop, or five
   /// in a phone's scroller, unless View all or a search asks for every one.
   /// A list with no View all shows them all.
-  List<Note> _shownPinned(SidebarNoteGroups groups) =>
-      pinnedOnly || query.trim().isNotEmpty || onPinnedOnlyChanged == null
+  List<Note> _shownPinned(SidebarNoteGroups groups) => _pinnedPutAway
+      ? const []
+      : pinnedOnly || query.trim().isNotEmpty || onPinnedOnlyChanged == null
       ? groups.pinned
       : groups.pinned.take(phone ? 5 : _pinnedFit).toList();
+
+  /// Whether Home's pinned row is put away. The page of every pinned note,
+  /// after View all, and a search of the list always show them.
+  bool get _pinnedPutAway =>
+      _pinnedRow &&
+      onPinnedShownChanged != null &&
+      !pinnedShown &&
+      !pinnedOnly &&
+      query.trim().isEmpty;
+
+  /// Whether the row is open with no pinned note to show under the filters,
+  /// which the list says in the row's place.
+  bool _pinnedNoneHere(SidebarNoteGroups groups) =>
+      _pinnedRow &&
+      onPinnedShownChanged != null &&
+      pinnedListed &&
+      pinnedShown &&
+      !_specialMode &&
+      !pinnedOnly &&
+      groups.pinned.isEmpty;
+
+  /// The pin beside the filter, while the list holds a pinned note. Null
+  /// where there is no row to put away: a phone, Drawings, the Folders tab,
+  /// the page of every pinned note and the archive. Its count is how many
+  /// pinned notes the row would show under the filters.
+  Widget? _pinnedToggle() {
+    final onChanged = onPinnedShownChanged;
+    if (!_pinnedRow ||
+        _foldersTab ||
+        _specialMode ||
+        pinnedOnly ||
+        onChanged == null ||
+        !pinnedListed) {
+      return null;
+    }
+    return PinnedToggle(
+      shown: pinnedShown,
+      count: _noteGroups.pinned.length,
+      onChanged: onChanged,
+    );
+  }
 
   /// Whether Home's pinned notes sit in a desktop's one row of cards.
   bool get _pinnedRow => !phone && !drawings && onPinnedOnlyChanged != null;
@@ -2318,6 +2375,21 @@ extension on Sidebar {
         } else {
           section(pinned);
         }
+      } else if (_pinnedNoneHere(groups)) {
+        rows.add(
+          (_) => Padding(
+            key: const ValueKey('sidebar-pinned-empty'),
+            padding: EdgeInsets.fromLTRB(margin + 2, 4, end, 12),
+            child: Text(
+              'No pinned notes here',
+              style: TextStyle(
+                fontSize: AppTypeScale.small,
+                height: 16 / AppTypeScale.small,
+                color: palette.textTertiary,
+              ),
+            ),
+          ),
+        );
       }
       if (pickedLater case (:final day, :final notes) when notes.isNotEmpty) {
         heading(

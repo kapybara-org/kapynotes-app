@@ -1127,11 +1127,79 @@ void main() {
       brightness: Brightness.dark,
       withPinnedNote: true,
     );
+    goldenPrefs.pinnedShown = true;
+    await tester.pumpAndSettle();
     await expectLater(
       find.byType(KapyNotesApp),
       matchesGoldenFile('goldens/desktop_dark_note_pinned.png'),
     );
   });
+
+  // Pinned is put away until the pin beside the filter opens it, with how
+  // many notes are pinned on the pin.
+  for (final brightness in Brightness.values) {
+    for (final shown in [false, true]) {
+      testWidgets(
+        'desktop ${brightness.name} pinned ${shown ? 'shown' : 'put away'}',
+        (tester) async {
+          await pumpForGolden(
+            tester,
+            size: const Size(760, 520),
+            brightness: brightness,
+            withPinnedNote: true,
+          );
+          if (shown) {
+            await tester.tap(find.byKey(const ValueKey('notes-pinned-toggle')));
+            await tester.pumpAndSettle();
+          }
+          await expectLater(
+            find.byType(KapyNotesApp),
+            matchesGoldenFile(
+              'goldens/desktop_${brightness.name}_pinned_'
+              '${shown ? 'shown' : 'put_away'}.png',
+            ),
+          );
+        },
+      );
+    }
+  }
+
+  // The row open, and a tag that none of the pinned notes has.
+  for (final brightness in Brightness.values) {
+    testWidgets('desktop ${brightness.name} pinned none here', (tester) async {
+      await pumpForGolden(
+        tester,
+        size: const Size(760, 520),
+        brightness: brightness,
+        withPinnedNote: true,
+        withYesterday: true,
+      );
+      await tester.tap(find.byKey(const ValueKey('notes-pinned-toggle')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('notes-view')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('notes-filter-tags')));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.descendant(
+          of: find.byKey(const ValueKey('tags-filter-menu')),
+          matching: find.text('Trip'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('sidebar-pinned-empty')),
+        findsOneWidget,
+      );
+      await expectLater(
+        find.byType(KapyNotesApp),
+        matchesGoldenFile('goldens/desktop_${brightness.name}_pinned_none.png'),
+      );
+    });
+  }
 
   testWidgets('desktop dark narrow, results at line ends', (tester) async {
     await pumpForGolden(
