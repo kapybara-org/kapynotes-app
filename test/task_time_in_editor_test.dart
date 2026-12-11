@@ -232,4 +232,20 @@ void main() {
     expect(times.asked, greaterThan(1));
     expect(identical(tester.widget<Text>(timeOn(1)), before), isTrue);
   });
+
+  testWidgets('a task that loses its time loses it at once, while another '
+      'task keeps its own', (tester) async {
+    final times =
+        await pumpNote(tester, 'Plans\n☐ Send the deck\n☐ Call Arjun\n', {
+          'Send the deck': TaskTime(_friday, 15 * 60, alert: false),
+          'Call Arjun': TaskTime(_friday, 16 * 60, alert: false),
+        });
+    expect(timeText(tester, 1), '15:00');
+    expect(timeText(tester, 2), '16:00');
+
+    times.set({'Call Arjun': TaskTime(_friday, 16 * 60, alert: false)});
+    await tester.pumpAndSettle();
+    expect(timeOn(1), findsNothing);
+    expect(timeText(tester, 2), '16:00');
+  });
 }

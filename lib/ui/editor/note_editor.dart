@@ -7741,7 +7741,8 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
 
   /// The time each task line shows, by line. A task whose words were just
   /// edited keeps the time its line showed until the tasks read the new
-  /// words, so typing never makes the time blink.
+  /// words, so typing never makes the time blink. With the text as it was,
+  /// only the tasks' own times count, so a time taken away goes at once.
   Map<int, TaskTime> _timedLines() {
     final text = _controller.text;
     final times = _taskTimes;
@@ -7752,6 +7753,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     final kept = _lineTimes;
     final sameLines =
         before != null &&
+        before != text &&
         '\n'.allMatches(before).length == '\n'.allMatches(text).length;
     final timed = <int, TaskTime>{};
     if (times.isNotEmpty) {
@@ -7785,12 +7787,14 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     final now = widget.now?.call() ?? DateTime.now();
     final text = listWhen(time.day, time.minute, today: dateOnly(now));
     final drawn = style.copyWith(color: ink);
-    final width = (TextPainter(
+    final painter = TextPainter(
       text: TextSpan(text: text, style: drawn),
       textDirection: TextDirection.ltr,
       textScaler: scaler,
       maxLines: 1,
-    )..layout()).width;
+    )..layout();
+    final width = painter.width;
+    painter.dispose();
     return (
       child: IgnorePointer(
         child: Text(
