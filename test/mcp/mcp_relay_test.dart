@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -243,6 +244,62 @@ void main() {
       expect(service.webRetrying, isFalse);
     },
   );
+
+  McpService withVersion(Future<String> Function() version) {
+    final made = McpService(
+      store: f.store,
+      secrets: MemorySecrets(),
+      library: f.library,
+      web: () => web,
+      appVersion: version,
+      scratch: () async => scratch,
+    );
+    addTearDown(made.dispose);
+    return made;
+  }
+
+  test('a hello whose version comes after its connection went is never '
+      'sent, and the next connection says hello once', () async {
+    final asked = <Completer<String>>[];
+    final relayed = withVersion(() {
+      final version = Completer<String>();
+      asked.add(version);
+      return version.future;
+    });
+    await relayed.load();
+    await relayed.setWebEnabled(true);
+    await pumpEventQueue();
+    expect(asked, hasLength(1));
+    web.socket.drop();
+    asked.first.complete('1.35.31');
+    await pumpEventQueue();
+    expect(web.socket.sent.where((frame) => frame['t'] == 'hello'), isEmpty);
+
+    web.socket.connect();
+    await pumpEventQueue();
+    asked.last.complete('1.35.31');
+    await pumpEventQueue();
+    expect(
+      web.socket.sent.where((frame) => frame['t'] == 'hello'),
+      hasLength(1),
+    );
+  });
+
+  for (final (name, version) in [
+    ('a version that cannot be read', () async => throw StateError('none')),
+    ('an empty version', () async => ''),
+  ]) {
+    test('$name says hello as unknown, never with no version', () async {
+      final relayed = withVersion(version);
+      await relayed.load();
+      await relayed.setWebEnabled(true);
+      await pumpEventQueue();
+      final hello = web.socket.sent.singleWhere(
+        (frame) => frame['t'] == 'hello',
+      );
+      expect(hello['app'], 'unknown');
+    });
+  }
 
   test('turning it off closes the relay, and the switch is kept', () async {
     await turnOn();
