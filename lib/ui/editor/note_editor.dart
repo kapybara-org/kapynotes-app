@@ -76,6 +76,7 @@ import 'phone_format_bar.dart';
 import '../note_day_scope.dart';
 import '../calendar/meeting_line.dart';
 import '../reminders/note_time_mark.dart';
+import '../reminders/reminder_notices.dart' show ReminderIcons;
 import '../reminders/reminder_time.dart' show dateOnly, listWhen;
 import 'note_header.dart';
 import '../tag_ui.dart';
@@ -7775,8 +7776,12 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     return _lineTimes = timed;
   }
 
+  /// The room between an inline time's bell and its time.
+  static const double _bellGap = 4;
+
   /// A task's time after its words, in the quiet ink of the line's own
-  /// size, or null on a line without one.
+  /// size, with the bell before it when it reminds, or null on a line
+  /// without one.
   LineTrailing? _timeAfter(
     int line,
     TextStyle style,
@@ -7794,18 +7799,34 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
       textScaler: scaler,
       maxLines: 1,
     )..layout();
-    final width = painter.width;
+    final bell = time.alert ? scaler.scale(drawn.fontSize ?? 16) : 0.0;
+    final width = painter.width + (time.alert ? bell + _bellGap : 0);
     painter.dispose();
+    final words = Text(
+      text,
+      key: ValueKey('task-time-$line'),
+      style: drawn,
+      textScaler: scaler,
+      maxLines: 1,
+      softWrap: false,
+    );
     return (
       child: IgnorePointer(
-        child: Text(
-          text,
-          key: ValueKey('task-time-$line'),
-          style: drawn,
-          textScaler: scaler,
-          maxLines: 1,
-          softWrap: false,
-        ),
+        child: time.alert
+            ? Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  KapyIcon(
+                    ReminderIcons.bell,
+                    key: ValueKey('task-time-bell-$line'),
+                    size: bell,
+                    color: ink,
+                  ),
+                  const SizedBox(width: _bellGap),
+                  words,
+                ],
+              )
+            : words,
       ),
       leader: null,
       right: 0.0,

@@ -1397,7 +1397,7 @@ class RenderNoteLine extends RenderBox
       final top = paragraph.height;
       _trailingAt = Offset(
         trailing.right <= 0
-            ? _lastRow(paragraph).left
+            ? _wordsLeft(paragraph)
             : math.max(0.0, trailing.right - width),
         top + (size.height - top - child.size.height) / 2,
       );
@@ -1426,6 +1426,14 @@ class RenderNoteLine extends RenderBox
   /// it.
   Rect _lastRow(TextPainter paragraph) =>
       _lastRowOf(paragraph, _noteLayout.lines[_line].length);
+
+  /// Where the line's words start, past a list's marker, as its later rows
+  /// do: a child under the writing lines up with them.
+  double _wordsLeft(TextPainter paragraph) => _span.hang > 0
+      ? paragraph
+            .getOffsetForCaret(TextPosition(offset: _span.hang), Rect.zero)
+            .dx
+      : _lastRow(paragraph).left;
 
   /// Under a code block's last line, while the pointer is over a block that
   /// runs past the column: a thin scrollbar in the panel's foot, as Kapy
