@@ -1,0 +1,9 @@
+Link a device, and tables that scroll.
+
+- Sign in to a new phone or computer from one you’re already signed in on, with no email code.
+- A wide table scrolls sideways while you type in one of its cells.
+- Tap the streak flame to see your last 7 days.
+- “2 lakh” and “1.5 crore” show what they count as.
+- In Settings, a dot means something needs you, and the row shows it too.
+- This month’s notes are headed by its name, like “December 2026”.
+- Skip shows in full on the first-run steps.
