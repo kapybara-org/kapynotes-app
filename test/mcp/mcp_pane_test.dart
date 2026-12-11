@@ -78,6 +78,7 @@ void main() {
       secrets: MemorySecrets(),
       library: f.library,
       web: () => signedIn ? web : null,
+      appVersion: () async => '1.35.31',
       scratch: () async => scratch,
     );
     await tester.runAsync(service.load);
@@ -97,9 +98,16 @@ void main() {
     await tester.pump();
     expect(service.webEnabled, isTrue);
     expect(find.text('Connecting…'), findsOneWidget);
+    web.socket.drop();
+    await tester.pump();
+    expect(
+      find.text('Couldn’t reach Kapy Notes. Trying again…'),
+      findsOneWidget,
+    );
     web.socket.receive({'t': 'ready'});
     await tester.pump();
     expect(find.text('Connecting…'), findsNothing);
+    expect(find.text('Couldn’t reach Kapy Notes. Trying again…'), findsNothing);
     expect(
       find.textContaining('add a connector with this address'),
       findsOneWidget,

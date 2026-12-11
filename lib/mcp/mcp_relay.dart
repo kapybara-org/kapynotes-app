@@ -32,11 +32,14 @@ class McpRelay {
     required this.appVersion,
     required this.run,
     this.onGrants,
-    this.onReady,
+    this.onChange,
   }) : _socket = socket;
 
   final SyncSocket _socket;
-  final String appVersion;
+
+  /// The installed version, for the hello. The server refuses a hello
+  /// without one.
+  final Future<String> Function() appVersion;
 
   /// Runs one call and gives MCP's answer to it.
   final Future<Map<String, Object?>> Function(McpRelayCall call) run;
@@ -44,8 +47,8 @@ class McpRelay {
   /// Told when the server says the list of assistants changed.
   final void Function()? onGrants;
 
-  /// Told when [ready] changes.
-  final void Function()? onReady;
+  /// Told when [ready] or [retrying] changes.
+  final void Function()? onChange;
 
   static const int version = 1;
   static const int maxIdLength = 64;
@@ -53,14 +56,24 @@ class McpRelay {
   StreamSubscription<SocketEvent>? _events;
   Future<void> _queue = Future<void>.value();
   bool _ready = false;
+  bool _retrying = false;
+
+  /// Counts the socket's comings and goings, so a hello whose version
+  /// arrives after the connection it was for has gone is never sent.
+  int _connection = 0;
 
   /// Whether the server has this app's tools and sends it calls.
   bool get ready => _ready;
 
-  set _readyNow(bool ready) {
-    if (ready == _ready) return;
-    _ready = ready;
-    onReady?.call();
+  /// Whether a try failed since the server last had this app, and the
+  /// socket is trying again.
+  bool get retrying => _retrying;
+
+  void _set({bool? ready, bool? retrying}) {
+    final before = (_ready, _retrying);
+    _ready = ready ?? _ready;
+    _retrying = retrying ?? _retrying;
+    if ((_ready, _retrying) != before) onChange?.call();
   }
 
   void start() {
@@ -76,6 +89,8 @@ class McpRelay {
 
   Future<void> close() async {
     _ready = false;
+    _retrying = false;
+    _connection++;
     await _events?.cancel();
     _events = null;
     await _socket.close();
@@ -84,20 +99,16 @@ class McpRelay {
   void _on(SocketEvent event) {
     switch (event.kind) {
       case SocketEventKind.connected:
-        _readyNow = false;
-        _socket.send({
-          't': 'hello',
-          'v': version,
-          'app': appVersion,
-          'tools': McpTools.all,
-        });
+        _set(ready: false);
+        unawaited(_hello(++_connection));
       case SocketEventKind.disconnected:
-        _readyNow = false;
+        _connection++;
+        _set(ready: false, retrying: true);
       case SocketEventKind.message:
         final message = event.message!;
         switch (message['t']) {
           case 'ready':
-            _readyNow = true;
+            _set(ready: true, retrying: false);
             active();
           case 'grants':
             onGrants?.call();
@@ -108,6 +119,22 @@ class McpRelay {
             _queue = _queue.then((_) => _answer(id, call));
         }
     }
+  }
+
+  Future<void> _hello(int connection) async {
+    String app;
+    try {
+      app = await appVersion();
+    } catch (_) {
+      app = '';
+    }
+    if (connection != _connection || _events == null) return;
+    _socket.send({
+      't': 'hello',
+      'v': version,
+      'app': app.isEmpty ? 'unknown' : app,
+      'tools': McpTools.all,
+    });
   }
 
   Future<void> _answer(String id, McpRelayCall? call) async {
