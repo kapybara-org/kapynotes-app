@@ -248,4 +248,24 @@ void main() {
     expect(timeOn(1), findsNothing);
     expect(timeText(tester, 2), '16:00');
   });
+
+  testWidgets("a task whose words fill their row shows its time on the row "
+      'under them, lined up with the words, not the box', (tester) async {
+    const words =
+        'Book the room for the offsite and ask Nadia which of the two dates '
+        'in March suits the whole team better';
+    await pumpNote(tester, 'Plans\n☐ $words\n', {
+      words: TaskTime(_friday, 10 * 60, alert: false),
+    });
+    final driver = NoteDriver(tester);
+    final text = driver.value.text;
+    final first = driver.toGlobal(
+      driver.caretRect(TextPosition(offset: text.indexOf('Book'))).centerLeft,
+    );
+    final last = endOf(tester, words);
+    expect((first.dy - last.dy).abs(), lessThan(4), reason: 'one row of words');
+    final time = tester.getRect(timeOn(1));
+    expect(time.center.dy - last.dy, greaterThan(8), reason: 'the row under');
+    expect((time.left - first.dx).abs(), lessThan(1));
+  });
 }
