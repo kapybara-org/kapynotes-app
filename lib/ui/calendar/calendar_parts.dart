@@ -21,7 +21,7 @@ class CalendarActions {
     required this.setDone,
     required this.connect,
     this.meetingNote,
-    this.when = openCalendarWhen,
+    required this.when,
   });
 
   /// Opens a note in Notes.
@@ -43,6 +43,8 @@ class CalendarActions {
   /// doing nothing yet.
   final ValueChanged<CalendarEvent>? meetingNote;
 
+  /// Opens When for a task's or a note's time, or an empty hour's new
+  /// task or note.
   final CalendarWhen when;
 }
 

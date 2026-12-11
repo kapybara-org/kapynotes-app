@@ -203,23 +203,26 @@ class TasksController extends ChangeNotifier {
   }
 
   /// Adds a task at the end of [noteId]'s text, or of the note for tasks
-  /// with no note, made on first use. Returns the new task's id once the
-  /// index holds it, and adds nothing to a note this person cannot change.
-  Future<String?> add(String words, {String? noteId}) async {
+  /// with no note, made on first use, with [time] when given. Returns the
+  /// new task's id once the index holds it. Adds nothing to a note this
+  /// person cannot change, and takes its line back out, or the note it made,
+  /// when the index never takes the task in.
+  Future<String?> add(String words, {String? noteId, TaskTime? time}) async {
     final text = words.trim();
     if (text.isEmpty) return null;
     final from = _stamp();
     final target = noteId == null ? read().home : notes.byId(noteId);
     if (target != null && !canEdit(target)) return null;
     final String id;
+    final String line;
     if (target == null) {
-      id = notes
-          .create(body: '${TaskBoard.homeTitle}\n$uncheckedPrefix$text')
-          .id;
+      line = '$uncheckedPrefix$text';
+      id = notes.create(body: '${TaskBoard.homeTitle}\n$line').id;
     } else {
       final body = target.body;
       final glue = body.isEmpty || body.endsWith('\n') ? '' : '\n';
-      _rewrite(target, body.length, body.length, '$glue$uncheckedPrefix$text');
+      line = '$glue$uncheckedPrefix$text';
+      _rewrite(target, body.length, body.length, line);
       id = target.id;
     }
     await reconcileNow();
@@ -227,7 +230,17 @@ class TasksController extends ChangeNotifier {
       for (final item in read().open)
         if (item.note.id == id && item.entry.addedAt >= from) item,
     ];
-    return added.isEmpty ? null : added.last.id;
+    if (added.isEmpty) {
+      final now = notes.byId(id);
+      if (target == null) {
+        notes.delete(id);
+      } else if (now != null && now.body.endsWith(line)) {
+        _rewrite(now, now.body.length - line.length, now.body.length, '');
+      }
+      return null;
+    }
+    if (time != null) setTime(added.last, time);
+    return added.last.id;
   }
 
   /// Takes [item]'s line out of its note, and returns what puts it back
@@ -285,6 +298,15 @@ class TasksController extends ChangeNotifier {
       ),
     );
     return at;
+  }
+
+  /// Gives [item] a time, or takes its time away with null.
+  void setTime(TaskItem item, TaskTime? time) {
+    final at = _stamp();
+    _change(
+      item,
+      (entry) => entry.copyWith(time: Stamped(time, at), touchedAt: at),
+    );
   }
 
   /// Chosen: a dot, so it waits in Up next or is your choice so far.

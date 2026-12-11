@@ -2,9 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/calendar/calendar_agenda.dart';
 import 'package:kapy_notes/calendar/calendar_model.dart';
 import 'package:kapy_notes/calendar/calendar_times.dart';
-import 'package:kapy_notes/data/note_days.dart';
 
-import '../app_test.dart' show MemoryStore;
 import 'agenda_fixtures.dart';
 import 'calendar_fakes.dart';
 
@@ -152,33 +150,6 @@ void main() {
     );
     expect(overlappingEvents([hiring, acme, lunch, trip]), {acme.key});
     expect(overlappingEvents(const <CalendarEvent>[]), isEmpty);
-  });
-
-  group('the times this build keeps', () {
-    test('read none, and write only a note\'s day, until KAPY-116 lands', () {
-      final days = NoteDayStore(MemoryStore(), now: () => today);
-      final times = KeptCalendarTimes(days);
-      addTearDown(times.dispose);
-      expect(times.ofTask(deck.entry), isNull);
-      expect(times.ofNote('standup'), isNull);
-      expect(
-        times.setTask(deck, (day: today, minute: 600, alert: false)),
-        isFalse,
-      );
-      expect(
-        times.setNote('standup', today, (day: today, minute: 60, alert: true)),
-        isFalse,
-      );
-      expect(days.dayOf('standup'), isNull);
-      expect(times.setNote('standup', yesterday, null), isTrue);
-      expect(days.dayOf('standup'), yesterday);
-    });
-
-    test('without the notes\' days, nothing is written', () {
-      final times = KeptCalendarTimes(null);
-      addTearDown(times.dispose);
-      expect(times.setNote('standup', today, null), isFalse);
-    });
   });
 
   test('calendarTimeStart is the minute on that local day', () {

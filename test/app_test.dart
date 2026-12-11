@@ -93,6 +93,7 @@ import 'package:kapy_notes/ui/settings_dialog.dart';
 import 'package:kapy_notes/ui/tasks/tasks_screen.dart';
 import 'package:kapy_notes/ui/tasks/tasks_sidebar.dart';
 import 'package:kapy_notes/ui/settings_rows.dart';
+import 'package:kapy_notes/ui/settings_search.dart' show SettingsFlashLayer;
 import 'package:kapy_notes/ui/note_tabs.dart';
 import 'package:kapy_notes/ui/notes_list.dart';
 import 'package:kapy_notes/ui/sidebar.dart';
@@ -4781,6 +4782,35 @@ void main() {
     // A switch that cannot do anything is worse than no switch.
     expect(find.byKey(const ValueKey('login-item-toggle')), findsNothing);
     expect(find.byKey(const ValueKey('keep-running-toggle')), findsOneWidget);
+  });
+
+  testWidgets("the window's Keep running action opens Settings at that row, "
+      "as Linux's can't-remind line asks", (tester) async {
+    AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
+    addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+    final integration = DesktopIntegration(layoutPrefs: prefs);
+    await pumpApp(tester, desktopIntegration: integration);
+    await tester.pumpAndSettle();
+
+    integration.window!.openKeepRunning();
+    await tester.pump();
+    final keepRunning = find.byKey(const ValueKey('keep-running-toggle'));
+    expect(keepRunning, findsOneWidget);
+    // Revealed: the row it was sent to is lit for a moment, which a plain
+    // open of General never does.
+    var lit = false;
+    for (var frame = 0; frame < 20 && !lit; frame++) {
+      await tester.pump(const Duration(milliseconds: 100));
+      lit = tester
+          .renderObjectList(find.byType(SettingsFlashLayer))
+          .any((light) => ((paints..rrect()) as Matcher).matches(light, {}));
+    }
+    expect(lit, isTrue, reason: 'Keep running was never revealed');
+    await tester.pumpAndSettle();
+    final row = tester.getRect(keepRunning);
+    final screen = tester.getRect(find.byType(MaterialApp).first);
+    expect(row.top, greaterThanOrEqualTo(screen.top));
+    expect(row.bottom, lessThanOrEqualTo(screen.bottom));
   });
 
   testWidgets('the system-wide new-note shortcut lands on a blank note', (

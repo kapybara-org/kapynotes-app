@@ -1,6 +1,10 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../calendar/calendar_agenda.dart';
+import '../../calendar/calendar_times.dart';
+import '../../core/toast.dart';
+import '../reminders/when_picker.dart';
+import '../reminders/when_route.dart';
 
 /// What When is opened for from the calendar.
 sealed class CalendarWhenFor {
@@ -30,13 +34,6 @@ class WhenForNew extends CalendarWhenFor {
 /// The one door from the calendar to When, under [anchor] on a computer.
 /// A phone passes no anchor: there When is time-plan P1's sheet, from a
 /// task's or a note's Details, a row of To plan, and + on Calendar.
-///
-/// TODO(KAPY-116): open When from `kapy116/reminders` once it's on
-/// next/calendar: `editTime` with `WhenFor.task` for [WhenForTask],
-/// `editNoteTime` for [WhenForNote], and `showWhen` with `WhenFor.added`
-/// and `opensAt` for [WhenForNew] (on a phone, with the title and the Task
-/// or Note switch: "Add today at 15:00"), saving through CalendarTimes.
-/// Until then it does nothing.
 typedef CalendarWhen =
     Future<void> Function(
       BuildContext context,
@@ -44,8 +41,67 @@ typedef CalendarWhen =
       Rect? anchor,
     });
 
-Future<void> openCalendarWhen(
-  BuildContext context,
-  CalendarWhenFor request, {
-  Rect? anchor,
-}) async {}
+/// The calendar's When: a task's or a note's time set, changed or removed
+/// through [times], and an empty hour's task or note made through [add]
+/// ([addChosen]), on [now]'s clock. A note the free plan has no room for
+/// goes to [noteLimit], which says so as New note does.
+CalendarWhen calendarWhen({
+  required CalendarTimes times,
+  required Future<({String? id, NotAdded? why})> Function(WhenChoice choice)
+  add,
+  required VoidCallback noteLimit,
+  required DateTime Function() now,
+}) => (context, request, {anchor}) {
+  CalendarTime timeOf(WhenChoice choice) =>
+      (day: choice.day, minute: choice.minute, alert: choice.alert);
+  final overlay = Overlay.of(context, rootOverlay: true);
+  void full() => Toast.showOn(overlay, noteDayCapMessage, isError: true);
+  switch (request) {
+    case WhenForTask(:final task):
+      return editTime(
+        context,
+        kind: WhenFor.task,
+        anchor: anchor,
+        now: now,
+        current: task.time,
+        set: (choice) => times.setTask(task.item, timeOf(choice)),
+        clear: () => times.setTask(task.item, null),
+        restore: () => times.setTask(task.item, task.time),
+      );
+    case WhenForNote(:final note):
+      final id = note.note.id;
+      return editTime(
+        context,
+        kind: WhenFor.note,
+        anchor: anchor,
+        now: now,
+        noteDay: note.day,
+        current: note.time,
+        set: (choice) {
+          final saved = times.setNote(id, choice.day, timeOf(choice));
+          if (!saved) full();
+          return saved;
+        },
+        clear: () => times.setNote(id, note.day, null),
+        restore: () => times.setNote(id, note.day, note.time),
+      );
+    case WhenForNew(:final day, :final minute):
+      return showWhen(
+        context,
+        kind: WhenFor.added,
+        anchor: anchor,
+        now: now,
+        opensAt: (day: day, minute: minute),
+        onSave: (choice) async {
+          switch ((await add(choice)).why) {
+            case NotAdded.noteLimit:
+              noteLimit();
+            case NotAdded.dayLimit:
+              full();
+            case NotAdded.unavailable || NotAdded.refused || null:
+              break;
+          }
+        },
+      );
+  }
+};

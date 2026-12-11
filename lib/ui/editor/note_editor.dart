@@ -74,6 +74,8 @@ import 'note_find.dart';
 import 'note_footer.dart';
 import 'phone_format_bar.dart';
 import '../note_day_scope.dart';
+import '../reminders/note_time_mark.dart';
+import '../reminders/reminder_time.dart' show dateOnly;
 import 'note_header.dart';
 import '../tag_ui.dart';
 import '../../data/note_attachment.dart';
@@ -9445,6 +9447,15 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
           onHeight: widget.phone ? _onPhoneMetaHeight : null,
           child: NoteMetaRow(
             day: NoteDayScope.maybeOf(context)?.shownDayOf(widget.noteId),
+            when: noteTimeMark(
+              context,
+              noteId: widget.noteId,
+              noteDay:
+                  NoteDayScope.maybeOf(context)?.shownDayOf(widget.noteId) ??
+                  dateOnly(displayTime(widget.lastUpdatedAt ?? now)),
+              phone: widget.phone,
+              now: widget.now ?? DateTime.now,
+            ),
             edited: displayTime(widget.lastUpdatedAt ?? now),
             today: displayTime(now),
             done: checklist.done,

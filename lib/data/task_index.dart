@@ -20,11 +20,11 @@ String wordsDigest(String words) =>
 const String localTaskIdPrefix = 'local-';
 
 /// When a task is due: a minute of a calendar day, in the person's own time
-/// wherever they are, like a note's day, so 10:00 stays 10:00 after a flight.
-/// Mirrors `TaskTime` in packages/contract.
+/// wherever they are, like a note's day, so 10:00 stays 10:00 after a flight,
+/// and whether it reminds. Mirrors `TaskTime` in packages/contract.
 @immutable
 class TaskTime {
-  const TaskTime(this.day, this.minute);
+  const TaskTime(this.day, this.minute, {required this.alert});
 
   /// Midnight of the day, local.
   final DateTime day;
@@ -32,32 +32,47 @@ class TaskTime {
   /// Minutes after midnight, 0 to 1439.
   final int minute;
 
+  /// Whether a notification goes off at the time. A time without one still
+  /// shows everywhere a time does.
+  final bool alert;
+
   /// The moment it names, on this device's clock as it is set now.
   DateTime get start =>
       DateTime(day.year, day.month, day.day, minute ~/ 60, minute % 60);
 
-  Map<String, Object?> toJson() => {'day': dayKey(day), 'minute': minute};
+  Map<String, Object?> toJson() => {
+    'day': dayKey(day),
+    'minute': minute,
+    'alert': alert,
+  };
 
-  /// Null for anything but a calendar day and a minute inside it.
+  /// Null for anything but a calendar day, a minute inside it and whether it
+  /// reminds.
   static TaskTime? fromJson(Object? raw) {
     if (raw is! Map) return null;
     final key = raw['day'];
     final minute = raw['minute'];
-    if (key is! String || minute is! int || minute < 0 || minute > 1439) {
+    final alert = raw['alert'];
+    if (key is! String ||
+        minute is! int ||
+        minute < 0 ||
+        minute >= minutesInDay ||
+        alert is! bool) {
       return null;
     }
     final day = dayOfKey(key);
-    return day == null ? null : TaskTime(day, minute);
+    return day == null ? null : TaskTime(day, minute, alert: alert);
   }
 
   @override
   bool operator ==(Object other) =>
       other is TaskTime &&
       dayKey(other.day) == dayKey(day) &&
-      other.minute == minute;
+      other.minute == minute &&
+      other.alert == alert;
 
   @override
-  int get hashCode => Object.hash(dayKey(day), minute);
+  int get hashCode => Object.hash(dayKey(day), minute, alert);
 }
 
 /// What the index holds about one task beyond its line: the plaintext of a
@@ -106,9 +121,9 @@ class TaskEntry {
   final Stamped<int?> doneAt;
   final Stamped<bool> dismissed;
 
-  /// When it is due, which also reminds; null when it has no time, and a
-  /// stamp of 0 when it never had one, which the payload leaves out. Written
-  /// stamp first: see [Stamped.toJsonStampFirst].
+  /// When it is due; null when it has no time, and a stamp of 0 when it
+  /// never had one, which the payload leaves out. Written stamp first: see
+  /// [Stamped.toJsonStampFirst].
   final Stamped<TaskTime?> time;
 
   /// Fields a later build wrote, kept and written back untouched.

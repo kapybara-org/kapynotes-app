@@ -102,6 +102,12 @@ class TaskSync {
   final Map<String, String> _noteOfDay = {};
   bool _daysNamed = false;
 
+  /// Each meeting note's link record id under this account's key, both
+  /// ways, and whether every link the days hold has one yet this pass.
+  final Map<String, String> _meetingIds = {};
+  final Map<String, String> _noteOfMeeting = {};
+  bool _meetingsNamed = false;
+
   /// The server's clock as of the last push it answered, which a clock that
   /// runs ahead here can't move on (see `FolderStore.prune`).
   int? _serverNow;
@@ -227,6 +233,7 @@ class TaskSync {
     _rekey();
     _placementsNamed = false;
     _daysNamed = false;
+    _meetingsNamed = false;
     final rewind = (_chats?.skipped ?? false) && _chatsSync;
     if (rewind && _index.cursor > 0) {
       _index.recordCursor(0);
@@ -328,6 +335,17 @@ class TaskSync {
                 acknowledge: () => days.acknowledge(item),
               ),
       ];
+      final owedMeetings = [
+        if (days != null)
+          for (final item in days.owedMeetings)
+            if (!_waits(item.key))
+              (
+                id: _meetingId(item.key),
+                updatedAt: item.updatedAt,
+                payload: item.payload,
+                acknowledge: () => days.acknowledgeMeeting(item),
+              ),
+      ];
       final memories = _memories;
       final owedMemories = [
         if (memories != null)
@@ -352,6 +370,7 @@ class TaskSync {
       if (owed.isEmpty &&
           owedFolders.isEmpty &&
           owedDays.isEmpty &&
+          owedMeetings.isEmpty &&
           owedMemories.isEmpty &&
           owedChats.isEmpty) {
         return;
@@ -361,6 +380,7 @@ class TaskSync {
           owed,
           owedFolders,
           owedDays,
+          owedMeetings,
           owedMemories,
           owedChats,
         ])
@@ -473,6 +493,10 @@ class TaskSync {
       );
       final dayNote = _dayNote(record.id);
       if (dayNote != null) _days?.applyRemoteDelete(dayNote, updatedAt);
+      final meetingNote = _meetingNote(record.id);
+      if (meetingNote != null) {
+        _days?.applyRemoteMeetingDelete(meetingNote, updatedAt);
+      }
       _memories?.applyRemoteDelete(record.id, updatedAt);
       if (_chatsSync) {
         final key = _chats!.keyOfRecord(record.id);
@@ -565,6 +589,16 @@ class TaskSync {
           return;
         }
         _days.applyRemote(day, updatedAt);
+      case NoteMeetingLink.kind when _days != null:
+        _tags.dropUnknown(record.id);
+        final link = NoteMeetingLink.fromPayload(decoded);
+        if (link == null || _meetingId(link.noteId) != record.id) {
+          debugPrint(
+            'KapyNotes: meeting record ${record.id} is not one of ours',
+          );
+          return;
+        }
+        _days.applyRemoteMeeting(link, updatedAt);
       case memoryKind when _memories != null:
         _tags.dropUnknown(record.id);
         final memory = KapyMemory.fromPayload(record.id, decoded);
@@ -615,6 +649,24 @@ class TaskSync {
       _daysNamed = true;
     }
     return _noteOfDay[recordId];
+  }
+
+  String _meetingId(String noteId) => _meetingIds[noteId] ??= () {
+    final id = _vault.noteMeetingRecordId(noteId);
+    _noteOfMeeting[id] = noteId;
+    return id;
+  }();
+
+  /// The note a deleted record linked to a meeting, if this device holds
+  /// the link.
+  String? _meetingNote(String recordId) {
+    final days = _days;
+    if (days == null) return null;
+    if (!_meetingsNamed) {
+      days.meetingNoteIds.forEach(_meetingId);
+      _meetingsNamed = true;
+    }
+    return _noteOfMeeting[recordId];
   }
 
   /// The note a deleted record placed in a folder, if this device holds its

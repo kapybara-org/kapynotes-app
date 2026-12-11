@@ -11,12 +11,15 @@ import 'package:kapy_notes/ui/compact_icon_button.dart';
 import 'package:kapy_notes/app.dart';
 import 'package:kapy_notes/audio/voice_recording_controller.dart';
 import 'package:kapy_notes/core/platform.dart';
+import 'package:kapy_notes/core/region_time.dart';
 import 'package:kapy_notes/core/system_region.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/data/editor_workspace.dart';
 import 'package:kapy_notes/data/folders.dart';
 import 'package:kapy_notes/data/layout_prefs.dart';
 import 'package:kapy_notes/data/note_days.dart';
+import 'package:kapy_notes/notify/reminder.dart';
+import 'package:kapy_notes/notify/reminder_scheduler.dart';
 import 'package:kapy_notes/data/notes_store.dart';
 import 'package:kapy_notes/data/onboarding.dart';
 import 'package:kapy_notes/data/rates.dart';
@@ -45,12 +48,17 @@ import 'package:kapy_notes/ui/settings_dialog.dart';
 import 'package:kapy_notes/ui/sidebar.dart' show NoteRow;
 import 'package:kapy_notes/ui/sidebar_timestamp.dart' show SidebarTimestamp;
 import 'package:kapy_notes/ui/spaces_rail.dart' show PhoneSpaces, PhoneTab;
+import 'package:kapy_notes/ui/notes_list.dart' show NoteListRowFace;
+import 'package:kapy_notes/ui/reminders/reminder_notices.dart'
+    show ReminderIcons;
 import 'package:kapy_notes/ui/tag_ui.dart' show TagPicker;
+import 'package:kapy_notes/ui/tasks/task_details_sheet.dart' show PhoneTaskPage;
 import 'package:kapy_notes/ui/tasks/tasks_screen.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'app_test.dart' show MemoryStore, openNoteBody, openNoteField;
 import 'kapy_icon_finder.dart';
+import 'notify/fakes.dart' show FakeHost;
 import 'support/note_driver.dart';
 import 'sync/fake_server.dart';
 import 'test_fonts.dart';
@@ -156,6 +164,7 @@ void main() {
     bool withTasks = true,
     Account? account,
     VoiceRecordingController? recording,
+    ReminderScheduler? reminders,
   }) async {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = Size(width, height);
@@ -175,6 +184,7 @@ void main() {
         tasks: withTasks ? tasks : null,
         account: account,
         recording: recording,
+        reminders: reminders,
         hiddenNotesGate: _OpenGate(),
       ),
     );
@@ -223,6 +233,128 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('page-more')));
     await tester.pumpAndSettle();
   }
+
+  group("a note's time in the notes list", () {
+    for (final mac in [true, false]) {
+      final where = mac ? 'desktop' : 'phone';
+      testWidgets("a time still to come takes the edit time's place, with a "
+          'grey bell when it reminds and a grey clock when it does not; a '
+          'time gone by gives it back ($where)', (tester) async {
+        if (mac) AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
+        final today = DateTime(2025, 11, 19);
+        days.setTime('errands', today, 900, alert: true);
+        days.setTime('tue', today, 1080, alert: false);
+        days.setTime('arjun', today, 540, alert: true);
+        await pump(tester, width: mac ? 1200 : 390);
+        if (!mac) {
+          await tester.tap(find.byKey(const ValueKey('note-back')));
+          await tester.pumpAndSettle();
+        }
+
+        String dateOf(String id) => tester
+            .widgetList<NoteListRowFace>(find.byType(NoteListRowFace))
+            .firstWhere((face) => face.note.id == id)
+            .date;
+        expect(dateOf('errands'), '15:00');
+        expect(dateOf('tue'), '18:00');
+        expect(dateOf('arjun'), '8:55', reason: '9:00 has gone by at 9:41');
+        final marked = find.byKey(const ValueKey('note-row-time'));
+        expect(marked, findsNWidgets(2));
+        Finder markOf(String time) => find.ancestor(
+          of: find.descendant(of: marked, matching: find.text(time)),
+          matching: marked,
+        );
+        expect(
+          find.descendant(
+            of: markOf('15:00'),
+            matching: findKapyIcon(ReminderIcons.bell),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: markOf('18:00'),
+            matching: findKapyIcon(KapyIcons.scheduleRounded),
+          ),
+          findsOneWidget,
+          reason: "a time that doesn't remind is a clock, not an edit time",
+        );
+      });
+    }
+  });
+
+  group('a tapped reminder, once the page is up', () {
+    Future<ReminderScheduler> pumpWithReminders(WidgetTester tester) async {
+      final reminders = ReminderScheduler(
+        host: FakeHost(),
+        read: () => const [],
+        store: MemoryStore(),
+        now: () => _now,
+      );
+      addTearDown(reminders.dispose);
+      await pump(tester, reminders: reminders);
+      return reminders;
+    }
+
+    void tap(ReminderScheduler reminders, ReminderTap tap) =>
+        reminders.taps.offer(tap.payload(at: _now, exact: true));
+
+    testWidgets("a task's opens Tasks with the task's page", (tester) async {
+      final reminders = await pumpWithReminders(tester);
+      final deck = tasks.index.entries.firstWhere(
+        (entry) => entry.noteId == 'arjun',
+      );
+      tap(
+        reminders,
+        ReminderTap(ReminderKind.task, recordId: deck.id, noteId: 'arjun'),
+      );
+      await tester.pumpAndSettle();
+      expect(reminders.taps.pending, isNull);
+      expect(find.byType(PhoneTaskPage), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(PhoneTaskPage),
+          matching: find.text('Send the deck'),
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets("a meeting's shows today's notes, where its note flow "
+        'starts', (tester) async {
+      seed();
+      final reminders = await pumpWithReminders(tester);
+      await open(tester, 21);
+      expect(openNoteBody(tester), startsWith('Renewal notes'));
+      tap(
+        reminders,
+        const ReminderTap(ReminderKind.meeting, recordId: 'm1@1', noteId: ''),
+      );
+      await tester.pumpAndSettle();
+      expect(reminders.taps.pending, isNull);
+      expect(openNoteBody(tester), isNot(startsWith('Renewal notes')));
+      expect(
+        notes
+            .byId(
+              tester.widget<NoteEditor>(find.byType(NoteEditor).first).noteId,
+            )!
+            .updatedAt
+            .day,
+        19,
+      );
+    });
+
+    testWidgets("a note's opens the note", (tester) async {
+      final reminders = await pumpWithReminders(tester);
+      tap(
+        reminders,
+        const ReminderTap(ReminderKind.note, recordId: 'tue', noteId: 'tue'),
+      );
+      await tester.pumpAndSettle();
+      expect(reminders.taps.pending, isNull);
+      expect(openNoteBody(tester), startsWith('Standup notes'));
+    });
+  });
 
   group('the header', () {
     testWidgets('has Back, the day, and More, with no Home and no sage '
@@ -1775,6 +1907,147 @@ void main() {
       await tester.pumpAndSettle();
       expect(sheet, findsNothing);
       expect(days.dayOf('renewal'), DateTime(2025, 11, 19));
+    });
+
+    for (final use24Hour in [true, false]) {
+      final clock = use24Hour ? '24-hour' : '12-hour';
+      testWidgets('Remind me… opens When as a sheet; Save sets a reminder on '
+          "the note's day, with a toast and a bell in the info line ($clock)", (
+        tester,
+      ) async {
+        RegionTime.current.value = RegionTime(use24Hour: use24Hour);
+        addTearDown(() => RegionTime.current.value = const RegionTime());
+        seed();
+        await pump(tester);
+        await open(tester, 21);
+        expect(find.byKey(const ValueKey('note-time')), findsNothing);
+        await openMore(tester);
+        expect(
+          find.descendant(of: item('when'), matching: find.text('Remind me…')),
+          findsOneWidget,
+        );
+        await tester.tap(item('when'));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('when-sheet')), findsOneWidget);
+        await tester.tap(find.byKey(const ValueKey('when-time-540')));
+        await tester.pump();
+        await tester.tap(find.byKey(const ValueKey('when-save')));
+        await tester.pumpAndSettle();
+
+        expect(find.byKey(const ValueKey('when-sheet')), findsNothing);
+        expect(days.dayOf('renewal'), DateTime(2025, 11, 21));
+        final time = days.timeOf('renewal')!;
+        expect((time.minute, time.alert), (540, true));
+        final nine = use24Hour ? '9:00' : '9:00 AM';
+        expect(find.text('Reminder set for Fri 21 at $nine'), findsOneWidget);
+        final mark = find.byKey(const ValueKey('note-time'));
+        expect(
+          find.descendant(of: mark, matching: find.text(nine)),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(of: mark, matching: findKapyIcon(ReminderIcons.bell)),
+          findsOneWidget,
+        );
+
+        await openMore(tester);
+        expect(
+          find.descendant(
+            of: item('when'),
+            matching: find.text('Change reminder…'),
+          ),
+          findsOneWidget,
+        );
+        await tester.tapAt(const Offset(20, 20));
+        await tester.pumpAndSettle();
+        await tester.pump(const Duration(seconds: 6));
+      });
+    }
+
+    testWidgets('with Remind me off the note keeps a time with no bell and no '
+        'toast, and Remove from its info line says "Time removed"', (
+      tester,
+    ) async {
+      seed();
+      await pump(tester);
+      await open(tester, 21);
+      await openMore(tester);
+      await tester.tap(item('when'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('when-time-720')));
+      await tester.tap(find.byKey(const ValueKey('when-remind')));
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('when-save')));
+      await tester.pumpAndSettle();
+
+      final time = days.timeOf('renewal')!;
+      expect((time.minute, time.alert), (720, false));
+      expect(find.textContaining('Reminder set'), findsNothing);
+      await openMore(tester);
+      expect(
+        find.descendant(of: item('when'), matching: find.text('Change time…')),
+        findsOneWidget,
+      );
+      await tester.tapAt(const Offset(20, 20));
+      await tester.pumpAndSettle();
+      final mark = find.byKey(const ValueKey('note-time'));
+      expect(
+        find.descendant(of: mark, matching: find.text('12:00')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: mark, matching: findKapyIcon(ReminderIcons.bell)),
+        findsNothing,
+      );
+
+      await tester.tap(mark);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('when-remove')));
+      await tester.pumpAndSettle();
+      expect(days.timeOf('renewal'), isNull);
+      expect(days.dayOf('renewal'), DateTime(2025, 11, 21));
+      expect(find.text('Time removed'), findsOneWidget);
+      expect(find.byKey(const ValueKey('note-time')), findsNothing);
+      await tester.tap(find.text('Undo'));
+      await tester.pumpAndSettle();
+      expect(days.timeOf('renewal')?.minute, 720);
+      await tester.pump(const Duration(seconds: 6));
+    });
+
+    testWidgets("the info line's When reads the app's clock, not the "
+        "device's: Today, Tomorrow and the note's Fri 21, with Fri 21 lit "
+        'and no past-time line', (tester) async {
+      seed();
+      days.setTime('renewal', DateTime(2025, 11, 21), 600, alert: true);
+      await pump(tester);
+      await open(tester, 21);
+      await tester.tap(find.byKey(const ValueKey('note-time')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('when-sheet')), findsOneWidget);
+      for (final (date, label) in [
+        (19, 'Today'),
+        (20, 'Tomorrow'),
+        (21, 'Fri 21'),
+      ]) {
+        expect(
+          find.descendant(
+            of: find.byKey(ValueKey('when-day-11-$date')),
+            matching: find.text(label),
+          ),
+          findsOneWidget,
+        );
+      }
+      expect(
+        tester.getSemantics(find.byKey(const ValueKey('when-day-11-21'))),
+        isSemantics(isSelected: true),
+      );
+      expect(find.text('That time has passed.'), findsNothing);
+      expect(
+        tester
+            .widget<FilledButton>(find.byKey(const ValueKey('when-save')))
+            .onPressed,
+        isNotNull,
+      );
     });
 
     testWidgets('a narrow Mac window gives Move to another day the popover, '

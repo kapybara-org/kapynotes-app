@@ -777,11 +777,17 @@ class NoteListRowFace extends StatelessWidget {
     this.onPage = false,
     this.changedElsewhere = false,
     this.carded = false,
+    this.timeMark,
   });
 
   final Note note;
   final NoteGlance glance;
   final String date;
+
+  /// The grey glyph before [date] when it is the note's time to come: a
+  /// bell when it reminds (P4, D2), a clock when it doesn't, so it never
+  /// reads as an edit time. Null for an edit time.
+  final KapyIconData? timeMark;
 
   /// Whether the note changed on another device, or someone it is shared
   /// with changed it, since it was last open here: a desktop's row sets its
@@ -833,6 +839,21 @@ class NoteListRowFace extends StatelessWidget {
   /// folder's, it runs the width it is given.
   final bool carded;
 
+  /// [time] with [timeMark] before it, if any.
+  Widget _marked(Widget time, {required double size, required Color color}) =>
+      switch (timeMark) {
+        null => time,
+        final mark => Row(
+          key: const ValueKey('note-row-time'),
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            KapyIcon(mark, size: size, color: color),
+            const SizedBox(width: 4),
+            time,
+          ],
+        ),
+      };
+
   @override
   Widget build(BuildContext context) =>
       touch ? _phoneRow(context) : _desktopRow(context);
@@ -865,15 +886,19 @@ class NoteListRowFace extends StatelessWidget {
     final changedNote = shared
         ? 'Changed on another device or by someone you share it with'
         : 'Changed on another device';
-    final time = Text(
-      date,
-      maxLines: 1,
-      semanticsLabel: changedElsewhere
-          ? '${changedNote.toLowerCase()}, $date'
-          : null,
-      style: changedElsewhere
-          ? meta(palette.textPrimary, FontWeight.w500)
-          : meta(palette.textTertiary),
+    final time = _marked(
+      Text(
+        date,
+        maxLines: 1,
+        semanticsLabel: changedElsewhere
+            ? '${changedNote.toLowerCase()}, $date'
+            : null,
+        style: changedElsewhere
+            ? meta(palette.textPrimary, FontWeight.w500)
+            : meta(palette.textTertiary),
+      ),
+      size: 11,
+      color: palette.textTertiary,
     );
     // Concentric with the card round it: its radius less the inset.
     final radius = carded ? BorderRadius.circular(AppRadii.card - inset) : null;
@@ -997,16 +1022,20 @@ class NoteListRowFace extends StatelessWidget {
     // At a large text size the time drops under the title, so it does not
     // take the room the title needs before it is cut short.
     final timeBelow = PhoneCardFace.largeText(context);
-    final timeText = Text(
-      date,
-      maxLines: 1,
-      style: chromeStyle(
-        size: 13,
-        line: 16,
-        weight: AppWeight.axisOf(FontWeight.w400),
-        color: palette.textTertiary,
-        tabular: true,
+    final timeText = _marked(
+      Text(
+        date,
+        maxLines: 1,
+        style: chromeStyle(
+          size: 13,
+          line: 16,
+          weight: AppWeight.axisOf(FontWeight.w400),
+          color: palette.textTertiary,
+          tabular: true,
+        ),
       ),
+      size: 13,
+      color: palette.textTertiary,
     );
     // A row with a bottom line ends 7 under its tiles, so with the hairline
     // over it it is 92 tall, as 2MF7-0 draws it.

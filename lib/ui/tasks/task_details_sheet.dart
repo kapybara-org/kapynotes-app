@@ -8,9 +8,15 @@ import '../../data/blob_store.dart';
 import '../../data/note_attachment.dart';
 import '../../data/task_board.dart';
 import '../../data/task_details.dart';
+import '../../data/task_index.dart';
 import '../../images/note_image_provider.dart';
 import '../editor/editor_context_menu.dart';
 import '../page_toolbar.dart';
+import '../reminders/reminder_scope.dart';
+import '../reminders/reminder_time.dart';
+import '../reminders/task_time_row.dart';
+import '../reminders/when_picker.dart' show WhenFor;
+import '../reminders/when_route.dart';
 import '../sidebar_timestamp.dart';
 import '../window_drag_area.dart';
 import 'task_marks.dart';
@@ -158,6 +164,53 @@ class _TaskDetailsSheetState extends State<TaskDetailsSheet> {
     ].join();
   }
 
+  /// The task's Time row, opening When; null for a task with no time in a
+  /// note shared to view only.
+  Widget? _timeRow(bool editable) {
+    final item = widget.item;
+    final tasks = widget.tasks;
+    final time = item.entry.time.v;
+    if (time == null && !editable) return null;
+    void restore() => tasks.setTime(item, time);
+    return Builder(
+      builder: (row) => TaskTimeRow(
+        time: time,
+        today: dateOnly(tasks.now()),
+        phone: widget.phone,
+        off: ReminderScope.maybeOf(row)?.cantRemind ?? false,
+        onTap: !editable
+            ? null
+            : () => unawaited(
+                editTime(
+                  row,
+                  kind: WhenFor.task,
+                  now: tasks.now,
+                  current: time == null
+                      ? null
+                      : (day: time.day, minute: time.minute, alert: time.alert),
+                  set: (choice) {
+                    tasks.setTime(
+                      item,
+                      TaskTime(choice.day, choice.minute, alert: choice.alert),
+                    );
+                    return true;
+                  },
+                  clear: () => tasks.setTime(item, null),
+                  restore: restore,
+                ),
+              ),
+        onClear: !editable || time == null
+            ? null
+            : () => removeTime(
+                Overlay.of(row, rootOverlay: true),
+                alert: time.alert,
+                clear: () => tasks.setTime(item, null),
+                restore: restore,
+              ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
@@ -243,6 +296,7 @@ class _TaskDetailsSheetState extends State<TaskDetailsSheet> {
         ),
       ),
     );
+    final time = _timeRow(editable);
     if (phone) {
       // M14: each picture where its mark sits, 12 pt from the words around
       // it, and the words on either side in a field of their own.
@@ -253,6 +307,7 @@ class _TaskDetailsSheetState extends State<TaskDetailsSheet> {
             if (body.codeUnitAt(i) == 0xFFFC) i,
       ];
       final column = <Widget>[
+        if (time != null) ...[time, const SizedBox(height: 8)],
         if (words != null && (editable || _parts.first.text.isNotEmpty)) words,
       ];
       var mark = 0;
@@ -343,7 +398,12 @@ class _TaskDetailsSheetState extends State<TaskDetailsSheet> {
                       palette.textPrimary,
                     ),
                   ),
-                  const SizedBox(height: 8),
+                  if (time != null) ...[
+                    const SizedBox(height: 12),
+                    time,
+                    const SizedBox(height: 12),
+                  ] else
+                    const SizedBox(height: 8),
                   ?picture,
                   ?words,
                   ?hint,

@@ -39,6 +39,16 @@
          at install; the person can still turn it off per app. -->
     <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS"/>
 
+    <!-- Reminders on notes and tasks. Asked for the first time somebody sets
+         a reminder (Android 13 and later), with POST_NOTIFICATIONS above.
+         SCHEDULE_EXACT_ALARM, never USE_EXACT_ALARM: Play allows that one
+         only to alarm-clock and calendar apps. Off by default for new
+         installs since Android 14; without it reminders go inexact and may
+         come late. RECEIVE_BOOT_COMPLETED lets the plugin set them again
+         after a restart, since Android drops alarms on reboot. -->
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM"/>
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
+
     <!-- Requested only when the camera surface is opened. Choosing an
          existing photo uses Android's system Photo Picker and needs no broad
          storage permission. -->
@@ -195,6 +205,35 @@
                 <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
             </intent-filter>
         </activity>
+        <!-- Reminders: the plugin's receiver shows one when its alarm goes
+             off, and its boot receiver sets them all again after a restart
+             or an update. -->
+        <receiver
+            android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationReceiver"
+            android:exported="false" />
+        <receiver
+            android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationBootReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.intent.action.QUICKBOOT_POWERON" />
+                <action android:name="com.htc.intent.action.QUICKBOOT_POWERON" />
+            </intent-filter>
+        </receiver>
+        <!-- AlarmManager holds instants, so a new time zone, a clock set by
+             hand or alarm access given hands the reminders over again, with
+             the app closed: see ReminderClockReceiver. All three may still
+             be declared here since Android 8. -->
+        <receiver
+            android:name=".ReminderClockReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED" />
+            </intent-filter>
+        </receiver>
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
         <meta-data

@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/data/note.dart';
+import 'package:kapy_notes/data/note_days.dart';
 import 'package:kapy_notes/sync/sync_api.dart';
 
 import 'fake_server.dart';
@@ -33,6 +34,81 @@ void main() {
     expect(a.days.owed, isEmpty, reason: a.name);
     expect(b.days.owed, isEmpty, reason: b.name);
   }
+
+  test('a time reaches the other device, moves there, and goes', () async {
+    final (a, b) = await pair();
+    final note = a.notes.create(body: 'Call the bank');
+    await passes([a, b]);
+
+    expect(
+      a.days.setTime(note.id, DateTime(2026, 11, 21), 600, alert: true),
+      isTrue,
+    );
+    await passes([a, b]);
+    expect(b.days.dayOf(note.id), DateTime(2026, 11, 21));
+    expect(b.days.timeOf(note.id), const NoteTime(600, alert: true));
+
+    b.days.setTime(note.id, DateTime(2026, 11, 21), 600, alert: false);
+    await passes([b, a]);
+    expect(a.days.timeOf(note.id), const NoteTime(600, alert: false));
+
+    b.days.setDay(note.id, DateTime(2026, 11, 22));
+    await passes([b, a]);
+    expect(a.days.dayOf(note.id), DateTime(2026, 11, 22));
+    expect(a.days.timeOf(note.id), const NoteTime(600, alert: false));
+
+    a.days.clearTime(note.id);
+    await passes([a, b]);
+    expect(b.days.timeOf(note.id), isNull);
+    expect(b.days.dayOf(note.id), DateTime(2026, 11, 22));
+    expectSettled(a, b);
+    a.dispose();
+    b.dispose();
+  });
+
+  test('a meeting link outlives every day edit, on both devices', () async {
+    final (a, b) = await pair();
+    final note = a.notes.create(body: 'Standup');
+    await passes([a, b]);
+    const meeting = NoteMeeting(
+      source: MeetingSource.apple,
+      calendar: 'work',
+      event: 'standup-1',
+      title: 'Standup',
+      start: 1765353600000,
+      end: 1765355400000,
+      people: [MeetingPerson(name: 'Asha', email: '')],
+    );
+
+    a.days.setDay(note.id, DateTime(2026, 12, 10));
+    expect(a.days.setMeeting(note.id, meeting), isTrue);
+    await passes([a, b]);
+    final record = sharedVault().noteMeetingRecordId(note.id);
+    expect(stored().keys, contains(record));
+    expect(record, isNot(dayRecordOf(note.id)));
+    expect(b.days.meetingOf(note.id), meeting);
+
+    b.days.setDay(note.id, DateTime(2026, 12, 11));
+    await passes([b, a]);
+    expect(a.days.meetingOf(note.id), meeting, reason: 'moved');
+    a.days.clearDay(note.id);
+    await passes([a, b]);
+    expect(b.days.dayOf(note.id), isNull);
+    expect(b.days.meetingOf(note.id), meeting, reason: 'cleared');
+    b.days.setDay(note.id, DateTime(2026, 12, 12));
+    await passes([b, a]);
+    expect(a.days.meetingOf(note.id), meeting, reason: 'given again');
+    expect(a.days.owedMeetings, isEmpty);
+    expect(b.days.owedMeetings, isEmpty);
+
+    b.days.setMeeting(note.id, null);
+    await passes([b, a]);
+    expect(a.days.meetingOf(note.id), isNull, reason: 'unlinked');
+    expect(stored()[record]!.record.deletedAt, isNull);
+    expectSettled(a, b);
+    a.dispose();
+    b.dispose();
+  });
 
   test(
     'a day reaches another device, under an id that names no note',
@@ -72,22 +148,41 @@ void main() {
     },
   );
 
-  test('a note deleted for good takes its day off the server', () async {
-    final (a, b) = await pair();
-    final note = a.notes.create(body: 'Old plan');
-    a.days.setDay(note.id, DateTime(2026, 11, 21));
-    await passes([a, b]);
-    expect(b.days.noteIds, [note.id]);
+  test(
+    'a note deleted for good takes its day and meeting off the server',
+    () async {
+      final (a, b) = await pair();
+      final note = a.notes.create(body: 'Old plan');
+      a.days.setDay(note.id, DateTime(2026, 11, 21));
+      a.days.setMeeting(
+        note.id,
+        const NoteMeeting(
+          source: MeetingSource.microsoft,
+          calendar: 'c',
+          event: 'e',
+          title: 'Plan',
+          start: 1,
+          end: 2,
+        ),
+      );
+      await passes([a, b]);
+      expect(b.days.noteIds, [note.id]);
+      expect(b.days.meetingOf(note.id), isNotNull);
 
-    a.notes.delete(note.id);
-    await passes([a, b]);
-    expect(stored()[dayRecordOf(note.id)]!.record.deletedAt, isNotNull);
-    expect(a.days.noteIds, isEmpty);
-    expect(b.days.noteIds, isEmpty);
-    expectSettled(a, b);
-    a.dispose();
-    b.dispose();
-  });
+      a.notes.delete(note.id);
+      await passes([a, b]);
+      expect(stored()[dayRecordOf(note.id)]!.record.deletedAt, isNotNull);
+      final meeting = sharedVault().noteMeetingRecordId(note.id);
+      expect(stored()[meeting]!.record.deletedAt, isNotNull);
+      expect(a.days.noteIds, isEmpty);
+      expect(b.days.noteIds, isEmpty);
+      expect(a.days.meetingNoteIds, isEmpty);
+      expect(b.days.meetingNoteIds, isEmpty);
+      expectSettled(a, b);
+      a.dispose();
+      b.dispose();
+    },
+  );
 
   test(
     'a day given after a fast clock cleared the note stays, on every device',

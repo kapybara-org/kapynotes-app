@@ -51,6 +51,7 @@ import 'data/engine_provider.dart';
 import 'data/folders.dart';
 import 'data/note_days.dart';
 import 'ui/note_day_scope.dart';
+import 'ui/reminders/reminder_scope.dart';
 import 'data/layout_prefs.dart';
 import 'data/local_store.dart';
 import 'data/tags.dart';
@@ -66,6 +67,8 @@ import 'data/store_updates.dart';
 import 'data/update_checker.dart';
 import 'data/usage_counts.dart';
 import 'images/image_picker.dart';
+import 'notify/reminder.dart';
+import 'notify/reminder_scheduler.dart';
 import 'mcp/mcp_library.dart';
 import 'mcp/mcp_settings.dart';
 import 'mcp/mcp_service.dart';
@@ -115,6 +118,7 @@ class KapyNotesApp extends StatefulWidget {
     this.folders,
     this.days,
     this.chats,
+    this.reminders,
     this.memories,
     this.recording,
     this.kapyAi,
@@ -168,6 +172,10 @@ class KapyNotesApp extends StatefulWidget {
   /// Kapy AI's chats, which the account syncs; Kapy AI keeps its own where
   /// this is left out.
   final KapyChatBook? chats;
+
+  /// Reminders on notes and tasks; null leaves them out. Started in `main()`,
+  /// where no test runs.
+  final ReminderScheduler? reminders;
 
   /// What Kapy AI remembers, which the account syncs; Kapy AI keeps its own
   /// where this is null.
@@ -469,6 +477,7 @@ class _KapyNotesAppState extends State<KapyNotesApp>
     unawaited(_systemContrast.start());
     RegionTime.current.addListener(_redrawTimes);
     unawaited(RegionTime.refresh());
+    widget.reminders?.taps.addListener(_openReminderTap);
     // Quitting from the tray never passes through the platform's exit
     // request, so the flush that request would have triggered has to be
     // handed over explicitly. This state owns the store; nothing below it
@@ -627,9 +636,23 @@ class _KapyNotesAppState extends State<KapyNotesApp>
     // costs the launch nothing — and the await below is the last one, which
     // keeps the draft handover under it synchronous.
     final launch = QuickCapture.launchIntent();
+    // A reminder tapped with the app closed opens its note first. The
+    // platform has said by the time the notes are read; it is not waited on
+    // for long when it has not.
+    final reminder = widget.reminders?.launched.timeout(
+      const Duration(milliseconds: 300),
+      onTimeout: () => null,
+    );
     await widget.notes.load();
+    final tapped = await reminder;
     final intent = await launch;
     if (!mounted) return;
+    if (tapped != null &&
+        tapped.kind == ReminderKind.note &&
+        widget.notes.byId(tapped.noteId) != null) {
+      widget.reminders?.taps.take();
+      widget.prefs.lastOpenedNoteId = tapped.noteId;
+    }
 
     widget.prefs.load();
     widget.shortcuts.load();
@@ -731,10 +754,43 @@ class _KapyNotesAppState extends State<KapyNotesApp>
           unawaited(_recording.recoverInterrupted());
         }
         _scheduleBackgroundFetches();
+        _openReminderTap();
         _countUsage();
       });
       binding.ensureVisualUpdate();
     });
+  }
+
+  /// Opens a tapped reminder in a desktop's window: its note, or Tasks with
+  /// the task's Details. The window's actions are the home page's, set a
+  /// frame after it mounts, so a tap that came first waits a few frames for
+  /// them. A note's tap that started the app opens as its first note (see
+  /// [_hydrateInBackground]); a phone's page opens the rest itself.
+  void _openReminderTap([int frames = 0]) {
+    final integration = widget.desktopIntegration;
+    final taps = widget.reminders?.taps;
+    if (!mounted || !_ready || integration == null || taps == null) return;
+    if (taps.pending == null) return;
+    if (integration.window == null) {
+      if (frames >= 30) return;
+      final binding = WidgetsBinding.instance;
+      binding.addPostFrameCallback((_) => _openReminderTap(frames + 1));
+      binding.ensureVisualUpdate();
+      return;
+    }
+    final tap = taps.take()!;
+    unawaited(
+      integration.openInWindow((window) {
+        switch (tap.kind) {
+          case ReminderKind.note:
+            window.openNote(tap.noteId);
+          case ReminderKind.task:
+            window.openTask(tap.recordId);
+          case ReminderKind.meeting:
+            window.openMeeting(tap.recordId);
+        }
+      }),
+    );
   }
 
   /// The day's usage count goes when the app is in front, never when it was
@@ -933,6 +989,7 @@ class _KapyNotesAppState extends State<KapyNotesApp>
     AppWeight.mode = ThemeMode.system;
     WidgetsBinding.instance.removeObserver(this);
     RegionTime.current.removeListener(_redrawTimes);
+    widget.reminders?.taps.removeListener(_openReminderTap);
     widget.prefs.transparencyListenable.removeListener(_applyWindowMaterial);
     widget.prefs.transparencyAmountListenable.removeListener(
       _applyWindowMaterial,
@@ -1012,6 +1069,9 @@ class _KapyNotesAppState extends State<KapyNotesApp>
       // Coming back is the likeliest moment for another device to have moved
       // on without us.
       unawaited(sync?.syncNow() ?? Future<void>.value());
+      // And for the zone, the clock or Android's alarm access to have
+      // changed while the system held the reminders.
+      unawaited(widget.reminders?.refresh() ?? Future<void>.value());
       // And for a trial to have ended while nothing here was running to
       // notice: a suspended phone does not fire timers.
       unawaited(
@@ -1118,6 +1178,19 @@ class _KapyNotesAppState extends State<KapyNotesApp>
             }
 
             result = JoiningScope(account: widget.account, child: result);
+            if (widget.reminders case final reminders?) {
+              result = ReminderScope(
+                reminders: reminders,
+                syncOn: () => widget.account?.user != null,
+                keepsRunning: () => widget.prefs.keepRunningInBackground,
+                openKeepRunning: switch (widget.desktopIntegration) {
+                  null => null,
+                  final integration =>
+                    () => integration.window?.openKeepRunning(),
+                },
+                child: result,
+              );
+            }
             final noise = _noise;
             if (noise != null) {
               result = NoiseRemovalScope(notifier: noise, child: result);
@@ -1176,6 +1249,9 @@ class _KapyNotesAppState extends State<KapyNotesApp>
                     tags: widget.tags,
                     folders: widget.folders,
                     days: widget.days,
+                    reminderTaps: widget.desktopIntegration == null
+                        ? widget.reminders?.taps
+                        : null,
                     store: widget.store,
                     welcomeNoteId: _welcomeNoteId,
                     launchIntent: _launchIntent,

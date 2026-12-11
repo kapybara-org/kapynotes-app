@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/calendar/calendar_region.dart';
+import 'package:kapy_notes/core/region_time.dart';
 import 'package:material_ui/material_ui.dart';
 
 void main() {
@@ -51,35 +52,50 @@ void main() {
     Future<CalendarRegion> regionIn(
       WidgetTester tester, {
       Locale locale = const Locale('en', 'US'),
-      bool always24 = false,
     }) async {
       late CalendarRegion region;
       await tester.pumpWidget(
-        MediaQuery(
-          data: MediaQueryData(alwaysUse24HourFormat: always24),
-          child: Localizations(
-            locale: locale,
-            delegates: const [
-              DefaultMaterialLocalizations.delegate,
-              DefaultWidgetsLocalizations.delegate,
-            ],
-            child: Builder(
-              builder: (context) {
-                region = CalendarRegion.of(context);
-                return const SizedBox();
-              },
-            ),
+        Localizations(
+          locale: locale,
+          delegates: const [
+            DefaultMaterialLocalizations.delegate,
+            DefaultWidgetsLocalizations.delegate,
+          ],
+          child: Builder(
+            builder: (context) {
+              region = CalendarRegion.of(context);
+              return const SizedBox();
+            },
           ),
         ),
       );
       return region;
     }
 
-    testWidgets('takes the language\'s week and clock until the region\'s '
-        'own lands', (tester) async {
-      expect(await regionIn(tester), sunday12);
+    testWidgets('takes the region\'s week and clock', (tester) async {
+      addTearDown(() => RegionTime.current.value = const RegionTime());
+      RegionTime.current.value = const RegionTime(
+        firstWeekday: DateTime.monday,
+        use24Hour: false,
+      );
       expect(
-        await regionIn(tester, always24: true),
+        await regionIn(tester),
+        const CalendarRegion(firstWeekday: DateTime.monday, use24Hour: false),
+      );
+      RegionTime.current.value = const RegionTime(
+        firstWeekday: DateTime.saturday,
+        use24Hour: true,
+      );
+      expect(
+        await regionIn(tester),
+        const CalendarRegion(firstWeekday: DateTime.saturday, use24Hour: true),
+      );
+    });
+
+    testWidgets('without a region set, the language\'s week and the '
+        '24-hour clock, as the rest of the app', (tester) async {
+      expect(
+        await regionIn(tester),
         const CalendarRegion(firstWeekday: DateTime.sunday, use24Hour: true),
       );
     });
