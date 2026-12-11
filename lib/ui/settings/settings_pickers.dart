@@ -374,17 +374,24 @@ class _PictureRow extends StatelessWidget {
         children: [
           Expanded(child: name),
           SizedBox(width: SettingsMetrics.gap),
-          if (onReset != null) ...[
-            SettingsResetButton(onPressed: onReset),
-            const SizedBox(width: 4),
-          ],
           Flexible(
             flex: 3,
             child: Align(
               alignment: Alignment.centerRight,
-              child: SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: choices,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (onReset != null) ...[
+                    SettingsResetButton(onPressed: onReset),
+                    const SizedBox(width: 4),
+                  ],
+                  Flexible(
+                    child: SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: choices,
+                    ),
+                  ),
+                ],
               ),
             ),
           ),
