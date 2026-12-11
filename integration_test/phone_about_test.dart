@@ -132,7 +132,7 @@ void main() {
       await tap(tester, 'phone-account');
       final marked = find.descendant(
         of: find.byKey(const ValueKey('settings-section-about')),
-        matching: find.text('Update available'),
+        matching: find.byKey(const ValueKey('settings-attention-dot')),
       );
       expect(marked, waiting ? findsOneWidget : findsNothing);
       await screenshot('phone-about-$state-list');
