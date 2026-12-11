@@ -32,10 +32,13 @@ String? words(String source, {DigitGrouping? grouping}) => CalcEngine(
   grouping: grouping ?? DigitGrouping.international,
 ).evaluateDocument(source)[0]?.words;
 
-CalcEngine clockEngine() => CalcEngine(
+/// An engine at noon UTC on 9 Sep 2026 in India, writing times on the
+/// 12-hour clock unless [clock24].
+CalcEngine clockEngine({bool clock24 = false}) => CalcEngine(
   ratesPerUsd: _rates,
   timeZoneId: 'Asia/Kolkata',
   now: () => DateTime.utc(2026, 9, 9, 12),
+  clock24: clock24,
 );
 
 void main() {
@@ -1316,6 +1319,40 @@ void main() {
       expect(line('tomorrow - 1 day'), '9 Sep 2026');
       expect(line('now + 90 min'), '9 Sep 2026, 7:00 PM IST');
       expect(line('time + 90 min'), '7:00 PM IST');
+    });
+
+    test('a time keeps its seconds and its zone on either clock', () {
+      final london = DateTime.utc(2026, 1, 6, 18, 40);
+      LineResult? read(String source, {required bool clock24}) => CalcEngine(
+        timeZoneId: 'Europe/London',
+        now: () => london,
+        clock24: clock24,
+      ).evaluateDocument(source)[0];
+      for (final (clock24, time, dateTime) in [
+        (true, '18:40:05 GMT', '6 Jan 2026, 18:40:05 GMT'),
+        (false, '6:40:05 PM GMT', '6 Jan 2026, 6:40:05 PM GMT'),
+      ]) {
+        final later = read('time + 5 s', clock24: clock24);
+        expect(later?.text, time);
+        expect(later?.copyText, time);
+        expect(read('now + 5 s', clock24: clock24)?.text, dateTime);
+      }
+    });
+
+    test('the 24-hour clock writes the hour without AM or PM', () {
+      engine = clockEngine(clock24: true);
+      expect(line('now + 90 min'), '9 Sep 2026, 19:00 IST');
+      expect(line('2:30 pm'), '14:30 IST');
+      expect(line('12am'), '0:00 IST');
+      expect(line('fromunix(0)'), '1 Jan 1970, 5:30 IST');
+      expect(line('2:30 pm HKT in Berlin'), '8:30 CEST');
+    });
+
+    test('a new engine writes times on the 24-hour clock, as the app does '
+        'where the region has not said', () {
+      expect(CalcEngine(timeZoneId: 'UTC').clock24, isTrue);
+      expect(clockEngine(clock24: true).snapshot().clock24, isTrue);
+      expect(clockEngine().snapshot().clock24, isFalse);
     });
 
     test('turns Unix timestamps into local date-times', () {

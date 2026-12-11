@@ -25,6 +25,7 @@ import 'package:kapy_notes/core/appearance.dart';
 import 'package:kapy_notes/core/desktop_integration.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/quick_capture.dart';
+import 'package:kapy_notes/core/region_time.dart';
 import 'package:kapy_notes/core/status_bar.dart';
 import 'package:kapy_notes/core/editor_font.dart';
 import 'package:kapy_notes/core/theme.dart';
@@ -88,6 +89,7 @@ import 'package:kapy_notes/ui/hidden_notes_gate.dart';
 import 'package:kapy_notes/ui/home_page.dart';
 import 'package:kapy_notes/ui/import/import_notes.dart';
 import 'package:kapy_notes/ui/keycap.dart';
+import 'package:kapy_notes/ui/reminders/when_picker.dart' show WhenPicker;
 import 'package:kapy_notes/core/window_chrome.dart';
 import 'package:kapy_notes/ui/settings_dialog.dart';
 import 'package:kapy_notes/ui/tasks/tasks_screen.dart';
@@ -2492,6 +2494,59 @@ void main() {
       );
     });
 
+    testWidgets("⌘K sets the open note's time as its menu does: Remind me… "
+        'with none, then Change reminder… or Change time… (KAP-848)', (
+      tester,
+    ) async {
+      final days = NoteDayStore(store);
+      await days.load();
+      await notes.load();
+      final note = notes.create(body: 'Renew passport');
+      await pumpApp(tester, days: days);
+
+      Future<Finder> quickFind(String typed, String action) async {
+        await pressShortcut(
+          tester,
+          shortcuts.bindingFor(ShortcutAction.findNotes)!,
+        );
+        await tester.enterText(
+          find.byKey(const ValueKey('command-menu-field')),
+          typed,
+        );
+        await tester.pumpAndSettle();
+        return find.byKey(ValueKey('command-menu-row-$action'));
+      }
+
+      expect(await quickFind('remind', 'Remind me…'), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('command-menu')), findsNothing);
+      expect(find.byType(WhenPicker), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('when-save')));
+      await tester.pumpAndSettle();
+      expect(find.byType(WhenPicker), findsNothing);
+      expect(days.timeOf(note.id)?.alert, isTrue);
+
+      expect(await quickFind('change', 'Change reminder…'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('command-menu-row-Remind me…')),
+        findsNothing,
+      );
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(find.byType(WhenPicker), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(find.byType(WhenPicker), findsNothing);
+
+      final time = days.timeOf(note.id)!;
+      days.setTime(note.id, days.dayOf(note.id)!, time.minute, alert: false);
+      await tester.pumpAndSettle();
+      expect(await quickFind('change', 'Change time…'), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+    });
+
     testWidgets("a note's tag is a small pill with its dot and its name, as "
         '2KEM-0 draws it', (tester) async {
       final note = notes.create(body: 'Trip to Kochi');
@@ -4184,6 +4239,34 @@ void main() {
     await tester.tap(credit);
     await tester.pumpAndSettle();
     expect(launched, ['https://www.exchangerate-api.com']);
+  });
+
+  testWidgets("a time answer follows the region's clock as it changes", (
+    tester,
+  ) async {
+    addTearDown(() => RegionTime.current.value = const RegionTime());
+    await pumpApp(tester);
+    await tester.tap(emptyStateNewNote());
+    await tester.pumpAndSettle();
+    await tester.enterNote('Call\ntime in London');
+    await tester.pumpAndSettle();
+    Finder chip(Pattern text) => find.descendant(
+      of: find.byType(ResultChip),
+      matching: find.textContaining(text),
+    );
+    final clock24 = RegExp(r'^\d{1,2}:\d\d(:\d\d)?\s(GMT|BST)$');
+    final clock12 = RegExp(r'^\d{1,2}:\d\d(:\d\d)?\s[AP]M\s(GMT|BST)$');
+    expect(chip(clock24), findsOneWidget);
+
+    // The open note re-evaluates against the new engine without being touched.
+    RegionTime.current.value = const RegionTime(use24Hour: false);
+    await tester.pumpAndSettle();
+    expect(chip(clock12), findsOneWidget);
+    expect(chip(clock24), findsNothing);
+
+    RegionTime.current.value = const RegionTime(use24Hour: true);
+    await tester.pumpAndSettle();
+    expect(chip(clock24), findsOneWidget);
   });
 
   testWidgets('switches the number system and reformats live', (tester) async {

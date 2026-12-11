@@ -200,6 +200,11 @@ class CalcEngine {
   /// means building a new engine, exactly as a rate change does.
   final DigitGrouping grouping;
 
+  /// Whether the times of day in this engine's results read 18:40 rather
+  /// than 6:40 PM: the region's clock. Like [grouping], changing it means
+  /// building a new engine, so no result read on the other clock is kept.
+  final bool clock24;
+
   /// The date the exchange rates are from, as the total's hover says it.
   final String? ratesAsOf;
 
@@ -221,6 +226,7 @@ class CalcEngine {
   CalcEngine({
     Map<String, double> ratesPerUsd = const {},
     this.grouping = DigitGrouping.international,
+    this.clock24 = true,
     DateTime Function()? now,
     this.timeZoneId,
     this.ratesAsOf,
@@ -234,6 +240,7 @@ class CalcEngine {
   CalcEngine snapshot() => CalcEngine._(
     registry: registry,
     grouping: grouping,
+    clock24: clock24,
     now: _fixed(_now()),
     timeZoneId: timeZoneId,
     ratesAsOf: ratesAsOf,
@@ -243,6 +250,7 @@ class CalcEngine {
   CalcEngine._({
     required this.registry,
     required this.grouping,
+    required this.clock24,
     required DateTime Function() now,
     required this.timeZoneId,
     required this.ratesAsOf,
@@ -745,8 +753,12 @@ class CalcEngine {
           result: LineResult(
             line: index,
             value: temporal,
-            text: ResultFormatter.display(temporal, grouping: grouping),
-            copyText: ResultFormatter.copy(temporal),
+            text: ResultFormatter.display(
+              temporal,
+              grouping: grouping,
+              clock24: clock24,
+            ),
+            copyText: ResultFormatter.copy(temporal, clock24: clock24),
             grouping: grouping,
             calculates: temporal is! DateTimeValue,
           ),
@@ -790,8 +802,12 @@ class CalcEngine {
         result: LineResult(
           line: index,
           value: value,
-          text: ResultFormatter.display(value, grouping: grouping),
-          copyText: ResultFormatter.copy(value),
+          text: ResultFormatter.display(
+            value,
+            grouping: grouping,
+            clock24: clock24,
+          ),
+          copyText: ResultFormatter.copy(value, clock24: clock24),
           grouping: grouping,
           isTotal: _isTotalReadout(node, scope),
           calculates: _calculates(node),

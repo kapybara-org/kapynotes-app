@@ -93,6 +93,7 @@ import 'share_dialog.dart';
 import '../data/shortcut_prefs.dart';
 import '../data/store_updates.dart';
 import '../data/task_folds.dart';
+import '../data/task_index.dart' show wordsDigest;
 import '../data/update_checker.dart';
 import '../data/writing_streak.dart';
 import '../images/camera_capture.dart';
@@ -139,7 +140,8 @@ import 'note_picks.dart';
 import 'note_tabs.dart';
 import 'notes_grouping.dart';
 import 'reminders/reminder_notices.dart' show ReminderIcons;
-import 'reminders/when_route.dart' show addChosen, editNoteTime, globalRectOf;
+import 'reminders/when_route.dart'
+    show addChosen, editNoteTime, globalRectOf, noteTimeAction;
 import 'notes_list.dart';
 import 'page_pane.dart';
 import 'page_toolbar.dart';
@@ -654,6 +656,20 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       library: tasks,
       canEdit: _canEditNote,
       now: widget.notes.now,
+    ),
+    null => null,
+  };
+
+  /// The times a note's open tasks have, for its editor to draw after
+  /// their words.
+  late final NoteTaskTimes? _noteTaskTimes = switch (_taskController) {
+    final tasks? => (
+      changes: tasks,
+      of: (noteId) => {
+        for (final item in tasks.read().open)
+          if (item.entry.time.v case final time? when item.note.id == noteId)
+            wordsDigest(item.words): time,
+      },
     ),
     null => null,
   };
@@ -2767,11 +2783,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// Remind me…, Change reminder… or Change time…, opening When for [note].
   KapyMenuAction _whenAction(Note note) => KapyMenuAction(
     value: 'when',
-    label: switch (widget.days?.timeOf(note.id)) {
-      null => 'Remind me…',
-      NoteTime(alert: true) => 'Change reminder…',
-      _ => 'Change time…',
-    },
+    label: noteTimeAction(widget.days?.timeOf(note.id)),
     icon: ReminderIcons.bell,
   );
 
@@ -5349,6 +5361,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   }) async {
     TypeAhead.hold();
     final shown = _tasksMode || _calendarMode ? null : _shownNote(_selectedId);
+    final days = widget.days;
+    final timed =
+        shown != null && days != null && !shown.isTrashed && _canEditNote(shown)
+        ? shown
+        : null;
     _findOnBack = null;
     if (!again) _findWords.clear();
     final choice = await showCommandMenu(
@@ -5380,6 +5397,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             ],
       tagNote: shown,
       fileNote: shown != null && _canMoveToFolder(shown) ? shown : null,
+      timeNote: timed == null
+          ? null
+          : (note: timed, action: noteTimeAction(days!.timeOf(timed.id))),
       phone: _touchLayout,
       drawings: field && _space == LibrarySpace.drawings,
       field: _touchLayout ? _findWords : null,
@@ -5422,6 +5442,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         } else {
           _openTaskNote(note.id);
         }
+      case NoteTimeChoice(:final note):
+        unawaited(_editNoteTime(note));
       case OpenFolderChoice(:final folderId) when _touchLayout:
         _showFolders();
         setState(() => _phoneFolder = folderId);
@@ -9086,6 +9108,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           onSlashCommandChosen: (command) =>
               widget.prefs.lastSlashCommand = command.name,
           now: widget.notes.now,
+          taskTimes: _noteTaskTimes,
           shortcuts: widget.shortcuts,
           spellCheckEnabled: widget.prefs.spellCheckEnabled,
           markdownEnabled: widget.prefs.markdownEnabled,
@@ -9202,6 +9225,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           onSlashCommandChosen: (command) =>
               widget.prefs.lastSlashCommand = command.name,
           now: widget.notes.now,
+          taskTimes: _noteTaskTimes,
           shortcuts: widget.shortcuts,
           spellCheckEnabled: widget.prefs.spellCheckEnabled,
           markdownEnabled: widget.prefs.markdownEnabled,
