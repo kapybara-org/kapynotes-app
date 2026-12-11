@@ -287,6 +287,26 @@ void main() {
     expectHeadingInView(tester);
   }, variant: macOS);
 
+  testWidgets('Kapy AI opening a day whose earliest note is pinned brings '
+      'the day to the top, with Pinned and its heading left above', (
+    tester,
+  ) async {
+    final app = TimelineApp()..sample();
+    app.store.data['pinnedNoteIds.v1'] = ['quote', 'keys', 'launch'];
+    app.store.data['pinnedShown.v1'] = true;
+    await home(tester, again: app);
+    expectHeadingInView(tester);
+
+    app.ai.host!.openDay(DateTime(2026, 11, 18));
+    await tester.pumpAndSettle();
+    final day = find.byKey(const ValueKey('day-date-day-2026-11-18'));
+    final list = tester.getRect(
+      find.ancestor(of: day, matching: find.byType(Scrollable)).first,
+    );
+    expect(tester.getRect(day).top - list.top, moreOrLessEquals(3, epsilon: 1));
+    expect(tester.widget<Sidebar>(find.byType(Sidebar)).revealId, 'gym');
+  }, variant: macOS);
+
   testWidgets('a search of the list shows the pinned notes it matches while '
       'Pinned is put away', (tester) async {
     final notes = NotesStore(MemoryStore());
