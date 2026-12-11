@@ -7722,6 +7722,18 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
   /// Draws the times again when the tasks' times change, and only then: the
   /// tasks also tell of every edit to the notes.
   void _onTaskTimes() {
+    if (_taskTimesDue) return;
+    _taskTimesDue = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _taskTimesDue = false;
+      if (mounted) _readTaskTimes();
+    });
+    WidgetsBinding.instance.ensureVisualUpdate();
+  }
+
+  bool _taskTimesDue = false;
+
+  void _readTaskTimes() {
     final times = widget.taskTimes?.of(widget.noteId) ?? const {};
     if (mapEquals(times, _taskTimes)) return;
     setState(() => _taskTimes = times);
