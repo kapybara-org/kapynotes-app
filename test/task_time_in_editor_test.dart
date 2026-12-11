@@ -68,8 +68,9 @@ void main() {
   Future<_Times> pumpNote(
     WidgetTester tester,
     String body,
-    Map<String, TaskTime> times,
-  ) async {
+    Map<String, TaskTime> times, {
+    bool dark = true,
+  }) async {
     final engine = CalcEngine(ratesPerUsd: const {'EUR': 0.86});
     final source = _Times(times);
     saved = [];
@@ -77,7 +78,8 @@ void main() {
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpWidget(
       MaterialApp(
-        theme: KapyTheme.dark(),
+        debugShowCheckedModeBanner: false,
+        theme: dark ? KapyTheme.dark() : KapyTheme.light(),
         home: Scaffold(
           body: NoteEditor(
             noteId: 'timed',
@@ -268,4 +270,61 @@ void main() {
     expect(time.center.dy - last.dy, greaterThan(8), reason: 'the row under');
     expect((time.left - first.dx).abs(), lessThan(1));
   });
+
+  testWidgets('a time that reminds has the bell before it, in the same ink, '
+      'and a time that does not stands bare', (tester) async {
+    await pumpNote(tester, 'Plans\n☐ Send the deck\n☐ Book a room\n', {
+      'Send the deck': TaskTime(_friday, 15 * 60, alert: true),
+      'Book a room': TaskTime(_friday, 16 * 60, alert: false),
+    });
+    final bell = find.byKey(const ValueKey('task-time-bell-1'));
+    expect(bell, findsOneWidget);
+    expect(find.byKey(const ValueKey('task-time-bell-2')), findsNothing);
+
+    final words = endOf(tester, 'Send the deck');
+    final mark = tester.getRect(bell);
+    final time = tester.getRect(timeOn(1));
+    expect(mark.left, greaterThan(words.dx));
+    expect(mark.left - words.dx, lessThan(24));
+    expect(time.left, greaterThan(mark.right));
+    expect((mark.center.dy - time.center.dy).abs(), lessThan(2));
+    expect(
+      tester.widget<KapyIcon>(bell).color,
+      tester.widget<Text>(timeOn(1)).style?.color,
+    );
+    expect(timeText(tester, 1), '15:00');
+    expect(saved, isEmpty);
+  });
+
+  for (final dark in [true, false]) {
+    final shade = dark ? 'dark' : 'light';
+    testWidgets('golden: task times in the editor, $shade', (tester) async {
+      RegionTime.current.value = RegionTime(use24Hour: dark);
+      await pumpNote(
+        tester,
+        'Call with Arjun\n'
+        'Pricing page by Friday.\n'
+        '☐ Send the deck\n'
+        '☐ Book the room for the offsite and ask Nadia which of the two dates '
+        'in March suits the whole team better\n'
+        '☐ Ask about seats\n'
+        '☑ Share the notes\n',
+        {
+          'Send the deck': TaskTime(_friday, 15 * 60, alert: true),
+          'Book the room for the offsite and ask Nadia which of the two dates '
+              'in March suits the whole team better': TaskTime(
+            _tuesday,
+            10 * 60,
+            alert: false,
+          ),
+          'Share the notes': TaskTime(_friday, 9 * 60, alert: true),
+        },
+        dark: dark,
+      );
+      await expectLater(
+        find.byType(NoteEditor),
+        matchesGoldenFile('goldens/editor_task_time_$shade.png'),
+      );
+    });
+  }
 }
