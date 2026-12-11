@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:kapy_notes/mcp/mcp_clients.dart';
 import 'package:kapy_notes/mcp/mcp_relay.dart';
 import 'package:kapy_notes/mcp/mcp_server.dart';
@@ -30,7 +31,7 @@ void main() {
       secrets: MemorySecrets(),
       library: f.library,
       web: () => signedIn ? web : null,
-      appVersion: '1.35.21',
+      appVersion: () async => '1.35.21',
       scratch: () async => scratch,
     );
     await service.load();
@@ -77,6 +78,7 @@ void main() {
     signedIn = true;
     service.accountChanged();
     expect(web.socket.connected, isTrue);
+    await pumpEventQueue();
     final hello = web.socket.sent.first;
     expect(hello['t'], 'hello');
     expect(hello['v'], McpRelay.version);
@@ -195,6 +197,52 @@ void main() {
     await pumpEventQueue();
     expect(service.webGrants, isEmpty);
   });
+
+  test('the hello names the installed version when none is given', () async {
+    PackageInfo.setMockInitialValues(
+      appName: 'Kapy Notes',
+      packageName: 'com.kapybara.kapynotes',
+      version: '1.35.31',
+      buildNumber: '1',
+      buildSignature: '',
+    );
+    final installed = McpService(
+      store: f.store,
+      secrets: MemorySecrets(),
+      library: f.library,
+      web: () => web,
+      scratch: () async => scratch,
+    );
+    addTearDown(installed.dispose);
+    await installed.load();
+    await installed.setWebEnabled(true);
+    await pumpEventQueue();
+    final hello = web.socket.sent.firstWhere((frame) => frame['t'] == 'hello');
+    expect(hello['app'], '1.35.31');
+  });
+
+  test(
+    'a failed try says so and keeps trying until the server has it',
+    () async {
+      web.grants_ = [webGrant('g1')];
+      await service.setWebEnabled(true);
+      await pumpEventQueue();
+      expect(service.webConnected, isFalse);
+      expect(service.webRetrying, isFalse);
+
+      web.socket.drop();
+      expect(service.webRetrying, isTrue);
+      web.socket.sent.clear();
+      web.socket.connect();
+      await pumpEventQueue();
+      expect(web.socket.sent.single['t'], 'hello');
+      expect(service.webRetrying, isTrue);
+
+      web.socket.receive({'t': 'ready'});
+      expect(service.webConnected, isTrue);
+      expect(service.webRetrying, isFalse);
+    },
+  );
 
   test('turning it off closes the relay, and the switch is kept', () async {
     await turnOn();

@@ -384,9 +384,11 @@ class _McpPaneState extends State<McpPane> {
             title: 'Let assistants on the web use your notes',
             subtitle: !service.webAvailable
                 ? 'Sign in to Kapy Notes first'
-                : on && !service.webConnected
-                ? 'Connecting…'
-                : null,
+                : !on || service.webConnected
+                ? null
+                : service.webRetrying
+                ? 'Couldn’t connect. Trying again…'
+                : 'Connecting…',
             value: on,
             onChanged: service.webAvailable
                 ? (on) => unawaited(service.setWebEnabled(on))
