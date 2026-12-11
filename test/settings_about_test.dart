@@ -330,6 +330,13 @@ void main() {
     expect(checker.staged, isNotNull);
     expect(dotIn('settings-section-about'), findsOneWidget);
     expect(dotIn('update-row'), findsOneWidget);
+
+    // Update and restart pressed: the app is quitting, and asks for nothing.
+    checker.onBeforeQuitForUpdate = () => Completer<void>().future;
+    unawaited(checker.installAndRestart());
+    await tester.pump();
+    expect(checker.isInstalling, isTrue);
+    expect(dot, findsNothing);
   });
 
   testWidgets('a downloaded update is one button that installs it', (
