@@ -233,6 +233,60 @@ void main() {
     expect(toggle, findsNothing);
   }, variant: macOS);
 
+  /// Pinned's heading, with View all on it, in full sight above the cards.
+  void expectHeadingInView(WidgetTester tester) {
+    expect(heading, findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('sidebar-view-all-pinned')),
+      findsOneWidget,
+    );
+    final list = tester.getRect(
+      find.ancestor(of: heading, matching: find.byType(Scrollable)).first,
+    );
+    final top = tester.getRect(heading);
+    expect(top.top, greaterThanOrEqualTo(list.top));
+    expect(top.bottom, lessThanOrEqualTo(tester.getRect(row).top));
+  }
+
+  testWidgets('a day picked before its first note was pinned never scrolls '
+      'Pinned away, and View all still lists every pinned note', (
+    tester,
+  ) async {
+    final app = await home(tester, pinned: ['quote', 'keys']);
+    final list = find.byType(Scrollable).hitTestable();
+    await tester.tap(find.byKey(const ValueKey('day-date-day-2026-11-18')));
+    await tester.pumpAndSettle();
+    await tester.drag(list.first, const Offset(0, 600));
+    await tester.pumpAndSettle();
+
+    app.notes.pinAll(['standup'], pinned: true);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('standup')), findsOneWidget);
+    expectHeadingInView(tester);
+
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+    expectHeadingInView(tester);
+
+    await tester.tap(find.byKey(const ValueKey('sidebar-view-all-pinned')));
+    await tester.pumpAndSettle();
+    expect(find.byType(NoteListRowFace), findsNWidgets(3));
+  }, variant: macOS);
+
+  testWidgets('turning Pinned on with the list scrolled opens it at its top, '
+      'under Pinned', (tester) async {
+    await home(tester);
+    await tester.tap(find.byKey(const ValueKey('day-date-day-2026-11-18')));
+    await tester.pumpAndSettle();
+    expect(heading, findsNothing);
+
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+    expectHeadingInView(tester);
+  }, variant: macOS);
+
   testWidgets('a search of the list shows the pinned notes it matches while '
       'Pinned is put away', (tester) async {
     final notes = NotesStore(MemoryStore());

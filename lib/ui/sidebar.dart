@@ -1681,6 +1681,10 @@ extension on Sidebar {
     // the list's top while they scroll under it.
     final held = <_Held>[];
 
+    // Whether a desktop's row of pinned cards leads the list, which opens at
+    // its top, under Pinned, as the row comes or goes.
+    var pinnedRowShown = false;
+
     void heading(
       Widget heading, {
       bool onAxis = true,
@@ -1713,11 +1717,13 @@ extension on Sidebar {
     }
 
     // A desktop's pinned cards are the list's own, with its hover and its
-    // open-elsewhere ring; a phone's are its sideways cards.
+    // open-elsewhere ring; a phone's are its sideways cards. A day picked
+    // never scrolls to one, which sits under Pinned rather than its day.
     Widget pinnedCard(Note note) => _row(
       note,
       shared: sharing != null && note.isShared,
       style: phone ? NoteRowStyle.phoneCard : NoteRowStyle.card,
+      reveals: false,
     );
 
     // One card a section, [lead] in past the timeline's rail, built a row at
@@ -2359,6 +2365,7 @@ extension on Sidebar {
           below: 6,
         );
         if (_pinnedRow) {
+          pinnedRowShown = true;
           rows.add(
             (_) => Padding(
               padding: EdgeInsets.only(left: margin, right: end),
@@ -2415,7 +2422,10 @@ extension on Sidebar {
       }
       if (_timeline case final timeline?) {
         byDay(timeline);
-        return _fading(context, _list(rows, revealAt: revealAt, held: held));
+        return _fading(
+          context,
+          _list(rows, revealAt: revealAt, held: held, top: pinnedRowShown),
+        );
       }
       final grouped = groupNotes(
         groups.mine,
@@ -2444,7 +2454,10 @@ extension on Sidebar {
       }
     }
 
-    return _fading(context, _list(rows, revealAt: revealAt));
+    return _fading(
+      context,
+      _list(rows, revealAt: revealAt, top: pinnedRowShown),
+    );
   }
 
   /// What clicking [day]'s heading does: picks it, with [notes] under it.
@@ -2460,8 +2473,15 @@ extension on Sidebar {
 
   double get _listTop => phone ? 4 : 3;
 
-  Widget _list(List<WidgetBuilder> rows, {int? revealAt, List<_Held>? held}) {
+  /// The list of [rows], opened again at its top whenever [top] changes.
+  Widget _list(
+    List<WidgetBuilder> rows, {
+    int? revealAt,
+    List<_Held>? held,
+    bool top = false,
+  }) {
     final list = ListView.builder(
+      key: ValueKey(top),
       physics: phone ? const AlwaysScrollableScrollPhysics() : null,
       // A phone's list clears the floating bar and its +.
       padding: EdgeInsets.only(top: _listTop, bottom: phone ? 120 : 40),
