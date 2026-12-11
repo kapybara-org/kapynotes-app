@@ -85,7 +85,10 @@ typedef NoteFound = ({
 /// With [room], the writing stops that far short of the line's end when it
 /// fits on one row beside the child, so the child never covers it. When it
 /// doesn't, it runs the full width, wrapping as any writing does, and the
-/// child takes a row of its own under it. A line with [room] has no
+/// child takes a row of its own under it. A child that follows the writing,
+/// with [right] at 0, stays after the words on their last row while [room]
+/// is left there, and otherwise takes the row under it, lined up with that
+/// row's words. A line with [room] has no
 /// [leader]. The line is at least [height] tall, for a child that takes more
 /// rows than the writing, and the child is then centred on the whole line.
 /// The line also keeps [below] of room under its writing, such as a title's
@@ -602,7 +605,15 @@ class NoteLayout {
 
   TextPainter _paragraphFor(int line) {
     _under.remove(line);
-    final room = trailingOf?.call(line)?.room ?? 0;
+    final trailing = trailingOf?.call(line);
+    final room = trailing?.room ?? 0;
+    if (room > 0 && trailing!.right <= 0) {
+      final whole = _laidOut(line, _width!);
+      if (_lastRowOf(whole, lines[line].length).right + room > _width!) {
+        _under.add(line);
+      }
+      return whole;
+    }
     final beside = _laidOut(line, math.max(0.0, _width! - room));
     if (room == 0 || beside.computeLineMetrics().length < 2) return beside;
     _under.add(line);
@@ -1385,7 +1396,9 @@ class RenderNoteLine extends RenderBox
     if (_noteLayout.trailsUnder(_line)) {
       final top = paragraph.height;
       _trailingAt = Offset(
-        math.max(0.0, trailing.right - width),
+        trailing.right <= 0
+            ? _lastRow(paragraph).left
+            : math.max(0.0, trailing.right - width),
         top + (size.height - top - child.size.height) / 2,
       );
       return;
@@ -1411,26 +1424,8 @@ class RenderNoteLine extends RenderBox
 
   /// The line's last row: as tall as the row, and as wide as the writing on
   /// it.
-  Rect _lastRow(TextPainter paragraph) {
-    final length = _noteLayout.lines[_line].length;
-    final boxes = length == 0
-        ? const <TextBox>[]
-        : paragraph.getBoxesForSelection(
-            TextSelection(baseOffset: 0, extentOffset: length),
-            boxHeightStyle: BoxHeightStyle.max,
-          );
-    if (boxes.isEmpty) {
-      return Rect.fromLTWH(0, 0, 0, paragraph.preferredLineHeight);
-    }
-    final top = boxes.map((box) => box.top).reduce(math.max);
-    final row = boxes.where((box) => (box.top - top).abs() < 0.5);
-    return Rect.fromLTRB(
-      row.map((box) => box.left).reduce(math.min),
-      top,
-      row.map((box) => box.right).reduce(math.max),
-      row.map((box) => box.bottom).reduce(math.max),
-    );
-  }
+  Rect _lastRow(TextPainter paragraph) =>
+      _lastRowOf(paragraph, _noteLayout.lines[_line].length);
 
   /// Under a code block's last line, while the pointer is over a block that
   /// runs past the column: a thin scrollbar in the panel's foot, as Kapy
@@ -1914,4 +1909,26 @@ class RenderNoteLine extends RenderBox
     if (at == null) return defaultApplyPaintTransform(child, transform);
     transform.translateByDouble(at.dx, at.dy, 0, 1);
   }
+}
+
+/// [paragraph]'s last row, of a line [length] long: as tall as the row, and
+/// as wide as the writing on it.
+Rect _lastRowOf(TextPainter paragraph, int length) {
+  final boxes = length == 0
+      ? const <TextBox>[]
+      : paragraph.getBoxesForSelection(
+          TextSelection(baseOffset: 0, extentOffset: length),
+          boxHeightStyle: BoxHeightStyle.max,
+        );
+  if (boxes.isEmpty) {
+    return Rect.fromLTWH(0, 0, 0, paragraph.preferredLineHeight);
+  }
+  final top = boxes.map((box) => box.top).reduce(math.max);
+  final row = boxes.where((box) => (box.top - top).abs() < 0.5);
+  return Rect.fromLTRB(
+    row.map((box) => box.left).reduce(math.min),
+    top,
+    row.map((box) => box.right).reduce(math.max),
+    row.map((box) => box.bottom).reduce(math.max),
+  );
 }

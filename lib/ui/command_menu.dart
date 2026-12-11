@@ -24,6 +24,7 @@ import 'settings_search.dart';
 import 'sidebar.dart' show archiveIcon, hiddenIcon, trashIcon;
 import 'sidebar_timestamp.dart';
 import 'regular_width.dart';
+import 'reminders/reminder_notices.dart' show ReminderIcons;
 import 'spaces_rail.dart';
 import 'tag_colours.dart';
 import 'tag_ui.dart';
@@ -50,6 +51,12 @@ class OpenFolderChoice extends CommandChoice {
 /// File [note] where the folder list, opened in the menu's place, picks.
 class MoveToFolderChoice extends CommandChoice {
   const MoveToFolderChoice(this.note);
+  final Note note;
+}
+
+/// Open When for [note]: Remind me…, Change reminder… or Change time….
+class NoteTimeChoice extends CommandChoice {
+  const NoteTimeChoice(this.note);
   final Note note;
 }
 
@@ -137,7 +144,8 @@ class AskKapyAiChoice extends CommandChoice {
 /// only while [hiddenUnlocked], and [tasks] is null where there is no task
 /// list to search or add to. [folders] are found by name where a folder can
 /// open, and are null elsewhere. With [tags], # lists the tags to filter by, and
-/// [tagNote], the open note, can be tagged from the menu. A result shows the
+/// [tagNote], the open note, can be tagged from the menu, and [timeNote]'s
+/// time set or changed as its menu does. A result shows the
 /// dot of the first of [marksOf]'s tags for its note: the dialog is a route
 /// of its own, so the page's own marks don't reach it. [askKapyAi] is whether
 /// Kapy AI is there to be asked: it adds the Ask row and Tab, and "Ask Kapy
@@ -161,6 +169,7 @@ Future<CommandChoice?> showCommandMenu(
   TagShelf? tags,
   Note? tagNote,
   Note? fileNote,
+  ({Note note, String action})? timeNote,
   List<TagMark> Function(String noteId)? marksOf,
   bool phone = false,
   bool drawings = false,
@@ -186,6 +195,7 @@ Future<CommandChoice?> showCommandMenu(
       tags: tags,
       tagNote: tagNote,
       fileNote: fileNote,
+      timeNote: timeNote,
       phone: phone,
       drawings: drawings,
       field: field,
@@ -250,6 +260,7 @@ class CommandMenu extends StatefulWidget {
     this.tags,
     this.tagNote,
     this.fileNote,
+    this.timeNote,
     this.phone = false,
     this.drawings = false,
     this.field,
@@ -302,6 +313,10 @@ class CommandMenu extends StatefulWidget {
   /// The note Move to folder… files: the one open, where folders can hold
   /// it, or null.
   final Note? fileNote;
+
+  /// The note whose time [action] sets or changes, as its menu words it:
+  /// the one open, where it can take a time, or null.
+  final ({Note note, String action})? timeNote;
 
   /// How many of each kind the menu shows.
   static const int perKind = 3;
@@ -641,6 +656,7 @@ class _CommandMenuState extends State<CommandMenu> {
     final lowered = text.toLowerCase();
     final tagNote = widget.tagNote;
     final fileNote = widget.fileNote;
+    final timeNote = widget.timeNote;
     final named = lowered.length >= 2;
     final actions = [
       if (tags != null &&
@@ -664,6 +680,15 @@ class _CommandMenuState extends State<CommandMenu> {
           title: 'Move to folder…',
           trailing: fileNote.title,
           choice: MoveToFolderChoice(fileNote),
+        ),
+      if (timeNote != null &&
+          named &&
+          timeNote.action.toLowerCase().startsWith(lowered))
+        _Line.row(
+          icon: ReminderIcons.bell,
+          title: timeNote.action,
+          trailing: timeNote.note.title,
+          choice: NoteTimeChoice(timeNote.note),
         ),
     ];
     final settingsFirst =

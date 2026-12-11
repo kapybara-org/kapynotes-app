@@ -46,7 +46,7 @@ import '../../data/attachment_limits.dart';
 import '../../data/note.dart';
 import '../../data/task_details.dart';
 import '../../data/task_folds.dart';
-import '../../data/task_index.dart' show wordsDigest;
+import '../../data/task_index.dart' show TaskTime, wordsDigest;
 import '../../data/task_lines.dart';
 import '../../data/note_format.dart';
 import '../../data/shortcut_prefs.dart';
@@ -75,7 +75,7 @@ import 'note_footer.dart';
 import 'phone_format_bar.dart';
 import '../note_day_scope.dart';
 import '../reminders/note_time_mark.dart';
-import '../reminders/reminder_time.dart' show dateOnly;
+import '../reminders/reminder_time.dart' show dateOnly, listWhen;
 import 'note_header.dart';
 import '../tag_ui.dart';
 import '../../data/note_attachment.dart';
@@ -168,6 +168,14 @@ typedef ImagePrepared =
 typedef AttachmentUploadProgressFor =
     ValueListenable<double?> Function(String hash);
 
+/// Where an editor reads the times of its note's open tasks: [of] gives them
+/// by [wordsDigest] of each task's words, and [changes] says when they may
+/// have changed.
+typedef NoteTaskTimes = ({
+  Listenable changes,
+  Map<String, TaskTime> Function(String noteId) of,
+});
+
 /// The note surface: one syntax-coloured text field with each line's live
 /// result at the end of that line, or on a phone in a column beside it.
 ///
@@ -252,6 +260,7 @@ class NoteEditor extends StatefulWidget {
     this.pageWidth = PageWidth.standard,
     this.now,
     this.displayTime,
+    this.taskTimes,
   });
 
   final String noteId;
@@ -502,6 +511,11 @@ class NoteEditor extends StatefulWidget {
   final DateTime Function()? now;
   final DateTime Function(DateTime)? displayTime;
 
+  /// The times this note's tasks have, each drawn after its task's words in
+  /// the region's clock, as D2 has it. Drawn beside the writing, never in
+  /// it: the note's text and what syncs stay as they are.
+  final NoteTaskTimes? taskTimes;
+
   /// Kapy peeks once after both typing and caret activity have been quiet for
   /// this long. A new activity starts a fresh one-shot wait.
   static const kapyPeekIdleDelay = Duration(seconds: 5);
@@ -653,6 +667,16 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
   final ValueNotifier<Offset?> _remoteHover = ValueNotifier<Offset?>(null);
 
   Map<int, LineResult> _results = const {};
+
+  /// The times [NoteEditor.taskTimes] gives this note, by the digest of each
+  /// task's words.
+  Map<String, TaskTime> _taskTimes = const {};
+
+  /// The time each task line shows, by line, for [_lineTimesText] and
+  /// [_lineTimesFrom].
+  Map<int, TaskTime> _lineTimes = const {};
+  String? _lineTimesText;
+  Map<String, TaskTime>? _lineTimesFrom;
 
   /// The last [NoteEditor.onCalculations] answer, for the note it was about.
   (String, bool)? _calculationsSaid;
@@ -858,6 +882,8 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     widget.player?.addListener(_onPlaybackChanged);
     _isEmpty = initialText.isEmpty;
     _evaluate();
+    _taskTimes = widget.taskTimes?.of(widget.noteId) ?? const {};
+    widget.taskTimes?.changes.addListener(_onTaskTimes);
     WidgetsBinding.instance.addObserver(this);
     // Opening a shared note is being in it, before anything is typed.
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -886,6 +912,11 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     if (!identical(oldWidget.player, widget.player)) {
       oldWidget.player?.removeListener(_onPlaybackChanged);
       widget.player?.addListener(_onPlaybackChanged);
+    }
+    if (!identical(oldWidget.taskTimes?.changes, widget.taskTimes?.changes)) {
+      oldWidget.taskTimes?.changes.removeListener(_onTaskTimes);
+      widget.taskTimes?.changes.addListener(_onTaskTimes);
+      _taskTimes = widget.taskTimes?.of(widget.noteId) ?? const {};
     }
     if (oldWidget.writingFont != widget.writingFont) {
       _controller.writingFont = widget.writingFont;
@@ -976,6 +1007,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     ChangeWash.sheetCover.removeListener(_onSheetCover);
     _washTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
+    widget.taskTimes?.changes.removeListener(_onTaskTimes);
     _lineMarkSources.removeListener(_scheduleLineMarks);
     _lineMarks.dispose();
     _hoverLine.dispose();
@@ -7687,6 +7719,101 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     _totalLeavesOut = evaluation.totalLeavesOut;
   }
 
+  /// Draws the times again when the tasks' times change, and only then: the
+  /// tasks also tell of every edit to the notes.
+  void _onTaskTimes() {
+    if (_taskTimesDue) return;
+    _taskTimesDue = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _taskTimesDue = false;
+      if (mounted) _readTaskTimes();
+    });
+    WidgetsBinding.instance.ensureVisualUpdate();
+  }
+
+  bool _taskTimesDue = false;
+
+  void _readTaskTimes() {
+    final times = widget.taskTimes?.of(widget.noteId) ?? const {};
+    if (mapEquals(times, _taskTimes)) return;
+    setState(() => _taskTimes = times);
+  }
+
+  /// The time each task line shows, by line. A task whose words were just
+  /// edited keeps the time its line showed until the tasks read the new
+  /// words, so typing never makes the time blink. With the text as it was,
+  /// only the tasks' own times count, so a time taken away goes at once.
+  Map<int, TaskTime> _timedLines() {
+    final text = _controller.text;
+    final times = _taskTimes;
+    if (identical(text, _lineTimesText) && identical(times, _lineTimesFrom)) {
+      return _lineTimes;
+    }
+    final before = _lineTimesText;
+    final kept = _lineTimes;
+    final sameLines =
+        before != null &&
+        before != text &&
+        '\n'.allMatches(before).length == '\n'.allMatches(text).length;
+    final timed = <int, TaskTime>{};
+    if (times.isNotEmpty) {
+      var line = 0;
+      var at = 0;
+      for (final task in taskLines(text)) {
+        if (task.done) continue;
+        line += '\n'.allMatches(text.substring(at, task.start)).length;
+        at = task.start;
+        final words = text.substring(task.textStart, task.end).trim();
+        final time =
+            times[wordsDigest(words)] ?? (sameLines ? kept[line] : null);
+        if (time != null) timed[line] = time;
+      }
+    }
+    _lineTimesText = text;
+    _lineTimesFrom = times;
+    return _lineTimes = timed;
+  }
+
+  /// A task's time after its words, in the quiet ink of the line's own
+  /// size, or null on a line without one.
+  LineTrailing? _timeAfter(
+    int line,
+    TextStyle style,
+    TextScaler scaler,
+    Color ink,
+  ) {
+    final time = _timedLines()[line];
+    if (time == null) return null;
+    final now = widget.now?.call() ?? DateTime.now();
+    final text = listWhen(time.day, time.minute, today: dateOnly(now));
+    final drawn = style.copyWith(color: ink);
+    final painter = TextPainter(
+      text: TextSpan(text: text, style: drawn),
+      textDirection: TextDirection.ltr,
+      textScaler: scaler,
+      maxLines: 1,
+    )..layout();
+    final width = painter.width;
+    painter.dispose();
+    return (
+      child: IgnorePointer(
+        child: Text(
+          text,
+          key: ValueKey('task-time-$line'),
+          style: drawn,
+          textScaler: scaler,
+          maxLines: 1,
+          softWrap: false,
+        ),
+      ),
+      leader: null,
+      right: 0.0,
+      room: width.ceilToDouble() + lineTrailingGap,
+      height: 0.0,
+      below: 0.0,
+    );
+  }
+
   /// Draws the lines whose results show in the calculator's colours, and
   /// none while the results are hidden.
   void _colourCalculations() => _controller.calculating =
@@ -10308,7 +10435,10 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
                           textStyle,
                           strut,
                           columnWidth: contentWidth,
-                          trailingOf: titleRoom == null && !resultsVisible
+                          trailingOf:
+                              titleRoom == null &&
+                                  !resultsVisible &&
+                                  _taskTimes.isEmpty
                               ? null
                               : (line) => switch (_results[line]) {
                                   _ when line == 0 && titleRoom != null => (
@@ -10319,8 +10449,18 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
                                     height: 0.0,
                                     below: titleRoom,
                                   ),
-                                  _ when !resultsVisible => null,
-                                  null => null,
+                                  _ when !resultsVisible => _timeAfter(
+                                    line,
+                                    textStyle,
+                                    textScaler,
+                                    palette.textSecondary,
+                                  ),
+                                  null => _timeAfter(
+                                    line,
+                                    textStyle,
+                                    textScaler,
+                                    palette.textSecondary,
+                                  ),
                                   final result when widget.keepResultRoom => (
                                     child: ResultChip(
                                       result: result,

@@ -20,6 +20,7 @@ import 'package:kapy_notes/data/task_library.dart';
 import 'package:kapy_notes/sync/doc_store.dart';
 import 'package:kapy_notes/ui/command_menu.dart';
 import 'package:kapy_notes/ui/keycap.dart';
+import 'package:kapy_notes/ui/reminders/reminder_notices.dart';
 import 'package:kapy_notes/ui/settings_dialog.dart';
 import 'package:kapy_notes/ui/spaces_rail.dart';
 import 'package:kapy_notes/ui/tag_colours.dart';
@@ -106,6 +107,7 @@ void main() {
     bool askKapyAi = false,
     TagShelf? tags,
     Note? tagNote,
+    ({Note note, String action})? timeNote,
     FolderTree? folders,
     bool phone = false,
     Future<void> Function(TaskItem item, {required bool done})? onSetTaskDone,
@@ -137,6 +139,7 @@ void main() {
             askKapyAi: askKapyAi,
             tags: tags,
             tagNote: tagNote,
+            timeNote: timeNote,
             phone: phone,
             onSetTaskDone: onSetTaskDone,
             settingsIndex: withSettings
@@ -1248,6 +1251,62 @@ void main() {
         expect(tester.testTextInput.isVisible, isTrue);
       });
     }
+  });
+
+  group("the open note's time (KAP-848)", () {
+    for (final (action, typed) in [
+      ('Remind me…', 'remind'),
+      ('Change reminder…', 'change rem'),
+      ('Change time…', 'change t'),
+    ]) {
+      testWidgets('$action is offered as the note menu words it, and ↵ asks '
+          'for When on the open note', (tester) async {
+        await setUpNotes(tester);
+        final trip = notes.notes.firstWhere(
+          (note) => note.title == 'Trip budget',
+        );
+        await pumpMenu(tester, timeNote: (note: trip, action: action));
+
+        await type(tester, typed);
+        expect(find.text('Actions'), findsOneWidget);
+        expect(row(action), findsOneWidget);
+        expect(
+          find.descendant(of: row(action), matching: find.text('Trip budget')),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: row(action),
+            matching: findKapyIcon(ReminderIcons.bell),
+          ),
+          findsOneWidget,
+        );
+
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        await tester.pumpAndSettle();
+        expect(chosen, isA<NoteTimeChoice>());
+        expect((chosen! as NoteTimeChoice).note.id, trip.id);
+      });
+    }
+
+    testWidgets('only the words it starts with find it, and with no open note '
+        'nothing is offered', (tester) async {
+      await setUpNotes(tester);
+      final trip = notes.notes.firstWhere(
+        (note) => note.title == 'Trip budget',
+      );
+      await pumpMenu(tester, timeNote: (note: trip, action: 'Remind me…'));
+      await type(tester, 'change');
+      expect(row('Remind me…'), findsNothing);
+      await type(tester, 'r');
+      expect(row('Remind me…'), findsNothing, reason: 'two letters at least');
+
+      await pumpMenu(tester);
+      await type(tester, 'remind');
+      expect(row('Remind me…'), findsNothing);
+      expect(row('Change reminder…'), findsNothing);
+      expect(row('Change time…'), findsNothing);
+    });
   });
 
   group('the note new tasks go into (KAP-562)', () {

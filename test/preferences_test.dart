@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/calc/format.dart';
 import 'package:kapy_notes/core/editor_font.dart';
 import 'package:kapy_notes/core/platform.dart';
+import 'package:kapy_notes/core/region_time.dart';
 import 'package:kapy_notes/core/appearance.dart';
 import 'package:material_ui/material_ui.dart' show TextScaler, ThemeMode;
 import 'package:kapy_notes/data/engine_provider.dart';
@@ -374,6 +375,39 @@ void main() {
       await pumpEventQueue();
       expect(other.defaultCurrency, currency, reason: '$locale');
     }
+  });
+
+  test("the engine follows the region's clock, and nothing else the region "
+      'says', () {
+    addTearDown(() => RegionTime.current.value = const RegionTime());
+    final prefs = LayoutPrefs(_MemoryStore())..load();
+    final engines = EngineProvider(
+      RatesRepository(_MemoryStore()),
+      prefs,
+      () => DateTime.utc(2026, 1, 6, 18, 40),
+    );
+    addTearDown(engines.dispose);
+    var told = 0;
+    engines.addListener(() => told++);
+    final first = engines.engine;
+    expect(first.clock24, isTrue);
+
+    RegionTime.current.value = const RegionTime(use24Hour: false);
+    expect(told, 1);
+    expect(engines.engine, isNot(same(first)));
+    expect(engines.engine.clock24, isFalse);
+
+    final twelve = engines.engine;
+    RegionTime.current.value = const RegionTime(
+      use24Hour: false,
+      firstWeekday: DateTime.sunday,
+    );
+    expect(told, 1);
+    expect(engines.engine, same(twelve));
+
+    RegionTime.current.value = const RegionTime();
+    expect(told, 2);
+    expect(engines.engine.clock24, isTrue);
   });
 
   test('an unreadable stored number system falls back to the region', () {
