@@ -100,11 +100,14 @@ void main() {
     expect(find.text('Connecting…'), findsOneWidget);
     web.socket.drop();
     await tester.pump();
-    expect(find.text('Couldn’t connect. Trying again…'), findsOneWidget);
+    expect(
+      find.text('Couldn’t reach Kapy Notes. Trying again…'),
+      findsOneWidget,
+    );
     web.socket.receive({'t': 'ready'});
     await tester.pump();
     expect(find.text('Connecting…'), findsNothing);
-    expect(find.text('Couldn’t connect. Trying again…'), findsNothing);
+    expect(find.text('Couldn’t reach Kapy Notes. Trying again…'), findsNothing);
     expect(
       find.textContaining('add a connector with this address'),
       findsOneWidget,

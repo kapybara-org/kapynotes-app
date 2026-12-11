@@ -387,7 +387,7 @@ class _McpPaneState extends State<McpPane> {
                 : !on || service.webConnected
                 ? null
                 : service.webRetrying
-                ? 'Couldn’t connect. Trying again…'
+                ? 'Couldn’t reach Kapy Notes. Trying again…'
                 : 'Connecting…',
             value: on,
             onChanged: service.webAvailable
