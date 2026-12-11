@@ -4552,9 +4552,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     };
   }
 
-  /// Settings › Voice & AI, at the accounts Kapy AI can answer with.
+  /// Settings › Kapy AI, at the accounts Kapy AI can answer with.
   void _manageKapyAccounts(KapyAi ai) => _showSettings(
-    section: SettingsSection.voice,
+    section: SettingsSection.kapyAi,
     reveal: ai.accounts.isEmpty
         ? 'kapy-ai-toggle'
         : kapyAccountRowId(ai.accounts.first.kind),
@@ -8187,7 +8187,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// one of the day's own notes, and for a tab pinned to every day.
   String? _listedUnder(Note note, {required bool pinned}) {
     if (pinned || !_noteDays) return null;
-    if (widget.notes.pinnedNoteIds.contains(note.id)) return 'Pinned';
+    if (widget.notes.pinnedNoteIds.contains(note.id)) {
+      return NoteTab.pinnedPlace;
+    }
     final day = _dayOfNote(note);
     return day == _shownDate
         ? null

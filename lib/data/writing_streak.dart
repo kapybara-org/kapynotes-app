@@ -12,7 +12,11 @@ import 'note.dart';
 /// behaves: waking up to a zero because you have not written *yet* would be a
 /// lie about the one thing the number is for.
 class WritingStreak {
-  const WritingStreak({required this.days, required this.wroteToday});
+  const WritingStreak({
+    required this.days,
+    required this.wroteToday,
+    this.week = const [],
+  });
 
   /// The run in [written], a set of [dayOf] numbers, as of [today].
   factory WritingStreak.from(Set<int> written, {required int today}) {
@@ -23,7 +27,13 @@ class WritingStreak {
       days++;
       day--;
     }
-    return WritingStreak(days: days, wroteToday: wroteToday);
+    return WritingStreak(
+      days: days,
+      wroteToday: wroteToday,
+      week: [
+        for (var back = 6; back >= 0; back--) written.contains(today - back),
+      ],
+    );
   }
 
   /// How many days long the run is. Zero once a day has been missed.
@@ -33,6 +43,19 @@ class WritingStreak {
   /// waiting on today: write something and it grows, leave it and it ends at
   /// midnight.
   final bool wroteToday;
+
+  /// Whether something was written on each of the last 7 days, the oldest
+  /// first and today last. Empty where the days weren't read, as in a streak
+  /// made by hand. Two streaks of the same run are equal whatever it says.
+  final List<bool> week;
+
+  /// [week], or where it is empty, the days the run itself covers.
+  List<bool> get lastSeven => week.length == 7
+      ? week
+      : [
+          for (var back = 6; back >= 0; back--)
+            back >= (wroteToday ? 0 : 1) && back < days + (wroteToday ? 0 : 1),
+        ];
 
   /// A calendar day as a number: whole days since 1 January 1970.
   ///

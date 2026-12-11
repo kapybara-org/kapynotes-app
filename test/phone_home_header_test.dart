@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/core/theme.dart';
+import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/data/writing_streak.dart';
 import 'package:kapy_notes/sync/auth_api.dart';
 import 'package:kapy_notes/ui/notes_list.dart' show CountBadge;
@@ -278,6 +279,33 @@ void main() {
         greaterThanOrEqualTo(tester.getRect(foldersTitle).right),
       );
       expect(tester.takeException(), isNull);
+    });
+
+    // KAP-859: on a phone a tap on the flame opens the same card, under it
+    // and on the screen.
+    testWidgets('a tap on the flame opens the streak card under it', (
+      tester,
+    ) async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      await pumpHeader(
+        tester,
+        streak: const WritingStreak(days: 12, wroteToday: true),
+      );
+      await tester.tap(streakMark);
+      await tester.pumpAndSettle();
+      final card = find.byKey(const ValueKey('streak-card'));
+      expect(card, findsOneWidget);
+      expect(find.text('12 days in a row'), findsOneWidget);
+      final rect = tester.getRect(card);
+      expect(rect.top, greaterThan(tester.getRect(streakMark).bottom));
+      expect(rect.left, greaterThanOrEqualTo(0));
+      expect(rect.right, lessThanOrEqualTo(393));
+      expect(
+        find.descendant(of: streakMark, matching: find.byType(Tooltip)),
+        findsNothing,
+        reason: 'no hover on a phone',
+      );
     });
 
     testWidgets('with room, the streak keeps its word', (tester) async {

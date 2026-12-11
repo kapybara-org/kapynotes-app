@@ -1682,8 +1682,7 @@ class KapyAiNotice extends StatelessWidget {
   final bool upFront;
   final VoidCallback onPickAnother;
 
-  /// Settings › Voice & AI, where a key or an account of the person's own is
-  /// added.
+  /// Settings › Kapy AI, where a key or an app of the person's own is added.
   final VoidCallback onManageAccounts;
 
   /// Settings › Account & sync. Null in a build with nobody to sign in as.
@@ -2010,14 +2009,27 @@ class KapyAiNotice extends StatelessWidget {
       ),
     );
     if (lead == null) return card;
+    final (line, connect) = lead;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Text(
-          lead,
+          line,
           key: const ValueKey('kapy-ai-signed-out-line'),
           style: kapyText(13.5, 21, palette.textPrimary),
         ),
+        if (connect)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: KapyAiButton(
+                'Connect',
+                key: const ValueKey('kapy-ai-connect'),
+                onPressed: onManageAccounts,
+              ),
+            ),
+          ),
         const SizedBox(height: 10),
         card,
       ],
@@ -2026,8 +2038,9 @@ class KapyAiNotice extends StatelessWidget {
 
   /// Said above the card when nobody is signed in, the way an answer would
   /// be: the apps this platform lets the person connect, which answer without
-  /// Pro. Null where it offers none, since the card says the rest.
-  static String? _signedOutLine(List<KapyAccountState> accounts) {
+  /// Pro, and whether it offers Connect for them. Null where it offers none,
+  /// since the card says the rest.
+  static (String, bool)? _signedOutLine(List<KapyAccountState> accounts) {
     String named(Iterable<KapyAccountState> tools) =>
         tools.map((tool) => kapyAccountName(tool.kind)).join(' or ');
     final tools = [
@@ -2039,12 +2052,18 @@ class KapyAiNotice extends StatelessWidget {
         if (tool.enabled && tool.status == KapyAccountStatus.connected) tool,
     ];
     if (ready.isNotEmpty) {
-      return '${named(ready)} can answer this now. Switch to '
-          '${ready.length == 1 ? 'it' : 'one'} below.';
+      return (
+        '${named(ready)} can answer this now. Switch to '
+            '${ready.length == 1 ? 'it' : 'one'} below.',
+        false,
+      );
     }
     if (tools.isEmpty) return null;
-    return '${named(tools)} can answer without Pro. Connect '
-        '${tools.length == 1 ? 'it' : 'one'} to ask now.';
+    return (
+      '${named(tools)} can answer without Pro. Connect '
+          '${tools.length == 1 ? 'it' : 'one'} to ask now.',
+      true,
+    );
   }
 
   /// Kapy AI Cloud won't answer yet: what the person can do about it, and

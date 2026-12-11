@@ -449,7 +449,8 @@ class _Badge extends StatelessWidget {
 
 /// The writing streak: a red flame and how many days in a row, flaring for a
 /// moment once today has been written in. Over its count on the rail, beside
-/// it on a phone's Home.
+/// it on a phone's Home. A click or a tap opens its [StreakCard]; on a
+/// desktop, hovering names it.
 class StreakMark extends StatelessWidget {
   const StreakMark({
     super.key,
@@ -498,53 +499,250 @@ class StreakMark extends StatelessWidget {
     final lit = streak.wroteToday ? 1.0 : 0.0;
     final still = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
 
+    final mark = ExcludeSemantics(
+      child: TweenAnimationBuilder<double>(
+        tween: Tween(begin: lit, end: lit),
+        duration: still ? Duration.zero : const Duration(milliseconds: 600),
+        curve: Curves.easeOutCubic,
+        builder: (context, t, _) {
+          final ink = palette.textTertiary;
+          final flame = Transform.scale(
+            scale: streak.wroteToday ? 1 + 0.3 * math.sin(math.pi * t) : 1,
+            alignment: Alignment.bottomCenter,
+            child: KapyIcon(
+              KapyIcons.fireOutlined,
+              size: inline ? inlineIcon : 16,
+              color: Theme.of(context).colorScheme.error,
+            ),
+          );
+          final label = Text(
+            words(streak, short: short),
+            maxLines: 1,
+            softWrap: false,
+            style: inline
+                ? inlineStyle(ink)
+                : chromeStyle(
+                    size: 11,
+                    line: 12.5,
+                    weight: AppWeight.regular,
+                    color: ink,
+                    tabular: true,
+                  ),
+          );
+          return inline
+              ? Row(
+                  mainAxisSize: MainAxisSize.min,
+                  spacing: inlineGap,
+                  children: [flame, label],
+                )
+              : Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [flame, const SizedBox(height: 3), label],
+                );
+        },
+      ),
+    );
     return Semantics(
       container: true,
-      child: Tooltip(
-        message: describe(streak),
-        triggerMode: TooltipTriggerMode.tap,
-        child: ExcludeSemantics(
-          child: TweenAnimationBuilder<double>(
-            tween: Tween(begin: lit, end: lit),
-            duration: still ? Duration.zero : const Duration(milliseconds: 600),
-            curve: Curves.easeOutCubic,
-            builder: (context, t, _) {
-              final ink = palette.textTertiary;
-              final flame = Transform.scale(
-                scale: streak.wroteToday ? 1 + 0.3 * math.sin(math.pi * t) : 1,
-                alignment: Alignment.bottomCenter,
-                child: KapyIcon(
-                  KapyIcons.fireOutlined,
-                  size: inline ? inlineIcon : 16,
-                  color: Theme.of(context).colorScheme.error,
+      button: true,
+      label: describe(streak),
+      excludeSemantics: true,
+      onTap: () => unawaited(showStreakCard(context, streak)),
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () => unawaited(showStreakCard(context, streak)),
+          child: AppPlatform.hasPointer
+              ? Tooltip(message: describe(streak), child: mark)
+              : mark,
+        ),
+      ),
+    );
+  }
+}
+
+/// Opens the [StreakCard] for [streak] beside the flame that [context] holds,
+/// or under it where there is no room beside it.
+Future<void> showStreakCard(BuildContext context, WritingStreak streak) {
+  final box = context.findRenderObject() as RenderBox?;
+  if (box == null || !box.hasSize) return Future.value();
+  final anchor = box.localToGlobal(Offset.zero) & box.size;
+  return showKapyPopover<void>(
+    context: context,
+    barrierLabel: 'Close the streak',
+    pageBuilder: (context, _, _) => CustomSingleChildLayout(
+      delegate: _BesideAnchor(anchor),
+      child: StreakCard(streak: streak, today: DateTime.now()),
+    ),
+  );
+}
+
+/// Lays a card out right of [anchor] where it fits, else under it with
+/// their right edges level, always inside the window.
+class _BesideAnchor extends SingleChildLayoutDelegate {
+  const _BesideAnchor(this.anchor);
+
+  final Rect anchor;
+
+  static const double _gap = 8;
+
+  @override
+  BoxConstraints getConstraintsForChild(BoxConstraints constraints) =>
+      constraints.loosen();
+
+  @override
+  Offset getPositionForChild(Size size, Size child) {
+    final beside = anchor.right + _gap + child.width <= size.width - _gap;
+    final at = beside
+        ? Offset(anchor.right + _gap, anchor.center.dy - child.height / 2)
+        : Offset(anchor.right - child.width, anchor.bottom + _gap);
+    return Offset(
+      at.dx.clamp(_gap, math.max(_gap, size.width - child.width - _gap)),
+      at.dy.clamp(_gap, math.max(_gap, size.height - child.height - _gap)),
+    );
+  }
+
+  @override
+  bool shouldRelayout(_BesideAnchor old) => old.anchor != anchor;
+}
+
+/// The streak in plain words, and the last 7 days, those written on filled
+/// and today ringed.
+class StreakCard extends StatelessWidget {
+  const StreakCard({super.key, required this.streak, required this.today});
+
+  final WritingStreak streak;
+  final DateTime today;
+
+  /// The headline: "5 days in a row".
+  static String headline(WritingStreak streak) =>
+      streak.days == 1 ? '1 day so far' : '${streak.days} days in a row';
+
+  /// The line under it: whether today is in yet.
+  static String line(WritingStreak streak) => streak.wroteToday
+      ? 'You wrote today.'
+      : 'Write something today to keep it going.';
+
+  static const _initials = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
+  static const _names = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final flame = Theme.of(context).colorScheme.error;
+    final week = streak.lastSeven;
+    final days = [
+      for (var back = 6; back >= 0; back--)
+        DateTime(today.year, today.month, today.day - back),
+    ];
+    final wrote = [
+      for (final (index, day) in days.indexed)
+        if (week[index]) _names[day.weekday - 1],
+    ];
+    return Material(
+      type: MaterialType.transparency,
+      child: Container(
+        key: const ValueKey('streak-card'),
+        padding: const EdgeInsets.fromLTRB(14, 14, 14, 16),
+        decoration: BoxDecoration(
+          color: palette.menuBackground,
+          border: Border.fromBorderSide(palette.menuEdge),
+          borderRadius: BorderRadius.circular(AppRadii.surface),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 28,
+                  height: 28,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: flame.withValues(alpha: 0.14),
+                    shape: BoxShape.circle,
+                  ),
+                  child: KapyIcon(
+                    KapyIcons.fireOutlined,
+                    size: 15,
+                    color: flame,
+                  ),
                 ),
-              );
-              final label = Text(
-                words(streak, short: short),
-                maxLines: 1,
-                softWrap: false,
-                style: inline
-                    ? inlineStyle(ink)
-                    : chromeStyle(
-                        size: 11,
-                        line: 12.5,
-                        weight: AppWeight.regular,
-                        color: ink,
-                        tabular: true,
+                const SizedBox(width: 10),
+                Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      headline(streak),
+                      style: chromeStyle(
+                        size: 14,
+                        line: 18,
+                        weight: AppWeight.semibold,
+                        color: palette.textPrimary,
                       ),
-              );
-              return inline
-                  ? Row(
-                      mainAxisSize: MainAxisSize.min,
-                      spacing: inlineGap,
-                      children: [flame, label],
-                    )
-                  : Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [flame, const SizedBox(height: 3), label],
-                    );
-            },
-          ),
+                    ),
+                    Text(
+                      line(streak),
+                      style: chromeStyle(
+                        size: 12,
+                        line: 16,
+                        weight: AppWeight.regular,
+                        color: palette.textSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+            const SizedBox(height: 14),
+            Semantics(
+              label: wrote.isEmpty
+                  ? 'Nothing written in the last 7 days'
+                  : 'Written on ${wrote.join(', ')} of the last 7 days',
+              child: ExcludeSemantics(
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  spacing: 6,
+                  children: [
+                    for (final (index, day) in days.indexed)
+                      Column(
+                        key: ValueKey('streak-day-$index'),
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            _initials[day.weekday - 1],
+                            style: chromeStyle(
+                              size: 11,
+                              line: 14,
+                              weight: AppWeight.regular,
+                              color: palette.textTertiary,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Container(
+                            width: 24,
+                            height: 24,
+                            decoration: BoxDecoration(
+                              color: week[index]
+                                  ? flame
+                                  : palette.controlBackground,
+                              borderRadius: BorderRadius.circular(6),
+                              border: index == 6 && !week[index]
+                                  ? Border.all(color: flame, width: 1.5)
+                                  : null,
+                            ),
+                          ),
+                        ],
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     );
