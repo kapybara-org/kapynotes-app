@@ -1,3 +1,5 @@
+import 'dart:io' as io;
+
 import 'package:device_info_plus/device_info_plus.dart';
 
 import '../core/platform.dart';
@@ -13,6 +15,8 @@ Future<String?> thisDeviceName({String? ownerName}) async {
         ? (await info.macOsInfo).computerName
         : AppPlatform.isWindows
         ? (await info.windowsInfo).computerName
+        : AppPlatform.isLinux
+        ? await _linuxName(info)
         : null;
     if (named != null && named.trim().isNotEmpty) return named.trim();
 
@@ -50,3 +54,21 @@ String get thisDeviceKind => AppPlatform.isMacOS
     : AppPlatform.isAndroid
     ? 'phone'
     : 'computer';
+
+/// The host name, or the system's own name ("Ubuntu 26.04 LTS") when the
+/// host name is a placeholder. Asked through the plugin first, as the other
+/// computers are, so a run without it reads as unnamed.
+Future<String?> _linuxName(DeviceInfoPlugin info) async {
+  final system = (await info.linuxInfo).prettyName.trim();
+  return linuxDeviceName(io.Platform.localHostname) ??
+      (system.isEmpty ? null : system);
+}
+
+/// A Linux computer's name: its host name without a domain ("sam-thinkpad"
+/// from "sam-thinkpad.lan"). Null for the placeholders a fresh install or a
+/// container carries, which name nothing.
+String? linuxDeviceName(String hostName) {
+  final name = hostName.trim().split('.').first.trim();
+  if (name.isEmpty || name == 'localhost' || name == '(none)') return null;
+  return name;
+}

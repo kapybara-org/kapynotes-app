@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 
 import '../ai/kapy_chat_book.dart';
 import '../ai/kapy_memory.dart';
@@ -23,6 +24,10 @@ import 'identity.dart';
 import 'image_sync.dart';
 import 'joining.dart';
 import 'key_store.dart';
+import 'link.dart';
+import 'link_api.dart';
+import 'link_flow.dart';
+import 'link_settings.dart';
 import 'recovery_key.dart';
 import 'sharing.dart';
 import 'space_keyring.dart';
@@ -92,6 +97,9 @@ class Account extends ChangeNotifier {
       required SpaceKeyring keyring,
     })?
     syncServiceFactory,
+    LinkApi? linkApi,
+    LinkTimings linkTimings = const LinkTimings(),
+    LinkKdf linkKdf = const LinkKdf(),
   }) : _auth = auth,
        _syncApiFor = syncApi,
        _keys = keys,
@@ -104,7 +112,16 @@ class Account extends ChangeNotifier {
        _days = days,
        _chats = chats,
        _memories = memories,
-       _syncServiceFactory = syncServiceFactory;
+       _syncServiceFactory = syncServiceFactory {
+    if (linkApi != null) {
+      _linkFlows = AccountLinks(
+        api: linkApi,
+        host: _AccountLinkHost(this),
+        timings: linkTimings,
+        kdf: linkKdf,
+      );
+    }
+  }
 
   final AuthApi _auth;
   final SyncApi Function(String token) _syncApiFor;
@@ -240,6 +257,37 @@ class Account extends ChangeNotifier {
   /// let in. Null while signed out — and against an API that is not the real
   /// HTTP one, as in tests that drive [Account] with a fake server.
   Joining? get joining => _joining;
+
+  /// Linking a device: a new device's code and scanner while signed out,
+  /// and a ready device's approval. Null in every other state, and in a
+  /// build or test given no link API.
+  LinkFlows? links;
+  AccountLinks? _linkFlows;
+
+  /// The key bundle a link proved its key against, adopted by [_resume] once
+  /// the account-switch question, if any, is answered.
+  KeyBundle? _linked;
+
+  /// Whether the last link copied settings across, so onboarding skips Make
+  /// it yours.
+  bool get settingsCameAcross => _settingsCameAcross;
+  bool _settingsCameAcross = false;
+
+  /// Reads the preferences again after a link wrote settings into the store.
+  /// Set where the app is put together.
+  VoidCallback? onSettingsCopied;
+
+  /// The platform as the server names it. Replaceable for tests.
+  String devicePlatform = thisDevicePlatform;
+
+  /// The app's version, for a new device's hello. Replaceable for tests.
+  Future<String> Function() appVersion = () async {
+    try {
+      return (await PackageInfo.fromPlatform()).version;
+    } catch (_) {
+      return '';
+    }
+  };
 
   /// Transcription, once there is a session to do it under.
   ///
@@ -439,23 +487,7 @@ class Account extends ChangeNotifier {
     final result = await attempt();
     switch (result) {
       case AuthSignedIn(:final token, :final user):
-        // The key on this device opens one account. Anyone else signing in
-        // starts without it, and without what was kept for that account.
-        final previous = await _keys.readUser();
-        if (previous?.id != user.id) await _keys.forgetMasterKey();
-        if (previous != null && previous.id != user.id) _forgetAccountData();
-        _signedOutReason = null;
-        _token = token;
-        _user = user;
-        await _keys.writeToken(token);
-        // So a later launch that cannot reach the server still knows whose
-        // device this is.
-        await _keys.writeUser(user);
-        if (user.needsName) {
-          _moveTo(AccountState.needsProfile);
-        } else {
-          await _resume();
-        }
+        await _signedIn(token, user);
       case AuthNeedsVerification(:final email):
         _lastError = 'Confirm $email, then sign in.';
         _moveTo(AccountState.signedOut);
@@ -473,6 +505,38 @@ class Account extends ChangeNotifier {
         _moveTo(AccountState.signedOut);
       case AuthProfileUpdated():
         _moveTo(AccountState.signedOut);
+    }
+  }
+
+  /// A session from an email sign-in, or from a link with the master key it
+  /// brought, already proven against [linked].
+  Future<void> _signedIn(
+    String token,
+    AccountUser user, {
+    Uint8List? masterKey,
+    KeyBundle? linked,
+  }) async {
+    // The key on this device opens one account. Anyone else signing in
+    // starts without it, and without what was kept for that account.
+    final previous = await _keys.readUser();
+    if (previous?.id != user.id) await _keys.forgetMasterKey();
+    if (previous != null && previous.id != user.id) _forgetAccountData();
+    _signedOutReason = null;
+    _token = token;
+    _user = user;
+    await _keys.writeToken(token);
+    // So a later launch that cannot reach the server still knows whose
+    // device this is.
+    await _keys.writeUser(user);
+    if (masterKey != null) {
+      await _keys.writeMasterKey(masterKey);
+      _linked = linked;
+      unawaited(_reportDevice());
+    }
+    if (user.needsName) {
+      _moveTo(AccountState.needsProfile);
+    } else {
+      await _resume();
     }
   }
 
@@ -537,6 +601,13 @@ class Account extends ChangeNotifier {
       return _moveTo(AccountState.needsAccountDecision);
     }
     _state.adopt(user.id);
+
+    if (_linked case final bundle?) {
+      _linked = null;
+      _bundle = bundle;
+      _markSeen(bundle);
+      _adoptGeneration(bundle.generation);
+    }
 
     final cached = await _keys.readMasterKey();
     if (cached != null) return _start(Vault.fromMasterKey(cached));
@@ -893,6 +964,7 @@ class Account extends ChangeNotifier {
   /// should need the passphrase as well as the password.
   Future<void> _endSession() async {
     _teardownSync();
+    _linked = null;
     _token = null;
     _user = null;
     await _keys.forgetToken();
@@ -937,6 +1009,7 @@ class Account extends ChangeNotifier {
       );
     }
     _teardownSync();
+    _linked = null;
     _token = null;
     _user = null;
     _signedOutReason = null;
@@ -1520,7 +1593,147 @@ class Account extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// What a ready device sends a new one: the key it holds, once the
+  /// account's current key bundle shows that key still opens it.
+  Future<(LinkGrant?, LinkFailure?)> _linkGrant({
+    required bool copySettings,
+    required String toPlatform,
+  }) async {
+    final token = _token;
+    final user = _user;
+    if (_accountState != AccountState.ready || token == null || user == null) {
+      return (null, LinkFailure.notReady);
+    }
+    final key = await _keys.readMasterKey();
+    if (key == null) return (null, LinkFailure.notReady);
+    final KeyBundle? bundle;
+    try {
+      bundle = await _syncApiFor(token).fetchKeyBundle();
+    } on SyncTransientException catch (error) {
+      return (null, error.offline ? LinkFailure.offline : LinkFailure.other);
+    } on SyncException {
+      return (null, LinkFailure.other);
+    }
+    final identity = bundle?.identity;
+    if (bundle == null || identity == null) return (null, LinkFailure.other);
+    if (await IdentityKeys.unwrap(identity, key) == null) {
+      return (null, LinkFailure.lockChanged);
+    }
+    final name = (await deviceName(user.name))?.trim();
+    return (
+      LinkGrant(
+        // A copy: the grant is zeroed once sealed, and the keystore caches.
+        masterKey: Uint8List.fromList(key),
+        generation: bundle.generation,
+        accountEmail: user.email,
+        fromName: name == null || name.isEmpty ? thisDeviceKind : name,
+        fromPlatform: devicePlatform,
+        settings: copySettings
+            ? readLinkSettings(
+                _store,
+                keyboard: copiesKeyboard(devicePlatform, toPlatform),
+              )
+            : null,
+      ),
+      null,
+    );
+  }
+
+  /// Signs in with a collected link. The new session reads the key bundle
+  /// first: the grant's generation must be the account's, and its key must
+  /// open the account's identity keys. Anything else ends that session and
+  /// keeps nothing.
+  Future<LinkFailure?> _adoptLink(
+    LinkCollected collected,
+    LinkGrant grant,
+    void Function(LinkStep step, double? notes) report,
+  ) async {
+    final token = collected.token;
+    Future<LinkFailure> refuse(LinkFailure failure) async {
+      await _auth.signOut(token);
+      return failure;
+    }
+
+    report(LinkStep.unlocking, null);
+    final KeyBundle? bundle;
+    try {
+      bundle = await _syncApiFor(token).fetchKeyBundle();
+    } on SyncTransientException catch (error) {
+      return refuse(error.offline ? LinkFailure.offline : LinkFailure.other);
+    } on SyncException {
+      return refuse(LinkFailure.other);
+    }
+    final identity = bundle?.identity;
+    if (bundle == null || identity == null) {
+      return refuse(LinkFailure.didntMatch);
+    }
+    if (bundle.generation != grant.generation) {
+      return refuse(LinkFailure.lockChanged);
+    }
+    if (await IdentityKeys.unwrap(identity, grant.masterKey) == null) {
+      return refuse(LinkFailure.didntMatch);
+    }
+    // Signed in some other way while this link ran.
+    if (_accountState != AccountState.signedOut) {
+      return refuse(LinkFailure.other);
+    }
+
+    report(LinkStep.notes, null);
+    final notes = Timer.periodic(
+      const Duration(milliseconds: 250),
+      (_) => report(LinkStep.notes, _sync?.catchUpProgress),
+    );
+    try {
+      await _signedIn(
+        token,
+        collected.user,
+        masterKey: Uint8List.fromList(grant.masterKey),
+        linked: bundle,
+      );
+    } finally {
+      notes.cancel();
+    }
+    report(LinkStep.notes, _sync?.catchUpProgress);
+    _followNotes(report);
+
+    final settings = grant.settings;
+    if (settings != null) {
+      report(LinkStep.settings, _sync?.catchUpProgress);
+      final applied = applyLinkSettings(
+        _store,
+        settings,
+        keyboard: copiesKeyboard(grant.fromPlatform, devicePlatform),
+      );
+      if (applied.isNotEmpty) {
+        _settingsCameAcross = true;
+        onSettingsCopied?.call();
+        notifyListeners();
+      }
+    }
+    return null;
+  }
+
+  /// After a link, the notes go on arriving over the live connection: keeps
+  /// reporting until they're all here, the account moves on, or ten minutes.
+  void _followNotes(void Function(LinkStep step, double? notes) report) {
+    final until = DateTime.now().add(const Duration(minutes: 10));
+    Timer.periodic(const Duration(milliseconds: 250), (timer) {
+      final progress = _sync?.catchUpProgress;
+      if (_accountState != AccountState.ready ||
+          DateTime.now().isAfter(until)) {
+        return timer.cancel();
+      }
+      report(LinkStep.notes, progress);
+      if (progress != null && progress >= 1) timer.cancel();
+    });
+  }
+
   void _moveTo(AccountState next) {
+    if (_linkFlows case final flows?) {
+      links = next == AccountState.signedOut || next == AccountState.ready
+          ? flows
+          : null;
+    }
     if (_accountState == next) {
       notifyListeners();
       return;
@@ -1537,6 +1750,47 @@ class Account extends ChangeNotifier {
     billing?.dispose();
     super.dispose();
   }
+}
+
+/// The account as a link sees it.
+class _AccountLinkHost implements LinkHost {
+  _AccountLinkHost(this._account);
+  final Account _account;
+
+  @override
+  bool get ready =>
+      _account._accountState == AccountState.ready && _account._token != null;
+
+  @override
+  String? get token => _account._token;
+
+  @override
+  Future<String> deviceName() async {
+    final name = (await _account.deviceName(_account._user?.name))?.trim();
+    return name == null || name.isEmpty ? thisDeviceKind : name;
+  }
+
+  @override
+  String get platform => _account.devicePlatform;
+
+  @override
+  Future<String> appVersion() => _account.appVersion();
+
+  @override
+  Future<(LinkGrant?, LinkFailure?)> grant({
+    required bool copySettings,
+    required String toPlatform,
+  }) => _account._linkGrant(copySettings: copySettings, toPlatform: toPlatform);
+
+  @override
+  Future<LinkFailure?> adopt(
+    LinkCollected collected,
+    LinkGrant grant,
+    void Function(LinkStep step, double? notes) report,
+  ) => _account._adoptLink(collected, grant, report);
+
+  @override
+  Future<void> revoke(String token) => _account._auth.signOut(token);
 }
 
 /// The 32 bytes that can open an account when the passphrase is gone.

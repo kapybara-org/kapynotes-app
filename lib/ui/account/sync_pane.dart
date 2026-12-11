@@ -14,9 +14,11 @@ import '../../images/image_picker.dart';
 import '../../sync/account.dart';
 import '../../sync/device_name.dart';
 import '../../sync/key_bundle.dart';
+import '../../sync/link_api.dart' show cleanLinkName;
 import '../../sync/recovery_key.dart';
 import '../../sync/sync_service.dart';
 import '../editor/editor_context_menu.dart';
+import '../link/link_join.dart' show showJoinLink;
 import '../pro_crown.dart';
 import '../profile_avatar.dart';
 import '../settings_rows.dart';
@@ -37,6 +39,7 @@ class SyncPane extends StatelessWidget {
     this.wasSignedIn = false,
     this.middle = const [],
     this.onSecurity,
+    this.onLinkDevice,
     this.saveTextFile,
     this.passphraseGenerator,
   });
@@ -52,6 +55,10 @@ class SyncPane extends StatelessWidget {
 
   /// Opens Sign-in and security, one level in. Null leaves its row out.
   final VoidCallback? onSecurity;
+
+  /// Opens Settings › Link a device, from the Devices group's first row.
+  /// Null leaves the row out.
+  final VoidCallback? onLinkDevice;
   final TextFileSaver? saveTextFile;
   final String Function()? passphraseGenerator;
 
@@ -81,6 +88,7 @@ class SyncPane extends StatelessWidget {
           account: account,
           middle: middle,
           onSecurity: onSecurity,
+          onLinkDevice: account.links == null ? null : onLinkDevice,
         ),
       },
     );
@@ -651,8 +659,17 @@ class _SignInFormState extends State<_SignInForm> {
 
   List<Widget> _ways() {
     VoidCallback? go(_SignInStep step) => _busy ? null : () => _goTo(step);
+    final links = widget.account.links;
+    final withDevice = links == null
+        ? null
+        : _Way(
+            'Sign in with another device',
+            key: const ValueKey('sign-in-with-device'),
+            onTap: _busy ? null : () => unawaited(showJoinLink(context, links)),
+          );
     return switch (_step) {
       _SignInStep.password => [
+        ?withDevice,
         _Way(
           'Use a one-time code instead',
           subtitle:
@@ -663,6 +680,7 @@ class _SignInFormState extends State<_SignInForm> {
         _Way('Forgot password?', onTap: go(_SignInStep.resetRequest)),
       ],
       _SignInStep.email => [
+        ?withDevice,
         _Way('Sign in with your password', onTap: go(_SignInStep.password)),
       ],
       _SignInStep.code || _SignInStep.resetCode => [
@@ -1238,10 +1256,12 @@ class _Ready extends StatefulWidget {
     required this.account,
     required this.middle,
     required this.onSecurity,
+    required this.onLinkDevice,
   });
   final Account account;
   final List<Widget> middle;
   final VoidCallback? onSecurity;
+  final VoidCallback? onLinkDevice;
 
   @override
   State<_Ready> createState() => _ReadyState();
@@ -1412,9 +1432,14 @@ class _ReadyState extends State<_Ready> {
               ),
           ],
         ),
-        if (devices != null && devices.isNotEmpty) ...[
+        if ((devices != null && devices.isNotEmpty) ||
+            widget.onLinkDevice != null) ...[
           gap,
-          DevicesGroup(key: const ValueKey('devices'), devices: devices),
+          DevicesGroup(
+            key: const ValueKey('devices'),
+            devices: devices ?? const [],
+            onLink: widget.onLinkDevice,
+          ),
         ],
         if (widget.onSecurity case final open?) ...[
           gap,
@@ -1578,9 +1603,12 @@ class _Chip extends StatelessWidget {
 /// The account's signed-in devices: each one's mark, its name, and when it
 /// was last seen, or that it is this one.
 class DevicesGroup extends StatelessWidget {
-  const DevicesGroup({super.key, required this.devices, this.now});
+  const DevicesGroup({super.key, required this.devices, this.now, this.onLink});
 
   final List<SyncDevice> devices;
+
+  /// Link a device, the group's first row. Null leaves it out.
+  final VoidCallback? onLink;
 
   /// For a test; the clock otherwise.
   final DateTime? now;
@@ -1592,11 +1620,22 @@ class DevicesGroup extends StatelessWidget {
       const SettingsLabel('Devices'),
       SettingsGroup(
         children: [
+          if (onLink case final link?)
+            SettingsRow(
+              key: const ValueKey('devices-link'),
+              leading: const RowMark(KapyIcons.linkDeviceOutlined),
+              title: 'Link a device',
+              trailing: const SettingsValue(''),
+              onTap: link,
+            ),
           for (final (index, device) in devices.indexed)
             SettingsRow(
               key: ValueKey('device-$index'),
               leading: RowMark(_markFor(device.platform)),
-              title: device.name ?? _unnamed(device.platform),
+              title: switch (cleanLinkName(device.name ?? '')) {
+                '' => _unnamed(device.platform),
+                final name => name,
+              },
               trailing: SettingsValue(
                 device.current
                     ? 'This ${AppPlatform.isWindows ? 'PC' : thisDeviceKind}'

@@ -23,6 +23,7 @@ import 'package:kapy_notes/speech/transcriber.dart';
 import 'package:kapy_notes/sync/account.dart';
 import 'package:kapy_notes/sync/doc_store.dart';
 import 'package:kapy_notes/sync/key_store.dart';
+import 'package:kapy_notes/sync/link_flow.dart';
 import 'package:kapy_notes/sync/spaces.dart';
 import 'package:kapy_notes/sync/sync_state.dart';
 import 'package:kapy_notes/ui/settings/settings_sections.dart'
@@ -93,6 +94,8 @@ Future<void> pumpSettings(
   bool withCloudAccess = false,
   List<String> invitedBy = const [],
   bool increaseContrast = false,
+  LinkFlows? links,
+  bool signIn = true,
 }) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
@@ -148,9 +151,11 @@ Future<void> pumpSettings(
     );
   }
   addTearDown(account.dispose);
+  account.links = links;
   await tester.runAsync(() async {
     await notes.load();
     await account.restore();
+    if (!signIn) return;
     await account.signIn(email: 'a@b.co', password: 'x');
     await account.createPassphrase('a good passphrase');
     if (invitedBy.isNotEmpty) await account.sharing!.refresh();

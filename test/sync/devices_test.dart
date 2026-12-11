@@ -160,8 +160,10 @@ void main() {
     });
   });
 
-  testWidgets('each device shows its mark, its name as plain text, and when '
-      'it was last seen; this one says so', (tester) async {
+  testWidgets('each device shows its mark, its name as plain text with no '
+      'direction marks, and when it was last seen; this one says so', (
+    tester,
+  ) async {
     final now = DateTime(2026, 12, 7, 15, 30);
     await tester.pumpWidget(
       MaterialApp(
@@ -194,7 +196,8 @@ void main() {
     expect(find.text('Devices'), findsOneWidget);
     expect(find.text('MacBook Pro'), findsOneWidget);
     expect(find.text('This $thisDeviceKind'), findsOneWidget);
-    expect(find.text('<b>iPhone</b> \u202Eevil'), findsOneWidget);
+    expect(find.text('<b>iPhone</b> evil'), findsOneWidget);
+    expect(find.textContaining('\u202E'), findsNothing);
     expect(find.text('2 hr ago'), findsOneWidget);
     expect(find.text('Windows PC'), findsOneWidget);
     expect(find.text('Yesterday'), findsOneWidget);

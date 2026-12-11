@@ -22,6 +22,7 @@ class MainFlutterWindow: NSWindow {
   private var updaterChannel: FlutterMethodChannel?
   private var toolRunnerChannel: FlutterMethodChannel?
   private var permissionsChannel: FlutterMethodChannel?
+  private var screenCaptureChannel: FlutterMethodChannel?
   private var menuBarPanel: MenuBarPanel?
   private var menuBarIcon: MenuBarIcon?
 
@@ -113,6 +114,10 @@ class MainFlutterWindow: NSWindow {
     )
     permissionsChannel = Permissions.register(
       with: flutterViewController.engine.binaryMessenger
+    )
+    screenCaptureChannel = ScreenCapture.register(
+      with: flutterViewController.engine.binaryMessenger,
+      window: self
     )
 
     menuBarPanel = MenuBarPanel(engine: flutterViewController.engine)

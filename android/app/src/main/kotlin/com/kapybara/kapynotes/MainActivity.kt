@@ -46,6 +46,7 @@ class MainActivity : FlutterFragmentActivity() {
         SpeechRuntime.register(flutterEngine.dartExecutor.binaryMessenger, this) { this }
         SystemRegion.register(flutterEngine.dartExecutor.binaryMessenger)
         CameraSupport.register(flutterEngine.dartExecutor.binaryMessenger, this)
+        ScreenCapture.register(flutterEngine.dartExecutor.binaryMessenger, this)
         Permissions.register(flutterEngine.dartExecutor.binaryMessenger, this)
         VideoShrink.register(flutterEngine.dartExecutor.binaryMessenger, this)
         AiMedia.register(flutterEngine.dartExecutor.binaryMessenger)

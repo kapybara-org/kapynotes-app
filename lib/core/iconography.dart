@@ -758,4 +758,10 @@ class KapyIcons {
     0xE108,
     HugeIcons.strokeRoundedUnfoldMore,
   );
+
+  /// Link a device: a laptop with a phone beside it.
+  static const linkDeviceOutlined = KapyIconData(
+    0xE109,
+    HugeIcons.strokeRoundedLaptopPhoneSync,
+  );
 }
