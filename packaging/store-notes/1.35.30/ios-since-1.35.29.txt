@@ -1,0 +1,4 @@
+Kapy Notes 1.35.30
+
+- On iPad, Pinned tucks away behind a pin next to the filter, with a count while it’s hidden. Tap the pin to show it.
+- Pin a note while Pinned is hidden and Pinned shows once, so you see where it went. Search still finds pinned notes while they’re hidden.
