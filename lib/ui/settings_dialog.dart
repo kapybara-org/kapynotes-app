@@ -1856,12 +1856,13 @@ class _SettingsDialogState extends State<SettingsDialog>
     SettingsSection.sharing: _waitingInvites,
   };
 
-  /// An update ready to download or install, or a new version in the store
-  /// not yet looked at.
-  bool get _updateNeedsYou =>
-      (widget.updates?.hasUpdate ?? false) ||
-      widget.updates?.staged != null ||
-      (widget.storeUpdates?.updateUnseen ?? false);
+  /// An update waiting for its download or restart, or a new version in the
+  /// store not yet looked at.
+  bool get _updateNeedsYou {
+    final updates = widget.updates;
+    return (updates != null && _updateWaitsForYou(updates)) ||
+        (widget.storeUpdates?.updateUnseen ?? false);
+  }
 
   /// Invitations waiting for an answer. None on Free, where sharing waits
   /// for Pro and the sidebar shows no count.

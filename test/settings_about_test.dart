@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/testing.dart';
@@ -294,6 +296,40 @@ void main() {
       ),
       findsOneWidget,
     );
+  });
+
+  testWidgets('the dot stays off while an update downloads on its own, and '
+      'comes back when it needs the restart', (tester) async {
+    final store = _MemoryStore();
+    store.put('updates.v1', {
+      'available': {
+        'version': '1.0.1',
+        'build': 2,
+        'notesUrl': 'https://example.test/notes',
+      },
+      'checkedAt': DateTime.now().toIso8601String(),
+    });
+    final installer = FakeUpdateInstaller();
+    final checker = _checker(store, installer: installer)..autoDownload = false;
+    await checker.checkIfDue();
+    final dot = find.byKey(const ValueKey('settings-attention-dot'));
+    Finder dotIn(String key) =>
+        find.descendant(of: find.byKey(ValueKey(key)), matching: dot);
+
+    await pumpAbout(tester, store, checker);
+    expect(dotIn('settings-section-about'), findsOneWidget);
+    expect(dotIn('update-row'), findsOneWidget);
+
+    unawaited(checker.download());
+    await tester.pump();
+    expect(checker.isDownloading, isTrue);
+    expect(dot, findsNothing);
+
+    installer.finish();
+    await tester.pumpAndSettle();
+    expect(checker.staged, isNotNull);
+    expect(dotIn('settings-section-about'), findsOneWidget);
+    expect(dotIn('update-row'), findsOneWidget);
   });
 
   testWidgets('a downloaded update is one button that installs it', (

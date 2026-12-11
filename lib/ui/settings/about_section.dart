@@ -103,6 +103,14 @@ extension _AboutSection on _SettingsDialogState {
   }
 }
 
+/// Whether the update row has a step only the person can take: download a
+/// new version, try a failed download again, or restart into one that's
+/// ready. Not while it downloads, checks or restarts on its own.
+bool _updateWaitsForYou(UpdateChecker updates) =>
+    !updates.isDownloading &&
+    !updates.isInstalling &&
+    (updates.staged != null || updates.available != null);
+
 /// The only place the update state is spelled out: what the daily check
 /// found, how far the download has got, and the button for whatever is next
 /// — a check, a download, or the restart that installs it.
@@ -235,7 +243,7 @@ class _UpdateRow extends StatelessWidget {
       return SettingsRow(
         title: _title(),
         wide: true,
-        attention: updates.hasUpdate || ready,
+        attention: _updateWaitsForYou(updates),
         // Beside the words the status takes at most 220; under them, where
         // the row bounds it, whatever the button leaves.
         trailing: LayoutBuilder(
