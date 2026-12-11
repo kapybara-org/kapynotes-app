@@ -212,6 +212,14 @@ String _lastFour(String? detail) {
 
 /// One of Your accounts, in each of its states.
 ///
+/// A key someone added that no longer works, which Settings marks beside
+/// Kapy AI in its list and on the key's row. Codex and Claude Code aren't
+/// counted: they're found on the computer rather than set up here, so one
+/// that's signed out there may simply not be in use.
+bool kapyAccountNeedsYou(KapyAccountState account) =>
+    account.kind == KapyAccountKind.openRouter &&
+    account.status == KapyAccountStatus.error;
+
 /// Codex and Claude Code are found rather than signed in to: Kapy runs the
 /// copy already installed and signed in on this computer, never sees a
 /// password or a token, and its switch only says whether Kapy may use it.
@@ -385,7 +393,10 @@ class _KapyAccountRowState extends State<KapyAccountRow> {
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
-                SettingsRowCopy(title: name),
+                SettingsRowCopy(
+                  title: name,
+                  attention: kapyAccountNeedsYou(account),
+                ),
                 const SizedBox(height: 2),
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.start,

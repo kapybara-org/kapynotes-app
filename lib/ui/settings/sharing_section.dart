@@ -858,6 +858,7 @@ class _SharingSectionBodyState extends State<SharingSectionBody> {
               _InviteRow(
                 key: ValueKey('invite-${invite.token}'),
                 invite: invite,
+                attention: widget.billing?.entitlements?.isPro ?? true,
                 enabled: _idle,
                 onMenu: (button) => _inviteMenu(button, invite),
                 onDecline: () =>
@@ -1600,6 +1601,7 @@ class _InviteRow extends StatelessWidget {
     required this.onMenu,
     required this.onDecline,
     required this.onAccept,
+    required this.attention,
   });
 
   final PendingInvite invite;
@@ -1608,9 +1610,13 @@ class _InviteRow extends StatelessWidget {
   final VoidCallback onDecline;
   final VoidCallback onAccept;
 
+  /// Whether the list counts it beside Sharing, as it does on Pro.
+  final bool attention;
+
   @override
   Widget build(BuildContext context) => SettingsRow(
     wide: true,
+    attention: attention,
     title: invite.hasGeneratedSpaceName ? 'Shared notes' : invite.spaceName,
     // The address stays on an invitation: it comes from somebody you may not
     // know yet, and a name is only what they call themselves.

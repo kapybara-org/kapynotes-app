@@ -34,8 +34,11 @@ final _release = find.byKey(const ValueKey('changelog'));
 final _storeButton = find.byKey(const ValueKey('store-update-open'));
 final _earlier = find.byKey(const ValueKey('earlier-versions'));
 
-Finder _marked(String text) =>
-    find.descendant(of: _about, matching: find.text(text));
+/// The dot beside About that says a new version is waiting.
+final _aboutDot = find.descendant(
+  of: _about,
+  matching: find.byKey(const ValueKey('settings-attention-dot')),
+);
 
 /// Settings as a phone's sheet on [platform], running 1.35.4, with
 /// [updates] for what its store says.
@@ -128,7 +131,7 @@ void main() {
           const StoreOffer(version: '1.35.5', released: '2026-11-25T12:00:00Z'),
     );
     await _pump(tester, TargetPlatform.iOS, store, updates);
-    expect(_marked('Update available'), findsOneWidget);
+    expect(_aboutDot, findsOneWidget);
 
     await _tap(tester, _about);
     for (final text in [
@@ -162,8 +165,52 @@ void main() {
     await _back(tester);
 
     await _back(tester);
-    expect(_marked('Update available'), findsNothing);
+    expect(_aboutDot, findsNothing);
     expect(store.data['storeUpdate.seen.v1'], '1.35.5');
+  });
+
+  testWidgets("the dot beside About points to the update's card, and the list "
+      'drops it once the update has been seen', (tester) async {
+    final store = _Store();
+    final updates = fakeStoreUpdates(
+      store,
+      releases: aboutReleases(),
+      answer: () async =>
+          const StoreOffer(version: '1.35.5', released: '2026-11-25T12:00:00Z'),
+    );
+    final dot = find.byKey(const ValueKey('settings-attention-dot'));
+    await _pump(tester, TargetPlatform.iOS, store, updates);
+    expect(find.descendant(of: _about, matching: dot), findsOneWidget);
+    // The dot stands for the words, which don't fit beside it.
+    expect(
+      find.descendant(of: _about, matching: find.text('Update available')),
+      findsNothing,
+    );
+
+    await _tap(tester, _about);
+    expect(find.descendant(of: _release, matching: dot), findsOneWidget);
+    expect(updates.updateUnseen, isFalse);
+
+    await _back(tester);
+    expect(dot, findsNothing);
+    await _tap(tester, _about);
+    expect(find.text('Version 1.35.5 is out'), findsOneWidget);
+    expect(dot, findsNothing);
+  });
+
+  testWidgets('the list follows the store: the dot goes as soon as the update '
+      'is seen anywhere', (tester) async {
+    final store = _Store();
+    final updates = fakeStoreUpdates(
+      store,
+      releases: aboutReleases(),
+      answer: () async => const StoreOffer(version: '1.35.5'),
+    );
+    await _pump(tester, TargetPlatform.iOS, store, updates);
+    expect(_aboutDot, findsOneWidget);
+    updates.markSeen();
+    await tester.pumpAndSettle();
+    expect(_aboutDot, findsNothing);
   });
 
   testWidgets('the App Store button opens the App Store, or its page on the '
@@ -207,7 +254,7 @@ void main() {
       answer: () async => const StoreOffer(build: 47),
     );
     await _pump(tester, TargetPlatform.android, store, updates);
-    expect(_marked('Update available'), findsOneWidget);
+    expect(_aboutDot, findsOneWidget);
 
     await _tap(tester, _about);
     expect(find.text('A new version is out'), findsOneWidget);
@@ -272,7 +319,7 @@ void main() {
       answer: () async => const StoreOffer(version: '1.35.4'),
     );
     await _pump(tester, TargetPlatform.iOS, store, updates);
-    expect(_marked('Update available'), findsNothing);
+    expect(_aboutDot, findsNothing);
 
     await _tap(tester, _about);
     expect(
@@ -343,7 +390,7 @@ void main() {
         answer: () async => throw const SocketException('offline'),
       );
       await _pump(tester, platform, store, updates);
-      expect(_marked('Update available'), findsNothing);
+      expect(_aboutDot, findsNothing);
 
       await _tap(tester, _about);
       expect(

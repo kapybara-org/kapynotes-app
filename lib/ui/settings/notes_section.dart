@@ -15,6 +15,21 @@ extension _NotesSection on _SettingsDialogState {
             'into a checkbox.',
       if (namer != null) 'Names are made on this $device from what you write.',
     ];
+    final resetPaper = _resetTo(
+      prefs.paperStyle,
+      PaperStyle.plain,
+      (style) => prefs.paperStyle = style,
+    );
+    final resetFont = _resetTo(
+      prefs.writingFont,
+      WritingFont.clean,
+      (font) => prefs.writingFont = font,
+    );
+    final resetWidth = _resetTo(
+      prefs.pageWidth,
+      PageWidth.standard,
+      (width) => prefs.pageWidth = width,
+    );
     return [
       _Group(
         null,
@@ -25,9 +40,10 @@ extension _NotesSection on _SettingsDialogState {
             about: 'The background behind your writing',
             keywords: ['ruled', 'lined', 'notepad', 'plain', 'texture'],
             value: prefs.paperStyle.label,
-            changed: prefs.paperStyle != PaperStyle.plain,
+            reset: resetPaper,
             row: _PictureRow(
               title: 'Paper',
+              onReset: resetPaper,
               choices: _PictureChoices<PaperStyle>(
                 options: PaperStyle.values,
                 selected: prefs.paperStyle,
@@ -55,9 +71,10 @@ extension _NotesSection on _SettingsDialogState {
               'retro',
             ],
             value: prefs.writingFont.label,
-            changed: prefs.writingFont != WritingFont.clean,
+            reset: resetFont,
             row: _PictureRow(
               title: 'Writing font',
+              onReset: resetFont,
               choices: _PictureChoices<WritingFont>(
                 options: WritingFont.values,
                 selected: prefs.writingFont,
@@ -86,7 +103,9 @@ extension _NotesSection on _SettingsDialogState {
               'font size',
             ],
             value: percent,
-            changed: scale != LayoutPrefs.defaultEditorTextScale,
+            reset: scale != LayoutPrefs.defaultEditorTextScale
+                ? prefs.resetEditorTextSize
+                : null,
             control: SettingsStepper(
               label: percent,
               onDecrease: scale > LayoutPrefs.minEditorTextScale
@@ -104,9 +123,10 @@ extension _NotesSection on _SettingsDialogState {
               about: 'How wide notes are in the window',
               keywords: ['wider', 'narrow', 'margins', 'column', 'full width'],
               value: prefs.pageWidth.label,
-              changed: prefs.pageWidth != PageWidth.standard,
+              reset: resetWidth,
               row: _PictureRow(
                 title: 'Page width',
+                onReset: resetWidth,
                 choices: _PictureChoices<PageWidth>(
                   options: PageWidth.values,
                   selected: prefs.pageWidth,

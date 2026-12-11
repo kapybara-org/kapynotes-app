@@ -12,7 +12,6 @@ class _SettingsSidebar extends StatelessWidget {
     required this.matched,
     required this.counts,
     required this.onSelect,
-    this.changed = const {},
     this.body,
     this.footer,
   });
@@ -27,11 +26,10 @@ class _SettingsSidebar extends StatelessWidget {
 
   /// The sections a search found something in, or null while not searching.
   final Set<SettingsSection>? matched;
+
+  /// What needs the person in each section; see [SettingsSectionMark].
   final Map<SettingsSection, int> counts;
   final ValueChanged<SettingsSection> onSelect;
-
-  /// The sections with a setting moved off its default.
-  final Set<SettingsSection> changed;
 
   /// In place of the account and the sections: search results, when the
   /// dialog is too narrow to show them beside the sidebar.
@@ -95,8 +93,6 @@ class _SettingsSidebar extends StatelessWidget {
                             dimmed:
                                 matched != null && !matched!.contains(section),
                             count: counts[section] ?? 0,
-                            changed: changed.contains(section),
-                            badge: section == SettingsSection.sharing,
                             onTap: () => onSelect(section),
                           ),
                         ],
@@ -379,9 +375,7 @@ class _SidebarRow extends StatelessWidget {
     required this.selected,
     required this.dimmed,
     required this.count,
-    required this.badge,
     required this.onTap,
-    this.changed = false,
   });
 
   final SettingsSection section;
@@ -391,13 +385,7 @@ class _SidebarRow extends StatelessWidget {
   /// opens.
   final bool dimmed;
   final int count;
-
-  /// Draws [count] as a red badge, for invitations waiting for an answer.
-  final bool badge;
   final VoidCallback onTap;
-
-  /// A setting in it is off its default.
-  final bool changed;
 
   @override
   Widget build(BuildContext context) {
@@ -434,25 +422,9 @@ class _SidebarRow extends StatelessWidget {
                     ),
                   ),
                 ),
-                if (changed && count == 0) ...[
-                  const SizedBox(width: 6),
-                  const SettingsChangedDot(),
-                ],
                 if (count > 0) ...[
                   const SizedBox(width: 6),
-                  if (badge)
-                    _CountBadge(count)
-                  else
-                    Text(
-                      '$count',
-                      style: chromeStyle(
-                        size: 12,
-                        line: 16,
-                        weight: AppWeight.regular,
-                        color: palette.textTertiary,
-                        tabular: true,
-                      ),
-                    ),
+                  SettingsSectionMark(section: section, count: count),
                 ],
               ],
             ),
@@ -461,6 +433,38 @@ class _SidebarRow extends StatelessWidget {
       ),
     );
   }
+}
+
+/// What the list shows beside a section when something in it needs the
+/// person, in the same place on every shape: invitations as a red count,
+/// General's suggestions as a quiet count, and anything else as a dot. Each
+/// row it counts wears [SettingsAttentionDot], and both go once it's done.
+class SettingsSectionMark extends StatelessWidget {
+  const SettingsSectionMark({
+    super.key,
+    required this.section,
+    required this.count,
+  });
+
+  final SettingsSection section;
+  final int count;
+
+  @override
+  Widget build(BuildContext context) => switch (section) {
+    SettingsSection.sharing => _CountBadge(count),
+    SettingsSection.general => Text(
+      '$count',
+      key: const ValueKey('settings-section-count'),
+      style: chromeStyle(
+        size: AppPlatform.hasPointer ? 12 : SettingsMetrics.titleSize,
+        line: 16,
+        weight: AppWeight.regular,
+        color: context.palette.textTertiary,
+        tabular: true,
+      ),
+    ),
+    _ => const SettingsAttentionDot(),
+  };
 }
 
 /// A red count: invitations waiting for an answer.
@@ -772,15 +776,15 @@ class _PhoneSectionRow extends StatelessWidget {
     required this.section,
     required this.onTap,
     this.value,
-    this.badge = 0,
+    this.count = 0,
   });
 
   final SettingsSection section;
   final VoidCallback onTap;
   final String? value;
 
-  /// Invitations waiting, as a red count.
-  final int badge;
+  /// What needs the person in it; see [SettingsSectionMark].
+  final int count;
 
   @override
   Widget build(BuildContext context) {
@@ -791,7 +795,9 @@ class _PhoneSectionRow extends StatelessWidget {
         subtitle: this.value ?? section.summary,
         leading: SettingsIcon(section, size: 20, extent: 24),
         onTap: onTap,
-        trailing: badge > 0 ? _CountBadge(badge) : null,
+        trailing: count > 0
+            ? SettingsSectionMark(section: section, count: count)
+            : null,
       );
     }
     // From 1.5× text the value goes under the name, so neither breaks.
@@ -805,7 +811,10 @@ class _PhoneSectionRow extends StatelessWidget {
       trailing: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (badge > 0) ...[_CountBadge(badge), const SizedBox(width: 10)],
+          if (count > 0) ...[
+            SettingsSectionMark(section: section, count: count),
+            const SizedBox(width: 10),
+          ],
           if (value != null)
             SettingsValue(value)
           else
