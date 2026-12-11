@@ -485,78 +485,69 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
     final at = steps.indexOf(_step);
     final done = _step == OnboardingStep.done;
     return SizedBox(
-      height: phone ? 44 : 32,
+      height: MediaQuery.textScalerOf(context).scale(phone ? 44 : 32),
       child: Padding(
         padding: EdgeInsets.symmetric(horizontal: phone ? 8 : 0),
-        child: Row(
+        child: Stack(
+          alignment: Alignment.center,
           children: [
-            SizedBox(
-              width: 64,
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: _hasBack
-                    ? IconButton(
-                        key: const ValueKey('onboarding-back'),
-                        tooltip: 'Back',
-                        onPressed: _back,
-                        icon: KapyIcon(
-                          KapyIcons.chevronLeftRounded,
-                          size: 22,
-                          color: p.textSecondary,
+            Semantics(
+              label: 'Step ${at + 1} of ${steps.length}',
+              child: ExcludeSemantics(
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    for (var i = 0; i < steps.length; i++)
+                      AnimatedContainer(
+                        key: ValueKey('onboarding-dot-$i'),
+                        duration: reduce
+                            ? Duration.zero
+                            : const Duration(milliseconds: 240),
+                        curve: Curves.easeOutCubic,
+                        margin: const EdgeInsets.symmetric(horizontal: 3),
+                        width: i == at ? 16 : 6,
+                        height: 6,
+                        decoration: BoxDecoration(
+                          color: i == at ? p.accent : p.checkboxBorder,
+                          borderRadius: BorderRadius.circular(3),
                         ),
-                      )
-                    : null,
-              ),
-            ),
-            Expanded(
-              child: Semantics(
-                label: 'Step ${at + 1} of ${steps.length}',
-                child: ExcludeSemantics(
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      for (var i = 0; i < steps.length; i++)
-                        AnimatedContainer(
-                          key: ValueKey('onboarding-dot-$i'),
-                          duration: reduce
-                              ? Duration.zero
-                              : const Duration(milliseconds: 240),
-                          curve: Curves.easeOutCubic,
-                          margin: const EdgeInsets.symmetric(horizontal: 3),
-                          width: i == at ? 16 : 6,
-                          height: 6,
-                          decoration: BoxDecoration(
-                            color: i == at ? p.accent : p.checkboxBorder,
-                            borderRadius: BorderRadius.circular(3),
-                          ),
-                        ),
-                    ],
-                  ),
+                      ),
+                  ],
                 ),
               ),
             ),
-            SizedBox(
-              width: 64,
-              child: Align(
-                alignment: Alignment.centerRight,
-                child: done
-                    ? null
-                    : TextButton(
-                        key: const ValueKey('onboarding-skip'),
-                        onPressed: widget.onFinish,
-                        style: TextButton.styleFrom(
-                          foregroundColor: p.textSecondary,
-                          textStyle: chromeStyle(
-                            size: phone ? 16 : 13,
-                            line: 20,
-                            weight: 400,
-                            color: p.textSecondary,
-                          ),
-                        ),
-                        child: const Text('Skip'),
-                      ),
+            if (_hasBack)
+              Align(
+                alignment: Alignment.centerLeft,
+                child: IconButton(
+                  key: const ValueKey('onboarding-back'),
+                  tooltip: 'Back',
+                  onPressed: _back,
+                  icon: KapyIcon(
+                    KapyIcons.chevronLeftRounded,
+                    size: 22,
+                    color: p.textSecondary,
+                  ),
+                ),
               ),
-            ),
+            if (!done)
+              Align(
+                alignment: Alignment.centerRight,
+                child: TextButton(
+                  key: const ValueKey('onboarding-skip'),
+                  onPressed: widget.onFinish,
+                  style: TextButton.styleFrom(
+                    foregroundColor: p.textSecondary,
+                    textStyle: chromeStyle(
+                      size: phone ? 16 : 13,
+                      line: 20,
+                      weight: 400,
+                      color: p.textSecondary,
+                    ),
+                  ),
+                  child: const Text('Skip'),
+                ),
+              ),
           ],
         ),
       ),
