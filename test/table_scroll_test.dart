@@ -238,6 +238,192 @@ void main() {
       expect(scrollOf(tester).offset, before);
     }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
 
+    group('400 px wide or less, with one of its cells open', () {
+      const fiveColumns =
+          '|  |  |  |  |  |\n'
+          '| --- | --- | --- | --- | --- |\n'
+          '|  |  |  |  |  |';
+
+      Future<Desk> openCell(WidgetTester tester) async {
+        final desk = Desk(tester);
+        await desk.open(
+          'Trip\n\n$fiveColumns\n\nafter',
+          window: const Size(400, 700),
+        );
+        final frame = desk.editor.debugTableFrames.single;
+        expect(frame.view, isNotNull, reason: 'five columns need more room');
+        await desk.click(
+          Offset(
+            (frame.columnEdges[0] + frame.columnEdges[1]) / 2,
+            (frame.rowEdges[0] + frame.rowEdges[1]) / 2,
+          ),
+        );
+        expect(desk.editor.debugEditingCell?.column, 0);
+        return desk;
+      }
+
+      /// Whether the last column is wholly inside the frame.
+      bool lastShown(Desk desk) {
+        final frame = desk.editor.debugTableFrames.single;
+        return frame.columnEdges.last <= frame.view!.right + 0.5;
+      }
+
+      testWidgets('scrolls sideways under the wheel to its last column', (
+        tester,
+      ) async {
+        final desk = await openCell(tester);
+        final frame = desk.editor.debugTableFrames.single;
+        expect(lastShown(desk), isFalse);
+        // A little way: the open cell goes with its column, and shows only
+        // inside the table's frame.
+        final cellField = find.byKey(const ValueKey('table-cell-editor'));
+        final opened = tester.getRect(cellField);
+        await wheel(tester, frame.grid.center, const Offset(24, 0));
+        final view = frame.view!;
+        final field = tester.getRect(cellField);
+        expect(field.left, closeTo(opened.left - 24, 0.5));
+        expect(field.left + 4, lessThan(view.left));
+        final hit = HitTestResult();
+        tester.binding.hitTestInView(
+          hit,
+          Offset(field.left + 4, field.center.dy),
+          tester.view.viewId,
+        );
+        final editor = tester.renderObject(cellField);
+        expect(hit.path.any((entry) => entry.target == editor), isFalse);
+
+        await wheel(tester, frame.grid.center, const Offset(400, 0));
+        expect(lastShown(desk), isTrue);
+        expect(desk.editor.debugEditingCell?.column, 0);
+
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+        await wheel(tester, frame.grid.center, const Offset(0, -400));
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+        expect(
+          desk.editor.debugTableFrames.single.columnEdges.first,
+          frame.columnEdges.first,
+        );
+      }, variant: desktopPlatforms);
+
+      testWidgets('scrolls sideways under a trackpad swipe', (tester) async {
+        final desk = await openCell(tester);
+        await swipe(
+          tester,
+          desk.editor.debugTableFrames.single.grid.center,
+          const Offset(-400, 0),
+        );
+        expect(lastShown(desk), isTrue);
+        expect(desk.editor.debugEditingCell?.column, 0);
+      }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
+
+      testWidgets(
+        'on a phone, scrolls sideways under a finger',
+        (tester) async {
+          final desk = Desk(tester);
+          await desk.open(
+            'Trip\n\n$fiveColumns\n\nafter',
+            window: const Size(390, 760),
+          );
+          final frame = desk.editor.debugTableFrames.single;
+          expect(frame.view, isNotNull);
+          await tester.tapAt(
+            Offset(
+              (frame.columnEdges[0] + frame.columnEdges[1]) / 2,
+              (frame.rowEdges[1] + frame.rowEdges[2]) / 2,
+            ),
+          );
+          await desk.settle();
+          expect(desk.editor.debugEditingCell?.column, 0);
+          // A finger moves a few pixels at a time, so the table's sideways
+          // drag is plainly sideways before the field's own drag is sure.
+          final finger = await tester.startGesture(
+            Offset(
+              (frame.columnEdges[2] + frame.columnEdges[3]) / 2,
+              (frame.rowEdges[1] + frame.rowEdges[2]) / 2,
+            ),
+          );
+          for (var i = 0; i < 60; i++) {
+            await finger.moveBy(const Offset(-5, 0));
+            await tester.pump(const Duration(milliseconds: 8));
+          }
+          await finger.up();
+          await desk.settle();
+          expect(lastShown(desk), isTrue);
+          expect(desk.editor.debugEditingCell?.column, 0);
+        },
+        variant: TargetPlatformVariant({
+          TargetPlatform.iOS,
+          TargetPlatform.android,
+        }),
+      );
+
+      testWidgets('brings the open cell back when it is typed in', (
+        tester,
+      ) async {
+        final desk = await openCell(tester);
+        final first = desk.editor.debugTableFrames.single.columnEdges.first;
+        await wheel(
+          tester,
+          desk.editor.debugTableFrames.single.grid.center,
+          const Offset(400, 0),
+        );
+        expect(
+          desk.editor.debugTableFrames.single.columnEdges.first,
+          lessThan(first),
+        );
+        await desk.typeInField('Item');
+        expect(desk.editor.debugTableFrames.single.columnEdges.first, first);
+        expect(desk.text, contains('| Item |'));
+      }, variant: desktopPlatforms);
+
+      testWidgets('brings a cell back that is closed and opened again', (
+        tester,
+      ) async {
+        final desk = await openCell(tester);
+        final first = desk.editor.debugTableFrames.single.columnEdges.first;
+        await wheel(
+          tester,
+          desk.editor.debugTableFrames.single.grid.center,
+          const Offset(30, 0),
+        );
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await desk.settle();
+        expect(desk.editor.debugEditingCell, isNull);
+        final moved = desk.editor.debugTableFrames.single;
+        expect(moved.columnEdges.first, lessThan(first));
+        await desk.click(
+          Offset(
+            (moved.view!.left + moved.columnEdges[1]) / 2,
+            (moved.rowEdges[0] + moved.rowEdges[1]) / 2,
+          ),
+        );
+        expect(desk.editor.debugEditingCell?.column, 0);
+        expect(desk.editor.debugTableFrames.single.columnEdges.first, first);
+      }, variant: desktopPlatforms);
+
+      testWidgets('brings the open cell back when the frame changes width', (
+        tester,
+      ) async {
+        final desk = await openCell(tester);
+        final first = desk.editor.debugTableFrames.single.columnEdges.first;
+        await wheel(
+          tester,
+          desk.editor.debugTableFrames.single.grid.center,
+          const Offset(30, 0),
+        );
+        expect(
+          desk.editor.debugTableFrames.single.columnEdges.first,
+          lessThan(first),
+        );
+        tester.view.physicalSize = const Size(380, 700);
+        await desk.settle();
+        final frame = desk.editor.debugTableFrames.single;
+        expect(frame.view, isNotNull);
+        expect(desk.editor.debugEditingCell?.column, 0);
+        expect(frame.columnEdges.first, closeTo(frame.view!.left, 0.5));
+      }, variant: desktopPlatforms);
+    });
+
     testWidgets('follows the stronger way a trackpad swipe goes', (
       tester,
     ) async {
