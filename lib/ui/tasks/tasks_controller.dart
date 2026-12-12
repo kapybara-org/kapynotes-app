@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 
 import '../../data/note.dart';
 import '../../data/note_attachment.dart';
+import '../../data/note_days.dart';
 import '../../data/notes_store.dart';
 import '../../data/stamped.dart';
 import '../../crdt/note_doc.dart';
@@ -10,6 +13,7 @@ import '../../data/task_details.dart';
 import '../../data/task_index.dart';
 import '../../data/task_library.dart';
 import '../../data/task_lines.dart';
+import '../../data/task_repeat.dart';
 import '../editor/editor_formatting.dart';
 import 'task_choice.dart';
 
@@ -60,7 +64,44 @@ class TasksController extends ChangeNotifier {
 
   void _changed() {
     _board = null;
+    if (library.isLoaded) {
+      final resets = index.takeRepeatResets(_canEmpty);
+      if (resets.isNotEmpty) scheduleMicrotask(() => _emptyBoxes(resets));
+    }
     notifyListeners();
+  }
+
+  bool _canEmpty(String id) {
+    final entry = index.byId(id);
+    final note = entry == null ? null : notes.byId(entry.noteId);
+    return note != null && canEdit(note);
+  }
+
+  /// Empties the boxes of repeating tasks ticked in their note that have
+  /// moved on: the tick is in their record, and the line waits for the next
+  /// date. A box someone emptied already, or a line the note no longer
+  /// holds, is left as it is.
+  void _emptyBoxes(Set<String> ids) {
+    for (final id in ids) {
+      final entry = index.byId(id);
+      final note = entry == null ? null : notes.byId(entry.noteId);
+      final doc = entry == null ? null : docOf(entry.noteId);
+      if (entry == null || note == null || doc == null) continue;
+      if (doc.text != note.body || !canEdit(note)) continue;
+      final lines = taskLines(note.body);
+      final at = taskLineIndex(doc, lines, entry.anchor);
+      if (at < 0 || !lines[at].done) continue;
+      _mark(note, lines[at], done: false);
+    }
+  }
+
+  /// Writes [line]'s box in [note] as ticked or empty.
+  void _mark(Note note, TaskLine line, {required bool done}) {
+    final head = note.body.substring(line.start, line.textStart);
+    final glyph = head.indexOf(RegExp('[☐☑]'));
+    final box = glyph >= 0 ? glyph : head.indexOf('[') + 1;
+    final mark = glyph >= 0 ? (done ? '☑' : '☐') : (done ? 'x' : ' ');
+    _rewrite(note, line.start + box, line.start + box + 1, mark);
   }
 
   @override
@@ -132,15 +173,16 @@ class TasksController extends ChangeNotifier {
   /// Ticks or unticks [item]'s box in its note. Unticked from Done, it goes
   /// back in at the end of the list. False when the box can't be written: a
   /// note shared to view only, or one whose text and document disagree.
+  ///
+  /// A repeating task's tick goes through [tickRepeat].
   Future<bool> setDone(TaskItem item, {required bool done}) async {
+    if (done && index.byId(item.id)?.repeating != null) {
+      return await tickRepeat(item) != null;
+    }
     final current = await _current(item);
     if (current == null) return false;
     final (note, line) = current;
-    final head = note.body.substring(line.start, line.textStart);
-    final glyph = head.indexOf(RegExp('[☐☑]'));
-    final box = glyph >= 0 ? glyph : head.indexOf('[') + 1;
-    final mark = glyph >= 0 ? (done ? '☑' : '☐') : (done ? 'x' : ' ');
-    _rewrite(note, line.start + box, line.start + box + 1, mark);
+    _mark(note, line, done: done);
     final at = _stamp();
     _change(
       item,
@@ -154,6 +196,82 @@ class TasksController extends ChangeNotifier {
     );
     await reconcileNow();
     return true;
+  }
+
+  /// The one tick for a repeating task, whichever box was ticked: the tick
+  /// is recorded for the date it's on, or today when that's passed, and the
+  /// task moves to the date after it, its line's box staying empty. On the
+  /// last date it's done, as any task: its line is ticked. Null when the
+  /// box can't be written, as [setDone].
+  Future<RepeatTick?> tickRepeat(TaskItem item) async {
+    final current = await _current(item);
+    final before = index.byId(item.id);
+    if (current == null || before?.repeating == null) return null;
+    final at = _stamp();
+    final ticked = before!.tickRepeat(at: at, today: now(), stamp: at);
+    var entry = ticked.entry.copyWith(
+      dot: Stamped(false, at),
+      doNow: Stamped(false, at),
+      touchedAt: at,
+    );
+    if (ticked.last) {
+      final (note, line) = current;
+      _mark(note, line, done: true);
+      entry = entry.copyWith(doneAt: Stamped(at, at));
+    }
+    index.update(entry);
+    await reconcileNow();
+    return RepeatTick(
+      before: before,
+      day: ticked.day,
+      next: ticked.last ? null : entry.time.v!.day,
+    );
+  }
+
+  /// Takes [tick] back: the task is on its date again, the tick is undone,
+  /// and a last one is open again.
+  Future<void> undoTick(TaskItem item, RepeatTick tick) async {
+    final last = tick.next == null;
+    final current = last ? await _current(item) : null;
+    final entry = index.byId(item.id);
+    if (entry == null) return;
+    if (current != null && current.$2.done) {
+      _mark(current.$1, current.$2, done: false);
+    }
+    final at = _stamp();
+    final before = tick.before;
+    index.update(
+      entry.copyWith(
+        time: Stamped(before.time.v, at),
+        ticks: capTicks({...entry.ticks, dayKey(tick.day): -at}),
+        dot: Stamped(before.dot.v, at),
+        doNow: Stamped(before.doNow.v, at),
+        doneAt: last ? Stamped(null, at) : null,
+        touchedAt: at,
+      ),
+    );
+    await reconcileNow();
+  }
+
+  /// Moves a repeating task to its next date without a tick, or an overdue
+  /// one to the first date that's today or later. Returns the date it moved
+  /// from and to, or null when there's none left to move to or its note
+  /// can't be changed.
+  ({TaskTime from, DateTime to})? skip(TaskItem item) {
+    final entry = index.byId(item.id);
+    final note = notes.byId(item.note.id);
+    if (note == null || !canEdit(note)) return null;
+    final from = entry?.time.v;
+    final to = entry?.skipTo(now());
+    if (from == null || to == null) return null;
+    final at = _stamp();
+    index.update(
+      entry!.copyWith(
+        time: Stamped(TaskTime(to, from.minute, alert: from.alert), at),
+        touchedAt: at,
+      ),
+    );
+    return (from: from, to: to);
   }
 
   /// Writes [body] over [note]'s text as the one stretch that differs, so
@@ -630,4 +748,19 @@ class TasksController extends ChangeNotifier {
     }
     notifyListeners();
   }
+}
+
+/// What a repeating task's tick did, for its toast and its Undo.
+@immutable
+class RepeatTick {
+  const RepeatTick({required this.before, required this.day, this.next});
+
+  /// The task as it was.
+  final TaskEntry before;
+
+  /// The day the tick counts for.
+  final DateTime day;
+
+  /// The date it moved to; null when that was the last one.
+  final DateTime? next;
 }
