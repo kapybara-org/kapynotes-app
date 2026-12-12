@@ -12,6 +12,9 @@ class AppPlatform {
   @visibleForTesting
   static bool? debugIsFlatpakOverride;
 
+  @visibleForTesting
+  static int? debugIOSVersionOverride;
+
   static bool _is(TargetPlatform target, bool hostValue) =>
       !kIsWeb &&
       (debugTargetPlatformOverride == null
@@ -26,6 +29,21 @@ class AppPlatform {
 
   static bool get isDesktop => isMacOS || isWindows || isLinux;
   static bool get isMobile => isIOS || isAndroid;
+
+  /// iOS 26 and later, whose controls float on glass. Everywhere else, and
+  /// on older iOS, they keep solid colours.
+  static bool get hasLiquidGlass =>
+      isIOS && (debugIOSVersionOverride ?? _iosVersion) >= 26;
+
+  /// The major version of iOS this runs on, from "Version 26.1 (Build …)",
+  /// or 0 elsewhere.
+  static final int _iosVersion = !kIsWeb && Platform.isIOS
+      ? int.tryParse(
+              RegExp(r'\d+').firstMatch(Platform.operatingSystemVersion)?[0] ??
+                  '',
+            ) ??
+            0
+      : 0;
 
   /// Where Kapy Notes has a camera window of its own: Linux has no camera
   /// package, and phones use the full-screen camera.

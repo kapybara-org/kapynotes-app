@@ -499,21 +499,40 @@ void main() {
     });
 
     testWidgets('a section label names this week, a month, a year or the '
-        'earlier years', (tester) async {
+        'earlier years, and never says Earlier in a month or year still '
+        'going', (tester) async {
+      final semantics = tester.ensureSemantics();
+      final today = DateTime(2026, 12, 11);
+      RecapSectionRow going(RecapKind kind) => RecapSectionRow(
+        RecapPeriod.containing(today, kind, firstWeekday: 1),
+        null,
+        null,
+      );
       await _pump(
         tester,
-        const SizedBox(
+        SizedBox(
           width: 300,
           child: Column(
             children: [
-              SidebarSectionLabel(row: RecapSectionRow.thisWeek()),
-              SidebarSectionLabel(row: RecapSectionRow(null, null, null)),
+              SidebarSectionLabel(row: going(RecapKind.month)),
+              const SidebarSectionLabel(row: RecapSectionRow.thisWeek()),
+              SidebarSectionLabel(row: going(RecapKind.year)),
+              const SidebarSectionLabel(row: RecapSectionRow(null, null, null)),
             ],
           ),
         ),
       );
-      expect(find.text('Earlier this week'), findsOneWidget);
-      expect(find.text('Earlier years'), findsOneWidget);
+      for (final label in [
+        'December 2026',
+        'Earlier this week',
+        'Earlier this year',
+        'Earlier years',
+      ]) {
+        expect(find.text(label), findsOneWidget);
+        expect(find.bySemanticsLabel(label), findsOneWidget, reason: label);
+      }
+      expect(find.textContaining('Earlier in'), findsNothing);
+      semantics.dispose();
     });
 
     testWidgets('a card too narrow for all its counts drops whole clauses, '

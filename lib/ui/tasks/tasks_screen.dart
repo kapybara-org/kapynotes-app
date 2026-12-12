@@ -870,7 +870,13 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
             Positioned(
               left: 0,
               right: 0,
-              bottom: 0,
+              // Over the keyboard while it is up; without one, as with a
+              // hardware keyboard, clear of the floating bar and its +.
+              bottom:
+                  MediaQueryData.fromView(View.of(context)).viewInsets.bottom >
+                      0
+                  ? 0
+                  : MediaQuery.paddingOf(context).bottom,
               child: _composer(context, board),
             ),
           ],

@@ -71,6 +71,8 @@ bool FlutterWindow::OnCreate() {
       flutter_controller_->engine()->messenger());
   window_placement_channel_ = RegisterWindowPlacementChannel(
       flutter_controller_->engine()->messenger(), GetHandle());
+  screen_capture_channel_ = RegisterScreenCaptureChannel(
+      flutter_controller_->engine()->messenger(), GetHandle());
   shutdown_channel_ =
       std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
           flutter_controller_->engine()->messenger(), kShutdownChannel,
@@ -104,6 +106,7 @@ void FlutterWindow::OnDestroy() {
   shutdown_channel_ = nullptr;
   startup_log_channel_ = nullptr;
   window_placement_channel_ = nullptr;
+  screen_capture_channel_ = nullptr;
   if (flutter_controller_) {
     flutter_controller_ = nullptr;
   }

@@ -90,8 +90,8 @@ class RecapGroupRow extends RecapRow {
   final bool open;
 }
 
-/// The heading over folded cards. "Earlier in November" is the month's own
-/// row and "Earlier in 2026" the year's, both still going; "Earlier years"
+/// The heading over folded cards. "November 2026" is the month's own row
+/// and "Earlier this year" the year's, both still going; "Earlier years"
 /// has no [period], and neither has "Earlier this week" ([thisWeek]), which
 /// heads a desktop's days of this week that reach into last month.
 class RecapSectionRow extends RecapRow {
@@ -250,7 +250,7 @@ class RecapTimeline {
   /// The rows the rail draws, with the cards [folds] has open opened.
   ///
   /// [todayApart] is a desktop's list (E3, p-H-0): today alone at the top,
-  /// then the rest of this month's days under "Earlier in" its month when this
+  /// then the rest of this month's days under its month's name when this
   /// week starts in it, or this week's under "Earlier this week" when the
   /// week reaches back into last month, which leaves this month no days
   /// before the week.
