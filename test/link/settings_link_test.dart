@@ -116,30 +116,64 @@ void main() {
     expect(flows.join.calls, ['show']);
   });
 
-  testWidgets('a phone\'s list has the row, and it opens straight to the '
-      'camera', (tester) async {
+  for (final platform in [TargetPlatform.iOS, TargetPlatform.android]) {
+    testWidgets('a phone lists Link a device straight under the account, in '
+        'view without scrolling, once, and it opens straight to the camera '
+        '(${platform.name})', (tester) async {
+      AppPlatform.debugTargetPlatformOverride = platform;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      fakeCamera(fakeLinkUrl);
+      await pumpSettings(
+        tester,
+        size: const Size(390, 844),
+        asSheet: true,
+        links: flows,
+      );
+      final link = row(SettingsSection.linkDevice);
+      expect(link, findsOneWidget);
+      final account = row(SettingsSection.account);
+      final linkTop = tester.getTopLeft(link).dy;
+      expect(linkTop, greaterThan(tester.getBottomLeft(account).dy));
+      // Nothing sits between the account and Link a device, and every other
+      // section comes after it.
+      for (final other in [
+        SettingsSection.general,
+        SettingsSection.sharing,
+        SettingsSection.about,
+      ]) {
+        final found = row(other);
+        if (found.evaluate().isEmpty) continue;
+        expect(tester.getTopLeft(found).dy, greaterThan(linkTop));
+      }
+      // On screen as Settings opens: no scrolling to find it.
+      expect(tester.getBottomLeft(link).dy, lessThan(844));
+      expect(
+        find.descendant(of: link, matching: find.text('Link a device')),
+        findsOneWidget,
+      );
+      // Not listed a second time in People and updates.
+      expect(find.text('Link a device'), findsOneWidget);
+
+      await tester.tap(link);
+      await tester.pumpAndSettle();
+      expect(find.byType(LinkScanPage), findsOneWidget);
+      expect(
+        find.text('Point your camera at the code on your new device'),
+        findsOneWidget,
+      );
+    });
+  }
+
+  testWidgets('a signed-out phone has no Link a device row', (tester) async {
     AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
     addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
-    fakeCamera(fakeLinkUrl);
     await pumpSettings(
       tester,
       size: const Size(390, 844),
       asSheet: true,
       links: flows,
+      signIn: false,
     );
-    final link = row(SettingsSection.linkDevice);
-    await tester.ensureVisible(link);
-    await tester.pumpAndSettle();
-    expect(
-      tester.getTopLeft(link).dy,
-      greaterThan(tester.getTopLeft(row(SettingsSection.sharing)).dy),
-    );
-    await tester.tap(link);
-    await tester.pumpAndSettle();
-    expect(find.byType(LinkScanPage), findsOneWidget);
-    expect(
-      find.text('Point your camera at the code on your new device'),
-      findsOneWidget,
-    );
+    expect(row(SettingsSection.linkDevice), findsNothing);
   });
 }
