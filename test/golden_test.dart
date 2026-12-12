@@ -44,6 +44,8 @@ import 'package:kapy_notes/data/blob_store.dart';
 import 'package:kapy_notes/images/note_image_provider.dart';
 import 'package:kapy_notes/ui/app_logo.dart';
 import 'package:kapy_notes/ui/editor/note_editor.dart';
+import 'package:kapy_notes/ui/reminders/when_picker.dart' show WhenFor;
+import 'package:kapy_notes/ui/reminders/when_route.dart' show showWhen;
 import 'package:kapy_notes/ui/note_tabs.dart' show NoteTabRow;
 import 'package:kapy_notes/ui/notes_list.dart' show PhoneCardFace;
 import 'package:kapy_notes/ui/sidebar.dart' show NoteRow, Sidebar;
@@ -1933,6 +1935,58 @@ void main() {
         });
       }
     }
+
+    // Final M2 and M4 on glass: Quick find over the page, and When over the
+    // note it reminds about.
+    testWidgets('desktop $b glass Quick find, macos26', (tester) async {
+      AppPlatform.debugAppleVersionOverride = 26;
+      addTearDown(() => AppPlatform.debugAppleVersionOverride = null);
+      await pumpForGolden(
+        tester,
+        size: const Size(1440, 900),
+        brightness: brightness,
+        withTasks: true,
+        platform: TargetPlatform.macOS,
+      );
+      await tester.tap(find.byKey(const ValueKey('sidebar-search-field')));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const ValueKey('command-menu-field')),
+        'lis',
+      );
+      await tester.pumpAndSettle();
+      await expectLater(
+        find.byType(KapyNotesApp),
+        matchesGoldenFile('goldens/desktop_${b}_glass_macos26_quick_find.png'),
+      );
+    });
+
+    testWidgets('desktop $b glass When, macos26', (tester) async {
+      AppPlatform.debugAppleVersionOverride = 26;
+      addTearDown(() => AppPlatform.debugAppleVersionOverride = null);
+      await pumpForGolden(
+        tester,
+        size: const Size(1100, 760),
+        brightness: brightness,
+        platform: TargetPlatform.macOS,
+      );
+      final editor = find.byType(NoteEditor);
+      unawaited(
+        showWhen(
+          tester.element(editor),
+          kind: WhenFor.note,
+          anchor: Rect.fromLTWH(tester.getCenter(editor).dx - 40, 60, 80, 28),
+          now: () => DateTime(2026, 9, 1, 15, 38),
+          onSave: (_) {},
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('when-popover')), findsOneWidget);
+      await expectLater(
+        find.byType(KapyNotesApp),
+        matchesGoldenFile('goldens/desktop_${b}_glass_macos26_when.png'),
+      );
+    });
 
     testWidgets('desktop $b glass row, macos26, Increase Contrast', (
       tester,
