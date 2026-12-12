@@ -14,7 +14,7 @@ import 'chrome_capsule.dart';
 import 'context_menu.dart';
 import 'kapy_ai/kapy_ai_panel.dart' show KapyAiDock;
 import 'member_avatars.dart';
-import 'note_tabs.dart' show clickOpensTabBehind;
+import 'note_tabs.dart' show NoteTabRow, clickOpensTabBehind;
 import 'toolbar.dart' show UpdateRestartButton;
 import 'side_panel.dart' show SidePanelDock;
 import 'unloaded_pictures_status.dart';
@@ -214,6 +214,7 @@ class PageToolbar extends StatelessWidget {
                     inset -
                     right -
                     16 -
+                    (folded && tabs != null ? NoteTabRow.foldedMinWidth : 0) -
                     (listVisible
                         ? 0
                         : 12 +

@@ -246,17 +246,28 @@ class _RowFoldState extends State<RowFold> {
     if (_folded) setState(() => _folded = false);
   }
 
+  /// Whether the reader is scrolling: a page that moves itself, as a note
+  /// opening at its end does, leaves the row as it is.
+  bool _byReader = false;
+
   bool _onScroll(ScrollNotification notification) {
     final metrics = notification.metrics;
     if (metrics.axis != Axis.vertical) return false;
+    if (notification is UserScrollNotification) {
+      _byReader = notification.direction != ScrollDirection.idle;
+    }
+    final byReader =
+        _byReader ||
+        notification is ScrollUpdateNotification &&
+            notification.dragDetails != null;
     final folded = metrics.pixels <= RowFold.after
         ? false
         : switch (notification) {
             ScrollUpdateNotification(:final scrollDelta?)
-                when scrollDelta > 0 =>
+                when byReader && scrollDelta > 0 =>
               true,
             ScrollUpdateNotification(:final scrollDelta?)
-                when scrollDelta < 0 =>
+                when byReader && scrollDelta < 0 =>
               false,
             _ => _folded,
           };
@@ -282,9 +293,8 @@ class _RowFolded extends InheritedWidget {
 }
 
 /// [child] at its own width, or scaled down to [maxWidth] in a window too
-/// narrow for the row. A click reaches what [child] holds past its edges, as
-/// the open day navigator overhangs it. A click still reaches what overhangs it, as the
-/// day navigator does when it opens.
+/// narrow for the row. A click still reaches what [child] holds past its
+/// edges, as the open day navigator overhangs it.
 class ScaleDownTo extends SingleChildRenderObjectWidget {
   const ScaleDownTo({super.key, required this.maxWidth, required super.child});
 

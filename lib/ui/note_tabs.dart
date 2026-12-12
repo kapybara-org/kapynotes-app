@@ -115,6 +115,10 @@ class NoteTabRow extends StatefulWidget {
   /// The widest a title gets before it is cut short.
   static const double maxLabelWidth = 160;
 
+  /// The narrowest the tabs of a folded row go: the open note's icon, the
+  /// count and ⌄, with the title cut to nothing.
+  static const double foldedMinWidth = 4 + 8 + 14 + 6 + 6 + 18 + 6 + 14 + 6 + 4;
+
   /// The narrowest the other tabs' titles shorten to before they fold into
   /// "+N", as "Launch…".
   static const double minLabelWidth = 48;
@@ -1453,19 +1457,22 @@ class _FoldedTabs extends StatelessWidget {
                   children: [
                     KapyIcon(open.icon, size: 14, color: palette.textPrimary),
                     const SizedBox(width: 6),
-                    ConstrainedBox(
-                      constraints: const BoxConstraints(
-                        maxWidth: NoteTabRow.maxLabelWidth,
-                      ),
-                      child: Text(
-                        open.title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: chromeStyle(
-                          size: 13,
-                          line: 16,
-                          weight: AppWeight.medium,
-                          color: palette.textPrimary,
+                    // Short of room, the title gives way before the count.
+                    Flexible(
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(
+                          maxWidth: NoteTabRow.maxLabelWidth,
+                        ),
+                        child: Text(
+                          open.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: chromeStyle(
+                            size: 13,
+                            line: 16,
+                            weight: AppWeight.medium,
+                            color: palette.textPrimary,
+                          ),
                         ),
                       ),
                     ),

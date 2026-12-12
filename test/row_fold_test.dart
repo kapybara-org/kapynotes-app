@@ -1,4 +1,5 @@
-import 'package:flutter/gestures.dart' show PointerDeviceKind;
+import 'package:flutter/gestures.dart'
+    show PointerDeviceKind, PointerScrollEvent;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/theme.dart';
@@ -136,6 +137,56 @@ void main() {
     expect(folded, findsNothing);
     await scrollBy(tester, RowFold.after - 4);
     expect(folded, findsNothing, reason: 'a nudge at the top keeps it');
+  });
+
+  testWidgets('a mouse wheel folds it, but the page moving itself, as a '
+      'note opening at its end does, leaves it', (tester) async {
+    tester.view.physicalSize = const Size(1200, 700);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(page());
+    final position = tester
+        .state<ScrollableState>(
+          find.descendant(of: scroll, matching: find.byType(Scrollable)),
+        )
+        .position;
+    position.jumpTo(600);
+    await tester.pumpAndSettle();
+    expect(position.pixels, 600);
+    expect(folded, findsNothing);
+
+    await tester.sendEventToBinding(
+      PointerScrollEvent(
+        position: tester.getCenter(scroll),
+        scrollDelta: const Offset(0, 120),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(folded, findsOneWidget);
+    await tester.sendEventToBinding(
+      PointerScrollEvent(
+        position: tester.getCenter(scroll),
+        scrollDelta: const Offset(0, -40),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(folded, findsNothing);
+  });
+
+  testWidgets('in a window short of room the folded tabs keep their icon, '
+      'count and ⌄, and the right end scales down', (tester) async {
+    tester.view.physicalSize = const Size(240, 700);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(page());
+    await scrollBy(tester, 300);
+    expect(tester.takeException(), isNull);
+    expect(folded, findsOneWidget);
+    expect(
+      tester.getSize(folded).width,
+      greaterThanOrEqualTo(NoteTabRow.foldedMinWidth - 8),
+    );
+    expect(tester.getRect(actions).right, lessThanOrEqualTo(240));
   });
 
   testWidgets('another page starts unfolded', (tester) async {
