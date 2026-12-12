@@ -2842,6 +2842,11 @@ void main() {
         // Phone 2: the composer, with words and a description written.
         testWidgets('phone tasks, the composer, $name', (tester) async {
           await openBoardTasks(tester);
+          // The keyboard, which the composer sits on.
+          tester.view.viewInsets = FakeViewPadding(
+            bottom: 336 * tester.view.devicePixelRatio,
+          );
+          addTearDown(tester.view.resetViewInsets);
           await tapAndSettle(tester, 'phone-new');
           await tester.enterText(
             find.byKey(const ValueKey('tasks-add-field')),

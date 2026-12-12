@@ -2128,7 +2128,18 @@ class _Composer extends StatelessWidget {
             color: ink.card,
             borderRadius: BorderRadius.circular(AppRadii.control),
           ),
-          foregroundDecoration: taskContrastEdge(context, AppRadii.control),
+          // Written in, it takes the focused field's edge (Desktop 3).
+          foregroundDecoration: focused
+              ? BoxDecoration(
+                  borderRadius: BorderRadius.circular(AppRadii.control),
+                  border: Border.all(
+                    color: context.palette.accent.withValues(alpha: 0.4),
+                  ),
+                )
+              // Always a decoration, so the fields keep their place in
+              // the tree as focus comes and goes.
+              : taskContrastEdge(context, AppRadii.control) ??
+                    const BoxDecoration(),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -2170,7 +2181,7 @@ class _Composer extends StatelessWidget {
                     children: [
                       when,
                       const SizedBox(width: 6),
-                      Flexible(child: picker(200)),
+                      picker(200),
                       const Spacer(),
                       add,
                     ],
@@ -2260,8 +2271,8 @@ class _WhenChip extends StatelessWidget {
   }
 }
 
-/// Add: the round arrow on a phone, ↵ Add on a window; grey until there
-/// are words to add, then orange.
+/// Add: the round arrow on a phone, grey until there are words to add,
+/// then orange; on a window a quiet ↵ Add, as Return does it.
 class _AddButton extends StatelessWidget {
   const _AddButton({
     required this.phone,
@@ -2301,7 +2312,7 @@ class _AddButton extends StatelessWidget {
               width: phone ? size : null,
               padding: phone ? null : const EdgeInsets.symmetric(horizontal: 9),
               decoration: BoxDecoration(
-                color: ready ? palette.accent : ink.fill,
+                color: ready && phone ? palette.accent : ink.fill,
                 borderRadius: BorderRadius.circular(phone ? size / 2 : 6),
               ),
               alignment: Alignment.center,
@@ -2316,7 +2327,7 @@ class _AddButton extends StatelessWidget {
                       style: taskText(
                         12,
                         16,
-                        ready ? palette.onAccent : ink.quiet,
+                        ready ? ink.secondary : ink.quiet,
                         500,
                       ),
                     ),
