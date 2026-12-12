@@ -2189,10 +2189,10 @@ void main() {
                       .decoration!
                   as BoxDecoration)
               .color!;
-      expect(arrow(), isNot(palette.accent));
+      expect(arrow(), isNot(palette.accentFill));
       await tester.enterText(field, 'Pack');
       await tester.pump();
-      expect(arrow(), palette.accent);
+      expect(arrow(), palette.accentFill);
       await tester.tap(add);
       await tester.pumpAndSettle();
       expect(tasks.read().open.map((item) => item.words), contains('Pack'));

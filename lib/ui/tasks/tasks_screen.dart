@@ -2312,7 +2312,7 @@ class _AddButton extends StatelessWidget {
               width: phone ? size : null,
               padding: phone ? null : const EdgeInsets.symmetric(horizontal: 9),
               decoration: BoxDecoration(
-                color: ready && phone ? palette.accent : ink.fill,
+                color: ready && phone ? palette.accentFill : ink.fill,
                 borderRadius: BorderRadius.circular(phone ? size / 2 : 6),
               ),
               alignment: Alignment.center,
