@@ -171,10 +171,16 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(folded, findsNothing);
+
+    // Once the reader's scrolling has settled, the page moving itself again
+    // still leaves the row.
+    position.jumpTo(900);
+    await tester.pumpAndSettle();
+    expect(folded, findsNothing);
   });
 
   testWidgets('in a window short of room the folded tabs keep their icon, '
-      'count and ⌄, and the right end scales down', (tester) async {
+      'count and ⌄, and the right end gives way', (tester) async {
     tester.view.physicalSize = const Size(240, 700);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -190,7 +196,7 @@ void main() {
   });
 
   testWidgets('short of room the open tab keeps a shortened title and the '
-      'right end scales down; given room again it shows its whole title', (
+      'right end gives way; given room again it shows its whole title', (
     tester,
   ) async {
     tester.view.devicePixelRatio = 1;

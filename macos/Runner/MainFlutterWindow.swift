@@ -29,6 +29,9 @@ class MainFlutterWindow: NSWindow {
   private var menuBarIcon: MenuBarIcon?
   private var reminderClock: ReminderClock?
   private var windowButtons: WindowButtons?
+  #if DEBUG
+    private var testClicksChannel: FlutterMethodChannel?
+  #endif
 
   /// `kill` and Ctrl+C in a terminal would end the process on the spot, with
   /// the last keys typed still waiting to be written. Taken here, they quit
@@ -131,6 +134,10 @@ class MainFlutterWindow: NSWindow {
     )
 
     windowButtons = WindowButtons(window: self)
+    #if DEBUG
+      testClicksChannel = TestClicks.register(
+        window: self, messenger: flutterViewController.engine.binaryMessenger)
+    #endif
     visualEffectView.onLayout = { [weak self] in self?.windowButtons?.place() }
 
     menuBarPanel = MenuBarPanel(engine: flutterViewController.engine)
@@ -297,3 +304,54 @@ final class ReminderClock {
     }
   }
 }
+
+#if DEBUG
+  /// For integration_test/title_bar_click_test.dart, in debug builds only:
+  /// clicks at a point of the window, given from its top left as Flutter
+  /// measures it, through the system's event queue ("cg") or AppKit's own
+  /// dispatch ("appkit"), and answers which view AppKit finds there, so a
+  /// test shows whether the title bar takes clicks meant for the row.
+  enum TestClicks {
+    static func register(window: NSWindow, messenger: FlutterBinaryMessenger)
+      -> FlutterMethodChannel
+    {
+      let channel = FlutterMethodChannel(
+        name: "kapynotes/test_clicks", binaryMessenger: messenger)
+      channel.setMethodCallHandler { [weak window] call, result in
+        guard let window, call.method == "click",
+          let args = call.arguments as? [String: Any],
+          let x = args["x"] as? Double, let y = args["y"] as? Double
+        else {
+          result(FlutterMethodNotImplemented)
+          return
+        }
+        let point = NSPoint(x: x, y: window.frame.height - y)
+        let hit = window.contentView?.superview?.hitTest(point)
+        let found = hit.map { String(describing: type(of: $0)) } ?? "nothing"
+        if args["via"] as? String == "appkit" {
+          for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            if let event = NSEvent.mouseEvent(
+              with: type, location: point, modifierFlags: [],
+              timestamp: ProcessInfo.processInfo.systemUptime,
+              windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+              clickCount: 1, pressure: 1)
+            {
+              window.sendEvent(event)
+            }
+          }
+        } else {
+          let onScreen = window.convertPoint(toScreen: point)
+          let height = NSScreen.screens.first?.frame.height ?? 0
+          let at = CGPoint(x: onScreen.x, y: height - onScreen.y)
+          for type in [CGEventType.leftMouseDown, .leftMouseUp] {
+            CGEvent(
+              mouseEventSource: nil, mouseType: type, mouseCursorPosition: at,
+              mouseButton: .left)?.post(tap: .cghidEventTap)
+          }
+        }
+        result(found)
+      }
+      return channel
+    }
+  }
+#endif

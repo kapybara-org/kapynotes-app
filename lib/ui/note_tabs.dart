@@ -119,15 +119,15 @@ class NoteTabRow extends StatefulWidget {
   /// count and ⌄, with the title cut to nothing.
   static const double foldedMinWidth = 4 + 8 + 14 + 6 + 6 + 18 + 6 + 14 + 6 + 4;
 
-  /// The least room the row keeps for its tabs, below which the row's right
-  /// end scales down: folded, the open note with its count and ⌄; else the
-  /// open tab, its title shortened, and +.
-  static double leastWidth({required bool folded}) => folded
+  /// The room the row keeps for its tabs as the right end gives way:
+  /// folded, the open note with its count and ⌄; else the open tab with a
+  /// [title] that wide, and +.
+  static double leastWidth({
+    required bool folded,
+    double title = minLabelWidth,
+  }) => folded
       ? foldedMinWidth
-      : 2 * _inset +
-            _TabChip.widthFor(minLabelWidth) +
-            _newGap +
-            CapsuleButton.width;
+      : 2 * _inset + _TabChip.widthFor(title) + _newGap + CapsuleButton.width;
 
   /// The narrowest the other tabs' titles shorten to before they fold into
   /// "+N", as "Launch…".
@@ -526,8 +526,12 @@ class _NoteTabRowState extends State<NoteTabRow> {
                 alignment: Alignment.centerLeft,
                 widthFactor: constraints.hasBoundedWidth ? null : 1,
                 heightFactor: 1,
-                child: ScaleDownTo(
-                  maxWidth: constraints.maxWidth,
+                // Narrower than even an open tab with no title, it is cut
+                // off rather than scaled.
+                child: UnconstrainedBox(
+                  alignment: Alignment.centerLeft,
+                  constrainedAxis: Axis.vertical,
+                  clipBehavior: Clip.hardEdge,
                   child: ChromeCapsule(
                     padding: EdgeInsets.zero,
                     child: Stack(

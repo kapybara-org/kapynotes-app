@@ -1,4 +1,7 @@
+import 'dart:math' as math;
+
 import 'package:flutter/rendering.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/platform.dart';
@@ -296,87 +299,300 @@ class _RowFolded extends InheritedWidget {
   bool updateShouldNotify(_RowFolded oldWidget) => folded != oldWidget.folded;
 }
 
-/// [child] at its own width, or scaled down to [maxWidth] in a window too
-/// narrow for the row. A click still reaches what [child] holds past its
-/// edges, as the open day navigator overhangs it.
-class ScaleDownTo extends SingleChildRenderObjectWidget {
-  const ScaleDownTo({super.key, required this.maxWidth, required super.child});
+/// The first of [stages] forms of what [builder] builds that fits in
+/// [maxWidth] beside the room [reserve] keeps for that stage, tried in turn,
+/// so the row gives way one step at a time rather than scaling. The last
+/// stands where none fits, clipped to the room it leaves.
+///
+/// It looks again when [maxWidth] or [content] changes, and
+/// otherwise keeps its stage, stepping on only if that stops fitting, so
+/// what the stage holds keeps its state while the page rebuilds. A click
+/// still reaches what the child holds past its edges, as the open day
+/// navigator overhangs it.
+class FirstFit extends RenderObjectWidget {
+  const FirstFit({
+    super.key,
+    required this.maxWidth,
+    required this.stages,
+    required this.builder,
+    this.reserve,
+    this.group,
+    this.content,
+  });
 
   final double maxWidth;
+  final int stages;
+  final Widget Function(BuildContext context, int stage) builder;
+
+  /// The room to leave beside the child at [stage]; none without it.
+  final double Function(int stage)? reserve;
+
+  /// Stages that move a keyed child to another parent are in different
+  /// groups: a step between groups waits for the next frame, since a key
+  /// may move only once a frame. All in one group without it.
+  final int Function(int stage)? group;
+
+  /// What the stages hold: a change starts the search over.
+  final Object? content;
 
   @override
-  RenderScaleDownTo createRenderObject(BuildContext context) =>
-      RenderScaleDownTo(maxWidth);
+  RenderObjectElement createElement() => _FirstFitElement(this);
 
   @override
-  void updateRenderObject(
-    BuildContext context,
-    RenderScaleDownTo renderObject,
-  ) => renderObject.maxWidth = maxWidth;
+  RenderFirstFit createRenderObject(BuildContext context) => RenderFirstFit();
 }
 
-class RenderScaleDownTo extends RenderProxyBox {
-  RenderScaleDownTo(this._maxWidth);
+class _FirstFitElement extends RenderObjectElement {
+  _FirstFitElement(FirstFit super.widget);
 
-  double _maxWidth;
-  set maxWidth(double value) {
-    if (value == _maxWidth) return;
-    _maxWidth = value;
+  Element? _child;
+
+  @override
+  RenderFirstFit get renderObject => super.renderObject as RenderFirstFit;
+
+  FirstFit get _fit => widget as FirstFit;
+
+  @override
+  void visitChildren(ElementVisitor visitor) {
+    if (_child case final child?) visitor(child);
+  }
+
+  @override
+  void forgetChild(Element child) {
+    _child = null;
+    super.forgetChild(child);
+  }
+
+  @override
+  void mount(Element? parent, Object? newSlot) {
+    super.mount(parent, newSlot);
+    renderObject.configure(_fit, _build, again: true);
+  }
+
+  @override
+  void update(FirstFit newWidget) {
+    final old = _fit;
+    super.update(newWidget);
+    renderObject.configure(
+      newWidget,
+      _build,
+      again:
+          old.maxWidth != newWidget.maxWidth ||
+          old.stages != newWidget.stages ||
+          old.content != newWidget.content,
+    );
+  }
+
+  @override
+  void performRebuild() {
+    renderObject.markNeedsBuild();
+    super.performRebuild();
+  }
+
+  @override
+  void unmount() {
+    renderObject.forget();
+    super.unmount();
+  }
+
+  void _build(int stage) => owner!.buildScope(this, () {
+    _child = updateChild(_child, _fit.builder(this, stage), null);
+  });
+
+  @override
+  void insertRenderObjectChild(RenderBox child, Object? slot) =>
+      renderObject.child = child;
+
+  @override
+  void moveRenderObjectChild(
+    RenderObject child,
+    Object? oldSlot,
+    Object? newSlot,
+  ) {}
+
+  @override
+  void removeRenderObjectChild(RenderBox child, Object? slot) =>
+      renderObject.child = null;
+}
+
+class RenderFirstFit extends RenderBox
+    with RenderObjectWithChildMixin<RenderBox> {
+  double _maxWidth = double.infinity;
+  int _stages = 1;
+  double Function(int stage)? _reserve;
+  int Function(int stage)? _group;
+  void Function(int stage)? _build;
+
+  /// The stage shown, and whether the next layout looks again.
+  int stage = 0;
+  bool _again = true;
+  bool _dirty = true;
+  bool _clipped = false;
+
+  /// The stage to take at the next frame, in another group.
+  int? _next;
+
+  /// How wide each stage came out when last laid out, to know whether one
+  /// in another group would fit without building it.
+  final Map<int, double> _widths = {};
+
+  void markNeedsBuild() {
+    _dirty = true;
     markNeedsLayout();
   }
 
-  double _scale = 1;
+  void configure(
+    FirstFit widget,
+    void Function(int stage) build, {
+    required bool again,
+  }) {
+    _maxWidth = widget.maxWidth;
+    _stages = widget.stages;
+    _reserve = widget.reserve;
+    _group = widget.group;
+    _build = build;
+    if (again) {
+      _again = true;
+      _widths.clear();
+    }
+    markNeedsBuild();
+  }
+
+  int _groupOf(int stage) => _group?.call(stage) ?? 0;
+
+  void _takeNextFrame(int stage) {
+    if (_next == stage) return;
+    _next = stage;
+    SchedulerBinding.instance.addPostFrameCallback((_) {
+      if (attached && _next == stage) markNeedsBuild();
+    });
+  }
+
+  void forget() => _build = null;
+
+  double _room(int stage) =>
+      math.max(0, _maxWidth - (_reserve?.call(stage) ?? 0));
 
   @override
   void performLayout() {
+    final build = _build;
+    final loose = BoxConstraints(maxHeight: constraints.maxHeight);
+    var at = stage.clamp(0, _stages - 1);
+    if (_next case final next? when _dirty) {
+      at = next;
+    } else if (_again) {
+      // From the first stage of the group shown, where no key moves.
+      while (at > 0 && _groupOf(at - 1) == _groupOf(at)) {
+        at--;
+      }
+    }
+    _next = null;
+    var dirty = _dirty || at != stage || this.child == null;
+    _again = false;
+    _dirty = false;
+    while (true) {
+      if (build != null && dirty) {
+        invokeLayoutCallback<BoxConstraints>((_) => build(at));
+      }
+      dirty = true;
+      final child = this.child;
+      if (child == null) break;
+      child.layout(loose, parentUsesSize: true);
+      _widths[at] = child.size.width;
+      if (child.size.width <= _room(at)) {
+        // An earlier group's last stage that fits now comes back.
+        final back = at - 1;
+        if (back >= 0 && _groupOf(back) != _groupOf(at)) {
+          final width = _widths[back];
+          if (width == null || width <= _room(back)) _takeNextFrame(back);
+        }
+        break;
+      }
+      if (at == _stages - 1) break;
+      if (_groupOf(at + 1) != _groupOf(at)) {
+        _takeNextFrame(at + 1);
+        break;
+      }
+      at++;
+    }
+    stage = at;
     final child = this.child;
     if (child == null) {
       size = constraints.smallest;
+      _clipped = false;
       return;
     }
-    child.layout(
-      BoxConstraints(maxHeight: constraints.maxHeight),
-      parentUsesSize: true,
-    );
-    final width = child.size.width;
-    _scale = width > _maxWidth && width > 0 ? _maxWidth / width : 1;
-    size = constraints.constrain(child.size * _scale);
+    final width = math.min(child.size.width, _room(at));
+    _clipped = child.size.width > width;
+    size = constraints.constrain(Size(width, child.size.height));
   }
-
-  Matrix4 get _transform => Matrix4.diagonal3Values(_scale, _scale, 1)
-    ..setTranslationRaw(0, (size.height - child!.size.height * _scale) / 2, 0);
 
   @override
   void paint(PaintingContext context, Offset offset) {
     final child = this.child;
     if (child == null) return;
-    if (_scale == 1) {
-      context.paintChild(child, offset);
+    final at = Offset(size.width - child.size.width, 0);
+    if (!_clipped) {
+      context.paintChild(child, offset + at);
       return;
     }
-    context.pushTransform(needsCompositing, offset, _transform, (context, at) {
-      context.paintChild(child, at);
-    });
+    context.pushClipRect(
+      needsCompositing,
+      offset,
+      Offset.zero & size,
+      (context, offset) => context.paintChild(child, offset + at),
+    );
   }
 
   @override
-  void applyPaintTransform(RenderBox child, Matrix4 transform) {
-    if (_scale != 1) transform.multiply(_transform);
-  }
+  void applyPaintTransform(RenderBox child, Matrix4 transform) =>
+      transform.translateByDouble(size.width - child.size.width, 0, 0, 1);
 
   @override
-  bool hitTest(BoxHitTestResult result, {required Offset position}) {
+  bool hitTestChildren(BoxHitTestResult result, {required Offset position}) {
     final child = this.child;
     if (child == null) return false;
-    final hit = result.addWithPaintTransform(
-      transform: _scale == 1 ? null : _transform,
+    return result.addWithPaintOffset(
+      offset: Offset(size.width - child.size.width, 0),
       position: position,
       // Past the child's own bounds too, where the day navigator overhangs.
       hitTest: (result, position) =>
           // ignore: invalid_use_of_protected_member
           child.hitTestChildren(result, position: position),
     );
-    if (hit) result.add(BoxHitTestEntry(this, position));
-    return hit;
   }
+
+  @override
+  bool hitTest(BoxHitTestResult result, {required Offset position}) {
+    if (!hitTestChildren(result, position: position)) return false;
+    result.add(BoxHitTestEntry(this, position));
+    return true;
+  }
+
+  @override
+  Size computeDryLayout(BoxConstraints constraints) {
+    final child = this.child;
+    if (child == null) return constraints.smallest;
+    final natural = child.getDryLayout(
+      BoxConstraints(maxHeight: constraints.maxHeight),
+    );
+    return constraints.constrain(
+      Size(math.min(natural.width, _maxWidth), natural.height),
+    );
+  }
+
+  @override
+  double computeMinIntrinsicWidth(double height) => 0;
+
+  @override
+  double computeMaxIntrinsicWidth(double height) =>
+      math.min(child?.getMaxIntrinsicWidth(height) ?? 0, _maxWidth);
+
+  @override
+  double computeMinIntrinsicHeight(double width) =>
+      child?.getMinIntrinsicHeight(width) ?? 0;
+
+  @override
+  double computeMaxIntrinsicHeight(double width) =>
+      child?.getMaxIntrinsicHeight(width) ?? 0;
 }

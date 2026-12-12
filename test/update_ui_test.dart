@@ -396,20 +396,71 @@ void main() {
     );
   });
 
-  testWidgets('a narrow window shortens the button rather than crowding the '
-      'title', (tester) async {
+  testWidgets('short of room the row gives way in turn: Update loses its '
+      'word, then the date folds, then Update moves into More', (tester) async {
     final store = _MemoryStore();
-    final (checker, _) = await _readyChecker(store);
+    final (checker, installer) = await _readyChecker(store);
     await _pump(tester, store, checker: checker);
-    tester.view.physicalSize = const Size(600, 700);
-    await tester.pumpAndSettle();
-
     final restart = find.byKey(const ValueKey('toolbar-update-restart'));
+    final dot = find.byKey(const ValueKey('page-more-update-dot'));
+    final dayInCapsule = find.descendant(
+      of: find.byKey(const ValueKey('page-actions')),
+      matching: find.byKey(const ValueKey('day-strip-date')),
+    );
+    Future<void> width(double width) async {
+      tester.view.physicalSize = Size(width, 700);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    }
+
+    await width(1300);
     expect(
-      find.descendant(of: restart, matching: find.text('Update')),
+      find.descendant(of: restart, matching: find.text('Update and restart')),
       findsOneWidget,
     );
-    expect(find.byTooltip('Install Kapy Notes 1.0.1 and restart'), findsOne);
+    expect(dayInCapsule, findsNothing);
+
+    await width(1000);
+    expect(
+      find.descendant(of: restart, matching: find.byType(Text)),
+      findsNothing,
+    );
+    expect(find.byTooltip('Update and restart'), findsOneWidget);
+    expect(
+      tester.getSemantics(restart),
+      isSemantics(label: 'Update and restart', isButton: true),
+    );
+    expect(tester.getSize(restart), const Size.square(28));
+    expect(dayInCapsule, findsNothing);
+
+    await width(900);
+    expect(restart, findsOneWidget);
+    expect(dayInCapsule, findsOneWidget);
+    expect(dot, findsNothing);
+
+    await width(480);
+    expect(restart, findsNothing);
+    expect(dot, findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('page-more')));
+    await tester.pumpAndSettle();
+    final update = find.byKey(const ValueKey('page-more-update'));
+    expect(
+      find.descendant(of: update, matching: find.text('Update and restart')),
+      findsOneWidget,
+    );
+    expect(
+      tester.getTopLeft(update).dy,
+      lessThan(
+        tester.getTopLeft(find.byKey(const ValueKey('page-more-share'))).dy,
+      ),
+    );
+    await tester.tap(update);
+    await tester.pump();
+    expect(installer.installs, 1);
+
+    await width(1300);
+    expect(dot, findsNothing);
+    expect(dayInCapsule, findsNothing);
   });
 
   testWidgets('a download that fails to install says so, and goes back to '

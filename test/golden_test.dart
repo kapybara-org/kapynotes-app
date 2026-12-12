@@ -899,6 +899,51 @@ void main() {
     );
   });
 
+  // A window short of room for "Update and restart" beside a whole tab:
+  // Update keeps its button as the icon alone (KAPY-35's step 1).
+  testWidgets('desktop dark, update ready, icon', (tester) async {
+    await pumpForGolden(
+      tester,
+      size: const Size(980, 520),
+      brightness: Brightness.dark,
+      updateReady: true,
+    );
+    final restart = find.byKey(const ValueKey('toolbar-update-restart'));
+    expect(tester.getSize(restart), const Size.square(28));
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('page-actions')),
+        matching: find.byKey(const ValueKey('day-strip-date')),
+      ),
+      findsNothing,
+    );
+    await expectLater(
+      find.byType(KapyNotesApp),
+      matchesGoldenFile('goldens/desktop_dark_update_icon.png'),
+    );
+  });
+
+  // Too narrow for its button beside the tab and the actions, Update moves
+  // to the top of More, with a dot on ⋮ (KAPY-35's step 4).
+  testWidgets('desktop dark, update ready, in More', (tester) async {
+    await pumpForGolden(
+      tester,
+      size: const Size(760, 520),
+      brightness: Brightness.dark,
+      updateReady: true,
+    );
+    expect(
+      find.byKey(const ValueKey('page-more-update-dot')),
+      findsOneWidget,
+    );
+    await tester.tap(find.byKey(const ValueKey('page-more')));
+    await tester.pumpAndSettle();
+    await expectLater(
+      find.byType(KapyNotesApp),
+      matchesGoldenFile('goldens/desktop_dark_update_in_more.png'),
+    );
+  });
+
   testWidgets('desktop dark note actions', (tester) async {
     await pumpForGolden(
       tester,

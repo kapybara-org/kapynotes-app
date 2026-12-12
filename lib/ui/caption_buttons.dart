@@ -82,6 +82,9 @@ class _CaptionButtonsState extends State<CaptionButtons> with WindowListener {
 
   @override
   Widget build(BuildContext context) {
+    // Held at the window's right edge, maximise moves with its width, and
+    // the runner is told again after each change.
+    MediaQuery.sizeOf(context);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final box = _maximize.currentContext?.findRenderObject() as RenderBox?;
       if (!mounted || box == null || !box.hasSize) return;
