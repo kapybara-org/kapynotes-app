@@ -644,3 +644,8 @@ TaskTicks? ticksOf(Object? raw) {
   }
   return capTicks(out);
 }
+
+/// "Mon 14 Dec": a repeating task's date, as its toasts and Kapy AI name it.
+String firstOnLabel(DateTime day) =>
+    '${TaskRepeat.weekdayName(day.weekday).substring(0, 3)} ${day.day} '
+    '${const ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][day.month - 1]}';

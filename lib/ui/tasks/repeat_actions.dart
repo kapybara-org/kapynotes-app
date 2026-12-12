@@ -4,7 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/toast.dart';
 import '../../data/task_board.dart';
-import '../reminders/repeat_picker.dart';
+import '../../data/task_repeat.dart';
 import 'tasks_controller.dart';
 
 /// Ticks or unticks [item] from a box the person used on this device: a

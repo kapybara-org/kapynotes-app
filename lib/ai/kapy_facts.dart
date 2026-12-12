@@ -281,7 +281,7 @@ String? kapyFacts({
       'Tasks: ${open.length} open, ${tasks.length - open.length} done. Open ones:',
       [
         for (final task in open.take(60))
-          '- ${_clip(task.text)} (in “${_clip(task.note.title)}”, ${_iso(library.dayOf(task.note))})',
+          '- ${_clip(task.text)} (in “${_clip(task.note.title)}”, ${_iso(library.dayOf(task.note))}${_repeats(library, task)})',
       ],
     );
   }
@@ -418,6 +418,13 @@ bool _sameDay(DateTime a, DateTime b) =>
     a.year == b.year && a.month == b.month && a.day == b.day;
 
 String _two(int value) => value.toString().padLeft(2, '0');
+
+/// ", repeats every Friday, next 2026-12-18" for a repeating task.
+String _repeats(McpLibrary library, McpTask task) {
+  final repeat = library.repeatOf(task);
+  if (repeat == null) return '';
+  return ', repeats ${repeat.rule.midSentence}, next ${_iso(repeat.next)}';
+}
 
 String _iso(DateTime day) => '${day.year}-${_two(day.month)}-${_two(day.day)}';
 

@@ -17,7 +17,6 @@ import '../editor/editor_context_menu.dart';
 import '../page_toolbar.dart';
 import '../reminders/reminder_notices.dart';
 import '../reminders/reminder_scope.dart';
-import '../reminders/repeat_picker.dart';
 import '../reminders/reminder_time.dart';
 import '../reminders/task_time_row.dart';
 import '../reminders/when_picker.dart' show WhenFor;
@@ -463,67 +462,70 @@ class _TaskEditorState extends State<TaskEditor> {
                 ),
               ),
             ),
-            child: Row(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
               children: [
-                KapyIcon(
-                  ReminderIcons.repeat,
-                  size: phone ? 20 : 16,
-                  color: palette.textSecondary,
-                ),
-                SizedBox(width: phone ? 12 : 10),
-                ExcludeSemantics(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text('Repeat', style: words),
-                      if (last != null)
-                        Text(
-                          'Last done ${firstOnLabel(last)}',
-                          key: const ValueKey('task-last-done'),
+                Row(
+                  children: [
+                    KapyIcon(
+                      ReminderIcons.repeat,
+                      size: phone ? 20 : 16,
+                      color: palette.textSecondary,
+                    ),
+                    SizedBox(width: phone ? 12 : 10),
+                    ExcludeSemantics(child: Text('Repeat', style: words)),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: ExcludeSemantics(
+                        child: Text(
+                          rule.short,
+                          textAlign: TextAlign.right,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                           style: _style(
-                            phone ? 13 : 12,
-                            phone ? 18 : 16,
-                            palette.textTertiary,
+                            phone ? 15 : 13,
+                            phone ? 20 : 18,
+                            palette.textPrimary,
+                            FontWeight.w500,
                           ),
                         ),
+                      ),
+                    ),
+                    if (canSkip) ...[
+                      SizedBox(width: phone ? 10 : 8),
+                      _Pill(
+                        key: const ValueKey('task-skip'),
+                        label: 'Skip',
+                        phone: phone,
+                        onPressed: () => skipTask(row, widget.tasks, item),
+                      ),
                     ],
-                  ),
+                    if (editable) ...[
+                      SizedBox(width: phone ? 6 : 4),
+                      KapyIcon(
+                        KapyIcons.chevronRightRounded,
+                        size: phone ? 16 : 13,
+                        color: palette.textTertiary,
+                      ),
+                    ],
+                  ],
                 ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: ExcludeSemantics(
-                    child: Text(
-                      rule.short,
-                      textAlign: TextAlign.right,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: _style(
-                        phone ? 15 : 13,
-                        phone ? 20 : 18,
-                        palette.textPrimary,
-                        FontWeight.w500,
+                if (last != null)
+                  Padding(
+                    padding: EdgeInsets.only(left: phone ? 32 : 26),
+                    child: ExcludeSemantics(
+                      child: Text(
+                        'Last done ${firstOnLabel(last)}',
+                        key: const ValueKey('task-last-done'),
+                        style: _style(
+                          phone ? 13 : 12,
+                          phone ? 18 : 16,
+                          palette.textTertiary,
+                        ),
                       ),
                     ),
                   ),
-                ),
-                if (canSkip) ...[
-                  SizedBox(width: phone ? 10 : 8),
-                  _Pill(
-                    key: const ValueKey('task-skip'),
-                    label: 'Skip',
-                    phone: phone,
-                    onPressed: () => skipTask(row, widget.tasks, item),
-                  ),
-                ],
-                if (editable) ...[
-                  SizedBox(width: phone ? 6 : 4),
-                  KapyIcon(
-                    KapyIcons.chevronRightRounded,
-                    size: phone ? 16 : 13,
-                    color: palette.textTertiary,
-                  ),
-                ],
               ],
             ),
           ),

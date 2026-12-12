@@ -57,6 +57,8 @@ import 'data/local_store.dart';
 import 'data/tags.dart';
 import 'data/task_library.dart';
 import 'data/note.dart';
+import 'data/task_index.dart';
+import 'data/task_lines.dart';
 import 'data/note_attachment.dart';
 import 'data/notes_store.dart';
 import 'data/onboarding.dart';
@@ -385,6 +387,7 @@ class _KapyNotesAppState extends State<KapyNotesApp>
     sharedWithMe: _sharedWithMe,
     canCreate: () => widget.account?.noteLimit?.canCreate ?? true,
     isLocked: (note) => widget.account?.noteLimit?.isLocked(note) ?? false,
+    taskEntry: _taskEntryAt,
   );
 
   /// The settings Kapy AI and connected apps read and change.
@@ -426,7 +429,11 @@ class _KapyNotesAppState extends State<KapyNotesApp>
     isLocked: (note) => widget.account?.noteLimit?.isLocked(note) ?? false,
     hiddenReady: () => _hiddenNotesGate.isConfigured(),
     displayTime: widget.prefs.displayTime,
+    taskEntry: _taskEntryAt,
   );
+
+  TaskEntry? _taskEntryAt(Note note, TaskLine line) =>
+      widget.tasks?.entryAt(note, line);
   Future<void>? _hydration;
   Timer? _rateRefreshTimer;
   Timer? _updateCheckTimer;

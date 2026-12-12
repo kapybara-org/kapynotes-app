@@ -740,8 +740,3 @@ class _RepeatCustomState extends State<RepeatCustom> {
     );
   }
 }
-
-/// "Mon 14 Dec": a first date that isn't the day When picked.
-String firstOnLabel(DateTime day) =>
-    '${TaskRepeat.weekdayName(day.weekday).substring(0, 3)} ${day.day} '
-    '${const ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][day.month - 1]}';
