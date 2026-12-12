@@ -123,9 +123,6 @@ class TaskLibrary extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Takes every note's latest edits into its document and the index now,
-  /// for a screen that has just written a note and reads its tasks back.
-  /// Anything that owes the server goes on sync's usual schedule.
   /// The record of [note]'s task on [line], a line of its text; null before
   /// [load] has finished or for a line no task is anchored on.
   TaskEntry? entryAt(Note note, TaskLine line) {
@@ -141,6 +138,9 @@ class TaskLibrary extends ChangeNotifier {
     return null;
   }
 
+  /// Takes every note's latest edits into its document and the index now,
+  /// for a screen that has just written a note and reads its tasks back.
+  /// Anything that owes the server goes on sync's usual schedule.
   Future<void> reconcileNow() async {
     await load();
     final sync = _sync;

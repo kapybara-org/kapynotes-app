@@ -459,6 +459,14 @@ class TaskIndex extends ChangeNotifier {
         if (item['dirty'] == true) _dirty.add(id);
       }
     }
+    final mine = raw['mine'];
+    if (mine is Map) {
+      for (final tick in mine.entries) {
+        if (tick.key is String && tick.value is int) {
+          _mine[tick.key as String] = tick.value as int;
+        }
+      }
+    }
     final stones = raw['stones'];
     if (stones is Map) {
       for (final stone in stones.entries) {
@@ -506,6 +514,7 @@ class TaskIndex extends ChangeNotifier {
           },
       ],
       'stones': _stones,
+      if (_mine.isNotEmpty) 'mine': _mine,
     });
   }
 
@@ -634,6 +643,7 @@ class TaskIndex extends ChangeNotifier {
         continue;
       }
       var next = current;
+      if (!line.done) _mine.remove(current.id);
       if (current.repeating != null) {
         next = line.done
             ? _tickedInText(current, now)
@@ -664,6 +674,11 @@ class TaskIndex extends ChangeNotifier {
   /// devices never both rewrite it. See [acknowledge] and [applyRemote].
   final Map<String, int> _awaitingPush = {};
 
+  /// The ticks this device took from a note, by task, with their moment:
+  /// only the device that took a tick empties its box, as two devices
+  /// emptying one box leave two. Kept until the box is seen empty.
+  final Map<String, int> _mine = {};
+
   /// The repeating tasks ticked in their note since the last call, whose
   /// box now waits to be emptied: their tick is recorded and their date has
   /// moved on.
@@ -691,7 +706,7 @@ class TaskIndex extends ChangeNotifier {
           days.isNotEmpty &&
           entry.time.v!.day.isAfter(days.last);
       if (movedOn &&
-          _dirty.contains(entry.id) &&
+          _mine[entry.id] == at &&
           !_awaitingPush.containsKey(entry.id)) {
         _repeatResets.add(entry.id);
       }
@@ -700,6 +715,7 @@ class TaskIndex extends ChangeNotifier {
     final moment = at ?? now;
     final ticked = entry.tickRepeat(at: moment, today: _now(), stamp: now);
     if (!ticked.last) {
+      _mine[entry.id] = moment;
       if (at == null) {
         _repeatResets.add(entry.id);
       } else {
@@ -773,6 +789,8 @@ class TaskIndex extends ChangeNotifier {
       _entries.remove(entry.id);
       _updatedAt.remove(entry.id);
       _dirty.remove(entry.id);
+      if (_mine.remove(entry.id) case final at?) _mine[id] = at;
+      if (_awaitingPush.remove(entry.id) case final at?) _awaitingPush[id] = at;
       final moved = entry.movedTo(
         id: id,
         anchor: entry.anchor,
@@ -830,6 +848,7 @@ class TaskIndex extends ChangeNotifier {
     final awaited = _awaitingPush[id];
     if (awaited != null && remote.ticks.values.contains(awaited)) {
       _awaitingPush.remove(id);
+      _mine.remove(id);
     }
     if (local == null || !_dirty.contains(id)) {
       final merged = local == null ? remote : remote.merge(local);
@@ -879,6 +898,7 @@ class TaskIndex extends ChangeNotifier {
     _dirty.clear();
     _repeatResets.clear();
     _awaitingPush.clear();
+    _mine.clear();
     _cursor = 0;
     _scanned = false;
     _save();

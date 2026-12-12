@@ -689,6 +689,19 @@ void main() {
       expect(a.ticks.keys, ['2026-11-17', '2026-11-18']);
     });
 
+    test('a merge keeps a date skipped past the last tick, whichever side '
+        'merges', () {
+      final skipped = repeating().copyWith(
+        ticks: {'2026-11-17': t1},
+        time: Stamped(
+          TaskTime(DateTime(2026, 11, 20), nine.minute, alert: true),
+          t2,
+        ),
+      );
+      expect(skipped.merge(repeating()).time.v!.day, DateTime(2026, 11, 20));
+      expect(repeating().merge(skipped).time.v!.day, DateTime(2026, 11, 20));
+    });
+
     test('a tick in the note counts once, moves the task on, and empties the '
         'box', () {
       final entry = onLine('Water the plants');
@@ -725,6 +738,9 @@ void main() {
       expect(healed.ticks, {'2026-11-17': olderAt});
       expect(healed.time.v!.day, DateTime(2026, 11, 18));
       expect(index.takeRepeatResets((_) => true), isEmpty);
+      // Read again before the ack: still waiting.
+      reconcile();
+      expect(index.takeRepeatResets((_) => true), isEmpty);
 
       final sent = index.owed.single;
       index.acknowledge(sent.id, sent.updatedAt);
@@ -748,6 +764,49 @@ void main() {
       reconcile();
       expect(index.takeRepeatResets((_) => true), isEmpty);
       expect(index.byId(entry.id)!.ticks, {'2026-11-17': olderAt});
+    });
+
+    test('a device with its own unsent change to a task another device '
+        'ticked leaves the box to that device, as two emptyings of one box '
+        'leave two boxes', () {
+      final entry = onLine('Water the plants');
+      index.update(index.byId(entry.id)!.copyWith(dot: Stamped(true, t1 + 1)));
+      final theirAt = clock.millisecondsSinceEpoch + 20000;
+      index.applyRemote(
+        index
+            .byId(entry.id)!
+            .copyWith(
+              dot: const Stamped(false, 0),
+              doneAt: Stamped(theirAt, theirAt),
+              ticks: {'2026-11-17': theirAt},
+              time: Stamped(
+                TaskTime(DateTime(2026, 11, 18), nine.minute, alert: true),
+                theirAt,
+              ),
+            ),
+        theirAt + 1,
+      );
+      tickInNote('Water the plants');
+      expect(index.byId(entry.id)!.ticks, {'2026-11-17': theirAt});
+      expect(index.takeRepeatResets((_) => true), isEmpty);
+    });
+
+    test('the device that ticked still empties the box after a restart, '
+        'until it sees the box empty', () {
+      final entry = onLine('Water the plants');
+      tickInNote('Water the plants');
+      expect(index.takeRepeatResets((_) => false), isEmpty);
+
+      index = TaskIndex(store, now: () => clock)..load();
+      reconcile();
+      expect(index.takeRepeatResets((_) => true), {entry.id});
+
+      write(doc, '☐ Water the plants');
+      reconcile();
+      index = TaskIndex(store, now: () => clock)..load();
+      write(doc, '☑ Water the plants');
+      reconcile();
+      expect(index.byId(entry.id)!.ticks.length, 2);
     });
 
     test('the last date ticked in the note is done, and unticking it opens '
