@@ -452,20 +452,13 @@ class _Badge extends StatelessWidget {
 /// it on a phone's Home. A click or a tap opens its [StreakCard]; on a
 /// desktop, hovering names it.
 class StreakMark extends StatelessWidget {
-  const StreakMark({
-    super.key,
-    required this.streak,
-    this.inline = false,
-    this.short = false,
-  });
+  const StreakMark({super.key, required this.streak, this.inline = false});
 
   final WritingStreak streak;
 
-  /// A phone's Home header: the flame before the count, at the header's size.
+  /// A phone's Home header: the flame before the bare day count, at the
+  /// header's size. A screen reader still hears [describe].
   final bool inline;
-
-  /// The count without its word, where the header has no room for it.
-  final bool short;
 
   /// The inline mark's flame, the room after it, and its words' style.
   static const double inlineIcon = 14;
@@ -479,9 +472,9 @@ class StreakMark extends StatelessWidget {
   );
 
   /// What the mark says after its flame.
-  static String words(WritingStreak streak, {bool short = false}) {
+  static String words(WritingStreak streak, {bool inline = false}) {
     final days = streak.days;
-    return short
+    return inline
         ? '$days'
         : days == 1
         ? '1 day'
@@ -516,7 +509,7 @@ class StreakMark extends StatelessWidget {
             ),
           );
           final label = Text(
-            words(streak, short: short),
+            words(streak, inline: inline),
             maxLines: 1,
             softWrap: false,
             style: inline
@@ -908,9 +901,8 @@ class AccountAvatar extends StatelessWidget {
         width: extent,
         height: extent,
         alignment: Alignment.center,
-        decoration: const BoxDecoration(
-          shape: BoxShape.circle,
-        ).copyWith(color: palette.controlBackground),
+        decoration: const BoxDecoration(shape: BoxShape.circle)
+            .copyWith(color: palette.controlBackground),
         child: user == null
             ? KapyIcon(
                 KapyIcons.accountCircleOutlined,
@@ -1588,9 +1580,8 @@ class _BarItem extends StatelessWidget {
                   // The pill is a fixed 46 pt, as iOS's tab bar is, and
                   // keeps its labels near their size for the same
                   // reason: past this they no longer fit under the icon.
-                  textScaler: MediaQuery.textScalerOf(
-                    context,
-                  ).clamp(maxScaleFactor: 1.3),
+                  textScaler: MediaQuery.textScalerOf(context)
+                      .clamp(maxScaleFactor: 1.3),
                   style: TextStyle(
                     fontSize: 11.5,
                     height: 14 / 11.5,
