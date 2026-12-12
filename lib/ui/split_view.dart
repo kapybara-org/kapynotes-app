@@ -103,7 +103,10 @@ class _SplitViewState extends State<SplitView> {
   }
 
   @override
-  Widget build(BuildContext context) => KapyMenuPane(child: _panes(context));
+  Widget build(BuildContext context) => KapyMenuPane(
+    left: WindowPane.inset + widget.railWidth,
+    child: _panes(context),
+  );
 
   Widget _panes(BuildContext context) {
     final palette = context.palette;

@@ -19,6 +19,7 @@ import '../data/tags.dart';
 import '../data/task_board.dart';
 import 'compact_icon_button.dart';
 import 'editor/editor_context_menu.dart';
+import 'floating_glass.dart';
 import 'keycap.dart';
 import 'notes_list.dart' show NotesShow;
 import 'settings_dialog.dart' show SettingsIndex, SettingsSection;
@@ -1003,17 +1004,14 @@ class _CommandMenuState extends State<CommandMenu> {
       alignment: Alignment.topCenter,
       child: Padding(
         padding: EdgeInsets.fromLTRB(16, top, 16, 16),
+        // Final M2: 620 wide on the glass a panel read at length takes.
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 720),
-          child: Container(
+          constraints: const BoxConstraints(maxWidth: 620),
+          child: FloatingGlass(
             key: const ValueKey('command-menu'),
-            clipBehavior: Clip.antiAlias,
-            decoration: BoxDecoration(
-              color: palette.menuBackground,
-              border: Border.fromBorderSide(palette.menuEdge),
-              borderRadius: BorderRadius.circular(AppRadii.menu),
-              boxShadow: palette.menuShadow,
-            ),
+            role: GlassRole.read,
+            look: GlassLook.of(context),
+            radius: AppRadii.menu,
             child: Material(
               type: MaterialType.transparency,
               child: Column(
@@ -1284,15 +1282,15 @@ class _CommandMenuState extends State<CommandMenu> {
       color: palette.textPrimary,
     );
     return Container(
-      height: 56,
-      padding: const EdgeInsets.symmetric(horizontal: 18),
+      height: 52,
+      padding: const EdgeInsets.symmetric(horizontal: 16),
       decoration: BoxDecoration(
         border: Border(
           bottom: palette.menuEdge.copyWith(width: AppHairline.of(context)),
         ),
       ),
       child: Row(
-        spacing: 12,
+        spacing: 10,
         children: [
           KapyIcon(
             KapyIcons.searchRounded,
@@ -1794,7 +1792,7 @@ class _CommandMenuState extends State<CommandMenu> {
       ],
     );
     return Container(
-      height: 42,
+      height: 40,
       padding: const EdgeInsets.symmetric(horizontal: 16),
       decoration: BoxDecoration(
         border: Border(
@@ -1802,7 +1800,7 @@ class _CommandMenuState extends State<CommandMenu> {
         ),
       ),
       child: Row(
-        spacing: 16,
+        spacing: 14,
         children: [
           hint('↑↓', 'Move'),
           hint('↵', switch (_lines.elementAtOrNull(_highlight)?.choice) {

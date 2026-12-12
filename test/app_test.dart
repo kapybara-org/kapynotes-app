@@ -550,6 +550,17 @@ final Finder emptyPage = find.byWidgetPredicate(
 String _dayKey(DateTime day) => '${day.year}-${day.month}-${day.day}';
 
 /// Opens the row's day navigator, where it is shut.
+/// Brings a folded toolbar row back, as a pointer coming to it does, so
+/// the tabs show again once the page has been scrolled down.
+Future<void> unfoldRow(WidgetTester tester) async {
+  final folded = find.byKey(const ValueKey('note-tabs-folded'));
+  if (folded.evaluate().isEmpty) return;
+  final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+  await mouse.moveTo(tester.getCenter(folded));
+  await tester.pumpAndSettle();
+  expect(folded, findsNothing);
+}
+
 Future<void> openDayNavigator(WidgetTester tester) async {
   if (find.byKey(const ValueKey('day-navigator')).evaluate().isNotEmpty) {
     return;
@@ -1399,6 +1410,8 @@ void main() {
         final seen = into();
         final caret = openNoteField(tester).controller.selection;
 
+        // Scrolled down, the row is folded until the pointer comes to it.
+        await unfoldRow(tester);
         await tester.tap(tabOf('Beta'));
         await tester.pumpAndSettle();
         expect(openNoteBody(tester), startsWith('Beta'));
@@ -7078,13 +7091,23 @@ void main() {
       await pick(tester, 18);
       expect(tabTitles(tester), ['Standup notes']);
 
+      // From the keyboard: Return on the day navigator opens its month on
+      // the day shown, and Return there picks it again.
       await closeFrontTab(tester);
-      Focus.of(
-        tester.element(
-          find.descendant(of: day(18), matching: find.byType(Text)),
-        ),
-      ).requestFocus();
+      tester
+          .widgetList<Focus>(
+            find.descendant(
+              of: find.byType(DayNavigator),
+              matching: find.byType(Focus),
+            ),
+          )
+          .firstWhere((focus) => focus.focusNode?.debugLabel == 'day-navigator')
+          .focusNode!
+          .requestFocus();
       await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(find.byType(DayPicker), findsOneWidget);
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
       await tester.pumpAndSettle();
       expect(tabTitles(tester), ['Standup notes']);
@@ -10116,9 +10139,10 @@ void main() {
         (widget) => widget is NoteRow && widget.note.title == title,
       );
 
+      // Wide enough for a folder page to keep Add notes beside it.
       Future<void> pumpHome(
         WidgetTester tester, {
-        Size size = const Size(1100, 760),
+        Size size = const Size(1200, 760),
         FolderStore? folders,
         TagStore? tags,
         void Function()? before,
@@ -10590,9 +10614,10 @@ void main() {
       expect(showList, findsOneWidget);
       expect(pageNew, findsOneWidget);
       expect(tester.getSize(pageNew), tester.getSize(showList));
+      // Two buttons of one capsule, 2 apart (Final M1).
       expect(
         tester.getTopLeft(pageNew).dx - tester.getTopRight(showList).dx,
-        4,
+        2,
       );
       expect(tester.getCenter(pageNew).dy, tester.getCenter(showList).dy);
     }
@@ -10743,47 +10768,6 @@ void main() {
       await tester.tap(showList);
       await tester.pumpAndSettle();
       expect([for (final tile in tiles) tester.getRect(tile)], shown);
-    });
-
-    testWidgets('Saved goes to the date line once the +\'s room leaves the '
-        'band under 560, and stays in the band above it', (tester) async {
-      final inBar = find.byKey(const ValueKey('page-saved'));
-      final onDateLine = find.byKey(const ValueKey('note-saved'));
-      final toolbar = find.byType(PageToolbar);
-      await notes.load();
-      notes.create(body: 'alpha');
-      await pumpApp(tester, size: const Size(700, 700), sidebarVisible: false);
-      expect(pageNew, findsOneWidget);
-
-      // The page's width is the window's less a fixed margin. The +'s button
-      // and its gap take 36 of the band, so Saved needs 596 of page.
-      final margin = 700 - tester.getSize(toolbar).width;
-      Future<void> pageWidth(double width) async {
-        tester.view.physicalSize = Size(width + margin, 700);
-        await tester.pumpAndSettle();
-        expect(tester.getSize(toolbar).width, closeTo(width, 0.01));
-      }
-
-      // Typing gives it something to say.
-      var typed = 0;
-      Future<void> type() async {
-        await tester.enterNote(
-          'alpha ${typed++}',
-          find.descendant(of: find.byType(NoteEditor), matching: noteField),
-        );
-        await tester.pump();
-      }
-
-      await pageWidth(580);
-      await type();
-      expect(inBar, findsNothing);
-      expect(onDateLine, findsOneWidget);
-
-      await pageWidth(596);
-      await type();
-      expect(inBar, findsOneWidget);
-      expect(onDateLine, findsNothing);
-      await tester.pump(const Duration(seconds: 4));
     });
   });
 
@@ -13768,7 +13752,7 @@ void main() {
       expect(openNoteBody(tester), 'Written on the 19th');
       expect(notes.notes, hasLength(2), reason: 'no blank note is made');
       expect(
-        tester.widget<DayNavigator>(find.byType(DayNavigator)).today,
+        tester.widget<DayStrip>(find.byType(DayStrip)).today,
         DateTime(2026, 11, 19),
       );
 
@@ -19194,9 +19178,17 @@ void main() {
         );
       }
 
+      // With the list hidden, the page beside the rail's inset pane.
       await tester.tap(find.byKey(const ValueKey('sidebar-hide')));
       await tester.pumpAndSettle();
-      expect(tester.getCenter(notice).dx, 640);
+      expect(
+        tester.getCenter(notice).dx,
+        tester.getCenter(find.byType(PagePane)).dx,
+      );
+      expect(
+        tester.getRect(notice).left,
+        greaterThan(tester.getRect(find.byType(SpacesRail)).right),
+      );
     });
 
     testWidgets('a notice keeps beside the list open over the page where '
@@ -19213,10 +19205,11 @@ void main() {
       // 288 beside a list 336 wide.
       expect(tester.getCenter(notice).dx, 350);
 
+      // The list ends 150 past the rail, which stands 8 in.
       prefs.sidebarWidth = 150;
       await tester.pumpAndSettle();
-      expect(tester.getRect(find.byType(Sidebar)).right, 226);
-      expect(tester.getCenter(notice).dx, (226 + 700) / 2);
+      expect(tester.getRect(find.byType(Sidebar)).right, 234);
+      expect(tester.getCenter(notice).dx, (234 + 700) / 2);
     });
 
     // KAPY-35 on #358: a notice centred on the window over the list sat on

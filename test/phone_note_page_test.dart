@@ -56,7 +56,7 @@ import 'package:kapy_notes/ui/tasks/task_details_sheet.dart' show PhoneTaskPage;
 import 'package:kapy_notes/ui/tasks/tasks_screen.dart';
 import 'package:material_ui/material_ui.dart';
 
-import 'app_test.dart' show MemoryStore, openNoteBody, openNoteField;
+import 'app_test.dart' show MemoryStore, openNoteBody, openNoteField, pickDay;
 import 'kapy_icon_finder.dart';
 import 'notify/fakes.dart' show FakeHost;
 import 'support/note_driver.dart';
@@ -2840,8 +2840,7 @@ void main() {
       expect(openNoteBody(tester), startsWith('Call with Arjun'));
       expect(field(tester).focusNode.hasFocus, isTrue);
 
-      await tester.tap(day(18));
-      await tester.pumpAndSettle();
+      await pickDay(tester, DateTime(2025, 11, 18));
       expect(openNoteBody(tester), startsWith('Standup notes'));
       expect(field(tester).focusNode.hasFocus, isFalse);
     }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));

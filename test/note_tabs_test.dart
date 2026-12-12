@@ -197,7 +197,7 @@ void main() {
     expect(tester.widget<Text>(words).data, ' · Pinned');
     expect(pin, findsNothing);
 
-    await pumpRow(tester, tabs, width: 400);
+    await pumpRow(tester, tabs, width: 380);
     expect(words, findsNothing);
     expect(pin, findsOneWidget);
     expect(tester.getSize(pin).width, lessThanOrEqualTo(16));

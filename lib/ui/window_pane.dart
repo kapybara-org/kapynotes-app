@@ -20,27 +20,33 @@ class WindowPane extends StatelessWidget {
     final palette = context.palette;
     final dark = palette.brightness == Brightness.dark;
     final shape = BorderRadius.circular(radius);
-    return DecoratedBox(
-      position: DecorationPosition.foreground,
-      decoration: BoxDecoration(
-        borderRadius: shape,
-        border: palette.increasedContrast
-            ? Border.all(color: palette.textPrimary, width: 1.5)
-            : null,
-      ),
+    // What the pane holds keeps its own nodes, so a tooltip in the rail
+    // never merges into its neighbours and drops the menus they open from
+    // a screen reader.
+    return Semantics(
+      explicitChildNodes: true,
       child: DecoratedBox(
+        position: DecorationPosition.foreground,
         decoration: BoxDecoration(
           borderRadius: shape,
-          color: palette.sidebarColor,
-          boxShadow: [
-            BoxShadow(
-              color: dark ? const Color(0xB3000000) : const Color(0x1A000000),
-              spreadRadius: 0.5,
-            ),
-            ...dark ? _darkLift : _lightLift,
-          ],
+          border: palette.increasedContrast
+              ? Border.all(color: palette.textPrimary, width: 1.5)
+              : null,
         ),
-        child: ClipRRect(borderRadius: shape, child: child),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            borderRadius: shape,
+            color: palette.sidebarColor,
+            boxShadow: [
+              BoxShadow(
+                color: dark ? const Color(0xB3000000) : const Color(0x1A000000),
+                spreadRadius: 0.5,
+              ),
+              ...dark ? _darkLift : _lightLift,
+            ],
+          ),
+          child: ClipRRect(borderRadius: shape, child: child),
+        ),
       ),
     );
   }

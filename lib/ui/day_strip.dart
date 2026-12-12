@@ -15,6 +15,7 @@ import '../data/note.dart';
 import 'chrome_capsule.dart';
 import 'compact_icon_button.dart';
 import 'context_menu.dart';
+import 'floating_glass.dart';
 import 'notes_grouping.dart';
 import 'sheet_grabber.dart';
 import 'sidebar_timestamp.dart';
@@ -548,13 +549,10 @@ class _DayState extends State<_Day> {
         : Container(
             height: ChromeCapsule.inner,
             padding: const EdgeInsets.symmetric(horizontal: 10),
-            decoration: BoxDecoration(
-              color: filled
-                  ? palette.controlBackground
-                  : _hovered
-                  ? palette.hoverWash
-                  : null,
-              borderRadius: BorderRadius.circular(ChromeCapsule.inner / 2),
+            decoration: ChromeCapsule.innerFill(
+              context,
+              selected: filled,
+              hovered: _hovered,
             ),
             child: Stack(
               alignment: Alignment.center,
@@ -728,6 +726,9 @@ class _DayPickerState extends State<DayPicker> {
           : (FontWeight.w400, palette.textTertiary);
       return TextButton(
         key: ValueKey('day-month-${_date(day)}'),
+        // The keyboard starts on the day shown, so Return picks it again
+        // and the arrows go from there.
+        autofocus: filled && !sheet,
         onPressed: () => widget.onPicked(day),
         style: ButtonStyle(
           fixedSize: WidgetStatePropertyAll(
@@ -887,21 +888,18 @@ class _DayPickerState extends State<DayPicker> {
         _page(step == BackForwardStep.back ? -1 : 1);
         return true;
       },
-      child: Material(
-        color: palette.surfaceBackground,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(AppRadii.control),
-          side: BorderSide(
-            color: palette.controlBorder,
-            width: AppHairline.of(context),
-          ),
-        ),
-        clipBehavior: Clip.antiAlias,
-        child: Padding(
-          padding: const EdgeInsets.all(12),
-          child: SizedBox(
-            width: 7 * 32 + 6 * 4,
-            child: BackForwardSlide(child: grid),
+      child: FloatingGlass(
+        role: GlassRole.thick,
+        look: GlassLook.of(context),
+        radius: 18,
+        child: Material(
+          type: MaterialType.transparency,
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: SizedBox(
+              width: 7 * 32 + 6 * 4,
+              child: BackForwardSlide(child: grid),
+            ),
           ),
         ),
       ),
@@ -1265,7 +1263,12 @@ class _DayNavigatorState extends State<DayNavigator> {
               picked: day == widget.picked,
               filled: day == shown,
               count: counts[day] ?? 0,
-              onTap: () => _pick(day),
+              // A day clicked is where the click was going: the keyboard
+              // goes back to the page, and the navigator closes behind it.
+              onTap: () {
+                _pick(day);
+                _focus.unfocus();
+              },
             ),
           arrow(
             'day-nav-forward',
@@ -1432,13 +1435,10 @@ class _MonthButtonState extends State<_MonthButton> {
             child: Container(
               height: ChromeCapsule.inner,
               padding: const EdgeInsets.only(left: 8, right: 6),
-              decoration: BoxDecoration(
-                color: widget.open
-                    ? palette.controlBackground
-                    : _lit
-                    ? palette.hoverWash
-                    : null,
-                borderRadius: BorderRadius.circular(ChromeCapsule.inner / 2),
+              decoration: ChromeCapsule.innerFill(
+                context,
+                selected: widget.open,
+                hovered: _lit,
               ),
               child: Row(
                 mainAxisSize: MainAxisSize.min,

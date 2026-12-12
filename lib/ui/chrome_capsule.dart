@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/platform.dart';
 import '../core/theme.dart';
+import 'floating_glass.dart';
 
 /// What a capsule in the window's toolbar row is (Liquid Glass, Final M1).
 enum CapsuleRole {
@@ -16,9 +17,10 @@ enum CapsuleRole {
   selected,
 }
 
-/// A capsule of the toolbar row, as [role] draws it: in today's solid
-/// colours with the Read me's soft lift, and under Increase Contrast with a
-/// 1.5 outline in the text colour.
+/// A capsule of the toolbar row, as [role] draws it in [FloatingGlass]: glass
+/// on macOS and iPadOS 26 and later, today's solid colours with the Read
+/// me's soft lift elsewhere and under Reduce Transparency, and under Increase
+/// Contrast solid with a 1.5 outline in the text colour.
 class ChromeCapsule extends StatelessWidget {
   const ChromeCapsule({
     super.key,
@@ -38,48 +40,63 @@ class ChromeCapsule extends StatelessWidget {
   /// finger.
   static double get inner => AppPlatform.hasPointer ? 28 : 44;
 
-  @override
-  Widget build(BuildContext context) {
+  /// What marks the open tab, the day shown or the open month inside a
+  /// group, with [selected], or one under the pointer, with [hovered]: on
+  /// glass, a lit chip (the board's inner selection) or a faint wash; solid,
+  /// the control fill or the hover wash. Null for neither.
+  static BoxDecoration? innerFill(
+    BuildContext context, {
+    required bool selected,
+    required bool hovered,
+  }) {
+    if (!selected && !hovered) return null;
     final palette = context.palette;
-    final height = outer;
     final dark = palette.brightness == Brightness.dark;
-    final shape = BorderRadius.circular(height / 2);
-    final lifted = role != CapsuleRole.selected;
-    return Container(
-      height: height,
-      padding: padding,
-      decoration: BoxDecoration(
+    final shape = BorderRadius.circular(inner / 2);
+    if (GlassLook.of(context) != GlassLook.glass) {
+      return BoxDecoration(
+        color: selected ? palette.controlBackground : palette.hoverWash,
         borderRadius: shape,
-        color: role == CapsuleRole.selected
-            ? palette.controlBackground
-            : palette.cardBackground,
-        border: palette.increasedContrast && lifted
-            ? Border.all(color: palette.textPrimary, width: 1.5)
-            : null,
-        boxShadow: lifted
-            ? [
-                BoxShadow(
-                  color: dark
-                      ? const Color(0xB3000000)
-                      : const Color(0x1A000000),
-                  spreadRadius: 0.5,
-                ),
-                ...dark ? _darkLift : _lightLift,
-              ]
-            : null,
-      ),
-      child: child,
+      );
+    }
+    if (!selected) {
+      return BoxDecoration(
+        color: dark ? const Color(0x12FFFFFF) : const Color(0x0E000000),
+        borderRadius: shape,
+      );
+    }
+    return BoxDecoration(
+      color: dark ? const Color(0x24FFFFFF) : const Color(0xE6FFFFFF),
+      borderRadius: shape,
+      boxShadow: dark
+          ? const [
+              BoxShadow(
+                offset: Offset(0, 1),
+                blurRadius: 3,
+                color: Color(0x4D000000),
+              ),
+            ]
+          : const [
+              BoxShadow(color: Color(0x0F000000), spreadRadius: 0.5),
+              BoxShadow(
+                offset: Offset(0, 1),
+                blurRadius: 3,
+                color: Color(0x1A000000),
+              ),
+            ],
     );
   }
 
-  static const _lightLift = [
-    BoxShadow(offset: Offset(0, 8), blurRadius: 24, color: Color(0x1F000000)),
-  ];
-
-  static const _darkLift = [
-    BoxShadow(offset: Offset(0, 12), blurRadius: 32, color: Color(0x80000000)),
-    BoxShadow(offset: Offset(0, 1), blurRadius: 3, color: Color(0x66000000)),
-  ];
+  @override
+  Widget build(BuildContext context) => FloatingGlass(
+    role: switch (role) {
+      CapsuleRole.group => GlassRole.bar,
+      CapsuleRole.raised => GlassRole.thick,
+      CapsuleRole.selected => GlassRole.selected,
+    },
+    look: GlassLook.of(context),
+    child: Container(height: outer, padding: padding, child: child),
+  );
 }
 
 /// A 32 × 28 icon button inside a capsule, its hover a capsule fill; 44 × 44
@@ -145,14 +162,18 @@ class _CapsuleButtonState extends State<CapsuleButton> {
               width: CapsuleButton.width,
               height: ChromeCapsule.inner,
               alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: widget.selected
-                    ? palette.tonalBackground
-                    : _lit && onPressed != null
-                    ? palette.hoverWash
-                    : null,
-                borderRadius: BorderRadius.circular(ChromeCapsule.inner / 2),
-              ),
+              decoration: widget.selected
+                  ? BoxDecoration(
+                      color: palette.tonalBackground,
+                      borderRadius: BorderRadius.circular(
+                        ChromeCapsule.inner / 2,
+                      ),
+                    )
+                  : ChromeCapsule.innerFill(
+                      context,
+                      selected: false,
+                      hovered: _lit && onPressed != null,
+                    ),
               child: KapyIcon(
                 widget.icon,
                 size: 17,

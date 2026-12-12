@@ -1,11 +1,11 @@
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
-/// Whether iOS's Reduce Transparency is on, which Flutter does not report.
+/// Whether Reduce Transparency is on, which Flutter does not report.
 ///
-/// The platform answers on this channel and calls back each time the
-/// setting changes, so glass turns solid while the app is open. Everywhere
-/// else nothing answers, and this stays false.
+/// iOS and macOS answer on this channel and call back each time the setting
+/// changes, so glass turns solid while the app is open. Everywhere else
+/// nothing answers, and this stays false.
 class SystemTransparency extends ValueNotifier<bool> {
   SystemTransparency() : super(false);
 

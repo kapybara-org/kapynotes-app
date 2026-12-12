@@ -8,10 +8,9 @@ import 'package:material_ui/material_ui.dart';
 
 import '../test_fonts.dart';
 
-/// The notice in a desktop popover never ends on a lone "will.": the board
-/// sets "reminder. Your other devices still will." on one line, with 12 px
-/// between the words and the box's edge, and Linux's own sentence carries
-/// "still will." down together. Real fonts, since the wrap is the
+/// The notice in a desktop popover never ends on a lone "will.": in M4's
+/// popover "still will." goes down together, with 12 px between the words
+/// and the box's edge, on Linux's own sentence too. Real fonts, since the wrap is the
 /// point.
 void main() {
   setUpAll(loadTestFonts);
@@ -64,10 +63,9 @@ void main() {
             .top;
       }
 
+      // M4's popover holds 320 inside its 18 sides, so the sentence breaks
+      // again, and "still will." goes down together.
       expect(top('still'), top('will.'));
-      if (device != ReminderDevice.linux) {
-        expect(top('reminder.'), top('will.'));
-      }
       final notice = tester.getRect(find.byType(ReminderNotice));
       expect(notice.right - tester.getRect(finder).right, 12);
     });

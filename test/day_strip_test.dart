@@ -206,6 +206,13 @@ void main() {
     await tap(tester, day(18));
     expect(picks.last.$1, DateTime(2026, 11, 18));
     expect(picks.last.$2, ['wed']);
+    // A day clicked is where the click was going: the keyboard goes back
+    // to the page, and the navigator closes behind it.
+    await tester.pump(DayNavigator.closeDelay);
+    await tester.pumpAndSettle();
+    expect(open, findsNothing);
+
+    await tap(tester, date);
     expect(day(17), findsOneWidget, reason: 'the picked day is in the middle');
     await tap(tester, find.byKey(const ValueKey('day-nav-forward')));
     await tap(tester, find.byKey(const ValueKey('day-nav-forward')));

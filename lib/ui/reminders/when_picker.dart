@@ -8,6 +8,7 @@ import '../../core/region_time.dart';
 import '../../core/theme.dart';
 import '../day_strip.dart';
 import '../editor/editor_context_menu.dart';
+import '../floating_glass.dart';
 import '../floating_surface.dart';
 import '../notes_grouping.dart';
 import '../settings_rows.dart';
@@ -792,22 +793,21 @@ class _WhenPickerState extends State<WhenPicker> {
       child: FocusScope(
         child: DefaultTextStyle(
           style: FloatingSurface.textStyle(context),
-          child: Container(
+          child: FloatingGlass(
             key: const ValueKey('when-popover'),
-            width: 356,
-            padding: const EdgeInsets.fromLTRB(18, 16, 18, 18),
-            decoration: BoxDecoration(
-              color: palette.cardBackground,
-              borderRadius: BorderRadius.circular(AppRadii.menu),
-              border: Border.fromBorderSide(palette.menuEdge),
-              boxShadow: palette.menuShadow,
-            ),
-            child: InkLayer(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                spacing: 14,
-                children: parts,
+            role: GlassRole.thick,
+            look: GlassLook.of(context),
+            radius: AppRadii.menu,
+            child: Container(
+              width: 356,
+              padding: const EdgeInsets.fromLTRB(18, 16, 18, 18),
+              child: InkLayer(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  spacing: 14,
+                  children: parts,
+                ),
               ),
             ),
           ),

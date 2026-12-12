@@ -1027,13 +1027,10 @@ class _TabChipState extends State<_TabChip> {
                         Center(
                           child: Container(
                             height: _TabChip.chipHeight,
-                            decoration: BoxDecoration(
-                              color: active
-                                  ? palette.controlBackground
-                                  : palette.hoverWash,
-                              borderRadius: BorderRadius.circular(
-                                _TabChip.chipHeight / 2,
-                              ),
+                            decoration: ChromeCapsule.innerFill(
+                              context,
+                              selected: active,
+                              hovered: hovered,
                             ),
                           ),
                         ),

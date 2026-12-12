@@ -19,6 +19,7 @@ class MainFlutterWindow: NSWindow {
   private var appleImportChannel: FlutterMethodChannel?
   private var fileMenu: FileMenu?
   private var contrastChannel: FlutterMethodChannel?
+  private var reduceTransparencyChannel: FlutterMethodChannel?
   private var updaterChannel: FlutterMethodChannel?
   private var toolRunnerChannel: FlutterMethodChannel?
   private var permissionsChannel: FlutterMethodChannel?
@@ -107,6 +108,9 @@ class MainFlutterWindow: NSWindow {
     )
     fileMenu = FileMenu(messenger: flutterViewController.engine.binaryMessenger)
     contrastChannel = ContrastSetting.register(
+      with: flutterViewController.engine.binaryMessenger
+    )
+    reduceTransparencyChannel = ReduceTransparency.register(
       with: flutterViewController.engine.binaryMessenger
     )
     updaterChannel = AppUpdater.register(
