@@ -8,6 +8,7 @@ import '../crdt/crdt.dart';
 import '../data/note_attachment.dart';
 import '../data/note.dart';
 import '../data/notes_store.dart';
+import '../data/onboarding.dart';
 import '../data/tombstone.dart';
 import 'aead.dart';
 import 'doc_store.dart';
@@ -1224,6 +1225,11 @@ class SyncService extends ChangeNotifier implements RemoteCaretSource {
       final record = _docs.get(current.id);
       if (record == null || (record.offline && !record.seeded)) {
         if (!_caughtUp.contains(spaceId)) continue;
+        if (_welcomesSomebodyBack(current, spaceId)) {
+          if (record != null) _docs.remove(current.id);
+          _notes.delete(current.id);
+          continue;
+        }
         _seed(current, spaceId, record);
       } else {
         _reconcileInto(record, current, spaceId);
@@ -1278,6 +1284,17 @@ class SyncService extends ChangeNotifier implements RemoteCaretSource {
   /// nothing, and its first letter sends it whole, with whatever it was
   /// filed under meanwhile. A note the server has, emptied, still goes.
   bool _holdsBack(Note note) => note.isBlank && _docs.neverSent(note.id);
+
+  /// The welcome note is for somebody starting. A copy this device made
+  /// before it signed in to an account that already has notes, or had them
+  /// once, is asked only now, when that account's own notes have been read to
+  /// the end and the server still has never had this one: until then it waits
+  /// here unsent, like any new note. It goes from this device rather than up,
+  /// so no account gathers one per device. Typed into, it is their note.
+  bool _welcomesSomebodyBack(Note note, String spaceId) =>
+      spaceId == _keyring.personal?.id &&
+      _state.cursorFor(spaceId) > 0 &&
+      Onboarding.isUntouchedWelcome(note);
 
   Future<void> _uploadThenReconcile(Note note) async {
     final images = _images;
