@@ -4,6 +4,7 @@ import 'package:kapy_notes/data/note.dart';
 import 'package:kapy_notes/data/note_days.dart';
 import 'package:kapy_notes/data/stamped.dart';
 import 'package:kapy_notes/data/task_index.dart';
+import 'package:kapy_notes/data/task_repeat.dart';
 import 'package:kapy_notes/notify/reminder.dart';
 import 'package:kapy_notes/notify/reminder_source.dart';
 
@@ -61,12 +62,99 @@ void main() {
     }
   }
 
-  List<Reminder> read() => readReminders(
+  List<Reminder> read({DateTime? today}) => readReminders(
     noteTimes: days.times,
     tasks: index.entries,
     noteOf: (id) => notes[id],
     docOf: (id) => docs[id],
+    today: today ?? DateTime(2026, 11, 30),
   );
+
+  /// Gives [noteId]'s one task [rule], on [on] at 16:00.
+  void repeatTask(String noteId, TaskRepeat rule, {DateTime? on}) {
+    final entry = index.entries.singleWhere((e) => e.noteId == noteId);
+    index.update(
+      entry.copyWith(
+        time: Stamped(TaskTime(on ?? rule.start, 16 * 60, alert: true), 1),
+        repeat: Stamped(rule, 1),
+      ),
+    );
+  }
+
+  group('a repeating task', () {
+    test('reminds of its next 8 dates, each with an id of its own', () {
+      note('a', 'Home\n☐ Water the plants');
+      repeatTask('a', TaskRepeat.daily(day));
+      final reminders = read();
+      expect(reminders, hasLength(repeatReminders));
+      expect(reminders.first.day, day);
+      expect(reminders.last.day, DateTime(2026, 12, 8));
+      expect({for (final r in reminders) r.id}, hasLength(repeatReminders));
+      expect(
+        reminders.every((r) => r.recordId == reminders.first.recordId),
+        isTrue,
+      );
+      expect(reminders.first.tap.recordId, reminders.first.recordId);
+    });
+
+    test('a date moved off the rule rings, then the rule\'s', () {
+      note('a', 'Team\n☐ Send the report');
+      repeatTask(
+        'a',
+        TaskRepeat.weekly(DateTime(2026, 12, 4)),
+        on: DateTime(2026, 12, 3),
+      );
+      expect(
+        [for (final r in read().take(3)) r.day],
+        [DateTime(2026, 12, 3), DateTime(2026, 12, 4), DateTime(2026, 12, 11)],
+      );
+    });
+
+    test('an overdue one rings from today, and none rings past its end', () {
+      note('a', 'Home\n☐ Water the plants');
+      repeatTask(
+        'a',
+        TaskRepeat(
+          every: RepeatEvery.day,
+          start: DateTime(2026, 11, 20),
+          endsOn: DateTime(2026, 12, 2),
+        ),
+      );
+      expect(
+        [for (final r in read(today: DateTime(2026, 11, 30))) r.day],
+        [DateTime(2026, 11, 30), DateTime(2026, 12, 1), DateTime(2026, 12, 2)],
+      );
+    });
+
+    test('ticked, its date goes and the others keep their ids', () {
+      note('a', 'Home\n☐ Water the plants');
+      repeatTask('a', TaskRepeat.daily(day));
+      final before = {for (final r in read()) r.id};
+      final entry = index.entries.single;
+      final ticked = entry.tickRepeat(
+        at: 5,
+        today: DateTime(2026, 11, 30),
+        stamp: 2,
+      );
+      index.update(ticked.entry);
+      final after = {for (final r in read()) r.id};
+      final gone = before.difference(after);
+      expect(gone, hasLength(1));
+      expect(after.difference(before), hasLength(1));
+      expect(
+        gone.single,
+        reminderId(ReminderKind.task, '${entry.id}:2026-12-01'),
+      );
+    });
+
+    test('a one-off keeps the id it always had', () {
+      note('a', 'Errands\n☐ Call the bank');
+      timeTasks('a', 15 * 60);
+      final reminder = read().single;
+      expect(reminder.repeats, isFalse);
+      expect(reminder.id, reminderId(ReminderKind.task, reminder.recordId));
+    });
+  });
 
   test("a note's reminder shows its name and the first line under it", () {
     note('a', '# Trip to Goa\n\n- Pack the charger\nBook a cab');

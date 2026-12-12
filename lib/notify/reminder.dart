@@ -16,6 +16,10 @@ const int reminderWindow = 60;
 /// and Windows while the app keeps the schedule itself).
 const Duration lateReminderReach = Duration(hours: 12);
 
+/// The most dates of one repeating task held at once, so a daily task
+/// can't take the window: a week and a day of them, topped up on every pass.
+const int repeatReminders = 8;
+
 /// What a reminder from a hidden note says in place of its name and words.
 const String hiddenReminderTitle = 'Reminder';
 const String hiddenReminderBody = 'From a hidden note';
@@ -36,6 +40,7 @@ class Reminder {
     required this.minute,
     required this.title,
     required this.body,
+    this.repeats = false,
   });
 
   final ReminderKind kind;
@@ -56,9 +61,14 @@ class Reminder {
   final String title;
   final String body;
 
+  /// One date of a repeating task's: each date is a reminder of its own,
+  /// so a tick or Skip cancels that date alone.
+  final bool repeats;
+
   /// The system's id for it, the same on every pass and every device, so a
   /// pass replaces or cancels what an earlier one handed over.
-  int get id => reminderId(kind, recordId);
+  int get id =>
+      reminderId(kind, repeats ? '$recordId:${dayKey(day)}' : recordId);
 
   /// This one going off, at this day and minute. A reminder moved to another
   /// time is another going off, and shows again.
@@ -84,6 +94,7 @@ class Reminder {
     'minute': minute,
     'title': title,
     'body': body,
+    if (repeats) 'repeats': true,
   };
 
   /// Null for anything this build did not write.
@@ -97,7 +108,9 @@ class Reminder {
     final minute = raw['minute'];
     final title = raw['title'];
     final body = raw['body'];
+    final repeats = raw['repeats'] ?? false;
     if (kind == null ||
+        repeats is! bool ||
         recordId is! String ||
         noteId is! String ||
         day == null ||
@@ -116,6 +129,7 @@ class Reminder {
       minute: minute,
       title: title,
       body: body,
+      repeats: repeats,
     );
   }
 
@@ -123,12 +137,13 @@ class Reminder {
   bool operator ==(Object other) =>
       other is Reminder &&
       other.key == key &&
+      other.repeats == repeats &&
       other.noteId == noteId &&
       other.title == title &&
       other.body == body;
 
   @override
-  int get hashCode => Object.hash(key, noteId, title, body);
+  int get hashCode => Object.hash(key, repeats, noteId, title, body);
 }
 
 /// [kind] and [recordId] as a notification id: FNV-1a over both, kept to 31

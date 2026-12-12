@@ -2,6 +2,7 @@ import 'package:clock/clock.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/core/region_time.dart';
+import 'package:kapy_notes/data/note_days.dart';
 import 'package:kapy_notes/notify/reminder.dart';
 import 'package:kapy_notes/notify/reminder_scheduler.dart';
 
@@ -73,6 +74,51 @@ void main() {
       expect(
         host.pending[reminderId(ReminderKind.note, 'n0')]!.at,
         DateTime.utc(2026, 12, 1, 4, 30),
+      );
+    });
+
+    test('a tick cancels exactly its date, and daily tasks share the '
+        'window', () async {
+      Reminder date(String id, int day) => Reminder(
+        kind: ReminderKind.task,
+        recordId: id,
+        noteId: 'n',
+        day: DateTime(2026, 12, day),
+        minute: 600,
+        title: 'Water the plants',
+        body: 'Home',
+        repeats: true,
+      );
+      reminders = [
+        for (var t = 0; t < 9; t++)
+          for (var d = 1; d <= repeatReminders; d++) date('t$t', d),
+      ];
+      final s = scheduler();
+      await s.refresh();
+      expect(host.pending, hasLength(reminderWindow));
+      expect(
+        host.pending.containsKey(
+          reminderId(ReminderKind.task, 't8:2026-12-01'),
+        ),
+        isTrue,
+      );
+
+      reminders = [
+        for (var d = 2; d <= repeatReminders + 1; d++) date('t0', d),
+        for (var t = 1; t < 9; t++)
+          for (var d = 1; d <= repeatReminders; d++) date('t$t', d),
+      ];
+      host.scheduled.clear();
+      host.cancelled.clear();
+      await s.refresh();
+      s.dispose();
+      expect(
+        host.cancelled,
+        contains(reminderId(ReminderKind.task, 't0:2026-12-01')),
+      );
+      expect(
+        host.scheduled,
+        isNot(contains(reminderId(ReminderKind.task, 't0:2026-12-02'))),
       );
     });
 
@@ -392,6 +438,54 @@ void main() {
         s.dispose();
       });
     });
+  });
+
+  test('a time a clock change skips rings an hour later, and one it repeats '
+      'rings once, in whatever zone the device is in', () {
+    // In zones without clock changes every slot is its own wall time; run
+    // with TZ=America/New_York or TZ=Europe/London to cross both changes.
+    for (
+      var day = DateTime(2027, 1, 1);
+      day.year == 2027;
+      day = DateTime(day.year, day.month, day.day + 1)
+    ) {
+      for (var minute = 0; minute < minutesInDay; minute += 30) {
+        final at = localInstant(day, minute);
+        final wall = at.hour * 60 + at.minute;
+        expect([at.year, at.month, at.day], [day.year, day.month, day.day]);
+        // Exactly the time, or an hour on when the clock skipped it.
+        expect(
+          wall == minute || wall == minute + 60,
+          isTrue,
+          reason: '$day $minute -> $at',
+        );
+        if (wall != minute) {
+          expect(
+            localInstant(day, minute + 60).isAtSameMomentAs(at),
+            isTrue,
+            reason: 'a skipped $minute rings with the hour after it',
+          );
+        }
+      }
+    }
+  });
+
+  test('a repeating task\'s dates are reminders of their own, and the plan '
+      'keeps them so', () {
+    Reminder date(int day) => Reminder(
+      kind: ReminderKind.task,
+      recordId: 't',
+      noteId: 'n',
+      day: DateTime(2026, 12, day),
+      minute: 540,
+      title: 'Water the plants',
+      body: 'Home',
+      repeats: true,
+    );
+    expect(date(1).id, isNot(date(2).id));
+    expect(date(1).id, reminderId(ReminderKind.task, 't:2026-12-01'));
+    expect(Reminder.fromJson(date(1).toJson()), date(1));
+    expect(Reminder.fromJson({...date(1).toJson(), 'repeats': 'yes'}), isNull);
   });
 
   test('ids are stable, positive and differ between a note and a task', () {

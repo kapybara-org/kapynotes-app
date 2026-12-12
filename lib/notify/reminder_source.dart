@@ -2,6 +2,7 @@ import '../crdt/note_doc.dart';
 import '../data/note.dart';
 import '../data/task_index.dart';
 import '../data/task_lines.dart';
+import '../data/task_repeat.dart';
 import 'reminder.dart';
 
 /// The longest a notification's body runs before it is cut.
@@ -16,6 +17,10 @@ final RegExp _lineMarker = RegExp(r'^(#{1,6}\s+|[-*+]\s+(\[[ xX]\]\s+)?)');
 /// or dismissed reminds of nothing either. A hidden note's reminder says only
 /// that it comes from a hidden note.
 ///
+/// A repeating task reminds of its date and the rule's dates after it, or
+/// of the rule's from [today] once its date has passed: up to
+/// [repeatReminders] of them, and none past its end.
+///
 /// A task whose line [docOf] cannot find, because its note's document is not
 /// read yet or the line went before the record caught up, is left out until
 /// it can be.
@@ -25,7 +30,9 @@ List<Reminder> readReminders({
   required Iterable<TaskEntry> tasks,
   required Note? Function(String noteId) noteOf,
   required NoteDoc? Function(String noteId) docOf,
+  DateTime? today,
 }) {
+  final from = dateOnlyOf(today ?? DateTime.now());
   final reminders = <Reminder>[];
   for (final reminder in noteTimes) {
     if (!reminder.alert) continue;
@@ -56,23 +63,42 @@ List<Reminder> readReminders({
     if (index < 0 || lines[index].done) continue;
     final line = lines[index];
     final words = text.substring(line.textStart, line.end).trim();
-    reminders.add(
-      Reminder(
-        kind: ReminderKind.task,
-        recordId: task.id,
-        noteId: note.id,
-        day: time.day,
-        minute: time.minute,
-        title: note.isHidden
-            ? hiddenReminderTitle
-            : words.isEmpty
-            ? note.title
-            : words,
-        body: note.isHidden ? hiddenReminderBody : note.title,
-      ),
-    );
+    final rule = task.repeating;
+    final days = rule == null ? [time.day] : _datesOf(rule, time.day, from);
+    for (final day in days) {
+      reminders.add(
+        Reminder(
+          kind: ReminderKind.task,
+          recordId: task.id,
+          noteId: note.id,
+          day: day,
+          minute: time.minute,
+          title: note.isHidden
+              ? hiddenReminderTitle
+              : words.isEmpty
+              ? note.title
+              : words,
+          body: note.isHidden ? hiddenReminderBody : note.title,
+          repeats: rule != null,
+        ),
+      );
+    }
   }
   return reminders;
+}
+
+/// A repeating task's dates: its own, which may be a date moved off the
+/// rule, then the rule's; from [today] once its own has passed.
+List<DateTime> _datesOf(TaskRepeat rule, DateTime own, DateTime today) {
+  final out = <DateTime>[];
+  for (
+    var day = own.isBefore(today) ? rule.onOrAfter(today) : own;
+    day != null && out.length < repeatReminders;
+    day = rule.nextAfter(day)
+  ) {
+    out.add(day);
+  }
+  return out;
 }
 
 Note? _live(Note? note) =>
