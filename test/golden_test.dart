@@ -2459,6 +2459,44 @@ void main() {
         await matches('notes_home');
       });
 
+      // Liquid Glass P1 on an iPhone with iOS 26: the bar and its + as
+      // glass over the list, shrunk once the list is scrolled down, and
+      // under Increase Contrast solid with an outline. Older iOS, Android
+      // and Reduce Transparency are the solid bar of every other golden.
+      if (phone == 'iphone') {
+        for (final (look, contrast, shrunk) in const [
+          ('glass', false, false),
+          ('glass_shrunk', false, true),
+          ('contrast', true, false),
+        ]) {
+          testWidgets('phone notes home, $look bar, $name', (tester) async {
+            AppPlatform.debugIOSVersionOverride = 26;
+            addTearDown(() => AppPlatform.debugIOSVersionOverride = null);
+            if (contrast) {
+              tester.platformDispatcher.accessibilityFeaturesTestValue =
+                  const FakeAccessibilityFeatures(highContrast: true);
+              addTearDown(
+                tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+              );
+            }
+            await pumpPhone(tester);
+            await tapAndSettle(tester, 'note-back');
+            if (shrunk) {
+              await tester.drag(
+                find.byType(Scrollable).hitTestable().first,
+                const Offset(0, -120),
+              );
+              await tester.pumpAndSettle();
+              expect(
+                find.byKey(const ValueKey('phone-bar-shrunk')),
+                findsOneWidget,
+              );
+            }
+            await matches('notes_home_${look}_bar');
+          });
+        }
+      }
+
       if (phone == 'iphone') {
         testWidgets('phone note rows with what they hold, $name', (
           tester,

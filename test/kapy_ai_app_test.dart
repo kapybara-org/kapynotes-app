@@ -27,6 +27,7 @@ import 'package:kapy_notes/sync/sync_state.dart';
 import 'package:kapy_notes/ui/billing/pro_sheet.dart';
 import 'package:kapy_notes/ui/compact_icon_button.dart';
 import 'package:kapy_notes/ui/editor/note_field.dart';
+import 'package:kapy_notes/ui/floating_glass.dart';
 import 'package:kapy_notes/ui/kapy_ai/kapy_ai_parts.dart' show kapyDeviceWord;
 import 'package:kapy_notes/ui/kapy_ai/kapy_ai_picker.dart';
 import 'package:kapy_notes/ui/kapy_ai/kapy_ai_panel.dart';
@@ -3009,11 +3010,11 @@ void main() {
       );
       expect(
         tester
-            .widget<Material>(
-              find.descendant(of: plus, matching: find.byType(Material)).first,
+            .widget<FloatingGlass>(
+              find.descendant(of: plus, matching: find.byType(FloatingGlass)),
             )
-            .color,
-        tester.element(plus).palette.accentFill,
+            .role,
+        GlassRole.accent,
       );
 
       ai.calls.clear();
