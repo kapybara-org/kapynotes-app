@@ -210,6 +210,16 @@ void main() {
     // The menu's route cancels the press it opens under, and the live
     // binding hands that cancel to its finder printer unless device pointer
     // events reach the app.
+    final diagClock = Stopwatch()..start();
+    void diag(String what) {
+      final f = FocusManager.instance.primaryFocus;
+      final field = find.byKey(const ValueKey('tasks-add-field'));
+      // ignore: avoid_print
+      print('DIAG ${diagClock.elapsedMilliseconds}ms $what focus=${f?.debugLabel ?? f?.runtimeType} '
+          'inset=${tester.view.viewInsets.bottom} field=${field.evaluate().length} '
+          'hit=${field.hitTestable().evaluate().length}');
+    }
+    FocusManager.instance.addListener(() => diag('focus'));
     binding.shouldPropagateDevicePointerEvents = true;
     final row = find
         .byWidgetPredicate(
@@ -238,7 +248,13 @@ void main() {
     final field = find.byKey(const ValueKey('tasks-add-field'));
     expect(field, findsNothing, reason: 'a phone adds from the +, not a row');
     // On Tasks a tap on the + adds a task.
+    diag('before +');
     await tap('phone-new');
+    diag('after +');
+    for (var i = 0; i < 60; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+      diag('frame $i');
+    }
     await settleKeyboard(tester, up: true);
     expect(field, findsOneWidget);
     await shot('add-over-keyboard');
