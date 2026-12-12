@@ -166,7 +166,7 @@ class KapyIcons {
   );
   static const chevronUpRounded = KapyIconData(
     0xE0E4,
-    HugeIcons.strokeRoundedArrowUp01,
+    HugeIcons.strokeRoundedArrowUp02,
   );
   static const cutRounded = KapyIconData(
     0xE0E5,
@@ -597,7 +597,7 @@ class KapyIcons {
   );
   static const arrowUpRounded = KapyIconData(
     0xE10A,
-    HugeIcons.strokeRoundedArrowUp01,
+    HugeIcons.strokeRoundedArrowUp02,
   );
   static const arrowRounded = KapyIconData(
     0xE080,
