@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/platform.dart';
 import '../../core/theme.dart';
 import '../../data/blob_store.dart';
 import '../../data/note_attachment.dart';
@@ -559,7 +560,7 @@ class _TaskEditorState extends State<TaskEditor> {
     final tick = editable
         ? () => unawaited(widget.tasks.setDone(item, done: !done))
         : null;
-    final size = widget.phone ? 44.0 : 28.0;
+    final size = widget.phone || !AppPlatform.hasPointer ? 44.0 : 28.0;
     return Semantics(
       checked: done,
       label: item.words,

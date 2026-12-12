@@ -863,6 +863,26 @@ void main() {
       await settle(tester);
     });
 
+    testWidgets('on a touch screen laid out as a window, a task opens in '
+        'its Task sheet, its box 44 pt to tap as the rows\' are', (
+      tester,
+    ) async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
+      await setUpTasks(tester, 'Errands\n☐ Book flights');
+      await pumpScreen(tester);
+      await tester.tap(nameIn(tasks.read().open.first.id, 'Book flights'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('task-sheet')), findsOneWidget);
+      expect(
+        tester.getSize(find.byKey(const ValueKey('task-box'))),
+        const Size.square(44),
+      );
+      await tester.tap(find.byKey(const ValueKey('task-done')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('task-sheet')), findsNothing);
+      await settle(tester);
+    });
+
     testWidgets('a note shared to view only keeps Do now in the panel', (
       tester,
     ) async {
