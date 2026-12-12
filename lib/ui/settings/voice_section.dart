@@ -316,7 +316,7 @@ extension _VoiceSection on _SettingsDialogState {
     required String value,
     required VoidCallback onPressed,
     String? about,
-    bool changed = false,
+    VoidCallback? reset,
     Key? buttonKey,
     List<String> keywords = const [],
   }) => AppPlatform.isAndroid
@@ -327,7 +327,7 @@ extension _VoiceSection on _SettingsDialogState {
           about: about,
           keywords: keywords,
           value: value,
-          changed: changed,
+          reset: reset,
           onTap: onPressed,
         )
       : _picker(
@@ -335,7 +335,7 @@ extension _VoiceSection on _SettingsDialogState {
           title,
           value: value,
           about: about,
-          changed: changed,
+          reset: reset,
           buttonKey: buttonKey,
           keywords: keywords,
           onPressed: onPressed,
@@ -601,7 +601,11 @@ extension _VoiceSection on _SettingsDialogState {
             value: AppPlatform.isIOS && prefs.language == null
                 ? 'Detect'
                 : language,
-            changed: prefs.language != null,
+            reset: _resetTo<String?>(
+              prefs.language,
+              null,
+              (language) => prefs.language = language,
+            ),
             onPressed: () => unawaited(_pickSpeechLanguage(prefs)),
             buttonKey: const ValueKey('voice-language-menu'),
             keywords: [
@@ -731,7 +735,6 @@ extension _VoiceSection on _SettingsDialogState {
                 : null,
             value: prefs.summarize,
             onChanged: (value) => prefs.summarize = value,
-            byDefault: true,
             keywords: ['summarise', 'summarize', 'recording', 'voice note'],
           ),
           if (deviceSummariesPossible)
@@ -818,7 +821,11 @@ extension _VoiceSection on _SettingsDialogState {
             about: 'What a summary should focus on',
             keywords: ['prompt', 'instructions', 'focus', 'summary style'],
             value: prefs.summaryInstruction == null ? 'Default' : 'Your own',
-            changed: prefs.summaryInstruction != null,
+            reset: _resetTo<String?>(
+              prefs.summaryInstruction,
+              null,
+              (instruction) => prefs.summaryInstruction = instruction,
+            ),
             control: AppPlatform.isAndroid
                 ? null
                 : SettingsValue(

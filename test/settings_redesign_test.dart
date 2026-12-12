@@ -21,6 +21,7 @@ import 'package:kapy_notes/speech/cloud_access.dart';
 import 'package:kapy_notes/speech/summarizer.dart';
 import 'package:kapy_notes/speech/transcriber.dart';
 import 'package:kapy_notes/ui/hidden_notes_gate.dart';
+import 'package:kapy_notes/ui/kapy_ai/kapy_ai_settings.dart';
 import 'package:kapy_notes/ui/settings_dialog.dart';
 import 'package:kapy_notes/ui/settings_rows.dart';
 import 'package:material_ui/material_ui.dart';
@@ -112,8 +113,11 @@ Future<void> _open(
   CloudAccess? cloudAccess,
   NoteNamer? namer,
   KapyAi? kapyAi,
+  bool asSheet = false,
 }) async {
-  tester.view.physicalSize = const Size(1000, 820);
+  tester.view.physicalSize = asSheet
+      ? const Size(390, 844)
+      : const Size(1000, 820);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
   await tester.pumpWidget(
@@ -131,6 +135,7 @@ Future<void> _open(
           namer: namer,
           kapyAi: kapyAi,
           section: section,
+          asSheet: asSheet,
         ),
       ),
     ),
@@ -195,6 +200,7 @@ void main() {
       WidgetTester tester,
       String microphone, {
       KapyAi? kapyAi,
+      bool asSheet = false,
     }) async {
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .setMockMethodCallHandler(
@@ -211,7 +217,12 @@ void main() {
         () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
             .setMockMethodCallHandler(channel, null),
       );
-      await _open(tester, section: SettingsSection.general, kapyAi: kapyAi);
+      await _open(
+        tester,
+        section: asSheet ? null : SettingsSection.general,
+        kapyAi: kapyAi,
+        asSheet: asSheet,
+      );
     }
 
     final action = find.byKey(const ValueKey('suggestion-microphone-action'));
@@ -234,6 +245,60 @@ void main() {
     ) async {
       await openWith(tester, 'denied');
       expect(action, findsOneWidget);
+    });
+
+    testWidgets("General's count points to the suggestion's row, and both go "
+        'once the microphone is allowed', (tester) async {
+      await openWith(tester, 'denied');
+      final general = find.byKey(const ValueKey('settings-section-general'));
+      final row = find.byKey(const ValueKey('suggestion-microphone'));
+      final dot = find.byKey(const ValueKey('settings-attention-dot'));
+      expect(
+        find.descendant(of: general, matching: find.text('1')),
+        findsOneWidget,
+      );
+      expect(find.descendant(of: row, matching: dot), findsOneWidget);
+
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(
+            channel,
+            (call) async => {
+              'microphone': 'allowed',
+              'speechRecognition': 'allowed',
+              'camera': 'allowed',
+              'reminders': 'allowed',
+              'appleNotes': 'allowed',
+            },
+          );
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pumpAndSettle();
+      expect(row, findsNothing);
+      expect(dot, findsNothing);
+      expect(
+        find.descendant(of: general, matching: find.text('1')),
+        findsNothing,
+      );
+    });
+
+    testWidgets("on a phone's list the suggestion carries the dot itself, and "
+        'General, which no longer holds it, counts nothing', (tester) async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
+      await openWith(tester, 'denied', asSheet: true);
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('suggestion-microphone')),
+          matching: find.byKey(const ValueKey('settings-attention-dot')),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('settings-section-general')),
+          matching: find.text('1'),
+        ),
+        findsNothing,
+      );
     });
 
     testWidgets('× hides it for good, and General stops counting it', (
@@ -345,48 +410,137 @@ void main() {
   });
 
   group('a setting off its default', () {
-    final dot = find.byKey(const ValueKey('settings-changed-dot'));
-    Finder dotIn(Finder of) => find.descendant(of: of, matching: dot);
-    Finder section(String name) =>
-        find.byKey(ValueKey('settings-section-$name'));
+    final reset = find.byKey(const ValueKey('settings-reset'));
+    final dot = find.byKey(const ValueKey('settings-attention-dot'));
+    Finder resetIn(String row) =>
+        find.descendant(of: find.byKey(ValueKey(row)), matching: reset);
 
-    testWidgets('is marked in the sidebar and in search, and nowhere at its '
-        'default', (tester) async {
-      await _open(tester, section: SettingsSection.general);
-      expect(dot, findsNothing);
-
+    testWidgets('shows its own ↺ on its row and no dot in the list, and ↺ '
+        'puts the default back', (tester) async {
       prefs.theme = AppTheme.graphite;
-      await tester.pumpAndSettle();
-      expect(dotIn(section('appearance')), findsOneWidget);
-      expect(dotIn(section('general')), findsNothing);
+      prefs.markdownEnabled = false;
+      prefs.numberSystem = NumberSystem.indian;
+      await _open(tester, section: SettingsSection.appearance);
+      expect(dot, findsNothing);
+      expect(resetIn('theme-setting'), findsOneWidget);
+      expect(resetIn('mode-setting'), findsNothing);
 
+      await tester.tap(resetIn('theme-setting'));
+      await tester.pumpAndSettle();
+      expect(prefs.theme, AppTheme.riverbank);
+      expect(reset, findsNothing);
+
+      // A switch off its default gets the same ↺, which flips it back.
+      await tester.tap(find.byKey(const ValueKey('settings-section-notes')));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(resetIn('markdown-toggle'));
+      await tester.tap(resetIn('markdown-toggle'));
+      await tester.pumpAndSettle();
+      expect(prefs.markdownEnabled, isTrue);
+      expect(resetIn('markdown-toggle'), findsNothing);
+
+      // A choice put back from General leaves nothing marked anywhere.
+      await tester.tap(find.byKey(const ValueKey('settings-section-general')));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(resetIn('number-format-setting'));
+      await tester.tap(resetIn('number-format-setting'));
+      await tester.pumpAndSettle();
+      expect(prefs.numberSystem, NumberSystem.auto);
+      expect(reset, findsNothing);
+      expect(dot, findsNothing);
+    });
+
+    testWidgets('is not marked in search results', (tester) async {
+      prefs.theme = AppTheme.graphite;
+      await _open(tester, section: SettingsSection.general);
       await tester.enterText(
         find.byKey(const ValueKey('settings-search')),
         'Theme',
       );
       await tester.pumpAndSettle();
-      expect(
-        dotIn(
-          find.byKey(const ValueKey('settings-search-result-theme-setting')),
-        ),
-        findsOneWidget,
+      final result = find.byKey(
+        const ValueKey('settings-search-result-theme-setting'),
       );
-
-      prefs.theme = AppTheme.riverbank;
-      await tester.pumpAndSettle();
+      expect(result, findsOneWidget);
+      expect(find.descendant(of: result, matching: reset), findsNothing);
       expect(dot, findsNothing);
     });
 
-    testWidgets('is marked on a shortcut given other keys', (tester) async {
+    testWidgets('a choice about what leaves the device has no ↺, so turning '
+        'sharing off never looks like something to undo', (tester) async {
+      prefs.shareUsageCounts = false;
+      await _open(tester, section: SettingsSection.privacy);
+      final row = find.byKey(const ValueKey('share-usage-counts'));
+      await tester.ensureVisible(row);
+      expect(find.descendant(of: row, matching: reset), findsNothing);
+    });
+
+    testWidgets('a shortcut given other keys keeps its own reset, and its '
+        'section no dot', (tester) async {
       ShortcutPrefs(store)
         ..load()
         ..clear(ShortcutAction.toggleResults);
       await _open(tester, section: SettingsSection.shortcuts);
-      expect(
-        dotIn(find.byKey(const ValueKey('shortcut-row-toggleResults'))),
-        findsOneWidget,
+      expect(resetIn('shortcut-row-toggleResults'), findsOneWidget);
+      expect(dot, findsNothing);
+    });
+  });
+
+  group('what needs you', () {
+    final dot = find.byKey(const ValueKey('settings-attention-dot'));
+    Finder dotIn(Finder of) => find.descendant(of: of, matching: dot);
+    Finder section(String name) =>
+        find.byKey(ValueKey('settings-section-$name'));
+    final keyRow = find.byKey(
+      ValueKey(kapyAccountRowId(KapyAccountKind.openRouter)),
+    );
+
+    KapyAccountState openRouter(KapyAccountStatus status) => KapyAccountState(
+      kind: KapyAccountKind.openRouter,
+      status: status,
+      detail: 'sk-or-1234',
+    );
+
+    testWidgets('a key that stopped working puts a dot beside Kapy AI and on '
+        'its row, and both go once it works again', (tester) async {
+      final wasAvailable = kapyAiAvailable;
+      kapyAiAvailable = true;
+      addTearDown(() => kapyAiAvailable = wasAvailable);
+      final ai = FakeKapyAi(accountList: [openRouter(KapyAccountStatus.error)]);
+      await _open(tester, section: SettingsSection.general, kapyAi: ai);
+      expect(dotIn(section('kapyAi')), findsOneWidget);
+      expect(dot, findsOneWidget);
+
+      await tester.tap(section('kapyAi'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(keyRow);
+      expect(dotIn(keyRow), findsOneWidget);
+
+      ai.set(accounts: [openRouter(KapyAccountStatus.connected)]);
+      await tester.pumpAndSettle();
+      expect(dot, findsNothing);
+    });
+
+    testWidgets('a key never added, or Codex signed out on this computer, '
+        'needs nothing', (tester) async {
+      final wasAvailable = kapyAiAvailable;
+      kapyAiAvailable = true;
+      addTearDown(() => kapyAiAvailable = wasAvailable);
+      await _open(
+        tester,
+        section: SettingsSection.kapyAi,
+        kapyAi: FakeKapyAi(
+          accountList: [
+            openRouter(KapyAccountStatus.notConnected),
+            const KapyAccountState(
+              kind: KapyAccountKind.codex,
+              status: KapyAccountStatus.error,
+              trouble: KapyToolTrouble.signedOut,
+            ),
+          ],
+        ),
       );
-      expect(dotIn(section('shortcuts')), findsOneWidget);
+      expect(dot, findsNothing);
     });
   });
 

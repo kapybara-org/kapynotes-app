@@ -74,6 +74,23 @@ void main() {
     });
   });
 
+  // KAP-859: the streak card marks the last 7 days.
+  test('knows which of the last 7 days were written on, today last', () {
+    final streak = WritingStreak.from({100, 102, 103, 106}, today: 106);
+    expect(streak.days, 1);
+    expect(streak.week, [true, false, true, true, false, false, true]);
+    expect(streak.lastSeven, streak.week);
+    expect(const WritingStreak(days: 3, wroteToday: false).lastSeven, [
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      false,
+    ], reason: 'by hand, the run itself');
+  });
+
   group('a day', () {
     test('runs from midnight to midnight', () {
       final today = WritingStreak.dayOf(DateTime(2026, 9, 11));

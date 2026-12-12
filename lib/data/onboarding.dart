@@ -85,7 +85,11 @@ class Onboarding {
   /// Whether the library is nothing but the welcome note, exactly as it was
   /// written. Nobody has used the app yet, so a widget tap counts it as empty.
   static bool holdsOnlyWelcome(NotesStore notes) =>
-      notes.notes.length == 1 && notes.notes.single.body == welcomeNoteBody;
+      notes.notes.length == 1 && isUntouchedWelcome(notes.notes.single);
+
+  /// Whether [note] is the welcome note exactly as it was written. Once
+  /// somebody has typed into it, it is their note.
+  static bool isUntouchedWelcome(Note note) => note.body == welcomeNoteBody;
 
   /// The welcome note as it stands, made again if it was edited or deleted.
   ///

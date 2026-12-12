@@ -180,6 +180,21 @@ Future<Uint8List?> openSealedToPublicKey(
   Uint8List recipientPrivate,
   Uint8List recipientPublic,
 ) async {
+  final key = await openSealedPayload(
+    sealed,
+    recipientPrivate,
+    recipientPublic,
+  );
+  return key != null && key.length == keyLength ? key : null;
+}
+
+/// [openSealedToPublicKey] for a payload of any length, such as a linked
+/// device's grant, which [sealToPublicKey] seals the same way.
+Future<Uint8List?> openSealedPayload(
+  SealedToPublicKey sealed,
+  Uint8List recipientPrivate,
+  Uint8List recipientPublic,
+) async {
   final own = await _x25519.newKeyPairFromSeed(recipientPrivate);
   final under = await _agree(
     own: own,
@@ -187,7 +202,7 @@ Future<Uint8List?> openSealedToPublicKey(
     ephemeralPublic: sealed.ephemeralPublic,
     recipientPublic: recipientPublic,
   );
-  final key = await openBytes(
+  return openBytes(
     SealedBox(
       cipherText: sealed.wrapped,
       nonce: sealed.nonce,
@@ -195,5 +210,4 @@ Future<Uint8List?> openSealedToPublicKey(
     ),
     under,
   );
-  return key != null && key.length == keyLength ? key : null;
 }

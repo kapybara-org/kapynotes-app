@@ -79,8 +79,8 @@ void main() {
         final tops = [for (final key in order) _top(tester, key)];
         expect(tops, orderedEquals([...tops]..sort()), reason: '$order');
         expect(_key('day-date-day-2026-11-17'), findsNothing);
-        expect(find.text('Earlier in November'), findsOneWidget);
-        expect(find.text('Earlier in 2026'), findsOneWidget);
+        expect(find.text('November 2026'), findsOneWidget);
+        expect(find.text('Earlier this year'), findsOneWidget);
         expect(find.text('Earlier years'), findsOneWidget);
         expect(find.byType(RecapRailLine), findsNothing);
         expect(find.byType(RecapNode), findsNothing);
@@ -150,8 +150,8 @@ void main() {
         final tops = [for (final key in order) _top(tester, key)];
         expect(tops, orderedEquals([...tops]..sort()), reason: '$order');
         expect(_key('recap-heading-day-2026-11-17'), findsNothing);
-        expect(find.text('Earlier in November'), findsOneWidget);
-        expect(find.text('Earlier in 2026'), findsOneWidget);
+        expect(find.text('November 2026'), findsOneWidget);
+        expect(find.text('Earlier this year'), findsOneWidget);
         expect(find.text('Earlier years'), findsOneWidget);
 
         final today = find.descendant(

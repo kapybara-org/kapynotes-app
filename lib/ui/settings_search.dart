@@ -28,7 +28,6 @@ class SettingsSearchEntry<S> {
     this.keywords = const [],
     this.description,
     this.value,
-    this.changed = false,
     this.elsewhere,
   });
 
@@ -56,9 +55,6 @@ class SettingsSearchEntry<S> {
 
   /// What it is set to, in a word, shown at the end of a result.
   final String? value;
-
-  /// Whether it is off its default.
-  final bool changed;
 
   /// Where a setting that is not in settings lives instead — "In a voice
   /// note's player". Such a result says so and goes nowhere.
@@ -480,11 +476,7 @@ class _ResultRow extends StatelessWidget {
         builder: (context, box) => Row(
           children: [
             Expanded(
-              child: SettingsRowCopy(
-                title: entry.title,
-                subtitle: place,
-                changed: entry.changed,
-              ),
+              child: SettingsRowCopy(title: entry.title, subtitle: place),
             ),
             if (value != null && value.isNotEmpty) ...[
               const SizedBox(width: 12),
