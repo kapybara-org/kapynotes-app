@@ -2181,8 +2181,12 @@ class _Composer extends StatelessWidget {
                     children: [
                       when,
                       const SizedBox(width: 6),
-                      picker(200),
-                      const Spacer(),
+                      Expanded(
+                        child: Align(
+                          alignment: AlignmentDirectional.centerStart,
+                          child: picker(200),
+                        ),
+                      ),
                       add,
                     ],
                   ),

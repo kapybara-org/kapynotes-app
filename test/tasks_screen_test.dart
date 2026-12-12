@@ -1949,6 +1949,47 @@ void main() {
     });
   });
 
+  for (final width in [400.0, 520.0]) {
+    testWidgets('the window composer at $width wide, with a time and a long '
+        'note, keeps ↵ Add inside its card at the right end, and the note '
+        'its full 200 where there is room', (tester) async {
+      const title = 'Weekly planning with the design and product teams';
+      await setUpTasks(tester, '$title\n☐ One');
+      await pumpScreen(tester, size: Size(width, 800), textScale: 1.5);
+      addFocus.requestFocus();
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const ValueKey('tasks-add-field')),
+        'Pack',
+      );
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('tasks-note-picker')));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find
+            .byKey(ValueKey('task-note-choice-${notes.allNotes.first.id}'))
+            .last,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('tasks-add-when')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('when-save')).first);
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      final row = tester.getRect(find.byKey(const ValueKey('tasks-add-row')));
+      final add = tester.getRect(
+        find.byKey(const ValueKey('tasks-add-button')),
+      );
+      expect(add.right, row.right - 8);
+      final picker = tester.getRect(
+        find.byKey(const ValueKey('tasks-note-picker')),
+      );
+      if (width == 520) expect(picker.width, 200);
+      await settle(tester);
+    });
+  }
+
   group('on a phone', () {
     setUp(() => AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS);
 
