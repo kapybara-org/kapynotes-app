@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
@@ -1396,6 +1397,55 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('task-menu-Mark done')), findsOne);
       expect(find.byKey(const ValueKey('task-menu-Do now')), findsNothing);
+    });
+
+    testWidgets(
+      'on a touch screen laid out as a window, an iPad or a phone '
+      'on its side, a long press opens a row\'s or a card\'s menu and each '
+      'box is 44 pt to tap',
+      (tester) async {
+        AppPlatform.debugTargetPlatformOverride = defaultTargetPlatform;
+        await setUpTasks(tester, errands);
+        await pumpScreen(tester, size: const Size(874, 402));
+        Finder menu(String entry) => find.byKey(ValueKey('task-menu-$entry'));
+        await tester.longPress(find.byKey(const ValueKey('tasks-pair-right')));
+        await tester.pumpAndSettle();
+        await tester.tap(menu('Add to Up next'));
+        await settle(tester);
+        expect(item('Book flights').dotted, isTrue);
+
+        final rent = find.text('Pay the rent');
+        await tester.ensureVisible(rent);
+        await tester.pumpAndSettle();
+        expect(tester.getSize(box('Pay the rent')), const Size.square(44));
+        await tester.longPress(rent);
+        await tester.pumpAndSettle();
+        expect(menu('Remove…'), findsOneWidget);
+        await tester.tap(menu('Do now'));
+        await settle(tester);
+        expect(item('Pay the rent').doNow, isTrue);
+      },
+      variant: TargetPlatformVariant({
+        TargetPlatform.iOS,
+        TargetPlatform.android,
+      }),
+    );
+
+    testWidgets('with a pointer a long press opens no menu, and the box keeps '
+        'its 20 pt', (tester) async {
+      await setUpTasks(tester, errands);
+      await pumpScreen(tester, size: const Size(874, 402));
+      final rent = find.text('Pay the rent');
+      await tester.ensureVisible(rent);
+      await tester.pumpAndSettle();
+      expect(tester.getSize(box('Pay the rent')).width, 20);
+      await tester.longPress(rent);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('task-menu-Remove…')), findsNothing);
+      await tester.longPress(find.byKey(const ValueKey('tasks-pair-right')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('task-menu-Do now')), findsNothing);
+      await settle(tester);
     });
 
     testWidgets('the menu reads out to screen readers as actions', (
