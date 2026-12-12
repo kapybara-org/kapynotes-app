@@ -178,6 +178,15 @@ typedef NoteTaskTimes = ({
   Map<String, TaskTime> Function(String noteId) of,
 });
 
+/// Which of a note's open tasks repeat, by [wordsDigest] of their words, as
+/// [NoteTaskTimes.changes] tells; and [tick], which ticks one the person
+/// ticked in the note through the one tick and says so, true when it did,
+/// so its box is left empty.
+typedef NoteTaskRepeats = ({
+  Set<String> Function(String noteId) of,
+  bool Function(BuildContext context, String noteId, String digest) tick,
+});
+
 /// The note surface: one syntax-coloured text field with each line's live
 /// result at the end of that line, or on a phone in a column beside it.
 ///
@@ -263,6 +272,7 @@ class NoteEditor extends StatefulWidget {
     this.now,
     this.displayTime,
     this.taskTimes,
+    this.taskRepeats,
   });
 
   final String noteId;
@@ -518,6 +528,10 @@ class NoteEditor extends StatefulWidget {
   /// it: the note's text and what syncs stay as they are.
   final NoteTaskTimes? taskTimes;
 
+  /// Which tasks repeat, each drawn with the repeat mark after its time,
+  /// and the tick a repeating task's box takes.
+  final NoteTaskRepeats? taskRepeats;
+
   /// Kapy peeks once after both typing and caret activity have been quiet for
   /// this long. A new activity starts a fresh one-shot wait.
   static const kapyPeekIdleDelay = Duration(seconds: 5);
@@ -673,6 +687,12 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
   /// The times [NoteEditor.taskTimes] gives this note, by the digest of each
   /// task's words.
   Map<String, TaskTime> _taskTimes = const {};
+
+  /// The digests of this note's tasks that repeat.
+  Set<String> _taskRepeats = const {};
+
+  /// The digest of each timed line's words, by line, beside [_lineTimes].
+  Map<int, String> _lineDigests = const {};
 
   /// The time each task line shows, by line, for [_lineTimesText] and
   /// [_lineTimesFrom].
@@ -885,6 +905,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     _isEmpty = initialText.isEmpty;
     _evaluate();
     _taskTimes = widget.taskTimes?.of(widget.noteId) ?? const {};
+    _taskRepeats = widget.taskRepeats?.of(widget.noteId) ?? const {};
     widget.taskTimes?.changes.addListener(_onTaskTimes);
     WidgetsBinding.instance.addObserver(this);
     // Opening a shared note is being in it, before anything is typed.
@@ -919,6 +940,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
       oldWidget.taskTimes?.changes.removeListener(_onTaskTimes);
       widget.taskTimes?.changes.addListener(_onTaskTimes);
       _taskTimes = widget.taskTimes?.of(widget.noteId) ?? const {};
+      _taskRepeats = widget.taskRepeats?.of(widget.noteId) ?? const {};
     }
     if (oldWidget.writingFont != widget.writingFont) {
       _controller.writingFont = widget.writingFont;
@@ -5720,6 +5742,14 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
                   ),
           );
     final task = _markdownTaskAt(field, event.position, offset);
+    if (!widget.readOnly &&
+        task != null &&
+        !task.checked &&
+        _tickedRepeat(task.box)) {
+      _focusNode.requestFocus();
+      _celebrateCheck(field, event.position);
+      return;
+    }
     if (!widget.readOnly && task != null) {
       _nextInsertedFormats = const {};
       _controller.value = toggleMarkdownTask(unmoved, task.box);
@@ -5734,6 +5764,11 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
         uncheckedPrefix,
         checkboxStart,
       );
+      if (wasUnchecked && _tickedRepeat(checkboxStart)) {
+        _focusNode.requestFocus();
+        _celebrateCheck(field, event.position);
+        return;
+      }
       _controller.value = toggleCheckboxAt(unmoved, checkboxStart);
       _focusNode.requestFocus();
       // Only on the way in. Unticking something is a correction, and a
@@ -7713,6 +7748,23 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     _totalLeavesOut = evaluation.totalLeavesOut;
   }
 
+  /// Whether the task whose box is at [offset] repeats, and was ticked
+  /// through the one tick: its box stays empty and its time moves on.
+  bool _tickedRepeat(int offset) {
+    final repeats = widget.taskRepeats;
+    if (repeats == null || _taskRepeats.isEmpty) return false;
+    final text = _controller.text;
+    for (final line in taskLines(text)) {
+      if (offset < line.start || offset > line.textStart) continue;
+      final digest = wordsDigest(
+        text.substring(line.textStart, line.end).trim(),
+      );
+      if (!_taskRepeats.contains(digest)) return false;
+      return repeats.tick(context, widget.noteId, digest);
+    }
+    return false;
+  }
+
   /// Draws the times again when the tasks' times change, and only then: the
   /// tasks also tell of every edit to the notes.
   void _onTaskTimes() {
@@ -7729,8 +7781,14 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
 
   void _readTaskTimes() {
     final times = widget.taskTimes?.of(widget.noteId) ?? const {};
-    if (mapEquals(times, _taskTimes)) return;
-    setState(() => _taskTimes = times);
+    final repeats = widget.taskRepeats?.of(widget.noteId) ?? const {};
+    if (mapEquals(times, _taskTimes) && setEquals(repeats, _taskRepeats)) {
+      return;
+    }
+    setState(() {
+      _taskTimes = times;
+      _taskRepeats = repeats;
+    });
   }
 
   /// The time each task line shows, by line. A task whose words were just
@@ -7750,6 +7808,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
         before != text &&
         '\n'.allMatches(before).length == '\n'.allMatches(text).length;
     final timed = <int, TaskTime>{};
+    final digests = <int, String>{};
     if (times.isNotEmpty) {
       var line = 0;
       var at = 0;
@@ -7758,13 +7817,19 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
         line += '\n'.allMatches(text.substring(at, task.start)).length;
         at = task.start;
         final words = text.substring(task.textStart, task.end).trim();
-        final time =
-            times[wordsDigest(words)] ?? (sameLines ? kept[line] : null);
-        if (time != null) timed[line] = time;
+        final digest = wordsDigest(words);
+        final time = times[digest] ?? (sameLines ? kept[line] : null);
+        if (time != null) {
+          timed[line] = time;
+          digests[line] = times.containsKey(digest)
+              ? digest
+              : _lineDigests[line] ?? digest;
+        }
       }
     }
     _lineTimesText = text;
     _lineTimesFrom = times;
+    _lineDigests = digests;
     return _lineTimes = timed;
   }
 
@@ -7791,8 +7856,13 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
       textScaler: scaler,
       maxLines: 1,
     )..layout();
-    final bell = time.alert ? scaler.scale(drawn.fontSize ?? 16) : 0.0;
-    final width = painter.width + (time.alert ? bell + _bellGap : 0);
+    final glyph = scaler.scale(drawn.fontSize ?? 16);
+    final bell = time.alert ? glyph : 0.0;
+    final repeats = _taskRepeats.contains(_lineDigests[line]);
+    final width =
+        painter.width +
+        (time.alert ? bell + _bellGap : 0) +
+        (repeats ? glyph + _bellGap : 0);
     painter.dispose();
     final words = Text(
       text,
@@ -7804,18 +7874,29 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     );
     return (
       child: IgnorePointer(
-        child: time.alert
+        child: time.alert || repeats
             ? Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  KapyIcon(
-                    ReminderIcons.bell,
-                    key: ValueKey('task-time-bell-$line'),
-                    size: bell,
-                    color: ink,
-                  ),
-                  const SizedBox(width: _bellGap),
+                  if (time.alert) ...[
+                    KapyIcon(
+                      ReminderIcons.bell,
+                      key: ValueKey('task-time-bell-$line'),
+                      size: bell,
+                      color: ink,
+                    ),
+                    const SizedBox(width: _bellGap),
+                  ],
                   words,
+                  if (repeats) ...[
+                    const SizedBox(width: _bellGap),
+                    KapyIcon(
+                      ReminderIcons.repeat,
+                      key: ValueKey('task-time-repeat-$line'),
+                      size: glyph,
+                      color: ink,
+                    ),
+                  ],
                 ],
               )
             : words,

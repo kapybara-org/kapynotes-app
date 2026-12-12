@@ -3,12 +3,14 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/region_time.dart';
 import 'package:kapy_notes/core/theme.dart';
+import 'package:kapy_notes/data/task_repeat.dart';
 import 'package:kapy_notes/ui/reminders/reminder_notices.dart';
 import 'package:kapy_notes/ui/reminders/when_picker.dart';
 import 'package:kapy_notes/ui/settings_rows.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../kapy_icon_finder.dart';
+import '../test_fonts.dart';
 
 /// Wed 19 Nov 2025, 8:00; the note's own day is Fri 21.
 final morning = DateTime(2025, 11, 19, 8);
@@ -39,6 +41,8 @@ Future<Calls> pumpWhen(
   bool dated = true,
   DateTime Function()? now,
   Widget? notice,
+  TaskRepeat? repeat,
+  bool atRepeat = false,
 }) async {
   RegionTime.current.value = RegionTime(
     firstWeekday: firstWeekday,
@@ -69,6 +73,8 @@ Future<Calls> pumpWhen(
             opensAt: opensAt,
             phone: phone,
             notice: notice,
+            repeat: repeat,
+            atRepeat: atRepeat,
             onSave: (choice) {
               calls.saved.add(choice);
               calls.order.add('save');
@@ -212,6 +218,7 @@ void main() {
           minute: 1080,
           alert: true,
           title: null,
+          repeat: null,
         ));
       }, variant: variant);
 
@@ -337,6 +344,7 @@ void main() {
           minute: 900,
           alert: true,
           title: 'Call the bank',
+          repeat: null,
         ));
       }, variant: variant);
 
@@ -381,6 +389,7 @@ void main() {
           minute: 23 * 60,
           alert: true,
           title: 'Write up the day',
+          repeat: null,
         ));
       }, variant: variant);
 
@@ -415,6 +424,7 @@ void main() {
           minute: 9 * 60,
           alert: false,
           title: 'Notes from standup',
+          repeat: null,
         ));
       }, variant: variant);
 
@@ -467,6 +477,7 @@ void main() {
           minute: 1080,
           alert: false,
           title: 'Plan the offsite',
+          repeat: null,
         ));
       }, variant: variant);
 
@@ -741,5 +752,243 @@ void main() {
       expect(calls.cancelled, 1);
       expect(calls.asked, 0);
     }, variant: desktop);
+  });
+
+  group('Repeat', () {
+    const repeatRow = ValueKey('when-repeat');
+    final iOS = TargetPlatformVariant.only(TargetPlatform.iOS);
+    final macOS = TargetPlatformVariant.only(TargetPlatform.macOS);
+
+    Future<void> tapKey(WidgetTester tester, String key) async {
+      await tester.tap(find.byKey(ValueKey(key)));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('a task has a Repeat row reading Never; a note has none', (
+      tester,
+    ) async {
+      await pumpWhen(tester, kind: WhenFor.note);
+      expect(find.byKey(repeatRow), findsNothing);
+      await pumpWhen(tester, kind: WhenFor.task);
+      expect(find.byKey(repeatRow), findsOneWidget);
+      expect(find.text('Never'), findsOneWidget);
+    }, variant: iOS);
+
+    testWidgets('its page names the choices after the day picked, and a '
+        'choice says what will happen on the button', (tester) async {
+      final calls = await pumpWhen(tester, kind: WhenFor.task);
+      await tester.tap(find.byKey(repeatRow));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('repeat-page')), findsOneWidget);
+      for (final words in [
+        'Never',
+        'Every day',
+        'Every weekday',
+        'Every week on Friday',
+        'Every month on the 21st',
+        'Every year on 21 November',
+        'Custom…',
+      ]) {
+        expect(find.text(words), findsOneWidget, reason: words);
+      }
+      await tapKey(tester, 'repeat-day');
+      expect(find.byKey(const ValueKey('repeat-page')), findsNothing);
+      expect(find.text('Every day'), findsOneWidget);
+      expect(find.text('Remind me every day at 9:00'), findsOneWidget);
+      await tester.tap(find.byKey(saveButton));
+      await tester.pump();
+      expect(calls.saved.single.repeat, TaskRepeat.daily(friday));
+      expect(calls.saved.single.day, friday);
+    }, variant: iOS);
+
+    testWidgets('a preset follows a new day, since When changes the series', (
+      tester,
+    ) async {
+      final calls = await pumpWhen(tester, kind: WhenFor.task);
+      await tester.tap(find.byKey(repeatRow));
+      await tester.pumpAndSettle();
+      await tapKey(tester, 'repeat-week');
+      expect(find.text('Every Friday'), findsOneWidget);
+      await tester.tap(find.byKey(day(thursday)));
+      await tester.pump();
+      expect(find.text('Every Thursday'), findsOneWidget);
+      await tester.tap(find.byKey(saveButton));
+      await tester.pump();
+      final rule = calls.saved.single.repeat!;
+      expect(rule.days, [DateTime.thursday]);
+      expect(rule.start, thursday);
+    }, variant: iOS);
+
+    testWidgets('Custom: every 2 weeks on Monday and Friday, its chips read '
+        'in full, and the summary says it all', (tester) async {
+      final calls = await pumpWhen(tester, kind: WhenFor.task);
+      await tester.tap(find.byKey(repeatRow));
+      await tester.pumpAndSettle();
+      await tapKey(tester, 'repeat-custom');
+      expect(find.byKey(const ValueKey('repeat-custom-page')), findsOneWidget);
+      await tapKey(tester, 'repeat-interval-more');
+      expect(
+        tester.getSemantics(find.byKey(const ValueKey('repeat-weekday-1'))),
+        isSemantics(label: 'Monday', isButton: true, hasTapAction: true),
+      );
+      await tapKey(tester, 'repeat-weekday-1');
+      expect(
+        tester.widget<Text>(find.byKey(const ValueKey('repeat-summary'))).data,
+        'Every 2 weeks on Monday and Friday',
+      );
+      // One day always stays picked.
+      await tapKey(tester, 'repeat-weekday-1');
+      await tapKey(tester, 'repeat-weekday-5');
+      expect(
+        tester.widget<Text>(find.byKey(const ValueKey('repeat-summary'))).data,
+        'Every 2 weeks on Friday',
+      );
+      await tapKey(tester, 'repeat-ends-After');
+      expect(
+        tester.widget<Text>(find.byKey(const ValueKey('repeat-summary'))).data,
+        'Every 2 weeks on Friday, 5 times',
+      );
+      await tapKey(tester, 'repeat-done');
+      expect(find.text('Every 2 weeks on Friday'), findsOneWidget);
+      await tester.tap(find.byKey(saveButton));
+      await tester.pump();
+      final rule = calls.saved.single.repeat!;
+      expect(rule.interval, 2);
+      expect(rule.endsAfter, 5);
+    }, variant: iOS);
+
+    testWidgets('a custom week without the day picked starts on its first '
+        'date, and says so', (tester) async {
+      final calls = await pumpWhen(
+        tester,
+        kind: WhenFor.task,
+        repeat: TaskRepeat(
+          every: RepeatEvery.week,
+          days: [DateTime.monday],
+          start: friday,
+        ),
+      );
+      expect(lineText(tester), 'First on Mon 24 Nov');
+      await tester.tap(find.byKey(saveButton));
+      await tester.pump();
+      expect(calls.saved.single.day, DateTime(2025, 11, 24));
+    }, variant: iOS);
+
+    testWidgets('opened at Repeat, a phone shows its page', (tester) async {
+      await pumpWhen(
+        tester,
+        kind: WhenFor.task,
+        repeat: TaskRepeat.daily(friday),
+        current: (day: friday, minute: 540, alert: true),
+        atRepeat: true,
+      );
+      expect(find.byKey(const ValueKey('repeat-page')), findsOneWidget);
+      await tapKey(tester, 'repeat-back');
+      expect(find.byKey(const ValueKey('when-sheet')), findsOneWidget);
+    }, variant: iOS);
+
+    testWidgets('on a desktop Repeat is a menu, ticked at the choice, with '
+        'Custom… swapping the popover', (tester) async {
+      final calls = await pumpWhen(
+        tester,
+        phone: false,
+        kind: WhenFor.task,
+        repeat: TaskRepeat.daily(friday),
+      );
+      expect(find.text('Every day'), findsOneWidget);
+      await tester.tap(find.byKey(repeatRow));
+      await tester.pumpAndSettle();
+      expect(
+        tester.getSemantics(find.byKey(const ValueKey('repeat-day'))),
+        isSemantics(isSelected: true),
+      );
+      await tapKey(tester, 'repeat-weekday');
+      expect(find.text('Every weekday'), findsOneWidget);
+      await tester.tap(find.byKey(repeatRow));
+      await tester.pumpAndSettle();
+      await tapKey(tester, 'repeat-custom');
+      expect(find.byKey(const ValueKey('repeat-custom-page')), findsOneWidget);
+      expect(find.byKey(saveButton), findsNothing);
+      expect(
+        find.byWidgetPredicate((w) => w is Tooltip && w.message == 'Saturday'),
+        findsOneWidget,
+      );
+      await tapKey(tester, 'repeat-back');
+      await tester.tap(find.byKey(saveButton));
+      await tester.pump();
+      expect(
+        calls.saved.single.repeat,
+        TaskRepeat.weekdays(friday, weekStart: DateTime.monday),
+      );
+    }, variant: macOS);
+
+    testWidgets('Never stops it', (tester) async {
+      final calls = await pumpWhen(
+        tester,
+        kind: WhenFor.task,
+        repeat: TaskRepeat.daily(friday),
+        current: (day: friday, minute: 540, alert: true),
+      );
+      await tester.tap(find.byKey(repeatRow));
+      await tester.pumpAndSettle();
+      await tapKey(tester, 'repeat-never');
+      await tester.tap(find.byKey(saveButton));
+      await tester.pump();
+      expect(calls.saved.single.repeat, isNull);
+    }, variant: iOS);
+
+    group('goldens', () {
+      setUpAll(loadTestFonts);
+      for (final dark in [true, false]) {
+        final shade = dark ? 'dark' : 'light';
+        testWidgets('a phone\'s Repeat page, $shade', (tester) async {
+          await pumpWhen(
+            tester,
+            dark: dark,
+            kind: WhenFor.task,
+            repeat: TaskRepeat.weekly(friday),
+            atRepeat: true,
+          );
+          await expectLater(
+            find.byType(WhenPicker),
+            matchesGoldenFile('goldens/when_repeat_page_phone_$shade.png'),
+          );
+        }, variant: iOS);
+        testWidgets('a phone\'s Custom, $shade', (tester) async {
+          await pumpWhen(
+            tester,
+            dark: dark,
+            kind: WhenFor.task,
+            repeat: TaskRepeat(
+              every: RepeatEvery.week,
+              interval: 2,
+              days: [1, 4],
+              start: thursday,
+              endsAfter: 6,
+            ),
+            atRepeat: true,
+          );
+          await tapKey(tester, 'repeat-custom');
+          await expectLater(
+            find.byType(WhenPicker),
+            matchesGoldenFile('goldens/when_repeat_custom_phone_$shade.png'),
+          );
+        }, variant: iOS);
+        testWidgets('a desktop\'s When with Repeat, $shade', (tester) async {
+          await pumpWhen(
+            tester,
+            phone: false,
+            dark: dark,
+            kind: WhenFor.task,
+            repeat: TaskRepeat.weekly(friday),
+            current: (day: friday, minute: 16 * 60, alert: true),
+          );
+          await expectLater(
+            find.byType(WhenPicker),
+            matchesGoldenFile('goldens/when_repeat_desktop_$shade.png'),
+          );
+        }, variant: macOS);
+      }
+    });
   });
 }

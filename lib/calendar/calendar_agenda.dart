@@ -1,19 +1,45 @@
 import '../data/note.dart';
 import '../data/note_days.dart';
 import '../data/task_board.dart';
+import '../data/task_repeat.dart';
 import 'calendar_model.dart';
 import 'calendar_times.dart';
 import 'meeting_notes.dart';
 
+/// What a row of a task is: the task itself; a date ahead of a repeating
+/// task's, which can't be ticked since only the next is real; or a day a
+/// repeating task was ticked for, struck.
+enum AgendaTaskKind { live, ahead, tick }
+
 /// A task as the calendar shows it: its line, and its time where it has one.
 class AgendaTask {
-  const AgendaTask(this.item, {required this.time, required this.done});
+  const AgendaTask(
+    this.item, {
+    required this.time,
+    required this.done,
+    this.kind = AgendaTaskKind.live,
+    this.undoable = false,
+  });
 
   final TaskItem item;
   final CalendarTime? time;
   final bool done;
+  final AgendaTaskKind kind;
 
-  String get id => item.id;
+  /// A tick that can still be taken back from its box: the latest.
+  final bool undoable;
+
+  bool get ahead => kind == AgendaTaskKind.ahead;
+  bool get tick => kind == AgendaTaskKind.tick;
+
+  /// How the task repeats, for the mark after its time.
+  TaskRepeat? get repeat => item.entry.repeating;
+
+  /// The task's own id, or, for a date ahead or a tick, the task's with the
+  /// day, so each row is its own; [CalendarAgenda.task] finds the task by
+  /// either.
+  String get id =>
+      kind == AgendaTaskKind.live ? item.id : '${item.id}@${dayKey(time!.day)}';
   String get words => item.words;
   Note get note => item.note;
 }
@@ -78,6 +104,8 @@ class CalendarAgenda {
       final time = times.ofTask(item.entry);
       final task = AgendaTask(item, time: time, done: false);
       _taskIndex[task.id] = task;
+      if (time != null && item.entry.repeating != null) _repeating.add(task);
+      _addTicks(item, time, null);
       (_openByNote[item.note.id] ??= []).add(task);
       if (time != null) {
         (_tasks[_key(time.day)] ??= []).add(task);
@@ -92,6 +120,7 @@ class CalendarAgenda {
       final time = times.ofTask(item.entry);
       final task = AgendaTask(item, time: time, done: true);
       _taskIndex[task.id] = task;
+      _addTicks(item, time, at);
       final day = dayOfInstant(at);
       if (time != null && _key(time.day) == _key(day)) {
         (_tasks[_key(day)] ??= []).add(task);
@@ -106,6 +135,31 @@ class CalendarAgenda {
       list.sort((a, b) => b.note.updatedAt.compareTo(a.note.updatedAt));
     }
   }
+
+  /// [item]'s ticks, each struck on its own day at the task's time, but
+  /// the one that finished it, which shows as the task itself.
+  void _addTicks(TaskItem item, CalendarTime? time, DateTime? finished) {
+    if (time == null || item.entry.repeating == null) return;
+    final ticks = item.entry.ticks;
+    final days = takenDays(ticks);
+    for (final day in days) {
+      final at = ticks[dayKey(day)]!;
+      if (finished != null && at == finished.millisecondsSinceEpoch) continue;
+      final task = AgendaTask(
+        item,
+        time: (day: day, minute: time.minute, alert: false),
+        done: true,
+        kind: AgendaTaskKind.tick,
+        undoable: finished == null && day == days.last,
+      );
+      _taskIndex[task.id] = task;
+      (_tasks[_key(day)] ??= []).add(task);
+    }
+  }
+
+  /// The open repeating tasks with a time, whose dates ahead show.
+  final List<AgendaTask> _repeating = [];
+  final Map<int, List<AgendaTask>> _withAhead = {};
 
   final Map<String, List<AgendaNote>> _meetingNotes = {};
   final Map<String, List<AgendaTask>> _openByNote = {};
@@ -133,8 +187,29 @@ class CalendarAgenda {
 
   static int _key(DateTime day) => day.year * 10000 + day.month * 100 + day.day;
 
-  /// [day]'s tasks with a time, soonest first, ticked ones among them.
-  List<AgendaTask> timedTasksOn(DateTime day) => _tasks[_key(day)] ?? const [];
+  /// [day]'s tasks with a time, soonest first, ticked ones among them, and
+  /// the dates ahead of repeating tasks that fall on it, up to their end.
+  List<AgendaTask> timedTasksOn(DateTime day) {
+    final key = _key(day);
+    final own = _tasks[key] ?? const <AgendaTask>[];
+    if (_repeating.isEmpty) return own;
+    return _withAhead[key] ??= () {
+      final date = DateTime(day.year, day.month, day.day);
+      final ahead = [
+        for (final task in _repeating)
+          if (date.isAfter(task.time!.day) && task.repeat!.fallsOn(date))
+            AgendaTask(
+              task.item,
+              time: (day: date, minute: task.time!.minute, alert: false),
+              done: false,
+              kind: AgendaTaskKind.ahead,
+            ),
+      ];
+      if (ahead.isEmpty) return own;
+      return [...own, ...ahead]
+        ..sort((a, b) => a.time!.minute.compareTo(b.time!.minute));
+    }();
+  }
 
   /// [day]'s tasks with no time: the open ones in its notes, then those
   /// ticked on it.
@@ -158,7 +233,10 @@ class CalendarAgenda {
       if (note.time != null) note,
   ]..sort((a, b) => a.time!.minute.compareTo(b.time!.minute));
 
-  AgendaTask? task(String id) => _taskIndex[id];
+  /// The task [id] names, a row's of a date ahead or a tick included,
+  /// which finds the task itself.
+  AgendaTask? task(String id) =>
+      _taskIndex[id] ?? _taskIndex[id.split('@').first];
   AgendaNote? note(String id) => _noteIndex[id];
 
   /// Open tasks with no time whose notes are on other days than [today].

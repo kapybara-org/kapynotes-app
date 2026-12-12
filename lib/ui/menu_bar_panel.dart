@@ -20,6 +20,7 @@ import 'back_forward.dart';
 import 'editor/editor_context_menu.dart';
 import 'keycap.dart';
 import 'sidebar_timestamp.dart';
+import 'tasks/repeat_actions.dart';
 import 'tasks/task_marks.dart';
 import 'tasks/tasks_controller.dart';
 import 'editor/live_text_card.dart';
@@ -495,7 +496,7 @@ class _MenuBarPanelState extends State<MenuBarPanel> {
 
   void _check(TaskItem item, {required bool done}) {
     if (!widget.canEdit(item.note)) return;
-    unawaited(widget.tasks.setDone(item, done: done));
+    unawaited(tickTask(context, widget.tasks, item, done: done));
   }
 
   void _openTask(TaskItem item) {

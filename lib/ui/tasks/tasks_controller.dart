@@ -253,6 +253,29 @@ class TasksController extends ChangeNotifier {
     await reconcileNow();
   }
 
+  /// Takes back a repeating task's latest tick, as unticking its struck
+  /// row on the Calendar does: the tick is undone, and the task goes back
+  /// to that day while it has moved on past it. False for any other day.
+  bool untickLatest(TaskItem item, DateTime day) {
+    final entry = index.byId(item.id);
+    final time = entry?.time.v;
+    final days = entry == null ? const <DateTime>[] : takenDays(entry.ticks);
+    final note = notes.byId(item.note.id);
+    if (entry == null || time == null || days.isEmpty) return false;
+    if (days.last != day || note == null || !canEdit(note)) return false;
+    final at = _stamp();
+    index.update(
+      entry.copyWith(
+        ticks: {...entry.ticks, dayKey(day): -at},
+        time: time.day.isAfter(day)
+            ? Stamped(TaskTime(day, time.minute, alert: time.alert), at)
+            : null,
+        touchedAt: at,
+      ),
+    );
+    return true;
+  }
+
   /// Moves a repeating task to its next date without a tick, or an overdue
   /// one to the first date that's today or later. Returns the date it moved
   /// from and to, or null when there's none left to move to or its note
@@ -443,6 +466,7 @@ class TasksController extends ChangeNotifier {
     String words, {
     String? noteId,
     TaskTime? time,
+    TaskRepeat? repeat,
     String description = '',
   }) async {
     final text = words.trim();
@@ -476,7 +500,7 @@ class TasksController extends ChangeNotifier {
       }
       return null;
     }
-    if (time != null) setTime(added.last, time);
+    if (time != null) setWhen(added.last, time, repeat: repeat);
     if (description.trim().isNotEmpty) {
       await setDetails(added.last, description.trim());
     }
@@ -540,12 +564,28 @@ class TasksController extends ChangeNotifier {
     return at;
   }
 
-  /// Gives [item] a time, or takes its time away with null.
+  /// Gives [item] a time, or takes its time away with null. A repeat stays
+  /// with a time that moves, as a drag on the Calendar moves one date, and
+  /// goes with a time taken away, since a repeat needs a date.
   void setTime(TaskItem item, TaskTime? time) {
+    final entry = index.byId(item.id);
+    if (entry == null) return;
+    setWhen(item, time, repeat: entry.repeat.v);
+  }
+
+  /// Gives [item] a time and how it repeats, as When saves them: [repeat]
+  /// a rule, or null for one date. The rule is written only when it
+  /// changes, so a task that never repeated carries none.
+  void setWhen(TaskItem item, TaskTime? time, {required TaskRepeat? repeat}) {
     final at = _stamp();
+    final rule = time == null ? null : repeat;
     _change(
       item,
-      (entry) => entry.copyWith(time: Stamped(time, at), touchedAt: at),
+      (entry) => entry.copyWith(
+        time: Stamped(time, at),
+        repeat: entry.repeat.v == rule ? null : Stamped(rule, at),
+        touchedAt: at,
+      ),
     );
   }
 

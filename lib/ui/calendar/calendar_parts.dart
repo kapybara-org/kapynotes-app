@@ -9,6 +9,7 @@ import '../../calendar/calendar_source.dart';
 import '../../calendar/calendar_times.dart';
 import '../../core/theme.dart';
 import '../notes_list.dart' show listCardEdge;
+import '../reminders/reminder_notices.dart';
 import '../tasks/task_marks.dart';
 import 'calendar_when.dart';
 
@@ -387,7 +388,9 @@ class _CalendarTapState extends State<CalendarTap> {
   }
 }
 
-/// A task's box, ticking it in its note.
+/// A task's box, ticking it in its note. A repeating task's date ahead
+/// has the repeat mark in its place, since only the next date is real; a
+/// tick from before the latest has no box at all.
 class CalendarTick extends StatelessWidget {
   const CalendarTick({super.key, required this.task, required this.onChanged});
 
@@ -396,6 +399,23 @@ class CalendarTick extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (task.ahead) {
+      return SizedBox(
+        key: ValueKey('calendar-ahead-${task.id}'),
+        width: 20,
+        height: 20,
+        child: Center(
+          child: KapyIcon(
+            ReminderIcons.repeat,
+            size: 14,
+            color: context.palette.textTertiary,
+          ),
+        ),
+      );
+    }
+    if (task.tick && !task.undoable) {
+      return const SizedBox.square(dimension: 20);
+    }
     final onChanged = this.onChanged;
     return Semantics(
       checked: task.done,
@@ -428,12 +448,17 @@ TextStyle taskWordsStyle(
   CalcPalette palette, {
   required bool done,
   (double, double) size = (13, 17),
+  bool ahead = false,
 }) =>
     chromeStyle(
       size: size.$1,
       line: size.$2,
       weight: AppWeight.regular,
-      color: done ? palette.textTertiary : palette.textPrimary,
+      color: done
+          ? palette.textTertiary
+          : ahead
+          ? palette.textSecondary
+          : palette.textPrimary,
     ).copyWith(
       decoration: done ? TextDecoration.lineThrough : null,
       decorationColor: palette.textTertiary,

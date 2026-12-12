@@ -70,6 +70,8 @@ void main() {
     String body,
     Map<String, TaskTime> times, {
     bool dark = true,
+    Set<String> repeating = const {},
+    List<String>? ticked,
   }) async {
     final engine = CalcEngine(ratesPerUsd: const {'EUR': 0.86});
     final source = _Times(times);
@@ -95,6 +97,13 @@ void main() {
             shortcuts: ShortcutPrefs(_MemoryStore()),
             now: () => _now,
             taskTimes: (changes: source, of: source.of),
+            taskRepeats: (
+              of: (_) => {for (final words in repeating) wordsDigest(words)},
+              tick: (context, noteId, digest) {
+                ticked?.add(digest);
+                return true;
+              },
+            ),
           ),
         ),
       ),
@@ -295,6 +304,75 @@ void main() {
     expect(timeText(tester, 1), '15:00');
     expect(saved, isEmpty);
   });
+
+  testWidgets("a repeating task's mark follows its time in the same ink, "
+      'and its box ticks it through the one tick, staying empty', (
+    tester,
+  ) async {
+    final ticked = <String>[];
+    await pumpNote(
+      tester,
+      'Team\n☐ Send the report\n☐ Book a room\n',
+      {
+        'Send the report': TaskTime(_friday, 16 * 60, alert: true),
+        'Book a room': TaskTime(_friday, 10 * 60, alert: false),
+      },
+      repeating: {'Send the report'},
+      ticked: ticked,
+    );
+    final mark = find.byKey(const ValueKey('task-time-repeat-1'));
+    expect(mark, findsOneWidget);
+    expect(find.byKey(const ValueKey('task-time-repeat-2')), findsNothing);
+    expect(
+      tester.getRect(mark).left,
+      greaterThan(tester.getRect(timeOn(1)).right),
+    );
+    expect(
+      tester.widget<KapyIcon>(mark).color,
+      tester.widget<Text>(timeOn(1)).style?.color,
+    );
+
+    final driver = NoteDriver(tester);
+    Future<void> tapBox(int offset) async {
+      final box = driver
+          .boxesFor(TextSelection(baseOffset: offset, extentOffset: offset + 1))
+          .single;
+      await tester.tapAt(driver.toGlobal(box.toRect().center));
+      await tester.pumpAndSettle();
+    }
+
+    await tapBox(23);
+    expect(driver.value.text.split('\n'), contains('☑ Book a room'));
+    expect(ticked, isEmpty);
+
+    await tester.pump(const Duration(seconds: 1));
+    await tapBox(5);
+    expect(ticked, [wordsDigest('Send the report')]);
+    expect(driver.value.text.split('\n'), contains('☐ Send the report'));
+  });
+
+  for (final dark in [true, false]) {
+    final shade = dark ? 'dark' : 'light';
+    testWidgets('golden: a repeating task in the editor, $shade', (
+      tester,
+    ) async {
+      RegionTime.current.value = RegionTime(use24Hour: !dark);
+      await pumpNote(
+        tester,
+        'Team\n☐ Send the weekly report\n☐ Book a room\n',
+        {
+          'Send the weekly report': TaskTime(_friday, 16 * 60, alert: true),
+          'Book a room': TaskTime(_tuesday, 10 * 60, alert: false),
+        },
+        repeating: {'Send the weekly report', 'Book a room'},
+        dark: dark,
+      );
+      await expectLater(
+        find.byType(NoteEditor),
+        matchesGoldenFile('goldens/editor_task_repeat_$shade.png'),
+      );
+    });
+  }
 
   for (final dark in [true, false]) {
     final shade = dark ? 'dark' : 'light';

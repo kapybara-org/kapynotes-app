@@ -151,6 +151,7 @@ import 'phone_folder_tiles.dart';
 import 'phone_home_header.dart';
 import 'phone_note_header.dart';
 import 'note_day_scope.dart' show withNoteDays;
+import 'tasks/repeat_actions.dart';
 import 'tasks/task_marks.dart';
 import 'tasks/task_note_panel.dart';
 import 'tasks/tasks_controller.dart';
@@ -671,6 +672,34 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         for (final item in tasks.read().open)
           if (item.entry.time.v case final time? when item.note.id == noteId)
             wordsDigest(item.words): time,
+      },
+    ),
+    null => null,
+  };
+
+  /// Which of a note's open tasks repeat, for its editor's marks, and the
+  /// one tick a repeating line's box takes there.
+  late final NoteTaskRepeats? _noteTaskRepeats = switch (_taskController) {
+    final tasks? => (
+      of: (noteId) => {
+        for (final item in tasks.read().open)
+          if (item.note.id == noteId && item.entry.repeating != null)
+            wordsDigest(item.words),
+      },
+      tick: (context, noteId, digest) {
+        final item = tasks
+            .read()
+            .open
+            .where(
+              (item) =>
+                  item.note.id == noteId &&
+                  item.entry.repeating != null &&
+                  wordsDigest(item.words) == digest,
+            )
+            .firstOrNull;
+        if (item == null) return false;
+        unawaited(tickTask(context, tasks, item, done: true));
+        return true;
       },
     ),
     null => null,
@@ -4799,7 +4828,13 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     openInCalendar: _openCalendarAt,
     setDone: (task, done) {
       if (!_canEditNote(task.note)) return;
-      unawaited(_taskController?.setDone(task.item, done: done));
+      final tasks = _taskController;
+      if (tasks == null || task.ahead) return;
+      if (task.tick) {
+        if (!done) tasks.untickLatest(task.item, task.time!.day);
+        return;
+      }
+      unawaited(tickTask(context, tasks, task.item, done: done));
     },
     connect: () => _showSettings(section: SettingsSection.calendars),
     meetingNote: _meetingNote,
@@ -9099,6 +9134,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
               widget.prefs.lastSlashCommand = command.name,
           now: widget.notes.now,
           taskTimes: _noteTaskTimes,
+          taskRepeats: _noteTaskRepeats,
           shortcuts: widget.shortcuts,
           spellCheckEnabled: widget.prefs.spellCheckEnabled,
           markdownEnabled: widget.prefs.markdownEnabled,
@@ -9216,6 +9252,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
               widget.prefs.lastSlashCommand = command.name,
           now: widget.notes.now,
           taskTimes: _noteTaskTimes,
+          taskRepeats: _noteTaskRepeats,
           shortcuts: widget.shortcuts,
           spellCheckEnabled: widget.prefs.spellCheckEnabled,
           markdownEnabled: widget.prefs.markdownEnabled,

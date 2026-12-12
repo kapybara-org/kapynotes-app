@@ -531,6 +531,31 @@ void main() {
     );
 
     test(
+      'a moved time keeps the repeat; a time taken away takes it too',
+      () async {
+        final item = await weekly('Team\n☐ Send the report');
+        tasks.setTime(
+          item,
+          TaskTime(DateTime(2026, 11, 21), 600, alert: false),
+        );
+        expect(entryOf(item).repeating, TaskRepeat.weekly(friday));
+        tasks.setTime(item, null);
+        expect(entryOf(item).repeat.v, isNull);
+        expect(entryOf(item).time.v, isNull);
+      },
+    );
+
+    test('the latest tick, and only it, can be taken back from the '
+        'Calendar, which puts the task back on that day', () async {
+      final item = await weekly('Team\n☐ Send the report');
+      await tasks.tickRepeat(item);
+      expect(tasks.untickLatest(item, DateTime(2026, 11, 13)), isFalse);
+      expect(tasks.untickLatest(item, friday), isTrue);
+      expect(entryOf(item).time.v!.day, friday);
+      expect(entryOf(item).ticks['2026-11-20'], isNegative);
+    });
+
+    test(
       'a note shared to view only can\'t be ticked or skipped by its box',
       () async {
         final item = await weekly('Team\n☐ Send the report');

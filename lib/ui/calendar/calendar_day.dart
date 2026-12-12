@@ -12,6 +12,7 @@ import '../notes_list.dart' show NoteGlance, listCardEdge;
 import 'calendar_memory.dart';
 import 'calendar_parts.dart';
 import 'meeting_line.dart' show meetingMention;
+import '../tasks/task_marks.dart';
 
 /// The sizes one day's list is drawn at: the panel's beside a note, or a
 /// phone's Calendar tab (P01), which is the same list a step larger.
@@ -546,11 +547,14 @@ class _DayTask extends StatelessWidget {
                 style: taskWordsStyle(
                   palette,
                   done: task.done,
+                  ahead: task.ahead,
                   size: style.title,
                 ),
               ),
             ),
             if (task.time?.alert ?? false) const ReminderBell(),
+            if (task.repeat case final rule? when !task.ahead && !task.tick)
+              RepeatMark(rule: rule, color: palette.textTertiary),
           ],
         ),
       ),

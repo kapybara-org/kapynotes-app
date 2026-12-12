@@ -15,6 +15,9 @@ import '../../data/note.dart';
 import '../../data/note_days.dart';
 import '../../data/task_board.dart';
 import '../../data/task_index.dart' show TaskTime;
+import '../../data/stamped.dart';
+import '../../data/task_lines.dart';
+import '../../data/task_repeat.dart';
 import '../back_forward.dart';
 import '../checklist_pie.dart';
 import '../context_menu.dart';
@@ -24,6 +27,7 @@ import '../kapy_ai/kapy_ai_panel.dart' show KapyAiDock;
 import '../sidebar.dart' show PhoneFiltersButton, SidebarSearchField;
 import '../note_day_scope.dart';
 import '../notes_grouping.dart' show dayShown;
+import '../reminders/reminder_notices.dart';
 import '../reminders/reminder_time.dart';
 import '../reminders/when_picker.dart' show WhenFor;
 import '../reminders/when_route.dart';
@@ -36,6 +40,7 @@ import 'task_sheet.dart';
 import 'task_marks.dart';
 import 'task_note_panel.dart';
 import 'tasks_controller.dart';
+import 'repeat_actions.dart';
 import 'tasks_sidebar.dart'
     show TaskFilterChoice, taskFilterChoices, taskFilterMark;
 
@@ -210,6 +215,7 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
   final _description = TextEditingController();
   final _descriptionFocus = FocusNode(debugLabel: 'New task description');
   TaskTime? _addTime;
+  TaskRepeat? _addRepeat;
 
   /// While When or the note picker is open over a phone's composer, which
   /// stays up for it though its fields have let the keyboard go.
@@ -495,14 +501,19 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
     if (words.trim().isEmpty) return;
     final description = _description.text;
     final time = _addTime;
+    final repeat = _addRepeat;
     _words.clear();
     _description.clear();
-    setState(() => _addTime = null);
+    setState(() {
+      _addTime = null;
+      _addRepeat = null;
+    });
     if (_descriptionFocus.hasFocus) widget.addFocus.requestFocus();
     final id = await _tasks.add(
       words,
       noteId: _addInto,
       time: time,
+      repeat: repeat,
       description: description,
     );
     if (!mounted) return;
@@ -684,6 +695,12 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
             done ? 'Not done' : 'Mark done',
             done ? KapyIcons.circleOutlined : KapyIcons.checkCircleRounded,
             onTick,
+          ),
+        if (!done && onTick != null && item.entry.skipTo(_tasks.now()) != null)
+          TaskMenuChoice(
+            'Skip',
+            ReminderIcons.repeat,
+            () => skipTask(context, _tasks, item),
           ),
         if (!widget.phone && !card && onTick != null)
           TaskMenuChoice(
@@ -1094,7 +1111,9 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
     }
     if (event.logicalKey == LogicalKeyboardKey.space) {
       if (!_tasks.canEdit(open[index].note)) return KeyEventResult.handled;
-      unawaited(_tasks.setDone(open[index], done: !open[index].line.done));
+      unawaited(
+        tickTask(context, _tasks, open[index], done: !open[index].line.done),
+      );
       return KeyEventResult.handled;
     }
     return KeyEventResult.ignored;
@@ -1196,6 +1215,8 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
         if ((_noteId == null || item.note.id == _noteId) &&
             !item.doneAt!.isBefore(_visitDay))
           item,
+      for (final item in _repeatTicks(board))
+        if (!open.any((live) => live.id == item.id)) item,
     ]..sort((a, b) => a.doneAt!.compareTo(b.doneAt!));
     final choice = _choice;
     final stage = choice.stage;
@@ -1403,11 +1424,54 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
     return rows;
   }
 
+  /// The repeating tasks ticked on this visit's day, each struck in Today
+  /// as a task ticked today is until the day ends, while the task itself
+  /// waits for its next date.
+  List<TaskItem> _repeatTicks(TaskBoard board) => [
+    for (final item in board.openIn(_noteId))
+      if (item.entry.repeating != null)
+        if (_latestTick(item.entry.ticks) case (
+          _,
+          final at,
+        ) when !DateTime.fromMillisecondsSinceEpoch(at).isBefore(_visitDay))
+          TaskItem(
+            entry: item.entry.copyWith(doneAt: Stamped(at, at)),
+            note: item.note,
+            words: item.words,
+            line: TaskLine(
+              start: item.line.start,
+              end: item.line.end,
+              textStart: item.line.textStart,
+              done: true,
+            ),
+            details: item.details,
+          ),
+  ];
+
+  /// The day and moment of the latest tick in [ticks] that stands.
+  static (DateTime, int)? _latestTick(Map<String, int> ticks) {
+    final days = takenDays(ticks);
+    if (days.isEmpty) return null;
+    return (days.last, ticks[dayKey(days.last)]!);
+  }
+
   void _tick(TaskItem item, _Part? part, int index) {
+    if (item.line.done &&
+        item.entry.repeating != null &&
+        !(_tasks.read().byId(item.id)?.line.done ?? true)) {
+      if (_latestTick(item.entry.ticks) case (final day, _)) {
+        _tasks.untickLatest(item, day);
+      }
+      return;
+    }
+    if (item.entry.repeating != null && !item.line.done) {
+      unawaited(tickTask(context, _tasks, item, done: true));
+      return;
+    }
     if (part != null) {
       setState(() => _held.putIfAbsent(item.id, () => (part, index)));
     }
-    unawaited(_tasks.setDone(item, done: !item.line.done));
+    unawaited(tickTask(context, _tasks, item, done: !item.line.done));
   }
 
   Widget _addRow(TaskBoard board) {
@@ -1420,6 +1484,7 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
       descriptionFocus: _descriptionFocus,
       open: _composing || _description.text.isNotEmpty || _addTime != null,
       time: _addTime,
+      repeat: _addRepeat,
       today: DateTime(now.year, now.month, now.day),
       shortcut: widget.newTaskShortcut,
       target: _addTarget,
@@ -1451,11 +1516,17 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
       current: time == null
           ? null
           : (day: time.day, minute: time.minute, alert: time.alert),
-      onSave: (choice) => setState(
-        () =>
-            _addTime = TaskTime(choice.day, choice.minute, alert: choice.alert),
-      ),
-      onRemove: time == null ? null : () => setState(() => _addTime = null),
+      repeat: _addRepeat,
+      onSave: (choice) => setState(() {
+        _addTime = TaskTime(choice.day, choice.minute, alert: choice.alert);
+        _addRepeat = choice.repeat;
+      }),
+      onRemove: time == null
+          ? null
+          : () => setState(() {
+              _addTime = null;
+              _addRepeat = null;
+            }),
     );
     if (!mounted) return;
     setState(() => _picking = false);
@@ -1913,6 +1984,7 @@ class _Composer extends StatelessWidget {
     required this.descriptionFocus,
     required this.open,
     required this.time,
+    required this.repeat,
     required this.today,
     required this.shortcut,
     required this.target,
@@ -1935,6 +2007,9 @@ class _Composer extends StatelessWidget {
   /// Whether the description, When and Add show under the words.
   final bool open;
   final TaskTime? time;
+
+  /// How the task will repeat, for the When chip: null for one date.
+  final TaskRepeat? repeat;
   final DateTime today;
   final String? shortcut;
   final Note? target;
@@ -2042,7 +2117,10 @@ class _Composer extends StatelessWidget {
         phone: phone,
         label: time == null
             ? null
+            : repeat != null
+            ? '${repeat!.short} ${minuteTime(time.minute)}'
             : listWhen(time.day, time.minute, today: today),
+        repeats: time != null && repeat != null,
         onPressed: () => onWhen(chip),
       ),
     );
@@ -2192,12 +2270,17 @@ class _WhenChip extends StatelessWidget {
     required this.phone,
     required this.label,
     required this.onPressed,
+    this.repeats = false,
   });
 
   final bool phone;
 
   /// The time chosen, as the list writes it, or null for none yet.
   final String? label;
+
+  /// Whether the time repeats: the chip leads with the repeat mark, and
+  /// [label] says the rule and the time.
+  final bool repeats;
   final VoidCallback onPressed;
 
   @override
@@ -2239,7 +2322,7 @@ class _WhenChip extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   KapyIcon(
-                    KapyIcons.calendarOutlined,
+                    repeats ? ReminderIcons.repeat : KapyIcons.calendarOutlined,
                     size: phone ? 15 : 13,
                     color: ink2,
                   ),
@@ -2851,6 +2934,10 @@ class _TaskRowState extends State<_TaskRow> {
                 if (time != null && !hovered && !stale && !done) ...[
                   const SizedBox(width: 10),
                   Text(time, key: const ValueKey('task-time'), style: quiet),
+                  if (item.entry.repeating case final rule?) ...[
+                    const SizedBox(width: 4),
+                    RepeatMark(rule: rule, color: ink.quiet),
+                  ],
                 ],
                 const SizedBox(width: 16),
                 if (!under)
@@ -3348,6 +3435,9 @@ class _PhoneTaskRow extends StatelessWidget {
                                   key: const ValueKey('task-time'),
                                   style: meta,
                                 ),
+                              if (time != null && !done)
+                                if (item.entry.repeating case final rule?)
+                                  RepeatMark(rule: rule, color: ink.quiet),
                               if (item.entry.enteredAt != 0 && !done)
                                 Tooltip(
                                   message: 'Not finished, moved to the end',

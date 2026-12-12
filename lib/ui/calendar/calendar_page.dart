@@ -14,6 +14,7 @@ import 'calendar_details.dart';
 import 'calendar_memory.dart';
 import 'calendar_parts.dart';
 import 'calendar_when.dart';
+import '../tasks/task_marks.dart';
 
 /// What can be dragged on the page: a task or a note, never a meeting,
 /// which stays where its calendar puts it.
@@ -42,6 +43,8 @@ bool dropOnCalendar(
 }) {
   final date = dateOf(day);
   switch (drag) {
+    case TaskDrag(:final task) when task.kind != AgendaTaskKind.live:
+      return false;
     case TaskDrag(:final task):
       return times.setTask(
         task.item,
@@ -880,6 +883,7 @@ class _GridTask extends StatelessWidget {
                   style: taskWordsStyle(
                     palette,
                     done: task.done,
+                    ahead: task.ahead,
                   ).copyWith(fontSize: 11.5, height: 15 / 11.5),
                 ),
               ),
@@ -1362,7 +1366,11 @@ class _DayLists extends StatelessWidget {
                               task.words,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: taskWordsStyle(palette, done: task.done),
+                              style: taskWordsStyle(
+                                palette,
+                                done: task.done,
+                                ahead: task.ahead,
+                              ),
                             ),
                           ),
                           if (!task.done)
@@ -1385,6 +1393,14 @@ class _DayLists extends StatelessWidget {
                                   tabular: true,
                                 ),
                               ),
+                            ),
+                          if (task.repeat case final rule?
+                              when !task.done &&
+                                  !task.ahead &&
+                                  task.time != null)
+                            RepeatMark(
+                              rule: rule,
+                              color: palette.textSecondary,
                             ),
                         ],
                       ),

@@ -64,9 +64,11 @@ CalendarWhen calendarWhen({
         anchor: anchor,
         now: now,
         current: task.time,
-        set: (choice) => times.setTask(task.item, timeOf(choice)),
+        repeat: task.repeat,
+        set: (choice) =>
+            times.setTaskWhen(task.item, timeOf(choice), choice.repeat),
         clear: () => times.setTask(task.item, null),
-        restore: () => times.setTask(task.item, task.time),
+        restore: () => times.setTaskWhen(task.item, task.time, task.repeat),
       );
     case WhenForNote(:final note):
       final id = note.note.id;

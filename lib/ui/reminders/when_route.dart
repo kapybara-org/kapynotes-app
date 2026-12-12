@@ -7,6 +7,7 @@ import '../../core/toast.dart';
 import '../../data/note_days.dart';
 import '../../data/notes_store.dart';
 import '../../data/task_index.dart';
+import '../../data/task_repeat.dart';
 import '../context_menu.dart';
 import '../tag_ui.dart' show PopoverAtPoint;
 import '../touch_sheet.dart';
@@ -35,6 +36,8 @@ Future<void> showWhen(
   DateTime? noteDay,
   VoidCallback? onRemove,
   required DateTime Function() now,
+  TaskRepeat? repeat,
+  bool atRepeat = false,
 }) {
   final phone = !AppPlatform.hasPointer;
   Widget picker(BuildContext route) {
@@ -47,6 +50,8 @@ Future<void> showWhen(
       opensAt: opensAt,
       noteDay: noteDay,
       phone: phone,
+      repeat: repeat,
+      atRepeat: atRepeat,
       notice: scope?.notice(leave: close),
       askPermission: () => scope?.askPermission(),
       onSave: (choice) {
@@ -89,6 +94,9 @@ Future<void> showWhen(
 /// removed through [set] and [clear], with the toasts that say so and Undo
 /// after a removal, which [restore] answers. [set] returns false when it
 /// changed nothing, having said why.
+///
+/// A task's time may repeat, by [repeat]: Never in Repeat stops it, with
+/// Undo, and Remove takes the time and the repeat together.
 Future<void> editTime(
   BuildContext context, {
   required WhenFor kind,
@@ -99,6 +107,8 @@ Future<void> editTime(
   DateTime? noteDay,
   Rect? anchor,
   required DateTime Function() now,
+  TaskRepeat? repeat,
+  bool atRepeat = false,
 }) {
   final overlay = Overlay.of(context, rootOverlay: true);
   return showWhen(
@@ -108,14 +118,29 @@ Future<void> editTime(
     now: now,
     noteDay: noteDay,
     current: current,
+    repeat: repeat,
+    atRepeat: atRepeat,
     onSave: (choice) {
-      if (!set(choice) || !choice.alert) return;
-      final when = reminderWhen(
-        choice.day,
-        choice.minute,
-        today: dateOnly(now()),
-        midSentence: true,
-      );
+      if (!set(choice)) return;
+      final rule = choice.repeat;
+      if (repeat != null && rule == null) {
+        Toast.showOn(
+          overlay,
+          'Stopped repeating',
+          action: 'Undo',
+          onAction: restore,
+        );
+        return;
+      }
+      if (!choice.alert) return;
+      final when = rule != null
+          ? '${rule.midSentence} at ${minuteTime(choice.minute)}'
+          : reminderWhen(
+              choice.day,
+              choice.minute,
+              today: dateOnly(now()),
+              midSentence: true,
+            );
       Toast.showOn(overlay, 'Reminder set for $when');
     },
     onRemove: current == null
@@ -123,6 +148,7 @@ Future<void> editTime(
         : () => removeTime(
             overlay,
             alert: current.alert,
+            repeats: repeat != null,
             clear: clear,
             restore: restore,
           ),
@@ -136,11 +162,16 @@ void removeTime(
   required bool alert,
   required VoidCallback clear,
   required VoidCallback restore,
+  bool repeats = false,
 }) {
   clear();
   Toast.showOn(
     overlay,
-    alert ? 'Reminder removed' : 'Time removed',
+    repeats
+        ? 'Time and repeat removed'
+        : alert
+        ? 'Reminder removed'
+        : 'Time removed',
     action: 'Undo',
     onAction: restore,
   );
@@ -238,6 +269,7 @@ Future<({String? id, NotAdded? why})> addChosen(
       final id = await tasks.add(
         title,
         time: TaskTime(choice.day, choice.minute, alert: choice.alert),
+        repeat: choice.repeat,
       );
       return id == null
           ? (id: null, why: NotAdded.refused)

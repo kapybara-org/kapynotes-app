@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/platform.dart';
 import '../../core/region_time.dart';
 import '../../core/theme.dart';
+import '../../data/task_repeat.dart';
 import '../day_strip.dart';
 import '../editor/editor_context_menu.dart';
 import '../floating_surface.dart';
@@ -14,6 +15,7 @@ import '../settings_rows.dart';
 import '../sheet_grabber.dart';
 import 'reminder_notices.dart';
 import 'reminder_time.dart';
+import 'repeat_picker.dart';
 
 /// What [WhenPicker] gives a time to: a note, which moves to the day picked;
 /// a task, which waits under Later until a later day; or something new from
@@ -24,14 +26,19 @@ enum WhenFor { note, task, added }
 /// midnight on it, and whether it reminds. Something added from an empty
 /// hour is a [WhenFor.task] or a [WhenFor.note], as its switch was left,
 /// and carries the title typed; anything else keeps the picker's own kind
-/// and no title.
+/// and no title. A task's time may repeat: [repeat] is its rule, null for
+/// one date.
 typedef WhenChoice = ({
   WhenFor kind,
   DateTime day,
   int minute,
   bool alert,
   String? title,
+  TaskRepeat? repeat,
 });
+
+/// What When shows: its own page, a phone's Repeat page, or Custom.
+enum _WhenPage { when, repeat, custom }
 
 /// When (F08): the one control that gives a note or a task a time, and
 /// gives an empty hour something new. A Day row (Today, Tomorrow, the day
@@ -59,6 +66,8 @@ class WhenPicker extends StatefulWidget {
     this.onCancel,
     this.notice,
     this.phone,
+    this.repeat,
+    this.atRepeat = false,
   });
 
   final WhenFor kind;
@@ -98,6 +107,13 @@ class WhenPicker extends StatefulWidget {
   /// to the platform.
   final bool? phone;
 
+  /// A task's rule as it stands; null when it doesn't repeat. Notes don't
+  /// repeat, so When offers Repeat only for a task.
+  final TaskRepeat? repeat;
+
+  /// Opens at Repeat: a phone's Repeat page, a desktop's Repeat menu.
+  final bool atRepeat;
+
   @override
   State<WhenPicker> createState() => _WhenPickerState();
 }
@@ -109,6 +125,9 @@ class _WhenPickerState extends State<WhenPicker> {
   bool _wheel = false;
   bool _month = false;
   WhenFor _adding = WhenFor.task;
+  TaskRepeat? _repeat;
+  _WhenPage _page = _WhenPage.when;
+  final GlobalKey _repeatButton = GlobalKey();
   late final TextEditingController _typed;
   final TextEditingController _title = TextEditingController();
   final FocusNode _fieldFocus = FocusNode();
@@ -154,6 +173,56 @@ class _WhenPickerState extends State<WhenPicker> {
     );
     _fieldFocus.addListener(() => setState(() {}));
     _titleFocus.addListener(() => setState(() {}));
+    _repeat = widget.repeat;
+    if (widget.atRepeat && _repeats) {
+      if (_phone) {
+        _page = _WhenPage.repeat;
+      } else {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _openRepeatMenu();
+        });
+      }
+    }
+  }
+
+  /// Whether what's timed can repeat: a task, or a new task.
+  bool get _repeats =>
+      widget.kind == WhenFor.task || (_adds && _adding == WhenFor.task);
+
+  /// The rule saved: none for what can't repeat.
+  TaskRepeat? get _rule => _repeats ? _repeat : null;
+
+  int get _weekStart => firstWeekday(context);
+
+  /// The date a rule first falls on, from the day picked: the day itself,
+  /// or, for a custom week without it, the first that's in it.
+  DateTime get _firstDay {
+    final rule = _rule;
+    if (rule == null || rule.fallsOn(_day)) return _day;
+    return rule.onOrAfter(_day) ?? _day;
+  }
+
+  Future<void> _openRepeatMenu() async {
+    final box = _repeatButton.currentContext?.findRenderObject() as RenderBox?;
+    if (box == null || !box.hasSize) return;
+    final picked = await showRepeatMenu(
+      context,
+      anchor: box.localToGlobal(Offset.zero) & box.size,
+      day: _day,
+      weekStart: _weekStart,
+      rule: _repeat,
+    );
+    if (picked == null || !mounted) return;
+    setState(() {
+      if (picked == 'custom') {
+        _page = _WhenPage.custom;
+      } else {
+        _repeat = repeatChoices(
+          _day,
+          weekStart: _repeat?.weekStart ?? _weekStart,
+        ).firstWhere((c) => c.key == picked).rule;
+      }
+    });
   }
 
   @override
@@ -190,10 +259,11 @@ class _WhenPickerState extends State<WhenPicker> {
     if (_alert) widget.askPermission();
     widget.onSave((
       kind: _adds ? _adding : widget.kind,
-      day: _day,
+      day: _firstDay,
       minute: minute,
       alert: _alert,
       title: _adds ? _title.text.trim() : null,
+      repeat: _rule,
     ));
   }
 
@@ -207,9 +277,15 @@ class _WhenPickerState extends State<WhenPicker> {
     );
   });
 
+  /// A day picked: a repeat counts from it, and a preset follows it, since
+  /// When changes the series.
   void _pickDay(DateTime day) => setState(() {
+    final rule = _repeat;
+    final preset =
+        rule != null && presetOf(rule, _day, weekStart: rule.weekStart) != null;
     _day = dateOnly(day);
     _month = false;
+    _repeat = rule?.startingOn(_day, follow: preset);
   });
 
   Future<void> _openMonth() async {
@@ -239,6 +315,8 @@ class _WhenPickerState extends State<WhenPicker> {
   /// moving to the day picked, or a task waiting for a later day.
   String? get _line {
     if (_past) return 'That time has passed.';
+    final first = _firstDay;
+    if (first != _day) return 'First on ${firstOnLabel(first)}';
     final noteDay = widget.noteDay;
     switch (widget.kind) {
       case WhenFor.note:
@@ -527,6 +605,171 @@ class _WhenPickerState extends State<WhenPicker> {
     );
   }
 
+  /// Repeat, between Time and Remind me: the rule on the right, a menu
+  /// button on a desktop and a row with › that opens its page on a phone.
+  Widget _repeatRow() {
+    final palette = context.palette;
+    final phone = _phone;
+    final label = repeatLabel(_repeat);
+    final icon = KapyIcon(
+      ReminderIcons.repeat,
+      size: phone ? 18 : 16,
+      color: palette.textSecondary,
+    );
+    final name = Text(
+      'Repeat',
+      style: _text(phone ? 15 : 13, phone ? 20 : 17, palette.textPrimary),
+    );
+    if (phone) {
+      return Semantics(
+        button: true,
+        label: 'Repeat, $label',
+        excludeSemantics: true,
+        child: InkWell(
+          key: const ValueKey('when-repeat'),
+          borderRadius: BorderRadius.circular(AppRadii.control),
+          onTap: () => setState(() {
+            _page = _WhenPage.repeat;
+            _wheel = false;
+            _month = false;
+          }),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 44),
+            child: Row(
+              children: [
+                icon,
+                const SizedBox(width: 8),
+                name,
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    label,
+                    textAlign: TextAlign.end,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: _text(15, 20, palette.textSecondary),
+                  ),
+                ),
+                const SizedBox(width: 4),
+                KapyIcon(
+                  KapyIcons.chevronRightRounded,
+                  size: 16,
+                  color: palette.textTertiary,
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+    final words = _repeat != null;
+    return SizedBox(
+      height: 32,
+      child: Row(
+        children: [
+          icon,
+          const SizedBox(width: 8),
+          Expanded(child: name),
+          Semantics(
+            button: true,
+            label: 'Repeat, $label',
+            excludeSemantics: true,
+            child: Material(
+              key: _repeatButton,
+              color: words ? palette.selectedBackground : Colors.transparent,
+              shape: StadiumBorder(
+                side: BorderSide(
+                  color: palette.controlBorder,
+                  strokeAlign: BorderSide.strokeAlignInside,
+                ),
+              ),
+              child: InkWell(
+                key: const ValueKey('when-repeat'),
+                customBorder: const StadiumBorder(),
+                onTap: _openRepeatMenu,
+                child: Container(
+                  height: 32,
+                  padding: const EdgeInsets.only(left: 12, right: 10),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 180),
+                        child: Text(
+                          label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: _text(
+                            13,
+                            17,
+                            palette.textPrimary,
+                            weight: words
+                                ? AppWeight.medium
+                                : AppWeight.regular,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 4),
+                      KapyIcon(
+                        KapyIcons.chevronDownRounded,
+                        size: 12,
+                        color: palette.textSecondary,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// A phone's Repeat page, or Custom on either: in place of When's own.
+  Widget _repeatPage() {
+    void back() => setState(() => _page = _WhenPage.when);
+    if (_page == _WhenPage.custom) {
+      return RepeatCustom(
+        day: _day,
+        today: _today,
+        weekStart: _weekStart,
+        rule: _repeat,
+        phone: _phone,
+        onBack: () =>
+            setState(() => _page = _phone ? _WhenPage.repeat : _WhenPage.when),
+        onDone: (rule) => setState(() {
+          _repeat = rule;
+          _page = _WhenPage.when;
+        }),
+      );
+    }
+    return Column(
+      key: const ValueKey('repeat-page'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        RepeatPageHead(
+          back: 'When',
+          title: 'Repeat',
+          onBack: back,
+          phone: true,
+        ),
+        const SizedBox(height: 12),
+        RepeatList(
+          day: _day,
+          weekStart: _repeat?.weekStart ?? _weekStart,
+          rule: _repeat,
+          onPicked: (rule) => setState(() {
+            _repeat = rule;
+            _page = _WhenPage.when;
+          }),
+          onCustom: () => setState(() => _page = _WhenPage.custom),
+        ),
+      ],
+    );
+  }
+
   Widget? _lineText() {
     final line = _line;
     if (line == null) return null;
@@ -586,8 +829,10 @@ class _WhenPickerState extends State<WhenPicker> {
   /// Save.
   String get _saveLabel {
     final minute = _picked;
-    String when() =>
-        reminderWhen(_day, minute!, today: _today, midSentence: true);
+    final rule = _rule;
+    String when() => rule != null
+        ? '${rule.midSentence} at ${minuteTime(minute!)}'
+        : reminderWhen(_day, minute!, today: _today, midSentence: true);
     if (_adds) return minute == null ? 'Add' : 'Add ${when()}';
     if (_phone && widget.current == null) {
       return _alert ? 'Remind me ${when()}' : 'Set for ${when()}';
@@ -629,79 +874,84 @@ class _WhenPickerState extends State<WhenPicker> {
           children: [
             const SheetPill(),
             const SizedBox(height: 24),
-            Semantics(
-              header: true,
-              child: Text(
-                _heading,
-                style: _text(
-                  17,
-                  22,
-                  palette.textPrimary,
-                  weight: AppWeight.semibold,
+            if (_page != _WhenPage.when)
+              _repeatPage()
+            else ...[
+              Semantics(
+                header: true,
+                child: Text(
+                  _heading,
+                  style: _text(
+                    17,
+                    22,
+                    palette.textPrimary,
+                    weight: AppWeight.semibold,
+                  ),
                 ),
               ),
-            ),
-            if (_adds) ...[
+              if (_adds) ...[
+                const SizedBox(height: 18),
+                _field(
+                  key: const ValueKey('when-title'),
+                  controller: _title,
+                  focus: _titleFocus,
+                  autofocus: true,
+                  tabular: false,
+                  hint: 'Title',
+                ),
+                const SizedBox(height: 10),
+                _addingRow(),
+              ],
               const SizedBox(height: 18),
-              _field(
-                key: const ValueKey('when-title'),
-                controller: _title,
-                focus: _titleFocus,
-                autofocus: true,
-                tabular: false,
-                hint: 'Title',
-              ),
+              section('Day', _dayRow()),
+              if (_month) ...[
+                const SizedBox(height: 18),
+                DayPicker(
+                  month: DateTime(_day.year, _day.month),
+                  today: _today,
+                  filled: _day,
+                  counts: (_) => const {},
+                  firstWeekday: firstWeekday(context),
+                  sheet: true,
+                  onPicked: _pickDay,
+                ),
+              ],
+              const SizedBox(height: 18),
+              section('Time', _timeChips()),
+              if (_wheel) ...[
+                const SizedBox(height: 18),
+                _TimeWheel(
+                  minute: _minute,
+                  onChanged: (minute) => setState(() => _minute = minute),
+                ),
+              ],
+              if (_repeats) ...[const SizedBox(height: 10), _repeatRow()],
               const SizedBox(height: 10),
-              _addingRow(),
-            ],
-            const SizedBox(height: 18),
-            section('Day', _dayRow()),
-            if (_month) ...[
+              _remindRow(),
+              if (_alert && widget.notice != null) ...[
+                const SizedBox(height: 10),
+                widget.notice!,
+              ],
+              if (line != null) ...[const SizedBox(height: 18), line],
               const SizedBox(height: 18),
-              DayPicker(
-                month: DateTime(_day.year, _day.month),
-                today: _today,
-                filled: _day,
-                counts: (_) => const {},
-                firstWeekday: firstWeekday(context),
-                sheet: true,
-                onPicked: _pickDay,
-              ),
-            ],
-            const SizedBox(height: 18),
-            section('Time', _timeChips()),
-            if (_wheel) ...[
-              const SizedBox(height: 18),
-              _TimeWheel(
-                minute: _minute,
-                onChanged: (minute) => setState(() => _minute = minute),
-              ),
-            ],
-            const SizedBox(height: 10),
-            _remindRow(),
-            if (_alert && widget.notice != null) ...[
-              const SizedBox(height: 10),
-              widget.notice!,
-            ],
-            if (line != null) ...[const SizedBox(height: 18), line],
-            const SizedBox(height: 18),
-            if (widget.current == null)
-              save
-            else
-              Row(
-                children: [
-                  Expanded(
-                    child: FilledButton(
-                      key: const ValueKey('when-remove'),
-                      onPressed: widget.onRemove,
-                      style: _button(filled: false, height: 48),
-                      child: const Text('Remove'),
+              if (widget.current == null)
+                save
+              else
+                Row(
+                  children: [
+                    Expanded(
+                      child: FilledButton(
+                        key: const ValueKey('when-remove'),
+                        onPressed: widget.onRemove,
+                        style: _button(filled: false, height: 48),
+                        child: const Text('Remove'),
+                      ),
                     ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(child: save),
-                ],
-              ),
+                    const SizedBox(width: 10),
+                    Expanded(child: save),
+                  ],
+                ),
+            ],
           ],
         ),
       ),
@@ -749,6 +999,7 @@ class _WhenPickerState extends State<WhenPicker> {
         ),
         _timeChips(),
       ]),
+      if (_repeats) _repeatRow(),
       Padding(padding: const EdgeInsets.only(top: 2), child: _remindRow()),
       if (_alert && widget.notice != null) widget.notice!,
       ?line,
@@ -809,7 +1060,7 @@ class _WhenPickerState extends State<WhenPicker> {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 spacing: 14,
-                children: parts,
+                children: _page == _WhenPage.custom ? [_repeatPage()] : parts,
               ),
             ),
           ),
