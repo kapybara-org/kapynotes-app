@@ -10,6 +10,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/platform.dart';
 import '../core/theme.dart';
+import 'chrome_capsule.dart';
 import 'context_menu.dart';
 import 'editor_panes.dart' show NoteDragData, NoteDragFeedback;
 
@@ -107,16 +108,19 @@ class NoteTabRow extends StatefulWidget {
     this.newShortcut,
   });
 
-  static const double height = 40;
-
   /// The widest a title gets before it is cut short.
   static const double maxLabelWidth = 160;
 
-  static const double _inset = 12;
+  /// The narrowest the other tabs' titles shorten to before they fold into
+  /// "+N", as "Launch…".
+  static const double minLabelWidth = 48;
+
+  /// The capsule's padding at each end.
+  static const double _inset = 4;
   static const double _gap = 2;
 
-  /// Between the last tab, or "N more", and +.
-  static const double _newGap = 8;
+  /// The hairline before + and the room either side of it.
+  static const double _newGap = 5;
 
   final List<NoteTab> tabs;
   final String? activeId;
@@ -154,8 +158,12 @@ class NoteTabRow extends StatefulWidget {
   /// The keys that do what + does, as a keycap prints them.
   final String? newShortcut;
 
-  static TextStyle _labelStyle(Color color) =>
-      chromeStyle(size: 13, line: 18, weight: AppWeight.regular, color: color);
+  static TextStyle _labelStyle(Color color, {bool open = false}) => chromeStyle(
+    size: 12,
+    line: 16,
+    weight: open ? AppWeight.medium : AppWeight.regular,
+    color: color,
+  );
 
   /// The muted " · Fri 4" or " · Pinned" after the title of a tab whose
   /// note the list shows elsewhere than under the day.
@@ -164,8 +172,13 @@ class NoteTabRow extends StatefulWidget {
     null => null,
   };
 
-  static TextStyle _moreStyle(Color color) =>
-      chromeStyle(size: 12, line: 16, weight: AppWeight.regular, color: color);
+  static TextStyle _moreStyle(Color color) => chromeStyle(
+    size: 12,
+    line: 16,
+    weight: AppWeight.medium,
+    color: color,
+    tabular: true,
+  );
 
   @override
   State<NoteTabRow> createState() => _NoteTabRowState();
@@ -248,16 +261,28 @@ class _NoteTabRowState extends State<NoteTabRow> {
     }
 
     final labelStyle = NoteTabRow._labelStyle(palette.textPrimary);
+    final openStyle = NoteTabRow._labelStyle(palette.textPrimary, open: true);
     final titles = {
-      for (final tab in tabs) tab.id: textWidth(tab.title, labelStyle),
+      for (final tab in tabs)
+        tab.id: textWidth(
+          tab.title,
+          tab.id == widget.activeId ? openStyle : labelStyle,
+        ),
     };
     final days = {
       for (final tab in tabs)
         if (NoteTabRow._listedText(tab) case final day?)
           tab.id: textWidth(day, labelStyle),
     };
+    // The other tabs' titles shorten to [cap] before any of them folds.
+    var cap = NoteTabRow.maxLabelWidth;
     double labelOf(NoteTab tab) =>
-        titles[tab.id]!.clamp(0.0, NoteTabRow.maxLabelWidth).toDouble() +
+        titles[tab.id]!
+            .clamp(
+              0.0,
+              tab.id == widget.activeId ? NoteTabRow.maxLabelWidth : cap,
+            )
+            .toDouble() +
         (days[tab.id] ?? 0);
     final onNew = widget.onNew;
     final onMove = widget.onMove;
@@ -267,7 +292,7 @@ class _NoteTabRowState extends State<NoteTabRow> {
         final room =
             constraints.maxWidth -
             2 * NoteTabRow._inset -
-            (onNew == null ? 0 : NoteTabRow._newGap + _NewTabButton.extent);
+            (onNew == null ? 0 : NoteTabRow._newGap + CapsuleButton.width);
         double used(List<NoteTab> shown) =>
             shown.fold(
               0.0,
@@ -276,12 +301,15 @@ class _NoteTabRowState extends State<NoteTabRow> {
             NoteTabRow._gap * (shown.length - 1);
 
         final shown = [...tabs];
+        while (used(shown) > room && cap > NoteTabRow.minLabelWidth) {
+          cap = math.max(NoteTabRow.minLabelWidth, cap - 8);
+        }
         if (used(shown) > room) {
           final more =
               NoteTabRow._gap +
               _MoreButton.widthFor(
                 textWidth(
-                  '${tabs.length} more',
+                  '+${tabs.length}',
                   NoteTabRow._moreStyle(palette.textSecondary),
                 ),
               );
@@ -415,15 +443,8 @@ class _NoteTabRowState extends State<NoteTabRow> {
           container: true,
           explicitChildNodes: true,
           label: 'Open notes',
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              border: Border(
-                bottom: BorderSide(
-                  color: palette.pageBorder,
-                  width: AppHairline.of(context),
-                ),
-              ),
-            ),
+          child: ChromeCapsule(
+            padding: EdgeInsets.zero,
             child: DragTarget<_TabDrag>(
               onMove: (details) {
                 final mark = markAt(details);
@@ -442,15 +463,12 @@ class _NoteTabRowState extends State<NoteTabRow> {
               },
               builder: (context, _, _) => Stack(
                 children: [
-                  Container(
-                    height: AppControlMetrics.scaleBar(
-                      context,
-                      NoteTabRow.height,
-                    ),
+                  Padding(
                     padding: const EdgeInsets.symmetric(
                       horizontal: NoteTabRow._inset,
                     ),
                     child: Row(
+                      mainAxisSize: MainAxisSize.min,
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         for (final (index, tab) in shown.indexed) ...[
@@ -519,11 +537,16 @@ class _NoteTabRowState extends State<NoteTabRow> {
                           ),
                         ],
                         if (onNew != null) ...[
-                          const SizedBox(width: NoteTabRow._newGap),
+                          const Center(child: CapsuleDivider()),
                           Center(
-                            child: _NewTabButton(
-                              onNew: onNew,
-                              shortcut: widget.newShortcut,
+                            child: CapsuleButton(
+                              key: const ValueKey('note-tabs-new'),
+                              tooltip: [
+                                _newTabLabel,
+                                ?widget.newShortcut,
+                              ].join('  '),
+                              icon: KapyIcons.addRounded,
+                              onPressed: onNew,
                             ),
                           ),
                         ],
@@ -553,66 +576,6 @@ class _NoteTabRowState extends State<NoteTabRow> {
           ),
         );
       },
-    );
-  }
-}
-
-/// Brings the tab row in under the toolbar while [shown], and takes it away
-/// again. It grows out from under the toolbar over 160 ms with an ease-out as
-/// the tabs fade in, and leaves the same way over 120 ms. The page below moves
-/// with it, so the text never jumps. Where the system asks for less motion,
-/// it comes and goes at once.
-class TabRowReveal extends StatefulWidget {
-  const TabRowReveal({super.key, required this.shown, required this.child});
-
-  final bool shown;
-  final Widget child;
-
-  @override
-  State<TabRowReveal> createState() => _TabRowRevealState();
-}
-
-class _TabRowRevealState extends State<TabRowReveal>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _controller = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 160),
-    reverseDuration: const Duration(milliseconds: 120),
-    value: widget.shown ? 1 : 0,
-  )..addStatusListener((_) => setState(() {}));
-
-  late final CurvedAnimation _curve = CurvedAnimation(
-    parent: _controller,
-    curve: Curves.easeOut,
-  );
-
-  @override
-  void didUpdateWidget(TabRowReveal oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (widget.shown == oldWidget.shown) return;
-    if (MediaQuery.disableAnimationsOf(context)) {
-      _controller.value = widget.shown ? 1 : 0;
-    } else if (widget.shown) {
-      _controller.forward();
-    } else {
-      _controller.reverse();
-    }
-  }
-
-  @override
-  void dispose() {
-    _curve.dispose();
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    if (_controller.isDismissed) return const SizedBox.shrink();
-    return SizeTransition(
-      sizeFactor: _curve,
-      alignment: Alignment.bottomCenter,
-      child: FadeTransition(opacity: _curve, child: widget.child),
     );
   }
 }
@@ -904,6 +867,7 @@ class _TabChipState extends State<_TabChip> {
       overflow: TextOverflow.ellipsis,
       style: NoteTabRow._labelStyle(
         lit ? palette.textPrimary : palette.textSecondary,
+        open: active,
       ),
     );
     return Semantics(
@@ -983,13 +947,17 @@ class _TabChipState extends State<_TabChip> {
                   child: Stack(
                     fit: StackFit.expand,
                     children: [
-                      if (active)
+                      if (active || hovered)
                         Center(
                           child: Container(
                             height: _TabChip.chipHeight,
                             decoration: BoxDecoration(
-                              color: palette.tonalBackground,
-                              borderRadius: BorderRadius.circular(6),
+                              color: active
+                                  ? palette.controlBackground
+                                  : palette.hoverWash,
+                              borderRadius: BorderRadius.circular(
+                                _TabChip.chipHeight / 2,
+                              ),
                             ),
                           ),
                         ),
@@ -1045,11 +1013,9 @@ class _TabChipState extends State<_TabChip> {
                                         decoration: BoxDecoration(
                                           color:
                                               _closeHovered && !widget.dragging
-                                              ? palette.controlBackground
+                                              ? palette.hoverWash
                                               : null,
-                                          borderRadius: BorderRadius.circular(
-                                            4,
-                                          ),
+                                          shape: BoxShape.circle,
                                         ),
                                         child: KapyIcon(
                                           KapyIcons.closeRounded,
@@ -1079,75 +1045,9 @@ class _TabChipState extends State<_TabChip> {
   }
 }
 
-/// + after the tabs: a new note in a new tab. A 24 target, its fill 20 on
-/// hover as an × has.
-class _NewTabButton extends StatefulWidget {
-  const _NewTabButton({required this.onNew, required this.shortcut});
+const String _newTabLabel = 'New note in a new tab';
 
-  final VoidCallback onNew;
-  final String? shortcut;
-
-  static const double extent = 24;
-  static const String label = 'New note in a new tab';
-
-  @override
-  State<_NewTabButton> createState() => _NewTabButtonState();
-}
-
-class _NewTabButtonState extends State<_NewTabButton> {
-  bool _hovered = false;
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = context.palette;
-    return Semantics(
-      button: true,
-      label: _NewTabButton.label,
-      excludeSemantics: true,
-      onTap: widget.onNew,
-      child: FocusableActionDetector(
-        mouseCursor: SystemMouseCursors.click,
-        onShowHoverHighlight: (hovered) => setState(() => _hovered = hovered),
-        actions: {
-          ActivateIntent: CallbackAction<ActivateIntent>(
-            onInvoke: (_) => widget.onNew(),
-          ),
-        },
-        child: Tooltip(
-          message: [_NewTabButton.label, ?widget.shortcut].join('  '),
-          child: GestureDetector(
-            key: const ValueKey('note-tabs-new'),
-            behavior: HitTestBehavior.opaque,
-            onTap: widget.onNew,
-            child: SizedBox.square(
-              dimension: _NewTabButton.extent,
-              child: Center(
-                child: Container(
-                  width: 20,
-                  height: 20,
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    color: _hovered ? palette.controlBackground : null,
-                    borderRadius: BorderRadius.circular(4),
-                  ),
-                  child: KapyIcon(
-                    KapyIcons.addRounded,
-                    size: 14,
-                    color: _hovered
-                        ? palette.textSecondary
-                        : palette.textTertiary,
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// "N more": the tabs the row has no room for, as a menu with an × on each,
+/// "+N ⌄": the tabs the row has no room for, as a menu with an × on each,
 /// and Close other tabs at its end.
 class _MoreButton extends StatelessWidget {
   const _MoreButton({
@@ -1162,8 +1062,8 @@ class _MoreButton extends StatelessWidget {
   final ValueChanged<String> onClose;
   final VoidCallback? onCloseOthers;
 
-  /// 8 · the words · 4 · chevron 12 · 8.
-  static double widthFor(double textWidth) => textWidth + 32;
+  /// 8 · "+N" · 2 · chevron 14 · 6.
+  static double widthFor(double textWidth) => textWidth + 30;
 
   Future<void> _show(BuildContext context) async {
     final box = context.findRenderObject() as RenderBox?;
@@ -1222,30 +1122,23 @@ class _MoreButton extends StatelessWidget {
         child: InkWell(
           key: const ValueKey('note-tabs-more'),
           onTap: () => unawaited(_show(context)),
-          borderRadius: BorderRadius.circular(6),
-          child: Ink(
-            height: 24,
-            padding: const EdgeInsets.symmetric(horizontal: 8),
-            decoration: BoxDecoration(
-              color: palette.controlBackground,
-              border: Border.all(
-                color: palette.controlBorder,
-                width: AppHairline.of(context),
-              ),
-              borderRadius: BorderRadius.circular(6),
-            ),
+          borderRadius: BorderRadius.circular(ChromeCapsule.inner / 2),
+          hoverColor: palette.hoverWash,
+          child: Container(
+            height: ChromeCapsule.inner,
+            padding: const EdgeInsets.only(left: 8, right: 6),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
                 Text(
-                  '$count more',
+                  '+$count',
                   maxLines: 1,
                   style: NoteTabRow._moreStyle(palette.textSecondary),
                 ),
-                const SizedBox(width: 4),
+                const SizedBox(width: 2),
                 KapyIcon(
                   KapyIcons.chevronDownRounded,
-                  size: 12,
+                  size: 14,
                   color: palette.textSecondary,
                 ),
               ],
@@ -1257,7 +1150,7 @@ class _MoreButton extends StatelessWidget {
   }
 }
 
-/// A folded tab in the "N more" menu: its icon, its title and its ×.
+/// A folded tab in the "+N ⌄" menu: its icon, its title and its ×.
 class _FoldedTabRow extends StatelessWidget {
   const _FoldedTabRow({required this.tab});
 

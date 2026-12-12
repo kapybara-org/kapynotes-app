@@ -5,17 +5,21 @@ import 'package:material_ui/material_ui.dart';
 import '../core/theme.dart';
 import '../core/toast.dart';
 import 'context_menu.dart';
+import 'window_pane.dart';
 
-/// The notes list and the page: side by side, with a divider the user can
-/// drag, where the window has room for both, and the list over the page where
-/// it has not.
+/// The rail with the notes list, in one pane inset from the window's edges,
+/// and the page: side by side, with the pane's edge to drag, where the window
+/// has room for both, and the list over the page where it has not (Liquid
+/// Glass, Final M1).
 ///
 /// The width is owned by the caller so it can be persisted. A drag moves the
-/// divider here and reports where it ended, so each frame of it lays the
-/// panes out again without rebuilding them or writing the width.
+/// edge here and reports where it ended, so each frame of it lays the panes
+/// out again without rebuilding them or writing the width.
 class SplitView extends StatefulWidget {
   const SplitView({
     super.key,
+    required this.rail,
+    required this.railWidth,
     required this.sidebar,
     required this.body,
     required this.sidebarWidth,
@@ -27,6 +31,9 @@ class SplitView extends StatefulWidget {
     this.maxSidebarWidth = 420,
   });
 
+  /// The spaces, at the pane's left, always shown.
+  final Widget rail;
+  final double railWidth;
   final Widget sidebar;
   final Widget body;
   final double sidebarWidth;
@@ -101,65 +108,105 @@ class _SplitViewState extends State<SplitView> {
   Widget _panes(BuildContext context) {
     final palette = context.palette;
     final overlay = widget.overlay;
+    const inset = WindowPane.inset;
 
     return LayoutBuilder(
       builder: (context, constraints) {
         final room =
-            constraints.maxWidth - (overlay ? _minBodyInView : _minBodyWidth);
+            constraints.maxWidth -
+            widget.railWidth -
+            inset -
+            (overlay ? _minBodyInView : _minBodyWidth);
         double clamped(double value) => value.clamp(
           widget.minSidebarWidth,
           room.clamp(widget.minSidebarWidth, widget.maxSidebarWidth),
         );
         final width = clamped(_dragWidth ?? widget.sidebarWidth);
-        final beside = widget.sidebarVisible && !overlay;
+        final shown = widget.sidebarVisible;
+        final beside = shown && !overlay;
         final listHeight = math.max(
-          constraints.maxHeight,
+          constraints.maxHeight - 2 * inset,
           SplitView.minSidebarHeight,
         );
+        // Slides open and shut beside the page, but comes and goes at once
+        // over it, and with the room for it, rather than squeezing the page.
+        final slide = overlay || _dragging
+            ? Duration.zero
+            : const Duration(milliseconds: 160);
+        const curve = Curves.easeOutCubic;
+        final paneEnd = inset + widget.railWidth + (beside ? width : 0);
+
+        Widget pane = WindowPane(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              SizedBox(width: widget.railWidth, child: widget.rail),
+              AnimatedContainer(
+                duration: slide,
+                curve: curve,
+                width: shown ? width : 0,
+                child: ExcludeFocus(
+                  excluding: !shown,
+                  child: ClipRect(
+                    child: OverflowBox(
+                      alignment: Alignment.topLeft,
+                      minWidth: width,
+                      maxWidth: width,
+                      minHeight: listHeight,
+                      maxHeight: listHeight,
+                      child: overlay && !shown
+                          ? const SizedBox.shrink()
+                          : widget.sidebar,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        );
+        if (overlay && shown) {
+          pane = Actions(
+            actions: {
+              DismissIntent: CallbackAction<DismissIntent>(
+                onInvoke: (_) => widget.onHide(),
+              ),
+            },
+            child: Focus(focusNode: _overlayFocus, child: pane),
+          );
+        }
 
         return Stack(
           children: [
             Positioned.fill(
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  // Slides open and shut, but comes and goes at once with the
-                  // room for it, rather than squeezing the body as it goes.
-                  if (!overlay)
-                    ToastClearance.beside(
-                      child: AnimatedContainer(
-                        duration: const Duration(milliseconds: 160),
-                        curve: Curves.easeOutCubic,
-                        width: beside ? width : 0,
-                        child: ExcludeFocus(
-                          excluding: !beside,
-                          child: ClipRect(
-                            child: OverflowBox(
-                              alignment: Alignment.topLeft,
-                              minWidth: width,
-                              maxWidth: width,
-                              minHeight: listHeight,
-                              maxHeight: listHeight,
-                              child: widget.sidebar,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  Expanded(
-                    child: ExcludeFocus(
-                      excluding: overlay && widget.sidebarVisible,
-                      child: widget.body,
-                    ),
-                  ),
-                ],
+              child: AnimatedPadding(
+                duration: slide,
+                curve: curve,
+                padding: EdgeInsets.only(left: paneEnd),
+                child: ExcludeFocus(
+                  excluding: overlay && shown,
+                  child: widget.body,
+                ),
               ),
+            ),
+            if (overlay && shown)
+              Positioned.fill(
+                child: ModalBarrier(
+                  key: const ValueKey('sidebar-overlay-barrier'),
+                  color: palette.scrim,
+                  onDismiss: widget.onHide,
+                ),
+              ),
+            Positioned(
+              left: inset,
+              top: inset,
+              bottom: inset,
+              child: ToastClearance.beside(child: pane),
             ),
             if (beside)
               Positioned(
-                left: width - 7.5,
-                top: 0,
-                bottom: 0,
+                left: paneEnd - 7.5,
+                top: inset + WindowPane.radius,
+                bottom: inset + WindowPane.radius,
                 width: 15,
                 child: Semantics(
                   button: true,
@@ -203,45 +250,6 @@ class _SplitViewState extends State<SplitView> {
                   ),
                 ),
               ),
-            if (overlay && widget.sidebarVisible) ...[
-              Positioned.fill(
-                child: ModalBarrier(
-                  key: const ValueKey('sidebar-overlay-barrier'),
-                  color: palette.scrim,
-                  onDismiss: widget.onHide,
-                ),
-              ),
-              Positioned(
-                left: 0,
-                top: 0,
-                bottom: 0,
-                width: width,
-                child: ToastClearance.beside(
-                  child: Actions(
-                    actions: {
-                      DismissIntent: CallbackAction<DismissIntent>(
-                        onInvoke: (_) => widget.onHide(),
-                      ),
-                    },
-                    child: Focus(
-                      focusNode: _overlayFocus,
-                      child: DecoratedBox(
-                        position: DecorationPosition.foreground,
-                        decoration: BoxDecoration(
-                          border: Border(
-                            right: BorderSide(
-                              color: palette.paneEdge,
-                              width: AppHairline.of(context),
-                            ),
-                          ),
-                        ),
-                        child: widget.sidebar,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ],
           ],
         );
       },

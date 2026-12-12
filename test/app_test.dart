@@ -97,6 +97,8 @@ import 'package:kapy_notes/ui/tasks/tasks_sidebar.dart';
 import 'package:kapy_notes/ui/settings_rows.dart';
 import 'package:kapy_notes/ui/settings_search.dart' show SettingsFlashLayer;
 import 'package:kapy_notes/ui/note_tabs.dart';
+import 'package:kapy_notes/ui/chrome_capsule.dart' show ChromeCapsule;
+import 'package:kapy_notes/ui/window_pane.dart' show WindowPane;
 import 'package:kapy_notes/ui/notes_list.dart';
 import 'package:kapy_notes/ui/sidebar.dart';
 import 'package:kapy_notes/ui/sidebar_days.dart';
@@ -1698,10 +1700,7 @@ void main() {
         await press(tester, ShortcutAction.newDrawing);
         expect(notes.notes.where((note) => note.isDrawing), hasLength(1));
         expect(find.byType(DrawingCanvas), findsOneWidget);
-        expect(
-          tester.widget<TabRowReveal>(find.byType(TabRowReveal)).shown,
-          isFalse,
-        );
+        expect(find.byType(NoteTabRow), findsNothing);
 
         await tester.tap(find.byKey(const ValueKey('rail-notes')));
         await tester.pumpAndSettle();
@@ -1738,10 +1737,7 @@ void main() {
         await choose('', 'New drawing');
         expect(notes.notes.where((note) => note.isDrawing), hasLength(1));
         expect(find.byType(DrawingCanvas), findsOneWidget);
-        expect(
-          tester.widget<TabRowReveal>(find.byType(TabRowReveal)).shown,
-          isFalse,
-        );
+        expect(find.byType(NoteTabRow), findsNothing);
 
         await tester.tap(find.byKey(const ValueKey('rail-notes')));
         await tester.pumpAndSettle();
@@ -5585,12 +5581,12 @@ void main() {
         'front, and the row shows from the first tab on', (tester) async {
       await threeNotes(tester);
       expect(tabTitles(tester), ['First note'], reason: 'one tab has a row');
-      expect(tester.getSize(tabRow()).height, NoteTabRow.height);
+      expect(tester.getSize(tabRow()).height, ChromeCapsule.height36);
 
       await openBehind(tester, find.widgetWithText(NoteRow, 'Second note'));
       expect(openNoteBody(tester), 'First note');
       expect(tabTitles(tester), ['First note', 'Second note']);
-      expect(tester.getSize(tabRow()).height, NoteTabRow.height);
+      expect(tester.getSize(tabRow()).height, ChromeCapsule.height36);
 
       // A note with a tab already, in front or behind, gets no second one.
       await openBehind(tester, find.widgetWithText(NoteRow, 'Second note'));
@@ -5943,42 +5939,6 @@ void main() {
       await tester.pumpAndSettle();
       expect(openNoteBody(tester), 'Third note');
       expect(tabTitles(tester), ['First note', 'Second note', 'Third note']);
-    });
-
-    testWidgets('the row grows in under the toolbar when the first tab opens, '
-        'and goes at once with less motion', (tester) async {
-      await threeNotes(tester);
-      expect(
-        tester.getSize(find.byType(TabRowReveal)).height,
-        NoteTabRow.height,
-      );
-      await press(tester, ShortcutAction.closeTab);
-      expect(tester.getSize(find.byType(TabRowReveal)).height, 0);
-
-      await tester.tap(find.widgetWithText(NoteRow, 'Second note'));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 80));
-      final growing = tester.getSize(find.byType(TabRowReveal)).height;
-      expect(growing, greaterThan(0));
-      expect(growing, lessThan(NoteTabRow.height));
-      await tester.pumpAndSettle();
-      expect(
-        tester.getSize(find.byType(TabRowReveal)).height,
-        NoteTabRow.height,
-      );
-
-      tester.platformDispatcher.accessibilityFeaturesTestValue =
-          const FakeAccessibilityFeatures(disableAnimations: true);
-      addTearDown(
-        tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
-      );
-      await tester.pump();
-      await pressShortcut(
-        tester,
-        shortcuts.bindingFor(ShortcutAction.closeTab)!,
-        settle: false,
-      );
-      expect(tester.getSize(find.byType(TabRowReveal)).height, 0);
     });
 
     testWidgets(
@@ -18488,10 +18448,7 @@ void main() {
       expect(spaceTitle(tester), 'Drawings');
       await openEarlierCards(tester);
       expect(rowTitles(tester), ['Sketch']);
-      expect(
-        tester.widget<TabRowReveal>(find.byType(TabRowReveal)).shown,
-        isFalse,
-      );
+      expect(find.byType(NoteTabRow), findsNothing);
 
       await openSpace(tester, 'notes');
       expect(openNoteBody(tester), 'Words');
@@ -18631,10 +18588,7 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('recent-drawing-sketch')));
       await tester.pumpAndSettle();
       expect(find.byType(DrawingCanvas), findsOneWidget);
-      expect(
-        tester.widget<TabRowReveal>(find.byType(TabRowReveal)).shown,
-        isFalse,
-      );
+      expect(find.byType(NoteTabRow), findsNothing);
 
       await openSpace(tester, 'notes');
       expect(find.byType(DrawingCanvas), findsNothing);
@@ -18723,10 +18677,7 @@ void main() {
         }
         expect(spaceTitle(tester), 'Drawings');
         expect(find.byKey(const ValueKey('empty-new-drawing')), findsOneWidget);
-        expect(
-          tester.widget<TabRowReveal>(find.byType(TabRowReveal)).shown,
-          isFalse,
-        );
+        expect(find.byType(NoteTabRow), findsNothing);
 
         await openSpace(tester, 'notes');
         expect(openNoteBody(tester), 'Words');
@@ -19417,7 +19368,10 @@ void main() {
 
         // The rail still runs down the window's left edge and takes the
         // traffic lights, as it does in a wide window.
-        expect(tester.getRect(find.byType(SpacesRail)).topLeft, Offset.zero);
+        expect(
+          tester.getRect(find.byType(SpacesRail)).topLeft,
+          const Offset(WindowPane.inset, WindowPane.inset),
+        );
         expect(
           tester.getTopLeft(notesToggleWithLabel('Show notes')).dx,
           greaterThanOrEqualTo(WindowChrome.trafficLightsWidth),
@@ -19436,9 +19390,9 @@ void main() {
 
       final rail = tester.getRect(find.byType(SpacesRail));
 
-      // The rail runs down the window's left edge, and its spaces start below
+      // The rail runs down the sidebar's pane, and its spaces start below
       // the strip the traffic lights are drawn in, which it keeps clear.
-      expect(rail.topLeft, Offset.zero);
+      expect(rail.topLeft, const Offset(WindowPane.inset, WindowPane.inset));
       expect(
         tester.getRect(find.byKey(const ValueKey('rail-notes'))).top,
         greaterThanOrEqualTo(WindowChrome.trafficLightsHeight),
@@ -19461,15 +19415,14 @@ void main() {
       expect(notesToggleWithLabel('Show notes'), findsOneWidget);
     }, skip: !WindowChrome.overlaysContent);
 
-    testWidgets('runs one title bar across the rail and the notes list', (
-      tester,
-    ) async {
+    testWidgets('stands the rail and the list in one inset pane, with the '
+        'toolbar row across the top of the page beside it', (tester) async {
       await pumpApp(tester);
       notes.create();
       await tester.pumpAndSettle();
 
       final bar = tester.getRect(find.byType(SidebarWindowBar));
-      expect(bar.top, 0);
+      expect(bar.top, WindowPane.inset);
       expect(bar.height, SpacesRail.titleBarHeight);
       expect(
         tester.getRect(find.byKey(const ValueKey('rail-notes'))).top,
@@ -19479,15 +19432,14 @@ void main() {
         tester.getRect(find.byKey(const ValueKey('sidebar-search-field'))).top,
         greaterThanOrEqualTo(bar.bottom),
       );
-      // The page runs flush to the window's right, and its band lines up
-      // with the list's bar.
+      // The page runs flush to the window's top and right, under the row,
+      // whose middle line is the window buttons'.
       final page = tester.getRect(find.byType(PagePane));
-      expect(page.top, bar.top);
-      expect(
-        tester.getRect(find.byKey(const ValueKey('page-toolbar'))).bottom,
-        bar.bottom,
-      );
+      expect(page.top, 0);
       expect(page.right, 1100);
+      final row = tester.getRect(find.byKey(const ValueKey('page-toolbar')));
+      expect(row.top, 0);
+      expect(row.center.dy, 32);
     }, skip: !WindowChrome.overlaysContent);
 
     testWidgets('keeps every pane inside the display safe area', (

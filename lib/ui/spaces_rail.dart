@@ -131,7 +131,6 @@ class SpacesRail extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final palette = context.palette;
     final invitations = this.invitations;
     final streak = this.streak;
     final onAccountPressed = this.onAccountPressed;
@@ -155,17 +154,8 @@ class SpacesRail extends StatelessWidget {
     return FocusTraversalGroup(
       child: Material(
         type: MaterialType.transparency,
-        child: Container(
+        child: SizedBox(
           width: width + MediaQuery.paddingOf(context).left,
-          decoration: BoxDecoration(
-            color: palette.railBackground,
-            border: Border(
-              right: BorderSide(
-                color: palette.paneEdge,
-                width: AppHairline.of(context),
-              ),
-            ),
-          ),
           child: SafeArea(
             right: false,
             child: Column(

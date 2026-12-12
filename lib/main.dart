@@ -289,12 +289,13 @@ Future<void> _configureWindow(LayoutPrefs prefs) async {
     title: 'Kapy Notes',
     backgroundColor: Colors.transparent,
     skipTaskbar: false,
-    // On macOS the toolbar doubles as the title bar, with the traffic lights
-    // inset into the sidebar. Windows and Linux keep their native caption —
-    // hiding it there would leave the window with no close button.
-    titleBarStyle: AppPlatform.isMacOS
-        ? TitleBarStyle.hidden
-        : TitleBarStyle.normal,
+    // The toolbar row doubles as the title bar: on macOS with the traffic
+    // lights inset into the sidebar's pane, on Windows with the app's own
+    // window buttons at its far right (lib/ui/caption_buttons.dart). Linux
+    // keeps its system title bar (WindowChrome.drawsCaption).
+    titleBarStyle: AppPlatform.isLinux
+        ? TitleBarStyle.normal
+        : TitleBarStyle.hidden,
     windowButtonVisibility: true,
   );
 
