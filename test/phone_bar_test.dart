@@ -1,11 +1,14 @@
 import 'dart:async';
 
+import 'package:flutter/rendering.dart' show RenderBackdropFilter;
 import 'package:flutter/semantics.dart' show SemanticsNode;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/core/platform.dart';
+import 'package:kapy_notes/core/system_transparency.dart';
 import 'package:kapy_notes/core/toast.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/ui/context_menu.dart' show KapyMenuAction;
+import 'package:kapy_notes/ui/floating_glass.dart';
 import 'package:kapy_notes/ui/spaces_rail.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -38,31 +41,58 @@ void main() {
     bool notesDot = false,
     VoidCallback? onTapPlus,
     String plusLabel = 'New',
+    ThemeData? theme,
+    SystemTransparency? transparency,
+    Widget child = const SizedBox.expand(),
   }) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     tester.platformDispatcher.textScaleFactorTestValue = scale;
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    final reduce = transparency ?? SystemTransparency();
+    if (transparency == null) addTearDown(reduce.dispose);
     await tester.pumpWidget(
-      MaterialApp(
-        theme: KapyTheme.dark(),
-        home: PhoneSpaces(
-          tab: tab,
-          onSelected: onSelected ?? (_) {},
-          showTasks: showTasks,
-          showKapyAi: showKapyAi,
-          notesDot: notesDot,
-          onTapPlus: onTapPlus,
-          plusLabel: plusLabel,
-          createActions: createActions,
-          onCreateAction: onCreateAction ?? (_) {},
-          child: const SizedBox.expand(),
+      SystemTransparencyScope(
+        notifier: reduce,
+        child: MaterialApp(
+          theme: theme ?? KapyTheme.dark(),
+          home: PhoneSpaces(
+            tab: tab,
+            onSelected: onSelected ?? (_) {},
+            showTasks: showTasks,
+            showKapyAi: showKapyAi,
+            notesDot: notesDot,
+            onTapPlus: onTapPlus,
+            plusLabel: plusLabel,
+            createActions: createActions,
+            onCreateAction: onCreateAction ?? (_) {},
+            child: child,
+          ),
         ),
       ),
     );
     await tester.pumpAndSettle();
   }
+
+  /// iOS at [version], for this test.
+  void onIOS(int version) {
+    AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
+    AppPlatform.debugIOSVersionOverride = version;
+    addTearDown(() {
+      AppPlatform.debugTargetPlatformOverride = null;
+      AppPlatform.debugIOSVersionOverride = null;
+    });
+  }
+
+  final barFinder = find.byKey(const ValueKey('phone-bar'));
+  final plusFinder = find.byKey(const ValueKey('phone-new'));
+  final shrunkFinder = find.byKey(const ValueKey('phone-bar-shrunk'));
+  GlassLook lookOf(WidgetTester tester, Finder finder) =>
+      tester.widget<FloatingGlass>(finder).look;
+  FloatingGlass plusGlass(WidgetTester tester) => tester.widget<FloatingGlass>(
+    find.descendant(of: plusFinder, matching: find.byType(FloatingGlass)),
+  );
 
   for (final platform in [TargetPlatform.iOS, TargetPlatform.android]) {
     for (final (scale, size) in [
@@ -182,92 +212,121 @@ void main() {
     expect(tester.getBottomLeft(toast).dy, 852 - 34 - 16);
   });
 
-  testWidgets("iOS's bar is a quiet opaque pill with an 8% edge, and the open "
-      'tab is the control fill', (tester) async {
-    AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
-    addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
-    await pumpBar(tester, scale: 1, size: const Size(393, 852));
-    final palette = KapyTheme.darkPalette;
-    BoxDecoration decorationOf(Finder finder) =>
-        tester.widget<Container>(finder).decoration! as BoxDecoration;
+  for (final (name, version, platform) in [
+    ('iOS 18', 18, TargetPlatform.iOS),
+    ('iOS 25', 25, TargetPlatform.iOS),
+    ('Android', 0, TargetPlatform.android),
+  ]) {
+    testWidgets('on $name the bar, its open tab and its + float solid, in '
+        "today's colours, and blur nothing", (tester) async {
+      onIOS(version);
+      AppPlatform.debugTargetPlatformOverride = platform;
+      await pumpBar(tester, scale: 1, size: const Size(393, 852));
+      expect(lookOf(tester, barFinder), GlassLook.solid);
+      expect(
+        lookOf(tester, find.byKey(const ValueKey('bar-open'))),
+        GlassLook.solid,
+      );
+      expect(plusGlass(tester).look, GlassLook.solid);
+      expect(find.byType(BackdropFilter), findsNothing);
+    });
+  }
 
-    final bar = decorationOf(find.byKey(const ValueKey('phone-bar')));
-    expect(bar.color, palette.cardBackground);
-    expect(bar.color!.a, 1);
-    expect(bar.border, isNull);
-    Color? tab(String name) => decorationOf(
-      find
-          .descendant(
-            of: find.byKey(ValueKey('bar-$name')),
-            matching: find.byType(Container),
-          )
-          .first,
-    ).color;
-    expect(tab('notes'), palette.controlBackground);
-    expect(tab('tasks'), isNull);
-    expect(tab('kapyAi'), isNull);
-    expect(find.byType(BackdropFilter), findsNothing);
+  testWidgets('on iOS 26 the bar and its + are glass, blurring the page '
+      'under them through one shared read of it', (tester) async {
+    onIOS(26);
+    await pumpBar(tester, scale: 1, size: const Size(393, 852));
+    expect(lookOf(tester, barFinder), GlassLook.glass);
+    expect(plusGlass(tester).look, GlassLook.glass);
+    final filters = tester
+        .renderObjectList<RenderBackdropFilter>(find.byType(BackdropFilter))
+        .toList();
+    expect(filters, hasLength(2), reason: 'the bar and the +, nothing else');
+    expect(filters.first.backdropKey, isNotNull);
+    expect(filters.last.backdropKey, filters.first.backdropKey);
+    expect(
+      find.descendant(of: barFinder, matching: find.byType(BackdropFilter)),
+      findsOneWidget,
+    );
   });
 
-  testWidgets("iOS's bar is 58 high, its tabs 48 high with radius 24", (
-    tester,
-  ) async {
+  testWidgets('on iOS 27 Reduce Transparency turns the glass solid, and '
+      'back, while the app is open', (tester) async {
+    onIOS(27);
+    final transparency = SystemTransparency();
+    addTearDown(transparency.dispose);
+    await pumpBar(
+      tester,
+      scale: 1,
+      size: const Size(393, 852),
+      transparency: transparency,
+    );
+    expect(lookOf(tester, barFinder), GlassLook.glass);
+
+    transparency.value = true;
+    await tester.pump();
+    expect(lookOf(tester, barFinder), GlassLook.solid);
+    expect(plusGlass(tester).look, GlassLook.solid);
+    expect(find.byType(BackdropFilter), findsNothing);
+
+    transparency.value = false;
+    await tester.pump();
+    expect(lookOf(tester, barFinder), GlassLook.glass);
+    expect(find.byType(BackdropFilter), findsNWidgets(2));
+  });
+
+  for (final version in [26, 18]) {
+    testWidgets('on iOS $version Increase Contrast draws the bar solid with '
+        'an outline, and every label at full strength', (tester) async {
+      onIOS(version);
+      final theme = KapyTheme.light(increaseContrast: true);
+      await pumpBar(tester, scale: 1, size: const Size(393, 852), theme: theme);
+      expect(lookOf(tester, barFinder), GlassLook.outlined);
+      expect(find.byType(BackdropFilter), findsNothing);
+      final ink = theme.extension<CalcPalette>()!.textPrimary;
+      for (final label in ['Notes', 'Tasks', 'Kapy AI']) {
+        expect(tester.widget<Text>(find.text(label)).style!.color, ink);
+      }
+    });
+  }
+
+  testWidgets("at 393 the bar is P1's 280 by 62 from 16 and 22 up, four "
+      'tabs of 54 inside 4, 2 apart, labels at 10 / 12, and the + a 62 '
+      'circle 19 past it', (tester) async {
     AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
     addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
     await pumpBar(tester, scale: 1, size: const Size(393, 852));
-    final bar = find.byKey(const ValueKey('phone-bar'));
-    expect(tester.getSize(bar).height, 58);
     expect(
-      (tester.widget<Container>(bar).decoration! as BoxDecoration).borderRadius,
-      BorderRadius.circular(29),
+      tester.getRect(barFinder),
+      const Rect.fromLTWH(16, 852 - 22 - 62, 280, 62),
     );
-    for (final name in ['notes', 'tasks', 'kapyAi']) {
-      final tab = find
-          .descendant(
-            of: find.byKey(ValueKey('bar-$name')),
-            matching: find.byType(Container),
-          )
-          .first;
-      expect(tester.getSize(tab).height, 48, reason: name);
+    const tab = (280 - 4 * 2 - 2 * 3) / 4;
+    for (final (i, name, label) in [
+      (0, 'notes', 'Notes'),
+      (1, 'tasks', 'Tasks'),
+      (2, 'calendar', 'Calendar'),
+      (3, 'kapyAi', 'Kapy AI'),
+    ]) {
+      final rect = tester.getRect(find.byKey(ValueKey('bar-$name')));
+      expect(rect.width, closeTo(tab, 0.01), reason: name);
+      expect(rect.height, 54, reason: name);
+      expect(rect.left, closeTo(16 + 4 + i * (tab + 2), 0.01), reason: name);
+      final style = tester.widget<Text>(find.text(label)).style!;
+      expect(style.fontSize, 10, reason: name);
+      expect(style.height, 12 / 10, reason: name);
       expect(
-        (tester.widget<Container>(tab).decoration! as BoxDecoration)
-            .borderRadius,
-        BorderRadius.circular(24),
+        style.fontWeight,
+        AppWeight.font(name == 'notes' ? AppWeight.semibold : AppWeight.medium),
         reason: name,
       );
     }
-  });
-
-  testWidgets("at 393 the bar is the board's 280 from 20, four 67.5 tabs, "
-      'and labels at 11.5 / 14 with +0.1', (tester) async {
-    AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
-    addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
-    await pumpBar(tester, scale: 1, size: const Size(393, 852));
     expect(
-      tester.getRect(find.byKey(const ValueKey('phone-bar'))),
-      const Rect.fromLTWH(20, 852 - 30 - 58, 280, 58),
+      tester.getRect(find.byKey(const ValueKey('bar-open'))),
+      tester.getRect(find.byKey(const ValueKey('bar-notes'))),
     );
-    for (final (name, label) in [
-      ('notes', 'Notes'),
-      ('tasks', 'Tasks'),
-      ('calendar', 'Calendar'),
-      ('kapyAi', 'Kapy AI'),
-    ]) {
-      final tab = find
-          .descendant(
-            of: find.byKey(ValueKey('bar-$name')),
-            matching: find.byType(Container),
-          )
-          .first;
-      expect(tester.getSize(tab), const Size(67.5, 48), reason: name);
-      final style = tester.widget<Text>(find.text(label)).style!;
-      expect(style.fontSize, 11.5, reason: name);
-      expect(style.height, 14 / 11.5, reason: name);
-      expect(style.letterSpacing, 0.1, reason: name);
-    }
     expect(
-      tester.getRect(find.byKey(const ValueKey('phone-new'))).left,
-      20 + 280 + 15,
+      tester.getRect(plusFinder),
+      const Rect.fromLTWH(16 + 280 + 19, 852 - 22 - 62, 62, 62),
     );
   });
 
@@ -285,14 +344,14 @@ void main() {
       final bar = tester.getRect(find.byKey(const ValueKey('phone-bar')));
       final plus = tester.getRect(find.byKey(const ValueKey('phone-new')));
       if (side == 'right') {
-        expect(bar.left, 20);
+        expect(bar.left, 16);
         expect(plus.right, 466 - 84 - 12);
       } else {
         expect(bar.left, 84 + 12);
-        expect(plus.right, 466 - 20);
+        expect(plus.right, 466 - 16);
       }
-      expect(plus.left - bar.right, 15);
-      expect(plus.size, const Size(58, 58));
+      expect(plus.left - bar.right, 19);
+      expect(plus.size, const Size(62, 62));
       expect(tester.takeException(), isNull);
     });
   }
@@ -306,27 +365,18 @@ void main() {
     final bar = find.byKey(const ValueKey('phone-bar'));
     final plus = find.byKey(const ValueKey('phone-new'));
 
-    testWidgets("is M01's pill with the + on its own beside it, and not "
-        "Material's bar and button", (tester) async {
+    testWidgets("is P1's solid capsule with the + on its own beside it, and "
+        "not Material's bar and button", (tester) async {
       await pumpBar(tester, scale: 1, size: const Size(412, 915));
       expect(find.byType(NavigationBar), findsNothing);
       expect(find.byType(FloatingActionButton), findsNothing);
-      expect(tester.getSize(bar).height, 58);
-      expect(
-        (tester.widget<Container>(bar).decoration! as BoxDecoration)
-            .borderRadius,
-        BorderRadius.circular(29),
-      );
-      expect(tester.getSize(plus), const Size.square(58));
-      expect(
-        tester
-            .widget<Material>(
-              find.descendant(of: plus, matching: find.byType(Material)).first,
-            )
-            .color,
-        KapyTheme.darkPalette.accentFill,
-      );
-      expect(tester.getRect(plus).left - tester.getRect(bar).right, 15);
+      expect(tester.getSize(bar).height, 62);
+      expect(tester.widget<FloatingGlass>(bar).role, GlassRole.bar);
+      expect(tester.widget<FloatingGlass>(bar).look, GlassLook.solid);
+      expect(tester.getSize(plus), const Size.square(62));
+      expect(plusGlass(tester).role, GlassRole.accent);
+      expect(plusGlass(tester).look, GlassLook.solid);
+      expect(tester.getRect(plus).left - tester.getRect(bar).right, 19);
       expect(tester.getCenter(plus).dy, tester.getCenter(bar).dy);
     }, variant: android);
 
@@ -360,7 +410,7 @@ void main() {
     }, variant: android);
 
     for (final (mode, inset, lift) in [
-      ('no', 0.0, 30.0),
+      ('no', 0.0, 22.0),
       ('three-button', 48.0, 56.0),
       ('gesture', 24.0, 32.0),
     ]) {
@@ -391,7 +441,7 @@ void main() {
       );
 
       expect(icon('notes', KapyIcons.noteOutlined).color, palette.textPrimary);
-      expect(icon('notes', KapyIcons.noteOutlined).size, 22);
+      expect(icon('notes', KapyIcons.noteOutlined).size, 21);
       expect(
         icon('tasks', KapyIcons.checklistRounded).color,
         palette.textSecondary,
@@ -456,9 +506,9 @@ void main() {
         expect(find.byKey(ValueKey('bar-$gone')), findsNothing, reason: gone);
       }
       expect(find.descendant(of: bar, matching: plus), findsNothing);
-      expect(tester.getRect(plus).left - tester.getRect(bar).right, 15);
-      expect(tester.getRect(plus).right, 393 - 20);
-      expect(tester.getRect(bar).left, 20);
+      expect(tester.getRect(plus).left - tester.getRect(bar).right, 19);
+      expect(tester.getRect(plus).right, 393 - 16);
+      expect(tester.getRect(bar).left, 16);
       expect(tester.getCenter(plus).dy, closeTo(tester.getCenter(bar).dy, 0.5));
       expect(
         tester.getSemantics(tabs[1]),
@@ -470,7 +520,7 @@ void main() {
           hasTapAction: true,
         ),
       );
-      expect(tester.getSize(plus), const Size.square(58));
+      expect(tester.getSize(plus), const Size.square(62));
 
       for (final tab in tabs) {
         await tester.tap(tab);
@@ -725,6 +775,288 @@ void main() {
       expect(dot, findsNothing);
       expect(find.bySemanticsLabel('Notes'), findsOneWidget);
       semantics.dispose();
+    });
+  });
+
+  group('Scrolling', () {
+    Widget page() => Column(
+      children: [
+        SizedBox(
+          height: 80,
+          child: ListView(
+            key: const ValueKey('sideways'),
+            scrollDirection: Axis.horizontal,
+            children: [
+              for (var i = 0; i < 20; i++)
+                const SizedBox(width: 120, child: Text('Pinned')),
+            ],
+          ),
+        ),
+        Expanded(
+          child: ListView(
+            key: const ValueKey('list'),
+            children: [
+              for (var i = 0; i < 60; i++)
+                SizedBox(height: 80, child: Text('Note $i')),
+            ],
+          ),
+        ),
+      ],
+    );
+    final list = find.byKey(const ValueKey('list'));
+
+    Future<void> scroll(WidgetTester tester, double by, {Finder? on}) async {
+      await tester.drag(on ?? list, Offset(0, by));
+      await tester.pumpAndSettle();
+    }
+
+    for (final platform in [TargetPlatform.iOS, TargetPlatform.android]) {
+      testWidgets('on ${platform.name} down shrinks the bar to the open tab '
+          'and a smaller +, and up brings it back', (tester) async {
+        AppPlatform.debugTargetPlatformOverride = platform;
+        addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+        await pumpBar(
+          tester,
+          scale: 1,
+          size: const Size(393, 852),
+          tab: PhoneTab.tasks,
+          child: page(),
+        );
+        expect(shrunkFinder, findsNothing);
+
+        await scroll(tester, -300);
+        expect(
+          tester.getRect(barFinder),
+          const Rect.fromLTWH(16, 852 - 26 - 48, 64, 48),
+        );
+        expect(
+          tester.getRect(plusFinder),
+          const Rect.fromLTWH(393 - 16 - 48, 852 - 26 - 48, 48, 48),
+        );
+        expect(find.byKey(const ValueKey('bar-tasks')), findsNothing);
+        expect(tester.getSize(shrunkFinder), const Size(64, 48));
+        expect(
+          find.descendant(
+            of: shrunkFinder,
+            matching: findKapyIcon(KapyIcons.checklistRounded),
+          ),
+          findsOneWidget,
+          reason: 'the open tab, Tasks',
+        );
+
+        await scroll(tester, 120);
+        expect(shrunkFinder, findsNothing);
+        expect(
+          tester.getRect(barFinder),
+          const Rect.fromLTWH(16, 852 - 22 - 62, 280, 62),
+        );
+        expect(tester.getSize(plusFinder), const Size.square(62));
+      });
+    }
+
+    testWidgets('a tap on the shrunk bar brings every tab back without '
+        'leaving the open one, and a screen reader can press it', (
+      tester,
+    ) async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      final chosen = <PhoneTab>[];
+      await pumpBar(
+        tester,
+        scale: 1,
+        size: const Size(393, 852),
+        onSelected: chosen.add,
+        child: page(),
+      );
+      await scroll(tester, -300);
+      final semantics = tester.ensureSemantics();
+      expect(
+        tester.getSemantics(shrunkFinder),
+        isSemantics(label: 'Show tabs', isButton: true, hasTapAction: true),
+      );
+      semantics.dispose();
+
+      await tester.tap(shrunkFinder);
+      await tester.pumpAndSettle();
+      expect(shrunkFinder, findsNothing);
+      expect(tester.getSize(barFinder), const Size(280, 62));
+      expect(chosen, isEmpty);
+    });
+
+    testWidgets('the shrunk bar keeps the + working as it was', (tester) async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      var tapped = 0;
+      await pumpBar(
+        tester,
+        scale: 1,
+        size: const Size(393, 852),
+        onTapPlus: () => tapped++,
+        child: page(),
+      );
+      await scroll(tester, -300);
+      await tester.tap(plusFinder);
+      await tester.pumpAndSettle();
+      expect(tapped, 1);
+      expect(shrunkFinder, findsOneWidget);
+    });
+
+    testWidgets('mid-shrink, a press on a fading tab opens no tab, and '
+        'brings the bar back as a press on the small bar does', (tester) async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      final chosen = <PhoneTab>[];
+      await pumpBar(
+        tester,
+        scale: 1,
+        size: const Size(393, 852),
+        onSelected: chosen.add,
+        child: page(),
+      );
+      await tester.drag(list, const Offset(0, -300));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 60));
+      expect(find.byKey(const ValueKey('bar-tasks')), findsOneWidget);
+      await tester.tap(
+        find.byKey(const ValueKey('bar-tasks')),
+        warnIfMissed: false,
+      );
+      await tester.pumpAndSettle();
+      expect(chosen, isEmpty);
+      expect(shrunkFinder, findsNothing);
+      expect(tester.getSize(barFinder), const Size(280, 62));
+    });
+
+    testWidgets("a sheet's list scrolled over the page leaves the bar as it "
+        'is', (tester) async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      await pumpBar(
+        tester,
+        scale: 1,
+        size: const Size(393, 852),
+        child: Navigator(
+          onGenerateRoute: (_) =>
+              MaterialPageRoute<void>(builder: (_) => page()),
+        ),
+      );
+      unawaited(
+        showModalBottomSheet<void>(
+          context: tester.element(list),
+          builder: (_) => ListView(
+            key: const ValueKey('sheet-list'),
+            children: [
+              for (var i = 0; i < 40; i++)
+                SizedBox(height: 60, child: Text('Choice $i')),
+            ],
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.drag(
+        find.byKey(const ValueKey('sheet-list')),
+        const Offset(0, -200),
+      );
+      await tester.pumpAndSettle();
+      Navigator.of(tester.element(list)).pop();
+      await tester.pumpAndSettle();
+      expect(shrunkFinder, findsNothing);
+      expect(tester.getSize(barFinder), const Size(280, 62));
+    });
+
+    testWidgets('a sideways row, such as Pinned, leaves the bar as it is', (
+      tester,
+    ) async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      await pumpBar(
+        tester,
+        scale: 1,
+        size: const Size(393, 852),
+        child: page(),
+      );
+      await tester.drag(
+        find.byKey(const ValueKey('sideways')),
+        const Offset(-300, 0),
+      );
+      await tester.pumpAndSettle();
+      expect(shrunkFinder, findsNothing);
+      expect(tester.getSize(barFinder), const Size(280, 62));
+    });
+
+    testWidgets('a new tab opens on the full bar', (tester) async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      final reduce = SystemTransparency();
+      addTearDown(reduce.dispose);
+      Widget bar(PhoneTab tab) => SystemTransparencyScope(
+        notifier: reduce,
+        child: MaterialApp(
+          theme: KapyTheme.dark(),
+          home: PhoneSpaces(
+            tab: tab,
+            onSelected: (_) {},
+            createActions: const [],
+            onCreateAction: (_) {},
+            child: page(),
+          ),
+        ),
+      );
+      tester.view.physicalSize = const Size(393, 852);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(bar(PhoneTab.notes));
+      await scroll(tester, -300);
+      expect(shrunkFinder, findsOneWidget);
+
+      await tester.pumpWidget(bar(PhoneTab.kapyAi));
+      await tester.pumpAndSettle();
+      expect(shrunkFinder, findsNothing);
+      expect(tester.getSize(barFinder), const Size(280, 62));
+    });
+
+    testWidgets('with a screen reader on, the bar stays full, every tab '
+        'where it is', (tester) async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      tester.platformDispatcher.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures(accessibleNavigation: true);
+      addTearDown(
+        tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+      );
+      await pumpBar(
+        tester,
+        scale: 1,
+        size: const Size(393, 852),
+        child: page(),
+      );
+      await scroll(tester, -300);
+      expect(shrunkFinder, findsNothing);
+      expect(tester.getSize(barFinder), const Size(280, 62));
+    });
+
+    testWidgets('with Reduce Motion on, the bar shrinks and grows at once', (
+      tester,
+    ) async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      tester.platformDispatcher.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures(disableAnimations: true);
+      addTearDown(
+        tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+      );
+      await pumpBar(
+        tester,
+        scale: 1,
+        size: const Size(393, 852),
+        child: page(),
+      );
+      await tester.drag(list, const Offset(0, -300));
+      await tester.pump();
+      expect(tester.getSize(barFinder), const Size(64, 48));
+      await tester.drag(list, const Offset(0, 120));
+      await tester.pump();
+      expect(tester.getSize(barFinder), const Size(280, 62));
     });
   });
 }

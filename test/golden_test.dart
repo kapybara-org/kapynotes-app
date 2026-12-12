@@ -2657,6 +2657,44 @@ void main() {
         await matches('notes_home');
       });
 
+      // Liquid Glass P1 on an iPhone with iOS 26: the bar and its + as
+      // glass over the list, shrunk once the list is scrolled down, and
+      // under Increase Contrast solid with an outline. Older iOS, Android
+      // and Reduce Transparency are the solid bar of every other golden.
+      if (phone == 'iphone') {
+        for (final (look, contrast, shrunk) in const [
+          ('glass', false, false),
+          ('glass_shrunk', false, true),
+          ('contrast', true, false),
+        ]) {
+          testWidgets('phone notes home, $look bar, $name', (tester) async {
+            AppPlatform.debugIOSVersionOverride = 26;
+            addTearDown(() => AppPlatform.debugIOSVersionOverride = null);
+            if (contrast) {
+              tester.platformDispatcher.accessibilityFeaturesTestValue =
+                  const FakeAccessibilityFeatures(highContrast: true);
+              addTearDown(
+                tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+              );
+            }
+            await pumpPhone(tester);
+            await tapAndSettle(tester, 'note-back');
+            if (shrunk) {
+              await tester.drag(
+                find.byType(Scrollable).hitTestable().first,
+                const Offset(0, -120),
+              );
+              await tester.pumpAndSettle();
+              expect(
+                find.byKey(const ValueKey('phone-bar-shrunk')),
+                findsOneWidget,
+              );
+            }
+            await matches('notes_home_${look}_bar');
+          });
+        }
+      }
+
       if (phone == 'iphone') {
         testWidgets('phone note rows with what they hold, $name', (
           tester,
@@ -2839,6 +2877,27 @@ void main() {
           await matches('tasks_note_menu');
         });
 
+        // Phone 2: the composer, with words and a description written.
+        testWidgets('phone tasks, the composer, $name', (tester) async {
+          await openBoardTasks(tester);
+          // The keyboard, which the composer sits on.
+          tester.view.viewInsets = FakeViewPadding(
+            bottom: 336 * tester.view.devicePixelRatio,
+          );
+          addTearDown(tester.view.resetViewInsets);
+          await tapAndSettle(tester, 'phone-new');
+          await tester.enterText(
+            find.byKey(const ValueKey('tasks-add-field')),
+            'Send the slides',
+          );
+          await tester.enterText(
+            find.byKey(const ValueKey('tasks-add-description')),
+            'The new charts first',
+          );
+          await tester.pumpAndSettle();
+          await matches('tasks_composer');
+        });
+
         // Phone 1: a task opened in its Task sheet, its chart between the
         // lines of its description.
         testWidgets('phone tasks, a task\'s sheet, $name', (tester) async {
@@ -2974,7 +3033,7 @@ void main() {
             expect(
               find.descendant(
                 of: find.byKey(const ValueKey('settings-section-about')),
-                matching: find.text('Update available'),
+                matching: find.byKey(const ValueKey('settings-attention-dot')),
               ),
               waiting ? findsOneWidget : findsNothing,
             );
@@ -3292,12 +3351,15 @@ void main() {
   }
 
   group('desktop Tasks (D09)', () {
-    Future<void> openTasks(WidgetTester tester) async {
+    Future<void> openTasks(
+      WidgetTester tester, {
+      Brightness brightness = Brightness.dark,
+    }) async {
       final days = await boardDays();
       await pumpForGolden(
         tester,
         size: const Size(1440, 900),
-        brightness: Brightness.dark,
+        brightness: brightness,
         withTasks: true,
         withNote: false,
         platform: TargetPlatform.macOS,
@@ -3328,32 +3390,57 @@ void main() {
     });
 
     // Desktop 3: Send the deck in the Task panel at the window's right edge.
-    testWidgets("a task's panel open", (tester) async {
-      await openTasks(tester);
-      final call = goldenNotes.notes.firstWhere(
-        (note) => note.title == 'Call with Arjun',
-      );
-      goldenNotes.updateBody(
-        call.id,
-        '${call.body}\n'
-        '    Slides 1 to 6 are done. The charts need the new numbers from '
-        'Finance.',
-      );
-      await tester.runAsync(goldenTasks.reconcileNow);
-      final gotIt = find.byKey(const ValueKey('tasks-got-it'));
-      if (gotIt.evaluate().isNotEmpty) {
-        await tester.tap(gotIt);
+    for (final brightness in Brightness.values) {
+      final shade = brightness.name;
+      testWidgets("a task's panel open, $shade", (tester) async {
+        await openTasks(tester, brightness: brightness);
+        final call = goldenNotes.notes.firstWhere(
+          (note) => note.title == 'Call with Arjun',
+        );
+        goldenNotes.updateBody(
+          call.id,
+          '${call.body}\n'
+          '    Slides 1 to 6 are done. The charts need the new numbers from '
+          'Finance.',
+        );
+        await tester.runAsync(goldenTasks.reconcileNow);
+        final gotIt = find.byKey(const ValueKey('tasks-got-it'));
+        if (gotIt.evaluate().isNotEmpty) {
+          await tester.tap(gotIt);
+          await tester.pumpAndSettle();
+        }
+        await tester.tap(find.text('Send the deck').last);
         await tester.pumpAndSettle();
-      }
-      await tester.tap(find.text('Send the deck').last);
-      await tester.pumpAndSettle();
-      expect(find.byKey(const ValueKey('task-panel')), findsOneWidget);
-      await expectLater(
-        find.byType(KapyNotesApp),
-        matchesGoldenFile('goldens/desktop_dark_tasks_panel.png'),
-      );
-      await tester.pump(const Duration(seconds: 3));
-    });
+        expect(find.byKey(const ValueKey('task-panel')), findsOneWidget);
+        await expectLater(
+          find.byType(KapyNotesApp),
+          matchesGoldenFile('goldens/desktop_${shade}_tasks_panel.png'),
+        );
+        await tester.pump(const Duration(seconds: 3));
+      });
+
+      // Desktop 3: the add row opened into the composer, words written.
+      testWidgets('the composer, $shade', (tester) async {
+        await openTasks(tester, brightness: brightness);
+        final gotIt = find.byKey(const ValueKey('tasks-got-it'));
+        if (gotIt.evaluate().isNotEmpty) {
+          await tester.tap(gotIt);
+          await tester.pumpAndSettle();
+        }
+        await tester.tap(find.byKey(const ValueKey('tasks-add-field')));
+        await tester.pumpAndSettle();
+        await tester.enterText(
+          find.byKey(const ValueKey('tasks-add-field')),
+          'Send the slides',
+        );
+        await tester.pumpAndSettle();
+        await expectLater(
+          find.byType(KapyNotesApp),
+          matchesGoldenFile('goldens/desktop_${shade}_tasks_composer.png'),
+        );
+        await tester.pump(const Duration(seconds: 3));
+      });
+    }
   });
 
   // A list's note beside Tasks, and the menus on a task and on a note.

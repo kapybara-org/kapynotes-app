@@ -144,7 +144,6 @@ extension _PrivacySection on _SettingsDialogState {
             'A daily count, with nothing about you or your notes',
             value: prefs.shareUsageCounts,
             onChanged: (value) => prefs.shareUsageCounts = value,
-            byDefault: true,
             keywords: const [
               'analytics',
               'statistics',

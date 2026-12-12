@@ -597,7 +597,7 @@ class KapyIcons {
   );
   static const arrowUpRounded = KapyIconData(
     0xE10A,
-    HugeIcons.strokeRoundedArrowUp01,
+    HugeIcons.strokeRoundedArrowUp02,
   );
   static const arrowRounded = KapyIconData(
     0xE080,
@@ -768,5 +768,11 @@ class KapyIcons {
   static const unfoldRounded = KapyIconData(
     0xE108,
     HugeIcons.strokeRoundedUnfoldMore,
+  );
+
+  /// Link a device: a laptop with a phone beside it.
+  static const linkDeviceOutlined = KapyIconData(
+    0xE109,
+    HugeIcons.strokeRoundedLaptopPhoneSync,
   );
 }

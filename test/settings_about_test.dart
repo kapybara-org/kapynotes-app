@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/testing.dart';
@@ -264,11 +266,11 @@ void main() {
     });
   });
 
-  testWidgets('a downloaded update counts on About from every other page', (
-    tester,
-  ) async {
+  testWidgets('a downloaded update puts a dot beside About from every other '
+      'page, and on the update row inside', (tester) async {
     final store = _MemoryStore();
     final (checker, _) = await _readyChecker(store);
+    final dot = find.byKey(const ValueKey('settings-attention-dot'));
     for (final section in [
       SettingsSection.general,
       SettingsSection.appearance,
@@ -279,12 +281,62 @@ void main() {
       expect(
         find.descendant(
           of: find.byKey(const ValueKey('settings-section-about')),
-          matching: find.text('1'),
+          matching: dot,
         ),
         findsOneWidget,
         reason: 'on ${section.name}',
       );
     }
+    await tester.tap(find.byKey(const ValueKey('settings-section-about')));
+    await tester.pumpAndSettle();
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('update-row')),
+        matching: dot,
+      ),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('the dot stays off while an update downloads on its own, and '
+      'comes back when it needs the restart', (tester) async {
+    final store = _MemoryStore();
+    store.put('updates.v1', {
+      'available': {
+        'version': '1.0.1',
+        'build': 2,
+        'notesUrl': 'https://example.test/notes',
+      },
+      'checkedAt': DateTime.now().toIso8601String(),
+    });
+    final installer = FakeUpdateInstaller();
+    final checker = _checker(store, installer: installer)..autoDownload = false;
+    await checker.checkIfDue();
+    final dot = find.byKey(const ValueKey('settings-attention-dot'));
+    Finder dotIn(String key) =>
+        find.descendant(of: find.byKey(ValueKey(key)), matching: dot);
+
+    await pumpAbout(tester, store, checker);
+    expect(dotIn('settings-section-about'), findsOneWidget);
+    expect(dotIn('update-row'), findsOneWidget);
+
+    unawaited(checker.download());
+    await tester.pump();
+    expect(checker.isDownloading, isTrue);
+    expect(dot, findsNothing);
+
+    installer.finish();
+    await tester.pumpAndSettle();
+    expect(checker.staged, isNotNull);
+    expect(dotIn('settings-section-about'), findsOneWidget);
+    expect(dotIn('update-row'), findsOneWidget);
+
+    // Update and restart pressed: the app is quitting, and asks for nothing.
+    checker.onBeforeQuitForUpdate = () => Completer<void>().future;
+    unawaited(checker.installAndRestart());
+    await tester.pump();
+    expect(checker.isInstalling, isTrue);
+    expect(dot, findsNothing);
   });
 
   testWidgets('a downloaded update is one button that installs it', (

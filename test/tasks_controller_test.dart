@@ -386,6 +386,33 @@ void main() {
       expect(tasks.read().home?.body, 'Tasks\n☐ Pack');
     });
 
+    test(
+      'Undo of a move that made the Tasks note takes the note away again',
+      () async {
+        final trip = notes.create(body: 'Trip\n☐ Pack');
+        await tasks.reconcileNow();
+        later();
+        final moved = await tasks.moveTo(tasks.read().open.single, null);
+        expect(tasks.read().home, isNotNull);
+        await moved!.undo();
+        expect(notes.byId(trip.id)!.body, 'Trip\n☐ Pack');
+        expect(
+          notes.notes.where((note) => note.body.startsWith('Tasks')),
+          isEmpty,
+        );
+      },
+    );
+
+    test('a move to a note gone in the meantime moves nothing', () async {
+      final trip = notes.create(body: 'Trip\n☐ Pack');
+      final gone = notes.create(body: 'Gone');
+      await tasks.reconcileNow();
+      notes.delete(gone.id);
+      expect(await tasks.moveTo(tasks.read().open.single, gone.id), isNull);
+      expect(notes.byId(trip.id)!.body, 'Trip\n☐ Pack');
+      expect(tasks.read().home, isNull);
+    });
+
     test('a task with a picture under it, or in a note shared to view only, '
         'does not move', () async {
       final note = notes.create(body: 'Trip\n☐ Pack\n  \uFFFC');
@@ -401,6 +428,16 @@ void main() {
       await tasks.reconcileNow();
       final theirs = tasks.read().open.last;
       expect(tasks.canMove(theirs), isFalse);
+    });
+
+    test('a picture on the task\'s own line keeps it from moving', () async {
+      final note = notes.create(body: 'Trip\n☐ Pack \uFFFC');
+      final other = notes.create(body: 'Other');
+      await tasks.reconcileNow();
+      final pack = tasks.read().open.single;
+      expect(tasks.canMove(pack), isFalse);
+      expect(await tasks.moveTo(pack, other.id), isNull);
+      expect(notes.byId(note.id)!.body, 'Trip\n☐ Pack \uFFFC');
     });
   });
 

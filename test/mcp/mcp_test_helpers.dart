@@ -132,6 +132,12 @@ class FakeRelaySocket implements SyncSocket {
   void receive(Map<String, Object?> message) =>
       _events.add(SocketEvent.message(message));
 
+  /// The server hung up, or the try failed; the socket tries again.
+  void drop() {
+    connected = false;
+    _events.add(const SocketEvent.disconnected());
+  }
+
   @override
   Future<void> close() async {
     closed = true;

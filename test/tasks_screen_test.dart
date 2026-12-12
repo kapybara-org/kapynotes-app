@@ -1949,6 +1949,47 @@ void main() {
     });
   });
 
+  for (final width in [400.0, 520.0]) {
+    testWidgets('the window composer at $width wide, with a time and a long '
+        'note, keeps ↵ Add inside its card at the right end, and the note '
+        'its full 200 where there is room', (tester) async {
+      const title = 'Weekly planning with the design and product teams';
+      await setUpTasks(tester, '$title\n☐ One');
+      await pumpScreen(tester, size: Size(width, 800), textScale: 1.5);
+      addFocus.requestFocus();
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const ValueKey('tasks-add-field')),
+        'Pack',
+      );
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('tasks-note-picker')));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find
+            .byKey(ValueKey('task-note-choice-${notes.allNotes.first.id}'))
+            .last,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('tasks-add-when')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('when-save')).first);
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      final row = tester.getRect(find.byKey(const ValueKey('tasks-add-row')));
+      final add = tester.getRect(
+        find.byKey(const ValueKey('tasks-add-button')),
+      );
+      expect(add.right, row.right - 8);
+      final picker = tester.getRect(
+        find.byKey(const ValueKey('tasks-note-picker')),
+      );
+      if (width == 520) expect(picker.width, 200);
+      await settle(tester);
+    });
+  }
+
   group('on a phone', () {
     setUp(() => AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS);
 
@@ -2189,16 +2230,52 @@ void main() {
                       .decoration!
                   as BoxDecoration)
               .color!;
-      expect(arrow(), isNot(palette.accent));
+      expect(arrow(), isNot(palette.accentFill));
       await tester.enterText(field, 'Pack');
       await tester.pump();
-      expect(arrow(), palette.accent);
+      expect(arrow(), palette.accentFill);
       await tester.tap(add);
       await tester.pumpAndSettle();
       expect(tasks.read().open.map((item) => item.words), contains('Pack'));
       expect(addFocus.hasFocus, isTrue, reason: 'ready for the next one');
       await settle(tester);
     });
+
+    testWidgets('When on a phone hands the composer back with its words, '
+        'though the keyboard went down under the sheet', (tester) async {
+      await setUpTasks(tester, errands);
+      await pumpScreen(tester, phone: true);
+      final keyboard = FakeViewPadding(
+        bottom: 300 * tester.view.devicePixelRatio,
+      );
+      addTearDown(tester.view.resetViewInsets);
+      final field = find.byKey(const ValueKey('tasks-add-field'));
+      addFocus.requestFocus();
+      await tester.pump();
+      tester.view.viewInsets = keyboard;
+      await tester.pumpAndSettle();
+      await tester.enterText(field, 'Pack');
+      await tester.pump();
+
+      await tester.tap(find.byKey(const ValueKey('tasks-add-when')));
+      await tester.pump();
+      expect(addFocus.hasFocus, isFalse, reason: 'the sheet takes the keys');
+      tester.view.viewInsets = FakeViewPadding.zero;
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('when-save')).first);
+      await tester.pump();
+      await tester.pump();
+      tester.view.viewInsets = keyboard;
+      await tester.pumpAndSettle();
+      expect(addFocus.hasFocus, isTrue);
+      expect(field.hitTestable(), findsOneWidget);
+      expect(tester.widget<TextField>(field).controller!.text, 'Pack');
+
+      tester.view.viewInsets = FakeViewPadding.zero;
+      await tester.pumpAndSettle();
+      expect(addFocus.hasFocus, isFalse, reason: 'the keyboard put away');
+      await settle(tester);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 
     for (final scale in [2.0, 3.1]) {
       testWidgets('at $scale× text the note picker keeps its whole name, under '

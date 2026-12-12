@@ -61,8 +61,12 @@ class NoteTab {
   final bool? pinned;
 
   /// Where the list shows the tab's note, where that isn't under the day
-  /// whose row holds it, muted after the title: "Fri 4" or "Pinned".
+  /// whose row holds it, muted after the title: "Fri 4" or [pinnedPlace].
   final String? listedUnder;
+
+  /// [listedUnder] for a note the list keeps under Pinned, which a tab short
+  /// of room shows as a pin.
+  static const pinnedPlace = 'Pinned';
 
   /// The note the tab holds on its own, which dragging the tab to the editor
   /// opens in a pane. Null for a folder, or notes side by side in one tab.
@@ -256,9 +260,11 @@ class _NoteTabRowState extends State<NoteTabRow> {
         if (NoteTabRow._listedText(tab) case final day?)
           tab.id: textWidth(day, labelStyle),
     };
-    double labelOf(NoteTab tab) =>
+    double labelOf(NoteTab tab, {required bool short}) =>
         titles[tab.id]!.clamp(0.0, NoteTabRow.maxLabelWidth).toDouble() +
-        (days[tab.id] ?? 0);
+        (short && tab.listedUnder == NoteTab.pinnedPlace
+            ? _PinnedMark.width
+            : days[tab.id] ?? 0);
     final onNew = widget.onNew;
     final onMove = widget.onMove;
 
@@ -268,12 +274,17 @@ class _NoteTabRowState extends State<NoteTabRow> {
             constraints.maxWidth -
             2 * NoteTabRow._inset -
             (onNew == null ? 0 : NoteTabRow._newGap + _NewTabButton.extent);
-        double used(List<NoteTab> shown) =>
+        double usedBy(List<NoteTab> shown, {required bool short}) =>
             shown.fold(
               0.0,
-              (sum, tab) => sum + _TabChip.widthFor(labelOf(tab)),
+              (sum, tab) => sum + _TabChip.widthFor(labelOf(tab, short: short)),
             ) +
             NoteTabRow._gap * (shown.length - 1);
+        // Short of room, "· Pinned" gives its width back as a pin, before
+        // any tab folds away.
+        final short = usedBy(tabs, short: false) > room;
+        double label(NoteTab tab) => labelOf(tab, short: short);
+        double used(List<NoteTab> shown) => usedBy(shown, short: short);
 
         final shown = [...tabs];
         if (used(shown) > room) {
@@ -357,7 +368,7 @@ class _NoteTabRowState extends State<NoteTabRow> {
           var left = NoteTabRow._inset;
           for (final other in shown) {
             if (other == tab) break;
-            left += _TabChip.widthFor(labelOf(other)) + NoteTabRow._gap;
+            left += _TabChip.widthFor(label(other)) + NoteTabRow._gap;
           }
           return left;
         }
@@ -382,11 +393,11 @@ class _NoteTabRowState extends State<NoteTabRow> {
           final middle =
               box.globalToLocal(details.offset).dx -
               _grab.dx +
-              _TabChip.widthFor(labelOf(tab)) / 2;
+              _TabChip.widthFor(label(tab)) / 2;
           final place = others
               .where(
                 (other) =>
-                    leftOf(other) + _TabChip.widthFor(labelOf(other)) / 2 <
+                    leftOf(other) + _TabChip.widthFor(label(other)) / 2 <
                     middle,
               )
               .length
@@ -404,7 +415,7 @@ class _NoteTabRowState extends State<NoteTabRow> {
           return place < others.length
               ? leftOf(others[place]) - NoteTabRow._gap / 2
               : leftOf(others.last) +
-                    _TabChip.widthFor(labelOf(others.last)) +
+                    _TabChip.widthFor(label(others.last)) +
                     (folded.isNotEmpty || onNew == null
                             ? NoteTabRow._gap
                             : NoteTabRow._newGap) /
@@ -458,7 +469,8 @@ class _NoteTabRowState extends State<NoteTabRow> {
                           _TabChip(
                             key: ValueKey('note-tab-${tab.id}'),
                             tab: tab,
-                            labelWidth: labelOf(tab),
+                            labelWidth: label(tab),
+                            short: short,
                             cut: titles[tab.id]! > NoteTabRow.maxLabelWidth,
                             active: tab.id == widget.activeId,
                             onSelect: () => widget.onSelect(tab.id),
@@ -623,6 +635,7 @@ class _TabChip extends StatefulWidget {
     super.key,
     required this.tab,
     required this.labelWidth,
+    required this.short,
     required this.cut,
     required this.active,
     required this.onSelect,
@@ -644,6 +657,9 @@ class _TabChip extends StatefulWidget {
 
   final NoteTab tab;
   final double labelWidth;
+
+  /// Whether the row is short of room, so "· Pinned" is a pin.
+  final bool short;
 
   /// Whether the title is longer than the tab shows.
   final bool cut;
@@ -873,9 +889,17 @@ class _TabChipState extends State<_TabChip> {
     );
   }
 
-  /// [title], then the muted day of a tab holding another day's note.
+  /// [title], then the muted day of a tab holding another day's note, or a
+  /// pin for a pinned one's where the row is short of room.
   Widget _withDay(Widget title, CalcPalette palette) =>
       switch (NoteTabRow._listedText(widget.tab)) {
+        _ when widget.short && widget.tab.listedUnder == NoteTab.pinnedPlace =>
+          Row(
+            children: [
+              Flexible(child: title),
+              _PinnedMark(key: ValueKey('tab-pinned-${widget.tab.id}')),
+            ],
+          ),
         final day? => Row(
           children: [
             Flexible(child: title),
@@ -1416,4 +1440,26 @@ class _TabDragPointerState extends MultiDragPointerState {
   @override
   void accepted(GestureMultiDragStartCallback starter) =>
       starter(initialPosition);
+}
+
+/// "Pinned" after a tab's title as a small pin, where the row is short of
+/// room.
+class _PinnedMark extends StatelessWidget {
+  const _PinnedMark({super.key});
+
+  /// Its gap after the title and the pin.
+  static const double width = 4 + 12;
+
+  @override
+  Widget build(BuildContext context) => Tooltip(
+    message: NoteTab.pinnedPlace,
+    child: Padding(
+      padding: const EdgeInsets.only(left: 4),
+      child: KapyIcon(
+        KapyIcons.pinOutlined,
+        size: 12,
+        color: context.palette.textTertiary,
+      ),
+    ),
+  );
 }
