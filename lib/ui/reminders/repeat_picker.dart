@@ -617,26 +617,23 @@ class _RepeatCustomState extends State<RepeatCustom> {
         gap,
         _label('Every'),
         const SizedBox(height: 8),
-        Row(
-          children: [
-            _stepper(
-              name: 'interval',
-              value: _interval,
-              min: 1,
-              max: TaskRepeat.maxInterval,
-              onChanged: (n) => _interval = n,
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: _segmented<RepeatEvery>(
-                'every',
-                kinds,
-                _every,
-                kindWord,
-                (every) => _every = every,
-              ),
-            ),
-          ],
+        Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: _stepper(
+            name: 'interval',
+            value: _interval,
+            min: 1,
+            max: TaskRepeat.maxInterval,
+            onChanged: (n) => _interval = n,
+          ),
+        ),
+        const SizedBox(height: 8),
+        _segmented<RepeatEvery>(
+          'every',
+          kinds,
+          _every,
+          kindWord,
+          (every) => _every = every,
         ),
         if (_every == RepeatEvery.week) ...[gap, _weekdays()],
         if (_every == RepeatEvery.month) ...[
