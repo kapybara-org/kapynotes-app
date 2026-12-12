@@ -1,7 +1,7 @@
 A floating tab bar, and Link a device up top.
 
-- The tab bar now floats above your notes.
+- The tab bar now floats above your notes and shrinks as you scroll down; tap it or scroll up to bring it back.
 - Link a device now sits right under your account at the top of Settings.
 - The streak on Home shows just its number of days.
-- On tablets, and on a phone turned sideways, tick boxes are bigger and a long press on a task opens its menu.
+- On tablets, and on a phone turned sideways, tick boxes in Tasks are bigger and a long press on a task opens its menu.
 - Signing in to an account you already use no longer adds the welcome note.

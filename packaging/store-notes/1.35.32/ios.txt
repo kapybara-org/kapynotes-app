@@ -1,7 +1,7 @@
 Kapy Notes 1.35.32
 
-- The tab bar now floats above your notes. On iOS 26 and later it’s glass, and it shrinks as you scroll down; tap it or scroll up to bring it back.
+- The tab bar now floats above your notes and shrinks as you scroll down; tap it or scroll up to bring it back. On iOS 26 and later it’s glass.
 - Link a device now sits right under your account at the top of Settings.
 - The streak on Home shows just its number of days.
-- On iPad, and on a phone turned sideways, tick boxes are bigger and a long press on a task opens its menu.
+- On iPad, and on a phone turned sideways, tick boxes in Tasks are bigger and a long press on a task opens its menu.
 - Signing in to an account you already use no longer adds the welcome note.
