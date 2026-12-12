@@ -75,14 +75,16 @@ void main() {
     await tester.pumpAndSettle(const Duration(seconds: 1));
     await tester.tap(find.byKey(ValueKey(lisbon.id)).first);
     await tester.pumpAndSettle();
+    String? active() =>
+        tester.widget<NoteTabRow>(find.byType(NoteTabRow)).activeId;
+    // A tab goes by its own id, not its note's.
+    final first = active();
     await tester.tap(find.byKey(const ValueKey('note-tabs-new')));
     await tester.pumpAndSettle();
 
-    String? active() =>
-        tester.widget<NoteTabRow>(find.byType(NoteTabRow)).activeId;
     final other = active();
-    expect(other, isNot(lisbon.id));
-    final tab = find.byKey(ValueKey('note-tab-${lisbon.id}'));
+    expect(other, isNot(first));
+    final tab = find.byKey(ValueKey('note-tab-$first'));
     final date = find.byKey(const ValueKey('day-strip-date'));
     final month = find.byKey(const ValueKey('day-strip-month'));
 
@@ -109,10 +111,10 @@ void main() {
       expect(active(), other);
 
       final onTab = await click(tab, via);
-      results['$via tab'] = active() == lisbon.id;
+      results['$via tab'] = active() == first;
       // ignore: avoid_print
       print(
-        'CLICK $via tab: AppKit finds $onTab; switched ${active() == lisbon.id}',
+        'CLICK $via tab: AppKit finds $onTab; switched ${active() == first}',
       );
       await screenshot('title-bar-click-$via-tab');
 
