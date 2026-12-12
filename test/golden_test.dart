@@ -2839,9 +2839,9 @@ void main() {
           await matches('tasks_note_menu');
         });
 
-        // M14: a task opened, pushed under the bar, its chart between the
-        // lines of its details.
-        testWidgets('phone tasks, a task opened, $name', (tester) async {
+        // Phone 1: a task opened in its Task sheet, its chart between the
+        // lines of its description.
+        testWidgets('phone tasks, a task\'s sheet, $name', (tester) async {
           await openBoardTasks(tester, withImageStore: true);
           final call = goldenNotes.notes.firstWhere(
             (note) => note.title == 'Call with Arjun',
@@ -2871,10 +2871,7 @@ void main() {
           await tester.pumpAndSettle();
           await tester.tap(deck);
           await tester.pumpAndSettle();
-          expect(
-            find.byKey(const ValueKey('phone-task-open-note')),
-            findsOneWidget,
-          );
+          expect(find.byKey(const ValueKey('task-sheet')), findsOneWidget);
           await _warmVisibleNoteImages(tester);
           unawaited(tester.binding.reassembleApplication());
           await tester.pumpAndSettle();
@@ -2884,7 +2881,7 @@ void main() {
             ),
             findsOneWidget,
           );
-          await matches('tasks_task_opened');
+          await matches('tasks_task_sheet');
         });
       }
 
@@ -3330,8 +3327,8 @@ void main() {
       await tester.pump(const Duration(seconds: 3));
     });
 
-    // D09: Send the deck's details in the column at the window's right edge.
-    testWidgets("a task's details open", (tester) async {
+    // Desktop 3: Send the deck in the Task panel at the window's right edge.
+    testWidgets("a task's panel open", (tester) async {
       await openTasks(tester);
       final call = goldenNotes.notes.firstWhere(
         (note) => note.title == 'Call with Arjun',
@@ -3350,10 +3347,10 @@ void main() {
       }
       await tester.tap(find.text('Send the deck').last);
       await tester.pumpAndSettle();
-      expect(find.byKey(const ValueKey('tasks-details')), findsOneWidget);
+      expect(find.byKey(const ValueKey('task-panel')), findsOneWidget);
       await expectLater(
         find.byType(KapyNotesApp),
-        matchesGoldenFile('goldens/desktop_dark_tasks_details.png'),
+        matchesGoldenFile('goldens/desktop_dark_tasks_panel.png'),
       );
       await tester.pump(const Duration(seconds: 3));
     });
