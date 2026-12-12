@@ -189,6 +189,38 @@ void main() {
     expect(tester.getRect(actions).right, lessThanOrEqualTo(240));
   });
 
+  testWidgets('short of room the open tab keeps a shortened title and the '
+      'right end scales down; given room again it shows its whole title', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    tester.view.physicalSize = const Size(1200, 700);
+    await tester.pumpWidget(page());
+    final title = find.descendant(
+      of: find.byKey(const ValueKey('note-tab-lisbon')),
+      matching: find.text('Lisbon trip'),
+    );
+    final whole = tester.getSize(title).width;
+
+    tester.view.physicalSize = const Size(300, 700);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(
+      tester.getSize(find.byKey(const ValueKey('note-tab-lisbon'))).width,
+      greaterThanOrEqualTo(NoteTabRow.minLabelWidth),
+    );
+    expect(tester.getRect(actions).right, lessThanOrEqualTo(300));
+
+    tester.view.physicalSize = const Size(80, 700);
+    await tester.pumpAndSettle();
+    tester.takeException();
+    tester.view.physicalSize = const Size(1200, 700);
+    await tester.pumpAndSettle();
+    expect(tester.getSize(title).width, whole);
+    expect(find.byKey(const ValueKey('note-tab-gym')), findsOneWidget);
+  });
+
   testWidgets('another page starts unfolded', (tester) async {
     tester.view.physicalSize = const Size(1200, 700);
     tester.view.devicePixelRatio = 1;

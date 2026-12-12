@@ -119,6 +119,16 @@ class NoteTabRow extends StatefulWidget {
   /// count and ⌄, with the title cut to nothing.
   static const double foldedMinWidth = 4 + 8 + 14 + 6 + 6 + 18 + 6 + 14 + 6 + 4;
 
+  /// The least room the row keeps for its tabs, below which the row's right
+  /// end scales down: folded, the open note with its count and ⌄; else the
+  /// open tab, its title shortened, and +.
+  static double leastWidth({required bool folded}) => folded
+      ? foldedMinWidth
+      : 2 * _inset +
+            _TabChip.widthFor(minLabelWidth) +
+            _newGap +
+            CapsuleButton.width;
+
   /// The narrowest the other tabs' titles shorten to before they fold into
   /// "+N", as "Launch…".
   static const double minLabelWidth = 48;
@@ -302,22 +312,22 @@ class _NoteTabRowState extends State<NoteTabRow> {
         if (NoteTabRow._listedText(tab) case final day?)
           tab.id: textWidth(day, labelStyle),
     };
-    // The other tabs' titles shorten to [cap] before any of them folds, and
-    // the open tab's to [openCap] only once it is alone with no room.
-    var cap = NoteTabRow.maxLabelWidth;
-    var openCap = NoteTabRow.maxLabelWidth;
-    double labelOf(NoteTab tab, {required bool short}) =>
-        titles[tab.id]!
-            .clamp(0.0, tab.id == widget.activeId ? openCap : cap)
-            .toDouble() +
-        (short && tab.listedUnder == NoteTab.pinnedPlace
-            ? _PinnedMark.width
-            : days[tab.id] ?? 0);
     final onNew = widget.onNew;
     final onMove = widget.onMove;
 
     return LayoutBuilder(
       builder: (context, constraints) {
+        // The other tabs' titles shorten to [cap] before any of them folds,
+        // and the open tab's to [openCap] only once it is alone with no room.
+        var cap = NoteTabRow.maxLabelWidth;
+        var openCap = NoteTabRow.maxLabelWidth;
+        double labelOf(NoteTab tab, {required bool short}) =>
+            titles[tab.id]!
+                .clamp(0.0, tab.id == widget.activeId ? openCap : cap)
+                .toDouble() +
+            (short && tab.listedUnder == NoteTab.pinnedPlace
+                ? _PinnedMark.width
+                : days[tab.id] ?? 0);
         final room =
             constraints.maxWidth -
             2 * NoteTabRow._inset -

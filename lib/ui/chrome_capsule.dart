@@ -225,6 +225,10 @@ class RowFold extends StatefulWidget {
   static bool of(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<_RowFolded>()?.folded ?? false;
 
+  /// [child] drawn as in a folded row, whatever the page's scrolling.
+  static Widget asFolded({required Widget child}) =>
+      _RowFolded(folded: true, child: child);
+
   /// The row tells it a pointer came onto it.
   static void pointed(BuildContext context) =>
       context.findAncestorStateOfType<_RowFoldState>()?._unfold();

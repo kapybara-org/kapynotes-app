@@ -177,6 +177,10 @@ class PageToolbar extends StatelessWidget {
   /// Narrower than this, "Update and restart" shortens to "Update".
   static const double _updateLabelWidth = 680;
 
+  /// The row's width below which the date is the day alone, in the
+  /// actions' capsule.
+  static const double _dateFoldWidth = 560;
+
   @override
   Widget build(BuildContext context) {
     final showListShortcut = this.showListShortcut;
@@ -214,7 +218,7 @@ class PageToolbar extends StatelessWidget {
                     inset -
                     right -
                     16 -
-                    (folded && tabs != null ? NoteTabRow.foldedMinWidth : 0) -
+                    (tabs == null ? 0 : NoteTabRow.leastWidth(folded: folded)) -
                     (listVisible
                         ? 0
                         : 12 +
@@ -287,7 +291,11 @@ class PageToolbar extends StatelessWidget {
                       maxWidth: trailingRoom,
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
-                        children: _trailing(width, folded: folded),
+                        children: _trailing(
+                          width,
+                          folded: folded,
+                          short: width < _dateFoldWidth,
+                        ),
                       ),
                     ),
                   ],
@@ -304,11 +312,21 @@ class PageToolbar extends StatelessWidget {
   /// first, "Update and restart", a page's own actions, the date, and the
   /// capsule of the note's actions: calculations, calendar, Kapy AI, and
   /// More behind its hairline.
-  List<Widget> _trailing(double width, {required bool folded}) {
+  List<Widget> _trailing(
+    double width, {
+    required bool folded,
+    required bool short,
+  }) {
     final updates = this.updates;
     final actions = this.actions;
     final onMore = this.onMore;
-    final date = this.date;
+    final shown = this.date;
+    // A row short of room has the day alone in the actions' capsule, as a
+    // folded row does.
+    final date = shown == null || folded || !short
+        ? shown
+        : RowFold.asFolded(child: shown);
+    folded = folded || short;
     final buttons = [?calculations, ?calendar, ?assistant];
     return [
       if (unloadedPictures > 0)
