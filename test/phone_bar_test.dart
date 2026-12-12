@@ -848,6 +848,69 @@ void main() {
       expect(shrunkFinder, findsOneWidget);
     });
 
+    testWidgets('mid-shrink, a press on a fading tab opens no tab, and '
+        'brings the bar back as a press on the small bar does', (tester) async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      final chosen = <PhoneTab>[];
+      await pumpBar(
+        tester,
+        scale: 1,
+        size: const Size(393, 852),
+        onSelected: chosen.add,
+        child: page(),
+      );
+      await tester.drag(list, const Offset(0, -300));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 60));
+      expect(find.byKey(const ValueKey('bar-tasks')), findsOneWidget);
+      await tester.tap(
+        find.byKey(const ValueKey('bar-tasks')),
+        warnIfMissed: false,
+      );
+      await tester.pumpAndSettle();
+      expect(chosen, isEmpty);
+      expect(shrunkFinder, findsNothing);
+      expect(tester.getSize(barFinder), const Size(280, 62));
+    });
+
+    testWidgets("a sheet's list scrolled over the page leaves the bar as it "
+        'is', (tester) async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      await pumpBar(
+        tester,
+        scale: 1,
+        size: const Size(393, 852),
+        child: Navigator(
+          onGenerateRoute: (_) =>
+              MaterialPageRoute<void>(builder: (_) => page()),
+        ),
+      );
+      unawaited(
+        showModalBottomSheet<void>(
+          context: tester.element(list),
+          builder: (_) => ListView(
+            key: const ValueKey('sheet-list'),
+            children: [
+              for (var i = 0; i < 40; i++)
+                SizedBox(height: 60, child: Text('Choice $i')),
+            ],
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.drag(
+        find.byKey(const ValueKey('sheet-list')),
+        const Offset(0, -200),
+      );
+      await tester.pumpAndSettle();
+      Navigator.of(tester.element(list)).pop();
+      await tester.pumpAndSettle();
+      expect(shrunkFinder, findsNothing);
+      expect(tester.getSize(barFinder), const Size(280, 62));
+    });
+
     testWidgets('a sideways row, such as Pinned, leaves the bar as it is', (
       tester,
     ) async {

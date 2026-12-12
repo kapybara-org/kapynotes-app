@@ -1391,11 +1391,14 @@ class _PhoneSpacesState extends State<PhoneSpaces>
   }
 
   /// A person scrolling a page down shrinks the bar, and scrolling up brings
-  /// it back. Sideways rows, such as Pinned, leave it as it is, and so does
-  /// a screen reader, which reads every tab where it stands.
+  /// it back. Sideways rows, such as Pinned, leave it as it is, and so do a
+  /// sheet or menu over the page and a screen reader, which reads every tab
+  /// where it stands.
   bool _onScroll(UserScrollNotification notification) {
+    final from = notification.context;
     if (notification.metrics.axis != Axis.vertical ||
-        MediaQuery.accessibleNavigationOf(context)) {
+        MediaQuery.accessibleNavigationOf(context) ||
+        (from != null && ModalRoute.of(from) is PopupRoute)) {
       return false;
     }
     switch (notification.direction) {

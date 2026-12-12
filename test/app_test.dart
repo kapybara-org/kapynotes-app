@@ -15292,22 +15292,16 @@ void main() {
             if (opener == 'tasks-note-picker') {
               await tester.tap(find.byKey(const ValueKey('phone-new')));
               await tester.pumpAndSettle();
+              // With no keyboard to dock over, the add row sits clear of
+              // the floating bar and its +.
+              expect(
+                tester.getRect(find.byKey(ValueKey(opener))).bottom,
+                lessThanOrEqualTo(
+                  tester.getRect(find.byKey(const ValueKey('phone-new'))).top,
+                ),
+              );
             }
-            // With no keyboard to lift it, the composer's row sits under
-            // the floating bar here, so the chooser is pressed where it
-            // shows between the bar and the +.
-            final at = find.byKey(ValueKey(opener));
-            await tester.tapAt(
-              opener == 'tasks-note-picker'
-                  ? Offset(
-                      tester
-                              .getRect(find.byKey(const ValueKey('phone-bar')))
-                              .right +
-                          4,
-                      tester.getCenter(at).dy,
-                    )
-                  : tester.getCenter(at),
-            );
+            await tester.tap(find.byKey(ValueKey(opener)));
             await tester.pumpAndSettle();
             final items = find.byWidgetPredicate(
               (widget) => widget is PopupMenuItem,
