@@ -1,4 +1,5 @@
 import '../back_forward.dart';
+import '../floating_glass.dart';
 
 import 'dart:async';
 import 'dart:math' as math;
@@ -175,8 +176,9 @@ class KapyAiPanelController extends ChangeNotifier {
   }
 }
 
-/// The panel's width beside the page.
-const double kapyAiPanelWidth = 360;
+/// The panel's width beside the page: a pane of 372 inside its inset from
+/// the window's edge (Final M3).
+const double kapyAiPanelWidth = 380;
 
 /// Below this window width the panel no longer fits beside a page of a
 /// readable width, and lays over the page instead.
@@ -1082,92 +1084,76 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
     const button = (extent: 28.0, radius: 6.0);
     return SizedBox(
       height: docked ? 52 : 56,
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          border: docked
-              ? Border(
-                  bottom: BorderSide(
-                    color: palette.pageBorder,
-                    width: AppHairline.of(context),
-                  ),
-                )
-              : null,
-        ),
-        child: Padding(
-          padding: EdgeInsets.only(left: 16, right: docked ? 10 : 4),
-          child: Row(
-            children: [
-              Expanded(
-                child: Text(
-                  _chats ? 'Chats' : 'Kapy AI',
-                  maxLines: 1,
-                  style: docked
-                      ? handTitle(
-                          size: 17,
-                          line: 22,
-                          color: palette.textPrimary,
-                        )
-                      : surfaceTitleStyle(palette),
-                ),
+      child: Padding(
+        padding: EdgeInsets.only(left: 16, right: docked ? 10 : 4),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(
+                _chats ? 'Chats' : 'Kapy AI',
+                maxLines: 1,
+                style: docked
+                    ? handTitle(size: 17, line: 22, color: palette.textPrimary)
+                    : surfaceTitleStyle(palette),
               ),
-              KapyAiIconButton(
-                key: const ValueKey('kapy-ai-chats'),
-                icon: docked && !period
-                    ? KapyIcons.chatHistoryOutlined
-                    : KapyIcons.scheduleRounded,
-                tooltip: 'Chats',
+            ),
+            KapyAiIconButton(
+              key: const ValueKey('kapy-ai-chats'),
+              icon: docked && !period
+                  ? KapyIcons.chatHistoryOutlined
+                  : KapyIcons.scheduleRounded,
+              tooltip: 'Chats',
+              extent: docked ? button.extent : 32,
+              radius: docked ? button.radius : 10,
+              selected: _chats,
+              onPressed: () => setState(() {
+                _chats = !_chats;
+                _picking = false;
+              }),
+            ),
+            const SizedBox(width: 2),
+            // It puts the caret straight back in the field.
+            KeepsKeyboard(
+              child: KapyAiIconButton(
+                key: const ValueKey('kapy-ai-new-chat'),
+                icon: KapyIcons.chatAddOutlined,
+                tooltip: 'New chat',
                 extent: docked ? button.extent : 32,
                 radius: docked ? button.radius : 10,
-                selected: _chats,
-                onPressed: () => setState(() {
-                  _chats = !_chats;
-                  _picking = false;
-                }),
+                onPressed: _newChat,
               ),
-              const SizedBox(width: 2),
-              // It puts the caret straight back in the field.
-              KeepsKeyboard(
-                child: KapyAiIconButton(
-                  key: const ValueKey('kapy-ai-new-chat'),
-                  icon: KapyIcons.chatAddOutlined,
-                  tooltip: 'New chat',
-                  extent: docked ? button.extent : 32,
-                  radius: docked ? button.radius : 10,
-                  onPressed: _newChat,
-                ),
-              ),
-              const SizedBox(width: 2),
-              if (!docked && period)
-                // A period's chat from the Recaps drawer closes with an ×
-                // in a circle (PKW-0).
-                Padding(
-                  padding: const EdgeInsets.only(left: 4, right: 12),
-                  child: DecoratedBox(
-                    decoration: ShapeDecoration(
-                      color: palette.controlBackground,
-                      shape: const CircleBorder(),
-                    ),
-                    child: KapyAiIconButton(
-                      key: const ValueKey('kapy-ai-close'),
-                      icon: KapyIcons.closeRounded,
-                      tooltip: 'Close',
-                      iconSize: 16,
-                      radius: 16,
-                      onPressed: widget.onClose,
-                    ),
+            ),
+            const SizedBox(width: 2),
+            if (!docked && period)
+              // A period's chat from the Recaps drawer closes with an ×
+              // in a circle (PKW-0).
+              Padding(
+                padding: const EdgeInsets.only(left: 4, right: 12),
+                child: DecoratedBox(
+                  decoration: ShapeDecoration(
+                    color: palette.controlBackground,
+                    shape: const CircleBorder(),
                   ),
-                )
-              else
-                KapyAiIconButton(
-                  key: const ValueKey('kapy-ai-close'),
-                  icon: KapyIcons.closeRounded,
-                  tooltip: 'Close',
-                  extent: docked ? button.extent : 32,
-                  radius: docked ? button.radius : 10,
-                  onPressed: widget.onClose,
+                  child: KapyAiIconButton(
+                    key: const ValueKey('kapy-ai-close'),
+                    icon: KapyIcons.closeRounded,
+                    tooltip: 'Close',
+                    iconSize: 16,
+                    radius: 16,
+                    onPressed: widget.onClose,
+                  ),
                 ),
-            ],
-          ),
+              )
+            else
+              KapyAiIconButton(
+                key: const ValueKey('kapy-ai-close'),
+                icon: KapyIcons.closeRounded,
+                tooltip: 'Close',
+                extent: docked ? button.extent : 32,
+                radius: docked ? button.radius : 10,
+                onPressed: widget.onClose,
+              ),
+          ],
         ),
       ),
     );
@@ -1332,6 +1318,17 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
     );
   }
 
+  /// The composer's card: in the pane, thick glass inset 8 from its edges
+  /// (Final M3); in the phone's sheet, a card.
+  Widget _composerShell({required bool docked, required Widget child}) => docked
+      ? FloatingGlass(
+          role: GlassRole.thick,
+          look: GlassLook.of(context),
+          radius: AppRadii.card,
+          child: child,
+        )
+      : DecoratedBox(decoration: kapyCard(context.palette), child: child);
+
   Widget _composer() {
     final palette = context.palette;
     final period = widget.controller.period;
@@ -1349,15 +1346,18 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
     final mentions = period == null
         ? widget.controller.mentions
         : const <KapyMention>[];
+    final docked = !widget.inSheet;
     return Padding(
-      padding: EdgeInsets.fromLTRB(12, 4, 12, widget.inSheet ? 12 : 4),
+      padding: docked
+          ? const EdgeInsets.fromLTRB(8, 4, 8, 8)
+          : const EdgeInsets.fromLTRB(12, 4, 12, 12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           ?_mentionOffers(),
           KeepsKeyboard(
-            child: DecoratedBox(
-              decoration: kapyCard(palette),
+            child: _composerShell(
+              docked: docked,
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(12, 10, 0, 0),
                 child: Column(
