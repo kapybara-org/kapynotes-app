@@ -14414,7 +14414,7 @@ void main() {
       final streak = find.byKey(const ValueKey('phone-streak'));
       final avatar = find.byKey(const ValueKey('phone-account'));
       expect(
-        find.descendant(of: streak, matching: find.text('1 day')),
+        find.descendant(of: streak, matching: find.text('1')),
         findsOneWidget,
       );
       expect(
