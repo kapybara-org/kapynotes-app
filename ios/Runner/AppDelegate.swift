@@ -11,6 +11,7 @@ import UserNotifications
   private var audioDecodeChannel: FlutterMethodChannel?
   private var aiMediaChannel: FlutterMethodChannel?
   private var systemRegionChannel: FlutterMethodChannel?
+  private var reduceTransparencyChannel: FlutterMethodChannel?
   private var appleImportChannel: FlutterMethodChannel?
   private var fileExportChannel: FlutterMethodChannel?
   private var cameraSupportChannel: FlutterMethodChannel?
@@ -21,6 +22,7 @@ import UserNotifications
   private var permissionsChannel: FlutterMethodChannel?
   private var appleCalendar: AppleCalendar?
   private var calendarSignInChannel: FlutterMethodChannel?
+  private var screenCaptureChannel: FlutterMethodChannel?
 
   override func application(
     _ application: UIApplication,
@@ -56,6 +58,9 @@ import UserNotifications
     systemRegionChannel = SystemRegion.register(
       with: engineBridge.applicationRegistrar.messenger()
     )
+    reduceTransparencyChannel = ReduceTransparency.register(
+      with: engineBridge.applicationRegistrar.messenger()
+    )
     appleImportChannel = AppleImport.register(
       with: engineBridge.applicationRegistrar.messenger()
     )
@@ -81,6 +86,9 @@ import UserNotifications
       with: engineBridge.applicationRegistrar.messenger()
     )
     calendarSignInChannel = CalendarSignIn.register(
+      with: engineBridge.applicationRegistrar.messenger()
+    )
+    screenCaptureChannel = ScreenCapture.register(
       with: engineBridge.applicationRegistrar.messenger()
     )
     RecordingActivity.shared.register(with: engineBridge.applicationRegistrar.messenger())

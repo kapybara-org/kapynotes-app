@@ -103,6 +103,7 @@ import 'package:kapy_notes/ui/notes_list.dart';
 import 'package:kapy_notes/ui/sidebar.dart';
 import 'package:kapy_notes/ui/sidebar_days.dart';
 import 'package:kapy_notes/ui/back_forward.dart';
+import 'package:kapy_notes/ui/floating_glass.dart';
 import 'package:kapy_notes/ui/folders_ui.dart' show FolderPage, FoldersTab;
 import 'package:kapy_notes/ui/recaps/recap_rail.dart';
 import 'package:kapy_notes/ui/sidebar_timestamp.dart';
@@ -6845,10 +6846,10 @@ void main() {
       // and October is folded into a card under the year's.
       expect(headings(tester), [
         'Today',
-        'Earlier in November',
+        'November 2026',
         'Wed 18',
         'Tue 17',
-        'Earlier in 2026',
+        'Earlier this year',
         'October',
       ]);
       expect(find.text('October plan'), findsNothing);
@@ -7024,9 +7025,9 @@ void main() {
       await tester.pumpAndSettle();
       expect(headings(tester), [
         'Today',
-        'Earlier in November',
+        'November 2026',
         'Tue 17',
-        'Earlier in 2026',
+        'Earlier this year',
         'October',
       ]);
       expect(lit(tester), isEmpty);
@@ -8093,6 +8094,272 @@ void main() {
         );
       }
     });
+
+    for (final (device, platform) in [
+      ('a desktop', null),
+      ('an iPad', TargetPlatform.iOS),
+    ]) {
+      testWidgets("on $device, a later day's note grouped by tag names its "
+          'own day, not its last edit, with its task ring only when it has '
+          'boxes', (tester) async {
+        AppPlatform.debugTargetPlatformOverride = platform;
+        addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+        final days = NoteDayStore(store);
+        await days.load();
+        await library(tester, days: days);
+        notes.updateBody(
+          'Pricing ideas',
+          'Pricing ideas\n☐ Send the deck\n☑ Draft the deck',
+        );
+        days
+          ..setDay('Standup notes', DateTime(2026, 11, 20))
+          ..setDay('Pricing ideas', DateTime(2026, 11, 21))
+          ..setDay('October plan', DateTime(2026, 12, 7));
+        prefs.notesGrouping = NotesGrouping.byTag;
+        await tester.pumpAndSettle();
+
+        Finder row(String title) => find.byWidgetPredicate(
+          (widget) => widget is NoteListRowFace && widget.note.title == title,
+        );
+        String date(String title) =>
+            tester.widget<NoteListRowFace>(row(title)).date;
+        Finder ring(String title) => find.descendant(
+          of: row(title),
+          matching: find.byType(ChecklistPie),
+        );
+        final edited = notes.allNotes
+            .firstWhere((n) => n.id == 'Pricing ideas')
+            .updatedAt;
+        expect((edited.month, edited.day), (11, 19));
+        expect(date('Pricing ideas'), 'Sat 21');
+        final pie = tester.widget<ChecklistPie>(ring('Pricing ideas'));
+        expect((pie.done, pie.total), (1, 2));
+        expect(
+          find.descendant(
+            of: row('Pricing ideas'),
+            matching: find.text('Sat 21'),
+          ),
+          findsOneWidget,
+        );
+        expect(date('October plan'), '7 Dec');
+        expect(ring('October plan'), findsNothing);
+        expect(date('Standup notes'), 'Tomorrow');
+        expect(
+          date('Call with Arjun'),
+          '11:00',
+          reason: 'a row under no day heading gives the clock for today',
+        );
+      });
+
+      testWidgets('on $device, a row under a day gives its time, whichever '
+          'the day, after its ring, and its day and time under Pinned, by tag '
+          "and on a folder's page by tag", (tester) async {
+        AppPlatform.debugTargetPlatformOverride = platform;
+        addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+        final folders = FolderStore(store);
+        await folders.load();
+        await library(tester, folders: folders);
+        notes.updateBody(
+          'Call with Arjun',
+          'Call with Arjun\n☐ Send the deck\n☑ Book a room',
+        );
+        await tester.pumpAndSettle();
+
+        Finder card(String title) => find.byWidgetPredicate(
+          (widget) => widget is NoteCardFace && widget.note.title == title,
+        );
+        String cardDate(String title) =>
+            tester.widget<NoteCardFace>(card(title)).date;
+        Finder row(String title) => find.byWidgetPredicate(
+          (widget) => widget is NoteListRowFace && widget.note.title == title,
+        );
+        String rowDate(String title) =>
+            tester.widget<NoteListRowFace>(row(title)).date;
+
+        expect(headings(tester), [
+          'Today',
+          'November 2026',
+          'Wed 18',
+          'Tue 17',
+          'Earlier this year',
+          'October',
+        ]);
+        // October's note is under its folded month.
+        await tap(
+          tester,
+          find.byKey(const ValueKey('recap-card-month-2026-10-1')),
+        );
+        expect(headings(tester).last, 'Tue 20');
+        String time(String title) => SidebarTimestamp.clock(
+          prefs.displayTime(
+            notes.allNotes.firstWhere((n) => n.id == title).updatedAt,
+          ),
+        );
+        expect(rowDate('Call with Arjun'), '12:00');
+        expect(rowDate('Standup notes'), time('Standup notes'));
+        expect(rowDate('October plan'), time('October plan'));
+        final ring = find.descendant(
+          of: row('Call with Arjun'),
+          matching: find.byType(ChecklistPie),
+        );
+        expect(
+          tester.getRect(ring).right,
+          lessThan(
+            tester
+                .getRect(
+                  find.descendant(
+                    of: row('Call with Arjun'),
+                    matching: find.text('12:00'),
+                  ),
+                )
+                .left,
+          ),
+        );
+
+        notes.togglePinned('Call with Arjun');
+        await tester.pumpAndSettle();
+        expect(cardDate('Call with Arjun'), 'Today, 12:00');
+        expect(
+          find.descendant(
+            of: card('Call with Arjun'),
+            matching: find.byType(ChecklistPie),
+          ),
+          findsOneWidget,
+        );
+
+        notes.togglePinned('Standup notes');
+        await tester.pumpAndSettle();
+        expect(cardDate('Standup notes'), 'Yesterday');
+
+        prefs.notesGrouping = NotesGrouping.byTag;
+        await tester.pumpAndSettle();
+        expect(headings(tester), ['No tag']);
+        expect(rowDate('Pricing ideas'), 'Tue');
+        expect(rowDate('October plan'), '20 Oct');
+
+        prefs.notesGrouping = NotesGrouping.byDate;
+        notes
+          ..togglePinned('Call with Arjun')
+          ..togglePinned('Standup notes');
+        final work = folders.create('Work')!;
+        folders.file(['Call with Arjun', 'Pricing ideas'], work.id);
+        prefs.foldersShown = true;
+        await tester.pumpAndSettle();
+        await tap(tester, find.byKey(ValueKey('folder-${work.id}')));
+        final page = find.byKey(ValueKey('folder-page-${work.id}'));
+        String pageDate(String title) => tester
+            .widget<NoteListRowFace>(
+              find.descendant(of: page, matching: row(title)),
+            )
+            .date;
+        expect(pageDate('Call with Arjun'), '12:00');
+        expect(pageDate('Pricing ideas'), time('Pricing ideas'));
+        prefs.notesGrouping = NotesGrouping.byTag;
+        await tester.pumpAndSettle();
+        expect(pageDate('Call with Arjun'), '12:00');
+        expect(pageDate('Pricing ideas'), 'Tue');
+      });
+
+      testWidgets('on $device, a note given another day reads as the rows '
+          'of that day do: its time, as under any day, with the date beside '
+          'its card naming the day', (tester) async {
+        AppPlatform.debugTargetPlatformOverride = platform;
+        addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+        final days = NoteDayStore(store);
+        await days.load();
+        await library(tester, days: days);
+        Finder row(String title) => find.byWidgetPredicate(
+          (widget) => widget is NoteListRowFace && widget.note.title == title,
+        );
+        String rowDate(String title) =>
+            tester.widget<NoteListRowFace>(row(title)).date;
+        expect(rowDate('Call with Arjun'), '11:00');
+        String time(String title) => SidebarTimestamp.clock(
+          prefs.displayTime(
+            notes.allNotes.firstWhere((n) => n.id == title).updatedAt,
+          ),
+        );
+        final standup = time('Standup notes');
+        expect(rowDate('Standup notes'), standup);
+        double top(Finder finder) => tester.getRect(finder).top;
+
+        days
+          ..setDay('Call with Arjun', DateTime(2026, 11, 18))
+          ..setDay('Standup notes', DateTime(2026, 11, 19));
+        await tester.pumpAndSettle();
+        expect(
+          rowDate('Call with Arjun'),
+          '11:00',
+          reason: 'a row keeps its time, whichever day it is given',
+        );
+        expect(rowDate('Standup notes'), standup);
+        expect(
+          tester.getCenter(row('Call with Arjun')).dy,
+          inInclusiveRange(top(dayDate(18)), top(dayDate(17))),
+          reason: 'edited today, given Wednesday, it sits by Wed 18',
+        );
+        expect(
+          top(row('Standup notes')),
+          lessThan(top(dayDate(18))),
+          reason: 'edited Wednesday, given today, it sits by Today',
+        );
+      });
+
+      testWidgets('on $device, someone in a shared note under a day heading '
+          'shows where its time would be', (tester) async {
+        AppPlatform.debugTargetPlatformOverride = platform;
+        addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+        final note = Note(
+          id: 'shared',
+          body: 'Shared\n☐ Send the deck',
+          createdAt: DateTime(2026, 11, 1),
+          updatedAt: DateTime(2026, 11, 19, 11, 32),
+        );
+        for (final style in [NoteRowStyle.card, NoteRowStyle.row]) {
+          for (final people in [
+            const <Collaborator>[],
+            const [Collaborator(userId: 'ana', name: 'Ana', fullName: 'Ana')],
+          ]) {
+            await tester.pumpWidget(
+              MaterialApp(
+                theme: KapyTheme.dark(),
+                home: Material(
+                  child: Align(
+                    alignment: Alignment.topLeft,
+                    child: SizedBox(
+                      width: 300,
+                      height: style == NoteRowStyle.card
+                          ? NoteCardFace.height
+                          : null,
+                      child: NoteRow(
+                        note: note,
+                        query: '',
+                        displayTime: (time) => time,
+                        selected: false,
+                        onTap: () {},
+                        style: style,
+                        clockOnly: true,
+                        shared: true,
+                        collaborators: people,
+                        now: () => DateTime(2026, 11, 19, 12),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            );
+            await tester.pumpAndSettle();
+            expect(
+              find.text(
+                people.isEmpty ? '11:32' : presenceStatusText(['Ana'])!,
+              ),
+              findsOneWidget,
+              reason: '$style',
+            );
+          }
+        }
+      });
+    }
 
     testWidgets("on a phone, a shared row in My notes' day list gives its time "
         'while someone is in the note', (tester) async {
@@ -13412,7 +13679,7 @@ void main() {
       }
       expect(
         tester.getSize(find.byKey(const ValueKey('phone-new'))),
-        const Size(58, 58),
+        const Size(62, 62),
       );
 
       await openPhoneDrawings(tester);
@@ -14180,7 +14447,18 @@ void main() {
         ),
         findsOneWidget,
       );
-      expect(find.byTooltip('1-day writing streak'), findsOneWidget);
+      // KAP-859: a tap opens the streak card, so a phone names the streak to
+      // a screen reader rather than in a tooltip.
+      final semantics = tester.ensureSemantics();
+      expect(
+        tester.getSemantics(streak),
+        isSemantics(
+          label: '1-day writing streak',
+          isButton: true,
+          hasTapAction: true,
+        ),
+      );
+      semantics.dispose();
       final circle = find.descendant(
         of: avatar,
         matching: find.byKey(const ValueKey('account-circle')),
@@ -14622,6 +14900,10 @@ void main() {
         final scrolled = list().pixels;
         expect(scrolled, greaterThan(0));
 
+        // Scrolling down shrank the bar to Notes; a tap brings its tabs back.
+        await tester.tap(find.byKey(const ValueKey('phone-bar-shrunk')));
+        await tester.pumpAndSettle();
+        expect(list().pixels, scrolled);
         await tester.tap(barTasks);
         await tester.pumpAndSettle();
         await tester.tap(barNotes);
@@ -15033,6 +15315,14 @@ void main() {
             if (opener == 'tasks-note-picker') {
               await tester.tap(find.byKey(const ValueKey('phone-new')));
               await tester.pumpAndSettle();
+              // With no keyboard to dock over, the add row sits clear of
+              // the floating bar and its +.
+              expect(
+                tester.getRect(find.byKey(ValueKey(opener))).bottom,
+                lessThanOrEqualTo(
+                  tester.getRect(find.byKey(const ValueKey('phone-new'))).top,
+                ),
+              );
             }
             await tester.tap(find.byKey(ValueKey(opener)));
             await tester.pumpAndSettle();
@@ -15140,6 +15430,11 @@ void main() {
             final scrolled = list().pixels;
             expect(scrolled, greaterThan(0));
 
+            // Scrolling down shrank the bar; a tap brings its tabs back
+            // where they were.
+            await tester.tap(find.byKey(const ValueKey('phone-bar-shrunk')));
+            await tester.pumpAndSettle();
+            expect(list().pixels, scrolled);
             await tester.tap(barTasks);
             await tester.pump();
             await tester.pump(const Duration(milliseconds: 100));
@@ -16622,11 +16917,14 @@ void main() {
         );
         expect(
           tester
-              .widget<Material>(
-                find.descendant(of: close, matching: find.byType(Material)),
+              .widget<FloatingGlass>(
+                find.descendant(
+                  of: close,
+                  matching: find.byType(FloatingGlass),
+                ),
               )
-              .color,
-          tester.element(plus).palette.accentFill,
+              .role,
+          GlassRole.accent,
         );
         expect(
           tester.getRect(menu).bottom,

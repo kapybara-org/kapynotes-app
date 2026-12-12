@@ -11,6 +11,7 @@
 #include "caption_buttons.h"
 #include "login_item.h"
 #include "rich_clipboard.h"
+#include "screen_capture.h"
 #include "spell_check.h"
 #include "win32_window.h"
 #include "window_material.h"
@@ -56,6 +57,8 @@ class FlutterWindow : public Win32Window {
       startup_log_channel_;
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>>
       window_placement_channel_;
+  std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>>
+      screen_capture_channel_;
 
   // Snap Layouts on the window buttons Dart draws.
   std::unique_ptr<CaptionButtons> caption_buttons_;

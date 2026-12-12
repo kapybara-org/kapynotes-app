@@ -3,7 +3,8 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart' show kDebugMode;
-import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
+import 'package:flutter/rendering.dart'
+    show RenderRepaintBoundary, ScrollDirection;
 import 'package:material_ui/material_ui.dart';
 
 import '../billing/billing.dart';
@@ -17,6 +18,7 @@ import '../data/writing_streak.dart';
 import '../sync/auth_api.dart';
 import '../sync/sync_service.dart';
 import 'context_menu.dart';
+import 'floating_glass.dart';
 import 'focus_ring.dart';
 import 'installed_version.dart';
 import 'phone_home_header.dart' show PhoneTitleBar;
@@ -455,7 +457,8 @@ class _Badge extends StatelessWidget {
 
 /// The writing streak: a red flame and how many days in a row, flaring for a
 /// moment once today has been written in. Over its count on the rail, beside
-/// it on a phone's Home.
+/// it on a phone's Home. A click or a tap opens its [StreakCard]; on a
+/// desktop, hovering names it.
 class StreakMark extends StatelessWidget {
   const StreakMark({
     super.key,
@@ -504,53 +507,250 @@ class StreakMark extends StatelessWidget {
     final lit = streak.wroteToday ? 1.0 : 0.0;
     final still = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
 
+    final mark = ExcludeSemantics(
+      child: TweenAnimationBuilder<double>(
+        tween: Tween(begin: lit, end: lit),
+        duration: still ? Duration.zero : const Duration(milliseconds: 600),
+        curve: Curves.easeOutCubic,
+        builder: (context, t, _) {
+          final ink = palette.textTertiary;
+          final flame = Transform.scale(
+            scale: streak.wroteToday ? 1 + 0.3 * math.sin(math.pi * t) : 1,
+            alignment: Alignment.bottomCenter,
+            child: KapyIcon(
+              KapyIcons.fireOutlined,
+              size: inline ? inlineIcon : 16,
+              color: Theme.of(context).colorScheme.error,
+            ),
+          );
+          final label = Text(
+            words(streak, short: short),
+            maxLines: 1,
+            softWrap: false,
+            style: inline
+                ? inlineStyle(ink)
+                : chromeStyle(
+                    size: 11,
+                    line: 12.5,
+                    weight: AppWeight.regular,
+                    color: ink,
+                    tabular: true,
+                  ),
+          );
+          return inline
+              ? Row(
+                  mainAxisSize: MainAxisSize.min,
+                  spacing: inlineGap,
+                  children: [flame, label],
+                )
+              : Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [flame, const SizedBox(height: 3), label],
+                );
+        },
+      ),
+    );
     return Semantics(
       container: true,
-      child: Tooltip(
-        message: describe(streak),
-        triggerMode: TooltipTriggerMode.tap,
-        child: ExcludeSemantics(
-          child: TweenAnimationBuilder<double>(
-            tween: Tween(begin: lit, end: lit),
-            duration: still ? Duration.zero : const Duration(milliseconds: 600),
-            curve: Curves.easeOutCubic,
-            builder: (context, t, _) {
-              final ink = palette.textTertiary;
-              final flame = Transform.scale(
-                scale: streak.wroteToday ? 1 + 0.3 * math.sin(math.pi * t) : 1,
-                alignment: Alignment.bottomCenter,
-                child: KapyIcon(
-                  KapyIcons.fireOutlined,
-                  size: inline ? inlineIcon : 16,
-                  color: Theme.of(context).colorScheme.error,
+      button: true,
+      label: describe(streak),
+      excludeSemantics: true,
+      onTap: () => unawaited(showStreakCard(context, streak)),
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () => unawaited(showStreakCard(context, streak)),
+          child: AppPlatform.hasPointer
+              ? Tooltip(message: describe(streak), child: mark)
+              : mark,
+        ),
+      ),
+    );
+  }
+}
+
+/// Opens the [StreakCard] for [streak] beside the flame that [context] holds,
+/// or under it where there is no room beside it.
+Future<void> showStreakCard(BuildContext context, WritingStreak streak) {
+  final box = context.findRenderObject() as RenderBox?;
+  if (box == null || !box.hasSize) return Future.value();
+  final anchor = box.localToGlobal(Offset.zero) & box.size;
+  return showKapyPopover<void>(
+    context: context,
+    barrierLabel: 'Close the streak',
+    pageBuilder: (context, _, _) => CustomSingleChildLayout(
+      delegate: _BesideAnchor(anchor),
+      child: StreakCard(streak: streak, today: DateTime.now()),
+    ),
+  );
+}
+
+/// Lays a card out right of [anchor] where it fits, else under it with
+/// their right edges level, always inside the window.
+class _BesideAnchor extends SingleChildLayoutDelegate {
+  const _BesideAnchor(this.anchor);
+
+  final Rect anchor;
+
+  static const double _gap = 8;
+
+  @override
+  BoxConstraints getConstraintsForChild(BoxConstraints constraints) =>
+      constraints.loosen();
+
+  @override
+  Offset getPositionForChild(Size size, Size child) {
+    final beside = anchor.right + _gap + child.width <= size.width - _gap;
+    final at = beside
+        ? Offset(anchor.right + _gap, anchor.center.dy - child.height / 2)
+        : Offset(anchor.right - child.width, anchor.bottom + _gap);
+    return Offset(
+      at.dx.clamp(_gap, math.max(_gap, size.width - child.width - _gap)),
+      at.dy.clamp(_gap, math.max(_gap, size.height - child.height - _gap)),
+    );
+  }
+
+  @override
+  bool shouldRelayout(_BesideAnchor old) => old.anchor != anchor;
+}
+
+/// The streak in plain words, and the last 7 days, those written on filled
+/// and today ringed.
+class StreakCard extends StatelessWidget {
+  const StreakCard({super.key, required this.streak, required this.today});
+
+  final WritingStreak streak;
+  final DateTime today;
+
+  /// The headline: "5 days in a row".
+  static String headline(WritingStreak streak) =>
+      streak.days == 1 ? '1 day so far' : '${streak.days} days in a row';
+
+  /// The line under it: whether today is in yet.
+  static String line(WritingStreak streak) => streak.wroteToday
+      ? 'You wrote today.'
+      : 'Write something today to keep it going.';
+
+  static const _initials = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
+  static const _names = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final flame = Theme.of(context).colorScheme.error;
+    final week = streak.lastSeven;
+    final days = [
+      for (var back = 6; back >= 0; back--)
+        DateTime(today.year, today.month, today.day - back),
+    ];
+    final wrote = [
+      for (final (index, day) in days.indexed)
+        if (week[index]) _names[day.weekday - 1],
+    ];
+    return Material(
+      type: MaterialType.transparency,
+      child: Container(
+        key: const ValueKey('streak-card'),
+        padding: const EdgeInsets.fromLTRB(14, 14, 14, 16),
+        decoration: BoxDecoration(
+          color: palette.menuBackground,
+          border: Border.fromBorderSide(palette.menuEdge),
+          borderRadius: BorderRadius.circular(AppRadii.surface),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 28,
+                  height: 28,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: flame.withValues(alpha: 0.14),
+                    shape: BoxShape.circle,
+                  ),
+                  child: KapyIcon(
+                    KapyIcons.fireOutlined,
+                    size: 15,
+                    color: flame,
+                  ),
                 ),
-              );
-              final label = Text(
-                words(streak, short: short),
-                maxLines: 1,
-                softWrap: false,
-                style: inline
-                    ? inlineStyle(ink)
-                    : chromeStyle(
-                        size: 11,
-                        line: 12.5,
-                        weight: AppWeight.regular,
-                        color: ink,
-                        tabular: true,
+                const SizedBox(width: 10),
+                Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      headline(streak),
+                      style: chromeStyle(
+                        size: 14,
+                        line: 18,
+                        weight: AppWeight.semibold,
+                        color: palette.textPrimary,
                       ),
-              );
-              return inline
-                  ? Row(
-                      mainAxisSize: MainAxisSize.min,
-                      spacing: inlineGap,
-                      children: [flame, label],
-                    )
-                  : Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [flame, const SizedBox(height: 3), label],
-                    );
-            },
-          ),
+                    ),
+                    Text(
+                      line(streak),
+                      style: chromeStyle(
+                        size: 12,
+                        line: 16,
+                        weight: AppWeight.regular,
+                        color: palette.textSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+            const SizedBox(height: 14),
+            Semantics(
+              label: wrote.isEmpty
+                  ? 'Nothing written in the last 7 days'
+                  : 'Written on ${wrote.join(', ')} of the last 7 days',
+              child: ExcludeSemantics(
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  spacing: 6,
+                  children: [
+                    for (final (index, day) in days.indexed)
+                      Column(
+                        key: ValueKey('streak-day-$index'),
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            _initials[day.weekday - 1],
+                            style: chromeStyle(
+                              size: 11,
+                              line: 14,
+                              weight: AppWeight.regular,
+                              color: palette.textTertiary,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Container(
+                            width: 24,
+                            height: 24,
+                            decoration: BoxDecoration(
+                              color: week[index]
+                                  ? flame
+                                  : palette.controlBackground,
+                              borderRadius: BorderRadius.circular(6),
+                              border: index == 6 && !week[index]
+                                  ? Border.all(color: flame, width: 1.5)
+                                  : null,
+                            ),
+                          ),
+                        ],
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     );
@@ -1011,6 +1211,7 @@ class TouchRail extends StatelessWidget {
                               key: const ValueKey('touch-rail-new'),
                               label: 'New',
                               extent: 48,
+                              iconSize: 24,
                               onPressed: onCreate,
                             ),
                           ),
@@ -1082,8 +1283,10 @@ enum PhoneTab { notes, tasks, calendar, kapyAi }
 /// bottom, and the
 /// + on its own beside them. A tap or a hold on the + opens [createActions],
 /// the desktop's New, unless [onTapPlus] gives a tap its own. Both phones
-/// float the same quiet pill over [child] (M01), Android's just clear of its
-/// own navigation.
+/// float the same capsule over [child] (Liquid Glass P1), glass on iOS 26
+/// and later and solid elsewhere, Android's just clear of its own
+/// navigation. Scrolling down shrinks it to the open tab and a smaller +;
+/// scrolling up, or a tap on it, brings it back.
 class PhoneSpaces extends StatefulWidget {
   const PhoneSpaces({
     super.key,
@@ -1119,28 +1322,35 @@ class PhoneSpaces extends StatefulWidget {
   final VoidCallback? onTapPlus;
   final String plusLabel;
 
-  static const double _barHeight = 58;
-  static const double _barLift = 30;
-  static const double _plusExtent = 58;
+  static const double _barHeight = 62;
+  static const double _barLift = 22;
+  static const double _plusExtent = 62;
+  static const double _plusGap = 19;
 
-  /// From the bottom of the screen to the pill: M01's 30 on an iPhone, over
+  /// Shrunk on scroll: a 64 by 48 capsule round the open tab and a 48 +,
+  /// both 4 higher than the full bar's foot.
+  static const double _shrunkHeight = 48;
+  static const double _shrunkWidth = 64;
+  static const double _shrunkRise = 4;
+
+  /// From the bottom of the screen to the bar: P1's 22 on an iPhone, over
   /// its home indicator, and on Android 8 above the system's navigation,
-  /// whether three buttons or the gesture handle, but never lower than 30.
+  /// whether three buttons or the gesture handle, but never lower than 22.
   static double _lift(BuildContext context) => AppPlatform.isAndroid
       ? math.max(_barLift, MediaQuery.viewPaddingOf(context).bottom + 8)
       : _barLift;
 
-  /// From the screen's edge to the bar or the +: M01's 20, or 12 past a
+  /// From the screen's edge to the bar or the +: P1's 16, or 12 past a
   /// side the system keeps for itself, such as the folded iPhone Duo's
   /// status column, so neither reaches into it.
-  static double _sideMargin(double inset) => inset > 0 ? inset + 12 : 20;
+  static double _sideMargin(double inset) => inset > 0 ? inset + 12 : 16;
 
   @override
   State<PhoneSpaces> createState() => _PhoneSpacesState();
 }
 
 class _PhoneSpacesState extends State<PhoneSpaces>
-    with SingleTickerProviderStateMixin {
+    with TickerProviderStateMixin {
   final _bar = GlobalKey();
   final _page = GlobalKey();
 
@@ -1157,11 +1367,62 @@ class _PhoneSpacesState extends State<PhoneSpaces>
         if (status == AnimationStatus.completed) _dropLeaving();
       });
 
+  /// How far the bar has shrunk, from 0, full, to 1, the open tab alone.
+  late final _shrink = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 250),
+  );
+  late final _shrunk = CurvedAnimation(
+    parent: _shrink,
+    curve: Curves.easeOutCubic,
+    reverseCurve: Curves.easeInCubic,
+  );
+
+  @override
+  void didUpdateWidget(PhoneSpaces oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.tab != oldWidget.tab) _setShrunk(false);
+  }
+
   @override
   void dispose() {
     _fade.dispose();
+    _shrunk.dispose();
+    _shrink.dispose();
     _leaving?.dispose();
     super.dispose();
+  }
+
+  void _setShrunk(bool shrunk) {
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _shrink.value = shrunk ? 1 : 0;
+    } else if (shrunk) {
+      _shrink.forward();
+    } else {
+      _shrink.reverse();
+    }
+  }
+
+  /// A person scrolling a page down shrinks the bar, and scrolling up brings
+  /// it back. Sideways rows, such as Pinned, leave it as it is, and so do a
+  /// sheet or menu over the page and a screen reader, which reads every tab
+  /// where it stands.
+  bool _onScroll(UserScrollNotification notification) {
+    final from = notification.context;
+    if (notification.metrics.axis != Axis.vertical ||
+        MediaQuery.accessibleNavigationOf(context) ||
+        (from != null && ModalRoute.of(from) is PopupRoute)) {
+      return false;
+    }
+    switch (notification.direction) {
+      case ScrollDirection.reverse:
+        _setShrunk(true);
+      case ScrollDirection.forward:
+        _setShrunk(false);
+      case ScrollDirection.idle:
+        break;
+    }
+    return false;
   }
 
   void _dropLeaving() {
@@ -1186,12 +1447,12 @@ class _PhoneSpacesState extends State<PhoneSpaces>
         _fade.forward(from: 0);
       }
     }
+    _setShrunk(false);
     widget.onSelected(tab);
   }
 
   @override
   Widget build(BuildContext context) {
-    final palette = context.palette;
     final items = <({PhoneTab to, KapyIconData icon, String label})>[
       (to: PhoneTab.notes, icon: KapyIcons.noteOutlined, label: 'Notes'),
       if (widget.showTasks)
@@ -1210,91 +1471,195 @@ class _PhoneSpacesState extends State<PhoneSpaces>
           label: 'Kapy AI',
         ),
     ];
-    // The + reaches as high as anything here, so toasts keep above it.
-    final plus = ToastClearance(
-      child: Builder(
-        builder: (context) => _PlusButton(
-          key: const ValueKey('phone-new'),
-          label: widget.plusLabel,
-          onPressed: widget.onTapPlus ?? () => _showCreateMenu(context),
-          onLongPress: () => _showCreateMenu(context),
+    final look = GlassLook.of(context);
+    final padding = MediaQuery.paddingOf(context);
+    return BackdropGroup(
+      child: Scaffold(
+        backgroundColor: Colors.transparent,
+        extendBody: true,
+        body: Stack(
+          fit: StackFit.expand,
+          children: [
+            NotificationListener<UserScrollNotification>(
+              onNotification: _onScroll,
+              child: RepaintBoundary(key: _page, child: widget.child),
+            ),
+            if (_leaving case final leaving?)
+              IgnorePointer(
+                child: ClipRect(
+                  clipper: _Below(
+                    MediaQuery.paddingOf(context).top +
+                        PhoneTitleBar.height +
+                        SidebarSearchField.phoneExtent(
+                          MediaQuery.textScalerOf(context),
+                        ),
+                  ),
+                  child: FadeTransition(
+                    opacity: ReverseAnimation(_fade),
+                    child: RawImage(
+                      image: leaving,
+                      scale: View.of(context).devicePixelRatio,
+                      fit: BoxFit.fill,
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+        bottomNavigationBar: Padding(
+          padding: EdgeInsets.fromLTRB(
+            PhoneSpaces._sideMargin(padding.left),
+            0,
+            PhoneSpaces._sideMargin(padding.right),
+            PhoneSpaces._lift(context),
+          ),
+          child: SizedBox(
+            height: PhoneSpaces._barHeight,
+            child: LayoutBuilder(
+              builder: (context, constraints) => AnimatedBuilder(
+                animation: _shrunk,
+                builder: (context, _) => _buildBar(
+                  look,
+                  items,
+                  constraints.maxWidth -
+                      PhoneSpaces._plusExtent -
+                      PhoneSpaces._plusGap,
+                ),
+              ),
+            ),
+          ),
         ),
       ),
     );
+  }
 
-    return Scaffold(
-      backgroundColor: Colors.transparent,
-      extendBody: true,
-      body: Stack(
-        fit: StackFit.expand,
-        children: [
-          RepaintBoundary(key: _page, child: widget.child),
-          if (_leaving case final leaving?)
-            IgnorePointer(
-              child: ClipRect(
-                clipper: _Below(
-                  MediaQuery.paddingOf(context).top +
-                      PhoneTitleBar.height +
-                      SidebarSearchField.phoneExtent(
-                        MediaQuery.textScalerOf(context),
-                      ),
-                ),
-                child: FadeTransition(
-                  opacity: ReverseAnimation(_fade),
-                  child: RawImage(
-                    image: leaving,
-                    scale: View.of(context).devicePixelRatio,
-                    fit: BoxFit.fill,
-                  ),
-                ),
-              ),
-            ),
-        ],
-      ),
-      bottomNavigationBar: Padding(
-        padding: EdgeInsets.fromLTRB(
-          PhoneSpaces._sideMargin(MediaQuery.paddingOf(context).left),
-          0,
-          PhoneSpaces._sideMargin(MediaQuery.paddingOf(context).right),
-          PhoneSpaces._lift(context),
-        ),
-        child: Row(
-          children: [
-            Expanded(
-              key: _bar,
-              // Opaque, because it floats over the list.
-              child: Container(
-                key: const ValueKey('phone-bar'),
-                height: PhoneSpaces._barHeight,
-                padding: const EdgeInsets.all(5),
-                decoration: BoxDecoration(
-                  color: palette.cardBackground,
-                  borderRadius: BorderRadius.circular(
-                    PhoneSpaces._barHeight / 2,
-                  ),
-                ),
-                child: Row(
-                  children: [
-                    for (final item in items)
-                      Expanded(
-                        child: _BarItem(
-                          key: ValueKey('bar-${item.to.name}'),
-                          icon: item.icon,
-                          label: item.label,
-                          selected: item.to == widget.tab,
-                          dot: item.to == PhoneTab.notes && widget.notesDot,
-                          onPressed: () => _select(item.to),
+  /// The bar and its + at [_shrunk]'s point between full, [full] wide, and
+  /// shrunk to the open tab.
+  Widget _buildBar(
+    GlassLook look,
+    List<({PhoneTab to, KapyIconData icon, String label})> items,
+    double full,
+  ) {
+    final t = _shrunk.value;
+    double between(double a, double b) => a + (b - a) * t;
+    final height = between(PhoneSpaces._barHeight, PhoneSpaces._shrunkHeight);
+    final rise = PhoneSpaces._shrunkRise * t;
+    final open = items.firstWhere(
+      (item) => item.to == widget.tab,
+      orElse: () => items.first,
+    );
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        Positioned(
+          key: _bar,
+          left: 0,
+          bottom: rise,
+          width: between(full, PhoneSpaces._shrunkWidth),
+          height: height,
+          child: RepaintBoundary(
+            child: FloatingGlass(
+              key: const ValueKey('phone-bar'),
+              role: GlassRole.bar,
+              look: look,
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  if (t < 1)
+                    IgnorePointer(
+                      ignoring: t > 0,
+                      child: Opacity(
+                        opacity: (1 - 2 * t).clamp(0, 1),
+                        child: OverflowBox(
+                          alignment: Alignment.centerLeft,
+                          minWidth: full,
+                          maxWidth: full,
+                          minHeight: PhoneSpaces._barHeight,
+                          maxHeight: PhoneSpaces._barHeight,
+                          child: Padding(
+                            padding: const EdgeInsets.all(4),
+                            child: Row(
+                              spacing: 2,
+                              children: [
+                                for (final item in items)
+                                  Expanded(
+                                    child: _BarItem(
+                                      key: ValueKey('bar-${item.to.name}'),
+                                      look: look,
+                                      icon: item.icon,
+                                      label: item.label,
+                                      selected: item.to == widget.tab,
+                                      dot:
+                                          item.to == PhoneTab.notes &&
+                                          widget.notesDot,
+                                      onPressed: () => _select(item.to),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ),
                         ),
                       ),
-                  ],
-                ),
+                    ),
+                  if (t > 0)
+                    Opacity(
+                      opacity: (2 * t - 1).clamp(0, 1),
+                      child: Semantics(
+                        container: true,
+                        button: true,
+                        label: 'Show tabs',
+                        onTap: () => _setShrunk(false),
+                        excludeSemantics: true,
+                        child: GestureDetector(
+                          key: const ValueKey('phone-bar-shrunk'),
+                          behavior: HitTestBehavior.opaque,
+                          onTap: () => _setShrunk(false),
+                          child: Center(
+                            child: SizedBox(
+                              width: 54,
+                              height: 40,
+                              child: FloatingGlass(
+                                role: GlassRole.selected,
+                                look: look,
+                                child: Center(
+                                  child: KapyIcon(
+                                    open.icon,
+                                    size: 20,
+                                    color: context.palette.textPrimary,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
               ),
             ),
-            const SizedBox(width: 15),
-            plus,
-          ],
+          ),
         ),
-      ),
+        Positioned(
+          right: 0,
+          bottom: rise,
+          width: height,
+          height: height,
+          // The + reaches as high as anything here, so toasts keep above it.
+          child: ToastClearance(
+            child: Builder(
+              builder: (context) => _PlusButton(
+                key: const ValueKey('phone-new'),
+                label: widget.plusLabel,
+                look: look,
+                extent: height,
+                iconSize: between(26, 22),
+                onPressed: widget.onTapPlus ?? () => _showCreateMenu(context),
+                onLongPress: () => _showCreateMenu(context),
+              ),
+            ),
+          ),
+        ),
+      ],
     );
   }
 
@@ -1339,12 +1704,13 @@ class _Below extends CustomClipper<Rect> {
   bool shouldReclip(_Below oldClipper) => oldClipper.top != top;
 }
 
-/// One of the bar's destinations: its icon over its name in a 46 pt pill,
-/// lifted a step while it is the one on screen, and a 7 pt clay dot on the
-/// icon's corner while something new waits there.
+/// One of the bar's destinations: its icon over its name in a 54 pt
+/// capsule, on a lighter capsule of its own while it is the one on screen,
+/// and a 6 pt clay dot on the icon's corner while something new waits there.
 class _BarItem extends StatelessWidget {
   const _BarItem({
     super.key,
+    required this.look,
     required this.icon,
     required this.label,
     required this.selected,
@@ -1352,6 +1718,7 @@ class _BarItem extends StatelessWidget {
     this.dot = false,
   });
 
+  final GlassLook look;
   final KapyIconData icon;
   final String label;
   final bool selected;
@@ -1361,7 +1728,55 @@ class _BarItem extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
-    final ink = selected ? palette.textPrimary : palette.textSecondary;
+    final ink = selected || look == GlassLook.outlined
+        ? palette.textPrimary
+        : palette.textSecondary;
+    final weight = selected ? AppWeight.semibold : AppWeight.medium;
+    final face = Column(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        Stack(
+          clipBehavior: Clip.none,
+          children: [
+            KapyIcon(icon, size: 21, color: ink),
+            if (dot)
+              Positioned(
+                top: -1,
+                right: -2,
+                child: Container(
+                  key: const ValueKey('bar-notes-dot'),
+                  width: 6,
+                  height: 6,
+                  decoration: const BoxDecoration(
+                    color: waitingMarker,
+                    shape: BoxShape.circle,
+                  ),
+                ),
+              ),
+          ],
+        ),
+        const SizedBox(height: 2),
+        Text(
+          label,
+          maxLines: 1,
+          softWrap: false,
+          overflow: TextOverflow.fade,
+          // The capsule is a fixed 54 pt, as iOS's tab bar is, and keeps
+          // its labels near their size for the same reason: past this they
+          // no longer fit under the icon.
+          textScaler: MediaQuery.textScalerOf(
+            context,
+          ).clamp(maxScaleFactor: 1.3),
+          style: TextStyle(
+            fontSize: 10,
+            height: 12 / 10,
+            fontWeight: AppWeight.font(weight),
+            fontVariations: AppWeight.wght(weight, size: 10),
+            color: ink,
+          ),
+        ),
+      ],
+    );
     return Semantics(
       container: true,
       button: true,
@@ -1371,62 +1786,16 @@ class _BarItem extends StatelessWidget {
         behavior: HitTestBehavior.opaque,
         onTap: onPressed,
         child: ExcludeSemantics(
-          child: Container(
-            height: 48,
-            decoration: BoxDecoration(
-              color: selected ? palette.controlBackground : null,
-              borderRadius: BorderRadius.circular(24),
-            ),
-            alignment: Alignment.center,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Stack(
-                  clipBehavior: Clip.none,
-                  children: [
-                    KapyIcon(icon, size: 22, color: ink),
-                    if (dot)
-                      Positioned(
-                        top: -1,
-                        right: -2,
-                        child: Container(
-                          key: const ValueKey('bar-notes-dot'),
-                          width: 6,
-                          height: 6,
-                          decoration: const BoxDecoration(
-                            color: waitingMarker,
-                            shape: BoxShape.circle,
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
-                const SizedBox(height: 3),
-                Text(
-                  label,
-                  maxLines: 1,
-                  softWrap: false,
-                  overflow: TextOverflow.fade,
-                  // The pill is a fixed 46 pt, as iOS's tab bar is, and
-                  // keeps its labels near their size for the same
-                  // reason: past this they no longer fit under the icon.
-                  textScaler: MediaQuery.textScalerOf(
-                    context,
-                  ).clamp(maxScaleFactor: 1.3),
-                  style: TextStyle(
-                    fontSize: 11.5,
-                    height: 14 / 11.5,
-                    fontWeight: AppWeight.font(AppWeight.regular),
-                    fontVariations: AppWeight.wght(
-                      AppWeight.regular,
-                      size: 11.5,
-                    ),
-                    letterSpacing: 0.1,
-                    color: ink,
-                  ),
-                ),
-              ],
-            ),
+          child: SizedBox(
+            height: 54,
+            child: selected
+                ? FloatingGlass(
+                    key: const ValueKey('bar-open'),
+                    role: GlassRole.selected,
+                    look: look,
+                    child: face,
+                  )
+                : face,
           ),
         ),
       ),
@@ -1435,20 +1804,27 @@ class _BarItem extends StatelessWidget {
 }
 
 /// The phone's one main action: a round + in the accent, or the × that
-/// closes New's menu while it is open.
+/// closes New's menu while it is open. The phone's bar floats it as glass
+/// or solid, as [look] says; the regular layout's rail keeps it flat.
 class _PlusButton extends StatelessWidget {
   const _PlusButton({
     super.key,
     required this.label,
+    this.look,
     this.icon = KapyIcons.addRounded,
     this.extent = PhoneSpaces._plusExtent,
+    this.iconSize = 26,
     required this.onPressed,
     this.onLongPress,
   });
 
   final String label;
+
+  /// How the phone's bar floats it; null on the rail.
+  final GlassLook? look;
   final KapyIconData icon;
   final double extent;
+  final double iconSize;
   final VoidCallback onPressed;
 
   /// What a hold does, where it differs from a tap.
@@ -1457,28 +1833,37 @@ class _PlusButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
+    final face = InkWell(
+      onTap: onPressed,
+      onLongPress: onLongPress ?? onPressed,
+      customBorder: const CircleBorder(),
+      splashFactory: NoSplash.splashFactory,
+      child: SizedBox.square(
+        dimension: extent,
+        child: Center(
+          child: KapyIcon(icon, size: iconSize, color: palette.onAccent),
+        ),
+      ),
+    );
     return Semantics(
       button: true,
       label: label,
       excludeSemantics: true,
       onTap: onPressed,
       onLongPress: onLongPress,
-      child: Material(
-        color: palette.accentFill,
-        shape: const CircleBorder(),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: onPressed,
-          onLongPress: onLongPress ?? onPressed,
-          splashFactory: NoSplash.splashFactory,
-          child: SizedBox.square(
-            dimension: extent,
-            child: Center(
-              child: KapyIcon(icon, size: 24, color: palette.onAccent),
-            ),
-          ),
+      child: switch (look) {
+        final look? => FloatingGlass(
+          role: GlassRole.accent,
+          look: look,
+          child: Material(type: MaterialType.transparency, child: face),
         ),
-      ),
+        null => Material(
+          color: palette.accentFill,
+          shape: const CircleBorder(),
+          clipBehavior: Clip.antiAlias,
+          child: face,
+        ),
+      },
     );
   }
 }
@@ -1540,7 +1925,7 @@ class _CreateMenuRoute extends PopupRoute<String> {
                   color: palette.scrim,
                   hole: RRect.fromRectAndRadius(
                     bar,
-                    const Radius.circular(PhoneSpaces._barHeight / 2),
+                    Radius.circular(bar.height / 2),
                   ),
                 ),
               ),
@@ -1629,7 +2014,10 @@ class _CreateMenuRoute extends PopupRoute<String> {
           child: _PlusButton(
             key: const ValueKey('phone-new-close'),
             label: 'Close',
+            look: GlassLook.of(context),
             icon: KapyIcons.closeRounded,
+            extent: plus.width,
+            iconSize: plus.width > 55 ? 26 : 22,
             onPressed: close,
           ),
         ),

@@ -13,7 +13,9 @@
 		C1A0CA1E0000000000000002 /* AppleCalendar.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1A0CA1E0000000000000001 /* AppleCalendar.swift */; };
 		C1A0CA1E0000000000000004 /* CalendarSignIn.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1A0CA1E0000000000000003 /* CalendarSignIn.swift */; };
 		C1A0B00B0000000000000002 /* SystemRegion.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1A0B00B0000000000000001 /* SystemRegion.swift */; };
+		7A9E5D2C0000000000000002 /* ReduceTransparency.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A9E5D2C0000000000000001 /* ReduceTransparency.swift */; };
 		C1A0B0F70000000000000002 /* Permissions.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1A0B0F70000000000000001 /* Permissions.swift */; };
+		C1A0B0F80000000000000002 /* ScreenCapture.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1A0B0F80000000000000001 /* ScreenCapture.swift */; };
 		C1A0B1430000000000000002 /* StoreUpdate.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1A0B1430000000000000001 /* StoreUpdate.swift */; };
 		C1A0B1360000000000000002 /* AppleImport.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1A0B1360000000000000001 /* AppleImport.swift */; };
 		C1A0B00D0000000000000002 /* CameraSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1A0B00D0000000000000001 /* CameraSupport.swift */; };
@@ -113,7 +115,9 @@
 		C1A0CA1E0000000000000001 /* AppleCalendar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppleCalendar.swift; sourceTree = "<group>"; };
 		C1A0CA1E0000000000000003 /* CalendarSignIn.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CalendarSignIn.swift; sourceTree = "<group>"; };
 		C1A0B00B0000000000000001 /* SystemRegion.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SystemRegion.swift; sourceTree = "<group>"; };
+		7A9E5D2C0000000000000001 /* ReduceTransparency.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReduceTransparency.swift; sourceTree = "<group>"; };
 		C1A0B0F70000000000000001 /* Permissions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Permissions.swift; sourceTree = "<group>"; };
+		C1A0B0F80000000000000001 /* ScreenCapture.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenCapture.swift; sourceTree = "<group>"; };
 		C1A0B1430000000000000001 /* StoreUpdate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StoreUpdate.swift; sourceTree = "<group>"; };
 		C1A0B1360000000000000001 /* AppleImport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppleImport.swift; sourceTree = "<group>"; };
 		C1A0B00D0000000000000001 /* CameraSupport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraSupport.swift; sourceTree = "<group>"; };
@@ -215,7 +219,9 @@
 				C1A0CA1E0000000000000001 /* AppleCalendar.swift */,
 				C1A0CA1E0000000000000003 /* CalendarSignIn.swift */,
 				C1A0B00B0000000000000001 /* SystemRegion.swift */,
+				7A9E5D2C0000000000000001 /* ReduceTransparency.swift */,
 				C1A0B0F70000000000000001 /* Permissions.swift */,
+				C1A0B0F80000000000000001 /* ScreenCapture.swift */,
 				C1A0B1430000000000000001 /* StoreUpdate.swift */,
 				C1A0B1360000000000000001 /* AppleImport.swift */,
 				C1A0B00D0000000000000001 /* CameraSupport.swift */,
@@ -458,7 +464,9 @@
 				C1A0CA1E0000000000000002 /* AppleCalendar.swift in Sources */,
 				C1A0CA1E0000000000000004 /* CalendarSignIn.swift in Sources */,
 				C1A0B00B0000000000000002 /* SystemRegion.swift in Sources */,
+				7A9E5D2C0000000000000002 /* ReduceTransparency.swift in Sources */,
 				C1A0B0F70000000000000002 /* Permissions.swift in Sources */,
+				C1A0B0F80000000000000002 /* ScreenCapture.swift in Sources */,
 				C1A0B1430000000000000002 /* StoreUpdate.swift in Sources */,
 				C1A0B1360000000000000002 /* AppleImport.swift in Sources */,
 				C1A0B00D0000000000000002 /* CameraSupport.swift in Sources */,

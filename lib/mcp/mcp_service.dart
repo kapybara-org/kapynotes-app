@@ -5,6 +5,7 @@ import 'dart:math';
 
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../data/local_store.dart';
@@ -48,14 +49,14 @@ class McpService extends ChangeNotifier {
     required SecureStore secrets,
     required McpLibrary library,
     McpWebApi? Function()? web,
-    String appVersion = '',
+    Future<String> Function()? appVersion,
     DateTime Function()? now,
     Random? random,
     Future<Directory> Function()? scratch,
   }) : _store = store,
        _secrets = secrets,
        _web = web ?? (() => null),
-       _appVersion = appVersion,
+       _appVersion = appVersion ?? _installedVersion,
        _now = now ?? DateTime.now,
        _random = random ?? Random.secure(),
        _scratch = scratch ?? _temporary {
@@ -77,7 +78,10 @@ class McpService extends ChangeNotifier {
   /// The server's side of assistants on the web while the person is signed
   /// in, or null.
   final McpWebApi? Function() _web;
-  final String _appVersion;
+  final Future<String> Function() _appVersion;
+
+  static Future<String> _installedVersion() async =>
+      (await PackageInfo.fromPlatform()).version;
   bool _webEnabled = false;
   McpWebApi? _webApi;
   McpRelay? _relay;
@@ -195,6 +199,9 @@ class McpService extends ChangeNotifier {
   /// Whether calls from assistants on the web reach this computer now.
   bool get webConnected => _relay?.ready ?? false;
 
+  /// Whether reaching the server failed, and it is being tried again.
+  bool get webRetrying => _relay?.retrying ?? false;
+
   /// Why the list of assistants on the web couldn't be read, if it couldn't.
   String? get webProblem => _webProblem;
 
@@ -234,7 +241,7 @@ class McpService extends ChangeNotifier {
       appVersion: _appVersion,
       run: _runWeb,
       onGrants: () => unawaited(refreshWebGrants()),
-      onReady: notifyListeners,
+      onChange: notifyListeners,
     );
     _relay = relay;
     relay.start();

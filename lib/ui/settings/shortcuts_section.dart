@@ -100,7 +100,7 @@ extension _ShortcutsSection on _SettingsDialogState {
         ?alias?.keycapLabel,
       ],
       value: binding?.keycapLabel ?? 'None',
-      changed: changed,
+      reset: changed ? reset : null,
       row: _ShortcutRow(
         action: action,
         label: _shortcutLabel(action),
@@ -559,9 +559,7 @@ class _ShortcutRow extends StatelessWidget {
           LayoutBuilder(
             builder: (context, box) => Row(
               children: [
-                Expanded(
-                  child: SettingsRowCopy(title: label, changed: changed),
-                ),
+                Expanded(child: SettingsRowCopy(title: label)),
                 if (changed && !recording) ...[
                   SettingsResetButton(onPressed: onReset),
                   const SizedBox(width: 4),

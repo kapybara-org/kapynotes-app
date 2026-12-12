@@ -195,7 +195,11 @@ extension _GeneralSection on _SettingsDialogState {
           'Open on',
           about: 'Which note is open when Kapy Notes starts',
           value: _defaultNoteLabel,
-          changed: prefs.defaultNoteId != null,
+          reset: _resetTo<String?>(
+            prefs.defaultNoteId,
+            null,
+            (id) => prefs.defaultNoteId = id,
+          ),
           keywords: ['note opened at launch', 'default note', 'startup'],
           onPressed: () => unawaited(_chooseDefaultNote()),
         ),
@@ -253,7 +257,11 @@ extension _GeneralSection on _SettingsDialogState {
             value: prefs.numberSystem.label,
             subtitle: desktop ? null : _numberSample(prefs.numberSystem),
             hint: desktop ? _numberSample(prefs.numberSystem) : null,
-            changed: prefs.numberSystem != NumberSystem.auto,
+            reset: _resetTo(
+              prefs.numberSystem,
+              NumberSystem.auto,
+              (system) => prefs.numberSystem = system,
+            ),
             buttonKey: const ValueKey('number-system-button'),
             keywords: [
               'digits',
@@ -342,7 +350,7 @@ extension _GeneralSection on _SettingsDialogState {
       'Time zone',
       about: 'For note dates and times',
       value: value,
-      changed: id != null,
+      reset: _resetTo<String?>(id, null, (id) => prefs.timeZoneId = id),
       keywords: ['time zone for dates', 'timezone', 'clock', 'utc', 'offset'],
       onPressed: () => unawaited(_chooseTimeZone()),
     );
@@ -490,6 +498,7 @@ class _SuggestionRowState extends State<_SuggestionRow> {
                   titleWeight: AppPlatform.hasPointer
                       ? AppWeight.medium
                       : AppWeight.regular,
+                  attention: true,
                 ),
               ),
               const SizedBox(width: 12),

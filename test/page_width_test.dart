@@ -474,20 +474,17 @@ void main() {
         reason: 'the cell being typed in is on screen',
       );
 
-      // Dragged back to its start, the table stops where the open cell
-      // would leave the frame.
+      // Dragged back, the table goes all the way to its start with the cell
+      // still open, so every column can be reached while one is typed in.
       await tester.dragFrom(
         Offset(view.left + 20, typed.rowEdges[0] + 4),
         const Offset(2000, 0),
       );
       await tester.pumpAndSettle();
       final dragged = _frame(tester);
-      expect(dragged.columnEdges.first, lessThan(view.left));
-      expect(dragged.columnEdges[last], greaterThanOrEqualTo(view.left - 0.5));
-      expect(
-        dragged.columnEdges[last + 1],
-        lessThanOrEqualTo(view.right + 0.5),
-      );
+      expect(dragged.columnEdges.first, closeTo(view.left, 0.5));
+      expect(dragged.columnEdges[last], greaterThan(view.right));
+      expect(cell, findsOneWidget);
       cleared();
     });
 

@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kapy_notes/billing/billing.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/data/local_store.dart';
 import 'package:kapy_notes/data/note.dart';
@@ -15,6 +16,7 @@ import 'package:kapy_notes/ui/settings_rows.dart';
 import 'package:kapy_notes/ui/settings/sharing_section.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../billing/billing_fakes.dart';
 import '../support/sharing_devices.dart' show Device;
 import 'fake_server.dart';
 
@@ -149,6 +151,7 @@ void main() {
     Device device, {
     ValueChanged<String>? onOpenNote,
     SharingStart? start,
+    Billing? billing,
   }) async {
     tester.view.physicalSize = const Size(900, 1600);
     tester.view.devicePixelRatio = 1;
@@ -159,6 +162,7 @@ void main() {
           builder: (page, open, back) => SharingSectionBody(
             sharing: device.sharing,
             notes: device.notes,
+            billing: billing,
             page: page,
             start: start,
             onOpen: open,
@@ -327,6 +331,37 @@ void main() {
     expect(sam.sharing.invites, isEmpty);
     expect(find.text('Waiting for you'), findsNothing);
     expect(sam.notes.notes, isEmpty);
+  });
+
+  testWidgets("an invitation wears the dot Sharing's count points to, which "
+      'Free, with no count, leaves off', (tester) async {
+    await tester.runAsync(() async {
+      await sam.boot();
+      await priya.boot();
+      final note = priya.notes.create(body: 'Flat 4B bills');
+      await priya.sync.syncNow();
+      await priya.sharing.shareNoteWith(note.id, email: sam.email);
+      await sam.sharing.refresh();
+    });
+    final dot = find.descendant(
+      of: find.byKey(ValueKey('invite-${server.outbox.single.token}')),
+      matching: find.byKey(const ValueKey('settings-attention-dot')),
+    );
+    await pump(tester, sam);
+    expect(dot, findsOneWidget);
+
+    final session = FakeSession();
+    late Billing free;
+    await tester.runAsync(() async {
+      free = billingFor(session, FakeBillingApi());
+      session.signIn('sam');
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+    });
+    addTearDown(free.dispose);
+    expect(free.entitlements?.isPro, isFalse);
+    await tester.pumpWidget(const SizedBox());
+    await pump(tester, sam, billing: free);
+    expect(dot, findsNothing);
   });
 
   testWidgets('a person row counts both ways, and opens their page', (

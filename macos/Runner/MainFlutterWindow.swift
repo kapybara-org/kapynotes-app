@@ -23,6 +23,7 @@ class MainFlutterWindow: NSWindow {
   private var toolRunnerChannel: FlutterMethodChannel?
   private var permissionsChannel: FlutterMethodChannel?
   private var appleCalendar: AppleCalendar?
+  private var screenCaptureChannel: FlutterMethodChannel?
   private var menuBarPanel: MenuBarPanel?
   private var menuBarIcon: MenuBarIcon?
   private var reminderClock: ReminderClock?
@@ -119,6 +120,10 @@ class MainFlutterWindow: NSWindow {
     )
     appleCalendar = AppleCalendar.register(
       with: flutterViewController.engine.binaryMessenger
+    )
+    screenCaptureChannel = ScreenCapture.register(
+      with: flutterViewController.engine.binaryMessenger,
+      window: self
     )
 
     windowButtons = WindowButtons(window: self)
