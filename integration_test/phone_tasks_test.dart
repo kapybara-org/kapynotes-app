@@ -219,7 +219,23 @@ void main() {
           'inset=${tester.view.viewInsets.bottom} field=${field.evaluate().length} '
           'hit=${field.hitTestable().evaluate().length}');
     }
-    FocusManager.instance.addListener(() => diag('focus'));
+    FocusManager.instance.addListener(() {
+      diag('focus');
+      final context = FocusManager.instance.primaryFocus?.context;
+      if (context == null) return;
+      final route = ModalRoute.of(context);
+      final keys = <String>[];
+      void visit(Element element) {
+        if (keys.length >= 25) return;
+        final key = element.widget.key;
+        if (key is ValueKey<String>) keys.add(key.value);
+        element.visitChildElements(visit);
+      }
+      context.visitChildElements(visit);
+      // ignore: avoid_print
+      print('DIAG route=${route.runtimeType} name=${route?.settings.name} '
+          'first=${route?.isFirst} keys=$keys');
+    });
     binding.shouldPropagateDevicePointerEvents = true;
     final row = find
         .byWidgetPredicate(
@@ -249,9 +265,9 @@ void main() {
     expect(field, findsNothing, reason: 'a phone adds from the +, not a row');
     // On Tasks a tap on the + adds a task.
     diag('before +');
-    await tap('phone-new');
+    await tester.tap(find.byKey(const ValueKey('phone-new')));
     diag('after +');
-    for (var i = 0; i < 60; i++) {
+    for (var i = 0; i < 100; i++) {
       await tester.pump(const Duration(milliseconds: 100));
       diag('frame $i');
     }
