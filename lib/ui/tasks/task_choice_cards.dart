@@ -12,7 +12,7 @@ import '../checklist_pie.dart';
 import '../sidebar_timestamp.dart';
 import 'task_choice.dart';
 import 'task_marks.dart';
-import 'task_details_sheet.dart';
+import 'task_sheet.dart';
 
 /// The Tasks boards' colours (KAPY-62, row D; Refine D v2), each the nearest
 /// of the palette's own. In dark, the few the palette has no role for are

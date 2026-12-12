@@ -212,8 +212,8 @@ void main() {
     );
     await tester.tap(find.text('Send the deck'));
     await tester.pumpAndSettle();
-    expect(find.text('Open in note'), findsOneWidget);
-    expect(find.byKey(const ValueKey('tasks-details')), findsOneWidget);
+    expect(find.byKey(const ValueKey('task-panel')), findsOneWidget);
+    expect(find.byKey(const ValueKey('task-note-row')), findsOneWidget);
     await shot(tester, 'window-d09');
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pumpAndSettle();

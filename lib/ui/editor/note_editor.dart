@@ -3634,22 +3634,14 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
   }
 
   /// Points at [range] of the note, as a list that names a line of it asks:
-  /// brings it into view and washes it for a moment. With [select] it is
-  /// selected too, and the note takes the keyboard to change it.
-  void point(TextRange range, {bool select = false}) {
+  /// brings it into view and washes it for a moment.
+  void point(TextRange range) {
     if (!mounted) return;
     final length = _controller.text.length;
     final shown = TextRange(
       start: range.start.clamp(0, length),
       end: range.end.clamp(0, length),
     );
-    if (select && !widget.readOnly) {
-      _controller.selection = TextSelection(
-        baseOffset: shown.start,
-        extentOffset: shown.end,
-      );
-      _focusNode.requestFocus();
-    }
     _startWash([shown]);
   }
 

@@ -3,6 +3,7 @@ import 'package:kapy_notes/data/local_store.dart';
 import 'package:kapy_notes/data/notes_store.dart';
 import 'package:kapy_notes/data/stamped.dart';
 import 'package:kapy_notes/data/task_board.dart';
+import 'package:kapy_notes/data/task_index.dart';
 import 'package:kapy_notes/data/task_library.dart';
 import 'package:kapy_notes/sync/doc_store.dart';
 import 'package:kapy_notes/ui/tasks/task_choice.dart';
@@ -283,5 +284,122 @@ void main() {
     );
     tasks.keep(item);
     expect(tasks.read().open.single.lastTouched, clock.millisecondsSinceEpoch);
+  });
+
+  group('editing in Tasks', () {
+    test('new words go on the task\'s line and it keeps its place, picks and '
+        'time, even when the first letter changes', () async {
+      final note = notes.create(body: 'List\n☐ one\n☐ send the deck\n☐ Three');
+      await tasks.reconcileNow();
+      final deck = tasks.read().open[1];
+      tasks.dot(deck);
+      final time = TaskTime(DateTime(2026, 11, 18), 600, alert: true);
+      tasks.setTime(deck, time);
+
+      later();
+      expect(await tasks.setWords(deck, 'Send the deck to Arjun'), isNotNull);
+      expect(
+        notes.byId(note.id)!.body,
+        'List\n☐ one\n☐ Send the deck to Arjun\n☐ Three',
+      );
+      final now = tasks.read().open[1];
+      expect(now.words, 'Send the deck to Arjun');
+      expect(now.dotted, isTrue);
+      expect(now.entry.time.v, time);
+      expect(open(), ['one', 'Send the deck to Arjun', 'Three']);
+    });
+
+    test('words stay on one line, and empty words change nothing', () async {
+      final note = notes.create(body: 'List\n☐ One');
+      await tasks.reconcileNow();
+      final one = tasks.read().open.single;
+      expect(await tasks.setWords(one, '   '), isNull);
+      expect(await tasks.setWords(one, 'Two\nlines '), isNotNull);
+      expect(notes.byId(note.id)!.body, 'List\n☐ Two lines');
+    });
+
+    test('a note shared to view only takes no new words', () async {
+      final note = notes.create(body: 'Shared\n☐ Theirs');
+      await tasks.reconcileNow();
+      editable = false;
+      expect(await tasks.setWords(tasks.read().open.single, 'Mine'), isNull);
+      expect(notes.byId(note.id)!.body, 'Shared\n☐ Theirs');
+    });
+
+    test(
+      'a description is added as the lines indented under a new task',
+      () async {
+        final note = notes.create(body: 'Trip');
+        await tasks.reconcileNow();
+        later();
+        final id = await tasks.add(
+          'Book the train',
+          noteId: note.id,
+          description: 'Two adults\nthe 9:40 from Rossio',
+        );
+        expect(
+          notes.byId(note.id)!.body,
+          'Trip\n☐ Book the train\n  Two adults\n  the 9:40 from Rossio',
+        );
+        expect(tasks.read().byId(id!)!.details?.preview, 'Two adults');
+      },
+    );
+
+    test('Move takes the task and its description to the end of another '
+        'note, keeps its place and picks, and Undo brings it back', () async {
+      final from = notes.create(
+        body: 'Call with Arjun\n☐ One\n☐ Send the deck\n  New numbers\n☐ Three',
+      );
+      final to = notes.create(body: 'Work');
+      await tasks.reconcileNow();
+      final deck = tasks.read().open[1];
+      tasks.dot(deck);
+
+      later();
+      final result = await tasks.moveTo(deck, to.id);
+      expect(result?.id, tasks.read().open[1].id);
+      final undo = result?.undo;
+      expect(notes.byId(from.id)!.body, 'Call with Arjun\n☐ One\n☐ Three');
+      expect(notes.byId(to.id)!.body, 'Work\n☐ Send the deck\n  New numbers');
+      final moved = tasks.read().open[1];
+      expect(moved.note.id, to.id);
+      expect(moved.dotted, isTrue);
+      expect(open(), ['One', 'Send the deck', 'Three']);
+
+      later();
+      await undo!();
+      expect(
+        notes.byId(from.id)!.body,
+        'Call with Arjun\n☐ One\n☐ Send the deck\n  New numbers\n☐ Three',
+      );
+      expect(notes.byId(to.id)!.body, 'Work');
+      expect(tasks.read().open[1].note.id, from.id);
+      expect(tasks.read().open[1].dotted, isTrue);
+    });
+
+    test('Move to No note goes to the Tasks note, made on first use', () async {
+      notes.create(body: 'Trip\n  ☐ Pack');
+      await tasks.reconcileNow();
+      later();
+      await tasks.moveTo(tasks.read().open.single, null);
+      expect(tasks.read().home?.body, 'Tasks\n☐ Pack');
+    });
+
+    test('a task with a picture under it, or in a note shared to view only, '
+        'does not move', () async {
+      final note = notes.create(body: 'Trip\n☐ Pack\n  \uFFFC');
+      final other = notes.create(body: 'Other');
+      await tasks.reconcileNow();
+      final pack = tasks.read().open.single;
+      expect(tasks.canMove(pack), isFalse);
+      expect(await tasks.moveTo(pack, other.id), isNull);
+      expect(notes.byId(note.id)!.body, 'Trip\n☐ Pack\n  \uFFFC');
+
+      editable = false;
+      notes.create(body: 'Shared\n☐ Theirs');
+      await tasks.reconcileNow();
+      final theirs = tasks.read().open.last;
+      expect(tasks.canMove(theirs), isFalse);
+    });
   });
 }

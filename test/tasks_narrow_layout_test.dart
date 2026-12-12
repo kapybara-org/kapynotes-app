@@ -7,7 +7,7 @@ import 'package:kapy_notes/data/local_store.dart';
 import 'package:kapy_notes/data/notes_store.dart';
 import 'package:kapy_notes/data/task_library.dart';
 import 'package:kapy_notes/sync/doc_store.dart';
-import 'package:kapy_notes/ui/tasks/task_details_sheet.dart';
+import 'package:kapy_notes/ui/tasks/task_sheet.dart';
 import 'package:kapy_notes/ui/tasks/task_marks.dart';
 import 'package:kapy_notes/ui/tasks/tasks_controller.dart';
 import 'package:kapy_notes/ui/tasks/tasks_screen.dart';
@@ -682,7 +682,7 @@ void main() {
                 .first,
           );
           await tester.pumpAndSettle();
-          final sheet = tester.getRect(find.byType(TaskDetailsSheet));
+          final sheet = tester.getRect(find.byType(TaskEditor));
           final card = find.byKey(const ValueKey('tasks-do-now'));
           final words = find.descendant(
             of: card,

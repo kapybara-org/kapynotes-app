@@ -52,7 +52,7 @@ import 'package:kapy_notes/ui/notes_list.dart' show NoteListRowFace;
 import 'package:kapy_notes/ui/reminders/reminder_notices.dart'
     show ReminderIcons;
 import 'package:kapy_notes/ui/tag_ui.dart' show TagPicker;
-import 'package:kapy_notes/ui/tasks/task_details_sheet.dart' show PhoneTaskPage;
+import 'package:kapy_notes/ui/tasks/task_sheet.dart' show TaskEditor;
 import 'package:kapy_notes/ui/tasks/tasks_screen.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -310,10 +310,10 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(reminders.taps.pending, isNull);
-      expect(find.byType(PhoneTaskPage), findsOneWidget);
+      expect(find.byType(TaskEditor), findsOneWidget);
       expect(
         find.descendant(
-          of: find.byType(PhoneTaskPage),
+          of: find.byType(TaskEditor),
           matching: find.text('Send the deck'),
         ),
         findsOneWidget,

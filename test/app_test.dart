@@ -10246,7 +10246,7 @@ void main() {
       Future<void> openFromTasks(WidgetTester tester, Finder tasksTab) async {
         await tapAndSettle(tester, tasksTab);
         await tapAndSettle(tester, find.text('Call Arjun'));
-        await tapAndSettle(tester, find.text('Open in note'));
+        await tapAndSettle(tester, find.byKey(const ValueKey('task-note-row')));
       }
 
       Future<void> search(WidgetTester tester, String words) async {
@@ -15335,7 +15335,7 @@ void main() {
         const trip =
             'Lisbon trip\n☐ Book the train\n☐ Pack the adapters\n'
             '☐ Renew the passport\n  It runs out in May.\n☐ Buy euros';
-        final taskPage = find.byKey(const ValueKey('phone-task-open-note'));
+        final taskPage = find.byKey(const ValueKey('task-sheet'));
         final bar = find.byKey(const ValueKey('phone-bar'));
 
         Future<void> openTask(WidgetTester tester) async {
@@ -15347,14 +15347,13 @@ void main() {
           expect(taskPage, findsOneWidget);
         }
 
-        testWidgets('pushes a page under the bar, over the header, and '
-            '← Tasks comes back', (tester) async {
+        testWidgets('opens its Task sheet over the list and the bar, and '
+            'Done comes back', (tester) async {
           await openTask(tester);
-          expect(bar.hitTestable(), findsOneWidget);
-          expect(tasksTitle.hitTestable(), findsNothing);
+          expect(bar.hitTestable(), findsNothing);
           expect(find.text('It runs out in May.'), findsOneWidget);
 
-          await tester.tap(find.byKey(const ValueKey('page-back')));
+          await tester.tap(find.byKey(const ValueKey('task-done')));
           await tester.pumpAndSettle();
           expect(taskPage, findsNothing);
           expect(tasksPage.hitTestable(), findsOneWidget);
@@ -15404,17 +15403,6 @@ void main() {
           });
         }
 
-        testWidgets("a swipe from the page's left edge comes back to Tasks, "
-            'not Notes', (tester) async {
-          AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
-          addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
-          await openTask(tester);
-          await tester.dragFrom(const Offset(5, 400), const Offset(300, 0));
-          await tester.pumpAndSettle();
-          expect(taskPage, findsNothing);
-          expect(tasksPage.hitTestable(), findsOneWidget);
-        }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
-
         testWidgets("the system back comes back to Tasks, and only then "
             'to Notes', (tester) async {
           await openTask(tester);
@@ -15429,36 +15417,13 @@ void main() {
           expect(groceries, findsOneWidget);
         });
 
-        testWidgets("a sideways swipe on the page doesn't turn Home to "
+        testWidgets("a sideways swipe on the sheet doesn't turn Home to "
             'Notes', (tester) async {
           await openTask(tester);
           await tester.dragFrom(const Offset(200, 600), const Offset(200, 0));
           await tester.pumpAndSettle();
           expect(taskPage, findsOneWidget);
           expect(find.byType(TasksScreen, skipOffstage: false), findsOneWidget);
-        });
-
-        testWidgets("the bar's Notes leaves the task's page, and Tasks opens "
-            'again on its list', (tester) async {
-          await openTask(tester);
-          await tester.tap(barNotes);
-          await tester.pumpAndSettle();
-          expect(taskPage, findsNothing);
-          expect(tasksPage, findsNothing);
-          await tester.tap(barTasks);
-          await tester.pumpAndSettle();
-          expect(taskPage, findsNothing);
-          expect(tasksPage.hitTestable(), findsOneWidget);
-        });
-
-        testWidgets("Tasks tapped again leaves the task's page for the list", (
-          tester,
-        ) async {
-          await openTask(tester);
-          await tester.tap(barTasks);
-          await tester.pumpAndSettle();
-          expect(taskPage, findsNothing);
-          expect(tasksPage.hitTestable(), findsOneWidget);
         });
 
         for (final reduceMotion in [false, true]) {
@@ -15510,11 +15475,11 @@ void main() {
           });
         }
 
-        testWidgets("Open in note opens the note at the task's line", (
+        testWidgets("the sheet's Note row opens the note at the task's line", (
           tester,
         ) async {
           await openTask(tester);
-          await tester.tap(taskPage);
+          await tester.tap(find.byKey(const ValueKey('task-note-row')));
           await tester.pumpAndSettle();
           expect(tasksPage, findsNothing);
           final field = tester.widget<NoteField>(
@@ -20713,7 +20678,7 @@ void main() {
           expect(tester.widget<TextField>(menuField).controller!.text, isEmpty);
         }, variant: variant);
 
-        testWidgets("$how from a note a task's page opened goes back to "
+        testWidgets("$how from a note a task's sheet opened goes back to "
             'Tasks', (tester) async {
           if (!swipe) {
             AppPlatform.debugTargetPlatformOverride = TargetPlatform.android;
@@ -20734,7 +20699,7 @@ void main() {
           await tester.pumpAndSettle();
           await tester.tap(find.text('Renew the passport'));
           await tester.pumpAndSettle();
-          await tester.tap(find.byKey(const ValueKey('phone-task-open-note')));
+          await tester.tap(find.byKey(const ValueKey('task-note-row')));
           await tester.pumpAndSettle();
           expect(find.byType(NoteEditor), findsOneWidget);
 
@@ -20857,32 +20822,6 @@ void main() {
       expect(find.byType(NoteEditor), findsNothing);
       expect(popped, isEmpty);
     });
-    testWidgets("on an iPhone, the swipe from a task's page edge goes back "
-        'one level, to Tasks', (tester) async {
-      await notes.load();
-      notes.create(body: 'Lisbon trip\n☐ Renew the passport');
-      await pumpApp(
-        tester,
-        size: const Size(393, 852),
-        tasks: TaskLibrary(
-          notes: notes,
-          store: store,
-          storage: MemoryDocStorage(),
-        ),
-      );
-      await showNotesList(tester);
-      await tester.tap(find.byKey(const ValueKey('bar-tasks')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Renew the passport'));
-      await tester.pumpAndSettle();
-      final taskPage = find.byKey(const ValueKey('phone-task-open-note'));
-      expect(taskPage, findsOneWidget);
-
-      await tester.dragFrom(const Offset(5, 400), const Offset(300, 0));
-      await tester.pumpAndSettle();
-      expect(taskPage, findsNothing);
-      expect(find.byType(TasksScreen).hitTestable(), findsOneWidget);
-    }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
     testWidgets("on an iPhone, the keyboard goes as the page's back swipe "
         'starts', (tester) async {
       await notes.load();
@@ -21384,8 +21323,8 @@ void main() {
     await tap(find.byKey(const ValueKey('bar-tasks')));
     expectNoKeys('Tasks');
     await tap(find.text('Post the parcel'));
-    expect(find.byKey(const ValueKey('phone-task-open-note')), findsOneWidget);
-    expectNoKeys("a task's page");
+    expect(find.byKey(const ValueKey('task-sheet')), findsOneWidget);
+    expectNoKeys("a task's sheet");
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
     await tester.binding.handlePopRoute();
