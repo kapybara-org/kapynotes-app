@@ -1727,13 +1727,16 @@ class _AddRow extends StatelessWidget {
     final ink = TaskInk.of(context);
     final focused = focus.hasFocus;
     final shortcut = this.shortcut;
+    final touch = !phone && !AppPlatform.hasPointer;
     final words = phone
         ? taskText(15, 20, ink.text)
         : taskText(13, 18, ink.text);
     return Container(
       key: const ValueKey('tasks-add-row'),
       constraints: BoxConstraints(minHeight: phone ? 44 : 40),
-      padding: EdgeInsets.only(left: 12, right: phone ? 0 : 8),
+      // A window on a touch screen lines the words up with its rows', set
+      // after their 44 pt boxes.
+      padding: EdgeInsets.only(left: touch ? 16 : 12, right: phone ? 0 : 8),
       decoration: phone
           ? null
           : BoxDecoration(
@@ -1754,7 +1757,7 @@ class _AddRow extends StatelessWidget {
                 size: 16,
                 color: focused ? ink.sage : ink.quiet,
               ),
-              const SizedBox(width: 10),
+              SizedBox(width: touch ? 12 : 10),
             ],
             Expanded(
               child: CallbackShortcuts(

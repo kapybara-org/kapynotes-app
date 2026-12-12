@@ -1418,6 +1418,11 @@ void main() {
         await tester.ensureVisible(rent);
         await tester.pumpAndSettle();
         expect(tester.getSize(box('Pay the rent')), const Size.square(44));
+        expect(
+          tester.getTopLeft(find.byKey(const ValueKey('tasks-add-field'))).dx,
+          tester.getTopLeft(rent).dx,
+          reason: 'what is typed starts where the tasks above it do',
+        );
         await tester.longPress(rent);
         await tester.pumpAndSettle();
         expect(menu('Remove…'), findsOneWidget);
