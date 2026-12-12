@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/data/local_store.dart';
 import 'package:kapy_notes/data/notes_store.dart';
+import 'package:kapy_notes/data/onboarding.dart';
 import 'package:kapy_notes/data/tags.dart';
 import 'package:kapy_notes/data/task_library.dart';
 import 'package:kapy_notes/sync/account.dart';
@@ -788,6 +789,32 @@ void main() {
     expect(b.account.state, AccountState.ready);
     expect(await b.keys.readMasterKey(), await a.keys.readMasterKey());
   });
+
+  test(
+    'a linked device drops the welcome note it made and never sends it',
+    () async {
+      final a = await ready();
+      final written = a.notes.create(body: 'Written on the Mac');
+      await a.account.sync!.syncNow();
+      await until(() => server.rows.containsKey(written.id));
+      final b = await fresh();
+      final welcome = Onboarding(b.store).seedWelcomeNote(b.notes)!;
+
+      final (join, approve) = await shownAndScanned(a, b);
+      await approve.approve(copySettings: false);
+      await _until(join, _at(LinkPhase.done));
+      await until(
+        () => b.notes.byId(written.id) != null,
+        reason: 'the account never came down',
+      );
+      await settle(server);
+
+      expect(b.account.state, AccountState.ready);
+      expect(b.notes.byId(welcome.id), isNull);
+      expect(b.notes.notes.where(Onboarding.isUntouchedWelcome), isEmpty);
+      expect(server.rows.keys, isNot(contains(welcome.id)));
+    },
+  );
 
   test('a locator clash draws a new one, and its typed code works', () async {
     final a = await ready();
