@@ -239,7 +239,14 @@ class TasksController extends ChangeNotifier {
   /// change and nothing under it is a picture, a video or a file, which stay
   /// with the note they were added to.
   bool canMove(TaskItem item) =>
-      canEdit(item.note) && !(item.details?.hasMedia ?? false);
+      canEdit(item.note) &&
+      !(item.details?.hasMedia ?? false) &&
+      !_holdsPicture(item.note.body, item.line);
+
+  /// Whether a picture's mark sits on the task's own line, as a paste or an
+  /// older note can leave it: a move would part it from its picture.
+  bool _holdsPicture(String body, TaskLine line) =>
+      body.substring(line.start, line.end).contains('\uFFFC');
 
   /// Moves [item], with its description, to the end of [noteId], or of the
   /// note for tasks with no note when null. It keeps its place in the list,
@@ -252,13 +259,17 @@ class TasksController extends ChangeNotifier {
   ) async {
     if (!canMove(item)) return null;
     final target = noteId == null ? read().home : notes.byId(noteId);
+    if (noteId != null && target == null) return null;
     if (target?.id == item.note.id) return null;
     if (target != null && !canEdit(target)) return null;
     final current = await _current(item);
     if (current == null) return null;
     final (source, line) = current;
     final block = taskBlockOf(source.body, line);
-    if (block?.details?.hasMedia ?? false) return null;
+    if ((block?.details?.hasMedia ?? false) ||
+        _holdsPicture(source.body, line)) {
+      return null;
+    }
     final end = block?.details?.end ?? line.end;
     final indent = RegExp(
       r'^[ \t]*',
@@ -305,6 +316,12 @@ class TasksController extends ChangeNotifier {
       final carried = index.byId(there.last.id)!;
       final again = _stamp();
       _rewrite(holder, takeFrom, takeTo, '');
+      // The note for tasks with no note goes again if this move made it and
+      // nothing else came to it.
+      if (target == null &&
+          notes.byId(holder.id)?.body.trim() == TaskBoard.homeTitle) {
+        notes.delete(holder.id);
+      }
       final home = notes.byId(source.id)!;
       final put = cutFrom.clamp(0, home.body.length);
       _rewrite(home, put, put, cut);

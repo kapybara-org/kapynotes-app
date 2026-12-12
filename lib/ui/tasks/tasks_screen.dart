@@ -1479,7 +1479,7 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
         _descriptionFocus.unfocus();
       });
     }
-    if (!focused) _composerRose = false;
+    if (!focused || _picking) _composerRose = false;
     return Offstage(
       offstage: !focused && !widget.sheet,
       child: Container(

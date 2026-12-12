@@ -2200,6 +2200,42 @@ void main() {
       await settle(tester);
     });
 
+    testWidgets('When on a phone hands the composer back with its words, '
+        'though the keyboard went down under the sheet', (tester) async {
+      await setUpTasks(tester, errands);
+      await pumpScreen(tester, phone: true);
+      final keyboard = FakeViewPadding(
+        bottom: 300 * tester.view.devicePixelRatio,
+      );
+      addTearDown(tester.view.resetViewInsets);
+      final field = find.byKey(const ValueKey('tasks-add-field'));
+      addFocus.requestFocus();
+      await tester.pump();
+      tester.view.viewInsets = keyboard;
+      await tester.pumpAndSettle();
+      await tester.enterText(field, 'Pack');
+      await tester.pump();
+
+      await tester.tap(find.byKey(const ValueKey('tasks-add-when')));
+      await tester.pump();
+      expect(addFocus.hasFocus, isFalse, reason: 'the sheet takes the keys');
+      tester.view.viewInsets = FakeViewPadding.zero;
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('when-save')).first);
+      await tester.pump();
+      await tester.pump();
+      tester.view.viewInsets = keyboard;
+      await tester.pumpAndSettle();
+      expect(addFocus.hasFocus, isTrue);
+      expect(field.hitTestable(), findsOneWidget);
+      expect(tester.widget<TextField>(field).controller!.text, 'Pack');
+
+      tester.view.viewInsets = FakeViewPadding.zero;
+      await tester.pumpAndSettle();
+      expect(addFocus.hasFocus, isFalse, reason: 'the keyboard put away');
+      await settle(tester);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+
     for (final scale in [2.0, 3.1]) {
       testWidgets('at $scale× text the note picker keeps its whole name, under '
           'the field inside the row (KAP-468)', (tester) async {
