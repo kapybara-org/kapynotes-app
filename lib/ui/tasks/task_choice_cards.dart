@@ -732,7 +732,8 @@ class _TaskCardMenuState extends State<TaskCardMenu> {
       onSecondaryTapUp: onMenu == null
           ? null
           : (details) => onMenu(details.globalPosition),
-      onLongPressStart: onMenu == null || !widget.phone
+      onLongPressStart:
+          onMenu == null || (AppPlatform.hasPointer && !widget.phone)
           ? null
           : (details) => onMenu(details.globalPosition),
       child: child,

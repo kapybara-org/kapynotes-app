@@ -757,7 +757,13 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
             Positioned(
               left: 0,
               right: 0,
-              bottom: 0,
+              // Over the keyboard while it is up; without one, as with a
+              // hardware keyboard, clear of the floating bar and its +.
+              bottom:
+                  MediaQueryData.fromView(View.of(context)).viewInsets.bottom >
+                      0
+                  ? 0
+                  : MediaQuery.paddingOf(context).bottom,
               child: _composer(context, board),
             ),
           ],
@@ -1727,13 +1733,16 @@ class _AddRow extends StatelessWidget {
     final ink = TaskInk.of(context);
     final focused = focus.hasFocus;
     final shortcut = this.shortcut;
+    final touch = !phone && !AppPlatform.hasPointer;
     final words = phone
         ? taskText(15, 20, ink.text)
         : taskText(13, 18, ink.text);
     return Container(
       key: const ValueKey('tasks-add-row'),
       constraints: BoxConstraints(minHeight: phone ? 44 : 40),
-      padding: EdgeInsets.only(left: 12, right: phone ? 0 : 8),
+      // A window on a touch screen lines the words up with its rows', set
+      // after their 44 pt boxes.
+      padding: EdgeInsets.only(left: touch ? 16 : 12, right: phone ? 0 : 8),
       decoration: phone
           ? null
           : BoxDecoration(
@@ -1754,7 +1763,7 @@ class _AddRow extends StatelessWidget {
                 size: 16,
                 color: focused ? ink.sage : ink.quiet,
               ),
-              const SizedBox(width: 10),
+              SizedBox(width: touch ? 12 : 10),
             ],
             Expanded(
               child: CallbackShortcuts(
@@ -2028,8 +2037,9 @@ Future<void> _showTaskMenu(
 }
 
 /// One task in the list: its box and words, then ↺, its details mark and
-/// its note. Hovered, it says when it was added and offers its menu; left
-/// untouched for two weeks, it asks whether it's still wanted.
+/// its note. Hovered, it says when it was added and offers its menu, which a
+/// long press opens on a touch screen; left untouched for two weeks, it asks
+/// whether it's still wanted.
 class _TaskRow extends StatefulWidget {
   const _TaskRow({
     super.key,
@@ -2091,7 +2101,7 @@ class _TaskRowState extends State<_TaskRow> {
     final row = ConstrainedBox(
       constraints: BoxConstraints(minHeight: touch ? 44 : 36),
       child: Padding(
-        padding: const EdgeInsets.only(left: 8, right: 10),
+        padding: EdgeInsets.only(left: touch ? 0 : 8, right: 10),
         child: LayoutBuilder(
           builder: (context, constraints) {
             final words = GestureDetector(
@@ -2142,7 +2152,7 @@ class _TaskRowState extends State<_TaskRow> {
                   label: item.words,
                   checked: done,
                 ),
-                const SizedBox(width: 8),
+                if (!touch) const SizedBox(width: 8),
                 Expanded(
                   child: under || below
                       ? Column(
@@ -2248,6 +2258,9 @@ class _TaskRowState extends State<_TaskRow> {
         onExit: (_) => setState(() => _hovered = false),
         child: GestureDetector(
           onSecondaryTapUp: (details) => _openMenu(details.globalPosition),
+          onLongPressStart: touch
+              ? (details) => _openMenu(details.globalPosition)
+              : null,
           child: TweenAnimationBuilder<double>(
             tween: Tween(begin: widget.wash ? 1 : 0, end: 0),
             duration: const Duration(seconds: 2),
@@ -2275,7 +2288,7 @@ class _TaskRowState extends State<_TaskRow> {
   }
 }
 
-/// A task's box in a row, open or done.
+/// A task's box in a row, open or done: 44 pt to tap on a touch screen.
 class _RowBox extends StatelessWidget {
   const _RowBox({
     required this.onPressed,
@@ -2294,6 +2307,7 @@ class _RowBox extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final finger = phone || !AppPlatform.hasPointer;
     return Semantics(
       checked: checked,
       label: label,
@@ -2306,8 +2320,8 @@ class _RowBox extends StatelessWidget {
         behavior: HitTestBehavior.opaque,
         onTap: onPressed,
         child: SizedBox(
-          width: phone ? 44 : 20,
-          height: phone ? 44 : 28,
+          width: finger ? 44 : 20,
+          height: finger ? 44 : 28,
           child: Center(
             child: Opacity(
               opacity: onPressed == null ? lockedBoxOpacity : 1,
@@ -2368,10 +2382,11 @@ class _DoneRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = context.palette;
     final label = this.label;
+    final finger = phone || !AppPlatform.hasPointer;
     return ConstrainedBox(
       constraints: const BoxConstraints(minHeight: 38),
       child: Padding(
-        padding: EdgeInsets.only(left: phone ? 2 : 10, right: 10),
+        padding: EdgeInsets.only(left: finger ? 2 : 10, right: 10),
         child: Row(
           children: [
             _RowBox(
@@ -2380,7 +2395,7 @@ class _DoneRow extends StatelessWidget {
               label: item.words,
               phone: phone,
             ),
-            SizedBox(width: phone ? 0 : 12),
+            SizedBox(width: finger ? 0 : 12),
             Expanded(
               child: LayoutBuilder(
                 builder: (context, constraints) {
