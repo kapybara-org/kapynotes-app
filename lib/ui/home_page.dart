@@ -164,6 +164,7 @@ import 'settings_dialog.dart';
 import 'side_panel.dart';
 import 'calendars_pane.dart' show CalendarScope;
 import 'caption_buttons.dart';
+import 'chrome_capsule.dart' show RowFold;
 import 'calendar/calendar_memory.dart';
 import 'calendar/calendar_page.dart';
 import 'calendar/calendar_panel.dart';
@@ -6397,34 +6398,48 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                                   )
                                 else
                                   Expanded(
-                                    child: Stack(
-                                      children: [
-                                        Positioned.fill(
-                                          child: RowInset(
-                                            top: cramped
-                                                ? 0
-                                                : AppControlMetrics.scaleBar(
-                                                    context,
-                                                    PageToolbar.height,
-                                                  ),
-                                            child: BackForwardSlide(
-                                              child: LayoutBuilder(
-                                                builder: (context, page) =>
-                                                    DateLineSaved(
-                                                      save:
-                                                          selected == null ||
-                                                              _folderInFront !=
-                                                                  null
-                                                          ? null
-                                                          : _save,
-                                                      child: switch (widget
-                                                          .folders) {
-                                                        final folders? =>
-                                                          NoteFolders(
-                                                            tree: folders.tree,
-                                                            onOpenFolder:
-                                                                _openFolder,
-                                                            child: _buildWideWorkspace(
+                                    child: RowFold(
+                                      page: (selected?.id, _folderInFront),
+                                      child: Stack(
+                                        children: [
+                                          Positioned.fill(
+                                            child: RowInset(
+                                              top: cramped
+                                                  ? 0
+                                                  : AppControlMetrics.scaleBar(
+                                                      context,
+                                                      PageToolbar.height,
+                                                    ),
+                                              child: BackForwardSlide(
+                                                child: LayoutBuilder(
+                                                  builder: (context, page) =>
+                                                      DateLineSaved(
+                                                        save:
+                                                            selected == null ||
+                                                                _folderInFront !=
+                                                                    null
+                                                            ? null
+                                                            : _save,
+                                                        child: switch (widget
+                                                            .folders) {
+                                                          final folders? =>
+                                                            NoteFolders(
+                                                              tree:
+                                                                  folders.tree,
+                                                              onOpenFolder:
+                                                                  _openFolder,
+                                                              child: _buildWideWorkspace(
+                                                                sidebar(
+                                                                  widget
+                                                                      .prefs
+                                                                      .sidebarWidth,
+                                                                ),
+                                                                cramped:
+                                                                    cramped,
+                                                              ),
+                                                            ),
+                                                          _ =>
+                                                            _buildWideWorkspace(
                                                               sidebar(
                                                                 widget
                                                                     .prefs
@@ -6432,130 +6447,123 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                                                               ),
                                                               cramped: cramped,
                                                             ),
-                                                          ),
-                                                        _ =>
-                                                          _buildWideWorkspace(
-                                                            sidebar(
-                                                              widget
-                                                                  .prefs
-                                                                  .sidebarWidth,
-                                                            ),
-                                                            cramped: cramped,
-                                                          ),
-                                                      },
-                                                    ),
+                                                        },
+                                                      ),
+                                                ),
                                               ),
                                             ),
                                           ),
-                                        ),
-                                        if (!cramped)
-                                          Positioned(
-                                            left: 0,
-                                            top: 0,
-                                            right: 0,
-                                            child: Stack(
-                                              clipBehavior: Clip.none,
-                                              children: [
-                                                const Positioned(
-                                                  left: 0,
-                                                  top: 0,
-                                                  right: 0,
-                                                  child: RowEdge(),
-                                                ),
-                                                PageToolbar(
-                                                  tabs:
-                                                      _ownPage ||
-                                                          _workspace
-                                                              .tabs
-                                                              .isEmpty
-                                                      ? null
-                                                      : BackForwardArea(
-                                                          steps: _pageSteps,
-                                                          onStep: _stepTabs,
-                                                          child: _buildTabRow(),
-                                                        ),
-                                                  path: _pagePath(selected),
-                                                  date: pageDate,
-                                                  onOpenFolder:
-                                                      widget.folders == null
-                                                      ? null
-                                                      : _openFolder,
-                                                  listVisible:
-                                                      listFits && listShown,
-                                                  underList:
-                                                      !listFits && listShown,
-                                                  onShowList: _toggleList,
-                                                  showListShortcut:
-                                                      _sidebarShortcut,
-                                                  create: create,
-                                                  unloadedPictures:
-                                                      unloaded.length,
-                                                  onShowUnloadedPicture:
-                                                      unloaded.isEmpty
-                                                      ? null
-                                                      : () => _selectedEditor
-                                                            ?.showAttachment(
-                                                              unloaded
-                                                                  .first
-                                                                  .offset,
-                                                            ),
-                                                  members: _selectedMembers,
-                                                  present: _selectedPresence,
-                                                  currentUserId:
-                                                      widget
-                                                          .account
-                                                          ?.sharing
-                                                          ?.userId ??
-                                                      '',
-                                                  onShare: _shareSelected,
-                                                  calculations:
-                                                      _folderInFront == null
-                                                      ? _calculationsButton(
-                                                          selected,
-                                                          phone: false,
-                                                          extent: PageToolbar
-                                                              .buttonExtent,
-                                                          radius: PageToolbar
-                                                              .buttonRadius,
-                                                          iconSize: 17,
-                                                        )
-                                                      : null,
-                                                  calendar: _calendars == null
-                                                      ? null
-                                                      : CalendarPanelButton(
-                                                          window:
-                                                              _calendarMemory,
-                                                          extent: PageToolbar
-                                                              .buttonExtent,
-                                                          radius: PageToolbar
-                                                              .buttonRadius,
-                                                        ),
-                                                  assistant: assistant,
-                                                  actions:
-                                                      _folderInFront == null
-                                                      ? null
-                                                      : const [],
-                                                  moreActions: moreActions,
-                                                  onMore: moreActions.isEmpty
-                                                      ? null
-                                                      : (action, at) =>
-                                                            _runPageAction(
+                                          if (!cramped)
+                                            Positioned(
+                                              left: 0,
+                                              top: 0,
+                                              right: 0,
+                                              child: Stack(
+                                                clipBehavior: Clip.none,
+                                                children: [
+                                                  const Positioned(
+                                                    left: 0,
+                                                    top: 0,
+                                                    right: 0,
+                                                    child: RowEdge(),
+                                                  ),
+                                                  PageToolbar(
+                                                    tabs:
+                                                        _ownPage ||
+                                                            _workspace
+                                                                .tabs
+                                                                .isEmpty
+                                                        ? null
+                                                        : BackForwardArea(
+                                                            steps: _pageSteps,
+                                                            onStep: _stepTabs,
+                                                            child:
+                                                                _buildTabRow(),
+                                                          ),
+                                                    path: _pagePath(selected),
+                                                    date: pageDate,
+                                                    onOpenFolder:
+                                                        widget.folders == null
+                                                        ? null
+                                                        : _openFolder,
+                                                    listVisible:
+                                                        listFits && listShown,
+                                                    underList:
+                                                        !listFits && listShown,
+                                                    onShowList: _toggleList,
+                                                    showListShortcut:
+                                                        _sidebarShortcut,
+                                                    create: create,
+                                                    unloadedPictures:
+                                                        unloaded.length,
+                                                    onShowUnloadedPicture:
+                                                        unloaded.isEmpty
+                                                        ? null
+                                                        : () => _selectedEditor
+                                                              ?.showAttachment(
+                                                                unloaded
+                                                                    .first
+                                                                    .offset,
+                                                              ),
+                                                    members: _selectedMembers,
+                                                    present: _selectedPresence,
+                                                    currentUserId:
+                                                        widget
+                                                            .account
+                                                            ?.sharing
+                                                            ?.userId ??
+                                                        '',
+                                                    onShare: _shareSelected,
+                                                    calculations:
+                                                        _folderInFront == null
+                                                        ? _calculationsButton(
+                                                            selected,
+                                                            phone: false,
+                                                            extent: PageToolbar
+                                                                .buttonExtent,
+                                                            radius: PageToolbar
+                                                                .buttonRadius,
+                                                            iconSize: 17,
+                                                          )
+                                                        : null,
+                                                    calendar: _calendars == null
+                                                        ? null
+                                                        : CalendarPanelButton(
+                                                            window:
+                                                                _calendarMemory,
+                                                            extent: PageToolbar
+                                                                .buttonExtent,
+                                                            radius: PageToolbar
+                                                                .buttonRadius,
+                                                          ),
+                                                    assistant: assistant,
+                                                    actions:
+                                                        _folderInFront == null
+                                                        ? null
+                                                        : const [],
+                                                    moreActions: moreActions,
+                                                    onMore: moreActions.isEmpty
+                                                        ? null
+                                                        : (action, at) =>
+                                                              _runPageAction(
+                                                                action,
+                                                                selected,
+                                                                at,
+                                                              ),
+                                                    onSubmenu:
+                                                        (action, beside) =>
+                                                            _openPageSubmenu(
                                                               action,
                                                               selected,
-                                                              at,
+                                                              beside,
                                                             ),
-                                                  onSubmenu: (action, beside) =>
-                                                      _openPageSubmenu(
-                                                        action,
-                                                        selected,
-                                                        beside,
-                                                      ),
-                                                  updates: widget.updates,
-                                                ),
-                                              ],
+                                                    updates: widget.updates,
+                                                  ),
+                                                ],
+                                              ),
                                             ),
-                                          ),
-                                      ],
+                                        ],
+                                      ),
                                     ),
                                   ),
                               ],

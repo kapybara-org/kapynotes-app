@@ -245,6 +245,26 @@ class _NoteTabRowState extends State<NoteTabRow> {
   Widget build(BuildContext context) {
     final palette = context.palette;
     final tabs = widget.tabs;
+    if (RowFold.of(context) && tabs.isNotEmpty) {
+      final activeId = widget.activeId;
+      return Align(
+        alignment: Alignment.centerLeft,
+        widthFactor: 1,
+        heightFactor: 1,
+        child: _FoldedTabs(
+          open: tabs.firstWhere(
+            (tab) => tab.id == activeId,
+            orElse: () => tabs.first,
+          ),
+          tabs: tabs,
+          onSelect: widget.onSelect,
+          onClose: widget.onClose,
+          onCloseOthers: activeId == null
+              ? null
+              : () => widget.onCloseOthers(activeId),
+        ),
+      );
+    }
     final base = DefaultTextStyle.of(context).style;
     final scaler = MediaQuery.textScalerOf(context);
 
@@ -274,14 +294,13 @@ class _NoteTabRowState extends State<NoteTabRow> {
         if (NoteTabRow._listedText(tab) case final day?)
           tab.id: textWidth(day, labelStyle),
     };
-    // The other tabs' titles shorten to [cap] before any of them folds.
+    // The other tabs' titles shorten to [cap] before any of them folds, and
+    // the open tab's to [openCap] only once it is alone with no room.
     var cap = NoteTabRow.maxLabelWidth;
+    var openCap = NoteTabRow.maxLabelWidth;
     double labelOf(NoteTab tab) =>
         titles[tab.id]!
-            .clamp(
-              0.0,
-              tab.id == widget.activeId ? NoteTabRow.maxLabelWidth : cap,
-            )
+            .clamp(0.0, tab.id == widget.activeId ? openCap : cap)
             .toDouble() +
         (days[tab.id] ?? 0);
     final onNew = widget.onNew;
@@ -327,10 +346,25 @@ class _NoteTabRowState extends State<NoteTabRow> {
             }
           }
         }
-        final folded = [
+        var folded = [
           for (final tab in tabs)
             if (!shown.contains(tab)) tab,
         ];
+        // Narrower still, the open tab's title gives way, then "+N".
+        double moreWidth() => folded.isEmpty
+            ? 0
+            : NoteTabRow._gap +
+                  _MoreButton.widthFor(
+                    textWidth(
+                      '+${folded.length}',
+                      NoteTabRow._moreStyle(palette.textSecondary),
+                    ),
+                  );
+        final over = used(shown) + moreWidth() - room;
+        if (over > 0 && shown.length == 1) {
+          openCap = math.max(0, labelOf(shown.single) - over);
+          if (used(shown) + moreWidth() > room) folded = const [];
+        }
 
         // Pinned tabs come first, and a tab stays among its own.
         int rank(NoteTab tab) => tab.pinned == true ? 0 : 1;
@@ -443,134 +477,152 @@ class _NoteTabRowState extends State<NoteTabRow> {
           container: true,
           explicitChildNodes: true,
           label: 'Open notes',
-          child: ChromeCapsule(
-            padding: EdgeInsets.zero,
-            child: DragTarget<_TabDrag>(
-              onMove: (details) {
-                final mark = markAt(details);
-                if (mark != _mark) setState(() => _mark = mark);
-              },
-              onLeave: (_) => setState(() => _mark = null),
-              onAcceptWithDetails: (details) {
-                setState(() => _mark = null);
-                final tab = held(details);
-                if (tab == null) return;
-                if (placeAt(details) case final place?) {
-                  moveTo(tab, place);
-                } else {
-                  widget.onSelect(tab.id);
-                }
-              },
-              builder: (context, _, _) => Stack(
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: NoteTabRow._inset,
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
+          // The whole room takes a drop, so a tab let go past the capsule's
+          // end still lands last.
+          child: DragTarget<_TabDrag>(
+            onMove: (details) {
+              final mark = markAt(details);
+              if (mark != _mark) setState(() => _mark = mark);
+            },
+            onLeave: (_) => setState(() => _mark = null),
+            onAcceptWithDetails: (details) {
+              setState(() => _mark = null);
+              final tab = held(details);
+              if (tab == null) return;
+              if (placeAt(details) case final place?) {
+                moveTo(tab, place);
+              } else {
+                widget.onSelect(tab.id);
+              }
+            },
+            builder: (context, _, _) => SizedBox(
+              width: constraints.hasBoundedWidth ? constraints.maxWidth : null,
+              child: Align(
+                alignment: Alignment.centerLeft,
+                widthFactor: constraints.hasBoundedWidth ? null : 1,
+                heightFactor: 1,
+                child: ScaleDownTo(
+                  maxWidth: constraints.maxWidth,
+                  child: ChromeCapsule(
+                    padding: EdgeInsets.zero,
+                    child: Stack(
                       children: [
-                        for (final (index, tab) in shown.indexed) ...[
-                          if (index > 0) const SizedBox(width: NoteTabRow._gap),
-                          _TabChip(
-                            key: ValueKey('note-tab-${tab.id}'),
-                            tab: tab,
-                            labelWidth: labelOf(tab),
-                            cut: titles[tab.id]! > NoteTabRow.maxLabelWidth,
-                            active: tab.id == widget.activeId,
-                            onSelect: () => widget.onSelect(tab.id),
-                            onClose: () => widget.onClose(tab.id),
-                            onCloseOthers: () => widget.onCloseOthers(tab.id),
-                            closeShortcut: tab.id == widget.activeId
-                                ? widget.closeShortcut
-                                : null,
-                            onPin: switch ((tab.pinned, widget.onPin)) {
-                              (final pinned?, final onPin?) => () => onPin(
-                                tab.id,
-                                pin: !pinned,
+                        Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: NoteTabRow._inset,
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              for (final (index, tab) in shown.indexed) ...[
+                                if (index > 0)
+                                  const SizedBox(width: NoteTabRow._gap),
+                                _TabChip(
+                                  key: ValueKey('note-tab-${tab.id}'),
+                                  tab: tab,
+                                  labelWidth: labelOf(tab),
+                                  cut:
+                                      titles[tab.id]! >
+                                      NoteTabRow.maxLabelWidth,
+                                  active: tab.id == widget.activeId,
+                                  onSelect: () => widget.onSelect(tab.id),
+                                  onClose: () => widget.onClose(tab.id),
+                                  onCloseOthers: () =>
+                                      widget.onCloseOthers(tab.id),
+                                  closeShortcut: tab.id == widget.activeId
+                                      ? widget.closeShortcut
+                                      : null,
+                                  onPin: switch ((tab.pinned, widget.onPin)) {
+                                    (final pinned?, final onPin?) =>
+                                      () => onPin(tab.id, pin: !pinned),
+                                    _ => null,
+                                  },
+                                  onOpenToSide:
+                                      tab.noteId != null &&
+                                          tab.id != widget.activeId &&
+                                          widget.onOpenToSide != null
+                                      ? () => widget.onOpenToSide!(tab.id)
+                                      : null,
+                                  noteMenu: widget.noteMenu,
+                                  drag: onMove == null ? null : _TabDrag(tab),
+                                  dragging: _dragging,
+                                  dragBounds: _bounds,
+                                  pointer: _pointer,
+                                  onDragStart: (grab, pointer) => setState(() {
+                                    _grab = grab;
+                                    _pointer.value = pointer;
+                                    _dragging = true;
+                                  }),
+                                  onDragEnd: () => setState(() {
+                                    _dragging = false;
+                                    _mark = null;
+                                  }),
+                                  onMoveLeft:
+                                      onMove != null && index > placeOf(tab).low
+                                      ? () => moveBy(tab, -1)
+                                      : null,
+                                  onMoveRight:
+                                      onMove != null &&
+                                          index < placeOf(tab).high
+                                      ? () => moveBy(tab, 1)
+                                      : null,
+                                ),
+                              ],
+                              if (folded.isNotEmpty) ...[
+                                const SizedBox(width: NoteTabRow._gap),
+                                Center(
+                                  child: _MoreButton(
+                                    folded: folded,
+                                    onSelect: widget.onSelect,
+                                    onClose: widget.onClose,
+                                    onCloseOthers: switch (widget.activeId) {
+                                      final id? => () => widget.onCloseOthers(
+                                        id,
+                                      ),
+                                      null => null,
+                                    },
+                                  ),
+                                ),
+                              ],
+                              if (onNew != null) ...[
+                                const Center(child: CapsuleDivider()),
+                                Center(
+                                  child: CapsuleButton(
+                                    key: const ValueKey('note-tabs-new'),
+                                    tooltip: [
+                                      _newTabLabel,
+                                      ?widget.newShortcut,
+                                    ].join('  '),
+                                    icon: KapyIcons.addRounded,
+                                    onPressed: onNew,
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                        if (_mark case final mark?)
+                          Positioned(
+                            key: const ValueKey('tab-drop-mark'),
+                            left: mark - 1,
+                            top: 0,
+                            bottom: 0,
+                            width: 2,
+                            child: Center(
+                              child: Container(
+                                height: 18,
+                                decoration: BoxDecoration(
+                                  color: palette.selectedBorder,
+                                  borderRadius: BorderRadius.circular(1),
+                                ),
                               ),
-                              _ => null,
-                            },
-                            onOpenToSide:
-                                tab.noteId != null &&
-                                    tab.id != widget.activeId &&
-                                    widget.onOpenToSide != null
-                                ? () => widget.onOpenToSide!(tab.id)
-                                : null,
-                            noteMenu: widget.noteMenu,
-                            drag: onMove == null ? null : _TabDrag(tab),
-                            dragging: _dragging,
-                            dragBounds: _bounds,
-                            pointer: _pointer,
-                            onDragStart: (grab, pointer) => setState(() {
-                              _grab = grab;
-                              _pointer.value = pointer;
-                              _dragging = true;
-                            }),
-                            onDragEnd: () => setState(() {
-                              _dragging = false;
-                              _mark = null;
-                            }),
-                            onMoveLeft:
-                                onMove != null && index > placeOf(tab).low
-                                ? () => moveBy(tab, -1)
-                                : null,
-                            onMoveRight:
-                                onMove != null && index < placeOf(tab).high
-                                ? () => moveBy(tab, 1)
-                                : null,
-                          ),
-                        ],
-                        if (folded.isNotEmpty) ...[
-                          const SizedBox(width: NoteTabRow._gap),
-                          Center(
-                            child: _MoreButton(
-                              folded: folded,
-                              onSelect: widget.onSelect,
-                              onClose: widget.onClose,
-                              onCloseOthers: switch (widget.activeId) {
-                                final id? => () => widget.onCloseOthers(id),
-                                null => null,
-                              },
                             ),
                           ),
-                        ],
-                        if (onNew != null) ...[
-                          const Center(child: CapsuleDivider()),
-                          Center(
-                            child: CapsuleButton(
-                              key: const ValueKey('note-tabs-new'),
-                              tooltip: [
-                                _newTabLabel,
-                                ?widget.newShortcut,
-                              ].join('  '),
-                              icon: KapyIcons.addRounded,
-                              onPressed: onNew,
-                            ),
-                          ),
-                        ],
                       ],
                     ),
                   ),
-                  if (_mark case final mark?)
-                    Positioned(
-                      key: const ValueKey('tab-drop-mark'),
-                      left: mark - 1,
-                      top: 0,
-                      bottom: 0,
-                      width: 2,
-                      child: Center(
-                        child: Container(
-                          height: 18,
-                          decoration: BoxDecoration(
-                            color: palette.selectedBorder,
-                            borderRadius: BorderRadius.circular(1),
-                          ),
-                        ),
-                      ),
-                    ),
-                ],
+                ),
               ),
             ),
           ),
@@ -651,7 +703,7 @@ class _TabChip extends StatefulWidget {
   static double widthFor(double labelWidth) => labelWidth + 58;
 
   /// How tall the active tab's chip is, in the middle of the row.
-  static const double chipHeight = 28;
+  static double get chipHeight => ChromeCapsule.inner;
 
   @override
   State<_TabChip> createState() => _TabChipState();
@@ -800,7 +852,7 @@ class _TabChipState extends State<_TabChip> {
                     color: palette.controlBorder,
                     width: AppHairline.of(context),
                   ),
-                  borderRadius: BorderRadius.circular(6),
+                  borderRadius: BorderRadius.circular(_TabChip.chipHeight / 2),
                 ),
                 child: Row(
                   children: [
@@ -1065,48 +1117,13 @@ class _MoreButton extends StatelessWidget {
   /// 8 · "+N" · 2 · chevron 14 · 6.
   static double widthFor(double textWidth) => textWidth + 30;
 
-  Future<void> _show(BuildContext context) async {
-    final box = context.findRenderObject() as RenderBox?;
-    if (box == null) return;
-    final choice = await showKapyContextMenu<String>(
-      context: context,
-      globalPosition: box.localToGlobal(Offset(0, box.size.height + 4)),
-      items: [
-        for (final tab in folded)
-          PopupMenuItem(
-            key: ValueKey('more-tab-${tab.id}'),
-            value: 'open:${tab.id}',
-            height: 36,
-            child: _FoldedTabRow(tab: tab),
-          ),
-        const PopupMenuDivider(height: 9),
-        PopupMenuItem(
-          key: const ValueKey('more-tab-close-others'),
-          value: 'others',
-          enabled: onCloseOthers != null,
-          height: 36,
-          child: KapyMenuActionRow(
-            KapyMenuAction(
-              value: 'others',
-              label: 'Close other tabs',
-              icon: KapyIcons.closeRounded,
-              enabled: onCloseOthers != null,
-            ),
-            touch: false,
-          ),
-        ),
-      ],
-    );
-    if (choice == null) return;
-    final id = choice.substring(choice.indexOf(':') + 1);
-    if (choice == 'others') {
-      onCloseOthers?.call();
-    } else if (choice.startsWith('open:')) {
-      onSelect(id);
-    } else if (choice.startsWith('close:')) {
-      onClose(id);
-    }
-  }
+  Future<void> _show(BuildContext context) => _showTabList(
+    context,
+    folded,
+    onSelect: onSelect,
+    onClose: onClose,
+    onCloseOthers: onCloseOthers,
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -1309,4 +1326,162 @@ class _TabDragPointerState extends MultiDragPointerState {
   @override
   void accepted(GestureMultiDragStartCallback starter) =>
       starter(initialPosition);
+}
+
+/// The tabs listed under [context]'s button, [tabs] first, then "Close
+/// other tabs".
+Future<void> _showTabList(
+  BuildContext context,
+  List<NoteTab> tabs, {
+  required ValueChanged<String> onSelect,
+  required ValueChanged<String> onClose,
+  required VoidCallback? onCloseOthers,
+}) async {
+  final box = context.findRenderObject() as RenderBox?;
+  if (box == null) return;
+  final choice = await showKapyContextMenu<String>(
+    context: context,
+    globalPosition: box.localToGlobal(Offset(0, box.size.height + 4)),
+    items: [
+      for (final tab in tabs)
+        PopupMenuItem(
+          key: ValueKey('more-tab-${tab.id}'),
+          value: 'open:${tab.id}',
+          height: 36,
+          child: _FoldedTabRow(tab: tab),
+        ),
+      const PopupMenuDivider(height: 9),
+      PopupMenuItem(
+        key: const ValueKey('more-tab-close-others'),
+        value: 'others',
+        enabled: onCloseOthers != null,
+        height: 36,
+        child: KapyMenuActionRow(
+          KapyMenuAction(
+            value: 'others',
+            label: 'Close other tabs',
+            icon: KapyIcons.closeRounded,
+            enabled: onCloseOthers != null,
+          ),
+          touch: false,
+        ),
+      ),
+    ],
+  );
+  if (choice == null) return;
+  final id = choice.substring(choice.indexOf(':') + 1);
+  if (choice == 'others') {
+    onCloseOthers?.call();
+  } else if (choice.startsWith('open:')) {
+    onSelect(id);
+  } else if (choice.startsWith('close:')) {
+    onClose(id);
+  }
+}
+
+/// The tabs of a folded row (Final M1, Scrolled): the open note, the count
+/// of open tabs, and ⌄, which lists them all.
+class _FoldedTabs extends StatelessWidget {
+  const _FoldedTabs({
+    required this.open,
+    required this.tabs,
+    required this.onSelect,
+    required this.onClose,
+    required this.onCloseOthers,
+  });
+
+  final NoteTab open;
+  final List<NoteTab> tabs;
+  final ValueChanged<String> onSelect;
+  final ValueChanged<String> onClose;
+  final VoidCallback? onCloseOthers;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final count = tabs.length;
+    void show(BuildContext button) => unawaited(
+      _showTabList(
+        button,
+        tabs,
+        onSelect: onSelect,
+        onClose: onClose,
+        onCloseOthers: onCloseOthers,
+      ),
+    );
+    return ChromeCapsule(
+      padding: const EdgeInsets.symmetric(horizontal: 4),
+      child: Builder(
+        builder: (button) => Semantics(
+          button: true,
+          label: '${open.title}, $count open ${count == 1 ? 'tab' : 'tabs'}',
+          excludeSemantics: true,
+          onTap: () => show(button),
+          child: Material(
+            type: MaterialType.transparency,
+            child: InkWell(
+              key: const ValueKey('note-tabs-folded'),
+              onTap: () => show(button),
+              borderRadius: BorderRadius.circular(ChromeCapsule.inner / 2),
+              hoverColor: palette.hoverWash,
+              child: Container(
+                height: ChromeCapsule.inner,
+                padding: const EdgeInsets.only(left: 8, right: 6),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    KapyIcon(open.icon, size: 14, color: palette.textPrimary),
+                    const SizedBox(width: 6),
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(
+                        maxWidth: NoteTabRow.maxLabelWidth,
+                      ),
+                      child: Text(
+                        open.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: chromeStyle(
+                          size: 13,
+                          line: 16,
+                          weight: AppWeight.medium,
+                          color: palette.textPrimary,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Container(
+                      height: 18,
+                      constraints: const BoxConstraints(minWidth: 18),
+                      padding: const EdgeInsets.symmetric(horizontal: 5),
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: palette.controlBackground,
+                        borderRadius: BorderRadius.circular(9),
+                      ),
+                      child: Text(
+                        '$count',
+                        style: chromeStyle(
+                          size: 11,
+                          line: 14,
+                          weight: AppWeight.medium,
+                          color: palette.textSecondary,
+                          tabular: true,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    KapyIcon(
+                      KapyIcons.chevronDownRounded,
+                      size: 14,
+                      color: palette.textSecondary,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }

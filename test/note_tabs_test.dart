@@ -9,6 +9,7 @@ import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/ui/editor_panes.dart'
     show NoteDragData, NoteDragFeedback;
 import 'package:kapy_notes/ui/focus_ring.dart';
+import 'package:kapy_notes/ui/chrome_capsule.dart';
 import 'package:kapy_notes/ui/note_tabs.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -71,12 +72,10 @@ void main() {
   final plus = find.byKey(const ValueKey('note-tabs-new'));
 
   testWidgets('each tab\'s icon, title and × sit on the row\'s middle line, '
-      'only the active tab sits in a 28 chip in the middle of the 40 row, and '
-      'the first icon starts 22 in, where 1Q0K-0 and 2KEM-0 start the '
-      'month (KAP-515)', (tester) async {
+      'only the open tab sits in a 28 pill in the middle of the 36 capsule, '
+      'and the first icon starts 14 in (Liquid Glass M1)', (tester) async {
     await pumpRow(tester, tabsOf(['SnowAnalytics', 'Launch checklist', 'Q4']));
     final row = tester.getRect(find.byType(NoteTabRow));
-    expect(row.height, NoteTabRow.height);
 
     for (final id in ['t0', 't1', 't2']) {
       final icon = find.descendant(
@@ -100,10 +99,10 @@ void main() {
                 .first,
           )
           .dx,
-      row.left + 22,
+      row.left + 14,
     );
 
-    expect(row.height, 40);
+    expect(row.height, ChromeCapsule.outer);
     Finder chip(String id) => find.descendant(
       of: tab(id),
       matching: find.byWidgetPredicate(
@@ -122,9 +121,9 @@ void main() {
         tester.widget<Container>(chip('t0')).decoration! as BoxDecoration;
     expect(
       decoration.color,
-      KapyTheme.dark().extension<CalcPalette>()!.tonalBackground,
+      KapyTheme.dark().extension<CalcPalette>()!.controlBackground,
     );
-    expect(decoration.borderRadius, BorderRadius.circular(6));
+    expect(decoration.borderRadius, BorderRadius.circular(14));
     for (final id in ['t1', 't2']) {
       expect(chip(id), findsNothing);
     }
@@ -195,9 +194,9 @@ void main() {
   });
 
   for (final count in [1, 3, 14]) {
-    testWidgets('with $count ${count == 1 ? 'tab' : 'tabs'}, + comes 8 '
-        'after the last tab or "N more", on the middle line, a 24 target, '
-        'and always in the row (KAP-433)', (tester) async {
+    testWidgets('with $count ${count == 1 ? 'tab' : 'tabs'}, + comes 5 '
+        'after the last tab or "+N", on the middle line, a 32 by 28 target, '
+        'and always in the capsule (KAP-433)', (tester) async {
       await pumpRow(
         tester,
         tabsOf([for (var i = 0; i < count; i++) 'Note number $i']),
@@ -214,10 +213,10 @@ void main() {
 
       expect(plus, findsOneWidget);
       final at = tester.getRect(plus);
-      expect(at.size, const Size(24, 24));
-      expect(at.left - tester.getTopRight(last).dx, 8);
+      expect(at.size, const Size(32, 28));
+      expect(at.left - tester.getTopRight(last).dx, 5);
       expect(at.center.dy, row.center.dy);
-      expect(at.right, lessThanOrEqualTo(row.right - 16));
+      expect(at.right, lessThanOrEqualTo(row.right - 4));
     });
   }
 
@@ -247,7 +246,9 @@ void main() {
       find.semantics.byPredicate((candidate) => candidate.id == node.id),
     );
     expect(made, 2);
-    Focus.of(tester.element(plus)).requestFocus();
+    Focus.of(
+      tester.element(find.descendant(of: plus, matching: find.byType(KapyIcon))),
+    ).requestFocus();
     await tester.pump();
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     expect(made, 3);
@@ -490,7 +491,7 @@ void main() {
       await dragTo(tester, gesture, 990);
       expect(
         tester.getCenter(mark).dx,
-        closeTo(tester.getTopRight(tab('t2')).dx + 4, 0.01),
+        closeTo(tester.getTopRight(tab('t2')).dx + 2.5, 0.01),
       );
       await gesture.up();
       await tester.pumpAndSettle();
@@ -1146,7 +1147,9 @@ void main() {
         await press(LogicalKeyboardKey.arrowLeft);
         expect(moves, hasLength(2), reason: 'the first has nowhere left');
 
-        Focus.of(tester.element(plus)).requestFocus();
+        Focus.of(
+      tester.element(find.descendant(of: plus, matching: find.byType(KapyIcon))),
+    ).requestFocus();
         await tester.pump();
         await press(LogicalKeyboardKey.arrowRight);
         expect(moves, hasLength(2), reason: 'only a focused tab moves');

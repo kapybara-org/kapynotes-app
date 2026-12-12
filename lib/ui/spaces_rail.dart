@@ -257,7 +257,8 @@ class SpacesRail extends StatelessWidget {
                     syncStatus: syncStatus,
                   ),
                 ],
-                const SizedBox(height: 20),
+                // 20 from the window's foot, with the pane's inset under it.
+                const SizedBox(height: 12),
               ],
             ),
           ),

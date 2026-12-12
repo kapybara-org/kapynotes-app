@@ -815,6 +815,9 @@ class _QuestionState extends State<_Question> {
                   bottomLeft: Radius.circular(AppRadii.card),
                   bottomRight: Radius.circular(4),
                 ),
+                boxShadow: [
+                  BoxShadow(color: palette.kapyCardEdge, spreadRadius: 0.5),
+                ],
               ),
               child: Padding(
                 padding: const EdgeInsets.symmetric(

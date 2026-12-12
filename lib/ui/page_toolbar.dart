@@ -165,10 +165,8 @@ class PageToolbar extends StatelessWidget {
   static const double inset = 16;
 
   /// The row's icon buttons, Kapy AI's among them: 28 tall in a capsule.
-  static double get buttonExtent => AppPlatform.hasPointer
-      ? ChromeCapsule.inner
-      : AppControlMetrics.iconButtonExtent;
-  static const double buttonRadius = ChromeCapsule.inner / 2;
+  static double get buttonExtent => ChromeCapsule.inner;
+  static double get buttonRadius => ChromeCapsule.inner / 2;
 
   /// Narrower than this, a path with levels to fold keeps its icon, a fold
   /// and its last level. A path of one level, such as Drawings › a drawing,
@@ -187,6 +185,7 @@ class PageToolbar extends StatelessWidget {
         : this.create;
     final crumb = this.crumb;
     final tabs = this.tabs;
+    final folded = RowFold.of(context);
     return SizedBox(
       key: const ValueKey('page-toolbar'),
       height: AppControlMetrics.scaleBar(context, height),
@@ -199,15 +198,31 @@ class PageToolbar extends StatelessWidget {
           LayoutBuilder(
             builder: (context, constraints) {
               final width = constraints.maxWidth;
+              // New takes its room before the path decides what fits.
+              final pathWidth =
+                  width - (create == null ? 0 : CapsuleButton.width + 2);
+              final right =
+                  inset +
+                  (SidePanelDock.besideOf(context)
+                      ? 0
+                      : WindowChrome.captionWidth);
+              // What the right end may take: all the row past the way back
+              // to the list, below which it scales down rather than run off.
+              final trailingRoom = math.max(
+                0.0,
+                width -
+                    inset -
+                    right -
+                    16 -
+                    (listVisible
+                        ? 0
+                        : 12 +
+                              CapsuleButton.width +
+                              (create == null ? 0 : CapsuleButton.width + 2) +
+                              8),
+              );
               return Padding(
-                padding: EdgeInsets.only(
-                  left: inset,
-                  right:
-                      inset +
-                      (SidePanelDock.besideOf(context)
-                          ? 0
-                          : WindowChrome.captionWidth),
-                ),
+                padding: EdgeInsets.only(left: inset, right: right),
                 child: Row(
                   children: [
                     if (!listVisible) ...[
@@ -240,26 +255,40 @@ class PageToolbar extends StatelessWidget {
                       ),
                       const SizedBox(width: 8),
                     ],
+                    // A pointer on the left of a folded row unfolds it;
+                    // the day keeps it folded, to grow in its capsule.
                     Expanded(
-                      child: Align(
-                        alignment: Alignment.centerLeft,
-                        child:
-                            tabs ??
-                            crumb ??
-                            _Path(
-                              path: path!,
-                              form: width < _shortWidth
-                                  ? _PathForm.last
-                                  : width >= _fullWidth ||
-                                        path!.levels.length <= 1
-                                  ? _PathForm.full
-                                  : _PathForm.short,
-                              onOpenFolder: onOpenFolder,
-                            ),
+                      child: MouseRegion(
+                        hitTestBehavior: HitTestBehavior.translucent,
+                        onEnter: folded
+                            ? (_) => RowFold.pointed(context)
+                            : null,
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          child:
+                              tabs ??
+                              crumb ??
+                              _Path(
+                                path: path!,
+                                form: pathWidth < _shortWidth
+                                    ? _PathForm.last
+                                    : pathWidth >= _fullWidth ||
+                                          path!.levels.length <= 1
+                                    ? _PathForm.full
+                                    : _PathForm.short,
+                                onOpenFolder: onOpenFolder,
+                              ),
+                        ),
                       ),
                     ),
                     const SizedBox(width: 16),
-                    ..._trailing(width),
+                    ScaleDownTo(
+                      maxWidth: trailingRoom,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: _trailing(width, folded: folded),
+                      ),
+                    ),
                   ],
                 ),
               );
@@ -274,7 +303,7 @@ class PageToolbar extends StatelessWidget {
   /// first, "Update and restart", a page's own actions, the date, and the
   /// capsule of the note's actions: calculations, calendar, Kapy AI, and
   /// More behind its hairline.
-  List<Widget> _trailing(double width) {
+  List<Widget> _trailing(double width, {required bool folded}) {
     final updates = this.updates;
     final actions = this.actions;
     final onMore = this.onMore;
@@ -290,17 +319,17 @@ class PageToolbar extends StatelessWidget {
           ),
         ),
       if (actions == null && members.any((m) => m.userId != currentUserId))
-        Flexible(
-          child: ConstrainedBox(
-            constraints: BoxConstraints(maxWidth: width / 3),
-            child: Padding(
-              padding: const EdgeInsets.only(right: 8),
-              child: MemberAvatars(
-                members: members,
-                present: present,
-                currentUserId: currentUserId,
-                onPressed: onShare,
-              ),
+        // Not flexible: a flexible slot would split the free room with the
+        // path and leave the actions short of the row's end.
+        ConstrainedBox(
+          constraints: BoxConstraints(maxWidth: width / 3),
+          child: Padding(
+            padding: const EdgeInsets.only(right: 8),
+            child: MemberAvatars(
+              members: members,
+              present: present,
+              currentUserId: currentUserId,
+              onPressed: onShare,
             ),
           ),
         ),
@@ -314,19 +343,25 @@ class PageToolbar extends StatelessWidget {
         action,
         const SizedBox(width: 8),
       ],
-      if (date != null) date,
-      if (buttons.isNotEmpty || onMore != null) ...[
-        if (date != null) const SizedBox(width: 8),
+      if (!folded) ?date,
+      if (buttons.isNotEmpty || onMore != null || (folded && date != null)) ...[
+        if (date != null && !folded) const SizedBox(width: 8),
         ChromeCapsule(
+          key: const ValueKey('page-actions'),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
+              if (folded && date != null) ...[
+                date,
+                if (buttons.isNotEmpty || onMore != null)
+                  const CapsuleDivider(),
+              ],
               for (final (index, button) in buttons.indexed) ...[
                 if (index > 0) const SizedBox(width: 2),
                 button,
               ],
               if (onMore != null) ...[
-                if (buttons.isNotEmpty) const CapsuleDivider(),
+                if (buttons.isNotEmpty && !folded) const CapsuleDivider(),
                 Builder(
                   builder: (buttonContext) => CapsuleButton(
                     key: const ValueKey('page-more'),

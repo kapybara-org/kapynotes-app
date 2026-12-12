@@ -325,7 +325,6 @@ pumpCalendarPage(
           ),
           Expanded(
             child: PagePane(
-              divided: true,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [

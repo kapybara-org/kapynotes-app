@@ -668,7 +668,8 @@ void main() {
     }, variant: desktop);
 
     for (final dark in [true, false]) {
-      testWidgets('is F08\'s popover: 316 wide on the flat menu surface '
+      testWidgets('is M4\'s popover: 356 wide on the card, with 32 chips '
+          'and buttons'
           '(${dark ? 'dark' : 'light'})', (tester) async {
         await pumpWhen(tester, phone: false, dark: dark);
         final palette = paletteOf(tester);
@@ -676,11 +677,12 @@ void main() {
         final decoration =
             tester.widget<Container>(popover).decoration! as BoxDecoration;
         expect(decoration.color, palette.cardBackground);
-        expect(tester.getSize(popover).width, 316);
+        expect(tester.getSize(popover).width, 356);
+        expect(decoration.borderRadius, BorderRadius.circular(20));
         expect(find.text('Type 9 or 19:30'), findsOneWidget);
         expect(find.byKey(other), findsNothing);
-        expect(tester.getSize(find.byKey(time(540))).height, 30);
-        expect(tester.getSize(find.byKey(saveButton)).height, 30);
+        expect(tester.getSize(find.byKey(time(540))).height, 32);
+        expect(tester.getSize(find.byKey(saveButton)).height, 32);
       }, variant: desktop);
     }
 

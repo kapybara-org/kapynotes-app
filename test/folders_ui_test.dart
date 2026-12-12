@@ -15,6 +15,8 @@ import 'package:kapy_notes/data/layout_prefs.dart';
 import 'package:kapy_notes/data/notes_store.dart';
 import 'package:kapy_notes/data/shortcut_prefs.dart';
 import 'package:kapy_notes/data/tags.dart' show noteTagsMax;
+import 'package:kapy_notes/ui/day_strip.dart';
+import 'package:kapy_notes/ui/page_toolbar.dart';
 import 'package:kapy_notes/ui/context_menu.dart'
     show KapyMenuActionRow, PopoverAtSpot;
 import 'package:kapy_notes/ui/editor/note_header.dart' show NoteMetaRow;
@@ -663,13 +665,16 @@ void main() {
           reason: name,
         );
       }
-      expect(tester.getTopLeft(path).dx, tester.getRect(bar).left + 18);
-      expect(find.byKey(const ValueKey('day-strip-month')), findsNothing);
+      expect(
+        tester.getTopLeft(path).dx,
+        tester.getRect(bar).left + PageToolbar.inset,
+      );
+      expect(find.byType(DayNavigator), findsNothing);
       expect(find.byKey(const ValueKey('note-path')), findsNothing);
     });
 
-    testWidgets("a folder in front has its month at the bar's top left and "
-        'only More on its right, at the far end', (tester) async {
+    testWidgets('a folder in front has its date, then its actions with More '
+        "last, at the row's far end", (tester) async {
       await pumpWindow(tester);
       final work = goldenFolders.create('Work')!;
       await tester.pumpAndSettle();
@@ -677,19 +682,17 @@ void main() {
       await tapKey(tester, 'folder-${work.id}');
       expect(page(), findsOneWidget);
       final bar = tester.getRect(find.byKey(const ValueKey('page-toolbar')));
-      final month = find.byKey(const ValueKey('day-strip-month'));
-      expect(tester.getTopLeft(month).dx, bar.left + 14);
-      expect(
-        find.descendant(of: month, matching: find.text('Aug–Sep')),
-        findsOneWidget,
+      final date = tester.getRect(find.byType(DayNavigator));
+      final actions = tester.getRect(
+        find.byKey(const ValueKey('page-actions')),
       );
-      for (final key in ['page-path', 'page-saved']) {
-        expect(find.byKey(ValueKey(key)), findsNothing, reason: key);
-      }
+      expect(find.byKey(const ValueKey('page-saved')), findsNothing);
+      expect(actions.right, bar.right - PageToolbar.inset);
+      expect(actions.left - date.right, 8);
       final more = tester.getRect(find.byKey(const ValueKey('page-more')));
-      expect(more.right, bar.right - 10);
+      expect(more.right, lessThan(actions.right));
       expect(more.center.dy, bar.center.dy);
-      expect(tester.getCenter(month).dy, bar.center.dy);
+      expect(date.center.dy, bar.center.dy);
     });
 
     testWidgets('in the list view a filed note says where it is ahead of its '

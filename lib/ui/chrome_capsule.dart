@@ -1,5 +1,7 @@
+import 'package:flutter/rendering.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../core/platform.dart';
 import '../core/theme.dart';
 
 /// What a capsule in the window's toolbar row is (Liquid Glass, Final M1).
@@ -23,23 +25,23 @@ class ChromeCapsule extends StatelessWidget {
     required this.child,
     this.role = CapsuleRole.group,
     this.padding = const EdgeInsets.symmetric(horizontal: 6),
-    this.height = height36,
   });
 
   final Widget child;
   final CapsuleRole role;
   final EdgeInsetsGeometry padding;
-  final double height;
 
-  /// A group's height in the row.
-  static const double height36 = 36;
+  /// A group's height in the row: 36, or 52 around a finger's 44 targets.
+  static double get outer => AppPlatform.hasPointer ? 36 : 52;
 
-  /// A tab's, a day's or a button's height inside a group.
-  static const double inner = 28;
+  /// A tab's, a day's or a button's height inside a group: 28, or 44 for a
+  /// finger.
+  static double get inner => AppPlatform.hasPointer ? 28 : 44;
 
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
+    final height = outer;
     final dark = palette.brightness == Brightness.dark;
     final shape = BorderRadius.circular(height / 2);
     final lifted = role != CapsuleRole.selected;
@@ -80,7 +82,8 @@ class ChromeCapsule extends StatelessWidget {
   ];
 }
 
-/// A 32 × 28 icon button inside a capsule, its hover a capsule fill.
+/// A 32 × 28 icon button inside a capsule, its hover a capsule fill; 44 × 44
+/// for a finger.
 class CapsuleButton extends StatefulWidget {
   const CapsuleButton({
     super.key,
@@ -99,7 +102,7 @@ class CapsuleButton extends StatefulWidget {
   final bool selected;
   final Color? color;
 
-  static const double width = 32;
+  static double get width => AppPlatform.hasPointer ? 32 : 44;
 
   @override
   State<CapsuleButton> createState() => _CapsuleButtonState();
@@ -115,8 +118,10 @@ class _CapsuleButtonState extends State<CapsuleButton> {
     return Semantics(
       button: true,
       enabled: onPressed != null,
+      focusable: onPressed != null,
       selected: widget.selected,
       label: widget.semanticLabel ?? widget.tooltip.split('  ').first,
+      tooltip: widget.tooltip,
       excludeSemantics: true,
       onTap: onPressed,
       child: FocusableActionDetector(
@@ -178,4 +183,165 @@ class CapsuleDivider extends StatelessWidget {
       alpha: context.palette.brightness == Brightness.dark ? 0.10 : 0.08,
     ),
   );
+}
+
+/// Whether the toolbar row is folded for a page scrolled down (Final M1,
+/// Scrolled): the tabs down to the open note with a count, and the date and
+/// the note's actions into one capsule. Scrolling up, coming back to the
+/// top, a pointer on the row, or another page unfolds it.
+class RowFold extends StatefulWidget {
+  const RowFold({super.key, required this.page, required this.child});
+
+  /// The page shown; another one starts unfolded.
+  final Object? page;
+
+  /// The page and the row over it. Only the page's own scrolling folds it.
+  final Widget child;
+
+  /// How far down a page scrolls before the row folds.
+  static const double after = 24;
+
+  static bool of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<_RowFolded>()?.folded ?? false;
+
+  /// The row tells it a pointer came onto it.
+  static void pointed(BuildContext context) =>
+      context.findAncestorStateOfType<_RowFoldState>()?._unfold();
+
+  @override
+  State<RowFold> createState() => _RowFoldState();
+}
+
+class _RowFoldState extends State<RowFold> {
+  bool _folded = false;
+
+  @override
+  void didUpdateWidget(RowFold oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.page != oldWidget.page) _folded = false;
+  }
+
+  void _unfold() {
+    if (_folded) setState(() => _folded = false);
+  }
+
+  bool _onScroll(ScrollNotification notification) {
+    final metrics = notification.metrics;
+    if (metrics.axis != Axis.vertical) return false;
+    final folded = metrics.pixels <= RowFold.after
+        ? false
+        : switch (notification) {
+            ScrollUpdateNotification(:final scrollDelta?)
+                when scrollDelta > 0 =>
+              true,
+            ScrollUpdateNotification(:final scrollDelta?)
+                when scrollDelta < 0 =>
+              false,
+            _ => _folded,
+          };
+    if (folded != _folded) setState(() => _folded = folded);
+    return false;
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      NotificationListener<ScrollNotification>(
+        onNotification: _onScroll,
+        child: _RowFolded(folded: _folded, child: widget.child),
+      );
+}
+
+class _RowFolded extends InheritedWidget {
+  const _RowFolded({required this.folded, required super.child});
+
+  final bool folded;
+
+  @override
+  bool updateShouldNotify(_RowFolded oldWidget) => folded != oldWidget.folded;
+}
+
+/// [child] at its own width, or scaled down to [maxWidth] in a window too
+/// narrow for the row. A click reaches what [child] holds past its edges, as
+/// the open day navigator overhangs it. A click still reaches what overhangs it, as the
+/// day navigator does when it opens.
+class ScaleDownTo extends SingleChildRenderObjectWidget {
+  const ScaleDownTo({super.key, required this.maxWidth, required super.child});
+
+  final double maxWidth;
+
+  @override
+  RenderScaleDownTo createRenderObject(BuildContext context) =>
+      RenderScaleDownTo(maxWidth);
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    RenderScaleDownTo renderObject,
+  ) => renderObject.maxWidth = maxWidth;
+}
+
+class RenderScaleDownTo extends RenderProxyBox {
+  RenderScaleDownTo(this._maxWidth);
+
+  double _maxWidth;
+  set maxWidth(double value) {
+    if (value == _maxWidth) return;
+    _maxWidth = value;
+    markNeedsLayout();
+  }
+
+  double _scale = 1;
+
+  @override
+  void performLayout() {
+    final child = this.child;
+    if (child == null) {
+      size = constraints.smallest;
+      return;
+    }
+    child.layout(
+      BoxConstraints(maxHeight: constraints.maxHeight),
+      parentUsesSize: true,
+    );
+    final width = child.size.width;
+    _scale = width > _maxWidth && width > 0 ? _maxWidth / width : 1;
+    size = constraints.constrain(child.size * _scale);
+  }
+
+  Matrix4 get _transform => Matrix4.diagonal3Values(_scale, _scale, 1)
+    ..setTranslationRaw(0, (size.height - child!.size.height * _scale) / 2, 0);
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    final child = this.child;
+    if (child == null) return;
+    if (_scale == 1) {
+      context.paintChild(child, offset);
+      return;
+    }
+    context.pushTransform(needsCompositing, offset, _transform, (context, at) {
+      context.paintChild(child, at);
+    });
+  }
+
+  @override
+  void applyPaintTransform(RenderBox child, Matrix4 transform) {
+    if (_scale != 1) transform.multiply(_transform);
+  }
+
+  @override
+  bool hitTest(BoxHitTestResult result, {required Offset position}) {
+    final child = this.child;
+    if (child == null) return false;
+    final hit = result.addWithPaintTransform(
+      transform: _scale == 1 ? null : _transform,
+      position: position,
+      // Past the child's own bounds too, where the day navigator overhangs.
+      hitTest: (result, position) =>
+          // ignore: invalid_use_of_protected_member
+          child.hitTestChildren(result, position: position),
+    );
+    if (hit) result.add(BoxHitTestEntry(this, position));
+    return hit;
+  }
 }

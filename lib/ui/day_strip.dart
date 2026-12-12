@@ -1017,6 +1017,7 @@ class _DayNavigatorState extends State<DayNavigator> {
   bool _open = false;
   bool _pointed = false;
   bool _monthOpen = false;
+  BuildContext? _monthButton;
 
   DateTime get _shown => widget.picked ?? widget.today;
 
@@ -1167,7 +1168,10 @@ class _DayNavigatorState extends State<DayNavigator> {
           GestureDetector(
             key: live ? const ValueKey('day-strip-date') : null,
             behavior: HitTestBehavior.opaque,
-            onTap: () => _setOpen(true),
+            onTap: () {
+              _focus.requestFocus();
+              _setOpen(true);
+            },
             child: MouseRegion(
               cursor: SystemMouseCursors.click,
               child: Container(
@@ -1197,23 +1201,54 @@ class _DayNavigatorState extends State<DayNavigator> {
       ),
     );
 
+    Widget inlineDay() => GestureDetector(
+      key: const ValueKey('day-strip-date'),
+      behavior: HitTestBehavior.opaque,
+      onTap: () {
+        _focus.requestFocus();
+        _setOpen(true);
+      },
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        child: Container(
+          height: ChromeCapsule.inner,
+          padding: const EdgeInsets.only(left: 6, right: 8),
+          alignment: Alignment.center,
+          child: Text(
+            SidebarTimestamp.dayAndDate(shown),
+            maxLines: 1,
+            style: _chrome(
+              13,
+              16,
+              FontWeight.w500,
+              palette.textPrimary,
+            ).copyWith(fontFeatures: _figures),
+          ),
+        ),
+      ),
+    );
+
     final days = [
       for (final by in const [-1, 0, 1])
         DateTime(shown.year, shown.month, shown.day + by),
     ];
-    final open = FocusTraversalGroup(
-      policy: WidgetOrderTraversalPolicy(),
+    // One stop for Tab: the navigator itself, whose keys step the day and
+    // open the month, so Tab never lands on what closes behind it.
+    final open = ExcludeFocus(
       child: Row(
         key: const ValueKey('day-navigator'),
         mainAxisSize: MainAxisSize.min,
         children: [
           Builder(
-            builder: (button) => _MonthButton(
-              label: SidebarTimestamp.shortMonth(shown),
-              spoken: SidebarTimestamp.monthName(shown),
-              open: _monthOpen,
-              onPressed: () => unawaited(_showMonth(button)),
-            ),
+            builder: (button) {
+              _monthButton = button;
+              return _MonthButton(
+                label: SidebarTimestamp.shortMonth(shown),
+                spoken: SidebarTimestamp.monthName(shown),
+                open: _monthOpen,
+                onPressed: () => unawaited(_showMonth(button)),
+              );
+            },
           ),
           const CapsuleDivider(),
           arrow(
@@ -1242,33 +1277,42 @@ class _DayNavigatorState extends State<DayNavigator> {
       ),
     );
 
-    final capsule = ChromeCapsule(
-      role: _open ? CapsuleRole.raised : CapsuleRole.group,
-      child: AnimatedSize(
-        duration: still
-            ? Duration.zero
-            : _open
-            ? DayNavigator.grow
-            : DayNavigator.shrink,
-        reverseDuration: still ? Duration.zero : DayNavigator.shrink,
-        curve: _open ? Curves.easeOutBack : Curves.easeInCubic,
-        alignment: Alignment.centerRight,
-        clipBehavior: Clip.hardEdge,
-        child: AnimatedSwitcher(
-          duration: _open ? DayNavigator.grow : DayNavigator.shrink,
-          layoutBuilder: (current, previous) => Stack(
+    // In a folded row the date is the day alone, inside the actions'
+    // capsule, and grows leftwards within it.
+    final inline = RowFold.of(context);
+    final face = _open
+        ? KeyedSubtree(key: const ValueKey('open'), child: open)
+        : KeyedSubtree(
+            key: const ValueKey('rest'),
+            child: inline ? inlineDay() : restRow(),
+          );
+    // With less motion it changes at once: AnimatedSize can't run at zero.
+    final grown = still
+        ? face
+        : AnimatedSize(
+            duration: _open ? DayNavigator.grow : DayNavigator.shrink,
+            reverseDuration: DayNavigator.shrink,
+            curve: _open ? Curves.easeOutBack : Curves.easeInCubic,
             alignment: Alignment.centerRight,
-            clipBehavior: Clip.none,
-            children: [...previous, ?current],
-          ),
-          child: _open
-              ? KeyedSubtree(key: const ValueKey('open'), child: open)
-              : KeyedSubtree(key: const ValueKey('rest'), child: restRow()),
-        ),
-      ),
-    );
+            clipBehavior: Clip.hardEdge,
+            child: AnimatedSwitcher(
+              duration: _open ? DayNavigator.grow : DayNavigator.shrink,
+              layoutBuilder: (current, previous) => Stack(
+                alignment: Alignment.centerRight,
+                clipBehavior: Clip.none,
+                children: [...previous, ?current],
+              ),
+              child: face,
+            ),
+          );
+    final capsule = inline
+        ? grown
+        : ChromeCapsule(
+            role: _open ? CapsuleRole.raised : CapsuleRole.group,
+            child: grown,
+          );
 
-    return BackForwardArea(
+    Widget live(Widget face) => BackForwardArea(
       onStep: (step) {
         _step(step == BackForwardStep.back ? -1 : 1);
         return true;
@@ -1294,34 +1338,49 @@ class _DayNavigatorState extends State<DayNavigator> {
               _step(1);
               return KeyEventResult.handled;
             }
+            if (event is KeyDownEvent &&
+                [
+                  LogicalKeyboardKey.arrowDown,
+                  LogicalKeyboardKey.enter,
+                  LogicalKeyboardKey.space,
+                ].contains(event.logicalKey)) {
+              _setOpen(true);
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                if (_monthButton case final button? when button.mounted) {
+                  unawaited(_showMonth(button));
+                }
+              });
+              return KeyEventResult.handled;
+            }
             return KeyEventResult.ignored;
           },
-          child: _Overhang(
-            children: [
-              // Holds the date's place at rest, so the row never moves.
-              ExcludeSemantics(
-                child: ExcludeFocus(
-                  child: IgnorePointer(
-                    child: Opacity(
-                      opacity: 0,
-                      child: ChromeCapsule(child: restRow(live: false)),
-                    ),
-                  ),
-                ),
-              ),
-              Positioned(
-                top: 0,
-                right: 0,
-                child: MouseRegion(
-                  onEnter: (_) => _enter(),
-                  onExit: (_) => _exit(),
-                  child: capsule,
-                ),
-              ),
-            ],
+          child: MouseRegion(
+            onEnter: (_) => _enter(),
+            onExit: (_) => _exit(),
+            child: face,
           ),
         ),
       ),
+    );
+
+    if (inline) return live(capsule);
+    // Outermost, so a click on the open week left of the date's place
+    // still lands.
+    return _Overhang(
+      children: [
+        // Holds the date's place at rest, so the row never moves.
+        ExcludeSemantics(
+          child: ExcludeFocus(
+            child: IgnorePointer(
+              child: Opacity(
+                opacity: 0,
+                child: ChromeCapsule(child: restRow(live: false)),
+              ),
+            ),
+          ),
+        ),
+        Positioned(top: 0, right: 0, child: live(capsule)),
+      ],
     );
   }
 }

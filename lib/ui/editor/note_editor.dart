@@ -10710,8 +10710,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
                 return Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    if (_findOpen && underRow > 0)
-                      SizedBox(height: underRow),
+                    if (_findOpen && underRow > 0) SizedBox(height: underRow),
                     if (_findOpen)
                       NoteFindBar(
                         find: _find!,
