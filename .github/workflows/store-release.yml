@@ -442,6 +442,7 @@ jobs:
           cache: false
 
       - run: flutter pub get --enforce-lockfile
+        if: ${{ !inputs.android_promote_only }}
 
       # The NDK Flutter asks for, with retries, before Gradle fetches it once
       # with none (KAP-832).
