@@ -14,6 +14,9 @@ extension _AccountSection on _SettingsDialogState {
         AddOnsGroup(account: widget.account!),
       ],
       onSecurity: () => _openSubpage(_securityPage),
+      onLinkDevice: () => widget.asSheet
+          ? _openSheetSection(SettingsSection.linkDevice)
+          : _showSection(SettingsSection.linkDevice),
     ),
   ];
 

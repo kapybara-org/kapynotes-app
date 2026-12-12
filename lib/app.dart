@@ -43,6 +43,7 @@ import 'audio/voice_recording_controller.dart';
 import 'core/quick_capture.dart';
 import 'core/deep_links.dart';
 import 'core/system_contrast.dart';
+import 'core/system_transparency.dart';
 import 'core/theme.dart';
 import 'core/toast.dart';
 import 'core/window_material.dart';
@@ -458,6 +459,9 @@ class _KapyNotesAppState extends State<KapyNotesApp>
   /// accessibility features cannot say.
   final SystemContrast _systemContrast = SystemContrast();
 
+  /// Whether iOS asks for Reduce Transparency, which turns glass solid.
+  final SystemTransparency _systemTransparency = SystemTransparency();
+
   /// Reads the clock on each whole minute while At night is on.
   Timer? _nightTimer;
 
@@ -475,6 +479,7 @@ class _KapyNotesAppState extends State<KapyNotesApp>
     _applyWindowMaterial();
     widget.prefs.nightThemeListenable.addListener(_followNight);
     _followNight();
+    unawaited(_systemTransparency.start());
     unawaited(_systemContrast.start());
     RegionTime.current.addListener(_redrawTimes);
     unawaited(RegionTime.refresh());
@@ -998,6 +1003,7 @@ class _KapyNotesAppState extends State<KapyNotesApp>
     widget.prefs.nightThemeListenable.removeListener(_followNight);
     _nightTimer?.cancel();
     _systemContrast.dispose();
+    _systemTransparency.dispose();
     widget.updates?.onBeforeQuitForUpdate = null;
     _rateRefreshTimer?.cancel();
     _updateCheckTimer?.cancel();
@@ -1178,6 +1184,10 @@ class _KapyNotesAppState extends State<KapyNotesApp>
               );
             }
 
+            result = SystemTransparencyScope(
+              notifier: _systemTransparency,
+              child: result,
+            );
             result = JoiningScope(account: widget.account, child: result);
             if (widget.reminders case final reminders?) {
               result = ReminderScope(

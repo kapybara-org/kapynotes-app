@@ -27,6 +27,7 @@ import 'package:kapy_notes/sync/sync_state.dart';
 import 'package:kapy_notes/ui/billing/pro_sheet.dart';
 import 'package:kapy_notes/ui/compact_icon_button.dart';
 import 'package:kapy_notes/ui/editor/note_field.dart';
+import 'package:kapy_notes/ui/floating_glass.dart';
 import 'package:kapy_notes/ui/kapy_ai/kapy_ai_parts.dart' show kapyDeviceWord;
 import 'package:kapy_notes/ui/kapy_ai/kapy_ai_picker.dart';
 import 'package:kapy_notes/ui/kapy_ai/kapy_ai_panel.dart';
@@ -243,6 +244,45 @@ void main() {
         find.byType(SettingsDialog),
       );
       expect(settings.section, SettingsSection.account);
+    });
+
+    // KAP-859: the line naming the apps that answer without Pro has Connect,
+    // and it and Use your own account land on the app's row in Kapy AI.
+    testWidgets('Connect and Use your own account open Settings at Kapy AI, '
+        'on the app to connect', (tester) async {
+      ai.accountList = const [
+        KapyAccountState(
+          kind: KapyAccountKind.codex,
+          status: KapyAccountStatus.notConnected,
+        ),
+        KapyAccountState(
+          kind: KapyAccountKind.openRouter,
+          status: KapyAccountStatus.notConnected,
+        ),
+      ];
+      final notice = await lockedCard(tester);
+      for (final button in [
+        find.byKey(const ValueKey('kapy-ai-connect')),
+        find.descendant(
+          of: notice,
+          matching: find.text('Use your own account'),
+        ),
+      ]) {
+        await tester.tap(button);
+        await tester.pumpAndSettle();
+        final settings = tester.widget<SettingsDialog>(
+          find.byType(SettingsDialog),
+        );
+        expect(settings.section, SettingsSection.kapyAi);
+        expect(settings.reveal, kapyAccountRowId(KapyAccountKind.codex));
+        expect(
+          find.byKey(ValueKey(kapyAccountRowId(KapyAccountKind.codex))),
+          findsOneWidget,
+        );
+        await tester.tapAt(const Offset(4, 4));
+        await tester.pumpAndSettle();
+        expect(find.byType(SettingsDialog), findsNothing);
+      }
     });
 
     testWidgets('Upgrade opens the Pro sheet', (tester) async {
@@ -2970,11 +3010,11 @@ void main() {
       );
       expect(
         tester
-            .widget<Material>(
-              find.descendant(of: plus, matching: find.byType(Material)).first,
+            .widget<FloatingGlass>(
+              find.descendant(of: plus, matching: find.byType(FloatingGlass)),
             )
-            .color,
-        tester.element(plus).palette.accentFill,
+            .role,
+        GlassRole.accent,
       );
 
       ai.calls.clear();
@@ -3039,8 +3079,13 @@ void main() {
       final settings = tester.widget<SettingsDialog>(
         find.byType(SettingsDialog),
       );
-      expect(settings.section, SettingsSection.voice);
+      expect(settings.section, SettingsSection.kapyAi);
       expect(settings.reveal, kapyAccountRowId(KapyAccountKind.openRouter));
+      expect(
+        find.byKey(ValueKey(kapyAccountRowId(KapyAccountKind.openRouter))),
+        findsOneWidget,
+        reason: 'the row is in the section it opens (KAP-859)',
+      );
     });
 
     testWidgets('S on it opens Settings', (tester) async {

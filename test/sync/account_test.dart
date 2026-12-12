@@ -7,8 +7,10 @@ import 'package:http/testing.dart';
 import 'package:kapy_notes/billing/billing.dart';
 import 'package:kapy_notes/data/blob_store.dart';
 import 'package:kapy_notes/data/local_store.dart';
+import 'package:kapy_notes/data/note.dart';
 import 'package:kapy_notes/data/note_attachment.dart';
 import 'package:kapy_notes/data/notes_store.dart';
+import 'package:kapy_notes/data/onboarding.dart';
 import 'package:kapy_notes/data/tags.dart';
 import 'package:kapy_notes/data/task_library.dart';
 import 'package:kapy_notes/speech/speech_api.dart';
@@ -835,5 +837,87 @@ void main() {
     expect(second.account.state, AccountState.signedOut);
     expect(server.deleted, isTrue);
     second.dispose();
+  });
+
+  group('the welcome note is for somebody starting', () {
+    List<Note> welcomes(Iterable<Note> notes) =>
+        notes.where(Onboarding.isUntouchedWelcome).toList();
+
+    /// The first launch on a new install, before anybody signs in.
+    Future<Note> firstLaunch(Device d) async {
+      await d.boot();
+      final welcome = Onboarding(d.store).seedWelcomeNote(d.notes);
+      expect(welcome, isNotNull);
+      return welcome!;
+    }
+
+    /// Somebody new: their first device, their welcome note, one note of
+    /// their own, all on the server.
+    Future<Note> newAccount() async {
+      final first = Device(server);
+      final welcome = await firstLaunch(first);
+      await first.account.signIn(email: 'a@b.co', password: 'x');
+      await first.account.createPassphrase('a good passphrase');
+      final own = first.notes.create(body: 'Written on the first device');
+      await first.account.sync!.syncNow();
+      await until(
+        () =>
+            server.rows.containsKey(welcome.id) &&
+            server.rows.containsKey(own.id),
+        reason: 'the first device never sent its notes',
+      );
+      first.dispose();
+      return welcome;
+    }
+
+    test('a new account keeps its welcome note and sends it up', () async {
+      final welcome = await newAccount();
+
+      expect(server.rows[welcome.id]!.isTombstone, isFalse);
+    });
+
+    test('a second device signed in by email code drops its own copy '
+        'and never sends it', () async {
+      final first = await newAccount();
+
+      final second = Device(server);
+      final own = await firstLaunch(second);
+      await second.account.sendCode('a@b.co');
+      await second.account.signInWithCode(email: 'a@b.co', code: '123456');
+      expect(await second.account.unlock('a good passphrase'), isTrue);
+      await until(
+        () => second.notes.notes.any(
+          (note) => note.body == 'Written on the first device',
+        ),
+        reason: 'the account never came down',
+      );
+      await settle(server);
+
+      expect(second.notes.byId(own.id), isNull);
+      expect(welcomes(second.notes.notes).map((note) => note.id), [first.id]);
+      expect(second.notes.trashedNotes, isEmpty);
+      expect(server.rows.keys, isNot(contains(own.id)));
+      second.dispose();
+    });
+
+    test(
+      'a copy typed into before signing in is theirs, and goes up',
+      () async {
+        await newAccount();
+
+        final second = Device(server);
+        final own = await firstLaunch(second);
+        second.notes.updateBody(own.id, '${own.body}My own line');
+        await second.account.signIn(email: 'a@b.co', password: 'x');
+        expect(await second.account.unlock('a good passphrase'), isTrue);
+        await until(
+          () => server.rows.containsKey(own.id),
+          reason: 'the edited note never went up',
+        );
+
+        expect(second.notes.byId(own.id)!.body, endsWith('My own line'));
+        second.dispose();
+      },
+    );
   });
 }

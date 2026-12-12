@@ -101,6 +101,7 @@ import 'package:kapy_notes/ui/notes_list.dart';
 import 'package:kapy_notes/ui/sidebar.dart';
 import 'package:kapy_notes/ui/sidebar_days.dart';
 import 'package:kapy_notes/ui/back_forward.dart';
+import 'package:kapy_notes/ui/floating_glass.dart';
 import 'package:kapy_notes/ui/folders_ui.dart' show FolderPage, FoldersTab;
 import 'package:kapy_notes/ui/recaps/recap_rail.dart';
 import 'package:kapy_notes/ui/sidebar_timestamp.dart';
@@ -6854,10 +6855,10 @@ void main() {
       // and October is folded into a card under the year's.
       expect(headings(tester), [
         'Today',
-        'Earlier in November',
+        'November 2026',
         'Wed 18',
         'Tue 17',
-        'Earlier in 2026',
+        'Earlier this year',
         'October',
       ]);
       expect(find.text('October plan'), findsNothing);
@@ -7030,9 +7031,9 @@ void main() {
       await tester.pumpAndSettle();
       expect(headings(tester), [
         'Today',
-        'Earlier in November',
+        'November 2026',
         'Tue 17',
-        'Earlier in 2026',
+        'Earlier this year',
         'October',
       ]);
       expect(lit(tester), isEmpty);
@@ -8267,10 +8268,10 @@ void main() {
 
         expect(headings(tester), [
           'Today',
-          'Earlier in November',
+          'November 2026',
           'Wed 18',
           'Tue 17',
-          'Earlier in 2026',
+          'Earlier this year',
           'October',
         ]);
         // October's note is under its folded month.
@@ -13768,7 +13769,7 @@ void main() {
       }
       expect(
         tester.getSize(find.byKey(const ValueKey('phone-new'))),
-        const Size(58, 58),
+        const Size(62, 62),
       );
 
       await openPhoneDrawings(tester);
@@ -14536,7 +14537,18 @@ void main() {
         ),
         findsOneWidget,
       );
-      expect(find.byTooltip('1-day writing streak'), findsOneWidget);
+      // KAP-859: a tap opens the streak card, so a phone names the streak to
+      // a screen reader rather than in a tooltip.
+      final semantics = tester.ensureSemantics();
+      expect(
+        tester.getSemantics(streak),
+        isSemantics(
+          label: '1-day writing streak',
+          isButton: true,
+          hasTapAction: true,
+        ),
+      );
+      semantics.dispose();
       final circle = find.descendant(
         of: avatar,
         matching: find.byKey(const ValueKey('account-circle')),
@@ -14978,6 +14990,10 @@ void main() {
         final scrolled = list().pixels;
         expect(scrolled, greaterThan(0));
 
+        // Scrolling down shrank the bar to Notes; a tap brings its tabs back.
+        await tester.tap(find.byKey(const ValueKey('phone-bar-shrunk')));
+        await tester.pumpAndSettle();
+        expect(list().pixels, scrolled);
         await tester.tap(barTasks);
         await tester.pumpAndSettle();
         await tester.tap(barNotes);
@@ -15389,6 +15405,14 @@ void main() {
             if (opener == 'tasks-note-picker') {
               await tester.tap(find.byKey(const ValueKey('phone-new')));
               await tester.pumpAndSettle();
+              // With no keyboard to dock over, the add row sits clear of
+              // the floating bar and its +.
+              expect(
+                tester.getRect(find.byKey(ValueKey(opener))).bottom,
+                lessThanOrEqualTo(
+                  tester.getRect(find.byKey(const ValueKey('phone-new'))).top,
+                ),
+              );
             }
             await tester.tap(find.byKey(ValueKey(opener)));
             await tester.pumpAndSettle();
@@ -15496,6 +15520,11 @@ void main() {
             final scrolled = list().pixels;
             expect(scrolled, greaterThan(0));
 
+            // Scrolling down shrank the bar; a tap brings its tabs back
+            // where they were.
+            await tester.tap(find.byKey(const ValueKey('phone-bar-shrunk')));
+            await tester.pumpAndSettle();
+            expect(list().pixels, scrolled);
             await tester.tap(barTasks);
             await tester.pump();
             await tester.pump(const Duration(milliseconds: 100));
@@ -16978,11 +17007,14 @@ void main() {
         );
         expect(
           tester
-              .widget<Material>(
-                find.descendant(of: close, matching: find.byType(Material)),
+              .widget<FloatingGlass>(
+                find.descendant(
+                  of: close,
+                  matching: find.byType(FloatingGlass),
+                ),
               )
-              .color,
-          tester.element(plus).palette.accentFill,
+              .role,
+          GlassRole.accent,
         );
         expect(
           tester.getRect(menu).bottom,

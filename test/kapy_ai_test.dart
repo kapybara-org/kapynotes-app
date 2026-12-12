@@ -2297,6 +2297,11 @@ void main() {
           );
           expect(tester.widget<Text>(line).data, said);
           expect(
+            find.byKey(const ValueKey('kapy-ai-connect')),
+            said.contains('Connect') ? findsOneWidget : findsNothing,
+            reason: 'Connect only where an app is still to connect (KAP-859)',
+          );
+          expect(
             tester.getRect(line).bottom,
             lessThan(
               tester.getRect(find.byKey(const ValueKey('kapy-ai-notice'))).top,
@@ -2327,6 +2332,44 @@ void main() {
           ai: FakeKapyAi(accountList: [codex]),
         );
         expect(line, findsNothing, reason: 'no way to sign in in this build');
+      });
+
+      testWidgets('signed out: Connect opens where the app is connected', (
+        tester,
+      ) async {
+        var managed = 0;
+        await hold(
+          tester,
+          const KapyCloudLocked(signIn: true, upgrade: true),
+          ai: FakeKapyAi(
+            accountList: const [
+              KapyAccountState(
+                kind: KapyAccountKind.codex,
+                status: KapyAccountStatus.notConnected,
+              ),
+            ],
+          ),
+          onManage: () => managed++,
+          onSignIn: () {},
+          onUpgrade: () {},
+        );
+        final connect = find.byKey(const ValueKey('kapy-ai-connect'));
+        expect(
+          tester.getRect(connect).top,
+          greaterThanOrEqualTo(
+            tester
+                .getRect(find.byKey(const ValueKey('kapy-ai-signed-out-line')))
+                .bottom,
+          ),
+        );
+        expect(
+          tester.getRect(connect).bottom,
+          lessThan(
+            tester.getRect(find.byKey(const ValueKey('kapy-ai-notice'))).top,
+          ),
+        );
+        await tester.tap(connect);
+        expect(managed, 1);
       });
 
       testWidgets('signed in without Pro: Upgrade and their own account', (

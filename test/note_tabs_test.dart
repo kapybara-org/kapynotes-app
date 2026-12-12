@@ -170,6 +170,68 @@ void main() {
     semantics.dispose();
   });
 
+  // KAP-859: "· Pinned" never takes a tab's room. Short of room, it is a
+  // small pin after the title, before any tab folds away; a day stays words.
+  testWidgets('short of room, "· Pinned" is a pin after the title', (
+    tester,
+  ) async {
+    final semantics = tester.ensureSemantics();
+    const tabs = [
+      NoteTab(
+        id: 't0',
+        title: 'Groceries',
+        icon: KapyIcons.noteOutlined,
+        listedUnder: NoteTab.pinnedPlace,
+      ),
+      NoteTab(
+        id: 't1',
+        title: 'Q4',
+        icon: KapyIcons.noteOutlined,
+        listedUnder: 'Fri 4',
+      ),
+      NoteTab(id: 't2', title: 'Tea', icon: KapyIcons.noteOutlined),
+    ];
+    final words = find.byKey(const ValueKey('tab-day-t0'));
+    final pin = find.byKey(const ValueKey('tab-pinned-t0'));
+
+    await pumpRow(tester, tabs);
+    expect(tester.widget<Text>(words).data, ' · Pinned');
+    expect(pin, findsNothing);
+
+    await pumpRow(tester, tabs, width: 400);
+    expect(words, findsNothing);
+    expect(pin, findsOneWidget);
+    expect(tester.getSize(pin).width, lessThanOrEqualTo(16));
+    final title = find.descendant(
+      of: tab('t0'),
+      matching: find.text('Groceries'),
+    );
+    expect(
+      tester.getRect(pin).left,
+      greaterThanOrEqualTo(tester.getRect(title).right),
+    );
+    expect(
+      tester.getRect(pin).right,
+      lessThanOrEqualTo(
+        tester.getRect(find.byKey(const ValueKey('close-tab-t0'))).left,
+      ),
+    );
+    expect(find.byTooltip('Pinned'), findsOneWidget);
+    expect(
+      tester.getSemantics(tab('t0')),
+      isSemantics(label: 'Groceries, Pinned'),
+    );
+    for (final id in ['t0', 't1', 't2']) {
+      expect(tab(id), findsOneWidget, reason: 'the pin gives back the room');
+    }
+    expect(
+      tester.widget<Text>(find.byKey(const ValueKey('tab-day-t1'))).data,
+      ' · Fri 4',
+      reason: 'a day has no pin to stand for it',
+    );
+    semantics.dispose();
+  });
+
   testWidgets('tabs are 2 apart, each × is a target of 24 or more, and a '
       'long title stops at the widest a title gets, with all of it on '
       'hover (KAP-433)', (tester) async {
