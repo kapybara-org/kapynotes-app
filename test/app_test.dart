@@ -98,6 +98,7 @@ import 'package:kapy_notes/ui/notes_list.dart';
 import 'package:kapy_notes/ui/sidebar.dart';
 import 'package:kapy_notes/ui/sidebar_days.dart';
 import 'package:kapy_notes/ui/back_forward.dart';
+import 'package:kapy_notes/ui/floating_glass.dart';
 import 'package:kapy_notes/ui/folders_ui.dart' show FolderPage, FoldersTab;
 import 'package:kapy_notes/ui/recaps/recap_rail.dart';
 import 'package:kapy_notes/ui/sidebar_timestamp.dart';
@@ -13655,7 +13656,7 @@ void main() {
       }
       expect(
         tester.getSize(find.byKey(const ValueKey('phone-new'))),
-        const Size(58, 58),
+        const Size(62, 62),
       );
 
       await openPhoneDrawings(tester);
@@ -14876,6 +14877,10 @@ void main() {
         final scrolled = list().pixels;
         expect(scrolled, greaterThan(0));
 
+        // Scrolling down shrank the bar to Notes; a tap brings its tabs back.
+        await tester.tap(find.byKey(const ValueKey('phone-bar-shrunk')));
+        await tester.pumpAndSettle();
+        expect(list().pixels, scrolled);
         await tester.tap(barTasks);
         await tester.pumpAndSettle();
         await tester.tap(barNotes);
@@ -15288,7 +15293,21 @@ void main() {
               await tester.tap(find.byKey(const ValueKey('phone-new')));
               await tester.pumpAndSettle();
             }
-            await tester.tap(find.byKey(ValueKey(opener)));
+            // With no keyboard to lift it, the composer's row sits under
+            // the floating bar here, so the chooser is pressed where it
+            // shows between the bar and the +.
+            final at = find.byKey(ValueKey(opener));
+            await tester.tapAt(
+              opener == 'tasks-note-picker'
+                  ? Offset(
+                      tester
+                              .getRect(find.byKey(const ValueKey('phone-bar')))
+                              .right +
+                          4,
+                      tester.getCenter(at).dy,
+                    )
+                  : tester.getCenter(at),
+            );
             await tester.pumpAndSettle();
             final items = find.byWidgetPredicate(
               (widget) => widget is PopupMenuItem,
@@ -15394,6 +15413,11 @@ void main() {
             final scrolled = list().pixels;
             expect(scrolled, greaterThan(0));
 
+            // Scrolling down shrank the bar; a tap brings its tabs back
+            // where they were.
+            await tester.tap(find.byKey(const ValueKey('phone-bar-shrunk')));
+            await tester.pumpAndSettle();
+            expect(list().pixels, scrolled);
             await tester.tap(barTasks);
             await tester.pump();
             await tester.pump(const Duration(milliseconds: 100));
@@ -16876,11 +16900,14 @@ void main() {
         );
         expect(
           tester
-              .widget<Material>(
-                find.descendant(of: close, matching: find.byType(Material)),
+              .widget<FloatingGlass>(
+                find.descendant(
+                  of: close,
+                  matching: find.byType(FloatingGlass),
+                ),
               )
-              .color,
-          tester.element(plus).palette.accentFill,
+              .role,
+          GlassRole.accent,
         );
         expect(
           tester.getRect(menu).bottom,
