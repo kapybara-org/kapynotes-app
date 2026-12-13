@@ -272,6 +272,41 @@ void main() {
     expect(service.canUndo(entry), isFalse);
   });
 
+  test(
+    'a change taken just as a live call used the last slot still shows',
+    () async {
+      await web.wait(
+        waitingCall('append_to_note', {'id': f.plain, 'text': 'late'}),
+      );
+      web.beforeTake = () async {
+        for (var i = 0; i < 30; i++) {
+          web.socket.receive({
+            't': 'call',
+            'id': 'live$i',
+            'grant': 'g1',
+            'client': 'ChatGPT',
+            'host': 'chatgpt.com',
+            'level': 'change',
+            'name': 'append_to_note',
+            'args': {'id': f.plain, 'text': 'live'},
+          });
+        }
+        await pumpEventQueue();
+      };
+      await service.setWebEnabled(true);
+      web.socket.receive({'t': 'ready'});
+      await catchUp();
+      await service.applyWaiting();
+      expect(f.notes.byId(f.plain)!.body, isNot(contains('late')));
+      expect(web.taken, hasLength(1));
+      expect(
+        service.activity.first.text,
+        'Couldn’t make a change it asked for',
+      );
+      expect(service.activity.first.refused, isTrue);
+    },
+  );
+
   test('past the limit on changes a minute, the rest wait', () async {
     for (var i = 0; i < 35; i++) {
       await web.wait(

@@ -474,7 +474,16 @@ class McpService extends ChangeNotifier {
     final noteId = call['note'] as String?;
     return () async {
       _webNames[client] = grant.client;
-      await _server.runTool(client, name, args, level, noteId: noteId);
+      final answer = await _server.runTool(
+        client,
+        name,
+        args,
+        level,
+        noteId: noteId,
+      );
+      if (answer == null) {
+        await refused(grant.client, 'Couldn’t make a change it asked for');
+      }
     };
   }
 

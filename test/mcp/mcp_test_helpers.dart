@@ -169,6 +169,9 @@ class FakeWebApi implements McpWebApi {
 
   /// Whether the server can be reached to take a change.
   var takeFails = false;
+
+  /// Runs while a take is on its way, as other calls may.
+  Future<void> Function()? beforeTake;
   var claims = 0;
 
   /// The account's identity keypair, once unlocked.
@@ -183,6 +186,7 @@ class FakeWebApi implements McpWebApi {
   @override
   Future<List<String>> takeWaiting(List<String> ids) async {
     if (takeFails) throw Exception('offline');
+    await beforeTake?.call();
     final mine = [
       for (final id in ids)
         if (!lost.contains(id) && waiting.any((change) => change.id == id)) id,
