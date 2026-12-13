@@ -5,6 +5,7 @@ import 'package:kapy_notes/core/region_time.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/data/task_repeat.dart';
 import 'package:kapy_notes/ui/reminders/reminder_notices.dart';
+import 'package:kapy_notes/ui/floating_glass.dart';
 import 'package:kapy_notes/ui/reminders/when_picker.dart';
 import 'package:kapy_notes/ui/settings_rows.dart';
 import 'package:material_ui/material_ui.dart';
@@ -679,19 +680,20 @@ void main() {
     }, variant: desktop);
 
     for (final dark in [true, false]) {
-      testWidgets('is F08\'s popover: 316 wide on the flat menu surface '
+      testWidgets('is M4\'s popover: 356 wide on thick glass, solid off '
+          'macOS 26, with 32 chips and buttons '
           '(${dark ? 'dark' : 'light'})', (tester) async {
         await pumpWhen(tester, phone: false, dark: dark);
-        final palette = paletteOf(tester);
         final popover = find.byKey(const ValueKey('when-popover'));
-        final decoration =
-            tester.widget<Container>(popover).decoration! as BoxDecoration;
-        expect(decoration.color, palette.cardBackground);
-        expect(tester.getSize(popover).width, 316);
+        final glass = tester.widget<FloatingGlass>(popover);
+        expect(glass.role, GlassRole.thick);
+        expect(glass.look, GlassLook.solid);
+        expect(glass.radius, 20);
+        expect(tester.getSize(popover).width, 356);
         expect(find.text('Type 9 or 19:30'), findsOneWidget);
         expect(find.byKey(other), findsNothing);
-        expect(tester.getSize(find.byKey(time(540))).height, 30);
-        expect(tester.getSize(find.byKey(saveButton)).height, 30);
+        expect(tester.getSize(find.byKey(time(540))).height, 32);
+        expect(tester.getSize(find.byKey(saveButton)).height, 32);
       }, variant: desktop);
     }
 

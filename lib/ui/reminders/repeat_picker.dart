@@ -4,6 +4,7 @@ import '../../core/theme.dart';
 import '../../data/task_repeat.dart';
 import '../context_menu.dart';
 import '../day_strip.dart';
+import '../floating_glass.dart';
 import '../tag_ui.dart' show PopoverAtPoint;
 import '../settings_rows.dart';
 import 'reminder_time.dart';
@@ -223,9 +224,8 @@ class RepeatList extends StatelessWidget {
 }
 
 /// Opens Repeat's menu under [anchor], on a desktop: the choices with a
-/// tick on the one chosen, and Custom… after a hairline, on When's own
-/// fill so nothing under it shows through. Returns the key of the line
-/// picked: a choice's, or 'custom'.
+/// tick on the one chosen, and Custom… after a hairline, on the same glass
+/// as When. Returns the key of the line picked: a choice's, or 'custom'.
 Future<String?> showRepeatMenu(
   BuildContext context, {
   required Rect anchor,
@@ -283,29 +283,24 @@ Future<String?> showRepeatMenu(
         delegate: PopoverAtPoint(anchor.bottomLeft + const Offset(0, 4)),
         child: Material(
           type: MaterialType.transparency,
-          child: Container(
+          child: FloatingGlass(
             key: const ValueKey('repeat-menu'),
-            width: 232,
-            padding: const EdgeInsets.all(4),
-            decoration: BoxDecoration(
-              color: palette.cardBackground,
-              borderRadius: BorderRadius.circular(AppRadii.surface),
-              border: Border.all(
-                color: palette.brightness == Brightness.dark
-                    ? palette.pageBorder
-                    : palette.separator,
-                strokeAlign: BorderSide.strokeAlignOutside,
+            role: GlassRole.thick,
+            look: GlassLook.of(route),
+            radius: AppRadii.menu,
+            child: Container(
+              width: 232,
+              padding: const EdgeInsets.all(4),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (final choice in repeatChoices(day, weekStart: weekStart))
+                    item(choice.key, choice.label, preset?.key == choice.key),
+                  Divider(height: 9, thickness: 0.5, color: palette.separator),
+                  item('custom', 'Custom…', custom),
+                ],
               ),
-            ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                for (final choice in repeatChoices(day, weekStart: weekStart))
-                  item(choice.key, choice.label, preset?.key == choice.key),
-                Divider(height: 9, thickness: 0.5, color: palette.separator),
-                item('custom', 'Custom…', custom),
-              ],
             ),
           ),
         ),

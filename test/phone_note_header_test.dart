@@ -50,8 +50,6 @@ void main() {
                     onWeekToggled: () => calls.add('week'),
                     week: DayStrip(
                       regular: regular,
-                      phone: !regular,
-                      place: (_, week) => week!,
                       today: today,
                       picked: today,
                       onPick: (_, _) {},

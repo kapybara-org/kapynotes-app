@@ -53,7 +53,7 @@ import '../../data/shortcut_prefs.dart';
 import '../compact_icon_button.dart';
 import '../focus_ring.dart';
 import '../notebook_paper.dart';
-import '../page_toolbar.dart' show NotePathLine, PagePlace;
+import '../page_toolbar.dart' show NotePathLine, PagePlace, RowInset;
 import '../page_turn.dart' show HiddenWhileTurning, PageTurn;
 import '../celebrate.dart';
 import '../kapy_cursor_peek.dart';
@@ -541,6 +541,9 @@ class NoteEditor extends StatefulWidget {
 }
 
 class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
+  /// Between the window's toolbar row and the first line under it.
+  static const double _rowGap = 12;
+
   static const _pasteAsPlainTextLabel = 'Paste plain text';
 
   /// The first retry waits well past the 100 ms or so an IME that took the
@@ -10214,6 +10217,13 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     // A phone on its side, with the keyboard up, has no room to spare: the
     // lines take the padding rather than being pushed out of sight.
     if (widget.cramped) basePadding = basePadding.copyWith(top: 0, bottom: 0);
+    // Under the window's toolbar row the words start 12 below it and slide
+    // under it as the note scrolls; with the find bar open, the bar and the
+    // note stand below the row.
+    final underRow = widget.phone ? 0.0 : RowInset.of(context);
+    if (underRow > 0 && !_findOpen) {
+      basePadding = basePadding.copyWith(top: underRow + _rowGap);
+    }
     final noteFolders = EditorMetrics.page || widget.phone
         ? NoteFolders.maybeOf(context)
         : null;
@@ -10804,6 +10814,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
                 return Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
+                    if (_findOpen && underRow > 0) SizedBox(height: underRow),
                     if (_findOpen)
                       NoteFindBar(
                         find: _find!,

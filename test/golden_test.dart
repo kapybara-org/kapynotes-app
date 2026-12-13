@@ -2,7 +2,8 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:flutter/gestures.dart' show PointerDeviceKind, kSecondaryButton;
+import 'package:flutter/gestures.dart'
+    show PointerDeviceKind, PointerScrollEvent, kSecondaryButton;
 import 'package:flutter/services.dart'
     show LogicalKeyboardKey, MethodCall, StandardMethodCodec;
 import 'package:image/image.dart' as img;
@@ -43,12 +44,14 @@ import 'package:kapy_notes/data/blob_store.dart';
 import 'package:kapy_notes/images/note_image_provider.dart';
 import 'package:kapy_notes/ui/app_logo.dart';
 import 'package:kapy_notes/ui/editor/note_editor.dart';
+import 'package:kapy_notes/ui/reminders/when_picker.dart' show WhenFor;
+import 'package:kapy_notes/ui/reminders/when_route.dart' show showWhen;
 import 'package:kapy_notes/ui/note_tabs.dart' show NoteTabRow;
 import 'package:kapy_notes/ui/notes_list.dart' show PhoneCardFace;
 import 'package:kapy_notes/ui/sidebar.dart' show NoteRow, Sidebar;
 import 'package:package_info_plus/package_info_plus.dart';
 
-import 'app_test.dart' show MemoryStore, openNoteBody;
+import 'app_test.dart' show MemoryStore, openDayMonth, openNoteBody, pickDay;
 import 'billing/billing_fakes.dart';
 import 'fake_kapy_ai.dart';
 import 'calendar/calendar_fakes.dart';
@@ -896,6 +899,51 @@ void main() {
     );
   });
 
+  // A window short of room for "Update and restart" beside a whole tab:
+  // Update keeps its button as the icon alone (KAPY-35's step 1).
+  testWidgets('desktop dark, update ready, icon', (tester) async {
+    await pumpForGolden(
+      tester,
+      size: const Size(980, 520),
+      brightness: Brightness.dark,
+      updateReady: true,
+    );
+    final restart = find.byKey(const ValueKey('toolbar-update-restart'));
+    expect(tester.getSize(restart), const Size.square(28));
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('page-actions')),
+        matching: find.byKey(const ValueKey('day-strip-date')),
+      ),
+      findsNothing,
+    );
+    await expectLater(
+      find.byType(KapyNotesApp),
+      matchesGoldenFile('goldens/desktop_dark_update_icon.png'),
+    );
+  });
+
+  // Too narrow for its button beside the tab and the actions, Update moves
+  // to the top of More, with a dot on ⋮ (KAPY-35's step 4).
+  testWidgets('desktop dark, update ready, in More', (tester) async {
+    await pumpForGolden(
+      tester,
+      size: const Size(760, 520),
+      brightness: Brightness.dark,
+      updateReady: true,
+    );
+    expect(
+      find.byKey(const ValueKey('page-more-update-dot')),
+      findsOneWidget,
+    );
+    await tester.tap(find.byKey(const ValueKey('page-more')));
+    await tester.pumpAndSettle();
+    await expectLater(
+      find.byType(KapyNotesApp),
+      matchesGoldenFile('goldens/desktop_dark_update_in_more.png'),
+    );
+  });
+
   testWidgets('desktop dark note actions', (tester) async {
     await pumpForGolden(
       tester,
@@ -1274,7 +1322,7 @@ void main() {
           withWeek: true,
           withDays: true,
         );
-        await tester.tap(find.byKey(const ValueKey('day-strip-2026-8-30')));
+        await pickDay(tester, DateTime(2026, 8, 30));
         await tester.pumpAndSettle();
         tester.view.physicalSize = Size(width, 800);
         await tester.pumpAndSettle();
@@ -1803,7 +1851,7 @@ void main() {
         withWeek: true,
         withDays: true,
       );
-      await tester.tap(find.byKey(const ValueKey('day-strip-2026-8-31')));
+      await pickDay(tester, DateTime(2026, 8, 31));
       await tester.pumpAndSettle();
       final listed = find.byWidgetPredicate(
         (widget) =>
@@ -1843,7 +1891,7 @@ void main() {
         brightness: brightness,
         withWeek: true,
       );
-      await tester.tap(find.byKey(const ValueKey('day-strip-2026-8-31')));
+      await pickDay(tester, DateTime(2026, 8, 31));
       await tester.pumpAndSettle();
       await expectLater(
         find.byType(KapyNotesApp),
@@ -1863,15 +1911,167 @@ void main() {
       brightness: Brightness.dark,
       withWeek: true,
     );
-    for (final key in ['day-strip-2026-8-31', 'day-strip-month']) {
-      await tester.tap(find.byKey(ValueKey(key)));
-      await tester.pumpAndSettle();
-    }
+    await pickDay(tester, DateTime(2026, 8, 31));
+    await openDayMonth(tester, DateTime(2026, 8, 31));
     await expectLater(
       find.byType(KapyNotesApp),
       matchesGoldenFile('goldens/desktop_dark_week_month_open.png'),
     );
   });
+
+  // Liquid Glass, the Final Mac set (M1): the window's one toolbar row of
+  // capsules beside the inset sidebar pane, at rest, with the day navigator
+  // grown out of the date, and folded once the page is scrolled down. Glass
+  // on macOS 26 and on an iPad with iPadOS 26, where a finger finds 44 pt
+  // targets; Increase Contrast's outlined row; and the solid row on Windows,
+  // with its own caption buttons at the far right, and on Linux, under the
+  // system's title bar.
+  for (final brightness in Brightness.values) {
+    final b = brightness.name;
+    for (final (device, platform, size) in const [
+      ('macos26', TargetPlatform.macOS, Size(1440, 900)),
+      ('ipad26', TargetPlatform.iOS, Size(1180, 820)),
+    ]) {
+      for (final state in ['rest', 'navigator', 'scrolled']) {
+        testWidgets('desktop $b glass row, $device, $state', (tester) async {
+          AppPlatform.debugAppleVersionOverride = 26;
+          addTearDown(() => AppPlatform.debugAppleVersionOverride = null);
+          await pumpForGolden(
+            tester,
+            size: size,
+            brightness: brightness,
+            withWeek: true,
+            platform: platform,
+          );
+          switch (state) {
+            case 'navigator':
+              await tester.tap(find.byKey(const ValueKey('day-strip-date')));
+              await tester.pumpAndSettle();
+              expect(
+                find.byKey(const ValueKey('day-strip-month')),
+                findsOneWidget,
+              );
+            case 'scrolled':
+              final page = tester.getCenter(
+                find.byKey(const ValueKey('page-pane')),
+              );
+              for (var step = 0; step < 6; step++) {
+                await tester.sendEventToBinding(
+                  PointerScrollEvent(
+                    position: page,
+                    kind: PointerDeviceKind.mouse,
+                    scrollDelta: const Offset(0, 80),
+                  ),
+                );
+                await tester.pump(const Duration(milliseconds: 50));
+              }
+              await tester.pumpAndSettle();
+              expect(
+                find.byKey(const ValueKey('note-tabs-folded')),
+                findsOneWidget,
+              );
+          }
+          await expectLater(
+            find.byType(KapyNotesApp),
+            matchesGoldenFile(
+              'goldens/desktop_${b}_glass_${device}_$state.png',
+            ),
+          );
+        });
+      }
+    }
+
+    // Final M2 and M4 on glass: Quick find over the page, and When over the
+    // note it reminds about.
+    testWidgets('desktop $b glass Quick find, macos26', (tester) async {
+      AppPlatform.debugAppleVersionOverride = 26;
+      addTearDown(() => AppPlatform.debugAppleVersionOverride = null);
+      await pumpForGolden(
+        tester,
+        size: const Size(1440, 900),
+        brightness: brightness,
+        withTasks: true,
+        platform: TargetPlatform.macOS,
+      );
+      await tester.tap(find.byKey(const ValueKey('sidebar-search-field')));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const ValueKey('command-menu-field')),
+        'lis',
+      );
+      await tester.pumpAndSettle();
+      await expectLater(
+        find.byType(KapyNotesApp),
+        matchesGoldenFile('goldens/desktop_${b}_glass_macos26_quick_find.png'),
+      );
+    });
+
+    testWidgets('desktop $b glass When, macos26', (tester) async {
+      AppPlatform.debugAppleVersionOverride = 26;
+      addTearDown(() => AppPlatform.debugAppleVersionOverride = null);
+      await pumpForGolden(
+        tester,
+        size: const Size(1100, 760),
+        brightness: brightness,
+        platform: TargetPlatform.macOS,
+      );
+      final editor = find.byType(NoteEditor);
+      unawaited(
+        showWhen(
+          tester.element(editor),
+          kind: WhenFor.note,
+          anchor: Rect.fromLTWH(tester.getCenter(editor).dx - 40, 60, 80, 28),
+          now: () => DateTime(2026, 9, 1, 15, 38),
+          onSave: (_) {},
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('when-popover')), findsOneWidget);
+      await expectLater(
+        find.byType(KapyNotesApp),
+        matchesGoldenFile('goldens/desktop_${b}_glass_macos26_when.png'),
+      );
+    });
+
+    testWidgets('desktop $b glass row, macos26, Increase Contrast', (
+      tester,
+    ) async {
+      AppPlatform.debugAppleVersionOverride = 26;
+      addTearDown(() => AppPlatform.debugAppleVersionOverride = null);
+      tester.platformDispatcher.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures(highContrast: true);
+      addTearDown(
+        tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+      );
+      await pumpForGolden(
+        tester,
+        size: const Size(1440, 900),
+        brightness: brightness,
+        withWeek: true,
+        platform: TargetPlatform.macOS,
+      );
+      await expectLater(
+        find.byType(KapyNotesApp),
+        matchesGoldenFile('goldens/desktop_${b}_glass_macos26_contrast.png'),
+      );
+    });
+
+    for (final platform in [TargetPlatform.windows, TargetPlatform.linux]) {
+      testWidgets('desktop $b row, ${platform.name}', (tester) async {
+        await pumpForGolden(
+          tester,
+          size: const Size(1440, 900),
+          brightness: brightness,
+          withWeek: true,
+          platform: platform,
+        );
+        await expectLater(
+          find.byType(KapyNotesApp),
+          matchesGoldenFile('goldens/desktop_${b}_row_${platform.name}.png'),
+        );
+      });
+    }
+  }
 
   Finder tabTitled(String title) =>
       find.descendant(of: find.byType(NoteTabRow), matching: find.text(title));
@@ -1880,7 +2080,7 @@ void main() {
   /// ideas, then Book ideas brought forward and Gym plan's tab pinned from
   /// its menu.
   Future<void> openThreePinGym(WidgetTester tester) async {
-    await tester.tap(find.byKey(const ValueKey('day-strip-2026-8-31')));
+    await pickDay(tester, DateTime(2026, 8, 31));
     await tester.pumpAndSettle();
     await tester.tap(tabTitled('Book ideas'));
     await tester.pumpAndSettle();
@@ -1940,12 +2140,14 @@ void main() {
       withWeek: true,
     );
     await openThreePinGym(tester);
-    tester.view.physicalSize = const Size(852, 800);
+    // Narrow enough that one tab folds into "+1 ⌄" beside the row's date
+    // and actions: the pinned one and the open one stay.
+    tester.view.physicalSize = const Size(1060, 800);
     await tester.pumpAndSettle();
     expect(tabTitled('Gym plan'), findsOneWidget);
     expect(tabTitled('Book ideas'), findsOneWidget);
     expect(tabTitled('Standup notes'), findsNothing);
-    expect(find.text('1 more'), findsOneWidget);
+    expect(tabTitled('+1'), findsOneWidget);
     await expectLater(
       find.byType(KapyNotesApp),
       matchesGoldenFile('goldens/desktop_dark_week_day_pinned_narrow.png'),
@@ -2668,8 +2870,8 @@ void main() {
           ('contrast', true, false),
         ]) {
           testWidgets('phone notes home, $look bar, $name', (tester) async {
-            AppPlatform.debugIOSVersionOverride = 26;
-            addTearDown(() => AppPlatform.debugIOSVersionOverride = null);
+            AppPlatform.debugAppleVersionOverride = 26;
+            addTearDown(() => AppPlatform.debugAppleVersionOverride = null);
             if (contrast) {
               tester.platformDispatcher.accessibilityFeaturesTestValue =
                   const FakeAccessibilityFeatures(highContrast: true);

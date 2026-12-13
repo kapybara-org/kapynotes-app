@@ -28,6 +28,10 @@ on:
         description: Test files to run, separated by spaces (empty runs the default files)
         type: string
         default: ''
+      profile:
+        description: Build in profile mode, for timings; a profile build takes no screenshots
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -64,6 +68,7 @@ jobs:
       - name: Integration tests on the Mac
         env:
           TESTS: ${{ inputs.tests }}
+          MAC_PROFILE: ${{ inputs.profile }}
           FLUTTER_XCODE_CODE_SIGN_IDENTITY: '-'
           FLUTTER_XCODE_CODE_SIGN_STYLE: Manual
           FLUTTER_XCODE_DEVELOPMENT_TEAM: ''
