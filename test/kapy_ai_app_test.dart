@@ -28,9 +28,12 @@ import 'package:kapy_notes/ui/billing/pro_sheet.dart';
 import 'package:kapy_notes/ui/compact_icon_button.dart';
 import 'package:kapy_notes/ui/editor/note_field.dart';
 import 'package:kapy_notes/ui/floating_glass.dart';
+import 'package:kapy_notes/ui/kapy_ai/kapy_ai_conversation.dart'
+    show KapyAiEmpty, KapySuggestion;
 import 'package:kapy_notes/ui/kapy_ai/kapy_ai_parts.dart' show kapyDeviceWord;
 import 'package:kapy_notes/ui/kapy_ai/kapy_ai_picker.dart';
 import 'package:kapy_notes/ui/kapy_ai/kapy_ai_panel.dart';
+import 'package:kapy_notes/ui/window_pane.dart';
 import 'package:kapy_notes/ui/kapy_ai/kapy_ai_settings.dart';
 import 'package:kapy_notes/ui/page_pane.dart';
 import 'package:kapy_notes/ui/phone_home_header.dart' show PhoneTitleBar;
@@ -747,6 +750,90 @@ void main() {
       }
     }
 
+    for (final sidebar in [false, true]) {
+      testWidgets('where it would leave the page a strip, it takes the whole '
+          "page, and Close is the way back (${sidebar ? 'with' : 'no'} notes "
+          'list)', (tester) async {
+        notes.create(body: 'Trip budget');
+        for (final width in [400.0, 520.0, 700.0]) {
+          await _pump(tester, size: Size(width, 700), sidebar: sidebar);
+          if (_panel.evaluate().isEmpty) await _toggleWithKeys(tester);
+          final dock = tester.getRect(find.byType(KapyAiDock));
+          final overlay = tester.getRect(
+            find.byKey(const ValueKey('kapy-ai-overlay')),
+          );
+          if (dock.width >= kapyAiTakesPageBelow) continue;
+          expect(
+            overlay.left - dock.left,
+            dock.right - overlay.right,
+            reason: 'over the whole page at $width',
+          );
+          expect(overlay.left - dock.left, lessThan(16), reason: 'at $width');
+          // What a new chat says reads as it does in the pane, centred.
+          final suggestion = tester.getRect(find.byType(KapySuggestion).first);
+          expect(
+            suggestion.width,
+            lessThanOrEqualTo(kapyAiPanelWidth - WindowPane.inset - 48),
+            reason: 'at $width',
+          );
+          expect(
+            suggestion.center.dx,
+            closeTo(tester.getCenter(find.byType(KapyAiEmpty)).dx, 1),
+            reason: 'at $width',
+          );
+        }
+        await tester.tap(find.byKey(const ValueKey('kapy-ai-close')).first);
+        await tester.pumpAndSettle();
+        expect(_panel, findsNothing);
+      });
+    }
+
+    testWidgets('over a page wide enough to read beside it, it keeps its '
+        'own width', (tester) async {
+      notes.create(body: 'Trip budget');
+      await _pump(tester, size: const Size(1100, 760));
+      await tester.tap(_button);
+      await tester.pumpAndSettle();
+      final dock = tester.getRect(find.byType(KapyAiDock));
+      expect(dock.width, greaterThanOrEqualTo(kapyAiTakesPageBelow));
+      expect(
+        tester.getRect(find.byKey(const ValueKey('kapy-ai-overlay'))).width,
+        kapyAiPanelWidth - WindowPane.inset,
+      );
+    });
+
+    testWidgets("the pane's header leads with the toolbar button's mark, "
+        'and its composer floats on glass', (tester) async {
+      notes.create(body: 'Trip budget');
+      await _pump(tester);
+      await tester.tap(_button);
+      await tester.pumpAndSettle();
+      final mark = tester.widget<KapyIcon>(
+        find.descendant(
+          of: _panel,
+          matching: find.byKey(const ValueKey('kapy-ai-mark')),
+        ),
+      );
+      final button = tester.widget<KapyIcon>(
+        find.descendant(of: _button, matching: find.byType(KapyIcon)).first,
+      );
+      expect(mark.icon, button.icon);
+      expect(
+        tester.getRect(find.byKey(const ValueKey('kapy-ai-mark'))).right,
+        lessThan(
+          tester
+              .getRect(
+                find.descendant(of: _panel, matching: find.text('Kapy AI')),
+              )
+              .left,
+        ),
+      );
+      expect(
+        tester.widget(find.byKey(const ValueKey('kapy-ai-composer-card'))),
+        isA<FloatingGlass>(),
+      );
+    });
+
     testWidgets('a narrow window has it over the page, not beside it', (
       tester,
     ) async {
@@ -930,7 +1017,7 @@ void main() {
           hairline(tester),
           Border(
             bottom: BorderSide(
-              color: tester.element(chats).palette.pageBorder,
+              color: tester.element(chats).palette.separator,
               width: 1 / tester.view.devicePixelRatio,
             ),
           ),

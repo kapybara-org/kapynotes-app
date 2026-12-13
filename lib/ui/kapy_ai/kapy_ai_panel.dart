@@ -1,4 +1,5 @@
 import '../back_forward.dart';
+import '../floating_glass.dart';
 
 import 'dart:async';
 import 'dart:math' as math;
@@ -21,6 +22,7 @@ import '../editor/editor_context_menu.dart';
 import '../editor_panes.dart' show NoteDragData;
 import '../regular_width.dart';
 import '../side_panel.dart';
+import '../window_pane.dart';
 import '../touch_reach.dart';
 import 'kapy_ai_chats.dart';
 import 'kapy_ai_conversation.dart';
@@ -175,12 +177,18 @@ class KapyAiPanelController extends ChangeNotifier {
   }
 }
 
-/// The panel's width beside the page.
-const double kapyAiPanelWidth = 360;
+/// The panel's width beside the page: a pane of 372 inside its inset from
+/// the window's edge (Final M3).
+const double kapyAiPanelWidth = 380;
 
 /// Below this window width the panel no longer fits beside a page of a
 /// readable width, and lays over the page instead.
 const double kapyAiOverlayBelow = 1180;
+
+/// Below this page width what the panel would leave of the page is a strip
+/// narrower than the panel, with the note cut off under it, so the panel
+/// takes the page's whole width and its Close is the way back.
+const double kapyAiTakesPageBelow = 2 * kapyAiPanelWidth;
 
 /// Kapy AI: the header, a chat or the chats, and the composer. The same in
 /// the panel beside the page, over it in a narrow window, and on a phone's
@@ -1084,10 +1092,11 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
       height: docked ? 52 : 56,
       child: DecoratedBox(
         decoration: BoxDecoration(
+          // The pane's divider: the page's hairline vanishes on the pane.
           border: docked
               ? Border(
                   bottom: BorderSide(
-                    color: palette.pageBorder,
+                    color: palette.separator,
                     width: AppHairline.of(context),
                   ),
                 )
@@ -1097,6 +1106,16 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
           padding: EdgeInsets.only(left: 16, right: docked ? 10 : 4),
           child: Row(
             children: [
+              // The pane says whose it is with the toolbar button's mark.
+              if (docked) ...[
+                KapyIcon(
+                  KapyIcons.sparklesOutlined,
+                  key: const ValueKey('kapy-ai-mark'),
+                  size: 18,
+                  color: palette.textPrimary,
+                ),
+                const SizedBox(width: 8),
+              ],
               Expanded(
                 child: Text(
                   _chats ? 'Chats' : 'Kapy AI',
@@ -1189,6 +1208,8 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
       final locked = _ai.lockedUpFront;
       return KapyAiEmpty(
         menu: _picking ? _menu : null,
+        // Over a whole narrow page it reads as it does in the pane.
+        width: widget.inSheet ? null : kapyAiPanelWidth - WindowPane.inset,
         notice: locked == null
             ? null
             : KapyAiNotice(
@@ -1332,6 +1353,24 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
     );
   }
 
+  /// The composer's card: in the pane, thick glass inset 8 from its edges
+  /// (Final M3); in the phone's sheet, a card.
+  Widget _composerShell({required bool docked, required Widget child}) => docked
+      ? FloatingGlass(
+          key: _composerCard,
+          role: GlassRole.thick,
+          look: GlassLook.of(context),
+          radius: AppRadii.card,
+          child: child,
+        )
+      : DecoratedBox(
+          key: _composerCard,
+          decoration: kapyCard(context.palette),
+          child: child,
+        );
+
+  static const _composerCard = ValueKey('kapy-ai-composer-card');
+
   Widget _composer() {
     final palette = context.palette;
     final period = widget.controller.period;
@@ -1349,15 +1388,18 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
     final mentions = period == null
         ? widget.controller.mentions
         : const <KapyMention>[];
+    final docked = !widget.inSheet;
     return Padding(
-      padding: EdgeInsets.fromLTRB(12, 4, 12, widget.inSheet ? 12 : 4),
+      padding: docked
+          ? const EdgeInsets.fromLTRB(8, 4, 8, 8)
+          : const EdgeInsets.fromLTRB(12, 4, 12, 12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           ?_mentionOffers(),
           KeepsKeyboard(
-            child: DecoratedBox(
-              decoration: kapyCard(palette),
+            child: _composerShell(
+              docked: docked,
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(12, 10, 0, 0),
                 child: Column(
@@ -1643,7 +1685,8 @@ class _ScopeChip extends StatelessWidget {
 }
 
 /// Places [panel] beside [child], the page, while it is open: in a column of
-/// its own on a wide window, over the page's right edge on a narrow one.
+/// its own on a wide window, over the page's right edge on a narrow one, and
+/// over the whole page on a narrower one still.
 class KapyAiDock extends StatelessWidget {
   const KapyAiDock({
     super.key,
@@ -1669,12 +1712,17 @@ class KapyAiDock extends StatelessWidget {
     listenable: Listenable.merge([controller, kapyAi]),
     builder: (context, _) {
       if (!controller.isOpen || !kapyAi.enabled) return child;
-      return SidePanelDock(
-        beside: MediaQuery.sizeOf(context).width >= kapyAiOverlayBelow,
-        width: kapyAiPanelWidth,
-        overlayKey: const ValueKey('kapy-ai-overlay'),
-        panel: panel,
-        child: _PanelOpen(child: child),
+      final beside = MediaQuery.sizeOf(context).width >= kapyAiOverlayBelow;
+      return LayoutBuilder(
+        builder: (context, box) => SidePanelDock(
+          beside: beside,
+          width: !beside && box.maxWidth < kapyAiTakesPageBelow
+              ? double.infinity
+              : kapyAiPanelWidth,
+          overlayKey: const ValueKey('kapy-ai-overlay'),
+          panel: panel,
+          child: _PanelOpen(child: child),
+        ),
       );
     },
   );
