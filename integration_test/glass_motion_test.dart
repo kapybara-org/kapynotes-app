@@ -140,6 +140,7 @@ void main() {
 
     // Each motion: what starts it, and what it does on each frame after,
     // as the wheel turning.
+    TestGesture? mouse;
     final steps = <String, Future<void> Function(int frame)>{
       'scroll': (frame) async {
         if (frame >= 24) return;
@@ -150,6 +151,28 @@ void main() {
             scrollDelta: Offset(0, frame < 12 ? 70 : -70),
           ),
         );
+      },
+      // In from the left of the Kapy AI button, onto it, a press, and off
+      // it before letting go, so the press clicks nothing.
+      'hover-press': (frame) async {
+        final button = tester.getCenter(
+          find.byKey(const ValueKey('page-kapy-ai')),
+        );
+        switch (frame) {
+          case 0:
+            mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+            await mouse!.addPointer(location: button - const Offset(80, 0));
+          case < 8:
+            await mouse!.moveTo(button - Offset(80 - frame * 10.0, 0));
+          case 14:
+            await mouse!.down(button);
+          case 22:
+            await mouse!.moveTo(button + const Offset(0, 60));
+          case 23:
+            await mouse!.up();
+            await mouse!.removePointer();
+            mouse = null;
+        }
       },
     };
     final motions = <String, Future<void> Function()>{
