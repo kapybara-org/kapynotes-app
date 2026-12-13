@@ -433,8 +433,8 @@ class McpService extends ChangeNotifier {
         client: webClient('?'),
         app: change.expiredClient!,
         text:
-            'Asked for a change on ${_day(change.askedAt!)} that wasn’t made, '
-            'because Kapy Notes didn’t open within 30 days',
+            'Couldn’t make a change from ${_day(change.askedAt!)}: it waited '
+            'too long',
         at: _now(),
         refused: true,
       );

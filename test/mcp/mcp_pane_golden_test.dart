@@ -188,7 +188,7 @@ void main() {
         ..record(
           client: McpService.webClient('g1'),
           app: 'ChatGPT',
-          text: 'Couldn’t change a note: the note changed',
+          text: 'Couldn’t make a change from 10 Nov: it waited too long',
           at: at,
           refused: true,
         );

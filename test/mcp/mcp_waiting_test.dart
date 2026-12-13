@@ -214,8 +214,7 @@ void main() {
     expect(entry.app, 'ChatGPT');
     expect(
       entry.text,
-      'Asked for a change on 10 Nov that wasn’t made, because Kapy Notes '
-      'didn’t open within 30 days',
+      'Couldn’t make a change from 10 Nov: it waited too long',
     );
     expect(entry.refused, isTrue);
     expect(service.canUndo(entry), isFalse);
