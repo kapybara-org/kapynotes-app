@@ -1086,10 +1086,11 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
       height: docked ? 52 : 56,
       child: DecoratedBox(
         decoration: BoxDecoration(
+          // The pane's divider: the page's hairline vanishes on the pane.
           border: docked
               ? Border(
                   bottom: BorderSide(
-                    color: palette.pageBorder,
+                    color: palette.separator,
                     width: AppHairline.of(context),
                   ),
                 )

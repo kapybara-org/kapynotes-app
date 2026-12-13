@@ -930,7 +930,7 @@ void main() {
           hairline(tester),
           Border(
             bottom: BorderSide(
-              color: tester.element(chats).palette.pageBorder,
+              color: tester.element(chats).palette.separator,
               width: 1 / tester.view.devicePixelRatio,
             ),
           ),
