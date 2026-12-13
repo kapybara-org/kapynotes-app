@@ -94,6 +94,16 @@ void main() {
       expect(_line('पचपन हज़ार रुपये'), '55,000.00 INR');
       expect(_line('rent paanch hazaar rupaye'), '5,000.00 INR');
       expect(_line('not thousand rupees'), isNull);
+      // 'a' before the scale says one of it, so nothing goes unread.
+      for (final body in [
+        'a hundred dollars',
+        'rent a thousand rupees',
+        'about an hundred rupees',
+        'A lakh rupees',
+      ]) {
+        expect(Phrases.unreadAmount(body), isNull, reason: body);
+        expect(_line(body), isNot(startsWith('?')), reason: body);
+      }
       final total = engine.evaluateDocumentWithSummary(
         'pachpan thousand rupees\n500 rupees\ntotal',
       );

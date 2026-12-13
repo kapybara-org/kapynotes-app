@@ -214,8 +214,12 @@ class Phrases {
     final run = match.group(1)!;
     if (!NumberWords.startsWithScale(run)) return null;
     final word = _wordBefore.firstMatch(text.substring(0, match.start));
-    return word == null ? null : '${word.group(1)} $run';
+    if (word == null || _article.hasMatch(word.group(1)!)) return null;
+    return '${word.group(1)} $run';
   }
+
+  /// 'a hundred' and 'an hundred' say one of it for sure.
+  static final RegExp _article = RegExp(r'^an?$', caseSensitive: false);
 
   /// The number a [_spelled] match of [text] says, after any [lead] of words
   /// that are not part of it, or null where it does not count: it is not an

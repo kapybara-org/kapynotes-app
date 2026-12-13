@@ -776,6 +776,14 @@ void main() {
       final overlay = find.byKey(const ValueKey('kapy-ai-overlay'));
       expect(tester.getRect(overlay), tester.getRect(find.byType(KapyAiDock)));
       expect(find.byType(PagePane).hitTestable(), findsNothing);
+      // The note stays mounted, so it keeps its state, but takes no keys
+      // while the panel is in its place.
+      final note = find.byType(NoteField, skipOffstage: false);
+      final noteState = tester.state(note);
+      final field = tester.widget<NoteField>(note);
+      field.focusNode.requestFocus();
+      await tester.pump();
+      expect(field.focusNode.hasFocus, isFalse);
       final back = find.byKey(const ValueKey('kapy-ai-close'));
       expect(
         tester.getRect(back).left,
@@ -791,6 +799,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(_panel, findsNothing);
       expect(find.byType(PagePane).hitTestable(), findsOneWidget);
+      expect(tester.state(find.byType(NoteField)), same(noteState));
 
       await _pump(
         tester,
