@@ -2241,6 +2241,27 @@ void main() {
       await settle(tester);
     });
 
+    testWidgets('a phone composer keeps its field, and so the keyboard, as '
+        'it opens around the + focus', (tester) async {
+      await setUpTasks(tester, errands);
+      await pumpScreen(tester, phone: true);
+      addFocus.requestFocus();
+      await tester.pump();
+      final field = find.descendant(
+        of: find.byKey(const ValueKey('tasks-add-field'), skipOffstage: false),
+        matching: find.byType(EditableText, skipOffstage: false),
+        skipOffstage: false,
+      );
+      final first = tester.state(field);
+      await tester.pump();
+      await tester.pump();
+      expect(find.byKey(const ValueKey('tasks-add-description')), findsOne);
+      expect(tester.state(field), same(first));
+      expect(tester.testTextInput.hasAnyClients, isTrue);
+      expect(tester.testTextInput.isVisible, isTrue);
+      await settle(tester);
+    });
+
     testWidgets('When on a phone hands the composer back with its words, '
         'though the keyboard went down under the sheet', (tester) async {
       await setUpTasks(tester, errands);
