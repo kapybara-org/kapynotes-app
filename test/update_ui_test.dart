@@ -17,7 +17,7 @@ import 'package:kapy_notes/data/release_history.dart';
 import 'package:kapy_notes/data/shortcut_prefs.dart';
 import 'package:kapy_notes/data/update_checker.dart';
 import 'package:kapy_notes/data/update_installer.dart';
-import 'package:kapy_notes/ui/chrome_capsule.dart' show FirstFit;
+import 'package:kapy_notes/ui/chrome_capsule.dart' show FadesUnder, FirstFit;
 import 'package:kapy_notes/ui/day_strip.dart' show DayNavigator;
 import 'package:kapy_notes/ui/settings_dialog.dart';
 import 'package:kapy_notes/ui/settings_rows.dart';
@@ -608,6 +608,82 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.getSize(restart), const Size.square(28));
   });
+
+  for (final (width, covered) in [
+    (900.0, const ValueKey('page-toolbar-tabs')),
+    (520.0, const ValueKey('page-show-list')),
+  ]) {
+    testWidgets('at $width what the open day navigator covers fades out and '
+        'takes no clicks, and comes back as it shuts', (tester) async {
+      final store = _MemoryStore();
+      final (checker, _) = await _readyChecker(store);
+      await _pump(tester, store, checker: checker);
+      final target = covered.value == 'page-toolbar-tabs'
+          ? find.descendant(
+              of: find.byKey(const ValueKey('page-toolbar')),
+              matching: find.text('My notes'),
+            )
+          : find.byKey(covered);
+      final fades = find.ancestor(
+        of: target,
+        matching: find.byType(FadesUnder),
+      );
+      double opacity() => tester
+          .widget<AnimatedOpacity>(
+            find
+                .descendant(of: fades, matching: find.byType(AnimatedOpacity))
+                .first,
+          )
+          .opacity;
+      bool ignoring() => tester
+          .widget<IgnorePointer>(
+            find
+                .descendant(of: fades, matching: find.byType(IgnorePointer))
+                .first,
+          )
+          .ignoring;
+      tester.view.physicalSize = Size(width, 700);
+      await tester.pumpAndSettle();
+      expect(opacity(), 1);
+      expect(ignoring(), isFalse);
+
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      addTearDown(mouse.removePointer);
+      await mouse.addPointer(location: Offset(width - 10, 600));
+      await mouse.moveTo(
+        tester.getCenter(find.byKey(const ValueKey('day-strip-date'))),
+      );
+      await tester.pump(DayNavigator.openDelay);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('day-navigator')), findsOneWidget);
+      expect(opacity(), 0);
+      expect(ignoring(), isTrue);
+      final restart = find.byKey(const ValueKey('toolbar-update-restart'));
+      if (restart.evaluate().isNotEmpty) {
+        expect(
+          tester
+              .widget<AnimatedOpacity>(
+                find
+                    .ancestor(
+                      of: restart,
+                      matching: find.byType(AnimatedOpacity),
+                    )
+                    .first,
+              )
+              .opacity,
+          0,
+          reason: 'Update sits under the open navigator',
+        );
+      }
+
+      await mouse.moveTo(Offset(width / 2, 600));
+      await tester.pump(DayNavigator.closeDelay);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('day-navigator')), findsNothing);
+      expect(opacity(), 1);
+      expect(ignoring(), isFalse);
+    });
+  }
 
   testWidgets('a window resized while the day navigator is open takes the '
       'stage it would take shut', (tester) async {
