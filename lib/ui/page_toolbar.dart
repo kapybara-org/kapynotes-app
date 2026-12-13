@@ -151,7 +151,7 @@ class PageToolbar extends StatelessWidget {
   /// More's menu while it stays open, and says whether the menu closes.
   final Future<bool> Function(String value, MenuSpot beside)? onSubmenu;
 
-  /// Offers "Update and restart" once a release has downloaded. Null where
+  /// Offers the update button once a release has downloaded. Null where
   /// the app does not update itself.
   final UpdateChecker? updates;
 
@@ -173,9 +173,6 @@ class PageToolbar extends StatelessWidget {
   /// has nothing to fold, so it stays whole down to [_shortWidth].
   static const double _fullWidth = 720;
   static const double _shortWidth = 560;
-
-  /// Narrower than this, "Update and restart" shortens to "Update".
-  static const double _updateLabelWidth = 680;
 
   /// More's line for an update moved into it.
   static const String _updateValue = 'update-and-restart';
@@ -305,14 +302,14 @@ class PageToolbar extends StatelessWidget {
                         builder: (context, _) => FirstFit(
                           maxWidth: trailingRoom,
                           stages: _TrailingStage.values.length,
-                          // The open tab keeps a whole title while Update has
-                          // its word, shortens before the date folds, and only
-                          // then gives up the rest of it.
+                          // The open tab keeps a whole title at first,
+                          // shortens before the date folds, and only then
+                          // gives up the rest of it.
                           reserve: (stage) => NoteTabRow.leastWidth(
                             folded: folded,
                             title: switch (_TrailingStage.values[stage]) {
                               _TrailingStage.whole => NoteTabRow.maxLabelWidth,
-                              _TrailingStage.updateIcon =>
+                              _TrailingStage.tabShort =>
                                 NoteTabRow.minLabelWidth,
                               _ => 0,
                             },
@@ -356,9 +353,9 @@ class PageToolbar extends StatelessWidget {
   }
 
   /// The count of pictures that didn't load, the collaborators, giving way
-  /// first, "Update and restart", a page's own actions, the date, and the
-  /// capsule of the note's actions: calculations, calendar, Kapy AI, and
-  /// More behind its hairline.
+  /// first, a page's own actions, the date, and the capsule of the note's
+  /// actions: Update while one is ready, calculations, calendar, Kapy AI,
+  /// and More behind its hairline.
   List<Widget> _trailing(
     double width, {
     required CapsuleSplit? split,
@@ -380,7 +377,15 @@ class PageToolbar extends StatelessWidget {
         updates != null &&
         onMore != null &&
         stage == _TrailingStage.updateInMore;
-    final buttons = [?calculations, ?calendar, ?assistant];
+    final buttons = [
+      if (updates != null &&
+          !updateInMore &&
+          UpdateRestartButton.ready(updates))
+        UpdateRestartButton(updates: updates),
+      ?calculations,
+      ?calendar,
+      ?assistant,
+    ];
     return [
       if (unloadedPictures > 0)
         FadesUnder(
@@ -407,15 +412,6 @@ class PageToolbar extends StatelessWidget {
                 onPressed: onShare,
               ),
             ),
-          ),
-        ),
-      if (updates != null && !updateInMore)
-        FadesUnder(
-          child: UpdateRestartButton(
-            updates: updates,
-            wide: width >= _updateLabelWidth,
-            iconOnly: stage != _TrailingStage.whole,
-            gap: 8,
           ),
         ),
       for (final action in actions ?? const <Widget>[]) ...[
@@ -493,7 +489,7 @@ class PageToolbar extends StatelessWidget {
                 width: 6,
                 height: 6,
                 decoration: BoxDecoration(
-                  color: buttonContext.palette.chipCurrency,
+                  color: buttonContext.palette.accent,
                   shape: BoxShape.circle,
                 ),
               ),
@@ -533,7 +529,7 @@ class PageToolbar extends StatelessWidget {
                 KapyMenuAction(
                   value: _updateValue,
                   label: 'Update and restart',
-                  icon: KapyIcons.systemUpdateRounded,
+                  icon: KapyIcons.downloadRounded,
                 ),
                 touch: false,
               ),
@@ -1030,7 +1026,6 @@ class RowEdge extends StatelessWidget {
 }
 
 /// How far the right end of the row has given way, in the order it does:
-/// Update loses its word, the open tab shortens (the room [FirstFit] keeps
-/// for it), the date folds into the actions' capsule, and Update moves into
-/// More.
-enum _TrailingStage { whole, updateIcon, dayInCapsule, updateInMore }
+/// the open tab shortens (the room [FirstFit] keeps for it), the date folds
+/// into the actions' capsule, and Update moves into More.
+enum _TrailingStage { whole, tabShort, dayInCapsule, updateInMore }

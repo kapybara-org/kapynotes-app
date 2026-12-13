@@ -1,6 +1,9 @@
+import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/gestures.dart';
+import 'package:flutter/physics.dart' show SpringDescription, SpringSimulation;
 import 'package:material_ui/material_ui.dart';
 
 /// A phone's sideways page turn that follows the finger: the page on screen
@@ -28,12 +31,8 @@ import 'package:material_ui/material_ui.dart';
 ///
 /// A page may keep a part of itself still above the turn, its [top], such
 /// as a header, which shows the page turned to as soon as a turn is let go.
-///
-/// Or each page may draw its own copy of a part that should not move, such
-/// as Home's header, inside [HiddenWhileTurning]: while a turn moves, those
-/// copies hide, keeping their room, and [over] draws the part still over
-/// the pages instead. A part that has no place on a moving page, such as the
-/// keyboard's bar, fades the same way, with [HiddenWhileTurning.fade].
+/// A part that has no place on a moving page, such as the keyboard's bar,
+/// fades while a turn moves, inside [HiddenWhileTurning].
 ///
 /// Under reduce motion nothing moves with the finger: a turn past the same
 /// marks crossfades to its page instead.
@@ -49,7 +48,6 @@ class PageTurn extends StatefulWidget {
     this.canStart,
     this.top,
     this.onlyFromTop = false,
-    this.over,
   });
 
   final Widget child;
@@ -82,12 +80,6 @@ class PageTurn extends StatefulWidget {
 
   /// Whether a turn starts only from a drag on [top].
   final bool onlyFromTop;
-
-  /// What is drawn still over the top of the pages while a turn moves, from
-  /// the drag's start until the turn has settled, built each frame with
-  /// where the page on screen stands, as a share of the width: negative as
-  /// it moves towards [after]. Under reduce motion, as the crossfade goes.
-  final Widget Function(BuildContext context, double shift)? over;
 
   /// How far a drag goes across before it is a turn, and how far up or down
   /// it may go before that, at no steeper than [steepest] (rise over run).
@@ -224,13 +216,6 @@ class _PageTurnState extends State<PageTurn> with TickerProviderStateMixin {
     if (_still) return;
     final beyond = _pulled < 0 ? widget.after : widget.before;
     _shift.value = beyond != null ? _pulled : _give(_pulled);
-  }
-
-  /// A pull with no page beyond: firm at once, then ever firmer, up to
-  /// [PageTurn.give].
-  static double _give(double pulled) {
-    const give = PageTurn.give;
-    return pulled.sign * give * (1 - 1 / (pulled.abs() * 2.2 / give + 1));
   }
 
   void _end(DragEndDetails details) {
@@ -405,19 +390,6 @@ class _PageTurnState extends State<PageTurn> with TickerProviderStateMixin {
                     at: fading == true ? 0 : shift + 1,
                     opacity: fading == true ? _fade.value : 1,
                   ),
-                if (widget.over case final over? when _moving)
-                  Positioned(
-                    top: 0,
-                    left: 0,
-                    right: 0,
-                    child: IgnorePointer(
-                      child: over(context, switch (fading) {
-                        true => -_fade.value,
-                        false => _fade.value,
-                        null => shift,
-                      }),
-                    ),
-                  ),
               ],
             );
           },
@@ -469,14 +441,13 @@ class _PageTurnState extends State<PageTurn> with TickerProviderStateMixin {
   }
 }
 
-/// A part of a page under a [PageTurn] that hides while a turn moves,
-/// keeping its room: at once where [PageTurn.over] draws it still over the
-/// pages instead, or over [fade], back too if the turn springs back, held
-/// where it stands on the screen while it does.
+/// A part of a page under a [PageTurn] that fades over [fade] while a turn
+/// moves, back too if the turn springs back, held where it stands on the
+/// screen while it does.
 class HiddenWhileTurning extends StatelessWidget {
   const HiddenWhileTurning({
     super.key,
-    this.fade = Duration.zero,
+    required this.fade,
     required this.child,
   });
 
@@ -487,15 +458,6 @@ class HiddenWhileTurning extends StatelessWidget {
   Widget build(BuildContext context) {
     final moving =
         context.dependOnInheritedWidgetOfExactType<_Moving>()?.moving ?? false;
-    if (fade == Duration.zero) {
-      return Visibility(
-        visible: !moving,
-        maintainState: true,
-        maintainAnimation: true,
-        maintainSize: true,
-        child: child,
-      );
-    }
     final shifted =
         context.dependOnInheritedWidgetOfExactType<_Shifted>()?.offset ?? 0;
     return IgnorePointer(
@@ -508,6 +470,310 @@ class HiddenWhileTurning extends StatelessWidget {
           child: child,
         ),
       ),
+    );
+  }
+}
+
+/// A pull with no page beyond: firm at once, then ever firmer, up to
+/// [PageTurn.give].
+double _give(double pulled) {
+  const give = PageTurn.give;
+  return pulled.sign * give * (1 - 1 / (pulled.abs() * 2.2 / give + 1));
+}
+
+/// A phone's tabs side by side, in the bar's order: [open] on screen, and a
+/// sideways drag on it brings in the tab beside it under the finger. Let go
+/// past [PageTurn.distance] of the width, or with a flick of [PageTurn.speed]
+/// that way, and it springs on to that tab, carrying the flick; anything
+/// less springs back. Past the first and the last tab the drag meets
+/// resistance.
+///
+/// A drag starts as a [PageTurn]'s does, so a scroll, a row's own swipe and
+/// a sideways scroller under the finger keep theirs, and only where
+/// [canStart] allows it; with none, the tabs never turn. [travel] follows
+/// the drag, in tabs from [open], positive towards the next.
+///
+/// A tab is built while it shows, and [kept] stays built out of sight. Each
+/// is told apart by its tab, so the one turned to keeps the state it slid in
+/// with. Under reduce motion nothing follows the finger: a drag past the
+/// same marks crossfades to the tab.
+class TabPages<T extends Object> extends StatefulWidget {
+  const TabPages({
+    super.key,
+    required this.tabs,
+    required this.open,
+    required this.builder,
+    required this.onTurn,
+    this.kept,
+    this.canStart,
+    this.travel,
+  });
+
+  final List<T> tabs;
+  final T open;
+  final Widget Function(BuildContext context, T tab) builder;
+
+  /// Called once a turn has settled on [T], to make it [open].
+  final ValueChanged<T> onTurn;
+
+  final T? kept;
+
+  /// Whether a drag that lands at this global position may turn the tabs.
+  final bool Function(Offset position)? canStart;
+
+  final ValueNotifier<double>? travel;
+
+  /// The settle: a spring that carries the flick it was let go with and
+  /// comes to rest on the tab without passing it.
+  static const SpringDescription spring = SpringDescription(
+    mass: 1,
+    stiffness: 380,
+    damping: 39,
+  );
+
+  @override
+  State<TabPages<T>> createState() => _TabPagesState<T>();
+}
+
+class _TabPagesState<T extends Object> extends State<TabPages<T>>
+    with TickerProviderStateMixin {
+  /// Where [TabPages.open] stands, as a share of the width: negative as it
+  /// moves left, towards the next tab.
+  late final AnimationController _shift = AnimationController.unbounded(
+    vsync: this,
+  )..addListener(_tell);
+
+  /// The crossfade under reduce motion, to [_fadingTo], which keeps its
+  /// time there rather than being cut short.
+  late final AnimationController _fade = AnimationController(
+    vsync: this,
+    duration: PageTurn.fade,
+    animationBehavior: AnimationBehavior.preserve,
+  );
+  T? _fadingTo;
+
+  double _width = 1;
+  double _pulled = 0;
+  bool _dragging = false;
+
+  /// The tabs as built, until the pages are built again.
+  final Map<T, Widget> _built = {};
+
+  bool get _still => MediaQuery.disableAnimationsOf(context);
+
+  int get _at => widget.tabs.indexOf(widget.open);
+
+  /// The tab [step] along from the open one, or null past either end.
+  T? _beside(int step) {
+    final at = _at + step;
+    return _at >= 0 && at >= 0 && at < widget.tabs.length
+        ? widget.tabs[at]
+        : null;
+  }
+
+  void _tell() => widget.travel?.value = -_shift.value.clamp(-1.0, 1.0);
+
+  @override
+  void didUpdateWidget(TabPages<T> oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _built.clear();
+    if (widget.open == oldWidget.open &&
+        listEquals(widget.tabs, oldWidget.tabs)) {
+      return;
+    }
+    // Another way to a tab, such as the bar, takes over from a drag.
+    _dragging = false;
+    _pulled = 0;
+    _fadingTo = null;
+    _fade.value = 0;
+    _shift.stop();
+    _shift.value = 0;
+  }
+
+  @override
+  void dispose() {
+    _shift.dispose();
+    _fade.dispose();
+    super.dispose();
+  }
+
+  bool _allowed(PointerDownEvent event) {
+    final canStart = widget.canStart;
+    if (canStart == null || _fadingTo != null) return false;
+    final box = context.findRenderObject();
+    if (box is! RenderBox || !box.hasSize) return false;
+    if (!box.size.contains(box.globalToLocal(event.position))) return false;
+    if (Theme.of(context).platform == TargetPlatform.android) {
+      final media = MediaQuery.of(context);
+      final edges = media.systemGestureInsets;
+      final x = event.position.dx;
+      if (x < edges.left || x > media.size.width - edges.right) return false;
+    }
+    return canStart(event.position);
+  }
+
+  void _begin(DragStartDetails details) {
+    _shift.stop();
+    _dragging = true;
+    _pulled = _shift.value;
+  }
+
+  void _drag(DragUpdateDetails details) {
+    if (!_dragging) return;
+    _pulled = (_pulled + (details.primaryDelta ?? 0) / _width).clamp(-1, 1);
+    if (_still) return;
+    _shift.value = _beside(_pulled < 0 ? 1 : -1) != null
+        ? _pulled
+        : _give(_pulled);
+  }
+
+  void _end(DragEndDetails details) {
+    if (!_dragging) return;
+    _dragging = false;
+    final velocity = details.primaryVelocity ?? 0;
+    final forward = _pulled < 0;
+    // A flick decides on its own, so a flick back calls the turn off; else
+    // it is how far the page has been pulled.
+    final turns = velocity.abs() >= PageTurn.speed
+        ? (velocity < 0) == forward && _pulled != 0
+        : _pulled.abs() >= PageTurn.distance;
+    final to = turns ? _beside(forward ? 1 : -1) : null;
+    _pulled = 0;
+    if (to == null) return _settle(0, velocity);
+    if (_still) return unawaited(_crossfade(to));
+    _settle(forward ? -1 : 1, velocity, to: to);
+  }
+
+  void _cancel() {
+    if (!_dragging) return;
+    _dragging = false;
+    _pulled = 0;
+    _settle(0, 0);
+  }
+
+  void _settle(double at, double velocity, {T? to}) {
+    if (_shift.value == at && to == null) return;
+    unawaited(
+      _shift
+          .animateWith(
+            SpringSimulation(
+              TabPages.spring,
+              _shift.value,
+              at,
+              velocity / _width,
+            ),
+          )
+          .then((_) {
+            if (!mounted) return;
+            if (to != null) return _turned(to);
+            _shift.value = 0;
+          }),
+    );
+  }
+
+  Future<void> _crossfade(T to) async {
+    setState(() => _fadingTo = to);
+    try {
+      await _fade.forward(from: 0).orCancel;
+    } on TickerCanceled {
+      return;
+    }
+    if (mounted) _turned(to);
+  }
+
+  /// The turn has settled on [to]: it becomes the open tab, standing where
+  /// the open one stood.
+  void _turned(T to) {
+    setState(() {
+      _fadingTo = null;
+      _fade.value = 0;
+    });
+    widget.onTurn(to);
+    _shift.value = 0;
+  }
+
+  Widget _slot(
+    T tab,
+    Widget page, {
+    required double at,
+    required bool shown,
+    double opacity = 1,
+  }) => Positioned.fill(
+    key: ValueKey<T>(tab),
+    child: Offstage(
+      offstage: !shown,
+      child: TickerMode(
+        enabled: shown,
+        child: Transform.translate(
+          offset: Offset(at * _width, 0),
+          child: Opacity(
+            opacity: opacity,
+            child: RepaintBoundary(child: page),
+          ),
+        ),
+      ),
+    ),
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final pages = LayoutBuilder(
+      builder: (context, constraints) {
+        _width = math.max(constraints.maxWidth, 1);
+        return AnimatedBuilder(
+          animation: Listenable.merge([_shift, _fade]),
+          builder: (context, _) {
+            final at = _at;
+            if (at < 0) {
+              return _built[widget.open] ??= widget.builder(
+                context,
+                widget.open,
+              );
+            }
+            final shift = _shift.value.clamp(-1.0, 1.0);
+            final fading = _fadingTo;
+            final slots = <Widget>[];
+            Widget? over;
+            for (final (index, tab) in widget.tabs.indexed) {
+              final from = index - at + shift;
+              final fadingIn = tab == fading;
+              final shown =
+                  fadingIn ||
+                  (fading == null ? from.abs() < 1 : tab == widget.open);
+              if (!shown && tab != widget.kept && tab != widget.open) {
+                continue;
+              }
+              final slot = _slot(
+                tab,
+                _built[tab] ??= widget.builder(context, tab),
+                at: fadingIn ? 0 : from,
+                shown: shown,
+                opacity: fadingIn ? _fade.value : 1,
+              );
+              fadingIn ? over = slot : slots.add(slot);
+            }
+            return Stack(fit: StackFit.expand, children: [...slots, ?over]);
+          },
+        );
+      },
+    );
+    return RawGestureDetector(
+      gestures: {
+        if (widget.tabs.length > 1 && widget.canStart != null)
+          _SidewaysDragRecognizer:
+              GestureRecognizerFactoryWithHandlers<_SidewaysDragRecognizer>(
+                () => _SidewaysDragRecognizer(debugOwner: this),
+                (drag) => drag
+                  ..gestureSettings = MediaQuery.maybeGestureSettingsOf(context)
+                  ..allowed = _allowed
+                  ..dragStartBehavior = DragStartBehavior.down
+                  ..onStart = _begin
+                  ..onUpdate = _drag
+                  ..onEnd = _end
+                  ..onCancel = _cancel,
+              ),
+      },
+      child: pages,
     );
   }
 }

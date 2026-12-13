@@ -48,6 +48,10 @@ class SyncState {
   /// queued are on disk too.
   bool _savedRejoinOwed = false;
 
+  /// Whether this device has looked through this account's notes for extra
+  /// welcome notes; see [SyncService]'s tidy. Once per account.
+  bool _welcomesTidied = false;
+
   /// The one-off repair this build runs. Builds before it could skip ops
   /// while applying the log, or lose them on the way up, so a device that
   /// ran one reads every log again from the start and republishes what it
@@ -104,6 +108,14 @@ class SyncState {
   /// its notes after a reset. See [beginRejoin].
   bool get owesRejoin => _rejoinOwed;
 
+  bool get welcomesTidied => _welcomesTidied;
+
+  void welcomesTidiedNow() {
+    if (_welcomesTidied) return;
+    _welcomesTidied = true;
+    _save();
+  }
+
   void load() {
     final stored = _store.read<Map<String, Object?>>(_key);
     if (stored == null) return;
@@ -143,6 +155,7 @@ class SyncState {
         : 1;
     _rejoinOwed = stored['rejoinOwed'] == true;
     _savedRejoinOwed = _rejoinOwed;
+    _welcomesTidied = stored['welcomesTidied'] == true;
   }
 
   /// Records which space is the personal one.
@@ -264,6 +277,7 @@ class SyncState {
     _keyGeneration = 1;
     _rejoinOwed = false;
     _savedRejoinOwed = false;
+    _welcomesTidied = false;
     _rewriteSaved();
   }
 
@@ -306,6 +320,7 @@ class SyncState {
     'lastSyncedAt': _lastSyncedAt?.millisecondsSinceEpoch,
     if (_keyGeneration > 1) 'keyGeneration': _keyGeneration,
     if (_savedRejoinOwed) 'rejoinOwed': true,
+    if (_welcomesTidied) 'welcomesTidied': true,
   });
 
   /// 16 bytes from the platform CSPRNG, hex. Long enough that two installs

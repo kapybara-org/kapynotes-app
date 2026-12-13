@@ -17,7 +17,8 @@ import 'package:kapy_notes/data/release_history.dart';
 import 'package:kapy_notes/data/shortcut_prefs.dart';
 import 'package:kapy_notes/data/update_checker.dart';
 import 'package:kapy_notes/data/update_installer.dart';
-import 'package:kapy_notes/ui/chrome_capsule.dart' show FadesUnder, FirstFit;
+import 'package:kapy_notes/ui/chrome_capsule.dart'
+    show CapsuleButton, FadesUnder, FirstFit;
 import 'package:kapy_notes/ui/day_strip.dart' show DayNavigator;
 import 'package:kapy_notes/ui/settings_dialog.dart';
 import 'package:kapy_notes/ui/settings_rows.dart';
@@ -358,6 +359,7 @@ void main() {
     await tester.pump();
     expect(installer.installs, 1);
     expect(find.text('Restarting to update'), findsOneWidget);
+    expect(find.byTooltip('Restarting…'), findsOne);
     // Sparkle's quit never comes in a test; let the watchdog run out.
     await tester.pump(UpdateChecker.restartTimeout);
     await tester.pumpAndSettle();
@@ -373,17 +375,18 @@ void main() {
     // has none, so put the test's in.
     checker.onBeforeQuitForUpdate = () async => quits++;
 
-    // Wide enough for the button to say it in full beside the notes list.
     tester.view.physicalSize = const Size(1200, 760);
     await tester.pumpAndSettle();
 
     final restart = find.byKey(const ValueKey('toolbar-update-restart'));
+    final dot = find.byKey(const ValueKey('toolbar-update-dot'));
     expect(restart, findsOneWidget);
+    expect(dot, findsOneWidget);
     expect(
-      find.descendant(of: restart, matching: find.text('Update and restart')),
-      findsOneWidget,
+      find.descendant(of: restart, matching: find.byType(Text)),
+      findsNothing,
     );
-    expect(find.byTooltip('Install Kapy Notes 1.0.1 and restart'), findsOne);
+    expect(find.byTooltip('Update to 1.0.1 and restart'), findsOne);
     // The button says it; the badge that sends people to look would only
     // repeat it.
     expect(find.byKey(const ValueKey('rail-update-badge')), findsNothing);
@@ -393,21 +396,24 @@ void main() {
 
     expect(installer.installs, 1);
     expect(quits, 1);
-    expect(
-      find.descendant(of: restart, matching: find.text('Restarting…')),
-      findsOneWidget,
-    );
+    expect(find.byTooltip('Restarting…'), findsOne);
+    expect(dot, findsNothing);
+    expect(tester.widget<CapsuleButton>(restart).onPressed, isNull);
   });
 
-  testWidgets('short of room the row gives way in turn: Update loses its '
-      'word, then the date folds, then Update moves into More', (tester) async {
+  testWidgets('short of room the row gives way in turn: the date folds into '
+      'the capsule, then Update moves into More', (tester) async {
     final store = _MemoryStore();
     final (checker, installer) = await _readyChecker(store);
     await _pump(tester, store, checker: checker);
-    final restart = find.byKey(const ValueKey('toolbar-update-restart'));
+    final actions = find.byKey(const ValueKey('page-actions'));
+    final restart = find.descendant(
+      of: actions,
+      matching: find.byKey(const ValueKey('toolbar-update-restart')),
+    );
     final dot = find.byKey(const ValueKey('page-more-update-dot'));
     final dayInCapsule = find.descendant(
-      of: find.byKey(const ValueKey('page-actions')),
+      of: actions,
       matching: find.byKey(const ValueKey('day-strip-date')),
     );
     Future<void> width(double width) async {
@@ -417,24 +423,13 @@ void main() {
     }
 
     await width(1300);
-    expect(
-      find.descendant(of: restart, matching: find.text('Update and restart')),
-      findsOneWidget,
-    );
-    expect(dayInCapsule, findsNothing);
-
-    await width(1000);
+    expect(restart, findsOneWidget);
     expect(
       find.descendant(of: restart, matching: find.byType(Text)),
       findsNothing,
     );
-    expect(find.byTooltip('Update and restart'), findsOneWidget);
-    expect(
-      tester.getSemantics(restart),
-      isSemantics(label: 'Update and restart', isButton: true),
-    );
-    expect(tester.getSize(restart), const Size.square(28));
     expect(dayInCapsule, findsNothing);
+    expect(dot, findsNothing);
 
     await width(900);
     expect(restart, findsOneWidget);
@@ -464,6 +459,27 @@ void main() {
     await width(1300);
     expect(dot, findsNothing);
     expect(dayInCapsule, findsNothing);
+  });
+
+  testWidgets("Update leads the actions' capsule, the size of its other "
+      'buttons', (tester) async {
+    final store = _MemoryStore();
+    final (checker, _) = await _readyChecker(store);
+    await _pump(tester, store, checker: checker);
+    tester.view.physicalSize = const Size(1000, 700);
+    await tester.pumpAndSettle();
+    final actions = find.byKey(const ValueKey('page-actions'));
+    final restart = find.byKey(const ValueKey('toolbar-update-restart'));
+    final buttons = find.descendant(
+      of: actions,
+      matching: find.byType(CapsuleButton),
+    );
+    expect(tester.widget(buttons.first), tester.widget(restart));
+    expect(
+      tester.getSize(find.byKey(const ValueKey('page-more'))),
+      tester.getSize(restart),
+    );
+    expect(find.byTooltip('Update to 1.0.1 and restart'), findsOne);
   });
 
   Future<Rect> openNavigator(WidgetTester tester, double width) async {
@@ -592,7 +608,7 @@ void main() {
   }
 
   testWidgets('an Update that turns ready in a window short of room takes '
-      'its icon at once', (tester) async {
+      'its place in the capsule at once', (tester) async {
     final store = _MemoryStore();
     _seedPendingUpdate(store);
     final installer = FakeUpdateInstaller();
@@ -606,7 +622,10 @@ void main() {
 
     installer.finish();
     await tester.pumpAndSettle();
-    expect(tester.getSize(restart), const Size.square(28));
+    expect(
+      tester.getSize(restart),
+      tester.getSize(find.byKey(const ValueKey('page-more'))),
+    );
   });
 
   for (final (width, covered) in [
@@ -658,23 +677,6 @@ void main() {
       expect(find.byKey(const ValueKey('day-navigator')), findsOneWidget);
       expect(opacity(), 0);
       expect(ignoring(), isTrue);
-      final restart = find.byKey(const ValueKey('toolbar-update-restart'));
-      if (restart.evaluate().isNotEmpty) {
-        expect(
-          tester
-              .widget<AnimatedOpacity>(
-                find
-                    .ancestor(
-                      of: restart,
-                      matching: find.byType(AnimatedOpacity),
-                    )
-                    .first,
-              )
-              .opacity,
-          0,
-          reason: 'Update sits under the open navigator',
-        );
-      }
 
       await mouse.moveTo(Offset(width / 2, 600));
       await tester.pump(DayNavigator.closeDelay);
@@ -779,7 +781,7 @@ void main() {
 
     installer.finish();
     await tester.pumpAndSettle();
-    expect(find.byTooltip('Install Kapy Notes 1.0.2 and restart'), findsOne);
+    expect(find.byTooltip('Update to 1.0.2 and restart'), findsOne);
   });
 
   testWidgets('automatic downloads can be turned off, and say what that '
