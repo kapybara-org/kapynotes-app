@@ -130,6 +130,43 @@ void main() {
       expect(chosen, isEmpty);
     }, variant: desktop);
 
+    // KAPY-216: a "/" first in a list item opens the menu, as on a plain
+    // line, and what is chosen takes the item's place.
+    testWidgets('"/" in a checklist item opens the menu, and a choice takes '
+        'the item\'s place', (tester) async {
+      final desk = Desk(tester);
+      await desk.open('', images: store);
+      await desk.type('[ ] ');
+      expect(desk.text, '- [ ] ');
+      await desk.type('/');
+      expect(menu, findsOneWidget);
+
+      await desk.clickKey('slash-command-bulletedList');
+      expect(desk.text, '- ');
+      expect(menu, findsNothing);
+    }, variant: desktop);
+
+    testWidgets('a table chosen in a checklist item leaves no item behind', (
+      tester,
+    ) async {
+      final desk = Desk(tester);
+      await desk.open('', images: store);
+      await desk.type('[ ] ');
+      await desk.type('/table');
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await desk.settle();
+      await desk.click(
+        tester.getCenter(
+          find.descendant(
+            of: find.byKey(const ValueKey('table-size-grid')),
+            matching: find.bySemanticsLabel('2 columns, 2 rows'),
+          ),
+        ),
+      );
+      expect(desk.text, markdownTableTemplate(rows: 2, columns: 2));
+      expect(desk.text, isNot(contains('[ ]')));
+    }, variant: desktop);
+
     testWidgets('a click beside the menu still closes it', (tester) async {
       final (desk, chosen) = await openMenu(tester);
 
@@ -160,7 +197,7 @@ void main() {
       await desk.settle();
       final cell = find.descendant(
         of: find.byKey(const ValueKey('table-size-grid')),
-        matching: find.bySemanticsLabel('3 columns by 2 rows'),
+        matching: find.bySemanticsLabel('3 columns, 2 rows'),
       );
       final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
       await mouse.addPointer(location: tester.getCenter(cell));
@@ -189,8 +226,9 @@ void main() {
           tester
               .widget<Text>(find.byKey(const ValueKey('table-size-label')))
               .data,
-          '3 × 2',
+          '3 columns, 2 rows',
         );
+        expect(find.text('Plus a header row'), findsOneWidget);
         expect(
           fills.where((fill) => fill == palette.selectedBorder),
           hasLength(6),

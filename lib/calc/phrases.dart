@@ -153,6 +153,9 @@ class Phrases {
     'करोड': 1e7,
     'हज\u093Cार': 1e3,
     'हजार': 1e3,
+    'hazaar': 1e3,
+    'hazar': 1e3,
+    'hajar': 1e3,
   };
 
   static final String _scale = _alternatives(_scales.keys);
@@ -181,17 +184,29 @@ class Phrases {
     r'(?<![\p{L}\p{M}\p{N}])(?:and|और)\s+$',
   );
 
-  /// The number a [_spelled] match of [text] says, or null where it does not
-  /// count: its words make no number, it follows 'not' or 'or', or it is a
-  /// whole unit after 'and' (a minor unit after 'and' is a compound amount).
-  static int? _spelledValue(String text, Match match) {
+  /// 'do' is two in Hindi and a verb in English, as in 'I can do ten
+  /// dollars'.
+  static final RegExp _leadingDo = RegExp(r'^do[\s-]+', caseSensitive: false);
+
+  /// The number a [_spelled] match of [text] says, after any [lead] of words
+  /// that are not part of it, or null where it does not count: its words make
+  /// no number, it follows 'not' or 'or', or it is a whole unit after 'and'
+  /// (a minor unit after 'and' is a compound amount).
+  static ({String lead, int number})? _spelledValue(String text, Match match) {
     final before = text.substring(0, match.start);
     final minor = _minors.containsKey(match.group(2)!.toLowerCase());
     if (_negation.hasMatch(before) ||
         (!minor && _conjunction.hasMatch(before))) {
       return null;
     }
-    return NumberWords.value(match.group(1)!);
+    final run = match.group(1)!;
+    final number = NumberWords.value(run);
+    if (number != null) return (lead: '', number: number);
+    final verb = _leadingDo.firstMatch(run);
+    final rest = verb == null
+        ? null
+        : NumberWords.value(run.substring(verb.end));
+    return rest == null ? null : (lead: verb!.group(0)!, number: rest);
   }
 
   static final RegExp _spelled = _spokenPattern(
@@ -204,6 +219,13 @@ class Phrases {
     final text = _decomposed(line);
     return _spelled.allMatches(text).any((m) => _spelledValue(text, m) != null);
   }
+
+  static final RegExp _scaledFigure = _spokenPattern('\\d\\s*(?:$_scale)$_end');
+
+  /// Whether [line] writes its amount in words, 'ten thousand rupees' or
+  /// '10 hazaar rupaye': what it counts as is not what is written.
+  static bool writesInWords(String line) =>
+      hasSpelledAmount(line) || _scaledFigure.hasMatch(_decomposed(line));
 
   /// The currency signs, codes and words that make an attached `m` mean
   /// millions when they sit right before or after the number, as in
@@ -277,8 +299,10 @@ class Phrases {
   static String? spoken(String source, {bool plainCurrency = false}) {
     final text = _decomposed(source);
     var written = text.replaceAllMapped(_spelled, (m) {
-      final number = _spelledValue(text, m);
-      return number == null ? m.group(0)! : '$number ${m.group(2)}';
+      final read = _spelledValue(text, m);
+      return read == null
+          ? m.group(0)!
+          : '${read.lead}${read.number} ${m.group(2)}';
     });
     written = written.replaceAllMapped(
       _millionsAfterMoney,

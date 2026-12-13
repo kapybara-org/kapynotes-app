@@ -48,6 +48,20 @@ void main() {
       expect(_line('पाँच हज़ार दो सौ रुपये'), '5,200.00 INR');
     });
 
+    // KAPY-216: Hindi in Latin letters, for the words whose spelling people
+    // agree on, and 'do' that is an English verb before an English number.
+    test('reads Hindi number words written in Latin letters', () {
+      expect(_line('das hazaar rupaye'), '10,000.00 INR');
+      expect(_line('rent pachaas hazaar rupaye'), '50,000.00 INR');
+      expect(_line('do sau pachaas rupaye'), '250.00 INR');
+      expect(_line('paanch lakh rupaye'), '500,000.00 INR');
+      expect(_line('chai bees rupaye'), '20.00 INR');
+      expect(_line('10 hazaar rupaye'), '10,000.00 INR');
+      expect(_line('I can do ten dollars'), '10.00 USD');
+      expect(_line('das hazaar'), isNull, reason: 'no currency, prose');
+      expect(_line('bees paanch rupaye'), isNull, reason: 'no such number');
+    });
+
     test('leaves a figure with a scale word to that figure', () {
       expect(_line('budget 2 lakh rupees'), '200,000.00 INR');
       expect(_line('बजट 5 सौ रुपये'), isNot('100.00 INR'));

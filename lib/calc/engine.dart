@@ -402,8 +402,11 @@ class CalcEngine {
   }
 
   /// Whether [line] scales a number with a word, as `1.5 crore` and
-  /// `5 lakh INR` do: what it counts as is not what is written, so it shows.
+  /// `5 lakh INR` do, or writes its amount in words, as `ten thousand
+  /// rupees` and `das hazaar rupaye` do: what it counts as is not what is
+  /// written, so it shows.
   static bool _scaled(String line) {
+    if (Phrases.writesInWords(line)) return true;
     final tokens = [
       for (final token in Lexer(line).tokenize())
         if (token.type != TokenType.whitespace) token,

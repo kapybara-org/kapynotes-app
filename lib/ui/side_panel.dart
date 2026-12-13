@@ -12,7 +12,9 @@ import '../core/toast.dart';
 /// with [onWidthChanged] that hairline drags to change its width. Where it
 /// doesn't, the panel lies over the page's right side as a card 12 in from
 /// the edges, and with [onDismiss] the page behind it dims and a click on it
-/// closes the panel.
+/// closes the panel. On a page narrower than [fillsBelow], where a card would
+/// cover most of the page and leave a sliver of it, the panel takes the whole
+/// page instead, and [fills] tells it to offer the way back.
 ///
 /// The width is the caller's, so it can be kept. A drag moves the edge here
 /// and reports where it ended, as the notes list's divider does.
@@ -29,6 +31,7 @@ class SidePanelDock extends StatefulWidget {
     this.resizeLabel,
     this.onDismiss,
     this.overlayKey,
+    this.fillsBelow,
   });
 
   final Widget panel;
@@ -45,11 +48,16 @@ class SidePanelDock extends StatefulWidget {
   final String? resizeLabel;
   final VoidCallback? onDismiss;
   final Key? overlayKey;
+  final double? fillsBelow;
 
   /// Whether what [context] holds lies over the page, on the floating card's
   /// well, rather than in a column of its own.
   static bool floats(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<_Floating>() != null;
+
+  /// Whether what [context] holds takes the whole page, in place of it.
+  static bool fills(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<_Floating>()?.fills ?? false;
   @override
   State<SidePanelDock> createState() => _SidePanelDockState();
 }
@@ -145,62 +153,77 @@ class _SidePanelDockState extends State<SidePanelDock> {
     // Over a page narrower than the panel and its margins, the panel takes
     // the page's width less the margins, rather than running off its left.
     return LayoutBuilder(
-      builder: (context, box) => Stack(
-        fit: StackFit.expand,
-        children: [
-          widget.child,
-          if (onDismiss != null)
-            Positioned.fill(
-              child: ModalBarrier(
-                key: const ValueKey('side-panel-barrier'),
-                color: palette.scrim,
-                onDismiss: onDismiss,
-              ),
+      builder: (context, box) {
+        final fills = box.maxWidth < (widget.fillsBelow ?? 0);
+        final margin = fills ? 0.0 : 12.0;
+        final radius = fills ? 0.0 : AppRadii.surface;
+        return Stack(
+          fit: StackFit.expand,
+          children: [
+            Offstage(
+              offstage: fills,
+              child: ExcludeFocus(excluding: fills, child: widget.child),
             ),
-          Positioned(
-            top: 12,
-            right: 12,
-            bottom: 12,
-            width: math.min(widget.width, math.max(0.0, box.maxWidth - 24)),
-            child: ToastClearance.beside(
-              child: DecoratedBox(
-                key: widget.overlayKey,
-                decoration: BoxDecoration(
-                  color: palette.wellBackground,
-                  border: Border.all(color: palette.separator),
-                  borderRadius: BorderRadius.circular(AppRadii.surface),
-                  boxShadow: [
-                    BoxShadow(
-                      color: palette.shadowAt(0x99),
-                      offset: const Offset(0, 24),
-                      blurRadius: 48,
-                      spreadRadius: -16,
-                    ),
-                    BoxShadow(
-                      color: palette.shadowAt(0x59),
-                      offset: const Offset(0, 2),
-                      blurRadius: 8,
-                    ),
-                  ],
-                ),
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(AppRadii.surface),
-                  child: _Floating(child: widget.panel),
+            if (onDismiss != null && !fills)
+              Positioned.fill(
+                child: ModalBarrier(
+                  key: const ValueKey('side-panel-barrier'),
+                  color: palette.scrim,
+                  onDismiss: onDismiss,
                 ),
               ),
+            Positioned(
+              key: const ValueKey('side-panel-overlay'),
+              top: margin,
+              right: margin,
+              bottom: margin,
+              width: fills
+                  ? box.maxWidth
+                  : math.min(widget.width, math.max(0.0, box.maxWidth - 24)),
+              child: ToastClearance.beside(
+                child: DecoratedBox(
+                  key: widget.overlayKey,
+                  decoration: BoxDecoration(
+                    color: palette.wellBackground,
+                    border: fills ? null : Border.all(color: palette.separator),
+                    borderRadius: BorderRadius.circular(radius),
+                    boxShadow: fills
+                        ? null
+                        : [
+                            BoxShadow(
+                              color: palette.shadowAt(0x99),
+                              offset: const Offset(0, 24),
+                              blurRadius: 48,
+                              spreadRadius: -16,
+                            ),
+                            BoxShadow(
+                              color: palette.shadowAt(0x59),
+                              offset: const Offset(0, 2),
+                              blurRadius: 8,
+                            ),
+                          ],
+                  ),
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(radius),
+                    child: _Floating(fills: fills, child: widget.panel),
+                  ),
+                ),
+              ),
             ),
-          ),
-        ],
-      ),
+          ],
+        );
+      },
     );
   }
 }
 
 class _Floating extends InheritedWidget {
-  const _Floating({required super.child});
+  const _Floating({required super.child, this.fills = false});
+
+  final bool fills;
 
   @override
-  bool updateShouldNotify(_Floating oldWidget) => false;
+  bool updateShouldNotify(_Floating oldWidget) => fills != oldWidget.fills;
 }
 
 /// A side panel's header: its name in the hand the panels are titled in,
