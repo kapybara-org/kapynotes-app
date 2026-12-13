@@ -41,6 +41,7 @@ class ChromeCapsule extends StatefulWidget {
     this.role = CapsuleRole.group,
     this.padding = const EdgeInsets.symmetric(horizontal: 6),
     this.anchor = Alignment.centerRight,
+    this.splits = false,
   });
 
   final Widget child;
@@ -50,6 +51,12 @@ class ChromeCapsule extends StatefulWidget {
   /// Where the glass keeps its place as it changes shape: the row's right
   /// end for what sits there, its left for the tabs.
   final Alignment anchor;
+
+  /// Whether it comes out of the capsule after it, as the date leaves the
+  /// actions' capsule when the row unfolds: its glass grows from its left
+  /// end on the morph spring as that capsule's draws back, and what it holds
+  /// fades in, so the two never lie over each other.
+  final bool splits;
 
   /// A group's height in the row: 36, or 52 around a finger's 44 targets.
   static double get outer => AppPlatform.hasPointer ? 36 : 52;
@@ -152,6 +159,7 @@ class _ChromeCapsuleState extends State<ChromeCapsule>
           vsync: this,
           still: still,
           anchor: widget.anchor,
+          splits: widget.splits,
           scroll: scroll,
           light: still ? null : _light,
           glass: FloatingGlass(
@@ -291,6 +299,7 @@ class _GlassMorph
     required this.vsync,
     required this.still,
     required this.anchor,
+    required this.splits,
     required this.scroll,
     required this.light,
     required this.glass,
@@ -300,6 +309,7 @@ class _GlassMorph
   final TickerProvider vsync;
   final bool still;
   final Alignment anchor;
+  final bool splits;
   final ValueListenable<GlassScrollState>? scroll;
   final _CapsuleLightState? light;
   final Widget glass;
@@ -319,6 +329,7 @@ class _GlassMorph
       _RenderGlassMorph(vsync: vsync)
         ..still = still
         ..anchor = anchor
+        ..splits = splits
         ..scroll = scroll
         ..light = light;
 
@@ -329,6 +340,7 @@ class _GlassMorph
   ) => renderObject
     ..still = still
     ..anchor = anchor
+    ..splits = splits
     ..scroll = scroll
     ..light = light;
 }
@@ -360,6 +372,17 @@ class _RenderGlassMorph extends RenderBox
     _anchor = value;
     markNeedsPaint();
   }
+
+  /// Whether it comes out of the capsule after it when it arrives
+  /// ([ChromeCapsule.splits]).
+  bool splits = false;
+
+  /// Whether it is still coming out: its glass grows from its left end
+  /// rather than [_anchor] until it has its size.
+  bool _splitting = false;
+
+  /// Where the glass keeps its place now.
+  Alignment get _held => _splitting ? Alignment.centerLeft : _anchor;
 
   ValueListenable<GlassScrollState>? _scroll;
   set scroll(ValueListenable<GlassScrollState>? value) {
@@ -404,6 +427,7 @@ class _RenderGlassMorph extends RenderBox
   Size get shown => Size(_width.value, _height.value);
 
   void _tick(double seconds) {
+    if (_splitting && _width.settled) _splitting = false;
     if (_fade < 1) {
       _fade = math.min(
         1,
@@ -419,8 +443,15 @@ class _RenderGlassMorph extends RenderBox
     super.attach(owner);
     _scroll?.addListener(_scrolled);
     _light?.addListener(_pressed);
-    _settling = true;
-    GlassMotion.afterFirstFrames(() => _settling = false);
+    _splitting = splits;
+    if (_splitting) {
+      _settling = false;
+      _width.snap(0);
+      _height.snap(0);
+    } else {
+      _settling = true;
+      GlassMotion.afterFirstFrames(() => _settling = false);
+    }
     if (_width.value != _width.target || _height.value != _height.target) {
       _springs.wake();
     }
@@ -455,11 +486,16 @@ class _RenderGlassMorph extends RenderBox
             (size.height - _height.value).abs() > 1;
         _width.snap(size.width);
         _height.snap(size.height);
+        _splitting = false;
         if (changed) {
           _fade = 0;
           _springs.wake();
         }
       } else {
+        if (_splitting && _height.value == 0) {
+          _height.snap(size.height);
+          _fade = 0;
+        }
         _width.target = size.width;
         _height.target = size.height;
         _springs.wake();
@@ -526,7 +562,7 @@ class _RenderGlassMorph extends RenderBox
   void _paintParts(PaintingContext context, Offset offset) {
     context.paintChild(_glass!, offset);
     final content = _content!;
-    final glass = _anchor.inscribe(shown, Offset.zero & size);
+    final glass = _held.inscribe(shown, Offset.zero & size);
     void paintContent(PaintingContext context, Offset offset) {
       if (_fade < 1) {
         context.pushOpacity(
@@ -590,7 +626,7 @@ class _RenderGlassBody extends RenderProxyBox {
     if (child == null) return;
     final shown = _morph.shown;
     child.layout(BoxConstraints.tight(shown));
-    _at = _morph._anchor.inscribe(shown, Offset.zero & size).topLeft;
+    _at = _morph._held.inscribe(shown, Offset.zero & size).topLeft;
   }
 
   @override

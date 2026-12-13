@@ -6,6 +6,8 @@ import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/data/note.dart';
 import 'package:kapy_notes/ui/chrome_capsule.dart';
 import 'package:kapy_notes/ui/day_strip.dart';
+import 'package:kapy_notes/ui/floating_glass.dart';
+import 'package:kapy_notes/ui/glass_motion.dart';
 import 'package:kapy_notes/ui/note_tabs.dart';
 import 'package:kapy_notes/ui/page_toolbar.dart';
 import 'package:material_ui/material_ui.dart';
@@ -27,6 +29,8 @@ void main() {
   final actions = find.byKey(const ValueKey('page-actions'));
   final date = find.byKey(const ValueKey('day-strip-date'));
   final selected = <String>[];
+  // The app keeps the date's state as it moves between capsules.
+  final day = GlobalKey();
 
   Widget page({Object? shown = 'lisbon'}) => MaterialApp(
     theme: KapyTheme.dark(),
@@ -59,6 +63,7 @@ void main() {
                   onNew: () {},
                 ),
                 date: DayNavigator(
+                  key: day,
                   today: DateTime(2026, 11, 20),
                   picked: DateTime(2026, 11, 21),
                   onPick: (_, _) {},
@@ -295,6 +300,61 @@ void main() {
     await tester.pumpAndSettle();
     expect(selected, ['books']);
     semantics.dispose();
+  });
+
+  testWidgets('unfolding, the date\'s capsule comes out of the actions\' '
+      'one, never lying over it, and folding, the day fades in', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1200, 700);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(page());
+    final dateCapsule = find.ancestor(
+      of: date,
+      matching: find.byType(ChromeCapsule),
+    );
+    Rect glassOf(Finder capsule) => tester.getRect(
+      find
+          .descendant(of: capsule.first, matching: find.byType(FloatingGlass))
+          .first,
+    );
+    final rest = glassOf(dateCapsule);
+    final actionsRest = glassOf(actions);
+
+    await tester.drag(scroll, const Offset(0, -300), touchSlopY: 0);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+    final fading = tester.widget<GlassFade>(
+      find.ancestor(of: date, matching: find.byType(GlassFade)).first,
+    );
+    expect(fading.opacity, lessThan(1), reason: 'the day fades in');
+    await tester.pumpAndSettle();
+    expect(folded, findsOneWidget);
+
+    await tester.drag(scroll, const Offset(0, 1000), touchSlopY: 0);
+    await tester.pump();
+    expect(folded, findsNothing);
+    final widths = <double>[];
+    for (var frame = 0; frame < 40; frame++) {
+      await tester.pump(const Duration(microseconds: 16667));
+      final glass = glassOf(dateCapsule);
+      widths.add(glass.width);
+      expect(
+        glass.left,
+        moreOrLessEquals(rest.left, epsilon: 1),
+        reason: 'it grows from its left end, give or take the stretch',
+      );
+      expect(
+        glass.right,
+        lessThanOrEqualTo(glassOf(actions).left),
+        reason: 'frame $frame: it never lies over the actions\' glass',
+      );
+    }
+    expect(widths.first, lessThan(rest.width / 2));
+    await tester.pumpAndSettle();
+    expect(glassOf(dateCapsule), rest);
+    expect(glassOf(actions), actionsRest);
   });
 
   testWidgets('a capsule held while something grows open in it lets go once '
