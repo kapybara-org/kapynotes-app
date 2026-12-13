@@ -425,7 +425,7 @@ class _McpPaneState extends State<McpPane> {
                 title: grant.client,
                 subtitle: AppPlatform.isDesktop
                     ? grant.host
-                    : '${grant.host} · ${_used(grant)}',
+                    : '${grant.host}\n${_used(grant)}',
                 trailing: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
@@ -462,7 +462,8 @@ class _McpPaneState extends State<McpPane> {
             ? 'In ChatGPT, Claude or Grok, add a connector with this address, '
                   'then sign in with your Kapy Notes email. To read your '
                   'notes, they need Kapy Notes open on a device where this '
-                  'switch is on. Changes they ask for wait until it opens.'
+                  'switch is on. When it isn’t open, changes they ask for '
+                  'wait until it opens.'
             : 'ChatGPT, Claude, Grok and others in a browser. They reach your '
                   'notes while Kapy Notes is open.',
       ),

@@ -61,14 +61,45 @@ class McpWebGrant {
 }
 
 /// A change an assistant on the web asked for while no device answered,
-/// sealed to this account's identity key. Mirrors `McpWaitingChange`.
+/// sealed to this account's identity key; or, once it waited too long, only
+/// which assistant asked and when. Mirrors `McpWaitingChange`.
 class McpWaitingChange {
-  const McpWaitingChange({required this.id, required this.sealed});
+  const McpWaitingChange({
+    required SealedToPublicKey this.sealed,
+    required this.id,
+  }) : expiredClient = null,
+       askedAt = null;
+
+  const McpWaitingChange.expired({
+    required this.id,
+    required String client,
+    required DateTime this.askedAt,
+  }) : sealed = null,
+       expiredClient = client;
 
   final String id;
-  final SealedToPublicKey sealed;
+  final SealedToPublicKey? sealed;
+
+  /// The assistant whose change expired unmade, and when it asked.
+  final String? expiredClient;
+  final DateTime? askedAt;
 
   static McpWaitingChange? fromJson(Object? raw) => switch (raw) {
+    {
+      'id': final String id,
+      'sealed': null,
+      'created_at': final String at,
+      'expired': {'host': final String host},
+    }
+        when DateTime.tryParse(at) != null =>
+      McpWaitingChange.expired(
+        id: id,
+        client: switch ((raw['expired']! as Map)['client']) {
+          final String client => client,
+          _ => McpWebGrant.unknownClient(host),
+        },
+        askedAt: DateTime.parse(at).toLocal(),
+      ),
     {'id': final String id, 'sealed': final Object sealed} =>
       switch (SealedToPublicKey.fromJson(sealed)) {
         final opened? => McpWaitingChange(id: id, sealed: opened),

@@ -426,9 +426,23 @@ class McpService extends ChangeNotifier {
     List<McpWebGrant> grants,
   ) async {
     if (_made.containsKey(change.id)) return true;
+    final sealed = change.sealed;
+    if (sealed == null) {
+      _remember(change.id);
+      record(
+        client: webClient('?'),
+        app: change.expiredClient!,
+        text:
+            'Asked for a change on ${_day(change.askedAt!)} that wasn’t made, '
+            'because Kapy Notes didn’t open within 30 days',
+        at: _now(),
+        refused: true,
+      );
+      return true;
+    }
     Map<String, Object?>? call;
     try {
-      final opened = await api.openWaiting(change.sealed);
+      final opened = await api.openWaiting(sealed);
       if (opened != null) call = _waitingCallOf(opened, change.id);
     } catch (_) {
       call = null;
@@ -468,6 +482,23 @@ class McpService extends ChangeNotifier {
     _remember(change.id);
     return true;
   }
+
+  static const List<String> _months = [
+    'Jan',
+    'Feb',
+    'Mar',
+    'Apr',
+    'May',
+    'Jun',
+    'Jul',
+    'Aug',
+    'Sep',
+    'Oct',
+    'Nov',
+    'Dec',
+  ];
+
+  static String _day(DateTime at) => '${at.day} ${_months[at.month - 1]}';
 
   static final RegExp _uuid = RegExp(
     r'^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$',

@@ -200,6 +200,27 @@ void main() {
     expect(service.activity, hasLength(2));
   });
 
+  test('one that waited 30 days unmade says so in Recent changes', () async {
+    web.waiting.add(
+      McpWaitingChange.expired(
+        id: 'w1',
+        client: 'ChatGPT',
+        askedAt: DateTime(2026, 11, 10, 9),
+      ),
+    );
+    await catchUp();
+    expect(web.finished, ['w1']);
+    final entry = service.activity.single;
+    expect(entry.app, 'ChatGPT');
+    expect(
+      entry.text,
+      'Asked for a change on 10 Nov that wasn’t made, because Kapy Notes '
+      'didn’t open within 30 days',
+    );
+    expect(entry.refused, isTrue);
+    expect(service.canUndo(entry), isFalse);
+  });
+
   test('past the limit on changes a minute, the rest wait', () async {
     for (var i = 0; i < 35; i++) {
       await web.wait(
@@ -313,6 +334,13 @@ void main() {
                     'id': 'w2',
                     'sealed': {'wrapped': 'nope'},
                   },
+                  {
+                    'id': 'w3',
+                    'sealed': null,
+                    'created_at': '2026-11-10T08:00:00.000Z',
+                    'expired': {'client': null, 'host': 'example.org'},
+                  },
+                  {'id': 'w4', 'sealed': null, 'created_at': 'x'},
                 ],
               }),
               200,
@@ -323,7 +351,10 @@ void main() {
         }),
       );
       final changes = await server.claimWaiting();
-      expect(changes.single.id, 'w1');
+      expect(changes.map((change) => change.id), ['w1', 'w3']);
+      expect(changes.last.sealed, isNull);
+      expect(changes.last.expiredClient, 'An app at example.org');
+      expect(changes.last.askedAt, DateTime.utc(2026, 11, 10, 8).toLocal());
       await server.finishWaiting(['w1']);
       expect(jsonDecode(sent!), {
         'ids': ['w1'],
