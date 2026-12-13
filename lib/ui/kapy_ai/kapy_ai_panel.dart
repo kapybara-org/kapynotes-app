@@ -22,6 +22,7 @@ import '../editor/editor_context_menu.dart';
 import '../editor_panes.dart' show NoteDragData;
 import '../regular_width.dart';
 import '../side_panel.dart';
+import '../window_pane.dart';
 import '../touch_reach.dart';
 import 'kapy_ai_chats.dart';
 import 'kapy_ai_conversation.dart';
@@ -1207,6 +1208,8 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
       final locked = _ai.lockedUpFront;
       return KapyAiEmpty(
         menu: _picking ? _menu : null,
+        // Over a whole narrow page it reads as it does in the pane.
+        width: widget.inSheet ? null : kapyAiPanelWidth - WindowPane.inset,
         notice: locked == null
             ? null
             : KapyAiNotice(

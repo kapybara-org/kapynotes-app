@@ -28,6 +28,8 @@ import 'package:kapy_notes/ui/billing/pro_sheet.dart';
 import 'package:kapy_notes/ui/compact_icon_button.dart';
 import 'package:kapy_notes/ui/editor/note_field.dart';
 import 'package:kapy_notes/ui/floating_glass.dart';
+import 'package:kapy_notes/ui/kapy_ai/kapy_ai_conversation.dart'
+    show KapyAiEmpty, KapySuggestion;
 import 'package:kapy_notes/ui/kapy_ai/kapy_ai_parts.dart' show kapyDeviceWord;
 import 'package:kapy_notes/ui/kapy_ai/kapy_ai_picker.dart';
 import 'package:kapy_notes/ui/kapy_ai/kapy_ai_panel.dart';
@@ -767,6 +769,18 @@ void main() {
             reason: 'over the whole page at $width',
           );
           expect(overlay.left - dock.left, lessThan(16), reason: 'at $width');
+          // What a new chat says reads as it does in the pane, centred.
+          final suggestion = tester.getRect(find.byType(KapySuggestion).first);
+          expect(
+            suggestion.width,
+            lessThanOrEqualTo(kapyAiPanelWidth - WindowPane.inset - 48),
+            reason: 'at $width',
+          );
+          expect(
+            suggestion.center.dx,
+            closeTo(tester.getCenter(find.byType(KapyAiEmpty)).dx, 1),
+            reason: 'at $width',
+          );
         }
         await tester.tap(find.byKey(const ValueKey('kapy-ai-close')).first);
         await tester.pumpAndSettle();

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
@@ -41,6 +42,7 @@ class KapyAiEmpty extends StatelessWidget {
     required this.onAsk,
     this.menu,
     this.notice,
+    this.width,
   });
 
   final List<String> suggestions;
@@ -53,12 +55,22 @@ class KapyAiEmpty extends StatelessWidget {
   /// The picker's menu while it is open over this chat.
   final GlobalKey? menu;
 
+  /// The width it keeps, centred, where it has more.
+  final double? width;
+
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
     return LayoutBuilder(
       builder: (context, constraints) => SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+        padding: EdgeInsets.fromLTRB(16, 8, 16, 12).add(
+          EdgeInsets.symmetric(
+            horizontal: switch (width) {
+              final width? => math.max(0.0, constraints.maxWidth - width) / 2,
+              null => 0.0,
+            },
+          ),
+        ),
         child: ConstrainedBox(
           constraints: BoxConstraints(
             minHeight: (constraints.maxHeight - 20).clamp(0, double.infinity),
