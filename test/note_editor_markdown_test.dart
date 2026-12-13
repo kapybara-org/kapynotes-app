@@ -803,12 +803,12 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
       await tester.pump();
       expect(find.byKey(const ValueKey('table-size-grid')), findsOneWidget);
-      expect(find.text('2 × 2'), findsOneWidget);
+      expect(find.text('2 columns, 2 rows'), findsOneWidget);
 
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
       await tester.pump();
-      expect(find.text('3 × 3'), findsOneWidget);
+      expect(find.text('3 columns, 3 rows'), findsOneWidget);
 
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
       await tester.pumpAndSettle();
@@ -816,6 +816,7 @@ void main() {
         controllerOf(tester).text,
         '|  |  |  |\n'
         '| --- | --- | --- |\n'
+        '|  |  |  |\n'
         '|  |  |  |\n'
         '|  |  |  |',
       );
@@ -988,6 +989,7 @@ void main() {
         controllerOf(tester).text,
         '|  |  |\n'
         '| --- | --- |\n'
+        '|  |  |\n'
         '|  |  |',
       );
     });

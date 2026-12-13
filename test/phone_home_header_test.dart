@@ -257,9 +257,7 @@ void main() {
         .size;
 
     testWidgets('at 393 pt, 1,284 notes and a 12-day streak, the streak '
-        'drops its word first, and the headings keep their size', (
-      tester,
-    ) async {
+        'stays a number, and the headings keep their size', (tester) async {
       await pumpHeader(tester);
       final natural = wordsOf(tester, foldersTitle, 'Folders');
 
@@ -308,15 +306,21 @@ void main() {
       );
     });
 
-    testWidgets('with room, the streak keeps its word', (tester) async {
+    testWidgets('with room, the streak is still only its number', (
+      tester,
+    ) async {
       await pumpHeader(
         tester,
         width: 430,
         streak: const WritingStreak(days: 12, wroteToday: true),
       );
       expect(
-        find.descendant(of: streakMark, matching: find.text('12 days')),
+        find.descendant(of: streakMark, matching: find.text('12')),
         findsOne,
+      );
+      expect(
+        find.descendant(of: streakMark, matching: find.textContaining('day')),
+        findsNothing,
       );
     });
 
@@ -360,10 +364,7 @@ void main() {
       tester.widget<KapyIcon>(flame).color,
       KapyTheme.dark().colorScheme.error,
     );
-    expect(
-      find.descendant(of: streakMark, matching: find.text('1 day')),
-      findsOne,
-    );
+    expect(find.descendant(of: streakMark, matching: find.text('1')), findsOne);
     expect(
       tester.getTopLeft(circle).dx - tester.getTopRight(streakMark).dx,
       12,
@@ -407,25 +408,40 @@ void main() {
     expect(taps, ['settings']);
   });
 
-  testWidgets('a run of days reads in the plural, and one waiting on today '
-      'keeps its red flame', (tester) async {
+  testWidgets(
+    'a run of days reads as its bare number, and one waiting on today '
+    'keeps its red flame',
+    (tester) async {
+      await pumpHeader(
+        tester,
+        streak: const WritingStreak(days: 3, wroteToday: false),
+      );
+      final flame = find.descendant(
+        of: streakMark,
+        matching: findKapyIcon(KapyIcons.fireOutlined),
+      );
+      expect(
+        find.descendant(of: streakMark, matching: find.text('3')),
+        findsOne,
+      );
+      expect(
+        tester.widget<KapyIcon>(flame).color,
+        KapyTheme.dark().colorScheme.error,
+      );
+      expect(find.byTooltip('Write today to keep your 3-day streak'), findsOne);
+    },
+  );
+
+  testWidgets('a screen reader hears the full streak, not the bare number', (
+    tester,
+  ) async {
+    final handle = tester.ensureSemantics();
     await pumpHeader(
       tester,
-      streak: const WritingStreak(days: 3, wroteToday: false),
+      streak: const WritingStreak(days: 3, wroteToday: true),
     );
-    final flame = find.descendant(
-      of: streakMark,
-      matching: findKapyIcon(KapyIcons.fireOutlined),
-    );
-    expect(
-      find.descendant(of: streakMark, matching: find.text('3 days')),
-      findsOne,
-    );
-    expect(
-      tester.widget<KapyIcon>(flame).color,
-      KapyTheme.dark().colorScheme.error,
-    );
-    expect(find.byTooltip('Write today to keep your 3-day streak'), findsOne);
+    expect(find.bySemanticsLabel('3-day writing streak'), findsOneWidget);
+    handle.dispose();
   });
 
   for (final streak in [

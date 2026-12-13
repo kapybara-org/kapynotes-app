@@ -146,12 +146,17 @@ class _EvaluatedLine {
   /// Whether the line counts things it names, as `7 nights` does.
   final bool counts;
 
+  /// The words of an amount the line gives in words it cannot read, as
+  /// `pachpan thousand`: the line is marked and left out of the total.
+  final String? unread;
+
   const _EvaluatedLine({
     required this.result,
     required this.isAggregateReadout,
     this.node,
     this.readsAggregate = false,
     this.counts = false,
+    this.unread,
   });
 
   /// The same outcome, marked as worked out from the total.
@@ -161,6 +166,7 @@ class _EvaluatedLine {
     node: node,
     readsAggregate: true,
     counts: counts,
+    unread: unread,
   );
 
   /// The same outcome, marked as a count of what the line names.
@@ -170,6 +176,7 @@ class _EvaluatedLine {
     node: node,
     readsAggregate: readsAggregate,
     counts: true,
+    unread: unread,
   );
 
   /// The same outcome on line [line].
@@ -187,6 +194,7 @@ class _EvaluatedLine {
     node: node,
     readsAggregate: readsAggregate,
     counts: counts,
+    unread: unread,
   );
 }
 
@@ -298,6 +306,7 @@ class CalcEngine {
     );
     final results = <int, LineResult>{};
     final dates = <int>{};
+    final unread = <int, String>{};
     final pass = _memo.begin(body);
     final cover = _coverByTotal(pass.lines, titled: titled);
 
@@ -305,6 +314,10 @@ class CalcEngine {
       final evaluated = _evaluateLine(pass, i, evaluator, scope, cover[i]);
       if (evaluated == null || (titled && i == 0)) continue;
       results[i] = evaluated.result;
+      if (evaluated.unread case final words?) {
+        unread[i] = words;
+        continue;
+      }
       if (evaluated.result.value is DateTimeValue &&
           evaluated.node is! AssignNode) {
         dates.add(i);
@@ -342,6 +355,7 @@ class CalcEngine {
             !dates.contains(line) &&
             !_scaled(pass.lines[line]) &&
             !counted.contains(line) &&
+            !unread.containsKey(line) &&
             !_givesAName(pass.lines[line]))
           line,
     };
@@ -382,7 +396,14 @@ class CalcEngine {
         }
       }
     }
-    final notes = scope.notes();
+    final notes = {
+      ...scope.notes(),
+      for (final MapEntry(key: line, value: words) in unread.entries)
+        line: CountNote(
+          "Not in the total: it can't read “$words” as a number",
+          mark: true,
+        ),
+    };
     final describe = scope.runningSum == null
         ? null
         : () => _describeTotal(scope, notes);
@@ -390,7 +411,7 @@ class CalcEngine {
       final result = results[line];
       if (result != null) results[line] = result.withCount(note);
     });
-    final leavesOut = scope.leavesOut;
+    final leavesOut = scope.leavesOut || unread.isNotEmpty;
     if (describe != null) {
       results.updateAll(
         (_, result) => result.isTotal
@@ -410,8 +431,11 @@ class CalcEngine {
   }
 
   /// Whether [line] scales a number with a word, as `1.5 crore` and
-  /// `5 lakh INR` do: what it counts as is not what is written, so it shows.
+  /// `5 lakh INR` do, or writes its amount in words, as `ten thousand
+  /// rupees` and `das hazaar rupaye` do: what it counts as is not what is
+  /// written, so it shows.
   static bool _scaled(String line) {
+    if (Phrases.writesInWords(line)) return true;
     final tokens = [
       for (final token in Lexer(line).tokenize())
         if (token.type != TokenType.whitespace) token,
@@ -561,9 +585,29 @@ class CalcEngine {
         _explicitLabel(source, index, evaluator, scope) ??
         _labelledArithmetic(source, index, evaluator, scope) ??
         _labelledAmount(source, index, evaluator, scope, cover: cover);
+    if (labelled == null) return _unreadAmount(prepared, index);
     // `Team sync: next friday` says when; only a line that is a date and
     // nothing else asks for one.
-    return labelled?.result.value is DateTimeValue ? null : labelled;
+    return labelled.result.value is DateTimeValue ? null : labelled;
+  }
+
+  /// A line whose amount is in words it cannot read, as `pachpan thousand
+  /// rupees`: it shows that the currency's amount is unknown, rather than
+  /// read as one thousand.
+  static _EvaluatedLine? _unreadAmount(String line, int index) {
+    final unread = Phrases.unreadAmount(line);
+    if (unread == null) return null;
+    final text = '? ${unread.currency}';
+    return _EvaluatedLine(
+      result: LineResult(
+        line: index,
+        value: PhraseValue(text),
+        text: text,
+        copyText: text,
+      ),
+      isAggregateReadout: false,
+      unread: unread.words,
+    );
   }
 
   /// A line that reads the note's total, as `total`, `= sum` or
@@ -1342,7 +1386,8 @@ class CalcEngine {
         hasOperator ||
         hasKnownName ||
         Phrases.recognizes(line) ||
-        Phrases.hasSpelledAmount(line);
+        Phrases.hasSpelledAmount(line) ||
+        Phrases.unreadAmount(line) != null;
   }
 }
 

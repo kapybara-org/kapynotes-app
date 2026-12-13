@@ -4687,7 +4687,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
   }
 
   Future<void> _runSlashCommand(SlashCommandChoice choice) async {
-    final range = _slashCommandRange;
+    var range = _slashCommandRange;
     final typed = _slashCommandWasTyped;
     final source = _controller.text;
     _slashCommandRange = null;
@@ -4721,6 +4721,12 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
         !_controller.text.substring(range.start, range.end).startsWith('/')) {
       return;
     }
+    // Typed in a list item, as `☐ /`, a command takes the item's place, as it
+    // takes a plain line's.
+    final item = typed
+        ? slashListItemStart(_controller.text, range.start)
+        : null;
+    if (item != null) range = TextRange(start: item, end: range.end);
 
     switch (choice.type) {
       case SlashCommandType.table:

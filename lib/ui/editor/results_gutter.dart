@@ -204,6 +204,11 @@ class _ResultChipState extends State<ResultChip> {
     final result = widget.result;
     final words = result.words;
     final into = result.count?.into;
+    // A mark with no total's unit to name says why in its own words.
+    final count = result.count;
+    final why = count != null && count.mark && count.into == null
+        ? count.text
+        : null;
     final quiet = TextStyle(color: palette.textSecondary);
     final copy = AppPlatform.hasPointer ? 'Click to copy' : 'Tap to copy';
     return TextSpan(
@@ -215,6 +220,7 @@ class _ResultChipState extends State<ResultChip> {
             text: '\nNot added to the total, which is in $into',
             style: quiet,
           ),
+        if (why != null) TextSpan(text: '\n$why', style: quiet),
       ],
     );
   }
