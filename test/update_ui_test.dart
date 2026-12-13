@@ -354,7 +354,19 @@ void main() {
     await tester.tap(action);
     await tester.pump();
     expect(installer.installs, 1);
-    expect(find.text('Restarting…'), findsWidgets);
+    // The title bar's button, its icon alone in this window, waits too,
+    // named "Restarting…" to a screen reader.
+    final restart = find.byKey(const ValueKey('toolbar-update-restart'));
+    expect(tester.widget<TextButton>(restart).onPressed, isNull);
+    expect(
+      tester
+          .widget<Semantics>(
+            find.ancestor(of: restart, matching: find.byType(Semantics)).first,
+          )
+          .properties
+          .label,
+      'Restarting…',
+    );
     // Sparkle's quit never comes in a test; let the watchdog run out.
     await tester.pump(UpdateChecker.restartTimeout);
     await tester.pumpAndSettle();
