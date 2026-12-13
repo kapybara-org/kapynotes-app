@@ -1,13 +1,14 @@
 // A note last edited on an earlier day moves to today once it is edited, and
 // the page goes to today with it (KAPY-220), on the desktop the person
-// actually runs: the real window, clock and time zone, and keys from the
-// system's own keyboard input where a runner has one (Windows and Linux), so
-// the words reach the editor the way typing does.
+// actually runs: the real window, clock and time zone, and on Windows keys
+// from the system's own keyboard input, so the words reach the editor the way
+// typing does. Elsewhere the words come through the editor's controller: a
+// Mac runner has no keyboard to send, and xdotool under Xvfb loses keys.
 //
 //   flutter test integration_test/edit_today_test.dart -d windows
 //   xvfb-run -a flutter test integration_test/edit_today_test.dart -d linux
 //   flutter test integration_test/edit_today_test.dart -d macos
-import 'dart:io' show Platform, Process, pid;
+import 'dart:io' show Platform, Process;
 
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter_test/flutter_test.dart';
@@ -124,8 +125,8 @@ void main() {
 
   final field = find.byType(NoteField);
 
-  /// Types [words] into the note on screen through the system's keyboard
-  /// input where the runner has one: after a click in the note that takes
+  /// Types [words] into the note on screen, through the system's keyboard
+  /// input on Windows: after a click in the note that takes
   /// the caret to its end, or with [click] false, at the caret as it is.
   Future<void> type(
     WidgetTester tester,
@@ -156,27 +157,6 @@ void main() {
             "[System.Windows.Forms.SendKeys]::SendWait('$keys')",
       ]);
       expect(result.exitCode, 0, reason: '${result.stderr}');
-    } else if (Platform.isLinux &&
-        (await Process.run('which', ['xdotool'])).exitCode == 0) {
-      // With no window manager, the keys go to the window X has focused.
-      await Process.run('xdotool', [
-        'search',
-        '--onlyvisible',
-        '--pid',
-        '$pid',
-        'windowfocus',
-        '--sync',
-      ]);
-      if (click) {
-        await Process.run('xdotool', ['key', '--clearmodifiers', 'ctrl+End']);
-      }
-      await Process.run('xdotool', [
-        'type',
-        '--clearmodifiers',
-        '--delay',
-        '20',
-        words,
-      ]);
     } else {
       controller.value = TextEditingValue(
         text: '$before$words',
