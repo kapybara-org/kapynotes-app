@@ -930,7 +930,7 @@ void main() {
         hairlineOf(tester, chats),
         Border(
           bottom: BorderSide(
-            color: palette.pageBorder,
+            color: palette.separator,
             width: 1 / tester.view.devicePixelRatio,
           ),
         ),
