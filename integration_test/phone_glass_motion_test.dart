@@ -277,7 +277,8 @@ void main() {
         final plus = await tester.startGesture(
           tester.getCenter(find.byKey(const ValueKey('phone-new'))),
         );
-        await hold(350);
+        // Held, it opens New's menu on any tab.
+        await hold(700);
         await plus.up();
         await rest(900);
         await tester.tap(find.byKey(const ValueKey('phone-new-close')));
