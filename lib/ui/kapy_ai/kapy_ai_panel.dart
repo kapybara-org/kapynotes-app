@@ -184,6 +184,11 @@ const double kapyAiPanelWidth = 380;
 /// readable width, and lays over the page instead.
 const double kapyAiOverlayBelow = 1180;
 
+/// Below this page width what the panel would leave of the page is a strip
+/// narrower than the panel, with the note cut off under it, so the panel
+/// takes the page's whole width and its Close is the way back.
+const double kapyAiTakesPageBelow = 2 * kapyAiPanelWidth;
+
 /// Kapy AI: the header, a chat or the chats, and the composer. The same in
 /// the panel beside the page, over it in a narrow window, and on a phone's
 /// sheet pulled up to full height.
@@ -1100,6 +1105,16 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
           padding: EdgeInsets.only(left: 16, right: docked ? 10 : 4),
           child: Row(
             children: [
+              // The pane says whose it is with the toolbar button's mark.
+              if (docked) ...[
+                KapyIcon(
+                  KapyIcons.sparklesOutlined,
+                  key: const ValueKey('kapy-ai-mark'),
+                  size: 18,
+                  color: palette.textPrimary,
+                ),
+                const SizedBox(width: 8),
+              ],
               Expanded(
                 child: Text(
                   _chats ? 'Chats' : 'Kapy AI',
@@ -1667,7 +1682,8 @@ class _ScopeChip extends StatelessWidget {
 }
 
 /// Places [panel] beside [child], the page, while it is open: in a column of
-/// its own on a wide window, over the page's right edge on a narrow one.
+/// its own on a wide window, over the page's right edge on a narrow one, and
+/// over the whole page on a narrower one still.
 class KapyAiDock extends StatelessWidget {
   const KapyAiDock({
     super.key,
@@ -1693,12 +1709,17 @@ class KapyAiDock extends StatelessWidget {
     listenable: Listenable.merge([controller, kapyAi]),
     builder: (context, _) {
       if (!controller.isOpen || !kapyAi.enabled) return child;
-      return SidePanelDock(
-        beside: MediaQuery.sizeOf(context).width >= kapyAiOverlayBelow,
-        width: kapyAiPanelWidth,
-        overlayKey: const ValueKey('kapy-ai-overlay'),
-        panel: panel,
-        child: _PanelOpen(child: child),
+      final beside = MediaQuery.sizeOf(context).width >= kapyAiOverlayBelow;
+      return LayoutBuilder(
+        builder: (context, box) => SidePanelDock(
+          beside: beside,
+          width: !beside && box.maxWidth < kapyAiTakesPageBelow
+              ? double.infinity
+              : kapyAiPanelWidth,
+          overlayKey: const ValueKey('kapy-ai-overlay'),
+          panel: panel,
+          child: _PanelOpen(child: child),
+        ),
       );
     },
   );
