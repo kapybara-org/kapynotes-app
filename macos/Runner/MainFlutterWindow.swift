@@ -326,8 +326,13 @@ final class ReminderClock {
           return
         }
         let point = NSPoint(x: x, y: window.frame.height - y)
-        let hit = window.contentView?.superview?.hitTest(point)
-        let found = hit.map { String(describing: type(of: $0)) } ?? "nothing"
+        var chain: [String] = []
+        var view = window.contentView?.superview?.hitTest(point)
+        while let shown = view, chain.count < 6 {
+          chain.append(String(describing: type(of: shown)))
+          view = shown.superview
+        }
+        let found = chain.isEmpty ? "nothing" : chain.joined(separator: " < ")
         if args["via"] as? String == "appkit" {
           for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
             if let event = NSEvent.mouseEvent(

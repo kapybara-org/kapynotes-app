@@ -52,6 +52,7 @@ void main() {
   testWidgets('a tab and the date take clicks in the title bar band', (
     tester,
   ) async {
+    binding.shouldPropagateDevicePointerEvents = true;
     await windowManager.ensureInitialized();
     await windowManager.setBounds(const Offset(80, 80) & const Size(1280, 800));
     await windowManager.focus();
@@ -88,9 +89,9 @@ void main() {
     final date = find.byKey(const ValueKey('day-strip-date'));
     final month = find.byKey(const ValueKey('day-strip-month'));
 
-    Future<String?> click(Finder target, String via) async {
+    Future<String?> click(Finder target, String via, {bool band = true}) async {
       final at = tester.getCenter(target);
-      expect(at.dy, lessThan(64), reason: 'in the title bar band');
+      if (band) expect(at.dy, lessThan(64), reason: 'in the title bar band');
       final found = await _clicks.invokeMethod<String>('click', {
         'x': at.dx,
         'y': at.dy,
@@ -105,7 +106,23 @@ void main() {
     }
 
     final results = <String, bool>{};
+    final settings = find.byKey(const ValueKey('rail-settings'));
+    final done = find.byKey(const ValueKey('settings-done'));
     for (final via in ['cg', 'appkit']) {
+      // A click well below the band first, to show the click itself
+      // reaches the app.
+      final onSettings = await click(settings, via, band: false);
+      results['$via control'] = done.evaluate().isNotEmpty;
+      // ignore: avoid_print
+      print(
+        'CLICK $via control: AppKit finds $onSettings; Settings open '
+        '${done.evaluate().isNotEmpty}',
+      );
+      if (done.evaluate().isNotEmpty) {
+        await tester.tap(done);
+        await tester.pumpAndSettle();
+      }
+
       await tester.tap(find.byKey(ValueKey('note-tab-$other')));
       await tester.pumpAndSettle();
       expect(active(), other);
