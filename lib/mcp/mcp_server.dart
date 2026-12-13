@@ -307,6 +307,23 @@ class McpServer {
     return McpTools.response(result);
   }
 
+  /// Whether [client] may make one more [name] call at [level] now, within
+  /// its limits on changes, without counting it.
+  bool hasRoom(String client, String name, McpLevel level) =>
+      level != McpLevel.change ||
+      ((!McpTools.writeTools.contains(name) ||
+              _room(_writes, client, writesPerMinute)) &&
+          (!McpTools.removingTools.contains(name) ||
+              _room(_removals, client, removalsPerMinute)));
+
+  bool _room(Map<String, List<DateTime>> windows, String client, int limit) {
+    final at = now();
+    return (windows[client] ?? const <DateTime>[])
+            .where((t) => at.difference(t) < const Duration(minutes: 1))
+            .length <
+        limit;
+  }
+
   /// Counts one more call in [client]'s last minute, unless that would pass
   /// [limit].
   bool _take(Map<String, List<DateTime>> windows, String client, int limit) {

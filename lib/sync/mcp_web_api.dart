@@ -123,8 +123,10 @@ abstract interface class McpWebApi {
   /// one for a while. None from a server that keeps none.
   Future<List<McpWaitingChange>> claimWaiting();
 
-  /// The changes this device made, or found it couldn't make.
-  Future<void> finishWaiting(List<String> ids);
+  /// The claimed changes this device is about to make, or found it can't:
+  /// the server lets go of each it still holds for this device, and those
+  /// are the ones to make. None from a server that keeps none.
+  Future<List<String>> takeWaiting(List<String> ids);
 
   /// Opens a waiting change, once this device has unlocked the account's
   /// identity key; null before then, or for a box not sealed to it.
@@ -202,9 +204,14 @@ class HttpMcpWebApi implements McpWebApi {
   }
 
   @override
-  Future<void> finishWaiting(List<String> ids) async {
-    if (ids.isEmpty) return;
-    await _send('POST', 'mcp/waiting/done', {'ids': ids}, true);
+  Future<List<String>> takeWaiting(List<String> ids) async {
+    if (ids.isEmpty) return const [];
+    final body = await _send('POST', 'mcp/waiting/take', {'ids': ids}, true);
+    return [
+      if (body['ids'] case final List<Object?> taken)
+        for (final id in taken)
+          if (id is String && ids.contains(id)) id,
+    ];
   }
 
   @override

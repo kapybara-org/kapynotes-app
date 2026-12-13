@@ -19,7 +19,7 @@ void main() {
   late McpFixture f;
   late McpService service;
   late FakeWebApi web;
-  late bool caughtUp;
+  DateTime? syncedAt;
   late Directory scratch;
 
   const promised = '6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b';
@@ -28,7 +28,7 @@ void main() {
     f = McpFixture();
     web = FakeWebApi()..grants_ = [webGrant('g1')];
     await web.unlock();
-    caughtUp = false;
+    syncedAt = DateTime.now().subtract(const Duration(hours: 1));
     final temp = await Directory.systemTemp.createTemp('mcp-waiting');
     addTearDown(() => temp.delete(recursive: true));
     scratch = Directory('${temp.path}/kapy-mcpb');
@@ -39,14 +39,14 @@ void main() {
       web: () => web,
       appVersion: () async => '1.35.32',
       scratch: () async => scratch,
-      waitingReady: () => caughtUp,
+      caughtUpAt: () => syncedAt,
     );
     await service.load();
   });
   tearDown(() => service.dispose());
 
   Future<void> catchUp() async {
-    caughtUp = true;
+    syncedAt = DateTime.now();
     service.accountChanged();
     await pumpEventQueue();
   }
@@ -69,7 +69,7 @@ void main() {
     expect(f.notes.byId(f.plain)!.isArchived, isTrue);
     expect(f.notes.byId(promised)!.body, 'Groceries\noat milk');
     expect(web.waiting, isEmpty);
-    expect(web.finished, ['w1', 'w2', 'w3']);
+    expect(web.taken, ['w1', 'w2', 'w3']);
     expect(service.activity.map((entry) => entry.app), everyElement('ChatGPT'));
     expect(service.activity.map((entry) => entry.refused), everyElement(false));
     final archived = service.activity.last;
@@ -92,7 +92,7 @@ void main() {
     web.identity = keys;
     await service.applyWaiting();
     expect(f.notes.isPinned(f.plain), isTrue);
-    expect(web.finished, [change]);
+    expect(web.taken, [change]);
   });
 
   test('one it can\'t open, or that names another change, shows as one it '
@@ -120,7 +120,7 @@ void main() {
     await catchUp();
     expect(f.notes.isPinned(f.plain), isFalse);
     expect(f.notes.byId(f.plain)!.isArchived, isFalse);
-    expect(web.finished, ['w1', 'w2']);
+    expect(web.taken, ['w1', 'w2']);
     expect(service.activity, hasLength(2));
     for (final entry in service.activity) {
       expect(entry.refused, isTrue);
@@ -142,7 +142,7 @@ void main() {
     await catchUp();
     expect(f.notes.isPinned(f.plain), isFalse);
     expect(f.notes.byId(f.plain)!.isArchived, isFalse);
-    expect(web.finished, ['w1', 'w2']);
+    expect(web.taken, ['w1', 'w2']);
     final entry = service.activity.single;
     expect(entry.refused, isTrue);
     expect(entry.text, startsWith('Couldn’t'));
@@ -161,43 +161,95 @@ void main() {
     final before = f.notes.byId(f.plain)!.body;
     await catchUp();
     expect(f.notes.byId(f.plain)!.body, before);
-    expect(web.finished, ['w1']);
+    expect(web.taken, ['w1']);
     expect(service.activity.single.refused, isTrue);
   });
 
-  test('a change handed out again is never made twice', () async {
-    final change = await web.wait(
-      waitingCall('append_to_note', {'id': f.plain, 'text': 'once'}),
+  test('one the server no longer holds for this device, or can\'t be told '
+      'about, is not made here', () async {
+    final lost = await web.wait(
+      waitingCall('append_to_note', {'id': f.plain, 'text': 'theirs'}),
     );
-    await web.wait(
-      waitingCall('create_note', {'title': 'Only one'}, note: promised),
-    );
+    web.lost.add(lost);
     await catchUp();
-    final sealed = await sealToPublicKey(
-      Uint8List.fromList(
-        utf8.encode(
-          jsonEncode({
-            'id': change,
-            ...waitingCall('append_to_note', {'id': f.plain, 'text': 'once'}),
-          }),
-        ),
-      ),
-      web.identity!.public,
-    );
-    web.waiting.add(McpWaitingChange(id: change, sealed: sealed));
-    // Made on another device and synced here before this one claimed it.
-    await web.wait(
-      waitingCall('create_note', {'title': 'Only one'}, note: promised),
-      id: 'other-device',
-    );
+    expect(f.notes.byId(f.plain)!.body, isNot(contains('theirs')));
+    expect(service.activity, isEmpty);
+
+    web.lost.clear();
+    web.takeFails = true;
     await service.applyWaiting();
-    expect('once'.allMatches(f.notes.byId(f.plain)!.body), hasLength(1));
-    expect(
-      f.notes.notes.where((note) => note.body.startsWith('Only one')),
-      hasLength(1),
+    expect(f.notes.byId(f.plain)!.body, isNot(contains('theirs')));
+    expect(web.waiting, hasLength(1));
+  });
+
+  test(
+    'a change one device couldn\'t take is made once, by the next',
+    () async {
+      await web.wait(
+        waitingCall('append_to_note', {'id': f.plain, 'text': 'once'}),
+      );
+      web.takeFails = true;
+      await catchUp();
+      web.takeFails = false;
+      final laptop = McpService(
+        store: McpTestStore(),
+        secrets: MemorySecrets(),
+        library: f.library,
+        web: () => web,
+        appVersion: () async => '1.35.32',
+        scratch: () async => scratch,
+        caughtUpAt: () => DateTime.now(),
+      );
+      addTearDown(laptop.dispose);
+      await laptop.load();
+      await laptop.applyWaiting();
+      await service.applyWaiting();
+      expect('once'.allMatches(f.notes.byId(f.plain)!.body), hasLength(1));
+    },
+  );
+
+  test(
+    'nothing is made until a pass since opening has caught this device up',
+    () async {
+      await web.wait(
+        waitingCall('update_note', {'id': f.plain, 'pinned': true}),
+      );
+      service.accountChanged();
+      await pumpEventQueue();
+      expect(web.claims, 0, reason: 'the last pass was before this launch');
+
+      await catchUp();
+      expect(f.notes.isPinned(f.plain), isTrue);
+
+      await web.wait(
+        waitingCall('update_note', {'id': f.plain, 'archived': true}),
+      );
+      final claims = web.claims;
+      service.setForeground(false);
+      service.setForeground(true);
+      await pumpEventQueue();
+      expect(
+        web.claims,
+        claims,
+        reason: 'the last pass was before coming back',
+      );
+      expect(f.notes.byId(f.plain)!.isArchived, isFalse);
+
+      await catchUp();
+      expect(f.notes.byId(f.plain)!.isArchived, isTrue);
+    },
+  );
+
+  test('off the screen, a phone makes nothing', () async {
+    await web.wait(waitingCall('update_note', {'id': f.plain, 'pinned': true}));
+    await catchUp();
+    await web.wait(
+      waitingCall('update_note', {'id': f.plain, 'archived': true}),
     );
-    expect(web.waiting, isEmpty);
-    expect(service.activity, hasLength(2));
+    service.setForeground(false);
+    await service.applyWaiting();
+    expect(f.notes.byId(f.plain)!.isArchived, isFalse);
+    expect(web.waiting, hasLength(1));
   });
 
   test('one that waited 30 days unmade says so in Recent changes', () async {
@@ -209,7 +261,7 @@ void main() {
       ),
     );
     await catchUp();
-    expect(web.finished, ['w1']);
+    expect(web.taken, ['w1']);
     final entry = service.activity.single;
     expect(entry.app, 'ChatGPT');
     expect(
@@ -227,7 +279,7 @@ void main() {
       );
     }
     await catchUp();
-    expect(web.finished, hasLength(30));
+    expect(web.taken, hasLength(30));
     expect(web.waiting, hasLength(5));
     expect(f.notes.byId(f.plain)!.body, isNot(contains('line 30')));
   });
@@ -245,7 +297,8 @@ void main() {
     await catchUp();
     expect(f.notes.isPinned(f.plain), isFalse);
     expect(f.notes.notes.where((n) => n.body.startsWith('Bad id')), isEmpty);
-    expect(web.finished, hasLength(3));
+    expect(web.taken, hasLength(3));
+    expect(service.activity, hasLength(3));
     expect(service.activity.every((entry) => entry.refused), isTrue);
   });
 
@@ -264,10 +317,8 @@ void main() {
     expect(web.socket.closed, isTrue);
     expect(web.socket.sent, isNot(contains({'t': 'off'})));
 
-    caughtUp = false;
-    service.accountChanged();
     service.setForeground(true);
-    caughtUp = true;
+    syncedAt = DateTime.now();
     service.accountChanged();
     await pumpEventQueue();
     expect(web.claims, before + 1);
@@ -304,15 +355,15 @@ void main() {
           }),
         );
         expect(await old.claimWaiting(), isEmpty);
-        await old.finishWaiting(['w1']);
-        await old.finishWaiting([]);
-        expect(paths, ['POST /mcp/waiting/claim', 'POST /mcp/waiting/done']);
+        expect(await old.takeWaiting(['w1']), isEmpty);
+        expect(await old.takeWaiting([]), isEmpty);
+        expect(paths, ['POST /mcp/waiting/claim', 'POST /mcp/waiting/take']);
         expect(old.canOpenWaiting, isFalse);
       },
     );
 
-    test('claim reads the changes, skipping any it can\'t read; done sends '
-        'the ids', () async {
+    test('claim reads the changes, skipping any it can\'t read; take sends '
+        'the ids and makes only those it asked for', () async {
       final sealed = await sealToPublicKey(
         Uint8List.fromList([1, 2, 3]),
         web.identity!.public,
@@ -346,7 +397,12 @@ void main() {
             );
           }
           sent = request.body;
-          return http.Response('', 204);
+          return http.Response(
+            jsonEncode({
+              'ids': ['w1', 'not-asked'],
+            }),
+            200,
+          );
         }),
       );
       final changes = await server.claimWaiting();
@@ -354,7 +410,7 @@ void main() {
       expect(changes.last.sealed, isNull);
       expect(changes.last.expiredClient, 'An app at example.org');
       expect(changes.last.askedAt, DateTime.utc(2026, 11, 10, 8).toLocal());
-      await server.finishWaiting(['w1']);
+      expect(await server.takeWaiting(['w1']), ['w1']);
       expect(jsonDecode(sent!), {
         'ids': ['w1'],
       });

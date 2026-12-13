@@ -53,11 +53,11 @@ class McpService extends ChangeNotifier {
     DateTime Function()? now,
     Random? random,
     Future<Directory> Function()? scratch,
-    bool Function()? waitingReady,
+    DateTime? Function()? caughtUpAt,
   }) : _store = store,
        _secrets = secrets,
        _web = web ?? (() => null),
-       _waitingReady = waitingReady ?? (() => true),
+       _caughtUpAt = caughtUpAt ?? (() => DateTime.now()),
        _appVersion = appVersion ?? _installedVersion,
        _now = now ?? DateTime.now,
        _random = random ?? Random.secure(),
@@ -82,9 +82,13 @@ class McpService extends ChangeNotifier {
   final McpWebApi? Function() _web;
   final Future<String> Function() _appVersion;
 
-  /// Whether this device has caught up with the person's other devices, so
-  /// a waiting change finds the notes it was asked about.
-  final bool Function() _waitingReady;
+  /// When this device last finished catching up with the person's other
+  /// devices, while nothing is under way since; null while something is. A
+  /// waiting change is made only after a pass that finished since launch,
+  /// signing in or coming back to the screen, so it finds the notes it was
+  /// asked about as they are now.
+  final DateTime? Function() _caughtUpAt;
+  late DateTime _freshAfter = _now();
 
   static Future<String> _installedVersion() async =>
       (await PackageInfo.fromPlatform()).version;
@@ -102,27 +106,23 @@ class McpService extends ChangeNotifier {
   DateTime? _lastClaim;
   Timer? _waitingRetry;
 
-  /// The waiting changes this device made, by id, with when: a change is
-  /// never made twice, though the server hands it out again when this
-  /// device couldn't say it was done.
-  Map<String, int> _made = {};
-
   /// The key Recent changes knows an assistant on the web by.
   static String webClient(String grant) => 'web:$grant';
 
   static const String _prefsKey = 'mcp.v1';
   static const String _activityKey = 'mcp.activity.v1';
   static const String _secretKey = 'mcp.clients.v1';
-  static const String _madeKey = 'mcp.waiting.v1';
   static const int activityLimit = 50;
 
   /// How often an open device looks for changes that waited for it, beyond
   /// opening, coming back to the screen and signing in.
   static const Duration waitingEvery = Duration(minutes: 10);
 
-  /// Longer than the server keeps a waiting change.
-  static const Duration _madeKept = Duration(days: 31);
   static const int _claimMax = 50;
+
+  /// How long a claim is used for: well inside the server's two-minute
+  /// lease, after which another device may have the changes.
+  static const Duration _claimUsedFor = Duration(seconds: 90);
 
   /// How long Claude's extension file may wait to be installed.
   static const Duration extensionKept = Duration(minutes: 10);
@@ -187,11 +187,6 @@ class McpService extends ChangeNotifier {
       for (final raw in _store.read<List<Object?>>(_activityKey) ?? const [])
         ?_activityFrom(raw),
     ];
-    _made = {
-      for (final MapEntry(:key, :value)
-          in (_store.read<Map<String, Object?>>(_madeKey) ?? const {}).entries)
-        if (value is int) key: value,
-    };
     try {
       final saved = await _secrets.read(_secretKey);
       _connections = {
@@ -254,7 +249,10 @@ class McpService extends ChangeNotifier {
   void setForeground(bool foreground) {
     if (foreground == _foreground) return;
     _foreground = foreground;
-    if (foreground) _lastClaim = null;
+    if (foreground) {
+      _lastClaim = null;
+      _freshAfter = _now();
+    }
     accountChanged();
   }
 
@@ -266,9 +264,15 @@ class McpService extends ChangeNotifier {
     if (available != _wasAvailable) {
       _wasAvailable = available;
       if (!available) _lastClaim = null;
+      if (available) _freshAfter = _now();
       notifyListeners();
     }
-    final ready = available && _foreground && _waitingReady();
+    final caughtUp = _caughtUpAt();
+    final ready =
+        available &&
+        _foreground &&
+        caughtUp != null &&
+        !caughtUp.isBefore(_freshAfter);
     final last = _lastClaim;
     if (ready &&
         !_wasReady &&
@@ -379,9 +383,10 @@ class McpService extends ChangeNotifier {
     do {
       _applyAgain = false;
       final api = _web();
-      if (api == null || !api.canOpenWaiting) return;
+      if (api == null || !api.canOpenWaiting || !_foreground) return;
       _lastClaim = _now();
       for (var round = 0; round < 20; round++) {
+        final claimed = _now();
         final List<McpWaitingChange> changes;
         final List<McpWebGrant> grants;
         try {
@@ -391,54 +396,57 @@ class McpService extends ChangeNotifier {
         } catch (_) {
           return;
         }
-        final done = <String>[];
-        var paused = false;
+        var reclaim = false;
         for (final change in changes) {
-          if (!await _make(api, change, grants)) {
-            paused = true;
+          if (!_foreground) return;
+          if (_now().difference(claimed) > _claimUsedFor) {
+            reclaim = true;
             break;
           }
-          done.add(change.id);
+          final make = await _plan(api, change, grants);
+          if (make == null) {
+            _waitingRetry?.cancel();
+            _waitingRetry = Timer(
+              const Duration(minutes: 1),
+              () => unawaited(applyWaiting()),
+            );
+            return;
+          }
+          final List<String> taken;
+          try {
+            taken = await api.takeWaiting([change.id]);
+          } catch (_) {
+            return;
+          }
+          if (taken.contains(change.id)) await make();
         }
-        try {
-          await api.finishWaiting(done);
-        } catch (_) {
-          return;
-        }
-        if (paused) {
-          _waitingRetry?.cancel();
-          _waitingRetry = Timer(
-            const Duration(minutes: 1),
-            () => unawaited(applyWaiting()),
-          );
-          return;
-        }
-        if (changes.length < _claimMax) break;
+        if (!reclaim && changes.length < _claimMax) break;
       }
     } while (_applyAgain);
   }
 
-  /// Makes one waiting change, or finds it can't be made: false only when
-  /// it should wait, for the limit on changes a minute.
-  Future<bool> _make(
+  /// How to make one waiting change, or to show that it can't be made: run
+  /// only once the server gives it to this device, so no change is made
+  /// twice. Null when it should wait, for the limit on changes a minute.
+  Future<Future<void> Function()?> _plan(
     McpWebApi api,
     McpWaitingChange change,
     List<McpWebGrant> grants,
   ) async {
-    if (_made.containsKey(change.id)) return true;
+    Future<void> refused(String app, String text) async => record(
+      client: webClient('?'),
+      app: app,
+      text: text,
+      at: _now(),
+      refused: true,
+    );
     final sealed = change.sealed;
     if (sealed == null) {
-      _remember(change.id);
-      record(
-        client: webClient('?'),
-        app: change.expiredClient!,
-        text:
-            'Couldn’t make a change from ${_day(change.askedAt!)}: it waited '
-            'too long',
-        at: _now(),
-        refused: true,
+      return () => refused(
+        change.expiredClient!,
+        'Couldn’t make a change from ${_day(change.askedAt!)}: it waited too '
+        'long',
       );
-      return true;
     }
     Map<String, Object?>? call;
     try {
@@ -448,39 +456,26 @@ class McpService extends ChangeNotifier {
       call = null;
     }
     if (call == null) {
-      _remember(change.id);
-      record(
-        client: webClient('?'),
-        app: 'An assistant',
-        text: 'Couldn’t make a change it asked for',
-        at: _now(),
-        refused: true,
-      );
-      return true;
+      return () =>
+          refused('An assistant', 'Couldn’t make a change it asked for');
     }
     final grantId = call['grant']! as String;
     final grant = grants.where((each) => each.id == grantId).firstOrNull;
-    final name = call['name']! as String;
-    final noteId = call['note'] as String?;
     // Removed since: the server drops its changes, and this one was already
     // on its way.
-    if (grant == null ||
-        (noteId != null && _server.tools.library.notes.byId(noteId) != null)) {
-      _remember(change.id);
-      return true;
-    }
+    if (grant == null) return () async {};
+    final name = call['name']! as String;
+    final level = grant.level == 'read'
+        ? McpLevel.read
+        : McpLevel.named(call['level'])!;
     final client = webClient(grant.id);
-    _webNames[client] = grant.client;
-    final answer = await _server.runTool(
-      client,
-      name,
-      call['args']! as Map<String, Object?>,
-      grant.level == 'read' ? McpLevel.read : McpLevel.named(call['level'])!,
-      noteId: noteId,
-    );
-    if (answer == null) return false;
-    _remember(change.id);
-    return true;
+    if (!_server.hasRoom(client, name, level)) return null;
+    final args = call['args']! as Map<String, Object?>;
+    final noteId = call['note'] as String?;
+    return () async {
+      _webNames[client] = grant.client;
+      await _server.runTool(client, name, args, level, noteId: noteId);
+    };
   }
 
   static const List<String> _months = [
@@ -536,17 +531,6 @@ class McpService extends ChangeNotifier {
         raw,
       _ => null,
     };
-  }
-
-  void _remember(String id) {
-    final now = _now();
-    final oldest = now.subtract(_madeKept).millisecondsSinceEpoch;
-    _made = {
-      for (final MapEntry(:key, :value) in _made.entries)
-        if (value > oldest) key: value,
-      id: now.millisecondsSinceEpoch,
-    };
-    _store.putNow(_madeKey, _made);
   }
 
   static const Map<String, Object?> _slowDown = {

@@ -679,7 +679,10 @@ class _KapyNotesAppState extends State<KapyNotesApp>
         secrets: defaultSecureStore(),
         library: _mcpLibrary,
         web: () => widget.account?.mcpWeb,
-        waitingReady: () => widget.account?.sync?.status == SyncStatus.idle,
+        caughtUpAt: () => switch (widget.account?.sync) {
+          final sync? when sync.status == SyncStatus.idle => sync.lastSyncedAt,
+          _ => null,
+        },
       );
       widget.account?.addListener(mcp.accountChanged);
     }

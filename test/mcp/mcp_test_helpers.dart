@@ -162,7 +162,13 @@ class FakeWebApi implements McpWebApi {
 
   /// Changes waiting on the server, and the ids this device said it made.
   final waiting = <McpWaitingChange>[];
-  final finished = <String>[];
+  final taken = <String>[];
+
+  /// Changes another device holds now: taking them gives nothing.
+  final lost = <String>{};
+
+  /// Whether the server can be reached to take a change.
+  var takeFails = false;
   var claims = 0;
 
   /// The account's identity keypair, once unlocked.
@@ -175,9 +181,15 @@ class FakeWebApi implements McpWebApi {
   }
 
   @override
-  Future<void> finishWaiting(List<String> ids) async {
-    finished.addAll(ids);
-    waiting.removeWhere((change) => ids.contains(change.id));
+  Future<List<String>> takeWaiting(List<String> ids) async {
+    if (takeFails) throw Exception('offline');
+    final mine = [
+      for (final id in ids)
+        if (!lost.contains(id) && waiting.any((change) => change.id == id)) id,
+    ];
+    taken.addAll(mine);
+    waiting.removeWhere((change) => mine.contains(change.id));
+    return mine;
   }
 
   @override
@@ -202,7 +214,7 @@ class FakeWebApi implements McpWebApi {
   /// Seals [call] to this account, as the server does, and leaves it
   /// waiting.
   Future<String> wait(Map<String, Object?> call, {String? id}) async {
-    final changeId = id ?? 'w${waiting.length + finished.length + 1}';
+    final changeId = id ?? 'w${waiting.length + taken.length + 1}';
     final sealed = await sealToPublicKey(
       Uint8List.fromList(utf8.encode(jsonEncode({'id': changeId, ...call}))),
       identity!.public,
