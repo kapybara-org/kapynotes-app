@@ -302,9 +302,7 @@ class _RowFolded extends InheritedWidget {
 /// The first of [stages] forms of what [builder] builds that fits in
 /// [maxWidth] beside the room [reserve] keeps for that stage, tried in turn,
 /// so the row gives way one step at a time rather than scaling. The last
-/// stands where none fits, clipped to the room it leaves. What the child
-/// grows into after that, as the day navigator opening in the capsule,
-/// hangs past the left edge and takes its clicks there.
+/// stands where none fits, clipped to the room it leaves.
 ///
 /// It looks again when [maxWidth] or [content] changes, and
 /// otherwise keeps its stage, stepping on only if that stops fitting, so
@@ -480,10 +478,6 @@ class RenderFirstFit extends RenderBox
     final build = _build;
     final loose = BoxConstraints(maxHeight: constraints.maxHeight);
     var at = stage.clamp(0, _stages - 1);
-    // Only a new width, new content or a step put off from the last frame
-    // looks for another stage. What the child grows into meanwhile, as the
-    // day navigator opening in the capsule, hangs past the left edge.
-    final search = _again || (_next != null && _dirty);
     if (_next case final next? when _dirty) {
       at = next;
     } else if (_again) {
@@ -504,7 +498,6 @@ class RenderFirstFit extends RenderBox
       final child = this.child;
       if (child == null) break;
       child.layout(loose, parentUsesSize: true);
-      if (!search) break;
       _widths[at] = child.size.width;
       if (child.size.width <= _room(at)) {
         // An earlier group's last stage that fits now comes back.
@@ -530,7 +523,7 @@ class RenderFirstFit extends RenderBox
       return;
     }
     final width = math.min(child.size.width, _room(at));
-    if (search) _clipped = child.size.width > width;
+    _clipped = child.size.width > width;
     size = constraints.constrain(Size(width, child.size.height));
   }
 
@@ -603,4 +596,128 @@ class RenderFirstFit extends RenderBox
   @override
   double computeMaxIntrinsicHeight(double width) =>
       child?.getMaxIntrinsicHeight(width) ?? 0;
+}
+
+/// Sent up as what [HoldsShutWidth] holds grows open or shuts: the day
+/// navigator opening in the actions' capsule.
+class GrowsOpen extends Notification {
+  const GrowsOpen(this.open);
+
+  final bool open;
+}
+
+/// Keeps the width [child] had shut while something inside it grows open,
+/// so the growth hangs leftwards over what sits before it in the row,
+/// taking the clicks there, rather than pushing it along.
+class HoldsShutWidth extends StatefulWidget {
+  const HoldsShutWidth({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  State<HoldsShutWidth> createState() => _HoldsShutWidthState();
+}
+
+class _HoldsShutWidthState extends State<HoldsShutWidth> {
+  bool _open = false;
+
+  @override
+  Widget build(BuildContext context) => NotificationListener<GrowsOpen>(
+    onNotification: (note) {
+      if (note.open != _open) setState(() => _open = note.open);
+      return true;
+    },
+    child: _HoldWidth(open: _open, child: widget.child),
+  );
+}
+
+class _HoldWidth extends SingleChildRenderObjectWidget {
+  const _HoldWidth({required this.open, super.child});
+
+  final bool open;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) =>
+      _RenderHoldWidth(open);
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    _RenderHoldWidth renderObject,
+  ) => renderObject.open = open;
+}
+
+class _RenderHoldWidth extends RenderBox
+    with RenderObjectWithChildMixin<RenderBox> {
+  _RenderHoldWidth(this._open);
+
+  bool _open;
+  set open(bool value) {
+    if (value == _open) return;
+    _open = value;
+    markNeedsLayout();
+  }
+
+  /// The width shut, held until the child has shrunk back into it.
+  double? _shut;
+
+  Offset get _at => Offset(size.width - child!.size.width, 0);
+
+  @override
+  void performLayout() {
+    final child = this.child;
+    if (child == null) {
+      size = constraints.smallest;
+      return;
+    }
+    child.layout(constraints.loosen(), parentUsesSize: true);
+    final width = child.size.width;
+    if (_open) {
+      _grown = true;
+    } else if (_grown && width <= (_shut ?? width)) {
+      _grown = false;
+    }
+    final shut = !_grown || _shut == null ? width : _shut!;
+    _shut = shut;
+    size = constraints.constrain(
+      Size(math.min(width, shut), child.size.height),
+    );
+  }
+
+  /// Whether the child is open, or still shrinking back from it.
+  bool _grown = false;
+
+  @override
+  Size computeDryLayout(BoxConstraints constraints) {
+    final child = this.child;
+    if (child == null) return constraints.smallest;
+    return constraints.constrain(child.getDryLayout(constraints.loosen()));
+  }
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    if (child case final child?) context.paintChild(child, offset + _at);
+  }
+
+  @override
+  void applyPaintTransform(RenderBox child, Matrix4 transform) =>
+      transform.translateByDouble(_at.dx, 0, 0, 1);
+
+  @override
+  bool hitTestChildren(BoxHitTestResult result, {required Offset position}) {
+    final child = this.child;
+    if (child == null) return false;
+    return result.addWithPaintOffset(
+      offset: _at,
+      position: position,
+      hitTest: (result, position) => child.hitTest(result, position: position),
+    );
+  }
+
+  @override
+  bool hitTest(BoxHitTestResult result, {required Offset position}) {
+    if (!hitTestChildren(result, position: position)) return false;
+    result.add(BoxHitTestEntry(this, position));
+    return true;
+  }
 }

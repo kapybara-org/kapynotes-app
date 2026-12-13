@@ -547,6 +547,99 @@ void main() {
     expect(find.byKey(const ValueKey('day-month')), findsOneWidget);
   });
 
+  for (final width in const [900.0, 520.0]) {
+    testWidgets('at $width the open day navigator hangs past the row, but '
+        'puts Update over none of its left controls', (tester) async {
+      final store = _MemoryStore();
+      final (checker, _) = await _readyChecker(store);
+      await _pump(tester, store, checker: checker);
+      tester.view.physicalSize = Size(width, 700);
+      await tester.pumpAndSettle();
+      final toolbar = find.byKey(const ValueKey('page-toolbar'));
+      final left = [
+        for (final element
+            in find
+                .descendant(
+                  of: toolbar,
+                  matching: find.byWidgetPredicate(
+                    (w) =>
+                        w is Tooltip &&
+                            (w.message?.startsWith('Show notes') ?? false) ||
+                        w is Tooltip &&
+                            (w.message?.startsWith('New note') ?? false) ||
+                        w is Text && w.data == 'My notes',
+                  ),
+                )
+                .evaluate())
+          (element.renderObject! as RenderBox).paintBounds.shift(
+            (element.renderObject! as RenderBox).localToGlobal(Offset.zero),
+          ),
+      ];
+      final navigator = await openNavigator(tester, width);
+      expect(left, isNotEmpty);
+      final restart = find.byKey(const ValueKey('toolbar-update-restart'));
+      expect(navigator.left, lessThan(rightEnd(tester).left));
+      if (restart.evaluate().isEmpty) return;
+      final update = tester.getRect(restart);
+      for (final control in left) {
+        expect(
+          update.overlaps(control),
+          isFalse,
+          reason: '$update on $control',
+        );
+      }
+    });
+  }
+
+  testWidgets('an Update that turns ready in a window short of room takes '
+      'its icon at once', (tester) async {
+    final store = _MemoryStore();
+    _seedPendingUpdate(store);
+    final installer = FakeUpdateInstaller();
+    final checker = _offlineChecker(store, installer: installer);
+    await checker.checkIfDue();
+    await _pump(tester, store, checker: checker);
+    tester.view.physicalSize = const Size(1000, 700);
+    await tester.pumpAndSettle();
+    final restart = find.byKey(const ValueKey('toolbar-update-restart'));
+    expect(restart, findsNothing);
+
+    installer.finish();
+    await tester.pumpAndSettle();
+    expect(tester.getSize(restart), const Size.square(28));
+  });
+
+  testWidgets('a window resized while the day navigator is open takes the '
+      'stage it would take shut', (tester) async {
+    final store = _MemoryStore();
+    final (checker, _) = await _readyChecker(store);
+    await _pump(tester, store, checker: checker);
+    final restart = find.byKey(const ValueKey('toolbar-update-restart'));
+    final widths = <double, bool>{};
+    for (final width in [860.0, 900.0]) {
+      tester.view.physicalSize = Size(width, 700);
+      await tester.pumpAndSettle();
+      widths[width] = restart.evaluate().isNotEmpty;
+    }
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    addTearDown(mouse.removePointer);
+    await mouse.addPointer(location: const Offset(890, 600));
+    await mouse.moveTo(
+      tester.getCenter(find.byKey(const ValueKey('day-strip-date'))),
+    );
+    await tester.pump(DayNavigator.openDelay);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('day-navigator')), findsOneWidget);
+
+    tester.view.physicalSize = const Size(860, 700);
+    await tester.pumpAndSettle();
+    await mouse.moveTo(const Offset(430, 600));
+    await tester.pump(DayNavigator.closeDelay);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('day-navigator')), findsNothing);
+    expect(restart.evaluate().isNotEmpty, widths[860]);
+  });
+
   testWidgets('a download that fails to install says so, and goes back to '
       'Download', (tester) async {
     final store = _MemoryStore();

@@ -982,7 +982,6 @@ class DayNavigator extends StatefulWidget {
     required this.displayTime,
     required this.firstWeekday,
     this.ownDay,
-    this.onOpenChanged,
   });
 
   final DateTime today;
@@ -996,9 +995,6 @@ class DayNavigator extends StatefulWidget {
   final DateTime Function(DateTime) displayTime;
   final DateTime? Function(Note note)? ownDay;
   final int firstWeekday;
-
-  /// Told each time the navigator opens or closes, for what it floats over.
-  final ValueChanged<bool>? onOpenChanged;
 
   static const Duration openDelay = Duration(milliseconds: 120);
   static const Duration closeDelay = Duration(milliseconds: 400);
@@ -1046,7 +1042,8 @@ class _DayNavigatorState extends State<DayNavigator> {
     _timer?.cancel();
     if (_open == open || !mounted) return;
     setState(() => _open = open);
-    widget.onOpenChanged?.call(open);
+    // In the actions' capsule, which holds its width while it is open.
+    GrowsOpen(open).dispatch(context);
   }
 
   void _closeSoon() {

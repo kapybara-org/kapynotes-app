@@ -90,17 +90,22 @@ void main() {
           body: Align(
             alignment: Alignment.topRight,
             child: StatefulBuilder(
-              builder: (context, setState) => DayNavigator(
-                today: thursday,
-                picked: current,
-                onPick: (day, notes) => setState(() {
-                  picks.add((day, [for (final note in notes) note.id]));
-                  current = day;
-                }),
-                notes: notes,
-                displayTime: (at) => at,
-                firstWeekday: DateTime.monday,
-                onOpenChanged: opened?.add,
+              builder: (context, setState) => NotificationListener<GrowsOpen>(
+                onNotification: (note) {
+                  opened?.add(note.open);
+                  return true;
+                },
+                child: DayNavigator(
+                  today: thursday,
+                  picked: current,
+                  onPick: (day, notes) => setState(() {
+                    picks.add((day, [for (final note in notes) note.id]));
+                    current = day;
+                  }),
+                  notes: notes,
+                  displayTime: (at) => at,
+                  firstWeekday: DateTime.monday,
+                ),
               ),
             ),
           ),
