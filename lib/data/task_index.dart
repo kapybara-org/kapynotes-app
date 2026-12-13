@@ -173,9 +173,10 @@ class TaskEntry {
     required String id,
     required String anchor,
     required Stamped<String> words,
+    String? noteId,
   }) => TaskEntry(
     id: id,
-    noteId: noteId,
+    noteId: noteId ?? this.noteId,
     anchor: anchor,
     words: words,
     addedAt: addedAt,
