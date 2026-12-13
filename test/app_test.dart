@@ -7350,6 +7350,14 @@ void main() {
       expect(tabTitles(tester), ['Standup notes']);
       expect(tester.widget<Text>(dayOfTab()).data, ' · Today');
 
+      // Already today's, typed in here it leaves the page where it is: only
+      // an edit that moves it to today takes the page there (KAPY-220).
+      await tester.enterNote('Standup notes\nShip it now');
+      await tester.pumpAndSettle();
+      expect(tester.getSemantics(day(18)), isSemantics(isSelected: true));
+      expect(tabTitles(tester), ['Standup notes']);
+      expect(tester.widget<Text>(dayOfTab()).data, ' · Today');
+
       // Pinned, it shows on every day, and names none.
       await tester.tap(
         find.descendant(
