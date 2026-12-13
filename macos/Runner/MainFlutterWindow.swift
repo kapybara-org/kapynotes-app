@@ -325,6 +325,10 @@ final class ReminderClock {
           result(FlutterMethodNotImplemented)
           return
         }
+        // A click on a window that isn't key only makes it key, so the
+        // test's window comes to the front first, as a person's would be.
+        NSApp.activate(ignoringOtherApps: true)
+        window.makeKeyAndOrderFront(nil)
         let point = NSPoint(x: x, y: window.frame.height - y)
         var chain: [String] = []
         var view = window.contentView?.superview?.hitTest(point)
@@ -332,7 +336,9 @@ final class ReminderClock {
           chain.append(String(describing: type(of: shown)))
           view = shown.superview
         }
-        let found = chain.isEmpty ? "nothing" : chain.joined(separator: " < ")
+        let found =
+          (chain.isEmpty ? "nothing" : chain.joined(separator: " < "))
+          + (window.isKeyWindow ? ", key" : ", not key")
         if args["via"] as? String == "appkit" {
           for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
             if let event = NSEvent.mouseEvent(
