@@ -5,9 +5,12 @@ import 'package:material_ui/material_ui.dart';
 import '../core/theme.dart';
 import '../core/toast.dart';
 import '../data/update_checker.dart';
+import 'compact_icon_button.dart';
 
-/// "Update and restart", the whole of an update once a release has downloaded
-/// and passed its checks.
+/// The bar's update button, the whole of an update once a release has
+/// downloaded and passed its checks: a quiet icon button like its neighbours,
+/// with a dot while there is something to install. Its tooltip says what a
+/// click does: install that version and restart.
 ///
 /// In the title bar because the title bar is always there: the notes list
 /// starts every launch closed, so a button inside it would first need the
@@ -19,15 +22,22 @@ class UpdateRestartButton extends StatelessWidget {
   const UpdateRestartButton({
     super.key,
     required this.updates,
-    required this.wide,
+    required this.extent,
+    required this.radius,
     this.gap = 6,
   });
 
   final UpdateChecker updates;
-  final bool wide;
+
+  /// The bar's button size and corner, so it sits level with the others.
+  final double extent;
+  final double radius;
 
   /// The space before the next button, kept inside so it goes with this.
   final double gap;
+
+  static const double _iconSize = 16;
+  static const double _dotSize = 6;
 
   Future<void> _install(BuildContext context) async {
     if (await updates.installAndRestart() || !context.mounted) return;
@@ -49,49 +59,38 @@ class UpdateRestartButton extends StatelessWidget {
       }
       final palette = context.palette;
       final installing = updates.isInstalling;
-      final label = installing
-          ? 'Restarting…'
-          : wide
-          ? 'Update and restart'
-          : 'Update';
       return Padding(
         padding: EdgeInsets.only(right: gap),
-        child: Tooltip(
-          message: 'Install Kapy Notes ${staged.version} and restart',
-          child: TextButton.icon(
-            key: const ValueKey('toolbar-update-restart'),
-            onPressed: installing ? null : () => unawaited(_install(context)),
-            icon: KapyIcon(
-              KapyIcons.systemUpdateRounded,
-              size: 14,
-              color: installing ? palette.textTertiary : palette.chipCurrency,
-            ),
-            label: Text(
-              label,
-              maxLines: 1,
-              style: TextStyle(
-                fontSize: AppTypeScale.small,
-                fontWeight: AppWeight.font(AppWeight.regular),
-                fontVariations: AppWeight.wght(
-                  AppWeight.regular,
-                  size: AppTypeScale.small,
-                ),
-              ),
-            ),
-            style: TextButton.styleFrom(
-              foregroundColor: palette.chipCurrency,
-              disabledForegroundColor: palette.textTertiary,
-              backgroundColor: palette.selectedBackground,
-              minimumSize: Size(0, AppControlMetrics.iconButtonExtent),
-              padding: const EdgeInsets.symmetric(horizontal: 9),
-              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-              visualDensity: VisualDensity.compact,
-              shape: StadiumBorder(
-                side: BorderSide(
-                  color: palette.chipCurrency.withValues(alpha: 0.35),
-                  width: AppHairline.of(context),
-                ),
-              ),
+        child: CompactIconButton(
+          key: const ValueKey('toolbar-update-restart'),
+          tooltip: installing
+              ? 'Restarting…'
+              : 'Update to ${staged.version} and restart',
+          extent: extent,
+          radius: radius,
+          onPressed: installing ? null : () => unawaited(_install(context)),
+          foregroundColor: installing ? palette.textTertiary : null,
+          icon: SizedBox.square(
+            dimension: _iconSize,
+            child: Stack(
+              clipBehavior: Clip.none,
+              children: [
+                const KapyIcon(KapyIcons.downloadRounded, size: _iconSize),
+                if (!installing)
+                  Positioned(
+                    top: -2,
+                    right: -2,
+                    child: Container(
+                      key: const ValueKey('toolbar-update-dot'),
+                      width: _dotSize,
+                      height: _dotSize,
+                      decoration: BoxDecoration(
+                        color: palette.accent,
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                  ),
+              ],
             ),
           ),
         ),
