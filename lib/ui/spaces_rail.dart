@@ -3,8 +3,10 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart' show kDebugMode;
+import 'package:flutter/physics.dart' show SpringDescription, SpringSimulation;
 import 'package:flutter/rendering.dart'
     show RenderRepaintBoundary, ScrollDirection;
+import 'package:flutter/scheduler.dart' show Ticker;
 import 'package:material_ui/material_ui.dart';
 
 import '../billing/billing.dart';
@@ -21,6 +23,7 @@ import 'context_menu.dart';
 import 'floating_glass.dart';
 import 'focus_ring.dart';
 import 'installed_version.dart';
+import 'page_turn.dart' show TabPages;
 import 'phone_home_header.dart' show PhoneTitleBar;
 import 'pro_crown.dart';
 import 'profile_avatar.dart';
@@ -1263,10 +1266,23 @@ enum PhoneTab { notes, tasks, kapyAi }
 /// A phone's way around: Notes, Tasks and Kapy AI along the bottom, and the
 /// + on its own beside them. A tap or a hold on the + opens [createActions],
 /// the desktop's New, unless [onTapPlus] gives a tap its own. Both phones
-/// float the same capsule over [child] (Liquid Glass P1), glass on iOS 26
-/// and later and solid elsewhere, Android's just clear of its own
+/// float the same capsule over the tab's [page] (Liquid Glass P1), glass on
+/// iOS 26 and later and solid elsewhere, Android's just clear of its own
 /// navigation. Scrolling down shrinks it to the open tab and a smaller +;
 /// scrolling up, or a tap on it, brings it back.
+///
+/// A sideways swipe on a tab's own page, where [canSwipe] lets it start,
+/// turns to the tab beside it in the bar's order: the pages follow the
+/// finger, and the bar's selection follows the pages.
+///
+/// The bar moves as liquid glass does, on every phone. The selection
+/// springs from tab to tab, stretching the way it goes and magnifying the
+/// tabs it passes. The bar and the + spring as they shrink and grow back,
+/// drawing a neck between them as they part and meet. A press swells either
+/// under the finger, and a fast fling stretches the bar a little. Glass
+/// also catches the light: along its rim as the page passes under it, and
+/// under a finger. At rest it is P1's bar exactly. Under reduce motion each
+/// movement is a quick fade instead.
 class PhoneSpaces extends StatefulWidget {
   const PhoneSpaces({
     super.key,
@@ -1274,7 +1290,8 @@ class PhoneSpaces extends StatefulWidget {
     required this.onSelected,
     required this.createActions,
     required this.onCreateAction,
-    required this.child,
+    required this.page,
+    this.canSwipe,
     this.showTasks = true,
     this.showKapyAi = true,
     this.notesDot = false,
@@ -1287,7 +1304,15 @@ class PhoneSpaces extends StatefulWidget {
 
   final List<KapyMenuAction> createActions;
   final ValueChanged<String> onCreateAction;
-  final Widget child;
+
+  /// A tab's page as it shows once that tab is open: the open tab's, one
+  /// beside it while a swipe brings it in, and Notes', which stays built
+  /// under the others so it comes back as it was left.
+  final Widget Function(BuildContext context, PhoneTab tab) page;
+
+  /// Whether a sideways swipe that lands at this global position may turn
+  /// to the tab beside, as on a tab's own page; null where none does.
+  final bool Function(Offset position)? canSwipe;
 
   /// Whether the build carries Tasks and Kapy AI, for their tabs.
   final bool showTasks;
@@ -1325,9 +1350,28 @@ class PhoneSpaces extends StatefulWidget {
   /// status column, so neither reaches into it.
   static double _sideMargin(double inset) => inset > 0 ? inset + 12 : 16;
 
+  /// The shrink and the way back: a spring that passes its mark a little
+  /// and settles, the + on a softer one, so it follows a beat behind.
+  static final SpringDescription morph = SpringDescription.withDampingRatio(
+    mass: 1,
+    stiffness: 300,
+    ratio: 0.78,
+  );
+  static final SpringDescription plusMorph = SpringDescription.withDampingRatio(
+    mass: 1,
+    stiffness: 220,
+    ratio: 0.7,
+  );
+
+  /// How long each fade takes in place of a movement, under reduce motion,
+  /// where it keeps its time rather than being cut short.
+  static const Duration quickFade = Duration(milliseconds: 150);
+
   @override
   State<PhoneSpaces> createState() => _PhoneSpacesState();
 }
+
+typedef _BarTab = ({PhoneTab to, KapyIconData icon, String label});
 
 class _PhoneSpacesState extends State<PhoneSpaces>
     with TickerProviderStateMixin {
@@ -1347,40 +1391,199 @@ class _PhoneSpacesState extends State<PhoneSpaces>
         if (status == AnimationStatus.completed) _dropLeaving();
       });
 
-  /// How far the bar has shrunk, from 0, full, to 1, the open tab alone.
-  late final _shrink = AnimationController(
+  /// How far the bar has shrunk, from 0, full, to 1, the open tab alone,
+  /// and the + with it; each springs a little past its mark.
+  late final _shrink = AnimationController.unbounded(vsync: this);
+  late final _plusShrink = AnimationController.unbounded(vsync: this);
+
+  /// Under reduce motion, what the bar holds fading in once it has changed.
+  late final _reveal = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 250),
+    duration: PhoneSpaces.quickFade,
+    value: 1,
+    animationBehavior: AnimationBehavior.preserve,
   );
-  late final _shrunk = CurvedAnimation(
-    parent: _shrink,
-    curve: Curves.easeOutCubic,
-    reverseCurve: Curves.easeInCubic,
+
+  /// Under reduce motion, the selection fading in on the tab it went to,
+  /// and out of [_fadedFrom], the tab it left.
+  late final _selectionFade = AnimationController(
+    vsync: this,
+    duration: PhoneSpaces.quickFade,
+    value: 1,
+    animationBehavior: AnimationBehavior.preserve,
   );
+  double _fadedFrom = 0;
+
+  /// How far a swipe has taken the pages from the open tab, in tabs,
+  /// positive towards the next.
+  final _travel = ValueNotifier<double>(0);
+
+  /// The open tab's place along the bar: [PhoneSpaces.tab]'s, or once a
+  /// swipe or a tap has chosen another, that one's, ahead of it.
+  late int _open = _placeOf(widget.tab);
+
+  /// The selection's edges, in tabs along the bar: the one it goes towards
+  /// on a stiffer spring than the other, so it stretches the way it goes.
+  final _from = _Spring(0, stiffness: 600, damping: 35);
+  final _to = _Spring(0, stiffness: 260, damping: 25);
+
+  /// How lively the selection is, from its speed, for the tabs it passes.
+  final _lively = _Spring(0, stiffness: 200, damping: 28);
+
+  /// A finger on the bar and on the +, and where, for their swell and glow.
+  final _press = _Spring(0, stiffness: 500, damping: 27);
+  final _plusPress = _Spring(0, stiffness: 500, damping: 27);
+  Offset _pressAt = Offset.zero;
+  Offset _plusPressAt = Offset.zero;
+
+  /// A fast fling's stretch, and the light the page sends along the rim
+  /// as it passes, from the page's speed, with [_sheenAt] following where
+  /// the page has got to.
+  final _stretch = _Spring(0, stiffness: 180, damping: 12);
+  final _sheen = _Spring(0, stiffness: 60, damping: 15.5);
+  double _sheenAt = 0;
+  double _speed = 0;
+  double _scrolled = 0;
+
+  /// A tab's share of the room from one tab to the next, at the bar's
+  /// width as last laid out.
+  double _share = 1;
+
+  late final Ticker _ticker = createTicker(_tick);
+  Duration _lastTick = Duration.zero;
+  final _moved = _Moved();
+
+  List<_BarTab> get _tabs => [
+    (to: PhoneTab.notes, icon: KapyIcons.noteOutlined, label: 'Notes'),
+    if (widget.showTasks)
+      (to: PhoneTab.tasks, icon: KapyIcons.checklistRounded, label: 'Tasks'),
+    if (widget.showKapyAi)
+      (to: PhoneTab.kapyAi, icon: KapyIcons.sparklesOutlined, label: 'Kapy AI'),
+  ];
+
+  int _placeOf(PhoneTab tab) =>
+      math.max(0, _tabs.indexWhere((item) => item.to == tab));
+
+  bool get _still => MediaQuery.disableAnimationsOf(context);
+
+  @override
+  void initState() {
+    super.initState();
+    _from.jump(_open.toDouble());
+    _to.jump(_open + _share);
+    _travel.addListener(_wake);
+  }
 
   @override
   void didUpdateWidget(PhoneSpaces oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.tab != oldWidget.tab) _setShrunk(false);
+    _setOpen(_placeOf(widget.tab));
   }
 
   @override
   void dispose() {
+    _ticker.dispose();
     _fade.dispose();
-    _shrunk.dispose();
     _shrink.dispose();
+    _plusShrink.dispose();
+    _reveal.dispose();
+    _selectionFade.dispose();
+    _travel.dispose();
+    _moved.dispose();
     _leaving?.dispose();
     super.dispose();
   }
 
-  void _setShrunk(bool shrunk) {
-    if (MediaQuery.disableAnimationsOf(context)) {
-      _shrink.value = shrunk ? 1 : 0;
-    } else if (shrunk) {
-      _shrink.forward();
-    } else {
-      _shrink.reverse();
+  /// Steps the bar's springs, one frame at a time, until all are at rest.
+  void _tick(Duration elapsed) {
+    final seconds = ((elapsed - _lastTick).inMicroseconds / 1e6).clamp(
+      0.0,
+      0.5,
+    );
+    _lastTick = elapsed;
+    final still = _still;
+    final at = _open + _travel.value;
+    // The edge on the way the selection goes leads, the other trails.
+    final ahead = at == _from.value ? _from.velocity > 0 : at > _from.value;
+    final (lead, trail) = ahead ? (_to, _from) : (_from, _to);
+    lead.tune(600, 35);
+    trail.tune(260, 25);
+    _from.target = at;
+    _to.target = at + _share;
+    final speed = _scrolled.abs() / math.max(seconds, 1 / 240);
+    _scrolled = 0;
+    _speed += (speed - _speed) * 0.35;
+    if (_speed < 1) _speed = 0;
+    _stretch.target = ((_speed - 1500) / 4000).clamp(0.0, 1.0);
+    _sheen.target = (_speed / 2500).clamp(0.0, 1.0);
+    if (still) {
+      _from.jump(_from.target);
+      _to.jump(_to.target);
+      _stretch.jump(0);
+      _sheen.jump(0);
     }
+    for (final spring in [_from, _to, _press, _plusPress, _stretch, _sheen]) {
+      spring.step(seconds);
+    }
+    final pace = (_from.velocity + _to.velocity).abs() / 2;
+    _lively.target = still ? 0 : (pace / 3).clamp(0.0, 1.0);
+    _lively.step(seconds);
+    final springs = [_from, _to, _lively, _press, _plusPress, _stretch, _sheen];
+    if (_speed == 0 && springs.every((spring) => spring.resting)) {
+      for (final spring in springs) {
+        spring.jump(spring.target);
+      }
+      _ticker.stop();
+    }
+    _moved.tell();
+  }
+
+  /// Something moved that the bar follows: runs its springs from the next
+  /// frame.
+  void _wake() {
+    if (_ticker.isActive) return;
+    _lastTick = Duration.zero;
+    unawaited(_ticker.start());
+  }
+
+  void _setOpen(int place) {
+    if (place == _open) return;
+    if (_still) {
+      _fadedFrom = _open.toDouble();
+      _selectionFade.forward(from: 0);
+    }
+    _open = place;
+    _wake();
+  }
+
+  void _setShrunk(bool shrunk) {
+    final to = shrunk ? 1.0 : 0.0;
+    if (_still) {
+      if (_shrink.value == to) return;
+      _shrink.value = _plusShrink.value = to;
+      _reveal.forward(from: 0);
+      return;
+    }
+    _spring(_shrink, to, PhoneSpaces.morph);
+    _spring(_plusShrink, to, PhoneSpaces.plusMorph);
+  }
+
+  /// Springs [controller] to [to] from where it stands, keeping its speed,
+  /// and sets it there exactly once it settles.
+  static void _spring(
+    AnimationController controller,
+    double to,
+    SpringDescription spring,
+  ) {
+    if (controller.value == to && !controller.isAnimating) return;
+    unawaited(
+      controller
+          .animateWith(
+            SpringSimulation(spring, controller.value, to, controller.velocity),
+          )
+          .then((_) => controller.value = to),
+    );
   }
 
   /// A person scrolling a page down shrinks the bar, and scrolling up brings
@@ -1388,10 +1591,7 @@ class _PhoneSpacesState extends State<PhoneSpaces>
   /// sheet or menu over the page and a screen reader, which reads every tab
   /// where it stands.
   bool _onScroll(UserScrollNotification notification) {
-    final from = notification.context;
-    if (notification.metrics.axis != Axis.vertical ||
-        MediaQuery.accessibleNavigationOf(context) ||
-        (from != null && ModalRoute.of(from) is PopupRoute)) {
+    if (!_follows(notification) || MediaQuery.accessibleNavigationOf(context)) {
       return false;
     }
     switch (notification.direction) {
@@ -1405,6 +1605,25 @@ class _PhoneSpacesState extends State<PhoneSpaces>
     return false;
   }
 
+  /// The page passing under the bar, for the light it sends along the rim
+  /// and the stretch of a fast fling.
+  bool _onScrolled(ScrollUpdateNotification notification) {
+    if (!_follows(notification) || notification.depth != 0) return false;
+    final delta = notification.scrollDelta ?? 0;
+    _scrolled += delta;
+    _sheenAt += delta / 240;
+    _wake();
+    return false;
+  }
+
+  /// Whether the bar follows [notification]: the page's own scrolling up
+  /// and down, not a sideways row's or a sheet's over the page.
+  static bool _follows(ScrollNotification notification) {
+    final from = notification.context;
+    return notification.metrics.axis == Axis.vertical &&
+        !(from != null && ModalRoute.of(from) is PopupRoute);
+  }
+
   void _dropLeaving() {
     final leaving = _leaving;
     if (leaving == null) return;
@@ -1413,7 +1632,7 @@ class _PhoneSpacesState extends State<PhoneSpaces>
   }
 
   void _select(PhoneTab tab) {
-    if (tab != widget.tab && !MediaQuery.disableAnimationsOf(context)) {
+    if (tab != widget.tab && !_still) {
       final page = _page.currentContext?.findRenderObject();
       // Taken between frames, so the page is as it was last drawn; a debug
       // build skips the fade on the rare tap that lands mid-repaint.
@@ -1427,23 +1646,27 @@ class _PhoneSpacesState extends State<PhoneSpaces>
         _fade.forward(from: 0);
       }
     }
+    _setOpen(_placeOf(tab));
     _setShrunk(false);
     widget.onSelected(tab);
   }
 
+  /// A swipe has settled on [tab], whose page now stands where the last one
+  /// stood.
+  void _turned(PhoneTab tab) {
+    _setOpen(_placeOf(tab));
+    _setShrunk(false);
+    widget.onSelected(tab);
+  }
+
+  void _pressed(_Spring spring, bool down) {
+    spring.target = down ? 1 : 0;
+    _wake();
+  }
+
   @override
   Widget build(BuildContext context) {
-    final items = <({PhoneTab to, KapyIconData icon, String label})>[
-      (to: PhoneTab.notes, icon: KapyIcons.noteOutlined, label: 'Notes'),
-      if (widget.showTasks)
-        (to: PhoneTab.tasks, icon: KapyIcons.checklistRounded, label: 'Tasks'),
-      if (widget.showKapyAi)
-        (
-          to: PhoneTab.kapyAi,
-          icon: KapyIcons.sparklesOutlined,
-          label: 'Kapy AI',
-        ),
-    ];
+    final items = _tabs;
     final look = GlassLook.of(context);
     final padding = MediaQuery.paddingOf(context);
     return BackdropGroup(
@@ -1453,9 +1676,23 @@ class _PhoneSpacesState extends State<PhoneSpaces>
         body: Stack(
           fit: StackFit.expand,
           children: [
-            NotificationListener<UserScrollNotification>(
-              onNotification: _onScroll,
-              child: RepaintBoundary(key: _page, child: widget.child),
+            NotificationListener<ScrollUpdateNotification>(
+              onNotification: _onScrolled,
+              child: NotificationListener<UserScrollNotification>(
+                onNotification: _onScroll,
+                child: RepaintBoundary(
+                  key: _page,
+                  child: TabPages<PhoneTab>(
+                    tabs: [for (final item in items) item.to],
+                    open: widget.tab,
+                    kept: PhoneTab.notes,
+                    builder: widget.page,
+                    onTurn: _turned,
+                    canStart: widget.canSwipe,
+                    travel: _travel,
+                  ),
+                ),
+              ),
             ),
             if (_leaving case final leaving?)
               IgnorePointer(
@@ -1490,13 +1727,20 @@ class _PhoneSpacesState extends State<PhoneSpaces>
             height: PhoneSpaces._barHeight,
             child: LayoutBuilder(
               builder: (context, constraints) => AnimatedBuilder(
-                animation: _shrunk,
+                animation: Listenable.merge([
+                  _shrink,
+                  _plusShrink,
+                  _reveal,
+                  _selectionFade,
+                  _moved,
+                ]),
                 builder: (context, _) => _buildBar(
                   look,
                   items,
                   constraints.maxWidth -
                       PhoneSpaces._plusExtent -
                       PhoneSpaces._plusGap,
+                  constraints.maxWidth,
                 ),
               ),
             ),
@@ -1506,134 +1750,278 @@ class _PhoneSpacesState extends State<PhoneSpaces>
     );
   }
 
-  /// The bar and its + at [_shrunk]'s point between full, [full] wide, and
-  /// shrunk to the open tab.
+  /// The bar and its + at their point between full, [full] wide, and
+  /// shrunk to the open tab, in a row [row] wide.
   Widget _buildBar(
     GlassLook look,
-    List<({PhoneTab to, KapyIconData icon, String label})> items,
+    List<_BarTab> items,
     double full,
+    double row,
   ) {
-    final t = _shrunk.value;
-    double between(double a, double b) => a + (b - a) * t;
-    final height = between(PhoneSpaces._barHeight, PhoneSpaces._shrunkHeight);
-    final rise = PhoneSpaces._shrunkRise * t;
-    final open = items.firstWhere(
-      (item) => item.to == widget.tab,
-      orElse: () => items.first,
+    final still = _still;
+    final t = _shrink.value;
+    final plusT = _plusShrink.value;
+    double between(double a, double b, double t) => a + (b - a) * t;
+    final height = between(
+      PhoneSpaces._barHeight,
+      PhoneSpaces._shrunkHeight,
+      t,
+    );
+    final plusExtent = between(
+      PhoneSpaces._plusExtent,
+      PhoneSpaces._shrunkHeight,
+      plusT,
+    );
+    final width = between(full, PhoneSpaces._shrunkWidth, t);
+    final open = items[_open.clamp(0, items.length - 1)];
+    // Each tab's room, and how much of the way to the next tab it fills.
+    final tabWidth = (full - 8 - 2 * (items.length - 1)) / items.length;
+    final step = tabWidth + 2;
+    if (tabWidth / step != _share) {
+      _share = tabWidth / step;
+      if (!_ticker.isActive) _to.jump(_from.value + _share);
+    }
+    final reveal = Curves.easeOut.transform(_reveal.value);
+    final glassy = look == GlassLook.glass;
+    final swell = still ? 0.0 : 0.04 * _press.value;
+    final stretch = _stretch.value;
+    final light = GlassLight(
+      sheen: glassy && !still ? _sheen.value : 0,
+      sheenAt: 0.5 + 0.38 * math.sin(_sheenAt),
+      glow: _press.value.clamp(0.0, 1.0),
+      glowAt: _pressAt,
+    );
+    // The neck between the bar and the + while they part or meet: thick
+    // while they are close and the bar's end moves fast, gone past 60 apart.
+    final gap = row - plusExtent - width;
+    final pull = still
+        ? 0.0
+        : (_shrink.velocity.abs() * (full - PhoneSpaces._shrunkWidth) / 900)
+              .clamp(0.0, 1.0);
+    final neck = pull * (1 - ((gap - 19) / 41).clamp(0.0, 1.0));
+    final bar = FloatingGlass(
+      key: const ValueKey('phone-bar'),
+      role: GlassRole.bar,
+      look: look,
+      light: light,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          if (t < 1)
+            IgnorePointer(
+              ignoring: t > 0,
+              child: Opacity(
+                opacity: (1 - 2 * t).clamp(0, 1) * reveal,
+                child: OverflowBox(
+                  alignment: Alignment.centerLeft,
+                  minWidth: full,
+                  maxWidth: full,
+                  minHeight: PhoneSpaces._barHeight,
+                  maxHeight: PhoneSpaces._barHeight,
+                  child: Padding(
+                    padding: const EdgeInsets.all(4),
+                    child: Stack(
+                      children: [
+                        ..._selection(look, step, tabWidth),
+                        Row(
+                          spacing: 2,
+                          children: [
+                            for (final (index, item) in items.indexed)
+                              Expanded(
+                                child: _BarItem(
+                                  key: ValueKey('bar-${item.to.name}'),
+                                  look: look,
+                                  icon: item.icon,
+                                  label: item.label,
+                                  selected: index == _open,
+                                  near: _near(index, step),
+                                  magnify: still
+                                      ? 1
+                                      : 1 +
+                                            0.12 *
+                                                _near(index, step) *
+                                                _lively.value,
+                                  dot:
+                                      item.to == PhoneTab.notes &&
+                                      widget.notesDot,
+                                  onPressed: () => _select(item.to),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          if (t > 0)
+            Opacity(
+              opacity: (2 * t - 1).clamp(0, 1) * reveal,
+              child: Semantics(
+                container: true,
+                button: true,
+                label: 'Show tabs',
+                onTap: () => _setShrunk(false),
+                excludeSemantics: true,
+                child: GestureDetector(
+                  key: const ValueKey('phone-bar-shrunk'),
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () => _setShrunk(false),
+                  child: Center(
+                    child: SizedBox(
+                      width: 54,
+                      height: 40,
+                      child: FloatingGlass(
+                        role: GlassRole.selected,
+                        look: look,
+                        child: Center(
+                          child: KapyIcon(
+                            open.icon,
+                            size: 20,
+                            color: context.palette.textPrimary,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
     );
     return Stack(
       clipBehavior: Clip.none,
       children: [
+        if (neck > 0.01)
+          Positioned(
+            key: const ValueKey('phone-bar-neck'),
+            left: width - height / 2,
+            bottom: PhoneSpaces._shrunkRise * t,
+            width: gap + height / 2 + plusExtent / 2,
+            height: height,
+            child: GlassNeck(
+              look: look,
+              start: height,
+              end: plusExtent,
+              strength: neck,
+            ),
+          ),
         Positioned(
           key: _bar,
           left: 0,
-          bottom: rise,
-          width: between(full, PhoneSpaces._shrunkWidth),
+          bottom: PhoneSpaces._shrunkRise * t,
+          width: width,
           height: height,
-          child: RepaintBoundary(
-            child: FloatingGlass(
-              key: const ValueKey('phone-bar'),
-              role: GlassRole.bar,
-              look: look,
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  if (t < 1)
-                    IgnorePointer(
-                      ignoring: t > 0,
-                      child: Opacity(
-                        opacity: (1 - 2 * t).clamp(0, 1),
-                        child: OverflowBox(
-                          alignment: Alignment.centerLeft,
-                          minWidth: full,
-                          maxWidth: full,
-                          minHeight: PhoneSpaces._barHeight,
-                          maxHeight: PhoneSpaces._barHeight,
-                          child: Padding(
-                            padding: const EdgeInsets.all(4),
-                            child: Row(
-                              spacing: 2,
-                              children: [
-                                for (final item in items)
-                                  Expanded(
-                                    child: _BarItem(
-                                      key: ValueKey('bar-${item.to.name}'),
-                                      look: look,
-                                      icon: item.icon,
-                                      label: item.label,
-                                      selected: item.to == widget.tab,
-                                      dot:
-                                          item.to == PhoneTab.notes &&
-                                          widget.notesDot,
-                                      onPressed: () => _select(item.to),
-                                    ),
-                                  ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  if (t > 0)
-                    Opacity(
-                      opacity: (2 * t - 1).clamp(0, 1),
-                      child: Semantics(
-                        container: true,
-                        button: true,
-                        label: 'Show tabs',
-                        onTap: () => _setShrunk(false),
-                        excludeSemantics: true,
-                        child: GestureDetector(
-                          key: const ValueKey('phone-bar-shrunk'),
-                          behavior: HitTestBehavior.opaque,
-                          onTap: () => _setShrunk(false),
-                          child: Center(
-                            child: SizedBox(
-                              width: 54,
-                              height: 40,
-                              child: FloatingGlass(
-                                role: GlassRole.selected,
-                                look: look,
-                                child: Center(
-                                  child: KapyIcon(
-                                    open.icon,
-                                    size: 20,
-                                    color: context.palette.textPrimary,
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                ],
-              ),
+          child: Transform(
+            // A press swells it round the finger; a fast fling draws it up a
+            // little from its foot.
+            alignment: Alignment(
+              width > 0 ? (_pressAt.dx / width * 2 - 1).clamp(-1, 1) : 0,
+              1,
+            ),
+            transform: Matrix4.diagonal3Values(
+              1 + swell - 0.015 * stretch,
+              1 + swell + 0.05 * stretch,
+              1,
+            ),
+            child: Listener(
+              onPointerDown: (event) {
+                _pressAt = event.localPosition;
+                _pressed(_press, true);
+              },
+              onPointerUp: (_) => _pressed(_press, false),
+              onPointerCancel: (_) => _pressed(_press, false),
+              child: RepaintBoundary(child: bar),
             ),
           ),
         ),
         Positioned(
+          key: const ValueKey('phone-new-place'),
           right: 0,
-          bottom: rise,
-          width: height,
-          height: height,
+          bottom: PhoneSpaces._shrunkRise * plusT,
+          width: plusExtent,
+          height: plusExtent,
           // The + reaches as high as anything here, so toasts keep above it.
           child: ToastClearance(
-            child: Builder(
-              builder: (context) => _PlusButton(
-                key: const ValueKey('phone-new'),
-                label: widget.plusLabel,
-                look: look,
-                extent: height,
-                iconSize: between(26, 22),
-                onPressed: widget.onTapPlus ?? () => _showCreateMenu(context),
-                onLongPress: () => _showCreateMenu(context),
+            child: Transform.scale(
+              scale: still ? 1 : 1 + 0.08 * _plusPress.value,
+              child: Listener(
+                onPointerDown: (event) {
+                  _plusPressAt = event.localPosition;
+                  _pressed(_plusPress, true);
+                },
+                onPointerUp: (_) => _pressed(_plusPress, false),
+                onPointerCancel: (_) => _pressed(_plusPress, false),
+                child: Builder(
+                  builder: (context) => _PlusButton(
+                    key: const ValueKey('phone-new'),
+                    label: widget.plusLabel,
+                    look: look,
+                    light: GlassLight(
+                      glow: _plusPress.value.clamp(0.0, 1.0),
+                      glowAt: _plusPressAt,
+                    ),
+                    extent: plusExtent,
+                    iconSize: between(26, 22, plusT),
+                    onPressed:
+                        widget.onTapPlus ?? () => _showCreateMenu(context),
+                    onLongPress: () => _showCreateMenu(context),
+                  ),
+                ),
               ),
             ),
           ),
         ),
       ],
     );
+  }
+
+  /// How near the selection's middle is to the tab at [index], from 1, on
+  /// it, to 0, a whole tab or more away.
+  double _near(int index, double step) {
+    final middle = (_from.value + _to.value) / 2;
+    final near = 1 - (middle - index - _share / 2).abs();
+    // A hair either way is the selection at rest, on a tab or off it.
+    return near < 1e-3 ? 0 : (near > 1 - 1e-3 ? 1 : near);
+  }
+
+  /// The open tab's lighter capsule, [step] from one tab to the next and
+  /// [tabWidth] wide at rest: stretched the way it goes and a little lower
+  /// for it, and under reduce motion fading from the tab it left instead.
+  List<Widget> _selection(GlassLook look, double step, double tabWidth) {
+    Widget capsule(double left, double right, {double opacity = 1}) {
+      final width = math.max(right - left, tabWidth * 0.8);
+      final stretched = (width / tabWidth - 1).clamp(0.0, 1.0);
+      final height = 54 * (1 - 0.1 * stretched);
+      return Positioned(
+        left: (left + right) / 2 - width / 2,
+        top: (54 - height) / 2,
+        width: width,
+        height: height,
+        child: Opacity(
+          opacity: opacity,
+          child: FloatingGlass(
+            key: opacity == 1 ? const ValueKey('bar-open') : null,
+            role: GlassRole.selected,
+            look: look,
+            child: const SizedBox.expand(),
+          ),
+        ),
+      );
+    }
+
+    final fade = _selectionFade.value;
+    return [
+      if (fade < 1)
+        capsule(
+          _fadedFrom * step,
+          _fadedFrom * step + tabWidth,
+          opacity: 1 - fade,
+        ),
+      capsule(_from.value * step, _to.value * step, opacity: fade),
+    ];
   }
 
   /// New's menu (M05): the page dims behind it, all but the bar, and
@@ -1678,8 +2066,9 @@ class _Below extends CustomClipper<Rect> {
 }
 
 /// One of the bar's destinations: its icon over its name in a 54 pt
-/// capsule, on a lighter capsule of its own while it is the one on screen,
-/// and a 6 pt clay dot on the icon's corner while something new waits there.
+/// capsule, brighter as the selection nears it and magnified by [magnify]
+/// as the selection passes, and a 6 pt clay dot on the icon's corner while
+/// something new waits there.
 class _BarItem extends StatelessWidget {
   const _BarItem({
     super.key,
@@ -1687,6 +2076,8 @@ class _BarItem extends StatelessWidget {
     required this.icon,
     required this.label,
     required this.selected,
+    required this.near,
+    required this.magnify,
     required this.onPressed,
     this.dot = false,
   });
@@ -1695,15 +2086,19 @@ class _BarItem extends StatelessWidget {
   final KapyIconData icon;
   final String label;
   final bool selected;
+
+  /// How near the selection is, from 0 to 1, on it.
+  final double near;
+  final double magnify;
   final VoidCallback onPressed;
   final bool dot;
 
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
-    final ink = selected || look == GlassLook.outlined
+    final ink = look == GlassLook.outlined
         ? palette.textPrimary
-        : palette.textSecondary;
+        : Color.lerp(palette.textSecondary, palette.textPrimary, near)!;
     final weight = selected ? AppWeight.semibold : AppWeight.medium;
     final face = Column(
       mainAxisAlignment: MainAxisAlignment.center,
@@ -1761,19 +2156,56 @@ class _BarItem extends StatelessWidget {
         child: ExcludeSemantics(
           child: SizedBox(
             height: 54,
-            child: selected
-                ? FloatingGlass(
-                    key: const ValueKey('bar-open'),
-                    role: GlassRole.selected,
-                    look: look,
-                    child: face,
-                  )
-                : face,
+            child: magnify == 1
+                ? face
+                : Transform.scale(scale: magnify, child: face),
           ),
         ),
       ),
     );
   }
+}
+
+/// A value that follows its [target] the way a spring would, stepped frame
+/// by frame with the bar's own ticker.
+class _Spring {
+  _Spring(this.value, {required this.stiffness, required this.damping})
+    : target = value;
+
+  double value;
+  double target;
+  double velocity = 0;
+  double stiffness;
+  double damping;
+
+  bool get resting => (value - target).abs() < 1e-3 && velocity.abs() < 1e-2;
+
+  void tune(double stiffness, double damping) {
+    this.stiffness = stiffness;
+    this.damping = damping;
+  }
+
+  void jump(double to) {
+    value = target = to;
+    velocity = 0;
+  }
+
+  /// [seconds] further on, in steps short enough to stay steady.
+  void step(double seconds) {
+    if (resting) return jump(target);
+    var left = seconds;
+    while (left > 0) {
+      final h = math.min(left, 1 / 240);
+      velocity += (-stiffness * (value - target) - damping * velocity) * h;
+      value += velocity * h;
+      left -= h;
+    }
+  }
+}
+
+/// Tells the bar its springs have moved, once a frame.
+class _Moved extends ChangeNotifier {
+  void tell() => notifyListeners();
 }
 
 /// The phone's one main action: a round + in the accent, or the × that
@@ -1787,6 +2219,7 @@ class _PlusButton extends StatelessWidget {
     this.icon = KapyIcons.addRounded,
     this.extent = PhoneSpaces._plusExtent,
     this.iconSize = 26,
+    this.light,
     required this.onPressed,
     this.onLongPress,
   });
@@ -1795,6 +2228,9 @@ class _PlusButton extends StatelessWidget {
 
   /// How the phone's bar floats it; null on the rail.
   final GlassLook? look;
+
+  /// The light under a finger on the bar's.
+  final GlassLight? light;
   final KapyIconData icon;
   final double extent;
   final double iconSize;
@@ -1828,6 +2264,7 @@ class _PlusButton extends StatelessWidget {
         final look? => FloatingGlass(
           role: GlassRole.accent,
           look: look,
+          light: light,
           child: Material(type: MaterialType.transparency, child: face),
         ),
         null => Material(

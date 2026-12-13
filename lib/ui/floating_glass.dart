@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:material_ui/material_ui.dart';
 
@@ -46,32 +48,33 @@ class FloatingGlass extends StatelessWidget {
     super.key,
     required this.role,
     required this.look,
+    this.light,
     required this.child,
   });
 
   final GlassRole role;
   final GlassLook look;
+
+  /// The light playing on it while it moves or is pressed; none at rest.
+  final GlassLight? light;
+
   final Widget child;
 
   @override
   Widget build(BuildContext context) {
     final glass = _Glass.of(context.palette, role, look);
+    final light = this.light;
     Widget result = CustomPaint(
-      painter: _CapsulePainter(glass, outside: false),
+      painter: _CapsulePainter(
+        glass,
+        outside: false,
+        light: light == null || light.isDark ? null : light,
+        dark: context.palette.brightness == Brightness.dark,
+      ),
       child: child,
     );
     if (glass.saturation case final saturation?) {
-      result = BackdropFilter.grouped(
-        filterConfig: ImageFilterConfig.compose(
-          outer: ImageFilterConfig(ColorFilter.matrix(_saturate(saturation))),
-          inner: const ImageFilterConfig.blur(
-            sigmaX: _blur,
-            sigmaY: _blur,
-            bounded: true,
-          ),
-        ),
-        child: result,
-      );
+      result = _blurred(saturation, result);
     }
     return CustomPaint(
       painter: _CapsulePainter(glass, outside: true),
@@ -84,6 +87,21 @@ class FloatingGlass extends StatelessWidget {
 
   /// The Read me's blur, 22: CSS's radius is the Gaussian's deviation.
   static const double _blur = 22;
+
+  /// [child] over the page behind it, blurred and its colour strengthened
+  /// by [saturation], from the read of the page its [BackdropGroup] shares.
+  static Widget _blurred(double saturation, Widget child) =>
+      BackdropFilter.grouped(
+        filterConfig: ImageFilterConfig.compose(
+          outer: ImageFilterConfig(ColorFilter.matrix(_saturate(saturation))),
+          inner: const ImageFilterConfig.blur(
+            sigmaX: _blur,
+            sigmaY: _blur,
+            bounded: true,
+          ),
+        ),
+        child: child,
+      );
 
   /// A colour matrix that strengthens colour by [amount], as CSS's
   /// saturate() does.
@@ -98,6 +116,156 @@ class FloatingGlass extends StatelessWidget {
       0, 0, 0, 1, 0,
     ];
   }
+}
+
+/// How light plays on a [FloatingGlass] as it moves: a sheen along the top
+/// of its rim that gathers at [sheenAt], a share of its width, as the page
+/// passes under it, and a glow round [glowAt] under a finger. Each runs from
+/// 0, none, to 1. Glass catches both; a solid capsule only a faint glow.
+@immutable
+class GlassLight {
+  const GlassLight({
+    this.sheen = 0,
+    this.sheenAt = 0.5,
+    this.glow = 0,
+    this.glowAt = Offset.zero,
+  });
+
+  final double sheen;
+  final double sheenAt;
+  final double glow;
+  final Offset glowAt;
+
+  /// Whether it casts no light worth painting.
+  bool get isDark => sheen < 0.004 && glow < 0.004;
+
+  @override
+  bool operator ==(Object other) =>
+      other is GlassLight &&
+      other.sheen == sheen &&
+      other.sheenAt == sheenAt &&
+      other.glow == glow &&
+      other.glowAt == glowAt;
+
+  @override
+  int get hashCode => Object.hash(sheen, sheenAt, glow, glowAt);
+}
+
+/// The bar's glass drawn out between its round end, [start] wide, and the
+/// + beside it, [end] wide, as the two part or meet like drops of liquid: a
+/// neck [strength] thick, from 0, gone, to 1, spanning its whole width from
+/// the centre of one round end to the centre of the other. It sits under
+/// both, so only the part between them shows.
+class GlassNeck extends StatelessWidget {
+  const GlassNeck({
+    super.key,
+    required this.look,
+    required this.start,
+    required this.end,
+    required this.strength,
+  });
+
+  final GlassLook look;
+  final double start;
+  final double end;
+  final double strength;
+
+  @override
+  Widget build(BuildContext context) {
+    final glass = _Glass.of(context.palette, GlassRole.bar, look);
+    final shape = _NeckShape(start: start, end: end, strength: strength);
+    Widget result = CustomPaint(painter: _NeckPainter(glass, shape));
+    if (glass.saturation case final saturation?) {
+      result = FloatingGlass._blurred(saturation, result);
+    }
+    return IgnorePointer(
+      child: ClipPath(clipper: shape, child: result),
+    );
+  }
+}
+
+/// [GlassNeck]'s outline: from the top of the bar's round end, in to a
+/// waist, and out to the top of the +'s, then back along the bottom.
+class _NeckShape extends CustomClipper<Path> {
+  const _NeckShape({
+    required this.start,
+    required this.end,
+    required this.strength,
+  });
+
+  final double start;
+  final double end;
+  final double strength;
+
+  @override
+  Path getClip(Size size) {
+    final s = strength.clamp(0.0, 1.0);
+    final cy = size.height / 2;
+    final r0 = start / 2;
+    final r1 = end / 2;
+    final angle = s * 55 * math.pi / 180;
+    final (sin, cos) = (math.sin(angle), math.cos(angle));
+    final p0 = Offset(r0 * cos, cy - r0 * sin);
+    final p1 = Offset(size.width - r1 * cos, cy - r1 * sin);
+    final waist = s * 0.34 * math.min(r0, r1);
+    final mid = (p0.dx + p1.dx) / 2;
+    final reach = (mid - p0.dx) * 0.55;
+    Path half(double side) => Path()
+      ..moveTo(0, cy)
+      ..lineTo(p0.dx, cy + side * (cy - p0.dy))
+      ..cubicTo(
+        p0.dx + sin * reach,
+        cy + side * (cy - p0.dy - cos * reach),
+        mid - reach,
+        cy + side * waist,
+        mid,
+        cy + side * waist,
+      )
+      ..cubicTo(
+        mid + reach,
+        cy + side * waist,
+        p1.dx - sin * reach,
+        cy + side * (cy - p1.dy - cos * reach),
+        p1.dx,
+        cy + side * (cy - p1.dy),
+      )
+      ..lineTo(size.width, cy)
+      ..close();
+    return Path()
+      ..addPath(half(-1), Offset.zero)
+      ..addPath(half(1), Offset.zero);
+  }
+
+  @override
+  bool shouldReclip(_NeckShape old) =>
+      old.start != start || old.end != end || old.strength != strength;
+}
+
+class _NeckPainter extends CustomPainter {
+  const _NeckPainter(this.glass, this.shape);
+
+  final _Glass glass;
+  final _NeckShape shape;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final bounds = Offset.zero & size;
+    final fill = Paint();
+    if (glass.fill.length == 1) {
+      fill.color = glass.fill.single;
+    } else {
+      fill.shader = LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        colors: glass.fill,
+      ).createShader(bounds);
+    }
+    canvas.drawPath(shape.getClip(size), fill);
+  }
+
+  @override
+  bool shouldRepaint(_NeckPainter old) =>
+      old.glass != glass || shape.shouldReclip(old.shape);
 }
 
 /// One capsule's paint: its fill, the shadows it casts outside its edge, and
@@ -259,10 +427,17 @@ class _Glass {
 /// it, kept off the capsule so none shows through the glass; otherwise its
 /// fill, its rim light and its outline, under what it holds.
 class _CapsulePainter extends CustomPainter {
-  const _CapsulePainter(this.glass, {required this.outside});
+  const _CapsulePainter(
+    this.glass, {
+    required this.outside,
+    this.light,
+    this.dark = false,
+  });
 
   final _Glass glass;
   final bool outside;
+  final GlassLight? light;
+  final bool dark;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -307,6 +482,7 @@ class _CapsulePainter extends CustomPainter {
           _shadowPaint(rim),
         );
       }
+      if (light case final light?) _paintLight(canvas, light, shape);
       if (glass.outline case final outline?) {
         canvas.drawRRect(
           shape.deflate(0.75),
@@ -318,6 +494,55 @@ class _CapsulePainter extends CustomPainter {
       }
     }
     canvas.restore();
+  }
+
+  /// [light] inside the capsule: glass's sheen along the top of the rim and
+  /// its glow under a finger, or on a solid capsule only a fainter glow.
+  void _paintLight(Canvas canvas, GlassLight light, RRect shape) {
+    final glassy = glass.saturation != null;
+    final bounds = shape.outerRect;
+    if (light.glow > 0) {
+      final radius = bounds.height * 1.3;
+      final strength = glassy ? (dark ? 0.22 : 0.4) : (dark ? 0.06 : 0.05);
+      final ink = glassy || dark
+          ? const Color(0xFFFFFFFF)
+          : const Color(0xFF000000);
+      canvas.drawCircle(
+        light.glowAt,
+        radius,
+        Paint()
+          ..shader = RadialGradient(
+            colors: [
+              ink.withValues(alpha: strength * light.glow),
+              ink.withValues(alpha: 0),
+            ],
+          ).createShader(Rect.fromCircle(center: light.glowAt, radius: radius)),
+      );
+    }
+    if (glassy && light.sheen > 0) {
+      final at = bounds.left + bounds.width * light.sheenAt;
+      final reach = bounds.width * 0.35;
+      final peak = (dark ? 0.45 : 0.95) * light.sheen;
+      canvas.save();
+      canvas.clipRect(
+        Rect.fromLTRB(bounds.left, bounds.top, bounds.right, bounds.center.dy),
+      );
+      canvas.drawRRect(
+        shape.deflate(0.75),
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.5
+          ..shader = LinearGradient(
+            colors: [
+              const Color(0x00FFFFFF),
+              Color.fromRGBO(255, 255, 255, peak),
+              const Color(0x00FFFFFF),
+            ],
+          ).createShader(Rect.fromLTRB(at - reach, 0, at + reach, 1))
+          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 0.6),
+      );
+      canvas.restore();
+    }
   }
 
   static Paint _shadowPaint(BoxShadow shadow) {
@@ -333,5 +558,8 @@ class _CapsulePainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_CapsulePainter old) =>
-      old.glass != glass || old.outside != outside;
+      old.glass != glass ||
+      old.outside != outside ||
+      old.light != light ||
+      old.dark != dark;
 }

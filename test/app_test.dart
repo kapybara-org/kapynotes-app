@@ -107,7 +107,6 @@ import 'package:kapy_notes/ui/tag_colours.dart' show TagDots;
 import 'package:kapy_notes/ui/tag_ui.dart';
 import 'package:kapy_notes/ui/page_pane.dart';
 import 'package:kapy_notes/ui/page_toolbar.dart';
-import 'package:kapy_notes/ui/page_turn.dart' show HiddenWhileTurning;
 import 'package:kapy_notes/ui/phone_home_header.dart';
 import 'package:kapy_notes/ui/phone_tab_row.dart';
 import 'package:kapy_notes/ui/window_drag_area.dart';
@@ -14101,8 +14100,8 @@ void main() {
         await tester.drag(card('Pinned 1'), const Offset(-200, 0));
         await tester.pumpAndSettle();
         expect(find.text('Unpin'), findsNothing);
-        // The drag turned Notes to Folders, as one anywhere on it does.
-        await tester.tap(find.byKey(const ValueKey('home-title-notes')));
+        // The drag is the page's, as one anywhere on it is.
+        await tester.tap(find.byKey(const ValueKey('bar-notes')));
         await tester.pumpAndSettle();
         await tester.longPress(card('Pinned 1'));
         await tester.pumpAndSettle();
@@ -14703,21 +14702,109 @@ void main() {
         );
       });
 
-      testWidgets('a swipe left turns Notes to Folders and a swipe right '
-          'turns it back', (tester) async {
+      PhoneTab barTab(WidgetTester tester) =>
+          tester.widget<PhoneSpaces>(find.byType(PhoneSpaces).first).tab;
+
+      testWidgets('a swipe left turns Notes to Tasks and a swipe right turns '
+          'it back, while Folders stays a tap on its title', (tester) async {
         await pumpHome(tester);
         final header = find.byType(PhoneHomeHeader);
 
         await tester.drag(header, const Offset(-120, 0));
         await tester.pumpAndSettle();
-        expect(tree, findsOneWidget);
-        expect(selectedOf(foldersTitle), findsOneWidget);
-        expect(tasksPage, findsNothing);
+        expect(tasksPage, findsOneWidget);
+        expect(barTab(tester), PhoneTab.tasks);
+        expect(tree, findsNothing);
 
         await tester.drag(header, const Offset(120, 0));
         await tester.pumpAndSettle();
-        expect(tree, findsNothing);
+        expect(tasksPage, findsNothing);
+        expect(barTab(tester), PhoneTab.notes);
         expect(selectedOf(notesTitle), findsOneWidget);
+
+        await tester.tap(foldersTitle);
+        await tester.pumpAndSettle();
+        expect(tree, findsOneWidget);
+        // Folders is Notes' own heading: a swipe left from it goes on to
+        // Tasks, and a swipe right, with no tab before Notes, stays.
+        await tester.drag(header, const Offset(120, 0));
+        await tester.pumpAndSettle();
+        expect(tree, findsOneWidget);
+        await tester.drag(header, const Offset(-120, 0));
+        await tester.pumpAndSettle();
+        expect(tasksPage, findsOneWidget);
+        await tester.drag(header, const Offset(120, 0));
+        await tester.pumpAndSettle();
+        expect(tree, findsOneWidget, reason: 'Notes comes back on Folders');
+      });
+
+      testWidgets('while a swipe moves, Tasks slides in beside Notes under '
+          "the finger, header and all, and the bar's selection follows", (
+        tester,
+      ) async {
+        await pumpHome(tester);
+        final header = find.byType(PhoneHomeHeader);
+        final selection = find.byKey(const ValueKey('bar-open'));
+        final from = tester.getCenter(selection).dx;
+        final step =
+            tester.getCenter(barTasks).dx - tester.getCenter(barNotes).dx;
+
+        final drag = await tester.startGesture(tester.getCenter(header));
+        await drag.moveBy(const Offset(-40, 0));
+        await drag.moveBy(const Offset(-160, 0));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 500));
+        expect(tasksPage, findsOneWidget, reason: 'Tasks slides in');
+        expect(tester.getTopLeft(tasksPage).dx, closeTo(393 - 200, 1));
+        final headers = [
+          for (final element in header.evaluate())
+            tester.getTopLeft(find.byElementPredicate((e) => e == element)).dx,
+        ]..sort();
+        expect(headers, [closeTo(-200, 1), closeTo(393 - 200, 1)]);
+        expect(
+          tester.getCenter(selection).dx - from,
+          closeTo(step * 200 / 393, 2),
+        );
+
+        await drag.up();
+        await tester.pumpAndSettle();
+        expect(barTab(tester), PhoneTab.tasks);
+        expect(tester.getTopLeft(tasksPage).dx, 0);
+        expect(tester.getCenter(selection).dx, closeTo(from + step, 0.5));
+      });
+
+      testWidgets('swipes along the header turn from tab to tab and stop at '
+          'either end, with no Kapy AI tab after Tasks here', (tester) async {
+        await pumpHome(tester);
+        final across = Offset(
+          250,
+          tester.getCenter(find.byType(PhoneHomeHeader)).dy,
+        );
+        Future<PhoneTab> swipe(double dx) async {
+          await tester.dragFrom(across, Offset(dx, 0));
+          await tester.pumpAndSettle();
+          return barTab(tester);
+        }
+
+        expect(find.byKey(const ValueKey('bar-kapyAi')), findsNothing);
+        expect(await swipe(160), PhoneTab.notes);
+        expect(await swipe(-160), PhoneTab.tasks);
+        expect(await swipe(-160), PhoneTab.tasks);
+        expect(await swipe(160), PhoneTab.notes);
+      });
+
+      testWidgets('while notes are picked, a swipe turns no tab', (
+        tester,
+      ) async {
+        await pumpHome(tester);
+        await tester.longPress(groceries);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Select'));
+        await tester.pumpAndSettle();
+        await tester.drag(find.byType(PhoneHomeHeader), const Offset(-160, 0));
+        await tester.pumpAndSettle();
+        expect(tasksPage, findsNothing);
+        expect(find.text('1 selected'), findsOneWidget);
       });
 
       Future<String> filterByTag(WidgetTester tester, TagStore tags) async {
@@ -14741,11 +14828,11 @@ void main() {
         expect(selectedOf(notesTitle), findsOneWidget);
       }
 
-      Future<void> swipeTo(WidgetTester tester, {required bool folders}) async {
-        await tester.drag(
-          find.byType(PhoneHomeHeader),
-          Offset(folders ? -120 : 120, 0),
-        );
+      Future<void> showHeading(
+        WidgetTester tester, {
+        required bool folders,
+      }) async {
+        await tester.tap(folders ? foldersTitle : notesTitle);
         await tester.pumpAndSettle();
       }
 
@@ -14773,23 +14860,24 @@ void main() {
         expect(tasksPage, findsNothing);
         expectFiltered();
 
-        await swipeTo(tester, folders: true);
+        await showHeading(tester, folders: true);
         expect(tree, findsOneWidget);
         expect(dot, findsNothing, reason: "Notes' filter row stays on Notes");
-        await swipeTo(tester, folders: false);
+        await showHeading(tester, folders: false);
         expectFiltered();
       });
 
-      testWidgets('a swipe toward Notes while it shows keeps the filter', (
-        tester,
-      ) async {
+      testWidgets('a swipe right on Notes, the first tab, stays and keeps '
+          'the filter', (tester) async {
         final tags = TagStore(store);
         await pumpHome(tester, tags: tags);
         await filterByTag(tester, tags);
 
-        await swipeTo(tester, folders: false);
+        await tester.drag(find.byType(PhoneHomeHeader), const Offset(120, 0));
+        await tester.pumpAndSettle();
         expectFiltered();
         expect(tree, findsNothing);
+        expect(tasksPage, findsNothing);
       });
 
       testWidgets('Back from Tasks comes to Notes with its filter kept', (
@@ -14806,31 +14894,6 @@ void main() {
         await tester.pumpAndSettle();
         expect(tasksPage, findsNothing);
         expectFiltered();
-      });
-
-      testWidgets('Pinned is still open on the way back from Folders', (
-        tester,
-      ) async {
-        await pumpHome(tester);
-        final reading = notes.create(body: 'Reading list\nThe Overstory');
-        notes.togglePinned(reading.id);
-        await tester.pumpAndSettle();
-        await viewAllPinned(tester);
-        final pinnedBack = find.byKey(const ValueKey('pinned-page'));
-        expect(pinnedBack, findsOneWidget);
-        expect(groceries, findsNothing);
-
-        // The Pinned page is titled as a page, so the swipe takes it to
-        // Folders.
-        await tester.drag(find.byType(PhoneListTitle), const Offset(-120, 0));
-        await tester.pumpAndSettle();
-        expect(pinnedBack, findsNothing);
-        expect(tree, findsOneWidget);
-
-        await swipeTo(tester, folders: false);
-        expect(pinnedBack, findsOneWidget);
-        expect(find.widgetWithText(NoteRow, 'Reading list'), findsOneWidget);
-        expect(groceries, findsNothing);
       });
 
       testWidgets('the picks wait on Notes: no selection bar on Tasks, and '
@@ -14887,8 +14950,8 @@ void main() {
         await tester.pumpAndSettle();
         expect(list().pixels, scrolled);
 
-        await swipeTo(tester, folders: true);
-        await swipeTo(tester, folders: false);
+        await showHeading(tester, folders: true);
+        await showHeading(tester, folders: false);
         expect(list().pixels, scrolled);
       });
 
@@ -14955,10 +15018,10 @@ void main() {
           const Duration(milliseconds: 600),
         );
         await tester.pumpAndSettle();
-        expect(tree, findsNothing);
+        expect(tasksPage, findsNothing);
       });
 
-      testWidgets('a slow 100 pt drag turns the page', (tester) async {
+      testWidgets('a slow 100 pt drag turns the tab', (tester) async {
         await pumpHome(tester);
         await tester.timedDrag(
           find.byType(PhoneHomeHeader),
@@ -14966,124 +15029,11 @@ void main() {
           const Duration(milliseconds: 1000),
         );
         await tester.pumpAndSettle();
-        expect(tree, findsOneWidget);
-      });
-
-      testWidgets("Home's header stays put while Notes and Folders turn "
-          "under it, Folders' copy fading in as the turn goes (KAP-441)", (
-        tester,
-      ) async {
-        await pumpHome(tester);
-        final header = find.byType(PhoneHomeHeader);
-        final at = tester.getTopLeft(header);
-        Iterable<Element> own() => find
-            .descendant(of: find.byType(HiddenWhileTurning), matching: header)
-            .evaluate();
-        bool ownShown() => [
-          for (final element in find.byType(HiddenWhileTurning).evaluate())
-            tester
-                .widget<Visibility>(
-                  find
-                      .descendant(
-                        of: find.byElementPredicate((e) => e == element),
-                        matching: find.byType(Visibility),
-                      )
-                      .first,
-                )
-                .visible,
-        ].every((visible) => visible);
-        expect(ownShown(), isTrue);
-
-        final drag = await tester.startGesture(tester.getCenter(header));
-        await drag.moveBy(const Offset(-40, 0));
-        await drag.moveBy(const Offset(-160, 0));
-        await tester.pump();
-        expect(tree, findsOneWidget, reason: 'Folders slides in');
-        final mine = own().toSet();
-        final copies = [
-          for (final element in header.evaluate())
-            if (!mine.contains(element)) element,
-        ];
-        expect(copies, hasLength(2));
-        for (final copy in copies) {
-          expect(
-            tester.getTopLeft(find.byElementPredicate((e) => e == copy)),
-            at,
-          );
-        }
-        double opacityOf(bool folders) => tester
-            .widget<Opacity>(
-              find
-                  .ancestor(
-                    of: find.byElementPredicate(
-                      (e) =>
-                          copies.contains(e) &&
-                          ((e.widget as PhoneHomeHeader).heading ==
-                                  PhoneHeading.folders) ==
-                              folders,
-                    ),
-                    matching: find.byType(Opacity),
-                  )
-                  .first,
-            )
-            .opacity;
-        expect(opacityOf(true), closeTo(200 / 393, 0.02));
-        expect(opacityOf(false), closeTo(1 - 200 / 393, 0.02));
-        expect(ownShown(), isFalse, reason: "the pages' own copies hide");
-
-        await drag.up();
-        await tester.pumpAndSettle();
-        expect(tree, findsOneWidget);
-        expect(header, findsOneWidget);
-        expect(tester.getTopLeft(header), at);
-        expect(ownShown(), isTrue);
-        expect(selectedOf(foldersTitle), findsOneWidget);
-      });
-
-      testWidgets("Home's header fades back to Notes' copy as Folders turns "
-          'back to Notes (KAP-441)', (tester) async {
-        await pumpHome(tester);
-        final header = find.byType(PhoneHomeHeader);
-        final toFolders = await tester.startGesture(tester.getCenter(header));
-        await toFolders.moveBy(const Offset(-40, 0));
-        await toFolders.moveBy(const Offset(-160, 0));
-        await toFolders.up();
-        await tester.pumpAndSettle();
-        expect(tree, findsOneWidget);
-
-        final drag = await tester.startGesture(tester.getCenter(header.first));
-        await drag.moveBy(const Offset(40, 0));
-        await drag.moveBy(const Offset(160, 0));
-        await tester.pump();
-        final own = find
-            .descendant(of: find.byType(HiddenWhileTurning), matching: header)
-            .evaluate()
-            .toSet();
-        double opacityOf(bool folders) => tester
-            .widget<Opacity>(
-              find
-                  .ancestor(
-                    of: find.byElementPredicate(
-                      (e) =>
-                          e.widget is PhoneHomeHeader &&
-                          !own.contains(e) &&
-                          ((e.widget as PhoneHomeHeader).heading ==
-                                  PhoneHeading.folders) ==
-                              folders,
-                    ),
-                    matching: find.byType(Opacity),
-                  )
-                  .first,
-            )
-            .opacity;
-        expect(opacityOf(true), closeTo(1 - 200 / 393, 0.02));
-        expect(opacityOf(false), closeTo(200 / 393, 0.02));
-        await drag.up();
-        await tester.pumpAndSettle();
+        expect(tasksPage, findsOneWidget);
       });
 
       testWidgets('a short slow swipe stays put, and a short fast one turns '
-          'the page', (tester) async {
+          'the tab', (tester) async {
         await pumpHome(tester);
         final header = find.byType(PhoneHomeHeader);
 
@@ -15093,12 +15043,12 @@ void main() {
           const Duration(milliseconds: 400),
         );
         await tester.pumpAndSettle();
-        expect(tree, findsNothing);
+        expect(tasksPage, findsNothing);
         expect(selectedOf(notesTitle), findsOneWidget);
 
         await tester.fling(header, const Offset(-60, 0), 1000);
         await tester.pumpAndSettle();
-        expect(tree, findsOneWidget);
+        expect(tasksPage, findsOneWidget);
       });
 
       testWidgets('a swipe on Drawings stays on Drawings', (tester) async {
@@ -15109,6 +15059,7 @@ void main() {
         await tester.drag(title, const Offset(-120, 0));
         await tester.pumpAndSettle();
         expect(tree, findsNothing);
+        expect(tasksPage, findsNothing);
         expect(tester.widget<Text>(title).data, 'Drawings');
       });
 
@@ -15141,13 +15092,13 @@ void main() {
       });
 
       testWidgets("a row's own swipe still opens its actions rather than "
-          'turning to Folders', (tester) async {
+          'turning to Tasks', (tester) async {
         await pumpHome(tester);
 
         await tester.drag(groceries, const Offset(-200, 0));
         await tester.pumpAndSettle();
         expect(find.byKey(ValueKey('swipe-pin-$groceriesId')), findsOneWidget);
-        expect(tree, findsNothing);
+        expect(tasksPage, findsNothing);
         expect(selectedOf(notesTitle), findsOneWidget);
       });
 
@@ -15202,7 +15153,7 @@ void main() {
       });
 
       testWidgets('on plain Home, a left drag from the left edge over a row '
-          "opens the row's actions rather than turning to Folders", (
+          "opens the row's actions rather than turning to Tasks", (
         tester,
       ) async {
         await pumpHome(tester);
@@ -15216,7 +15167,7 @@ void main() {
         );
         await tester.pumpAndSettle();
         expect(find.byKey(ValueKey('swipe-pin-$groceriesId')), findsOneWidget);
-        expect(tree, findsNothing);
+        expect(tasksPage, findsNothing);
         expect(selectedOf(notesTitle), findsOneWidget);
       });
 
@@ -15548,7 +15499,7 @@ void main() {
       });
 
       testWidgets('on an iPhone, a swipe in from the left edge takes a '
-          'folder, and Drawings, back to Folders, and Folders to Notes', (
+          'folder, and Drawings, back to Folders, and leaves Folders', (
         tester,
       ) async {
         await pumpFolders(tester);
@@ -15571,11 +15522,10 @@ void main() {
         expect(tree, findsOneWidget);
         expect(lit(tester), PhoneTab.notes);
 
-        // The tree has no level to go back to, so a drag right from its
-        // edge turns it to the Notes heading, as one anywhere on it does.
+        // The tree is Notes' own page, with no level to go back to and no
+        // tab before Notes, so a drag right from its edge leaves it.
         await swipe(find.byKey(ValueKey('folder-${work.id}')));
-        expect(tree, findsNothing);
-        expect(groceries, findsOneWidget);
+        expect(tree, findsOneWidget);
         expect(lit(tester), PhoneTab.notes);
       }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 
@@ -16086,31 +16036,6 @@ void main() {
         expect([
           for (final folder in folders.tree.top) folder.name,
         ], contains('Travel'));
-      });
-
-      testWidgets('Back from Folders goes to Notes with its Pinned still on', (
-        tester,
-      ) async {
-        await pumpFolders(tester);
-        await tap(tester, barNotes);
-        notes.togglePinned(
-          notes.notes.firstWhere((note) => note.title == 'Groceries').id,
-        );
-        await tester.pumpAndSettle();
-        await viewAllPinned(tester);
-        final pinned = find.byKey(const ValueKey('pinned-page'));
-        expect(pinned, findsOneWidget);
-
-        // Pinned is a page of its own, so a turn takes it to Folders.
-        await tester.drag(find.byType(PhoneListTitle), const Offset(-120, 0));
-        await tester.pumpAndSettle();
-        expect(tree, findsOneWidget);
-        await tester.binding.handlePopRoute();
-        await tester.pumpAndSettle();
-        expect(lit(tester), PhoneTab.notes);
-        expect(pinned, findsOneWidget);
-        expect(groceries, findsOneWidget);
-        expect(brief, findsNothing);
       });
 
       testWidgets('Back in a folder lets the picks go first, then goes to '
