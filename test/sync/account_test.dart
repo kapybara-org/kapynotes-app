@@ -920,4 +920,195 @@ void main() {
       },
     );
   });
+
+  group('extra welcome notes from older builds', () {
+    Future<Device> signedIn({bool first = false}) async {
+      final d = Device(server);
+      await d.boot();
+      await d.account.signIn(email: 'a@b.co', password: 'x');
+      if (first) {
+        await d.account.createPassphrase('a good passphrase');
+      } else {
+        expect(await d.account.unlock('a good passphrase'), isTrue);
+      }
+      return d;
+    }
+
+    int logged() =>
+        server.spaces.keys.fold(0, (sum, id) => sum + server.opSeqOf(id));
+
+    /// Sends what [d] wrote and waits for the server to have logged it.
+    Future<void> sent(Device d) async {
+      final before = logged();
+      await d.account.sync!.syncNow();
+      await until(
+        () => logged() > before,
+        reason: 'the server never logged it',
+      );
+      await settle(server);
+    }
+
+    /// A copy on the server as a build from before KAP-853 left it: made on
+    /// the device, sent up whole, and never touched since.
+    Future<Note> oldCopy(Device d, {String body = welcomeNoteBody}) async {
+      final note = d.notes.create(body: 'draft');
+      await sent(d);
+      d.notes.updateBody(note.id, body);
+      await sent(d);
+      return d.notes.byId(note.id)!;
+    }
+
+    /// Copies from [count] devices, each signed in, sent up, and gone.
+    Future<List<Note>> copiesFrom(int count) async {
+      final copies = <Note>[];
+      for (var i = 0; i < count; i++) {
+        final d = await signedIn(first: i == 0);
+        copies.add(await oldCopy(d));
+        d.dispose();
+      }
+      return copies;
+    }
+
+    List<Note> untouched(Device d) =>
+        d.notes.notes.where(Onboarding.isUntouchedWelcome).toList();
+
+    Note oldestOf(List<Note> copies) =>
+        (List.of(copies)..sort((a, b) {
+              final made = a.createdAt.compareTo(b.createdAt);
+              return made != 0 ? made : a.id.compareTo(b.id);
+            }))
+            .first;
+
+    Future<void> tidied(Device d, int copies) => until(
+      () =>
+          d.notes.trashedNotes.length == copies - 1 && untouched(d).length == 1,
+      reason: 'the copies were never tidied',
+    );
+
+    test('one copy stays as it is', () async {
+      final copy = (await copiesFrom(1)).single;
+      final d = await signedIn();
+      await until(() => untouched(d).isNotEmpty);
+      await settle(server);
+
+      expect(untouched(d).map((note) => note.id), [copy.id]);
+      expect(d.notes.trashedNotes, isEmpty);
+      expect(d.store.data['sync.v1'], containsPair('welcomesTidied', true));
+      d.dispose();
+    });
+
+    test('copies from several devices: all but the oldest go to '
+        'Recently deleted, on every device', () async {
+      final copies = await copiesFrom(3);
+      final keep = oldestOf(copies);
+      final d = await signedIn();
+      await tidied(d, 3);
+      await settle(server);
+
+      expect(untouched(d).single.id, keep.id);
+      expect(
+        d.notes.trashedNotes.map((note) => note.id).toSet(),
+        copies.map((note) => note.id).toSet()..remove(keep.id),
+      );
+
+      final other = await signedIn();
+      await until(
+        () => other.notes.trashedNotes.length == 2,
+        reason: 'the tidy never reached another device',
+      );
+      expect(untouched(other).single.id, keep.id);
+      d.dispose();
+      other.dispose();
+    });
+
+    test('a copy somebody typed into is theirs and stays', () async {
+      final copies = await copiesFrom(2);
+      final writer = await signedIn();
+      final edited = await oldCopy(writer, body: '${welcomeNoteBody}Mine');
+      writer.dispose();
+      final d = await signedIn();
+      await tidied(d, 2);
+      await settle(server);
+
+      expect(untouched(d).single.id, oldestOf(copies).id);
+      expect(d.notes.byId(edited.id)!.body, endsWith('Mine'));
+      expect(d.notes.trashedNotes, hasLength(1));
+      d.dispose();
+    });
+
+    test('two devices tidying at once keep the same copy', () async {
+      final copies = await copiesFrom(3);
+      final keep = oldestOf(copies);
+      final one = Device(server);
+      final two = Device(server);
+      await Future.wait([one.boot(), two.boot()]);
+      await Future.wait([
+        one.account.signIn(email: 'a@b.co', password: 'x'),
+        two.account.signIn(email: 'a@b.co', password: 'x'),
+      ]);
+      await Future.wait([
+        one.account.unlock('a good passphrase'),
+        two.account.unlock('a good passphrase'),
+      ]);
+      await Future.wait([tidied(one, 3), tidied(two, 3)]);
+      await Future.wait([
+        one.account.sync!.syncNow(),
+        two.account.sync!.syncNow(),
+      ]);
+      await settle(server);
+
+      for (final d in [one, two]) {
+        expect(untouched(d).single.id, keep.id);
+        expect(d.notes.trashedNotes, hasLength(2));
+      }
+      one.dispose();
+      two.dispose();
+    });
+
+    test('runs once: a copy put back stays put back', () async {
+      await copiesFrom(2);
+      final d = await signedIn();
+      await tidied(d, 2);
+      final trashed = d.notes.trashedNotes.single;
+
+      d.notes.putBackAll([trashed.id]);
+      await d.account.sync!.syncNow();
+      await settle(server);
+
+      expect(untouched(d), hasLength(2));
+      d.dispose();
+    });
+
+    test('a copy an older build sends later goes too', () async {
+      final copies = await copiesFrom(1);
+      final d = await signedIn();
+      await until(() => untouched(d).isNotEmpty);
+      await settle(server);
+      expect(d.notes.trashedNotes, isEmpty);
+
+      final late = await signedIn();
+      final added = await oldCopy(late);
+      late.dispose();
+      await until(
+        () => d.notes.trashedNotes.isNotEmpty,
+        reason: 'the late copy was never tidied',
+      );
+
+      final keep = oldestOf([copies.single, added]);
+      expect(untouched(d).single.id, keep.id);
+      d.dispose();
+    });
+
+    test('signed out, nothing is tidied', () async {
+      final d = Device(server);
+      await d.boot();
+      d.notes.create(body: welcomeNoteBody);
+      d.notes.create(body: welcomeNoteBody);
+      await settle(server);
+
+      expect(untouched(d), hasLength(2));
+      expect(d.notes.trashedNotes, isEmpty);
+      d.dispose();
+    });
+  });
 }
