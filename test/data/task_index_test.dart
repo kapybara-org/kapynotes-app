@@ -809,6 +809,26 @@ void main() {
       expect(index.byId(entry.id)!.ticks.length, 2);
     });
 
+    test('a tick taken before signing in still empties its box under the '
+        'account id', () {
+      String local(String anchor) => '${localTaskIdPrefix}x$anchor';
+      write(doc, '☐ Water the plants');
+      index.reconcileNote(noteId, doc, idFor: local);
+      final entry = index.entries.single;
+      index.update(
+        entry.copyWith(time: Stamped(nine, t1), repeat: Stamped(daily, t1)),
+      );
+      clock = clock.add(const Duration(minutes: 1));
+      write(doc, '☑ Water the plants');
+      index.reconcileNote(noteId, doc, idFor: local);
+      expect(index.takeRepeatResets((_) => false), isEmpty);
+
+      index.rekey((noteId, anchor) => idFor(anchor));
+      index = TaskIndex(store, now: () => clock)..load();
+      reconcile();
+      expect(index.takeRepeatResets((_) => true), {idFor(entry.anchor)});
+    });
+
     test('the last date ticked in the note is done, and unticking it opens '
         'it again on that date', () {
       write(doc, '☐ Water the plants');
