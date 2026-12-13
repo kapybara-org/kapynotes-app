@@ -118,13 +118,19 @@ class NumberWords {
 
   /// A run of number words as a regular expression, with no group of its own
   /// and nothing captured. It starts at a word, not inside one and not just
-  /// after a digit, so the 'lakh' of '2 lakh' is left to that figure.
+  /// after a digit, so the 'lakh' of '2 lakh' is left to that figure. 'a' or
+  /// 'an' before a hundred or a scale is one of it, as in 'a hundred and
+  /// twenty'.
   static final String pattern = () {
-    final words = [..._small.keys, ..._hundreds, ..._scales.keys]
-      ..sort((a, b) => b.length.compareTo(a.length));
-    final alternatives = words.map(RegExp.escape).join('|');
-    final word = '(?:$alternatives)$_end';
+    String either(Iterable<String> words) =>
+        (words.toList()..sort((a, b) => b.length.compareTo(a.length)))
+            .map(RegExp.escape)
+            .join('|');
+    final word =
+        '(?:${either([..._small.keys, ..._hundreds, ..._scales.keys])})$_end';
+    final scale = '(?:${either([..._hundreds, ..._scales.keys])})$_end';
     return r'(?<![\p{L}\p{M}\p{N}])(?<!\p{N}[\s-]*)'
+        '(?:an?\\s+(?=$scale))?'
         '$word'
         r'(?:[\s-]+(?:(?:and|और)\s+)?'
         '$word'
@@ -145,7 +151,11 @@ class NumberWords {
     var current = 0;
     var lastScale = 1 << 62;
     String? previous;
-    for (final token in run.toLowerCase().split(RegExp(r'[\s-]+'))) {
+    final tokens = run.toLowerCase().split(RegExp(r'[\s-]+'));
+    if (tokens.length > 1 && (tokens.first == 'a' || tokens.first == 'an')) {
+      tokens.removeAt(0);
+    }
+    for (final token in tokens) {
       if (token == 'and' || token == 'और') {
         if (previous != 'hundred' && previous != 'scale') return null;
         continue;

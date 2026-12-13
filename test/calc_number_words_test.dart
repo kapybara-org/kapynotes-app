@@ -33,6 +33,19 @@ void main() {
       expect(_line('trip fifteen hundred rupees'), '1,500.00 INR');
     });
 
+    // KAPY-216 follow-up (KAPY-35 N1): 'a' or 'an' before a hundred or a
+    // scale is one of it, as 'one' is.
+    test('reads "a" or "an" before a hundred or a scale as one', () {
+      expect(_line('a hundred and twenty euros'), '120.00 EUR');
+      expect(_line('a thousand rupees'), '1,000.00 INR');
+      expect(_line('A lakh rupees'), '100,000.00 INR');
+      expect(_line('rent a thousand dollars'), '1,000.00 USD');
+      expect(_line('an hundred rupees'), '100.00 INR');
+      expect(_line('not a hundred dollars'), isNull);
+      expect(_value('a hundred and twenty'), 120);
+      expect(_value('A lakh'), 100000);
+    });
+
     test('reads Hindi words for dollars and cents', () {
       expect(_line('किताब पंद्रह डॉलर बीस सेंट'), '15.20 USD');
       expect(_line('किताब पंद्रह डॉलर'), '15.00 USD');
