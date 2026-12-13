@@ -321,6 +321,7 @@ void main() {
     );
     final rest = glassOf(dateCapsule);
     final actionsRest = glassOf(actions);
+    final restInset = rest.right - tester.getRect(date).right;
 
     await tester.drag(scroll, const Offset(0, -300), touchSlopY: 0);
     await tester.pump();
@@ -352,6 +353,11 @@ void main() {
           reason:
               'frame $frame: it comes out of the actions\' left end, held '
               'to it, give or take the stretch',
+        );
+        expect(
+          glass.right - tester.getRect(date).right,
+          moreOrLessEquals(restInset, epsilon: 1.5),
+          reason: 'frame $frame: the date rides on its right end, › first',
         );
       }
     }

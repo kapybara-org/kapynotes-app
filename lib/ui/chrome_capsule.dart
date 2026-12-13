@@ -593,21 +593,25 @@ class _RenderGlassMorph extends RenderBox
   @override
   void applyPaintTransform(RenderBox child, Matrix4 transform) {
     if (_swell case final swell?) transform.multiply(swell);
+    if (child == _content) transform.translateByDouble(-_drawingBack, 0, 0, 1);
   }
 
   void _paintParts(PaintingContext context, Offset offset) {
     context.paintChild(_glass!, offset);
     final content = _content!;
     final glass = _glassIn(size);
+    // Coming out of another capsule, what it holds rides on the glass's
+    // right end, so its last mark comes first.
+    final at = Offset(-_drawingBack, 0);
     void paintContent(PaintingContext context, Offset offset) {
       if (_fade < 1) {
         context.pushOpacity(
           offset,
           (Curves.easeOut.transform(_fade) * 255).round(),
-          (context, offset) => context.paintChild(content, offset),
+          (context, offset) => context.paintChild(content, offset + at),
         );
       } else {
-        context.paintChild(content, offset);
+        context.paintChild(content, offset + at);
       }
     }
 
@@ -629,8 +633,12 @@ class _RenderGlassMorph extends RenderBox
     return result.addWithPaintTransform(
       transform: _swell,
       position: position,
-      hitTest: (result, position) =>
-          content.hitTest(result, position: position),
+      hitTest: (result, position) => result.addWithPaintOffset(
+        offset: Offset(-_drawingBack, 0),
+        position: position,
+        hitTest: (result, position) =>
+            content.hitTest(result, position: position),
+      ),
     );
   }
 }
