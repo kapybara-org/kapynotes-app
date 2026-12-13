@@ -308,8 +308,8 @@ final class ReminderClock {
 #if DEBUG
   /// For integration_test/title_bar_click_test.dart, in debug builds only:
   /// clicks at a point of the window, given from its top left as Flutter
-  /// measures it, through the system's event queue ("cg") or AppKit's own
-  /// dispatch ("appkit"), and answers which view AppKit finds there, so a
+  /// measures it, through the system's event queue ("cg") or the app's own
+  /// dispatch ("appkit", NSApp.sendEvent), and answers which view AppKit finds there, so a
   /// test shows whether the title bar takes clicks meant for the row.
   enum TestClicks {
     static func register(window: NSWindow, messenger: FlutterBinaryMessenger)
@@ -347,7 +347,7 @@ final class ReminderClock {
               windowNumber: window.windowNumber, context: nil, eventNumber: 0,
               clickCount: 1, pressure: 1)
             {
-              window.sendEvent(event)
+              NSApp.sendEvent(event)
             }
           }
         } else {
