@@ -12,13 +12,12 @@ import 'package:kapy_notes/ui/editor/image_insertion.dart';
 import 'package:kapy_notes/ui/editor/task_details_editing.dart';
 import 'package:kapy_notes/ui/page_toolbar.dart';
 import 'package:kapy_notes/ui/window_drag_area.dart';
-import 'package:kapy_notes/ui/tasks/task_details_sheet.dart';
+import 'package:kapy_notes/ui/tasks/task_sheet.dart';
 import 'package:kapy_notes/ui/tasks/task_marks.dart';
 import 'package:kapy_notes/ui/tasks/tasks_controller.dart';
 import 'package:kapy_notes/ui/tasks/tasks_screen.dart';
 import 'package:material_ui/material_ui.dart';
 
-import 'support/confirm_buttons.dart';
 import 'test_fonts.dart';
 
 class _MemoryStore extends LocalStore {
@@ -127,20 +126,15 @@ void main() {
   Finder nameIn(String id, String words) =>
       find.descendant(of: rowOf(id), matching: find.text(words));
 
-  /// What the sheet is showing: the words of the task's details.
-  String sheetDetails(WidgetTester tester) {
-    final field = tester.widget<TextField>(
-      find.descendant(
-        of: find.byType(TaskDetailsSheet),
-        matching: find.byType(TextField),
-      ),
-    );
-    return field.controller!.text;
-  }
+  final description = find.byKey(const ValueKey('task-description'));
 
-  bool sheetOpen() => find.byType(TaskDetailsSheet).evaluate().isNotEmpty;
+  /// What the panel is showing: the words of the task's description.
+  String sheetDetails(WidgetTester tester) =>
+      tester.widget<TextField>(description).controller!.text;
 
-  testWidgets('clicking a task name opens its details, read from the note', (
+  bool sheetOpen() => find.byType(TaskEditor).evaluate().isNotEmpty;
+
+  testWidgets('clicking a task name opens its panel, read from the note', (
     tester,
   ) async {
     await setUpTasks(
@@ -155,14 +149,21 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(sheetOpen(), isTrue);
-    expect(find.text('Open in note'), findsOneWidget);
+    expect(
+      tester
+          .widget<TextField>(find.byKey(const ValueKey('task-title')))
+          .controller!
+          .text,
+      'Hide the menu',
+    );
+    expect(find.byKey(const ValueKey('task-note-row')), findsOneWidget);
     expect(sheetDetails(tester), 'It shrinks to a pill after a few seconds.');
     await settle(tester);
   });
 
-  testWidgets('D09: the details are a column the page\'s full height at its '
-      'right edge, with their header in the bar\'s row, a hairline on their '
-      'left, the words flush and Open in note under them', (tester) async {
+  testWidgets('Desktop 3: the panel is a column the page\'s full height at '
+      'its right edge, with its header in the bar\'s row, a hairline on its '
+      'left, the words flush and When under them', (tester) async {
     await setUpTasks(
       tester,
       'Errands\n☐ Hide the menu\n    It shrinks to a pill.\n      Then fades.\n'
@@ -174,7 +175,7 @@ void main() {
     await tester.tap(nameIn(hide.id, 'Hide the menu'));
     await tester.pumpAndSettle();
 
-    final column = find.byKey(const ValueKey('tasks-details'));
+    final column = find.byKey(const ValueKey('task-panel'));
     expect(tester.getRect(column), const Rect.fromLTRB(900, 0, 1200, 1000));
     final palette = tester.element(column).palette;
     expect(
@@ -183,18 +184,20 @@ void main() {
     );
     final toolbar = tester.getRect(find.byKey(bar));
     expect(toolbar.right, 900, reason: 'the bar narrows with the list');
-    for (final words in ['Details', 'Close']) {
+    for (final words in ['Task', 'Done']) {
       final at = tester.getCenter(
         find.descendant(of: column, matching: find.text(words)),
       );
       expect(at.dy, inExclusiveRange(toolbar.top, toolbar.bottom));
     }
     expect(sheetDetails(tester), 'It shrinks to a pill.\n  Then fades.');
-    final field = tester.getRect(
-      find.descendant(of: column, matching: find.byType(TextField)),
+    final field = tester.getRect(description);
+    final when = tester.getRect(find.byKey(const ValueKey('task-time-row')));
+    expect(when.top - field.bottom, inInclusiveRange(0, 24));
+    expect(
+      tester.getRect(find.byKey(const ValueKey('task-note-row'))).top,
+      when.bottom,
     );
-    final open = tester.getRect(find.text('Open in note'));
-    expect(open.top - field.bottom, inInclusiveRange(0, 24));
     expect(
       tester.getRect(rowOf(tasks.read().open[1].id)).right,
       lessThanOrEqualTo(900),
@@ -202,8 +205,8 @@ void main() {
     await settle(tester);
   });
 
-  testWidgets('the Details header is as tall as the bar at a larger text '
-      'size, and drags the window everywhere but Close', (tester) async {
+  testWidgets('the Task header is as tall as the bar at a larger text '
+      'size, and drags the window everywhere but Done', (tester) async {
     AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
     addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
     tester.platformDispatcher.textScaleFactorTestValue = 1.2;
@@ -213,7 +216,7 @@ void main() {
     await tester.tap(nameIn(tasks.read().open.first.id, 'Hide the menu'));
     await tester.pumpAndSettle();
 
-    final header = find.byKey(const ValueKey('tasks-details-header'));
+    final header = find.byKey(const ValueKey('task-panel-header'));
     expect(
       tester.getSize(header).height,
       closeTo(PageToolbar.height * 1.2, .01),
@@ -225,7 +228,7 @@ void main() {
     expect(drag, findsOneWidget);
     final area = tester.getRect(drag);
     final details = tester.getRect(
-      find.descendant(of: header, matching: find.text('Details')),
+      find.descendant(of: header, matching: find.text('Task')),
     );
     final close = tester.getRect(
       find.descendant(of: header, matching: find.byType(TextButton)),
@@ -233,8 +236,9 @@ void main() {
     expect(area.left, closeTo(details.right, .01));
     expect(area.right, closeTo(close.left, .01));
     expect(area.height, closeTo(tester.getSize(header).height - 1, 1));
-    expect(find.text('Close').hitTestable(), findsOneWidget);
-    await tester.tap(find.text('Close'));
+    final done = find.descendant(of: header, matching: find.text('Done'));
+    expect(done.hitTestable(), findsOneWidget);
+    await tester.tap(done);
     await tester.pumpAndSettle();
     expect(sheetOpen(), isFalse);
     await settle(tester);
@@ -304,32 +308,38 @@ void main() {
 
       await tester.tap(nameIn(open[0].id, 'Hide the menu'));
       await tester.pumpAndSettle();
-      final field = tester.widget<TextField>(
-        find.descendant(
-          of: find.byType(TaskDetailsSheet),
-          matching: find.byType(TextField),
-        ),
-      );
+      final field = tester.widget<TextField>(description);
       expect(field.readOnly, isTrue);
       expect(field.decoration?.hintText, isNull);
+      expect(
+        tester
+            .widget<TextField>(find.byKey(const ValueKey('task-title')))
+            .readOnly,
+        isTrue,
+      );
       expect(sheetDetails(tester), 'It shrinks to a pill.');
       expect(
         find.text('You can view this note, not change it.'),
         findsOneWidget,
       );
+      expect(find.byKey(const ValueKey('task-move')), findsNothing);
+      expect(find.byKey(const ValueKey('task-move-to-end')), findsNothing);
+      expect(find.text('Remove from my list'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('task-box')),
+          matching: find.byWidgetPredicate(
+            (widget) => widget is Opacity && widget.opacity == lockedBoxOpacity,
+          ),
+        ),
+        findsOneWidget,
+      );
 
-      await tester.tap(find.text('Close'));
+      await tester.tap(find.byKey(const ValueKey('task-done')));
       await tester.pumpAndSettle();
       await tester.tap(nameIn(open[1].id, 'Book flights'));
       await tester.pumpAndSettle();
-      expect(find.text('Add details'), findsNothing);
-      expect(
-        find.descendant(
-          of: find.byType(TaskDetailsSheet),
-          matching: find.byType(TextField),
-        ),
-        findsNothing,
-      );
+      expect(description, findsNothing);
       await settle(tester);
     },
   );
@@ -369,28 +379,21 @@ void main() {
     await settle(tester);
   });
 
-  testWidgets('Add details writes a line under the task, in its note', (
-    tester,
-  ) async {
+  testWidgets('a description written in the panel goes under the task, in '
+      'its note', (tester) async {
     await setUpTasks(tester, 'Errands\n☐ Book flights');
     await pumpScreen(tester);
     final task = tasks.read().open.first;
 
     await tester.tap(nameIn(task.id, 'Book flights'));
     await tester.pumpAndSettle();
-    expect(find.text('Add details'), findsOneWidget);
-
-    await tester.tap(find.text('Add details'));
-    await tester.pumpAndSettle();
-    expect(noteBody(), 'Errands\n☐ Book flights\n  ');
-
-    await tester.enterText(
-      find.descendant(
-        of: find.byType(TaskDetailsSheet),
-        matching: find.byType(TextField),
-      ),
-      'Before Friday.',
+    expect(
+      tester.widget<TextField>(description).decoration?.hintText,
+      'Add a description',
     );
+    expect(noteBody(), 'Errands\n☐ Book flights');
+
+    await tester.enterText(description, 'Before Friday.');
     await tester.pumpAndSettle();
     expect(noteBody(), 'Errands\n☐ Book flights\n  Before Friday.');
     await settle(tester);
@@ -466,12 +469,8 @@ void main() {
         findsOneWidget,
       );
 
-      final field = find.descendant(
-        of: find.byType(TaskDetailsSheet),
-        matching: find.byType(TextField),
-      );
       await tester.enterText(
-        field,
+        description,
         'The menu stays up, then shrinks.\n${sheetDetails(tester)}',
       );
       await tester.pumpAndSettle();
@@ -520,13 +519,7 @@ void main() {
           '☑ Charger',
         );
 
-        await tester.enterText(
-          find.descendant(
-            of: find.byType(TaskDetailsSheet),
-            matching: find.byType(TextField),
-          ),
-          edit(sheetDetails(tester)),
-        );
+        await tester.enterText(description, edit(sheetDetails(tester)));
         await tester.pumpAndSettle();
 
         expect(noteBody(), after);
@@ -545,7 +538,7 @@ void main() {
   });
 
   for (final scale in [1.3, 2.0]) {
-    testWidgets('at ${scale}x text, the sheet scrolls to Open in note and '
+    testWidgets('at ${scale}x text, the panel scrolls to its note and '
         'nothing overflows', (tester) async {
       tester.platformDispatcher.textScaleFactorTestValue = scale;
       addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
@@ -574,13 +567,10 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
 
-      final open = find.descendant(
-        of: find.byType(TaskDetailsSheet),
-        matching: find.text('Open in note'),
-      );
+      final open = find.byKey(const ValueKey('task-note-row'));
       await tester.ensureVisible(open);
       await tester.pumpAndSettle();
-      final sheet = tester.getRect(find.byType(TaskDetailsSheet));
+      final sheet = tester.getRect(find.byType(TaskEditor));
       expect(sheet.contains(tester.getCenter(open)), isTrue);
       await tester.tap(open);
       await tester.pumpAndSettle();
@@ -740,30 +730,254 @@ void main() {
       );
       clock = clock.add(const Duration(days: 365));
       await pumpScreen(tester);
+      final before = tasks.read().open.length;
       await tester.tap(find.text('Remove').first);
       await tester.pumpAndSettle();
-      expect(find.text('Remove this task from your list?'), findsOneWidget);
-      expect(
-        find.text(
-          'It stays in “Errands” for you and everyone it’s shared with. '
-          'You can undo this.',
-        ),
-        findsOneWidget,
-      );
-      final remove = find.descendant(
-        of: find.byType(AlertDialog),
-        matching: find.text('Remove'),
-      );
-      expectDestructive(
-        tester,
-        find.ancestor(of: remove, matching: find.byType(FilledButton)),
-      );
-      await tester.tap(remove);
-      await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsNothing);
       expect(find.text('Removed from your list'), findsOneWidget);
+      expect(tasks.read().open, hasLength(before - 1));
       expect(noteBody(), 'Errands\n☐ Hide the menu\n☐ Book flights');
+      await tester.tap(find.text('Undo'));
+      await tester.pumpAndSettle();
+      expect(tasks.read().open, hasLength(before));
       await tester.pump(const Duration(seconds: 5));
       await settle(tester);
     },
   );
+
+  group('editing in the list (Desktop 3)', () {
+    Finder field() => find.byKey(const ValueKey('task-row-field'));
+
+    Future<void> doubleClick(WidgetTester tester, Finder words) async {
+      final at = tester.getCenter(words);
+      await tester.tapAt(at);
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.tapAt(at);
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('a double-click edits a row\'s words in place, and Return '
+        'writes them into the note', (tester) async {
+      await setUpTasks(tester, 'Errands\n☐ Book flights\n☐ Call the bank');
+      await pumpScreen(tester);
+      final book = tasks.read().open.first;
+      await doubleClick(tester, nameIn(book.id, 'Book flights'));
+      expect(field(), findsOneWidget);
+      expect(find.text('↵ save · esc'), findsOneWidget);
+      await tester.enterText(field(), 'Book flights to Lisbon');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(field(), findsNothing);
+      expect(noteBody(), 'Errands\n☐ Book flights to Lisbon\n☐ Call the bank');
+      await settle(tester);
+    });
+
+    testWidgets('esc leaves the words as they were', (tester) async {
+      await setUpTasks(tester, 'Errands\n☐ Book flights');
+      await pumpScreen(tester);
+      final book = tasks.read().open.first;
+      await doubleClick(tester, nameIn(book.id, 'Book flights'));
+      await tester.enterText(field(), 'Something else');
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(field(), findsNothing);
+      expect(noteBody(), 'Errands\n☐ Book flights');
+      await settle(tester);
+    });
+
+    testWidgets('a row in a note shared to view only does not edit', (
+      tester,
+    ) async {
+      await setUpTasks(tester, 'Errands\n☐ Book flights', editable: false);
+      await pumpScreen(tester);
+      final book = tasks.read().open.first;
+      await doubleClick(tester, nameIn(book.id, 'Book flights'));
+      expect(field(), findsNothing);
+      await settle(tester);
+    });
+  });
+
+  group('the Task panel', () {
+    testWidgets('the title written in the panel goes into the task\'s line', (
+      tester,
+    ) async {
+      await setUpTasks(tester, 'Errands\n☐ Book flights\n  Before Friday.');
+      await pumpScreen(tester);
+      await tester.tap(nameIn(tasks.read().open.first.id, 'Book flights'));
+      await tester.pumpAndSettle();
+      final title = find.byKey(const ValueKey('task-title'));
+      await tester.enterText(title, 'Book the train');
+      await tester.tap(find.byKey(const ValueKey('task-done')));
+      await tester.pumpAndSettle();
+      expect(sheetOpen(), isFalse);
+      expect(noteBody(), 'Errands\n☐ Book the train\n  Before Friday.');
+      await settle(tester);
+    });
+
+    testWidgets('Move takes the task, with its description, to another '
+        'note, and Undo brings it back', (tester) async {
+      await setUpTasks(tester, 'Errands\n☐ Book flights\n  Before Friday.');
+      await pumpScreen(tester);
+      final elsewhere = notes.notes.firstWhere(
+        (note) => note.body.startsWith('Elsewhere'),
+      );
+      await tester.tap(nameIn(tasks.read().open.first.id, 'Book flights'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('task-move')));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(ValueKey('task-note-choice-${elsewhere.id}')).last,
+      );
+      await tester.pumpAndSettle();
+      expect(noteBody(), 'Errands');
+      expect(
+        notes.byId(elsewhere.id)!.body,
+        contains('☐ Book flights\n  Before Friday.'),
+      );
+      expect(find.text('Moved to “Elsewhere”'), findsOneWidget);
+      expect(sheetOpen(), isTrue, reason: 'the panel follows the task');
+      await tester.tap(find.text('Undo'));
+      await tester.pumpAndSettle();
+      expect(noteBody(), 'Errands\n☐ Book flights\n  Before Friday.');
+      expect(notes.byId(elsewhere.id)!.body, isNot(contains('Book flights')));
+      await tester.pump(const Duration(seconds: 5));
+      await settle(tester);
+    });
+
+    testWidgets('Remove takes the task out at once, with Undo and no '
+        'question', (tester) async {
+      await setUpTasks(tester, 'Errands\n☐ Book flights\n☐ Call the bank');
+      await pumpScreen(tester);
+      await tester.tap(nameIn(tasks.read().open.first.id, 'Book flights'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('task-remove')));
+      await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(sheetOpen(), isFalse);
+      expect(find.text('Task removed'), findsOneWidget);
+      expect(noteBody(), 'Errands\n☐ Call the bank');
+      await tester.tap(find.text('Undo'));
+      await tester.pumpAndSettle();
+      expect(noteBody(), 'Errands\n☐ Book flights\n☐ Call the bank');
+      await tester.pump(const Duration(seconds: 5));
+      await settle(tester);
+    });
+
+    testWidgets('on a touch screen laid out as a window, a task opens in '
+        'its Task sheet, its box 44 pt to tap as the rows\' are', (
+      tester,
+    ) async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
+      await setUpTasks(tester, 'Errands\n☐ Book flights');
+      await pumpScreen(tester);
+      await tester.tap(nameIn(tasks.read().open.first.id, 'Book flights'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('task-sheet')), findsOneWidget);
+      expect(
+        tester.getSize(find.byKey(const ValueKey('task-box'))),
+        const Size.square(44),
+      );
+      await tester.tap(find.byKey(const ValueKey('task-done')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('task-sheet')), findsNothing);
+      await settle(tester);
+    });
+
+    testWidgets('a note shared to view only keeps Do now in the panel', (
+      tester,
+    ) async {
+      await setUpTasks(tester, 'Errands\n☐ Book flights', editable: false);
+      await pumpScreen(tester);
+      await tester.tap(nameIn(tasks.read().open.first.id, 'Book flights'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('task-do-now')), findsOneWidget);
+      expect(find.byKey(const ValueKey('task-move-to-end')), findsNothing);
+      await settle(tester);
+    });
+  });
+
+  group('the composer (Desktop 3)', () {
+    final words = find.byKey(const ValueKey('tasks-add-field'));
+    final more = find.byKey(const ValueKey('tasks-add-description'));
+    final add = find.byKey(const ValueKey('tasks-add-button'));
+
+    testWidgets('rests as one row, and opens into Description, When, the '
+        'note and Add once it is being written', (tester) async {
+      await setUpTasks(tester, 'Errands\n☐ Book flights');
+      await pumpScreen(tester);
+      expect(more, findsNothing);
+      expect(find.text('⌘N'), findsOneWidget);
+      addFocus.requestFocus();
+      await tester.pumpAndSettle();
+      expect(more, findsOneWidget);
+      expect(find.byKey(const ValueKey('tasks-add-when')), findsOneWidget);
+      expect(find.byKey(const ValueKey('tasks-note-picker')), findsOneWidget);
+      expect(
+        tester
+            .widget<Semantics>(
+              find.ancestor(of: add, matching: find.byType(Semantics)).first,
+            )
+            .properties
+            .enabled,
+        isFalse,
+        reason: 'Add waits for words',
+      );
+      await tester.enterText(words, 'Pack');
+      await tester.pump();
+      expect(
+        tester
+            .widget<Semantics>(
+              find.ancestor(of: add, matching: find.byType(Semantics)).first,
+            )
+            .properties
+            .enabled,
+        isTrue,
+      );
+      await settle(tester);
+    });
+
+    testWidgets('Return in the description adds the task with it, and the '
+        'composer stays for the next one', (tester) async {
+      await setUpTasks(tester, 'Errands\n☐ Book flights');
+      await pumpScreen(tester, noteId: errandsId);
+      addFocus.requestFocus();
+      await tester.pumpAndSettle();
+      await tester.enterText(words, 'Pack');
+      await tester.tap(more);
+      await tester.pumpAndSettle();
+      await tester.enterText(more, 'The big bag');
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(noteBody(), 'Errands\n☐ Book flights\n☐ Pack\n  The big bag');
+      expect(tester.widget<TextField>(words).controller!.text, isEmpty);
+      expect(tester.widget<TextField>(more).controller!.text, isEmpty);
+      expect(addFocus.hasFocus, isTrue);
+      await settle(tester);
+    });
+
+    testWidgets('Return in the title adds at once, as before', (tester) async {
+      await setUpTasks(tester, 'Errands\n☐ Book flights');
+      await pumpScreen(tester, noteId: errandsId);
+      addFocus.requestFocus();
+      await tester.pumpAndSettle();
+      await tester.enterText(words, 'Pack');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(noteBody(), 'Errands\n☐ Book flights\n☐ Pack');
+      await settle(tester);
+    });
+
+    testWidgets('↵ Add adds what is written', (tester) async {
+      await setUpTasks(tester, 'Errands\n☐ Book flights');
+      await pumpScreen(tester, noteId: errandsId);
+      addFocus.requestFocus();
+      await tester.pumpAndSettle();
+      await tester.enterText(words, 'Pack');
+      await tester.pump();
+      await tester.tap(add);
+      await tester.pumpAndSettle();
+      expect(noteBody(), 'Errands\n☐ Book flights\n☐ Pack');
+      await settle(tester);
+    });
+  });
 }

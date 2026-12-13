@@ -156,32 +156,10 @@ class TasksController extends ChangeNotifier {
     return true;
   }
 
-  /// Opens an empty details line under [item], so Add details has somewhere
-  /// to write. A task that already has details is left as it is.
-  Future<void> openDetails(TaskItem item) async {
-    final current = await _current(item);
-    if (current == null) return;
-    final (note, line) = current;
-    if (taskBlockOf(note.body, line)?.details != null) return;
-    final indent = ' ' * (line.textStart - line.start);
-    if (line.end >= note.body.length) {
-      _rewrite(note, line.end, line.end, '\n$indent');
-    } else if (note.body[line.end] == '\n') {
-      _rewrite(note, line.end + 1, line.end + 1, '$indent\n');
-    } else {
-      _rewrite(note, line.end, line.end, '\n$indent');
-    }
-    await reconcileNow();
-  }
-
-  /// Writes [plain] as the words under [item], in its note. Pictures already
-  /// there stay. An empty [plain] takes an empty block away and leaves a note
-  /// that had no details exactly as it was.
-  Future<void> setDetails(TaskItem item, String plain) async {
-    final current = await _current(item);
-    if (current == null) return;
-    final (note, line) = current;
-    final body = replaceTaskDetails(note.body, line, plain);
+  /// Writes [body] over [note]'s text as the one stretch that differs, so
+  /// the characters either side keep their place, and the tasks anchored in
+  /// them their identity.
+  void _rewriteTo(Note note, String body) {
     if (body == note.body) return;
     var start = 0;
     final oldLen = note.body.length;
@@ -199,15 +177,173 @@ class TasksController extends ChangeNotifier {
       tail++;
     }
     _rewrite(note, start, oldLen - tail, body.substring(start, newLen - tail));
+  }
+
+  /// Writes [plain] as the words under [item], in its note: its description.
+  /// Pictures already there stay. An empty [plain] takes an empty block away
+  /// and leaves a note that had no details exactly as it was.
+  Future<void> setDetails(TaskItem item, String plain) async {
+    final current = await _current(item);
+    if (current == null) return;
+    final (note, line) = current;
+    _rewriteTo(note, replaceTaskDetails(note.body, line, plain));
     await reconcileNow();
   }
 
+  /// Changes [item]'s words in its note, on one line. Its place in the list,
+  /// its picks and its time stay with it, even when the edit takes the first
+  /// character its record is anchored to. False when nothing was written:
+  /// empty words, a note shared to view only, or the task gone. Returns the
+  /// task's id afterwards, which a new first character can change.
+  Future<String?> setWords(TaskItem item, String words) async {
+    final text = words.replaceAll(RegExp(r'\s*\n\s*'), ' ').trim();
+    if (text.isEmpty) return null;
+    final current = await _current(item);
+    if (current == null) return null;
+    final (note, line) = current;
+    if (note.body.substring(line.textStart, line.end) == text) return item.id;
+    final before = index.byId(item.id)!;
+    final from = _stamp();
+    _rewriteTo(note, note.body.replaceRange(line.textStart, line.end, text));
+    await reconcileNow();
+    if (index.byId(item.id) != null) return item.id;
+    return _carry(before, noteId: note.id, from: from, words: text);
+  }
+
+  /// Gives [before]'s place, picks and time to the task that came back in
+  /// [noteId] since [from] with [words], once its own record has gone, and
+  /// returns that task's id.
+  String? _carry(
+    TaskEntry before, {
+    required String noteId,
+    required int from,
+    required String words,
+  }) {
+    for (final back in [...read().open, ...read().done]) {
+      if (back.note.id != noteId || back.entry.addedAt < from) continue;
+      if (back.words != words) continue;
+      index.update(
+        before.movedTo(
+          id: back.id,
+          anchor: back.entry.anchor,
+          words: back.entry.words,
+          noteId: noteId,
+        ),
+      );
+      return back.id;
+    }
+    return null;
+  }
+
+  /// Whether [item] can go to another note: its note is this person's to
+  /// change and nothing under it is a picture, a video or a file, which stay
+  /// with the note they were added to.
+  bool canMove(TaskItem item) =>
+      canEdit(item.note) &&
+      !(item.details?.hasMedia ?? false) &&
+      !_holdsPicture(item.note.body, item.line);
+
+  /// Whether a picture's mark sits on the task's own line, as a paste or an
+  /// older note can leave it: a move would part it from its picture.
+  bool _holdsPicture(String body, TaskLine line) =>
+      body.substring(line.start, line.end).contains('\uFFFC');
+
+  /// Moves [item], with its description, to the end of [noteId], or of the
+  /// note for tasks with no note when null. It keeps its place in the list,
+  /// its picks and its time. Returns its id there and what moves it back, or
+  /// null when it couldn't move: see [canMove], and a target this person
+  /// can't change.
+  Future<({String? id, Future<void> Function() undo})?> moveTo(
+    TaskItem item,
+    String? noteId,
+  ) async {
+    if (!canMove(item)) return null;
+    final target = noteId == null ? read().home : notes.byId(noteId);
+    if (noteId != null && target == null) return null;
+    if (target?.id == item.note.id) return null;
+    if (target != null && !canEdit(target)) return null;
+    final current = await _current(item);
+    if (current == null) return null;
+    final (source, line) = current;
+    final block = taskBlockOf(source.body, line);
+    if ((block?.details?.hasMedia ?? false) ||
+        _holdsPicture(source.body, line)) {
+      return null;
+    }
+    final end = block?.details?.end ?? line.end;
+    final indent = RegExp(
+      r'^[ \t]*',
+    ).stringMatch(source.body.substring(line.start, line.textStart))!;
+    final lines = source.body.substring(line.start, end).split('\n');
+    final moved = [
+      for (final each in lines)
+        each.startsWith(indent)
+            ? each.substring(indent.length)
+            : each.trimLeft(),
+    ].join('\n');
+    final last = end >= source.body.length;
+    final cutFrom = last && line.start > 0 ? line.start - 1 : line.start;
+    final cutTo = last ? end : end + 1;
+    final cut = source.body.substring(cutFrom, cutTo);
+    final before = index.byId(item.id)!;
+    final words = item.words;
+    final from = _stamp();
+    _rewrite(source, cutFrom, cutTo, '');
+    final String into;
+    if (target == null) {
+      into = notes.create(body: '${TaskBoard.homeTitle}\n$moved').id;
+    } else {
+      final now = notes.byId(target.id)!;
+      final glue = now.body.isEmpty || now.body.endsWith('\n') ? '' : '\n';
+      _rewrite(now, now.body.length, now.body.length, '$glue$moved');
+      into = target.id;
+    }
+    await reconcileNow();
+    final id = _carry(before, noteId: into, from: from, words: words);
+    Future<void> undo() async {
+      final there = read().open
+          .followedBy(read().done)
+          .where((each) => each.note.id == into && each.words == words);
+      final back = notes.byId(source.id);
+      if (there.isEmpty || back == null) return;
+      final current = await _current(there.last);
+      if (current == null) return;
+      final (holder, at) = current;
+      final heldEnd = taskBlockOf(holder.body, at)?.details?.end ?? at.end;
+      final heldLast = heldEnd >= holder.body.length;
+      final takeFrom = heldLast && at.start > 0 ? at.start - 1 : at.start;
+      final takeTo = heldLast ? heldEnd : heldEnd + 1;
+      final carried = index.byId(there.last.id)!;
+      final again = _stamp();
+      _rewrite(holder, takeFrom, takeTo, '');
+      // The note for tasks with no note goes again if this move made it and
+      // nothing else came to it.
+      if (target == null &&
+          notes.byId(holder.id)?.body.trim() == TaskBoard.homeTitle) {
+        notes.delete(holder.id);
+      }
+      final home = notes.byId(source.id)!;
+      final put = cutFrom.clamp(0, home.body.length);
+      _rewrite(home, put, put, cut);
+      await reconcileNow();
+      _carry(carried, noteId: source.id, from: again, words: words);
+    }
+
+    return (id: id, undo: undo);
+  }
+
   /// Adds a task at the end of [noteId]'s text, or of the note for tasks
-  /// with no note, made on first use, with [time] when given. Returns the
+  /// with no note, made on first use, with [time] and [description] when
+  /// given, the description as the lines indented under it. Returns the
   /// new task's id once the index holds it. Adds nothing to a note this
   /// person cannot change, and takes its line back out, or the note it made,
   /// when the index never takes the task in.
-  Future<String?> add(String words, {String? noteId, TaskTime? time}) async {
+  Future<String?> add(
+    String words, {
+    String? noteId,
+    TaskTime? time,
+    String description = '',
+  }) async {
     final text = words.trim();
     if (text.isEmpty) return null;
     final from = _stamp();
@@ -240,6 +376,9 @@ class TasksController extends ChangeNotifier {
       return null;
     }
     if (time != null) setTime(added.last, time);
+    if (description.trim().isNotEmpty) {
+      await setDetails(added.last, description.trim());
+    }
     return added.last.id;
   }
 

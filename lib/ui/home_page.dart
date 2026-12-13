@@ -514,10 +514,6 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 
   final GlobalKey<NavigatorState> _phoneNavigator = GlobalKey();
 
-  /// Phone Tasks' own navigator, under the bar, that a task's page is pushed
-  /// on (M14), so the bar stays while it shows.
-  final GlobalKey<NavigatorState> _tasksNavigator = GlobalKey();
-
   /// Phone Tasks' scroll, which a second tap on its tab takes to the top.
   final _tasksScroll = ScrollController();
 
@@ -632,6 +628,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// for Forward to step back down into.
   final List<String> _foldersSteppedOut = [];
   final FocusNode _taskAddFocus = FocusNode(debugLabel: 'Add a task');
+
+  /// The add field under a note's Tasks sheet, apart from the Tasks tab's
+  /// own, which stays built under the note.
+  final FocusNode _sheetTaskAddFocus = FocusNode(
+    debugLabel: 'Add a task, in the Tasks sheet',
+  );
 
   /// The words in Tasks' add row, kept here so a half-typed task is still
   /// there when Tasks opens again.
@@ -848,6 +850,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     _pageSteps.dispose();
     _taskSteps.dispose();
     _taskAddFocus.dispose();
+    _sheetTaskAddFocus.dispose();
     _taskWords.dispose();
     _findWords.dispose();
     _taskController?.dispose();
@@ -5728,9 +5731,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     }
   }
 
-  /// Tasks' first page, from a task's page over it, scrolled to the top.
+  /// Tasks scrolled to the top.
   void _showTasksStart() {
-    _tasksNavigator.currentState?.popUntil((route) => route.isFirst);
     if (!_tasksScroll.hasClients) return;
     if (MediaQuery.disableAnimationsOf(context)) {
       _tasksScroll.jumpTo(0);
@@ -7834,7 +7836,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 
   /// Back on the phone's tab's own page, where the picks, another tab, the
   /// Folders heading and a filter are in the page rather than pages of their
-  /// own: a task's page returns to Tasks, Tasks to Notes, and the picks let
+  /// own: Tasks returns to Notes, and the picks let
   /// go, though not on Kapy AI, which doesn't show them; then another tab
   /// returns to Notes, Folders to the Notes heading, and Notes clears its
   /// filter.
@@ -7846,10 +7848,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       _homeNarrowed;
 
   void _phoneRootBack() {
-    final tasks = _tasksNavigator.currentState;
-    if (tasks != null && tasks.canPop()) {
-      unawaited(tasks.maybePop());
-    } else if (_tasksMode) {
+    if (_tasksMode) {
       _showHome(tasks: false);
     } else if (_picks.on && _phoneTab != PhoneTab.kapyAi) {
       _picks.clear();
@@ -8142,47 +8141,38 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     unawaited(_calendarActions.when(context, WhenForNew(day, minute)));
   }
 
-  /// Tasks' tab on a phone, on a navigator of its own that its task pages go
-  /// over, under its header.
+  /// Tasks' tab on a phone, under its header. A task opens in its sheet
+  /// over the bar.
   Widget _phoneTasksPage(TasksController tasks) => KeyedSubtree(
     key: const ValueKey('phone-tasks-turn'),
-    child: Navigator(
-      key: _tasksNavigator,
-      pages: [
-        MaterialPage(
-          key: const ValueKey('phone-tasks'),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              HiddenWhileTurning(child: _phoneHomeHeader()),
-              Expanded(
-                child: TasksScreen(
-                  onShowInCalendar: _calendars == null ? null : _openCalendarAt,
-                  key: _tasksPage,
-                  phone: true,
-                  scrollController: _tasksScroll,
-                  controller: tasks,
-                  filter: _taskFilter,
-                  onFilter: (filter) => setState(() => _taskFilter = filter),
-                  addFocus: _taskAddFocus,
-                  words: _taskWords,
-                  labelOf: _taskNoteLabel,
-                  onOpenNote: _openTaskNote,
-                  onOpenTask: (item) {
-                    widget.prefs.rememberCaret(item.note.id, item.line.end);
-                    _openTaskNote(item.note.id);
-                  },
-                  onNoteMenu: _showTaskNoteMenu,
-                  onOpenDone: _openTasksDone,
-                  images: widget.notes.blobs,
-                  displayTime: widget.prefs.displayTime,
-                ),
-              ),
-            ],
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        HiddenWhileTurning(child: _phoneHomeHeader()),
+        Expanded(
+          child: TasksScreen(
+            onShowInCalendar: _calendars == null ? null : _openCalendarAt,
+            key: _tasksPage,
+            phone: true,
+            scrollController: _tasksScroll,
+            controller: tasks,
+            filter: _taskFilter,
+            onFilter: (filter) => setState(() => _taskFilter = filter),
+            addFocus: _taskAddFocus,
+            words: _taskWords,
+            labelOf: _taskNoteLabel,
+            onOpenNote: _openTaskNote,
+            onOpenTask: (item) {
+              widget.prefs.rememberCaret(item.note.id, item.line.end);
+              _openTaskNote(item.note.id);
+            },
+            onNoteMenu: _showTaskNoteMenu,
+            onOpenDone: _openTasksDone,
+            images: widget.notes.blobs,
+            displayTime: widget.prefs.displayTime,
           ),
         ),
       ],
-      onDidRemovePage: (_) {},
     ),
   );
 
@@ -9048,7 +9038,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                       scrollController: scroll,
                       controller: tasks,
                       filter: const TaskFilter.all(),
-                      addFocus: _taskAddFocus,
+                      addFocus: _sheetTaskAddFocus,
                       labelOf: _taskNoteLabel,
                       displayTime: widget.prefs.displayTime,
                       images: widget.notes.blobs,

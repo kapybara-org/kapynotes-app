@@ -7,11 +7,11 @@ import '../../data/task_index.dart';
 import 'reminder_notices.dart';
 import 'reminder_time.dart';
 
-/// A task's Time row in its details (P6, D3): "Time", then "Today at 15:00"
-/// with a ✕ that takes the time away, or "Add a time". A bell leads a time
-/// that reminds, crossed out while this device can't ([off]). Tapping the
-/// row opens When. Without [onTap] the row only reads, as in a note shared
-/// to view only.
+/// A task's When row in its sheet or panel: "When", then "Today at 15:00"
+/// with a ✕ that takes the time away, or "Add a time" and a ›. A bell leads
+/// a time that reminds, crossed out while this device can't ([off]).
+/// Tapping the row opens When. Without [onTap] the row only reads, as in a
+/// note shared to view only.
 class TaskTimeRow extends StatelessWidget {
   const TaskTimeRow({
     super.key,
@@ -96,10 +96,10 @@ class TaskTimeRow extends StatelessWidget {
         key: const ValueKey('task-time-row'),
         onTap: onTap,
         child: Container(
-          height: phone ? 48 : 40,
+          height: phone ? 52 : 40,
           decoration: BoxDecoration(
-            border: Border.symmetric(
-              horizontal: BorderSide(
+            border: Border(
+              bottom: BorderSide(
                 color: palette.pageBorder,
                 width: AppHairline.of(context),
               ),
@@ -107,7 +107,13 @@ class TaskTimeRow extends StatelessWidget {
           ),
           child: Row(
             children: [
-              Text('Time', style: words(palette.textSecondary)),
+              KapyIcon(
+                KapyIcons.calendarOutlined,
+                size: phone ? 20 : 16,
+                color: palette.textSecondary,
+              ),
+              SizedBox(width: phone ? 12 : 10),
+              Text('When', style: words(palette.textSecondary)),
               const SizedBox(width: 12),
               Expanded(
                 child: Row(
@@ -151,6 +157,14 @@ class TaskTimeRow extends StatelessWidget {
                 ),
               ),
               if (trailing != null) ...[const SizedBox(width: 12), trailing],
+              if (onTap != null && (time == null || onClear == null)) ...[
+                SizedBox(width: phone ? 6 : 4),
+                KapyIcon(
+                  KapyIcons.chevronRightRounded,
+                  size: phone ? 16 : 13,
+                  color: palette.textTertiary,
+                ),
+              ],
             ],
           ),
         ),
@@ -190,7 +204,8 @@ class TaskTimeRow extends StatelessWidget {
         }
 
         final needs =
-            width('Time', words(palette.textSecondary)) +
+            (phone ? 32 : 26) +
+            width('When', words(palette.textSecondary)) +
             12 +
             (time.alert ? (phone ? 16 : 13) + 6 : 0) +
             width(

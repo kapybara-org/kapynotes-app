@@ -9,7 +9,7 @@ import 'package:kapy_notes/data/task_board.dart';
 import 'package:kapy_notes/data/task_index.dart';
 import 'package:kapy_notes/data/task_library.dart';
 import 'package:kapy_notes/sync/doc_store.dart';
-import 'package:kapy_notes/ui/tasks/task_details_sheet.dart';
+import 'package:kapy_notes/ui/tasks/task_sheet.dart';
 import 'package:kapy_notes/ui/tasks/task_marks.dart' show TaskFilter;
 import 'package:kapy_notes/ui/tasks/tasks_controller.dart';
 import 'package:kapy_notes/ui/tasks/tasks_screen.dart';
@@ -116,7 +116,7 @@ void main() {
     await pump(tester);
     tasks.requestSheet(room().id);
     await tester.pumpAndSettle();
-    expect(find.byType(TaskDetailsSheet), findsOneWidget);
+    expect(find.byType(TaskEditor), findsOneWidget);
     expect(find.text('Show in Calendar ›'), findsOneWidget);
     await tester.tap(show());
     await tester.pumpAndSettle();
@@ -148,7 +148,7 @@ void main() {
     await pump(tester, phone: true);
     tasks.requestSheet(room().id);
     await tester.pumpAndSettle();
-    expect(find.byType(PhoneTaskPage), findsOneWidget);
+    expect(find.byType(TaskEditor), findsOneWidget);
     expect(
       find.descendant(
         of: find.byKey(const ValueKey('task-time-row')),
@@ -166,7 +166,7 @@ void main() {
     await tester.tap(show());
     await tester.pumpAndSettle();
     expect(shown, [friday]);
-    expect(find.byType(PhoneTaskPage), findsNothing);
+    expect(find.byType(TaskEditor), findsNothing);
     await tester.pump(const Duration(seconds: 6));
   }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 
@@ -179,7 +179,7 @@ void main() {
     tasks.requestSheet(room().id);
     await tester.pumpAndSettle();
     await expectLater(
-      find.byType(TaskDetailsSheet),
+      find.byType(TaskEditor),
       matchesGoldenFile('goldens/task_details_show_in_calendar_macos_dark.png'),
     );
     await tester.pump(const Duration(seconds: 6));
@@ -192,7 +192,7 @@ void main() {
     tasks.requestSheet(room().id);
     await tester.pumpAndSettle();
     await expectLater(
-      find.byType(PhoneTaskPage),
+      find.byType(TaskEditor),
       matchesGoldenFile('goldens/task_details_show_in_calendar_phone_dark.png'),
     );
     await tester.pump(const Duration(seconds: 6));

@@ -3079,9 +3079,30 @@ void main() {
           await matches('tasks_note_menu');
         });
 
-        // M14: a task opened, pushed under the bar, its chart between the
-        // lines of its details.
-        testWidgets('phone tasks, a task opened, $name', (tester) async {
+        // Phone 2: the composer, with words and a description written.
+        testWidgets('phone tasks, the composer, $name', (tester) async {
+          await openBoardTasks(tester);
+          // The keyboard, which the composer sits on.
+          tester.view.viewInsets = FakeViewPadding(
+            bottom: 336 * tester.view.devicePixelRatio,
+          );
+          addTearDown(tester.view.resetViewInsets);
+          await tapAndSettle(tester, 'phone-new');
+          await tester.enterText(
+            find.byKey(const ValueKey('tasks-add-field')),
+            'Send the slides',
+          );
+          await tester.enterText(
+            find.byKey(const ValueKey('tasks-add-description')),
+            'The new charts first',
+          );
+          await tester.pumpAndSettle();
+          await matches('tasks_composer');
+        });
+
+        // Phone 1: a task opened in its Task sheet, its chart between the
+        // lines of its description.
+        testWidgets('phone tasks, a task\'s sheet, $name', (tester) async {
           await openBoardTasks(tester, withImageStore: true);
           final call = goldenNotes.notes.firstWhere(
             (note) => note.title == 'Call with Arjun',
@@ -3111,10 +3132,7 @@ void main() {
           await tester.pumpAndSettle();
           await tester.tap(deck);
           await tester.pumpAndSettle();
-          expect(
-            find.byKey(const ValueKey('phone-task-open-note')),
-            findsOneWidget,
-          );
+          expect(find.byKey(const ValueKey('task-sheet')), findsOneWidget);
           await _warmVisibleNoteImages(tester);
           unawaited(tester.binding.reassembleApplication());
           await tester.pumpAndSettle();
@@ -3124,7 +3142,7 @@ void main() {
             ),
             findsOneWidget,
           );
-          await matches('tasks_task_opened');
+          await matches('tasks_task_sheet');
         });
       }
 
@@ -3535,12 +3553,15 @@ void main() {
   }
 
   group('desktop Tasks (D09)', () {
-    Future<void> openTasks(WidgetTester tester) async {
+    Future<void> openTasks(
+      WidgetTester tester, {
+      Brightness brightness = Brightness.dark,
+    }) async {
       final days = await boardDays();
       await pumpForGolden(
         tester,
         size: const Size(1440, 900),
-        brightness: Brightness.dark,
+        brightness: brightness,
         withTasks: true,
         withNote: false,
         platform: TargetPlatform.macOS,
@@ -3570,33 +3591,58 @@ void main() {
       await tester.pump(const Duration(seconds: 3));
     });
 
-    // D09: Send the deck's details in the column at the window's right edge.
-    testWidgets("a task's details open", (tester) async {
-      await openTasks(tester);
-      final call = goldenNotes.notes.firstWhere(
-        (note) => note.title == 'Call with Arjun',
-      );
-      goldenNotes.updateBody(
-        call.id,
-        '${call.body}\n'
-        '    Slides 1 to 6 are done. The charts need the new numbers from '
-        'Finance.',
-      );
-      await tester.runAsync(goldenTasks.reconcileNow);
-      final gotIt = find.byKey(const ValueKey('tasks-got-it'));
-      if (gotIt.evaluate().isNotEmpty) {
-        await tester.tap(gotIt);
+    // Desktop 3: Send the deck in the Task panel at the window's right edge.
+    for (final brightness in Brightness.values) {
+      final shade = brightness.name;
+      testWidgets("a task's panel open, $shade", (tester) async {
+        await openTasks(tester, brightness: brightness);
+        final call = goldenNotes.notes.firstWhere(
+          (note) => note.title == 'Call with Arjun',
+        );
+        goldenNotes.updateBody(
+          call.id,
+          '${call.body}\n'
+          '    Slides 1 to 6 are done. The charts need the new numbers from '
+          'Finance.',
+        );
+        await tester.runAsync(goldenTasks.reconcileNow);
+        final gotIt = find.byKey(const ValueKey('tasks-got-it'));
+        if (gotIt.evaluate().isNotEmpty) {
+          await tester.tap(gotIt);
+          await tester.pumpAndSettle();
+        }
+        await tester.tap(find.text('Send the deck').last);
         await tester.pumpAndSettle();
-      }
-      await tester.tap(find.text('Send the deck').last);
-      await tester.pumpAndSettle();
-      expect(find.byKey(const ValueKey('tasks-details')), findsOneWidget);
-      await expectLater(
-        find.byType(KapyNotesApp),
-        matchesGoldenFile('goldens/desktop_dark_tasks_details.png'),
-      );
-      await tester.pump(const Duration(seconds: 3));
-    });
+        expect(find.byKey(const ValueKey('task-panel')), findsOneWidget);
+        await expectLater(
+          find.byType(KapyNotesApp),
+          matchesGoldenFile('goldens/desktop_${shade}_tasks_panel.png'),
+        );
+        await tester.pump(const Duration(seconds: 3));
+      });
+
+      // Desktop 3: the add row opened into the composer, words written.
+      testWidgets('the composer, $shade', (tester) async {
+        await openTasks(tester, brightness: brightness);
+        final gotIt = find.byKey(const ValueKey('tasks-got-it'));
+        if (gotIt.evaluate().isNotEmpty) {
+          await tester.tap(gotIt);
+          await tester.pumpAndSettle();
+        }
+        await tester.tap(find.byKey(const ValueKey('tasks-add-field')));
+        await tester.pumpAndSettle();
+        await tester.enterText(
+          find.byKey(const ValueKey('tasks-add-field')),
+          'Send the slides',
+        );
+        await tester.pumpAndSettle();
+        await expectLater(
+          find.byType(KapyNotesApp),
+          matchesGoldenFile('goldens/desktop_${shade}_tasks_composer.png'),
+        );
+        await tester.pump(const Duration(seconds: 3));
+      });
+    }
   });
 
   // A list's note beside Tasks, and the menus on a task and on a note.
