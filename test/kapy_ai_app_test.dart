@@ -805,20 +805,40 @@ void main() {
       });
     }
 
-    testWidgets('over a page wide enough to read beside it, it keeps its '
-        'own width, and its ×', (tester) async {
-      notes.create(body: 'Trip budget');
-      await _pump(tester, size: const Size(1100, 760));
-      await tester.tap(_button);
-      await tester.pumpAndSettle();
-      final dock = tester.getRect(find.byType(KapyAiDock));
-      expect(dock.width, greaterThanOrEqualTo(kapyAiTakesPageBelow));
-      expect(
-        tester.getRect(find.byKey(const ValueKey('kapy-ai-overlay'))).width,
-        kapyAiPanelWidth - WindowPane.inset,
-      );
-      expect(find.byTooltip('Close'), findsOneWidget);
-      expect(find.byTooltip('Back to note'), findsNothing);
+    testWidgets('where it leaves the page as wide as itself, it stands '
+        "beside the page, which narrows for it, so the note's totals and "
+        'the toolbar stay in sight, and keeps its × (KAPY-35 M1)', (
+      tester,
+    ) async {
+      notes.create(body: 'Trip budget\n2 + 3');
+      for (final width in [900.0, 1100.0]) {
+        await _pump(tester, size: Size(width, 760));
+        if (_panel.evaluate().isEmpty) {
+          await tester.tap(_button);
+          await tester.pumpAndSettle();
+        }
+        final dock = tester.getRect(find.byType(KapyAiDock));
+        expect(dock.width, greaterThanOrEqualTo(kapyAiTakesPageBelow));
+        expect(find.byKey(const ValueKey('kapy-ai-overlay')), findsNothing);
+        final panel = tester.getRect(_panel);
+        expect(
+          tester.getRect(find.byType(PagePane)).right,
+          lessThanOrEqualTo(panel.left),
+          reason: 'the page beside it at $width',
+        );
+        expect(
+          tester.getRect(_button).right,
+          lessThanOrEqualTo(panel.left),
+          reason: 'the toolbar in sight at $width',
+        );
+        expect(
+          tester.getRect(find.text('5').last).right,
+          lessThanOrEqualTo(panel.left),
+          reason: "the note's total in sight at $width",
+        );
+        expect(find.byTooltip('Close'), findsOneWidget);
+        expect(find.byTooltip('Back to note'), findsNothing);
+      }
     });
 
     testWidgets("the pane's header leads with the toolbar button's mark, "
@@ -853,11 +873,10 @@ void main() {
       );
     });
 
-    testWidgets('a narrow window has it over the page, not beside it', (
-      tester,
-    ) async {
+    testWidgets('a window too narrow for it beside the page has it over the '
+        'page', (tester) async {
       notes.create(body: 'Trip budget');
-      await _pump(tester, size: const Size(1100, 760));
+      await _pump(tester, size: const Size(700, 760));
 
       await tester.tap(_button);
       await tester.pumpAndSettle();
@@ -887,7 +906,7 @@ void main() {
       );
     });
 
-    testWidgets('a notice keeps left of the panel over a narrow page', (
+    testWidgets('a notice centres on the page the panel narrows', (
       tester,
     ) async {
       notes.create(body: 'Trip budget');
@@ -897,12 +916,14 @@ void main() {
       Toast.show(tester.element(_panel), 'Copied');
       await tester.pumpAndSettle();
 
-      final overlay = tester.getRect(
-        find.byKey(const ValueKey('kapy-ai-overlay')),
+      expect(
+        tester.getCenter(notice).dx,
+        tester.getCenter(find.byType(PagePane)).dx,
       );
-      // On the page between the rail's inset pane and the panel.
-      final rail = tester.getRect(find.byType(SpacesRail));
-      expect(tester.getCenter(notice).dx, (rail.right + overlay.left) / 2);
+      expect(
+        tester.getRect(notice).right,
+        lessThan(tester.getRect(_panel).left),
+      );
     });
 
     testWidgets('a hidden note never gets a chip', (tester) async {
@@ -1164,13 +1185,23 @@ void main() {
       expect(find.byKey(const ValueKey('drawing-surface')), findsOneWidget);
     });
 
-    testWidgets('over the page in a narrow Mac window, the panel goes and '
-        'the note opens', (tester) async {
-      await answered(tester, size: const Size(1000, 800));
+    testWidgets('over the whole page in a narrow Mac window, the panel goes '
+        'and the note opens', (tester) async {
+      await answered(tester, size: const Size(700, 800));
       expect(find.byKey(const ValueKey('kapy-ai-overlay')), findsOneWidget);
       await tester.tap(row(pricing), kind: PointerDeviceKind.mouse);
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('kapy-ai-panel')), findsNothing);
+      expect(pricingOnPage, findsOneWidget);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
+
+    testWidgets('beside the page it narrows in a Mac window of 1000, the '
+        'panel stays and the note opens beside it', (tester) async {
+      await answered(tester, size: const Size(1000, 800));
+      expect(find.byKey(const ValueKey('kapy-ai-overlay')), findsNothing);
+      await tester.tap(row(pricing), kind: PointerDeviceKind.mouse);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('kapy-ai-panel')), findsOneWidget);
       expect(pricingOnPage, findsOneWidget);
     }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
 
@@ -1247,7 +1278,8 @@ void main() {
       await opens(row(open.id));
       await opens(find.byKey(ValueKey('kapy-ai-asked-note-${open.id}')));
 
-      tester.view.physicalSize = const Size(1000, 800);
+      // Over the whole page of a window too narrow for it beside the page.
+      tester.view.physicalSize = const Size(700, 800);
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('kapy-ai-field')));
       await tester.pumpAndSettle();

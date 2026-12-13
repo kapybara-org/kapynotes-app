@@ -176,6 +176,9 @@ void main() {
         await tester.pump();
         await mouse.down(tester.getCenter(button));
         await tester.pump(const Duration(milliseconds: 120));
+        // Off the button before letting go, so the press clicks nothing.
+        await mouse.moveTo(tester.getCenter(button) + const Offset(0, 60));
+        await tester.pump();
         await mouse.up();
         await mouse.moveTo(tester.getCenter(page));
         await mouse.removePointer();

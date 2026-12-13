@@ -4787,12 +4787,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       panel: _kapyAiPanel(
         ai,
         onClose: _kapyPanel.close,
-        onOpenNote: (id) {
-          if (MediaQuery.sizeOf(context).width < kapyAiOverlayBelow) {
-            _kapyPanel.close();
-          }
-          _openKapySource(id);
-        },
+        onOpenNote: _openKapySource,
       ),
       child: page,
     );

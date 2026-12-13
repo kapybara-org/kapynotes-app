@@ -181,13 +181,15 @@ class KapyAiPanelController extends ChangeNotifier {
 /// the window's edge (Final M3).
 const double kapyAiPanelWidth = 380;
 
-/// Below this window width the panel no longer fits beside a page of a
-/// readable width, and lays over the page instead.
+/// Below this window width a side panel no longer fits beside a page of a
+/// readable width, and lays over the page instead: the calendar's. Kapy AI's
+/// stays beside the page down to [kapyAiTakesPageBelow].
 const double kapyAiOverlayBelow = 1180;
 
 /// Below this page width what the panel would leave of the page is a strip
-/// narrower than the panel, with the note cut off under it, so the panel
-/// takes the page's whole width and its Close is the way back.
+/// narrower than the panel, so the panel takes the page's whole width, with
+/// Back to note as the way back. From here up it stands beside the page,
+/// which narrows for it, so the note's totals and the toolbar stay in sight.
 const double kapyAiTakesPageBelow = 2 * kapyAiPanelWidth;
 
 /// Kapy AI: the header, a chat or the chats, and the composer. The same in
@@ -508,6 +510,13 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
     _fieldFocus.requestFocus();
   }
 
+  /// Opens a note the answer names. Where the pane covers the page, it
+  /// goes first, so the note is in sight.
+  void _openNote(String id) {
+    if (SidePanelDock.floats(context)) widget.onClose();
+    widget.onOpenNote(id);
+  }
+
   /// Esc closes what is on top first: the picker, then an answer being
   /// written, which it stops as Stop does, then the panel. While an input
   /// method is composing in the field, Esc is the input method's.
@@ -791,7 +800,7 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
                   kapyAi: _ai,
                   chat: chat,
                   noteOf: widget.noteOf,
-                  onOpenNote: widget.onOpenNote,
+                  onOpenNote: _openNote,
                   onPickAnother: () {
                     setState(() => _picking = true);
                     widget.onExpand?.call();
@@ -1252,7 +1261,7 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
       kapyAi: _ai,
       chat: chat,
       noteOf: widget.noteOf,
-      onOpenNote: widget.onOpenNote,
+      onOpenNote: _openNote,
       onPickAnother: () => setState(() => _picking = true),
       onManageAccounts: widget.onManageAccounts,
       onSignIn: widget.onSignIn,
@@ -1729,13 +1738,14 @@ class KapyAiDock extends StatelessWidget {
     listenable: Listenable.merge([controller, kapyAi]),
     builder: (context, _) {
       final open = controller.isOpen && kapyAi.enabled;
-      final beside = MediaQuery.sizeOf(context).width >= kapyAiOverlayBelow;
+      // Beside the page, which narrows for it, wherever it leaves the page
+      // as wide as itself; over the whole page where it would not.
       return LayoutBuilder(
         builder: (context, box) => SidePanelDock(
-          beside: beside,
-          width: !beside && box.maxWidth < kapyAiTakesPageBelow
-              ? double.infinity
-              : kapyAiPanelWidth,
+          beside: box.maxWidth >= kapyAiTakesPageBelow,
+          width: box.maxWidth >= kapyAiTakesPageBelow
+              ? kapyAiPanelWidth
+              : double.infinity,
           overlayKey: const ValueKey('kapy-ai-overlay'),
           panel: open ? panel : null,
           child: open ? _PanelOpen(child: child) : child,
