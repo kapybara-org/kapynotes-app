@@ -124,8 +124,8 @@ Future<void> pumpForGolden(
   bool withUpdates = false,
   bool updateAvailable = false,
 
-  /// The pending release already downloaded, so the notes list offers
-  /// "Update and restart". Implies [updateAvailable].
+  /// The pending release already downloaded, so the title bar offers its
+  /// update button. Implies [updateAvailable].
   bool updateReady = false,
   bool firstRun = false,
 
@@ -868,19 +868,50 @@ void main() {
   });
 
   // The one click an update asks for, in the title bar once the release is
-  // downloaded.
-  testWidgets('desktop dark, update ready to install', (tester) async {
-    await pumpForGolden(
-      tester,
-      size: const Size(760, 520),
-      brightness: Brightness.dark,
-      updateReady: true,
-    );
-    await expectLater(
-      find.byType(KapyNotesApp),
-      matchesGoldenFile('goldens/desktop_dark_update_ready.png'),
-    );
-  });
+  // downloaded: a quiet icon with a dot, level with the buttons beside it.
+  for (final (name, brightness, platform, size) in [
+    (
+      'desktop dark',
+      Brightness.dark,
+      TargetPlatform.macOS,
+      const Size(760, 520),
+    ),
+    (
+      'desktop light',
+      Brightness.light,
+      TargetPlatform.macOS,
+      const Size(760, 520),
+    ),
+    (
+      'Windows dark',
+      Brightness.dark,
+      TargetPlatform.windows,
+      const Size(1024, 640),
+    ),
+    (
+      'Windows light',
+      Brightness.light,
+      TargetPlatform.windows,
+      const Size(1024, 640),
+    ),
+  ]) {
+    testWidgets('$name, update ready to install', (tester) async {
+      await pumpForGolden(
+        tester,
+        size: size,
+        brightness: brightness,
+        platform: platform,
+        updateReady: true,
+      );
+      await expectLater(
+        find.byType(KapyNotesApp),
+        matchesGoldenFile(
+          'goldens/${platform == TargetPlatform.windows ? 'desktop_windows' : 'desktop'}'
+          '_${brightness.name}_update_ready.png',
+        ),
+      );
+    });
+  }
 
   testWidgets('desktop dark note actions', (tester) async {
     await pumpForGolden(

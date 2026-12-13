@@ -16,6 +16,7 @@ import 'package:kapy_notes/data/release_history.dart';
 import 'package:kapy_notes/data/shortcut_prefs.dart';
 import 'package:kapy_notes/data/update_checker.dart';
 import 'package:kapy_notes/data/update_installer.dart';
+import 'package:kapy_notes/ui/page_toolbar.dart';
 import 'package:kapy_notes/ui/settings_dialog.dart';
 import 'package:kapy_notes/ui/settings_rows.dart';
 import 'package:material_ui/material_ui.dart';
@@ -354,7 +355,8 @@ void main() {
     await tester.tap(action);
     await tester.pump();
     expect(installer.installs, 1);
-    expect(find.text('Restarting…'), findsWidgets);
+    expect(find.text('Restarting to update'), findsOneWidget);
+    expect(find.byTooltip('Restarting…'), findsOne);
     // Sparkle's quit never comes in a test; let the watchdog run out.
     await tester.pump(UpdateChecker.restartTimeout);
     await tester.pumpAndSettle();
@@ -370,17 +372,18 @@ void main() {
     // has none, so put the test's in.
     checker.onBeforeQuitForUpdate = () async => quits++;
 
-    // Wide enough for the button to say it in full beside the notes list.
     tester.view.physicalSize = const Size(1200, 760);
     await tester.pumpAndSettle();
 
     final restart = find.byKey(const ValueKey('toolbar-update-restart'));
+    final dot = find.byKey(const ValueKey('toolbar-update-dot'));
     expect(restart, findsOneWidget);
+    expect(dot, findsOneWidget);
     expect(
-      find.descendant(of: restart, matching: find.text('Update and restart')),
-      findsOneWidget,
+      find.descendant(of: restart, matching: find.byType(Text)),
+      findsNothing,
     );
-    expect(find.byTooltip('Install Kapy Notes 1.0.1 and restart'), findsOne);
+    expect(find.byTooltip('Update to 1.0.1 and restart'), findsOne);
     // The button says it; the badge that sends people to look would only
     // repeat it.
     expect(find.byKey(const ValueKey('rail-update-badge')), findsNothing);
@@ -390,14 +393,20 @@ void main() {
 
     expect(installer.installs, 1);
     expect(quits, 1);
+    expect(find.byTooltip('Restarting…'), findsOne);
+    expect(dot, findsNothing);
     expect(
-      find.descendant(of: restart, matching: find.text('Restarting…')),
-      findsOneWidget,
+      tester
+          .widget<IconButton>(
+            find.descendant(of: restart, matching: find.byType(IconButton)),
+          )
+          .onPressed,
+      isNull,
     );
   });
 
-  testWidgets('a narrow window shortens the button rather than crowding the '
-      'title', (tester) async {
+  testWidgets('a narrow window keeps the button the size of the bar\'s '
+      'others', (tester) async {
     final store = _MemoryStore();
     final (checker, _) = await _readyChecker(store);
     await _pump(tester, store, checker: checker);
@@ -405,11 +414,12 @@ void main() {
     await tester.pumpAndSettle();
 
     final restart = find.byKey(const ValueKey('toolbar-update-restart'));
+    expect(tester.getSize(restart), Size.square(PageToolbar.buttonExtent));
     expect(
-      find.descendant(of: restart, matching: find.text('Update')),
-      findsOneWidget,
+      tester.getSize(find.byKey(const ValueKey('page-more'))),
+      tester.getSize(restart),
     );
-    expect(find.byTooltip('Install Kapy Notes 1.0.1 and restart'), findsOne);
+    expect(find.byTooltip('Update to 1.0.1 and restart'), findsOne);
   });
 
   testWidgets('a download that fails to install says so, and goes back to '
@@ -475,7 +485,7 @@ void main() {
 
     installer.finish();
     await tester.pumpAndSettle();
-    expect(find.byTooltip('Install Kapy Notes 1.0.2 and restart'), findsOne);
+    expect(find.byTooltip('Update to 1.0.2 and restart'), findsOne);
   });
 
   testWidgets('automatic downloads can be turned off, and say what that '

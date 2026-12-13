@@ -155,7 +155,7 @@ class PageToolbar extends StatelessWidget {
   /// More's menu while it stays open, and says whether the menu closes.
   final Future<bool> Function(String value, MenuSpot beside)? onSubmenu;
 
-  /// Offers "Update and restart" once a release has downloaded. Null where
+  /// Offers the update button once a release has downloaded. Null where
   /// the app does not update itself.
   final UpdateChecker? updates;
 
@@ -212,9 +212,6 @@ class PageToolbar extends StatelessWidget {
   static double get buttonExtent =>
       AppPlatform.hasPointer ? 28.0 : AppControlMetrics.iconButtonExtent;
   static const double buttonRadius = 6;
-
-  /// Narrower than this, "Update and restart" shortens to "Update".
-  static const double _updateLabelWidth = 680;
 
   @override
   Widget build(BuildContext context) {
@@ -373,8 +370,9 @@ class PageToolbar extends StatelessWidget {
       if (updates != null)
         UpdateRestartButton(
           updates: updates,
-          wide: width >= _updateLabelWidth,
-          gap: 8,
+          extent: extent,
+          radius: buttonRadius,
+          gap: 4,
         ),
       ...?actions,
       if (calculations != null) ...[calculations, const SizedBox(width: 4)],
