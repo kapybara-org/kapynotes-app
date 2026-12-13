@@ -244,6 +244,11 @@ class SyncService extends ChangeNotifier implements RemoteCaretSource {
   /// the server already, and the seed would be refused.
   final Set<String> _caughtUp = {};
 
+  /// Whether a note has come from the server as an untouched welcome note,
+  /// new here or newly so, since this device last tidied them; see
+  /// [_tidyWelcomes].
+  bool _welcomeArrived = false;
+
   final StreamController<SharedChange> _sharedChanges =
       StreamController.broadcast();
 
@@ -723,6 +728,7 @@ class SyncService extends ChangeNotifier implements RemoteCaretSource {
       }
       await _finishLostUnshares();
       _reconcileDirty();
+      _tidyWelcomes();
       await _drain();
       await _tasks?.run();
       await _sendHidden();
@@ -866,6 +872,7 @@ class SyncService extends ChangeNotifier implements RemoteCaretSource {
             _republishIfOwed(spaceId);
             _resendPresence(spaceId);
             _reconcileDirty();
+            _tidyWelcomes();
             _scheduleSend();
           });
         }
@@ -1295,6 +1302,42 @@ class SyncService extends ChangeNotifier implements RemoteCaretSource {
       spaceId == _keyring.personal?.id &&
       _state.cursorFor(spaceId) > 0 &&
       Onboarding.isUntouchedWelcome(note);
+
+  Set<String> _untouchedWelcomes(Iterable<String> ids) => {
+    for (final id in ids)
+      if (_notes.byId(id) case final note?
+          when Onboarding.isUntouchedWelcome(note))
+        id,
+  };
+
+  /// Builds before [_welcomesSomebodyBack] sent up a welcome note from every
+  /// device that signed in, so an account can hold one per device. Once this
+  /// device has read its own notes to the end, every untouched copy the
+  /// server has but one goes to Recently deleted. The one kept is the oldest,
+  /// by when it was made and then by id, which every device reads the same:
+  /// two devices tidying at once keep the same one. Once per account, and
+  /// again only when another copy arrives, as one from an older build that
+  /// signs in later.
+  void _tidyWelcomes() {
+    final personal = _keyring.personal;
+    if (personal == null || !_caughtUp.contains(personal.id)) return;
+    if (_state.welcomesTidied && !_welcomeArrived) return;
+    _welcomeArrived = false;
+    _state.welcomesTidiedNow();
+    final copies = [
+      for (final note in _notes.notes)
+        if (note.spaceId == null &&
+            Onboarding.isUntouchedWelcome(note) &&
+            !_docs.neverSent(note.id))
+          note,
+    ];
+    if (copies.length < 2) return;
+    copies.sort((a, b) {
+      final made = a.createdAt.compareTo(b.createdAt);
+      return made != 0 ? made : a.id.compareTo(b.id);
+    });
+    _notes.trashAll([for (final note in copies.skip(1)) note.id]);
+  }
 
   Future<void> _uploadThenReconcile(Note note) async {
     final images = _images;
@@ -2365,6 +2408,9 @@ class SyncService extends ChangeNotifier implements RemoteCaretSource {
             id: note,
     };
     final wholeHistory = _state.cursorFor(batch.spaceId) == 0;
+    final welcomesBefore = space.isPersonal
+        ? _untouchedWelcomes(touched.keys)
+        : const <String>{};
     for (final entry in touched.entries) {
       _render(
         entry.key,
@@ -2393,10 +2439,15 @@ class SyncService extends ChangeNotifier implements RemoteCaretSource {
       }
     }
     _state.recordCursor(batch.spaceId, batch.cursor);
+    if (space.isPersonal &&
+        !_untouchedWelcomes(touched.keys).every(welcomesBefore.contains)) {
+      _welcomeArrived = true;
+    }
     if (touched.isNotEmpty) {
       _tasks?.schedule();
       notifyListeners();
     }
+    _tidyWelcomes();
   }
 
   /// Writes a document back into the note list after a batch touched it.
