@@ -7,7 +7,8 @@ import '../core/theme.dart';
 
 /// How a control that floats over the page is drawn.
 enum GlassLook {
-  /// iOS 26 and later: the page blurred through a tint, with a lit rim.
+  /// iOS, iPadOS and macOS 26 and later: the page blurred through a tint,
+  /// with a lit rim.
   glass,
 
   /// Everywhere else, and under Reduce Transparency: today's solid colours.
@@ -24,10 +25,19 @@ enum GlassLook {
   }
 }
 
-/// What a floating capsule is in the phone's bar (Liquid Glass P1).
+/// What a floating capsule is: in the phone's bar (Liquid Glass P1), or
+/// over a desktop or iPad page (Final M1, M4).
 enum GlassRole {
-  /// The capsule that holds the tabs.
+  /// The capsule that holds the tabs, or a group of the window's toolbar
+  /// row.
   bar,
+
+  /// What grows out of the row or opens over the page, thicker so what it
+  /// holds reads over the note: the date's navigator, its month, When.
+  thick,
+
+  /// A panel read at length over the page, nearly opaque: Quick find.
+  read,
 
   /// The open tab, inside [bar].
   selected,
@@ -37,7 +47,9 @@ enum GlassRole {
 }
 
 /// A capsule that floats over the page, as [GlassLook] and [GlassRole] draw
-/// it: Paper's Liquid Glass Read me (aBJ7) and board P1 (a2RA, a5AL).
+/// it: Paper's Liquid Glass Read me (aBJ7), board P1 (a2RA, a5AL) and the
+/// Final Mac set (M1, M4). With a [radius] it is a card rather than a
+/// capsule.
 ///
 /// The glass blurs only the page under it, sharing one read of it with
 /// every other glass in the same [BackdropGroup].
@@ -47,17 +59,21 @@ class FloatingGlass extends StatelessWidget {
     required this.role,
     required this.look,
     required this.child,
+    this.radius,
   });
 
   final GlassRole role;
   final GlassLook look;
   final Widget child;
 
+  /// The corners' radius; null for a capsule's round ends.
+  final double? radius;
+
   @override
   Widget build(BuildContext context) {
     final glass = _Glass.of(context.palette, role, look);
     Widget result = CustomPaint(
-      painter: _CapsulePainter(glass, outside: false),
+      painter: _CapsulePainter(glass, radius: radius, outside: false),
       child: child,
     );
     if (glass.saturation case final saturation?) {
@@ -74,9 +90,9 @@ class FloatingGlass extends StatelessWidget {
       );
     }
     return CustomPaint(
-      painter: _CapsulePainter(glass, outside: true),
+      painter: _CapsulePainter(glass, radius: radius, outside: true),
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(1000),
+        borderRadius: BorderRadius.circular(radius ?? 1000),
         child: result,
       ),
     );
@@ -143,6 +159,12 @@ class _Glass {
           drops: lift,
           outline: look == GlassLook.outlined ? palette.textPrimary : null,
         ),
+        GlassRole.thick || GlassRole.read => _Glass(
+          fill: [palette.cardBackground],
+          ring: dark ? const Color(0xB3000000) : const Color(0x1A000000),
+          drops: lift,
+          outline: look == GlassLook.outlined ? palette.textPrimary : null,
+        ),
         GlassRole.selected => _Glass(fill: [palette.controlBackground]),
         GlassRole.accent => _Glass(
           fill: [palette.accentFill],
@@ -165,6 +187,50 @@ class _Glass {
       ),
       (GlassRole.bar, true) => const _Glass(
         fill: [Color(0xA8343434), Color(0x941E1E1E)],
+        rims: [
+          BoxShadow(offset: Offset(1, 1), color: Color(0x33FFFFFF)),
+          BoxShadow(offset: Offset(-1, -1), color: Color(0x12FFFFFF)),
+          BoxShadow(blurRadius: 14, color: Color(0x0AFFFFFF)),
+        ],
+        ring: Color(0xB3000000),
+        drops: _darkLift,
+        saturation: 1.6,
+      ),
+      (GlassRole.thick, false) => const _Glass(
+        fill: [Color(0xF0FFFFFF), Color(0xE6FCFCFC)],
+        rims: [
+          BoxShadow(offset: Offset(1, 1), color: Color(0xF2FFFFFF)),
+          BoxShadow(offset: Offset(-1, -1), color: Color(0x73FFFFFF)),
+          BoxShadow(blurRadius: 14, color: Color(0x59FFFFFF)),
+        ],
+        ring: Color(0x1A000000),
+        drops: _lightLift,
+        saturation: 1.8,
+      ),
+      (GlassRole.thick, true) => const _Glass(
+        fill: [Color(0xF2242424), Color(0xED1C1C1C)],
+        rims: [
+          BoxShadow(offset: Offset(1, 1), color: Color(0x33FFFFFF)),
+          BoxShadow(offset: Offset(-1, -1), color: Color(0x12FFFFFF)),
+          BoxShadow(blurRadius: 14, color: Color(0x0AFFFFFF)),
+        ],
+        ring: Color(0xB3000000),
+        drops: _darkLift,
+        saturation: 1.6,
+      ),
+      (GlassRole.read, false) => const _Glass(
+        fill: [Color(0xFAFFFFFF), Color(0xF5FFFFFF)],
+        rims: [
+          BoxShadow(offset: Offset(1, 1), color: Color(0xF2FFFFFF)),
+          BoxShadow(offset: Offset(-1, -1), color: Color(0x73FFFFFF)),
+          BoxShadow(blurRadius: 14, color: Color(0x59FFFFFF)),
+        ],
+        ring: Color(0x1A000000),
+        drops: _lightLift,
+        saturation: 1.8,
+      ),
+      (GlassRole.read, true) => const _Glass(
+        fill: [Color(0xFA1C1C1C), Color(0xF71A1A1A)],
         rims: [
           BoxShadow(offset: Offset(1, 1), color: Color(0x33FFFFFF)),
           BoxShadow(offset: Offset(-1, -1), color: Color(0x12FFFFFF)),
@@ -257,11 +323,13 @@ class _Glass {
 
 /// Paints a capsule's [_Glass]: with [outside], the shadows and ring round
 /// it, kept off the capsule so none shows through the glass; otherwise its
-/// fill, its rim light and its outline, under what it holds.
+/// fill, its rim light and its outline, under what it holds. With a
+/// [radius], a card's corners rather than round ends.
 class _CapsulePainter extends CustomPainter {
-  const _CapsulePainter(this.glass, {required this.outside});
+  const _CapsulePainter(this.glass, {this.radius, required this.outside});
 
   final _Glass glass;
+  final double? radius;
   final bool outside;
 
   @override
@@ -269,7 +337,7 @@ class _CapsulePainter extends CustomPainter {
     final bounds = Offset.zero & size;
     final shape = RRect.fromRectAndRadius(
       bounds,
-      Radius.circular(size.shortestSide / 2),
+      Radius.circular(radius ?? size.shortestSide / 2),
     );
     canvas.save();
     if (outside) {
@@ -333,5 +401,5 @@ class _CapsulePainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_CapsulePainter old) =>
-      old.glass != glass || old.outside != outside;
+      old.glass != glass || old.radius != radius || old.outside != outside;
 }

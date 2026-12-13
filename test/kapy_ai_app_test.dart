@@ -794,7 +794,9 @@ void main() {
       final overlay = tester.getRect(
         find.byKey(const ValueKey('kapy-ai-overlay')),
       );
-      expect(tester.getCenter(notice).dx, overlay.left / 2);
+      // On the page between the rail's inset pane and the panel.
+      final rail = tester.getRect(find.byType(SpacesRail));
+      expect(tester.getCenter(notice).dx, (rail.right + overlay.left) / 2);
     });
 
     testWidgets('a hidden note never gets a chip', (tester) async {
@@ -2685,11 +2687,10 @@ void main() {
       await tester.tap(_button);
       await settle(tester);
 
-      expect(find.byKey(const ValueKey('day-strip-forward')), findsNothing);
       expect(
         find.byKey(const ValueKey('day-strip-date')),
         findsOneWidget,
-        reason: 'the day keeps its one button beside the panel',
+        reason: 'the day keeps its capsule beside the panel',
       );
       await expectLater(
         find.byType(KapyNotesApp),

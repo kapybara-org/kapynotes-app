@@ -8,6 +8,7 @@ import '../../core/region_time.dart';
 import '../../core/theme.dart';
 import '../day_strip.dart';
 import '../editor/editor_context_menu.dart';
+import '../floating_glass.dart';
 import '../floating_surface.dart';
 import '../notes_grouping.dart';
 import '../settings_rows.dart';
@@ -311,7 +312,7 @@ class _WhenPickerState extends State<WhenPicker> {
           customBorder: const StadiumBorder(),
           onTap: onTap,
           child: Container(
-            height: phone ? 36 : 30,
+            height: phone ? 36 : 32,
             padding: const EdgeInsets.symmetric(horizontal: 12),
             child: Center(
               widthFactor: 1,
@@ -335,7 +336,7 @@ class _WhenPickerState extends State<WhenPicker> {
   Widget _dayRow() {
     final palette = context.palette;
     final phone = _phone;
-    final extent = phone ? 36.0 : 30.0;
+    final extent = phone ? 36.0 : 32.0;
     return Wrap(
       spacing: 6,
       runSpacing: 6,
@@ -499,12 +500,12 @@ class _WhenPickerState extends State<WhenPicker> {
           borderRadius: BorderRadius.circular(AppRadii.control),
           onTap: () => setState(() => _alert = !_alert),
           child: ConstrainedBox(
-            constraints: BoxConstraints(minHeight: phone ? 44 : 20),
+            constraints: BoxConstraints(minHeight: phone ? 44 : 32),
             child: Row(
               children: [
                 KapyIcon(
                   ReminderIcons.bell,
-                  size: phone ? 18 : 15,
+                  size: phone ? 18 : 16,
                   color: palette.textSecondary,
                 ),
                 const SizedBox(width: 8),
@@ -549,9 +550,11 @@ class _WhenPickerState extends State<WhenPicker> {
       fixedSize: Size.fromHeight(height),
       padding: const EdgeInsets.symmetric(horizontal: 12),
       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(AppRadii.control),
-      ),
+      shape: _phone
+          ? RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(AppRadii.control),
+            )
+          : const StadiumBorder(),
       textStyle: _text(
         _phone ? 16 : 13,
         _phone ? 20 : 17,
@@ -760,7 +763,7 @@ class _WhenPickerState extends State<WhenPicker> {
               FilledButton(
                 key: const ValueKey('when-remove'),
                 onPressed: widget.onRemove,
-                style: _button(filled: false, height: 30),
+                style: _button(filled: false, height: 32),
                 child: const Text('Remove'),
               ),
             Expanded(
@@ -769,7 +772,7 @@ class _WhenPickerState extends State<WhenPicker> {
                 child: FilledButton(
                   key: const ValueKey('when-save'),
                   onPressed: _ready ? _save : null,
-                  style: _button(filled: true, height: 30),
+                  style: _button(filled: true, height: 32),
                   child: Text(
                     _saveLabel,
                     maxLines: 1,
@@ -790,26 +793,21 @@ class _WhenPickerState extends State<WhenPicker> {
       child: FocusScope(
         child: DefaultTextStyle(
           style: FloatingSurface.textStyle(context),
-          child: Container(
+          child: FloatingGlass(
             key: const ValueKey('when-popover'),
-            width: 316,
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: palette.cardBackground,
-              borderRadius: BorderRadius.circular(AppRadii.surface),
-              border: Border.all(
-                color: palette.brightness == Brightness.dark
-                    ? palette.pageBorder
-                    : palette.separator,
-                strokeAlign: BorderSide.strokeAlignOutside,
-              ),
-            ),
-            child: InkLayer(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                spacing: 14,
-                children: parts,
+            role: GlassRole.thick,
+            look: GlassLook.of(context),
+            radius: AppRadii.menu,
+            child: Container(
+              width: 356,
+              padding: const EdgeInsets.fromLTRB(18, 16, 18, 18),
+              child: InkLayer(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  spacing: 14,
+                  children: parts,
+                ),
               ),
             ),
           ),

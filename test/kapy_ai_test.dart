@@ -747,8 +747,8 @@ void main() {
       expect(ai.calls, ['ask:Lisbon trip:']);
     }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
 
-    testWidgets('over a narrow page a question and its chips sit on the '
-        "card's colour, since the floating panel is the raised grey", (
+    testWidgets('beside the page or over it, a question and its chips sit '
+        "on the card's colour, since the pane is the sidebar's grey", (
       tester,
     ) async {
       final ai = FakeKapyAi()
@@ -806,9 +806,7 @@ void main() {
           ),
         );
         final palette = tester.element(find.text('Yesterday')).palette;
-        final expected = beside
-            ? palette.controlBackground
-            : palette.cardBackground;
+        final expected = palette.cardBackground;
         expect(fill('What is left to pack?'), expected, reason: '$beside');
         expect(fill('Yesterday'), expected, reason: '$beside');
       }

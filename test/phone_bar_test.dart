@@ -78,10 +78,10 @@ void main() {
   /// iOS at [version], for this test.
   void onIOS(int version) {
     AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
-    AppPlatform.debugIOSVersionOverride = version;
+    AppPlatform.debugAppleVersionOverride = version;
     addTearDown(() {
       AppPlatform.debugTargetPlatformOverride = null;
-      AppPlatform.debugIOSVersionOverride = null;
+      AppPlatform.debugAppleVersionOverride = null;
     });
   }
 

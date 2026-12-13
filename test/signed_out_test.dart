@@ -4,7 +4,7 @@ import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/core/toast.dart';
 import 'package:kapy_notes/data/layout_prefs.dart';
 import 'package:kapy_notes/sync/account.dart';
-import 'package:kapy_notes/ui/page_toolbar.dart' show PageToolbar;
+import 'package:kapy_notes/ui/editor/note_header.dart' show DateLineSaved;
 import 'package:kapy_notes/ui/spaces_rail.dart'
     show AccountAvatar, SignedOutFace;
 import 'package:material_ui/material_ui.dart';
@@ -139,7 +139,7 @@ void main() {
       expect(mark(railAccount), findsOneWidget);
       expect(find.byTooltip(notOnline), findsOneWidget);
       expect(
-        tester.widget<PageToolbar>(find.byType(PageToolbar)).save?.onlyHere,
+        tester.widget<DateLineSaved>(find.byType(DateLineSaved)).save?.onlyHere,
         isTrue,
       );
       expect(
@@ -175,7 +175,7 @@ void main() {
       );
       expect(find.byTooltip(notOnline), findsNothing);
       expect(
-        tester.widget<PageToolbar>(find.byType(PageToolbar)).save?.onlyHere,
+        tester.widget<DateLineSaved>(find.byType(DateLineSaved)).save?.onlyHere,
         isFalse,
       );
     });

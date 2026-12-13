@@ -19,6 +19,7 @@ class MainFlutterWindow: NSWindow {
   private var appleImportChannel: FlutterMethodChannel?
   private var fileMenu: FileMenu?
   private var contrastChannel: FlutterMethodChannel?
+  private var reduceTransparencyChannel: FlutterMethodChannel?
   private var updaterChannel: FlutterMethodChannel?
   private var toolRunnerChannel: FlutterMethodChannel?
   private var permissionsChannel: FlutterMethodChannel?
@@ -27,6 +28,10 @@ class MainFlutterWindow: NSWindow {
   private var menuBarPanel: MenuBarPanel?
   private var menuBarIcon: MenuBarIcon?
   private var reminderClock: ReminderClock?
+  private var windowButtons: WindowButtons?
+  #if DEBUG
+    private var testClicksChannel: FlutterMethodChannel?
+  #endif
 
   /// `kill` and Ctrl+C in a terminal would end the process on the spot, with
   /// the last keys typed still waiting to be written. Taken here, they quit
@@ -40,7 +45,7 @@ class MainFlutterWindow: NSWindow {
     // The desktop, blurred, behind everything Flutter paints. Flutter's
     // surfaces are opaque until the transparency setting thins them, and the
     // material thins with them: see WindowMaterial.
-    let visualEffectView = NSVisualEffectView()
+    let visualEffectView = WindowRootView()
     visualEffectView.blendingMode = .behindWindow
     WindowMaterial.apply(glass: false, amount: 0, to: visualEffectView)
 
@@ -108,6 +113,9 @@ class MainFlutterWindow: NSWindow {
     contrastChannel = ContrastSetting.register(
       with: flutterViewController.engine.binaryMessenger
     )
+    reduceTransparencyChannel = ReduceTransparency.register(
+      with: flutterViewController.engine.binaryMessenger
+    )
     updaterChannel = AppUpdater.register(
       with: flutterViewController.engine.binaryMessenger
     )
@@ -124,6 +132,13 @@ class MainFlutterWindow: NSWindow {
       with: flutterViewController.engine.binaryMessenger,
       window: self
     )
+
+    windowButtons = WindowButtons(window: self)
+    #if DEBUG
+      testClicksChannel = TestClicks.register(
+        window: self, messenger: flutterViewController.engine.binaryMessenger)
+    #endif
+    visualEffectView.onLayout = { [weak self] in self?.windowButtons?.place() }
 
     menuBarPanel = MenuBarPanel(engine: flutterViewController.engine)
     menuBarIcon = MenuBarIcon(messenger: flutterViewController.engine.binaryMessenger)
@@ -182,6 +197,84 @@ final class KapyFlutterViewController: FlutterViewController {
   }
 }
 
+/// The window's root view, which says when it has laid out, so the window
+/// buttons go back where the sidebar's pane has them after AppKit moves them.
+final class WindowRootView: NSVisualEffectView {
+  var onLayout: (() -> Void)?
+
+  override func layout() {
+    super.layout()
+    onLayout?()
+  }
+}
+
+/// Puts the close, minimise and zoom buttons inside the sidebar's pane, as
+/// Liquid Glass Final M1 draws them: the first 26 in from the window's left,
+/// and all three centred on the toolbar row's middle line, 32 down. AppKit
+/// lays the title bar out again on a resize, a full-screen change or a style
+/// change, so they are placed again after each.
+final class WindowButtons {
+  private weak var window: NSWindow?
+  private var observers: [NSObjectProtocol] = []
+
+  /// From the window's left edge to the close button's.
+  static let left: CGFloat = 26
+
+  /// From the window's top edge to the buttons' middle line.
+  static let middle: CGFloat = 32
+
+  init(window: NSWindow) {
+    self.window = window
+    let names: [Notification.Name] = [
+      NSWindow.didResizeNotification,
+      NSWindow.didEndLiveResizeNotification,
+      NSWindow.didExitFullScreenNotification,
+      NSWindow.didBecomeKeyNotification,
+      NSWindow.didChangeScreenNotification,
+    ]
+    for name in names {
+      observers.append(
+        NotificationCenter.default.addObserver(
+          forName: name, object: window, queue: .main
+        ) { [weak self] _ in
+          self?.place()
+          DispatchQueue.main.async { self?.place() }
+        })
+    }
+  }
+
+  deinit {
+    for observer in observers {
+      NotificationCenter.default.removeObserver(observer)
+    }
+  }
+
+  func place() {
+    guard let window,
+      !window.styleMask.contains(.fullScreen),
+      let close = window.standardWindowButton(.closeButton),
+      let minimise = window.standardWindowButton(.miniaturizeButton),
+      let zoom = window.standardWindowButton(.zoomButton),
+      let container = close.superview?.superview
+    else { return }
+    let height = WindowButtons.middle * 2
+    var bar = container.frame
+    if bar.size.height != height || bar.origin.y != window.frame.height - height {
+      bar.size.height = height
+      bar.origin.y = window.frame.height - height
+      container.frame = bar
+    }
+    let pitch = minimise.frame.origin.x - close.frame.origin.x
+    for (index, button) in [close, minimise, zoom].enumerated() {
+      let origin = NSPoint(
+        x: WindowButtons.left + CGFloat(index) * pitch,
+        y: (height - button.frame.height) / 2
+      )
+      if button.frame.origin != origin { button.setFrameOrigin(origin) }
+    }
+  }
+}
+
 /// Tells lib/notify when the time zone or the clock changes, or the Mac
 /// wakes, on the `kapynotes/reminders` channel, so the reminders are handed
 /// over again: macOS holds each one as an instant, and a reminder is the
@@ -211,3 +304,36 @@ final class ReminderClock {
     }
   }
 }
+
+#if DEBUG
+  /// For integration_test/title_bar_click_test.dart, in debug builds only:
+  /// names the views AppKit finds at a point of the window, given from its
+  /// top left as Flutter measures it, so a test shows whether the title bar
+  /// takes clicks meant for the toolbar row.
+  enum TestClicks {
+    static func register(window: NSWindow, messenger: FlutterBinaryMessenger)
+      -> FlutterMethodChannel
+    {
+      let channel = FlutterMethodChannel(
+        name: "kapynotes/test_clicks", binaryMessenger: messenger)
+      channel.setMethodCallHandler { [weak window] call, result in
+        guard let window, call.method == "hitTest",
+          let args = call.arguments as? [String: Any],
+          let x = args["x"] as? Double, let y = args["y"] as? Double
+        else {
+          result(FlutterMethodNotImplemented)
+          return
+        }
+        var chain: [String] = []
+        var view = window.contentView?.superview?.hitTest(
+          NSPoint(x: x, y: window.frame.height - y))
+        while let shown = view {
+          chain.append(String(describing: type(of: shown)))
+          view = shown.superview
+        }
+        result(chain)
+      }
+      return channel
+    }
+  }
+#endif

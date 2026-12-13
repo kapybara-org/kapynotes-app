@@ -3,16 +3,19 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 
 import '../core/theme.dart';
+import '../core/window_chrome.dart';
 import '../core/toast.dart';
+import 'window_pane.dart';
 
-/// A panel against the page's right edge, the one kind of side panel the
-/// app has: Kapy AI's, and a list's note beside Tasks.
+/// A panel at the window's right, the one kind of side panel the app has:
+/// Kapy AI's, the calendar's, and a list's note beside Tasks. It stands in a
+/// [WindowPane] like the sidebar's, inset from the window's edges (Liquid
+/// Glass, Final M3).
 ///
-/// Where [beside] holds, it takes a column of its own after a hairline, and
-/// with [onWidthChanged] that hairline drags to change its width. Where it
-/// doesn't, the panel lies over the page's right side as a card 12 in from
-/// the edges, and with [onDismiss] the page behind it dims and a click on it
-/// closes the panel.
+/// Where [beside] holds, it takes a column of its own, and with
+/// [onWidthChanged] the pane's edge drags to change its width. Where it
+/// doesn't, the pane lies over the page's right side, and with [onDismiss]
+/// the page behind it dims and a click on it closes the panel.
 ///
 /// The width is the caller's, so it can be kept. A drag moves the edge here
 /// and reports where it ended, as the notes list's divider does.
@@ -45,6 +48,11 @@ class SidePanelDock extends StatefulWidget {
   final String? resizeLabel;
   final VoidCallback? onDismiss;
   final Key? overlayKey;
+
+  /// Whether a pane stands beside the page that holds [context], between it
+  /// and the window's right edge.
+  static bool besideOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<_PaneBeside>() != null;
 
   /// Whether what [context] holds lies over the page, on the floating card's
   /// well, rather than in a column of its own.
@@ -81,19 +89,17 @@ class _SidePanelDockState extends State<SidePanelDock> {
           Row(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Expanded(child: widget.child),
+              Expanded(child: _PaneBeside(child: widget.child)),
               ToastClearance.beside(
                 child: Container(
                   width: width,
-                  decoration: BoxDecoration(
-                    border: Border(
-                      left: BorderSide(
-                        color: palette.separator,
-                        width: AppHairline.of(context),
-                      ),
-                    ),
+                  padding: EdgeInsets.fromLTRB(
+                    0,
+                    WindowChrome.captionHeight + WindowPane.inset,
+                    WindowPane.inset,
+                    WindowPane.inset,
                   ),
-                  child: widget.panel,
+                  child: WindowPane(child: widget.panel),
                 ),
               ),
             ],
@@ -101,8 +107,11 @@ class _SidePanelDockState extends State<SidePanelDock> {
           if (onWidthChanged != null)
             Positioned(
               right: width - 7.5,
-              top: 0,
-              bottom: 0,
+              top:
+                  WindowChrome.captionHeight +
+                  WindowPane.inset +
+                  WindowPane.radius,
+              bottom: WindowPane.inset + WindowPane.radius,
               width: 15,
               child: Semantics(
                 label: widget.resizeLabel,
@@ -158,35 +167,17 @@ class _SidePanelDockState extends State<SidePanelDock> {
               ),
             ),
           Positioned(
-            top: 12,
-            right: 12,
-            bottom: 12,
-            width: math.min(widget.width, math.max(0.0, box.maxWidth - 24)),
+            top: WindowChrome.captionHeight + WindowPane.inset,
+            right: WindowPane.inset,
+            bottom: WindowPane.inset,
+            width: math.min(
+              widget.width - WindowPane.inset,
+              math.max(0.0, box.maxWidth - 2 * WindowPane.inset),
+            ),
             child: ToastClearance.beside(
-              child: DecoratedBox(
+              child: WindowPane(
                 key: widget.overlayKey,
-                decoration: BoxDecoration(
-                  color: palette.wellBackground,
-                  border: Border.all(color: palette.separator),
-                  borderRadius: BorderRadius.circular(AppRadii.surface),
-                  boxShadow: [
-                    BoxShadow(
-                      color: palette.shadowAt(0x99),
-                      offset: const Offset(0, 24),
-                      blurRadius: 48,
-                      spreadRadius: -16,
-                    ),
-                    BoxShadow(
-                      color: palette.shadowAt(0x59),
-                      offset: const Offset(0, 2),
-                      blurRadius: 8,
-                    ),
-                  ],
-                ),
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(AppRadii.surface),
-                  child: _Floating(child: widget.panel),
-                ),
+                child: _Floating(child: widget.panel),
               ),
             ),
           ),
@@ -194,6 +185,13 @@ class _SidePanelDockState extends State<SidePanelDock> {
       ),
     );
   }
+}
+
+class _PaneBeside extends InheritedWidget {
+  const _PaneBeside({required super.child});
+
+  @override
+  bool updateShouldNotify(_PaneBeside oldWidget) => false;
 }
 
 class _Floating extends InheritedWidget {
