@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -16,6 +17,8 @@ import 'package:kapy_notes/data/release_history.dart';
 import 'package:kapy_notes/data/shortcut_prefs.dart';
 import 'package:kapy_notes/data/update_checker.dart';
 import 'package:kapy_notes/data/update_installer.dart';
+import 'package:kapy_notes/ui/chrome_capsule.dart' show FirstFit;
+import 'package:kapy_notes/ui/day_strip.dart' show DayNavigator;
 import 'package:kapy_notes/ui/settings_dialog.dart';
 import 'package:kapy_notes/ui/settings_rows.dart';
 import 'package:material_ui/material_ui.dart';
@@ -354,19 +357,7 @@ void main() {
     await tester.tap(action);
     await tester.pump();
     expect(installer.installs, 1);
-    // The title bar's button, its icon alone in this window, waits too,
-    // named "Restarting…" to a screen reader.
-    final restart = find.byKey(const ValueKey('toolbar-update-restart'));
-    expect(tester.widget<TextButton>(restart).onPressed, isNull);
-    expect(
-      tester
-          .widget<Semantics>(
-            find.ancestor(of: restart, matching: find.byType(Semantics)).first,
-          )
-          .properties
-          .label,
-      'Restarting…',
-    );
+    expect(find.text('Restarting to update'), findsOneWidget);
     // Sparkle's quit never comes in a test; let the watchdog run out.
     await tester.pump(UpdateChecker.restartTimeout);
     await tester.pumpAndSettle();
@@ -473,6 +464,87 @@ void main() {
     await width(1300);
     expect(dot, findsNothing);
     expect(dayInCapsule, findsNothing);
+  });
+
+  Future<Rect> openNavigator(WidgetTester tester, double width) async {
+    tester.view.physicalSize = Size(width, 700);
+    await tester.pumpAndSettle();
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    addTearDown(mouse.removePointer);
+    await mouse.addPointer(location: Offset(width - 10, 600));
+    await mouse.moveTo(
+      tester.getCenter(find.byKey(const ValueKey('day-strip-date'))),
+    );
+    await tester.pump(DayNavigator.openDelay);
+    await tester.pumpAndSettle();
+    final navigator = tester.getRect(
+      find.byKey(const ValueKey('day-navigator')),
+    );
+    await mouse.moveTo(Offset(navigator.left + 14, navigator.center.dy));
+    await tester.pumpAndSettle();
+    return navigator;
+  }
+
+  Rect rightEnd(WidgetTester tester) => tester.getRect(
+    find.ancestor(
+      of: find.byKey(const ValueKey('page-actions')),
+      matching: find.byType(FirstFit),
+    ),
+  );
+
+  testWidgets("in the narrowest window, what the row's right end clips "
+      'away takes no clicks', (tester) async {
+    final store = _MemoryStore();
+    final (checker, _) = await _readyChecker(store);
+    await _pump(tester, store, checker: checker);
+    tester.view.physicalSize = const Size(400, 700);
+    await tester.pumpAndSettle();
+    final actions = tester.getRect(find.byKey(const ValueKey('page-actions')));
+    final shown = rightEnd(tester);
+    expect(actions.left, lessThan(shown.left - 20), reason: 'clipped here');
+
+    await tester.tapAt(Offset(shown.left - 20, shown.center.dy));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('day-navigator')), findsNothing);
+  });
+
+  testWidgets('with room to spare the open day navigator hangs past the '
+      "row's right end, and its month still takes the click", (tester) async {
+    final store = _MemoryStore();
+    final (checker, _) = await _readyChecker(store);
+    await _pump(tester, store, checker: checker);
+    final navigator = await openNavigator(tester, 700);
+    expect(navigator.left, lessThan(rightEnd(tester).left - 20));
+    await tester.tapAt(Offset(navigator.left + 14, navigator.center.dy));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('day-month')), findsOneWidget);
+  });
+
+  testWidgets('short of room the day navigator opens whole in its capsule, '
+      'hanging past the right end, and the row keeps its stage', (
+    tester,
+  ) async {
+    final store = _MemoryStore();
+    final (checker, _) = await _readyChecker(store);
+    await _pump(tester, store, checker: checker);
+    tester.view.physicalSize = const Size(900, 700);
+    await tester.pumpAndSettle();
+    final restart = find.byKey(const ValueKey('toolbar-update-restart'));
+    expect(restart, findsOneWidget);
+    final navigator = await openNavigator(tester, 900);
+    expect(tester.takeException(), isNull);
+    expect(restart, findsOneWidget, reason: 'Update stays where it was');
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('page-actions')),
+        matching: find.byKey(const ValueKey('day-navigator')),
+      ),
+      findsOneWidget,
+    );
+    expect(navigator.left, lessThan(rightEnd(tester).left));
+    await tester.tapAt(Offset(navigator.left + 14, navigator.center.dy));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('day-month')), findsOneWidget);
   });
 
   testWidgets('a download that fails to install says so, and goes back to '

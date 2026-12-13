@@ -302,7 +302,9 @@ class _RowFolded extends InheritedWidget {
 /// The first of [stages] forms of what [builder] builds that fits in
 /// [maxWidth] beside the room [reserve] keeps for that stage, tried in turn,
 /// so the row gives way one step at a time rather than scaling. The last
-/// stands where none fits, clipped to the room it leaves.
+/// stands where none fits, clipped to the room it leaves. What the child
+/// grows into after that, as the day navigator opening in the capsule,
+/// hangs past the left edge and takes its clicks there.
 ///
 /// It looks again when [maxWidth] or [content] changes, and
 /// otherwise keeps its stage, stepping on only if that stops fitting, so
@@ -478,6 +480,10 @@ class RenderFirstFit extends RenderBox
     final build = _build;
     final loose = BoxConstraints(maxHeight: constraints.maxHeight);
     var at = stage.clamp(0, _stages - 1);
+    // Only a new width, new content or a step put off from the last frame
+    // looks for another stage. What the child grows into meanwhile, as the
+    // day navigator opening in the capsule, hangs past the left edge.
+    final search = _again || (_next != null && _dirty);
     if (_next case final next? when _dirty) {
       at = next;
     } else if (_again) {
@@ -498,6 +504,7 @@ class RenderFirstFit extends RenderBox
       final child = this.child;
       if (child == null) break;
       child.layout(loose, parentUsesSize: true);
+      if (!search) break;
       _widths[at] = child.size.width;
       if (child.size.width <= _room(at)) {
         // An earlier group's last stage that fits now comes back.
@@ -523,7 +530,7 @@ class RenderFirstFit extends RenderBox
       return;
     }
     final width = math.min(child.size.width, _room(at));
-    _clipped = child.size.width > width;
+    if (search) _clipped = child.size.width > width;
     size = constraints.constrain(Size(width, child.size.height));
   }
 
@@ -552,6 +559,7 @@ class RenderFirstFit extends RenderBox
   bool hitTestChildren(BoxHitTestResult result, {required Offset position}) {
     final child = this.child;
     if (child == null) return false;
+    if (_clipped && !size.contains(position)) return false;
     return result.addWithPaintOffset(
       offset: Offset(size.width - child.size.width, 0),
       position: position,
