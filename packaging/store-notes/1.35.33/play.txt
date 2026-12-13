@@ -1,0 +1,6 @@
+Money in words, and a few fixes.
+
+- Money written in words, like “ten thousand rupees” or “das hazaar rupaye”, now shows its value.
+- When an amount in words can’t be read, the line shows a question mark and stays out of the total, instead of a wrong number.
+- Typing “/” at the start of a list item opens the commands menu.
+- When you add a table, the rows you pick are the rows under the header.
