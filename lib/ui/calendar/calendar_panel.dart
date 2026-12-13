@@ -97,7 +97,14 @@ class _CalendarPanelState extends State<CalendarPanel> {
 
   @override
   void dispose() {
-    if (_introShown) widget.source?.prefs.panelIntroSeen = true;
+    // Once the frame that takes it down is over: the setting tells the
+    // calendars, and what listens to them can't rebuild mid-teardown.
+    final prefs = _introShown ? widget.source?.prefs : null;
+    if (prefs != null) {
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => prefs.panelIntroSeen = true,
+      );
+    }
     super.dispose();
   }
 
