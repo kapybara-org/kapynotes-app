@@ -135,6 +135,11 @@ jobs:
       - run: flutter test integration_test/voice_recording_test.dart -d windows
         timeout-minutes: 20
 
+      # A past day's note, typed in with Windows' own keyboard input, moves to
+      # today and takes the page with it (KAPY-220).
+      - run: flutter test integration_test/edit_today_test.dart -d windows
+        timeout-minutes: 10
+
       # The release build opens a visible window on a monitor from every saved
       # state that once left only a taskbar button, on a 150% primary beside a
       # 100% monitor (KAPY-176). A driver that cannot be downloaded leaves the
