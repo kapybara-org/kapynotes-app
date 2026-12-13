@@ -402,36 +402,38 @@ class PageToolbar extends StatelessWidget {
       if (!folded) ?date,
       if (buttons.isNotEmpty || onMore != null || (folded && date != null)) ...[
         if (date != null && !folded) const SizedBox(width: 8),
-        ChromeCapsule(
-          key: const ValueKey('page-actions'),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (folded && date != null) ...[
-                date,
-                if (buttons.isNotEmpty || onMore != null)
-                  const CapsuleDivider(),
+        HoldsShutWidth(
+          child: ChromeCapsule(
+            key: const ValueKey('page-actions'),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (folded && date != null) ...[
+                  date,
+                  if (buttons.isNotEmpty || onMore != null)
+                    const CapsuleDivider(),
+                ],
+                for (final (index, button) in buttons.indexed) ...[
+                  if (index > 0) const SizedBox(width: 2),
+                  button,
+                ],
+                if (onMore != null) ...[
+                  if (buttons.isNotEmpty && !folded) const CapsuleDivider(),
+                  if (updateInMore)
+                    ListenableBuilder(
+                      listenable: updates,
+                      builder: (context, _) => _more(
+                        onMore,
+                        update: UpdateRestartButton.ready(updates)
+                            ? updates
+                            : null,
+                      ),
+                    )
+                  else
+                    _more(onMore),
+                ],
               ],
-              for (final (index, button) in buttons.indexed) ...[
-                if (index > 0) const SizedBox(width: 2),
-                button,
-              ],
-              if (onMore != null) ...[
-                if (buttons.isNotEmpty && !folded) const CapsuleDivider(),
-                if (updateInMore)
-                  ListenableBuilder(
-                    listenable: updates,
-                    builder: (context, _) => _more(
-                      onMore,
-                      update: UpdateRestartButton.ready(updates)
-                          ? updates
-                          : null,
-                    ),
-                  )
-                else
-                  _more(onMore),
-              ],
-            ],
+            ),
           ),
         ),
       ],
