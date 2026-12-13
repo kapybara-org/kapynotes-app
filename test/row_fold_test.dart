@@ -10,6 +10,7 @@ import 'package:kapy_notes/ui/floating_glass.dart';
 import 'package:kapy_notes/ui/glass_motion.dart';
 import 'package:kapy_notes/ui/note_tabs.dart';
 import 'package:kapy_notes/ui/page_toolbar.dart';
+import 'package:kapy_notes/ui/side_panel.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'test_fonts.dart';
@@ -32,58 +33,67 @@ void main() {
   // The app keeps the date's state as it moves between capsules.
   final day = GlobalKey();
 
-  Widget page({Object? shown = 'lisbon'}) => MaterialApp(
+  Widget row(Object? shown) => RowFold(
+    page: shown,
+    child: Stack(
+      children: [
+        Positioned.fill(
+          child: ListView(
+            key: const ValueKey('page'),
+            children: [
+              for (var line = 0; line < 80; line++)
+                SizedBox(height: 30, child: Text('Line $line')),
+            ],
+          ),
+        ),
+        Positioned(
+          left: 0,
+          top: 0,
+          right: 0,
+          child: PageToolbar(
+            tabs: NoteTabRow(
+              tabs: tabs,
+              activeId: 'lisbon',
+              recentIds: const ['lisbon', 'gym', 'books'],
+              onSelect: selected.add,
+              onClose: (_) {},
+              onCloseOthers: (_) {},
+              onNew: () {},
+            ),
+            date: DayNavigator(
+              key: day,
+              today: DateTime(2026, 11, 20),
+              picked: DateTime(2026, 11, 21),
+              onPick: (_, _) {},
+              notes: const <Note>[],
+              displayTime: (at) => at,
+              firstWeekday: DateTime.monday,
+            ),
+            assistant: const SizedBox(
+              key: ValueKey('ai'),
+              width: 32,
+              height: 28,
+            ),
+            listVisible: true,
+            onShowList: () {},
+            onMore: (_, _) {},
+          ),
+        ),
+      ],
+    ),
+  );
+
+  Widget page({Object? shown = 'lisbon', bool? pane}) => MaterialApp(
     theme: KapyTheme.dark(),
     home: Scaffold(
-      body: RowFold(
-        page: shown,
-        child: Stack(
-          children: [
-            Positioned.fill(
-              child: ListView(
-                key: const ValueKey('page'),
-                children: [
-                  for (var line = 0; line < 80; line++)
-                    SizedBox(height: 30, child: Text('Line $line')),
-                ],
-              ),
+      body: pane == null
+          ? row(shown)
+          : SidePanelDock(
+              beside: true,
+              width: 380,
+              panel: pane ? const SizedBox(key: ValueKey('pane')) : null,
+              child: row(shown),
             ),
-            Positioned(
-              left: 0,
-              top: 0,
-              right: 0,
-              child: PageToolbar(
-                tabs: NoteTabRow(
-                  tabs: tabs,
-                  activeId: 'lisbon',
-                  recentIds: const ['lisbon', 'gym', 'books'],
-                  onSelect: selected.add,
-                  onClose: (_) {},
-                  onCloseOthers: (_) {},
-                  onNew: () {},
-                ),
-                date: DayNavigator(
-                  key: day,
-                  today: DateTime(2026, 11, 20),
-                  picked: DateTime(2026, 11, 21),
-                  onPick: (_, _) {},
-                  notes: const <Note>[],
-                  displayTime: (at) => at,
-                  firstWeekday: DateTime.monday,
-                ),
-                assistant: const SizedBox(
-                  key: ValueKey('ai'),
-                  width: 32,
-                  height: 28,
-                ),
-                listVisible: true,
-                onShowList: () {},
-                onMore: (_, _) {},
-              ),
-            ),
-          ],
-        ),
-      ),
     ),
   );
 
@@ -365,6 +375,45 @@ void main() {
     await tester.pumpAndSettle();
     expect(glassOf(dateCapsule), rest);
     expect(glassOf(actions), actionsRest);
+  });
+
+  testWidgets('a pane springing open beside the page folds the row once, '
+      'for the width the page settles at, never stepping back', (tester) async {
+    tester.view.physicalSize = const Size(800, 700);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(page(pane: false));
+    await tester.pumpAndSettle();
+    bool inside() =>
+        find.descendant(of: actions, matching: date).evaluate().isNotEmpty;
+    expect(inside(), isFalse);
+    int stage() =>
+        tester.renderObject<RenderFirstFit>(find.byType(FirstFit)).stage;
+    await tester.pumpWidget(page(pane: true));
+    final title = find.descendant(
+      of: find.byKey(const ValueKey('note-tab-lisbon')),
+      matching: find.textContaining('Lisb'),
+    );
+    final seen = [(stage(), inside(), title.evaluate().isNotEmpty)];
+    for (var frame = 0; frame < 40; frame++) {
+      await tester.pump(const Duration(microseconds: 16667));
+      seen.add((stage(), inside(), title.evaluate().isNotEmpty));
+    }
+    int flips(Object? Function((int, bool, bool)) of) => [
+      for (var i = 1; i < seen.length; i++)
+        if (of(seen[i]) != of(seen[i - 1])) i,
+    ].length;
+    for (var i = 1; i < seen.length; i++) {
+      expect(seen[i].$1, greaterThanOrEqualTo(seen[i - 1].$1), reason: '$seen');
+    }
+    expect(seen.last.$2, isTrue, reason: 'the day folds in for the page left');
+    expect(flips((s) => s.$2), 1, reason: 'the date moves once: $seen');
+    expect(flips((s) => s.$3), lessThanOrEqualTo(1), reason: '$seen');
+    expect(
+      seen.indexWhere((s) => s.$2),
+      lessThanOrEqualTo(2),
+      reason: 'it folds for the settled width as the pane starts',
+    );
   });
 
   testWidgets('a capsule held while something grows open in it lets go once '

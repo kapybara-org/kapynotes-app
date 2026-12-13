@@ -59,6 +59,12 @@ class SidePanelDock extends StatefulWidget {
   static bool besideOf(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<_PaneBeside>() != null;
 
+  /// How much narrower the page that holds [context] has still to get while
+  /// a pane springs open beside it, so what fits the page can fit its
+  /// settled width at once rather than step by step; 0 otherwise.
+  static double stillToGive(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<_PaneComing>()?.width ?? 0;
+
   /// Whether what [context] holds lies over the page, on the floating card's
   /// well, rather than in a column of its own.
   static bool floats(BuildContext context) =>
@@ -170,7 +176,14 @@ class _SidePanelDockState extends State<SidePanelDock>
           Row(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Expanded(child: _PaneBeside(child: widget.child)),
+              Expanded(
+                child: _PaneBeside(
+                  child: _PaneComing(
+                    width: widget.panel == null ? 0 : width * (1 - open),
+                    child: widget.child,
+                  ),
+                ),
+              ),
               ToastClearance.beside(
                 child: SizedBox(
                   width: width * open,
@@ -306,6 +319,15 @@ class _PaneBeside extends InheritedWidget {
 
   @override
   bool updateShouldNotify(_PaneBeside oldWidget) => false;
+}
+
+class _PaneComing extends InheritedWidget {
+  const _PaneComing({required this.width, required super.child});
+
+  final double width;
+
+  @override
+  bool updateShouldNotify(_PaneComing oldWidget) => width != oldWidget.width;
 }
 
 class _Floating extends InheritedWidget {

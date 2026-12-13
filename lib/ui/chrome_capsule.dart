@@ -998,20 +998,20 @@ class _FirstFitElement extends RenderObjectElement {
   @override
   void mount(Element? parent, Object? newSlot) {
     super.mount(parent, newSlot);
-    renderObject.configure(_fit, _build, again: true);
+    renderObject.configure(_fit, _build, again: true, measured: false);
   }
 
   @override
   void update(FirstFit newWidget) {
     final old = _fit;
     super.update(newWidget);
+    final changed =
+        old.stages != newWidget.stages || old.content != newWidget.content;
     renderObject.configure(
       newWidget,
       _build,
-      again:
-          old.maxWidth != newWidget.maxWidth ||
-          old.stages != newWidget.stages ||
-          old.content != newWidget.content,
+      again: changed || old.maxWidth != newWidget.maxWidth,
+      measured: !changed,
     );
   }
 
@@ -1065,7 +1065,9 @@ class RenderFirstFit extends RenderBox
   int? _next;
 
   /// How wide each stage came out when last laid out, to know whether one
-  /// in another group would fit without building it.
+  /// in another group would fit without building it. Kept while only the
+  /// room changes, so a row narrowing or widening a frame at a time steps
+  /// one way, never back and forth.
   final Map<int, double> _widths = {};
 
   void markNeedsBuild() {
@@ -1077,16 +1079,15 @@ class RenderFirstFit extends RenderBox
     FirstFit widget,
     void Function(int stage) build, {
     required bool again,
+    required bool measured,
   }) {
     _maxWidth = widget.maxWidth;
     _stages = widget.stages;
     _reserve = widget.reserve;
     _group = widget.group;
     _build = build;
-    if (again) {
-      _again = true;
-      _widths.clear();
-    }
+    if (again) _again = true;
+    if (!measured) _widths.clear();
     markNeedsBuild();
   }
 

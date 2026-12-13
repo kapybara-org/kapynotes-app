@@ -203,7 +203,12 @@ class PageToolbar extends StatelessWidget {
           FadesUnderCover(
             child: LayoutBuilder(
               builder: (context, constraints) {
-                final width = constraints.maxWidth;
+                // While a pane springs open beside the page, the row gives
+                // way once, for the width the page settles at.
+                final width = math.max(
+                  0.0,
+                  constraints.maxWidth - SidePanelDock.stillToGive(context),
+                );
                 // New takes its room before the path decides what fits.
                 final pathWidth =
                     width - (create == null ? 0 : CapsuleButton.width + 2);
