@@ -188,8 +188,13 @@ class Phrases {
   /// dollars'.
   static final RegExp _leadingDo = RegExp(r'^do[\s-]+', caseSensitive: false);
 
-  /// The word right before an amount.
-  static final RegExp _wordBefore = _spokenPattern(r'([\p{L}\p{M}]+)\s+$');
+  /// The word right before an amount, where it is in Latin letters. Every
+  /// Hindi number up to 99 is read in Devanagari, so a Devanagari word there
+  /// is a label, as in 'कमरा हज़ार रुपये'; one in Latin letters may be a
+  /// number with a spelling it does not know, as 'pachpan' is.
+  static final RegExp _wordBefore = _spokenPattern(
+    r'(\p{Script=Latin}[\p{Script=Latin}\p{M}]*)\s+$',
+  );
 
   /// Whether a [_spelled] match of [text] is an amount at all: not after
   /// 'not' or 'or', and not a whole unit after 'and' (a minor unit after
@@ -202,8 +207,9 @@ class Phrases {
   }
 
   /// The words of a [_spelled] match of [text] that make no number it can
-  /// read: a scale with a word before it, as in 'pachpan thousand rupees',
-  /// where the word is most likely a number it does not know.
+  /// read: a hundred or a scale with a word in Latin letters before it, as in
+  /// 'pachpan thousand rupees', where the word may be a number it does not
+  /// know.
   static String? _unread(String text, Match match) {
     final run = match.group(1)!;
     if (!NumberWords.startsWithScale(run)) return null;

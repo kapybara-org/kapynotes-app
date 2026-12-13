@@ -44,7 +44,7 @@ void main() {
       expect(_line('बजट दो लाख पचास हजार रुपये'), '250,000.00 INR');
       expect(_line('बजट एक करोड़ रुपये'), '10,000,000.00 INR');
       expect(_line('बजट एक करोड\u093C रुपये'), '10,000,000.00 INR');
-      expect(_line('हज़ार रुपये'), '1,000.00 INR');
+      expect(_line('कमरा हज़ार रुपये'), '1,000.00 INR');
       expect(_line('पाँच हज़ार दो सौ रुपये'), '5,200.00 INR');
     });
 
@@ -62,15 +62,18 @@ void main() {
       expect(_line('bees paanch rupaye'), isNull, reason: 'no such number');
     });
 
-    // KAPY-216: a scale is one of it only where no word comes before it. A
-    // word there is most likely a number it can't read, as 'pachpan' (55),
-    // so the line is marked and left out, rather than counted as 1,000.
+    // KAPY-216: a hundred or a scale is one of it on its own only where no
+    // word in Latin letters comes before it. Such a word may be a number it
+    // can't read, as 'pachpan' (55), so the line is marked and left out,
+    // rather than counted as 1,000 or 100. Every Hindi number to 99 is read
+    // in Devanagari, so a Devanagari word there is a label.
     test('marks an amount whose words before the scale it cannot read', () {
       final engine = CalcEngine(ratesPerUsd: _rates);
       for (final (body, words) in [
         ('pachpan thousand rupees', 'pachpan thousand'),
         ('rent pachpan hazaar rupaye', 'pachpan hazaar'),
-        ('कमरा हज़ार रुपये', 'कमरा हज़ार'),
+        ('pachpan sau rupaye', 'pachpan sau'),
+        ('lunch hundred rupees', 'lunch hundred'),
       ]) {
         final result = engine.evaluateDocumentWithSummary(
           'thousand rupees\n$body',
@@ -84,7 +87,11 @@ void main() {
         expect(result.totalLeavesOut, isTrue, reason: body);
       }
       expect(_line('thousand rupees'), '1,000.00 INR');
+      expect(_line('sau rupaye'), '100.00 INR');
       expect(_line('rent: thousand rupees'), '1,000.00 INR');
+      expect(_line('कमरा हज़ार रुपये'), '1,000.00 INR');
+      expect(_line('खाना सौ रुपये'), '100.00 INR');
+      expect(_line('पचपन हज़ार रुपये'), '55,000.00 INR');
       expect(_line('rent paanch hazaar rupaye'), '5,000.00 INR');
       expect(_line('not thousand rupees'), isNull);
       final total = engine.evaluateDocumentWithSummary(
