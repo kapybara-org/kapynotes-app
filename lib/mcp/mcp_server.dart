@@ -286,8 +286,9 @@ class McpServer {
     String client,
     String name,
     Map<String, Object?> args,
-    McpLevel level,
-  ) async {
+    McpLevel level, {
+    String? noteId,
+  }) async {
     if (level == McpLevel.change &&
         ((McpTools.writeTools.contains(name) &&
                 !_take(_writes, client, writesPerMinute)) ||
@@ -295,7 +296,7 @@ class McpServer {
                 !_take(_removals, client, removalsPerMinute)))) {
       return null;
     }
-    final result = await tools.call(name, args, level: level);
+    final result = await tools.call(name, args, level: level, noteId: noteId);
     onCall(
       client,
       activity: result.activity,

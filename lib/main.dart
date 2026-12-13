@@ -148,6 +148,10 @@ Future<void> main([List<String> args = const []]) async {
     token: () async => token,
     deviceId: syncState.deviceId,
     keyGeneration: () => syncState.keyGeneration,
+    identity: () => switch (account.sync?.keyring.identity) {
+      final keys? => (private: keys.x25519Private, public: keys.x25519Public),
+      null => null,
+    },
   );
   if (account != null) {
     // Whichever store this build can take money through. The desktop builds

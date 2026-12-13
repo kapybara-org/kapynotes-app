@@ -8,6 +8,7 @@ import '../core/keyring.dart';
 import '../core/platform.dart';
 import '../core/theme.dart';
 import '../sync/config.dart';
+import '../sync/mcp_web_api.dart' show McpWebGrant;
 import '../mcp/mcp_clients.dart';
 import '../mcp/mcp_service.dart';
 import '../mcp/mcp_tools.dart';
@@ -110,24 +111,26 @@ List<SettingsSearchEntry<SettingsSection>> mcpSearchEntries(
     'undo',
   ];
   return [
-    entry(
-      'Let apps use your notes',
-      target: 'mcp-enabled',
-      group: 'On $_computer',
-      value: service.enabled ? 'On' : 'Off',
-      keywords: ['Let assistants use Kapy Notes', 'AI apps', ...words],
-    ),
-    for (final kind in _clientKinds)
+    if (AppPlatform.isDesktop) ...[
       entry(
-        kind.label,
-        target: 'mcp-app-${kind.name}',
-        value: service.connections[kind] == null ? null : 'Connected',
-        keywords: [
-          ...connect,
-          if (kind == McpClientKind.other) 'another app',
-          ...apps,
-        ],
+        'Let apps use your notes',
+        target: 'mcp-enabled',
+        group: 'On $_computer',
+        value: service.enabled ? 'On' : 'Off',
+        keywords: ['Let assistants use Kapy Notes', 'AI apps', ...words],
       ),
+      for (final kind in _clientKinds)
+        entry(
+          kind.label,
+          target: 'mcp-app-${kind.name}',
+          value: service.connections[kind] == null ? null : 'Connected',
+          keywords: [
+            ...connect,
+            if (kind == McpClientKind.other) 'another app',
+            ...apps,
+          ],
+        ),
+    ],
     entry(
       'Let assistants on the web use your notes',
       target: 'mcp-web-enabled',
@@ -153,7 +156,8 @@ List<SettingsSearchEntry<SettingsSection>> mcpSearchEntries(
 }
 
 /// Settings › Connected apps: the switch for apps on this computer, each app
-/// that can connect, the assistants on the web, and what the apps did.
+/// that can connect, the assistants on the web, and what the apps did. A
+/// phone has only the assistants on the web and what they did.
 class McpPane extends StatefulWidget {
   const McpPane({super.key});
 
@@ -188,32 +192,7 @@ class _McpPaneState extends State<McpPane> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        SettingsLabel('On $_computer'),
-        SettingsGroup(
-          children: [
-            SettingsToggleRow(
-              key: const ValueKey('mcp-enabled'),
-              title: 'Let apps use your notes',
-              value: service.enabled,
-              onChanged: (on) => unawaited(service.setEnabled(on)),
-            ),
-          ],
-        ),
-        SettingsNote(_status(service)),
-        gap,
-        const SettingsLabel(_appsHeading, key: ValueKey('mcp-connect')),
-        if (!KeyringStatus.instance.available)
-          const SettingsNote(KeyringNotice.connect),
-        SettingsGroup(
-          children: [
-            for (final kind in _clientKinds) _clientRow(service, kind),
-          ],
-        ),
-        const SettingsNote(
-          'Each app can read your notes, or read and change them. Remove one '
-          'from its menu.',
-        ),
-        gap,
+        if (AppPlatform.isDesktop) ..._local(service, gap),
         ..._web(service),
         if (activity.isNotEmpty) ...[
           gap,
@@ -241,6 +220,34 @@ class _McpPaneState extends State<McpPane> {
       ],
     );
   }
+
+  /// Apps on this computer: the switch, and each app that can connect.
+  List<Widget> _local(McpService service, Widget gap) => [
+    SettingsLabel('On $_computer'),
+    SettingsGroup(
+      children: [
+        SettingsToggleRow(
+          key: const ValueKey('mcp-enabled'),
+          title: 'Let apps use your notes',
+          value: service.enabled,
+          onChanged: (on) => unawaited(service.setEnabled(on)),
+        ),
+      ],
+    ),
+    SettingsNote(_status(service)),
+    gap,
+    const SettingsLabel(_appsHeading, key: ValueKey('mcp-connect')),
+    if (!KeyringStatus.instance.available)
+      const SettingsNote(KeyringNotice.connect),
+    SettingsGroup(
+      children: [for (final kind in _clientKinds) _clientRow(service, kind)],
+    ),
+    const SettingsNote(
+      'Each app can read your notes, or read and change them. Remove one '
+      'from its menu.',
+    ),
+    gap,
+  ];
 
   /// The footer under the switch: what is wrong, or what it is for.
   String _status(McpService service) {
@@ -366,6 +373,11 @@ class _McpPaneState extends State<McpPane> {
     }
   }
 
+  String _used(McpWebGrant grant) => switch (grant.lastUsedAt) {
+    final used? => 'Used ${_ago(used)}',
+    null => 'Not used yet',
+  };
+
   static const String _unreachable =
       'Couldn’t reach Kapy Notes to change that. Try again later.';
 
@@ -411,15 +423,16 @@ class _McpPaneState extends State<McpPane> {
               SettingsRow(
                 key: ValueKey('mcp-web-${grant.id}'),
                 title: grant.client,
-                subtitle: grant.host,
+                subtitle: AppPlatform.isDesktop
+                    ? grant.host
+                    : '${grant.host} · ${_used(grant)}',
                 trailing: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    SettingsValue(switch (grant.lastUsedAt) {
-                      final used? => 'Used ${_ago(used)}',
-                      null => 'Not used yet',
-                    }, chevron: false),
-                    const SizedBox(width: 14),
+                    if (AppPlatform.isDesktop) ...[
+                      SettingsValue(_used(grant), chevron: false),
+                      const SizedBox(width: 14),
+                    ],
                     Builder(
                       builder: (context) {
                         final level = McpLevel.named(grant.level)!;
@@ -447,9 +460,9 @@ class _McpPaneState extends State<McpPane> {
       SettingsNote(
         on
             ? 'In ChatGPT, Claude or Grok, add a connector with this address, '
-                  'then sign in with your Kapy Notes email. Kapy Notes needs '
-                  'to be open when you ask, here or on another computer where '
-                  'this switch is on.'
+                  'then sign in with your Kapy Notes email. To read your '
+                  'notes, they need Kapy Notes open on a device where this '
+                  'switch is on. Changes they ask for wait until it opens.'
             : 'ChatGPT, Claude, Grok and others in a browser. They reach your '
                   'notes while Kapy Notes is open.',
       ),

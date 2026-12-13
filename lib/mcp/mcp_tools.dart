@@ -1041,10 +1041,14 @@ class McpTools {
 
   /// Runs [name] for an app at [level]. A refusal comes back as an error
   /// the assistant can show; anything else thrown is a bug, and propagates.
+  ///
+  /// [noteId] is the id `create_note` gives its note, when the server
+  /// promised one to the assistant while the change waited for a device.
   Future<McpToolResult> call(
     String name,
     Map<String, Object?> args, {
     required McpLevel level,
+    String? noteId,
   }) async {
     if (writeTools.contains(name) && level != McpLevel.change) {
       return (
@@ -1069,7 +1073,7 @@ class McpTools {
         'list_folders' => _listFolders(),
         'read_settings' => _readSettings(),
         'set_setting' => _setSetting(args),
-        'create_note' => _createNote(args),
+        'create_note' => _createNote(args, noteId),
         'append_to_note' => _append(args),
         'edit_note' => _editNote(args),
         'update_note' => _updateNote(args),
@@ -1274,7 +1278,7 @@ class McpTools {
     );
   }
 
-  McpToolResult _createNote(Map<String, Object?> args) {
+  McpToolResult _createNote(Map<String, Object?> args, String? id) {
     final tagNames = _strings(args, 'tags');
     final createMissing = _bool(args, 'create_missing_tags') ?? false;
     if (tagNames.length > noteTagsMax) {
@@ -1284,6 +1288,7 @@ class McpTools {
     final created = library.create(
       title: _required(args, 'title'),
       body: _string(args, 'body') ?? '',
+      id: id,
     );
     if (tagNames.isNotEmpty) {
       library.retag(created.id, add: tagNames, createMissing: createMissing);

@@ -1,8 +1,10 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 
+import 'key_wrap.dart';
 import 'sync_api.dart';
 import 'sync_socket.dart';
 
@@ -58,14 +60,47 @@ class McpWebGrant {
   static String unknownClient(String host) => 'An app at $host';
 }
 
+/// A change an assistant on the web asked for while no device answered,
+/// sealed to this account's identity key. Mirrors `McpWaitingChange`.
+class McpWaitingChange {
+  const McpWaitingChange({required this.id, required this.sealed});
+
+  final String id;
+  final SealedToPublicKey sealed;
+
+  static McpWaitingChange? fromJson(Object? raw) => switch (raw) {
+    {'id': final String id, 'sealed': final Object sealed} =>
+      switch (SealedToPublicKey.fromJson(sealed)) {
+        final opened? => McpWaitingChange(id: id, sealed: opened),
+        null => null,
+      },
+    _ => null,
+  };
+}
+
 /// The server's side of assistants on the web: the relay this app keeps
-/// open for them, and the list of the ones the person let in.
+/// open for them, the list of the ones the person let in, and the changes
+/// that waited for a device.
 abstract interface class McpWebApi {
   /// The relay. Tool calls arrive on it and their answers go back on it.
   SyncSocket openRelay();
   Future<List<McpWebGrant>> grants();
   Future<void> setLevel(String id, String level);
   Future<void> revoke(String id);
+
+  /// The oldest changes waiting for this account's devices, held for this
+  /// one for a while. None from a server that keeps none.
+  Future<List<McpWaitingChange>> claimWaiting();
+
+  /// The changes this device made, or found it couldn't make.
+  Future<void> finishWaiting(List<String> ids);
+
+  /// Opens a waiting change, once this device has unlocked the account's
+  /// identity key; null before then, or for a box not sealed to it.
+  Future<Uint8List?> openWaiting(SealedToPublicKey sealed);
+
+  /// Whether [openWaiting] can open anything yet.
+  bool get canOpenWaiting;
 }
 
 class HttpMcpWebApi implements McpWebApi {
@@ -74,18 +109,23 @@ class HttpMcpWebApi implements McpWebApi {
     required Future<String?> Function() token,
     required String deviceId,
     required int Function() keyGeneration,
+    ({Uint8List private, Uint8List public})? Function()? identity,
     http.Client? client,
     this.timeout = const Duration(seconds: 30),
   }) : _baseUrl = baseUrl,
        _token = token,
        _deviceId = deviceId,
        _keyGeneration = keyGeneration,
+       _identity = identity ?? (() => null),
        _client = client ?? http.Client();
 
   final Uri _baseUrl;
   final Future<String?> Function() _token;
   final String _deviceId;
   final int Function() _keyGeneration;
+
+  /// The account's X25519 identity keypair, once this device has unlocked.
+  final ({Uint8List private, Uint8List public})? Function() _identity;
   final http.Client _client;
   final Duration timeout;
 
@@ -120,10 +160,39 @@ class HttpMcpWebApi implements McpWebApi {
   Future<void> revoke(String id) =>
       _send('DELETE', 'mcp/grants/${Uri.encodeComponent(id)}');
 
+  @override
+  Future<List<McpWaitingChange>> claimWaiting() async {
+    final body = await _send('POST', 'mcp/waiting/claim', null, true);
+    final raw = body['changes'];
+    return [
+      if (raw is List)
+        for (final each in raw) ?McpWaitingChange.fromJson(each),
+    ];
+  }
+
+  @override
+  Future<void> finishWaiting(List<String> ids) async {
+    if (ids.isEmpty) return;
+    await _send('POST', 'mcp/waiting/done', {'ids': ids}, true);
+  }
+
+  @override
+  bool get canOpenWaiting => _identity() != null;
+
+  @override
+  Future<Uint8List?> openWaiting(SealedToPublicKey sealed) async {
+    final identity = _identity();
+    if (identity == null) return null;
+    return openSealedPayload(sealed, identity.private, identity.public);
+  }
+
+  /// [absent] reads a 404 as nothing, for a route a server from before it
+  /// doesn't have.
   Future<Map<String, Object?>> _send(
     String method,
     String path, [
     Map<String, Object?>? payload,
+    bool absent = false,
   ]) async {
     final token = await _token();
     if (token == null) throw const SyncAuthException('not signed in');
@@ -148,6 +217,7 @@ class HttpMcpWebApi implements McpWebApi {
     if (response.statusCode == 401) {
       throw const SyncAuthException('session rejected');
     }
+    if (absent && response.statusCode == 404) return const {};
     if (response.statusCode >= 300) {
       throw SyncTransientException('status ${response.statusCode}');
     }

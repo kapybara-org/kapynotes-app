@@ -118,7 +118,9 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('settings-section-connectedApps')));
+      await tester.tap(
+        find.byKey(const ValueKey('settings-section-connectedApps')),
+      );
       await tester.pumpAndSettle();
       for (final (target, shot) in const [
         ('mcp-enabled', ''),
@@ -134,5 +136,97 @@ void main() {
         );
       }
     });
+
+    // A phone lists only the assistants on the web and what they changed,
+    // one of them made when the phone opened after waiting for it.
+    testWidgets('Connected apps on a phone, ${brightness.name}', (
+      tester,
+    ) async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      tester.view.physicalSize = const Size(393, 852);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final f = McpFixture();
+      final temp = Directory.systemTemp.createTempSync('mcp-golden');
+      addTearDown(() => temp.deleteSync(recursive: true));
+      final web = FakeWebApi()
+        ..grants_ = [
+          McpWebGrant(
+            id: 'g1',
+            client: 'ChatGPT',
+            host: 'chatgpt.com',
+            level: 'change',
+            createdAt: DateTime.utc(2026, 12, 5),
+            lastUsedAt: DateTime.now().subtract(const Duration(hours: 2)),
+          ),
+        ];
+      final service = McpService(
+        store: f.store,
+        secrets: MemorySecrets(),
+        library: f.library,
+        web: () => web,
+        scratch: () async => Directory('${temp.path}/kapy-mcpb'),
+      );
+      addTearDown(service.dispose);
+      await tester.runAsync(() async {
+        await service.load();
+        await service.setWebEnabled(true);
+        web.socket.receive({'t': 'ready'});
+        await pumpEventQueue();
+      });
+      final at = DateTime.now();
+      service
+        ..record(
+          client: McpService.webClient('g1'),
+          app: 'ChatGPT',
+          text: 'Created “Groceries”',
+          at: at,
+          refused: false,
+          undo: (possible: () => true, run: () {}),
+        )
+        ..record(
+          client: McpService.webClient('g1'),
+          app: 'ChatGPT',
+          text: 'Couldn’t change a note: the note changed',
+          at: at,
+          refused: true,
+        );
+      await tester.pumpWidget(
+        McpScope(
+          service: service,
+          child: MaterialApp(
+            debugShowCheckedModeBanner: false,
+            theme: brightness == Brightness.dark
+                ? KapyTheme.dark()
+                : KapyTheme.light(),
+            home: const Scaffold(body: SizedBox.expand()),
+          ),
+        ),
+      );
+      unawaited(
+        showSettings(
+          tester.element(find.byType(Scaffold)),
+          layoutPrefs: LayoutPrefs(f.store),
+          shortcuts: ShortcutPrefs(f.store),
+          rates: RatesRepository(f.store),
+          notes: f.notes,
+        ),
+      );
+      await tester.pumpAndSettle();
+      final section = find.byKey(
+        const ValueKey('settings-section-connectedApps'),
+      );
+      await tester.ensureVisible(section);
+      await tester.pumpAndSettle();
+      await tester.tap(section);
+      await tester.pumpAndSettle();
+      await expectLater(
+        find.byType(MaterialApp),
+        matchesGoldenFile(
+          '../goldens/phone_${brightness.name}_settings_ai_apps.png',
+        ),
+      );
+    }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
   }
 }

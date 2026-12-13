@@ -69,6 +69,7 @@ import 'mcp/mcp_settings.dart';
 import 'mcp/mcp_service.dart';
 import 'sync/account.dart';
 import 'sync/key_store.dart';
+import 'sync/sync_service.dart' show SyncStatus;
 import 'ui/app_logo.dart';
 import 'ui/focus_reveal.dart';
 import 'ui/focus_ring.dart';
@@ -670,12 +671,15 @@ class _KapyNotesAppState extends State<KapyNotesApp>
     }
     widget.rates.loadCache();
     _engines = EngineProvider(widget.rates, widget.prefs, widget.notes.now);
-    if (AppPlatform.isDesktop && !AppPlatform.isFlutterTest) {
+    // Every platform, for assistants on the web: a phone answers them while
+    // Kapy Notes is on screen, and makes the changes that waited for it.
+    if (!AppPlatform.isFlutterTest) {
       final mcp = _mcp = McpService(
         store: widget.store,
         secrets: defaultSecureStore(),
         library: _mcpLibrary,
         web: () => widget.account?.mcpWeb,
+        waitingReady: () => widget.account?.sync?.status == SyncStatus.idle,
       );
       widget.account?.addListener(mcp.accountChanged);
     }
@@ -963,6 +967,7 @@ class _KapyNotesAppState extends State<KapyNotesApp>
     // backgrounded is the moment to make sure everything is on disk.
     if (state == AppLifecycleState.resumed) {
       _mcp?.markActive();
+      if (AppPlatform.isMobile) _mcp?.setForeground(true);
       _scheduleBackgroundFetches();
       _countUsage();
       // A suspended phone fires no timers, so the night may have begun or
@@ -998,6 +1003,7 @@ class _KapyNotesAppState extends State<KapyNotesApp>
       if (state == AppLifecycleState.paused ||
           state == AppLifecycleState.detached) {
         sync?.pause();
+        if (AppPlatform.isMobile) _mcp?.setForeground(false);
         // A backgrounded app holding a billion parameters resident is the
         // first thing a phone kills. Give them back; the next summary reloads
         // in a couple of seconds.
