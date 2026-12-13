@@ -96,6 +96,7 @@ Future<void> pumpSettings(
   bool increaseContrast = false,
   LinkFlows? links,
   bool signIn = true,
+  Brightness brightness = Brightness.dark,
 }) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
@@ -171,7 +172,10 @@ Future<void> pumpSettings(
 
   await tester.pumpWidget(
     MaterialApp(
-      theme: KapyTheme.dark(increaseContrast: increaseContrast),
+      debugShowCheckedModeBanner: false,
+      theme: brightness == Brightness.dark
+          ? KapyTheme.dark(increaseContrast: increaseContrast)
+          : KapyTheme.light(increaseContrast: increaseContrast),
       home: Scaffold(
         body: SettingsDialog(
           layoutPrefs: LayoutPrefs(store)..load(),

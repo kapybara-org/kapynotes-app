@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/data/layout_prefs.dart';
 import 'package:kapy_notes/data/notes_store.dart';
 import 'package:kapy_notes/sync/account.dart';
+import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/sync/link_flow.dart';
 import 'package:kapy_notes/ui/link/link_approve.dart';
 import 'package:kapy_notes/ui/link/link_join.dart';
@@ -13,6 +14,7 @@ import '../ai/ai_fakes.dart' show MemoryStore;
 import '../support/onboarding_account.dart';
 import '../sync/encryption_pane_test.dart' show unlocked;
 import '../sync/fake_server.dart';
+import '../sync/settings_sections_test.dart' show pumpSettings;
 import '../test_fonts.dart';
 import 'fake_link_flows.dart';
 import 'link_harness.dart';
@@ -345,6 +347,35 @@ void main() {
         await expectLater(
           find.byType(MaterialApp),
           matchesGoldenFile('goldens/link_phone_${look}_approve_$name.png'),
+        );
+      });
+    }
+  }
+
+  // Settings' first screen on a signed-in phone: Link a device sits straight
+  // under the account, where it can be seen as Settings opens.
+  for (final (phone, platform, size) in const [
+    ('iphone', TargetPlatform.iOS, Size(393, 852)),
+    ('android', TargetPlatform.android, Size(412, 915)),
+  ]) {
+    for (final (look, brightness) in const [
+      ('dark', Brightness.dark),
+      ('light', Brightness.light),
+    ]) {
+      testWidgets('$phone $look, Settings lists Link a device under the '
+          'account', (tester) async {
+        AppPlatform.debugTargetPlatformOverride = platform;
+        addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+        await pumpSettings(
+          tester,
+          size: size,
+          asSheet: true,
+          links: FakeLinkFlows(),
+          brightness: brightness,
+        );
+        await expectLater(
+          find.byType(MaterialApp),
+          matchesGoldenFile('goldens/link_settings_${phone}_$look.png'),
         );
       });
     }

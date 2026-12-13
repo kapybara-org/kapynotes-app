@@ -2052,8 +2052,9 @@ class _SettingsDialogState extends State<SettingsDialog>
 
   static const _sheetSubpageKey = ValueKey('settings-sheet-subpage');
 
-  /// The phone's list of sections: the account card, the suggestions, the
-  /// sections under their group names, and the version.
+  /// The phone's list of sections: the account card, Link a device under
+  /// it, the suggestions, the sections under their group names, and the
+  /// version.
   List<Widget> _phoneIndex() {
     final sections = _sections;
     final groups = [
@@ -2064,7 +2065,8 @@ class _SettingsDialogState extends State<SettingsDialog>
             for (final section in group.sections)
               if (sections.contains(section) &&
                   section != SettingsSection.shortcuts &&
-                  section != SettingsSection.connectedApps)
+                  section != SettingsSection.connectedApps &&
+                  section != SettingsSection.linkDevice)
                 section,
           ],
         ),
@@ -2079,6 +2081,20 @@ class _SettingsDialogState extends State<SettingsDialog>
           account: account,
           wasSignedIn: widget.layoutPrefs.wasSignedIn,
           onTap: () => _openSheetSection(SettingsSection.account),
+        ),
+        SizedBox(height: SettingsMetrics.groupGap),
+      ],
+      // Linking a new device belongs with the account it signs in to, so a
+      // phone lists it straight under the account rather than at the foot.
+      if (sections.contains(SettingsSection.linkDevice)) ...[
+        SettingsGroup(
+          children: [
+            _PhoneSectionRow(
+              key: const ValueKey('settings-section-linkDevice'),
+              section: SettingsSection.linkDevice,
+              onTap: () => _openSheetSection(SettingsSection.linkDevice),
+            ),
+          ],
         ),
         SizedBox(height: SettingsMetrics.groupGap),
       ],

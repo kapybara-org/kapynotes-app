@@ -17,9 +17,9 @@ enum PhoneHeading { notes, folders, tasks }
 ///
 /// Notes keeps its count beside it, dimmed with it, while Folders is on
 /// screen, so the headings sit close and neither moves when you swipe
-/// between them. Where the row has no room, the streak drops its word first,
-/// then the notes count goes; the titles shrink only past both, at the
-/// largest text on the narrowest phone.
+/// between them. The streak is only its day count, never a word. Where the
+/// row has no room, the notes count goes; the titles shrink only past that, at
+/// the largest text on the narrowest phone.
 class PhoneHomeHeader extends StatelessWidget {
   const PhoneHomeHeader({
     super.key,
@@ -98,13 +98,8 @@ class PhoneHomeHeader extends StatelessWidget {
     ],
   };
 
-  /// How wide the row is with the counts or without, and the streak whole
-  /// or [short], at [scaler].
-  double _rowWidth(
-    TextScaler scaler, {
-    required bool counts,
-    required bool short,
-  }) {
+  /// How wide the row is with the counts or without, at [scaler].
+  double _rowWidth(TextScaler scaler, {required bool counts}) {
     double measure(String text, TextStyle style) {
       final painter = TextPainter(
         text: TextSpan(text: text, style: style),
@@ -138,7 +133,7 @@ class PhoneHomeHeader extends StatelessWidget {
           StreakMark.inlineIcon +
           StreakMark.inlineGap +
           measure(
-            StreakMark.words(streak, short: short),
+            StreakMark.words(streak, inline: true),
             StreakMark.inlineStyle(_measured),
           );
     }
@@ -151,23 +146,18 @@ class PhoneHomeHeader extends StatelessWidget {
     final hasStreak = !single && streak != null && streak.days > 0;
     return LayoutBuilder(
       builder: (context, constraints) {
-        var short = false;
         var counts = true;
         if (!single && constraints.hasBoundedWidth) {
           final scaler = MediaQuery.textScalerOf(
             context,
           ).clamp(maxScaleFactor: PhoneTitleBar.maxTextScale);
-          bool fits() =>
-              _rowWidth(scaler, counts: counts, short: short) <=
-              constraints.maxWidth;
-          if (!fits()) {
-            if (hasStreak) short = true;
-            if (!fits()) counts = false;
+          if (_rowWidth(scaler, counts: true) > constraints.maxWidth) {
+            counts = false;
           }
         }
         return PhoneTitleBar(
-          // The titles shrink together only past the streak's word and the
-          // count, at the largest text on the narrowest phone.
+          // The titles shrink together only past the count, at the largest
+          // text on the narrowest phone.
           title: FittedBox(
             fit: BoxFit.scaleDown,
             alignment: Alignment.centerLeft,
@@ -199,7 +189,6 @@ class PhoneHomeHeader extends StatelessWidget {
                 key: const ValueKey('phone-streak'),
                 streak: streak,
                 inline: true,
-                short: short,
               ),
             if (!single)
               AccountAvatar(
