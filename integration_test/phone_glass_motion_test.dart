@@ -160,10 +160,13 @@ void main() {
           anyOf(isNull, startsWith('no host')),
         );
         SchedulerBinding.instance.addTimingsCallback(count);
-        await moves();
-        await rest(400);
-        SchedulerBinding.instance.removeTimingsCallback(count);
-        await deviceAction('record-stop');
+        try {
+          await moves();
+          await rest(400);
+        } finally {
+          SchedulerBinding.instance.removeTimingsCallback(count);
+          await deviceAction('record-stop');
+        }
         expect(tester.takeException(), isNull);
         if (frames.isEmpty) return;
         final build = [for (final f in frames) ms(f.buildDuration)]..sort();
@@ -181,17 +184,20 @@ void main() {
           const Duration(milliseconds: 1400),
         );
         await rest();
+        // Short of the top: a pull past it opens Quick Find.
         await tester.timedDragFrom(
           middle,
-          const Offset(0, 260),
+          const Offset(0, 200),
           const Duration(milliseconds: 1400),
         );
       });
 
+      // Two flings down the list and one back, which never starts at the
+      // top, where a pull opens Quick Find.
       await motion('fling', () async {
         await tester.flingFrom(middle, const Offset(0, -320), 3500);
         await rest(900);
-        await tester.flingFrom(middle, const Offset(0, 320), 3500);
+        await tester.flingFrom(middle, const Offset(0, -320), 3500);
         await rest(900);
         await tester.flingFrom(middle, const Offset(0, 320), 3500);
       });
