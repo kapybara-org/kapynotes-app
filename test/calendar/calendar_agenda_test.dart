@@ -2,6 +2,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/calendar/calendar_agenda.dart';
 import 'package:kapy_notes/calendar/calendar_model.dart';
 import 'package:kapy_notes/calendar/calendar_times.dart';
+import 'package:kapy_notes/data/stamped.dart';
+import 'package:kapy_notes/data/task_board.dart';
+import 'package:kapy_notes/data/task_index.dart';
+import 'package:kapy_notes/data/task_repeat.dart';
 
 import 'agenda_fixtures.dart';
 import 'calendar_fakes.dart';
@@ -157,5 +161,67 @@ void main() {
       calendarTimeStart((day: today, minute: 9 * 60 + 30, alert: false)),
       DateTime(2026, 12, 10, 9, 30),
     );
+  });
+
+  group('a repeating task', () {
+    // Every day at 9:00, on 10 Dec, ticked on 8 and 9 Dec, the 8th undone.
+    TaskItem daily({DateTime? endsOn}) {
+      final item = agendaItem(standup, 'Water the plants');
+      return TaskItem(
+        entry: item.entry.copyWith(
+          time: Stamped(TaskTime(today, 540, alert: true), 1),
+          repeat: Stamped(
+            TaskRepeat(
+              every: RepeatEvery.day,
+              start: DateTime(2026, 12, 1),
+              endsOn: endsOn,
+            ),
+            1,
+          ),
+          ticks: {
+            '2026-12-08': -DateTime(2026, 12, 8, 9).millisecondsSinceEpoch,
+            '2026-12-09': DateTime(2026, 12, 9, 9).millisecondsSinceEpoch,
+          },
+        ),
+        note: item.note,
+        words: item.words,
+        line: item.line,
+      );
+    }
+
+    CalendarAgenda agenda(TaskItem item) => agendaOf(
+      open: [item],
+      notes: [standup],
+      times: FakeCalendarTimes(
+        tasks: {'Water the plants': (day: today, minute: 540, alert: true)},
+      ),
+    );
+
+    test('is itself on its date, ahead on each later date with no box, and '
+        'struck on each day ticked', () {
+      final shown = agenda(daily());
+      final live = shown.timedTasksOn(today).single;
+      expect(live.kind, AgendaTaskKind.live);
+      expect(live.done, isFalse);
+
+      final ahead = shown.timedTasksOn(DateTime(2026, 12, 14)).single;
+      expect(ahead.ahead, isTrue);
+      expect(ahead.time!.minute, 540);
+      expect(ahead.id, isNot(live.id));
+      expect(shown.task(ahead.id)!.id, live.id);
+
+      final tick = shown.timedTasksOn(yesterday).single;
+      expect(tick.tick, isTrue);
+      expect(tick.done, isTrue);
+      expect(tick.undoable, isTrue);
+      expect(shown.timedTasksOn(DateTime(2026, 12, 8)), isEmpty);
+      expect(shown.timedTasksOn(DateTime(2026, 12, 7)), isEmpty);
+    });
+
+    test('shows no date past its end', () {
+      final shown = agenda(daily(endsOn: DateTime(2026, 12, 12)));
+      expect(shown.timedTasksOn(DateTime(2026, 12, 12)), hasLength(1));
+      expect(shown.timedTasksOn(DateTime(2026, 12, 13)), isEmpty);
+    });
   });
 }

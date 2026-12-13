@@ -1,5 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/ai/kapy_facts.dart';
+import 'package:kapy_notes/data/task_repeat.dart';
+import 'package:kapy_notes/mcp/mcp_library.dart';
 
 import '../mcp/mcp_test_helpers.dart';
 
@@ -126,6 +128,31 @@ void main() {
     final tasks = facts('What tasks are still open?');
     expect(tasks, contains('Book taxi (in “Trip budget”'));
     expect(tasks, isNot(contains('Pack bag')));
+  });
+
+  test('an open task that repeats says how, and when it is next due', () {
+    final friday = DateTime(2026, 12, 18);
+    final text =
+        kapyFacts(
+          topics: kapyFactTopics('What tasks are still open?'),
+          question: 'What tasks are still open?',
+          library: McpLibrary(
+            notes: f.notes,
+            engine: () => f.engine,
+            taskEntry: repeatingTask(
+              'Book taxi',
+              TaskRepeat.weekly(friday),
+              friday,
+            ),
+          ),
+          today: today,
+          streak: 4,
+          hiddenOpen: false,
+          account: const [],
+        ) ??
+        '';
+    expect(text, contains('Book taxi (in “Trip budget”'));
+    expect(text, contains(', repeats every Friday, next 2026-12-18)'));
   });
 
   test('settings with their values, shortcuts, and the account', () {

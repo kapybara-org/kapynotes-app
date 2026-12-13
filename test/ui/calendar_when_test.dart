@@ -133,6 +133,7 @@ void main() {
       minute: 13 * 60,
       alert: true,
       title: 'Plan the offsite',
+      repeat: null,
     ));
     expect(find.text(noteDayCapMessage), findsNothing);
   });

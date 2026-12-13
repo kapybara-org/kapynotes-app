@@ -6,6 +6,7 @@ import 'package:kapy_notes/data/local_store.dart';
 import 'package:kapy_notes/data/stamped.dart';
 import 'package:kapy_notes/data/task_index.dart';
 import 'package:kapy_notes/data/task_lines.dart';
+import 'package:kapy_notes/data/task_repeat.dart';
 
 class _MemoryStore extends LocalStore {
   _MemoryStore() : super(fileName: 'task-index-test.json');
@@ -550,6 +551,316 @@ void main() {
         for (final e in index.entries) e.id,
       });
       expect(index.owed.every((o) => o.entry != null), isTrue);
+    });
+  });
+
+  group('repeating', () {
+    const t1 = 1764500000000;
+    const t2 = 1764500060000;
+    final nine = TaskTime(DateTime(2026, 11, 17), 9 * 60, alert: true);
+    final daily = TaskRepeat.daily(DateTime(2026, 11, 17));
+
+    TaskEntry base() => TaskEntry(
+      id: 'id',
+      noteId: noteId,
+      anchor: 'aaaaaaaaaaaa:3',
+      words: const Stamped('0000000000000000', 100),
+      addedAt: 100,
+      time: Stamped(nine, t1),
+    );
+
+    TaskEntry repeating() => base().copyWith(repeat: Stamped(daily, t1));
+
+    TaskEntry onLine(String words) {
+      write(doc, '☐ $words');
+      reconcile();
+      final entry = index.entries.single;
+      index.update(
+        entry.copyWith(time: Stamped(nine, t1), repeat: Stamped(daily, t1)),
+      );
+      return index.entries.single;
+    }
+
+    void tickInNote(String words) {
+      clock = clock.add(const Duration(minutes: 1));
+      write(doc, '☑ $words');
+      reconcile();
+    }
+
+    test('the rule and the ticks are left out until a task has them, and '
+        'round-trip with the rule\'s stamp first', () {
+      expect(base().toPayload().keys, isNot(contains('repeat')));
+      expect(base().toPayload().keys, isNot(contains('ticks')));
+      final ticked = repeating().copyWith(ticks: {'2026-11-16': t2});
+      final payload = jsonDecode(jsonEncode(ticked.toPayload()));
+      expect(jsonEncode(payload['repeat']), startsWith('{"at":$t1,"v":{'));
+      final read = TaskEntry.fromPayload('id', payload)!;
+      expect(read, ticked);
+      expect(read.repeat.v, daily);
+      expect(read.ticks, {'2026-11-16': t2});
+      expect(read.extra, isEmpty);
+
+      final stopped = ticked.copyWith(repeat: const Stamped(null, t2));
+      final back = TaskEntry.fromPayload('id', stopped.toPayload())!;
+      expect(back.repeat, const Stamped<TaskRepeat?>(null, t2));
+      expect(back.repeating, isNull);
+    });
+
+    test('an older build keeps both as fields it can\'t read, writes them '
+        'back as they came, and keeps the later rule', () {
+      final newer = repeating().copyWith(ticks: {'2026-11-16': t2});
+      final payload = jsonDecode(jsonEncode(newer.toPayload())) as Map;
+      // A build from before repeats keeps what it can't read in extra.
+      final older = base().copyWith(time: Stamped(nine, t2 + 1));
+      final heldByOlder = TaskEntry(
+        id: older.id,
+        noteId: older.noteId,
+        anchor: older.anchor,
+        words: older.words,
+        addedAt: older.addedAt,
+        time: older.time,
+        extra: {'repeat': payload['repeat'], 'ticks': payload['ticks']},
+      );
+      final read = TaskEntry.fromPayload(
+        'id',
+        jsonDecode(jsonEncode(heldByOlder.toPayload())),
+      )!;
+      expect(read.repeat.v, daily);
+      expect(read.ticks, {'2026-11-16': t2});
+      expect(read.time.v, nine);
+      expect(read.extra, isEmpty);
+
+      Map<String, Object?> kept(Stamped<TaskRepeat?> r) => {
+        'repeat': jsonDecode(
+          jsonEncode(r.toJsonStampFirst((v) => v?.toJson())),
+        ),
+      };
+      final weekly = Stamped<TaskRepeat?>(
+        TaskRepeat.weekly(DateTime(2026, 11, 17)),
+        t2,
+      );
+      expect(mergeExtra(kept(Stamped(daily, t1)), kept(weekly)), kept(weekly));
+      expect(mergeExtra(kept(weekly), kept(Stamped(daily, t1))), kept(weekly));
+    });
+
+    test(
+      'a later build\'s kind of repeat is none here and stays as it came',
+      () {
+        final odd = {
+          'at': t1,
+          'v': {
+            'every': 'hour',
+            'interval': 1,
+            'start': '2026-11-17',
+            'weekStart': 1,
+          },
+        };
+        final read = TaskEntry.fromPayload('id', {
+          ...base().toPayload(),
+          'repeat': odd,
+          'ticks': {'2026-11-17': 0},
+        })!;
+        expect(read.repeating, isNull);
+        expect(read.ticks, isEmpty);
+        expect(read.toPayload()['repeat'], odd);
+        expect(read.toPayload()['ticks'], {'2026-11-17': 0});
+      },
+    );
+
+    test('ticks made offline on two devices meet, and the task moves past '
+        'both, whichever side merges', () {
+      final phone = repeating().copyWith(
+        ticks: {'2026-11-17': t1 + 5},
+        time: Stamped(
+          TaskTime(DateTime(2026, 11, 18), nine.minute, alert: true),
+          t1 + 5,
+        ),
+      );
+      final mac = repeating().copyWith(
+        ticks: {'2026-11-17': t1 + 7, '2026-11-18': t1 + 8},
+        time: Stamped(
+          TaskTime(DateTime(2026, 11, 19), nine.minute, alert: true),
+          t1 + 3,
+        ),
+      );
+      final a = phone.merge(mac);
+      expect(a, mac.merge(phone));
+      expect(a.time.v!.day, DateTime(2026, 11, 19));
+      expect(a.ticks.keys, ['2026-11-17', '2026-11-18']);
+    });
+
+    test('a merge keeps a date skipped past the last tick, whichever side '
+        'merges', () {
+      final skipped = repeating().copyWith(
+        ticks: {'2026-11-17': t1},
+        time: Stamped(
+          TaskTime(DateTime(2026, 11, 20), nine.minute, alert: true),
+          t2,
+        ),
+      );
+      expect(skipped.merge(repeating()).time.v!.day, DateTime(2026, 11, 20));
+      expect(repeating().merge(skipped).time.v!.day, DateTime(2026, 11, 20));
+    });
+
+    test('a tick in the note counts once, moves the task on, and empties the '
+        'box', () {
+      final entry = onLine('Water the plants');
+      tickInNote('Water the plants');
+      final ticked = index.byId(entry.id)!;
+      expect(ticked.time.v!.day, DateTime(2026, 11, 18));
+      expect(ticked.ticks.keys, ['2026-11-17']);
+      expect(index.takeRepeatResets((_) => true), {entry.id});
+
+      // Read again before the box is emptied: no second tick, and the box
+      // is still asked for.
+      reconcile();
+      expect(index.byId(entry.id), ticked);
+      expect(index.takeRepeatResets((_) => true), {entry.id});
+
+      write(doc, '☐ Water the plants');
+      reconcile();
+      final emptied = index.byId(entry.id)!;
+      expect(emptied.doneAt.v, isNull);
+      expect(emptied.ticks, ticked.ticks);
+      expect(emptied.time.v!.day, DateTime(2026, 11, 18));
+    });
+
+    test('an older build\'s tick moves on here, and its box is emptied only '
+        'once the server applies this device\'s record', () {
+      final entry = onLine('Water the plants');
+      final olderAt = clock.millisecondsSinceEpoch + 30000;
+      index.applyRemote(
+        entry.copyWith(doneAt: Stamped(olderAt, olderAt)),
+        olderAt,
+      );
+      tickInNote('Water the plants');
+      final healed = index.byId(entry.id)!;
+      expect(healed.ticks, {'2026-11-17': olderAt});
+      expect(healed.time.v!.day, DateTime(2026, 11, 18));
+      expect(index.takeRepeatResets((_) => true), isEmpty);
+      // Read again before the ack: still waiting.
+      reconcile();
+      expect(index.takeRepeatResets((_) => true), isEmpty);
+
+      final sent = index.owed.single;
+      index.acknowledge(sent.id, sent.updatedAt);
+      expect(index.takeRepeatResets((_) => true), {entry.id});
+    });
+
+    test('when another device\'s heal reaches the server first, this one '
+        'leaves the box to it', () {
+      final entry = onLine('Water the plants');
+      final olderAt = clock.millisecondsSinceEpoch + 30000;
+      index.applyRemote(
+        entry.copyWith(doneAt: Stamped(olderAt, olderAt)),
+        olderAt,
+      );
+      tickInNote('Water the plants');
+      final theirs = index.byId(entry.id)!;
+      index.applyRemote(theirs, olderAt + 60000);
+      final sent = index.owed.single;
+      index.acknowledge(sent.id, sent.updatedAt);
+      expect(index.takeRepeatResets((_) => true), isEmpty);
+      reconcile();
+      expect(index.takeRepeatResets((_) => true), isEmpty);
+      expect(index.byId(entry.id)!.ticks, {'2026-11-17': olderAt});
+    });
+
+    test('a device with its own unsent change to a task another device '
+        'ticked leaves the box to that device, as two emptyings of one box '
+        'leave two boxes', () {
+      final entry = onLine('Water the plants');
+      index.update(index.byId(entry.id)!.copyWith(dot: Stamped(true, t1 + 1)));
+      final theirAt = clock.millisecondsSinceEpoch + 20000;
+      index.applyRemote(
+        index
+            .byId(entry.id)!
+            .copyWith(
+              dot: const Stamped(false, 0),
+              doneAt: Stamped(theirAt, theirAt),
+              ticks: {'2026-11-17': theirAt},
+              time: Stamped(
+                TaskTime(DateTime(2026, 11, 18), nine.minute, alert: true),
+                theirAt,
+              ),
+            ),
+        theirAt + 1,
+      );
+      tickInNote('Water the plants');
+      expect(index.byId(entry.id)!.ticks, {'2026-11-17': theirAt});
+      expect(index.takeRepeatResets((_) => true), isEmpty);
+    });
+
+    test('the device that ticked still empties the box after a restart, '
+        'until it sees the box empty', () {
+      final entry = onLine('Water the plants');
+      tickInNote('Water the plants');
+      expect(index.takeRepeatResets((_) => false), isEmpty);
+
+      index = TaskIndex(store, now: () => clock)..load();
+      reconcile();
+      expect(index.takeRepeatResets((_) => true), {entry.id});
+
+      write(doc, '☐ Water the plants');
+      reconcile();
+      index = TaskIndex(store, now: () => clock)..load();
+      write(doc, '☑ Water the plants');
+      reconcile();
+      expect(index.byId(entry.id)!.ticks.length, 2);
+    });
+
+    test('a tick taken before signing in still empties its box under the '
+        'account id', () {
+      String local(String anchor) => '${localTaskIdPrefix}x$anchor';
+      write(doc, '☐ Water the plants');
+      index.reconcileNote(noteId, doc, idFor: local);
+      final entry = index.entries.single;
+      index.update(
+        entry.copyWith(time: Stamped(nine, t1), repeat: Stamped(daily, t1)),
+      );
+      clock = clock.add(const Duration(minutes: 1));
+      write(doc, '☑ Water the plants');
+      index.reconcileNote(noteId, doc, idFor: local);
+      expect(index.takeRepeatResets((_) => false), isEmpty);
+
+      index.rekey((noteId, anchor) => idFor(anchor));
+      index = TaskIndex(store, now: () => clock)..load();
+      reconcile();
+      expect(index.takeRepeatResets((_) => true), {idFor(entry.anchor)});
+    });
+
+    test('the last date ticked in the note is done, and unticking it opens '
+        'it again on that date', () {
+      write(doc, '☐ Water the plants');
+      reconcile();
+      final entry = index.entries.single;
+      index.update(
+        entry.copyWith(
+          time: Stamped(nine, t1),
+          repeat: Stamped(
+            TaskRepeat(
+              every: RepeatEvery.day,
+              start: DateTime(2026, 11, 15),
+              endsOn: DateTime(2026, 11, 17),
+            ),
+            t1,
+          ),
+        ),
+      );
+      tickInNote('Water the plants');
+      final done = index.byId(entry.id)!;
+      expect(done.doneAt.v, isNotNull);
+      expect(done.time.v, nine);
+      expect(done.ticks.values.single, done.doneAt.v);
+      expect(index.takeRepeatResets((_) => true), isEmpty);
+
+      clock = clock.add(const Duration(minutes: 1));
+      write(doc, '☐ Water the plants');
+      reconcile();
+      final open = index.byId(entry.id)!;
+      expect(open.doneAt.v, isNull);
+      expect(open.ticks.values.single, isNegative);
+      expect(open.time.v, nine);
     });
   });
 }

@@ -23,6 +23,10 @@ class ReminderIcons {
     0xE1A2,
     HugeIcons.strokeRoundedCalendar04,
   );
+
+  /// A task that repeats: the two-arrow loop, never Not finished's single
+  /// hook.
+  static const repeat = KapyIconData(0xE1A3, HugeIcons.strokeRoundedRepeat);
 }
 
 /// The device a line speaks of: "this phone", "this Mac", "this PC" or, on

@@ -365,6 +365,7 @@ void main() {
       minute: 15 * 60,
       alert: alert,
       title: title,
+      repeat: null,
     );
 
     Future<({String? id, NotAdded? why})> add(

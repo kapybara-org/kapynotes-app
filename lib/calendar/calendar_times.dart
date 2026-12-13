@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import '../data/note_days.dart';
 import '../data/task_board.dart';
 import '../data/task_index.dart';
+import '../data/task_repeat.dart';
 import '../ui/tasks/tasks_controller.dart';
 
 /// A time on the calendar: a minute of a local day, and whether it reminds.
@@ -31,6 +32,10 @@ abstract class CalendarTimes implements Listenable {
   /// Gives [task] [time], or takes its time away with null. False, changing
   /// nothing, when the time can't be kept.
   bool setTask(TaskItem task, CalendarTime? time);
+
+  /// Gives [task] [time] and how it repeats, as When saves them: [repeat]
+  /// a rule, or null for one date.
+  bool setTaskWhen(TaskItem task, CalendarTime? time, TaskRepeat? repeat);
 
   /// Puts [noteId] on [day] at [time]'s minute, or on [day] with no time
   /// when [time] is null. False, changing nothing, when it can't be kept.
@@ -80,6 +85,24 @@ class KeptCalendarTimes extends ChangeNotifier implements CalendarTimes {
               time.minute,
               alert: time.alert,
             ),
+    );
+    return true;
+  }
+
+  @override
+  bool setTaskWhen(TaskItem task, CalendarTime? time, TaskRepeat? repeat) {
+    final tasks = this.tasks;
+    if (tasks == null || tasks.index.byId(task.id) == null) return false;
+    tasks.setWhen(
+      task,
+      time == null
+          ? null
+          : TaskTime(
+              DateTime(time.day.year, time.day.month, time.day.day),
+              time.minute,
+              alert: time.alert,
+            ),
+      repeat: repeat,
     );
     return true;
   }

@@ -14,6 +14,8 @@ import '../notes_list.dart' show NoteGlance;
 import 'calendar_parts.dart';
 import 'calendar_when.dart';
 import 'calendar_memory.dart';
+import '../../data/task_repeat.dart';
+import '../tasks/task_marks.dart';
 
 /// Details (F07): one card for a meeting, a task, a note or a reminder, with
 /// one main action each, under a way back to the day. The same in the panel
@@ -224,6 +226,7 @@ class CalendarDetails extends StatelessWidget {
       rows: [
         _TimeRow(
           time: task.time,
+          repeat: task.repeat,
           region: region,
           now: now,
           onPressed: (anchor) =>
@@ -452,12 +455,16 @@ class _Row extends StatelessWidget {
 class _TimeRow extends StatelessWidget {
   const _TimeRow({
     required this.time,
+    this.repeat,
     required this.region,
     required this.now,
     required this.onPressed,
   });
 
   final CalendarTime? time;
+
+  /// How a task repeats: its mark follows the time.
+  final TaskRepeat? repeat;
   final CalendarRegion region;
   final DateTime now;
   final void Function(Rect? anchor) onPressed;
@@ -532,6 +539,8 @@ class _TimeRow extends StatelessWidget {
                       tabular: true,
                     ),
                   ),
+                  if (repeat case final rule? when time != null)
+                    RepeatMark(rule: rule, color: ink),
                 ],
               ),
             ),

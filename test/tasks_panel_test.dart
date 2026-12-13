@@ -6,7 +6,10 @@ import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/data/local_store.dart';
 import 'package:kapy_notes/data/note_attachment.dart';
 import 'package:kapy_notes/data/notes_store.dart';
+import 'package:kapy_notes/data/task_board.dart';
+import 'package:kapy_notes/data/task_index.dart';
 import 'package:kapy_notes/data/task_library.dart';
+import 'package:kapy_notes/data/task_repeat.dart';
 import 'package:kapy_notes/sync/doc_store.dart';
 import 'package:kapy_notes/ui/editor/image_insertion.dart';
 import 'package:kapy_notes/ui/editor/task_details_editing.dart';
@@ -977,6 +980,124 @@ void main() {
       await tester.tap(add);
       await tester.pumpAndSettle();
       expect(noteBody(), 'Errands\n☐ Book flights\n☐ Pack');
+      await settle(tester);
+    });
+  });
+
+  group('repeating', () {
+    final tuesday = DateTime(2026, 11, 17);
+
+    /// Makes the first open task of the note repeat every Tuesday at 16:00,
+    /// with [ticks].
+    TaskItem repeatFirst({Map<String, int> ticks = const {}}) {
+      final item = tasks.read().open.firstWhere((i) => i.note.id == errandsId);
+      tasks.setWhen(
+        item,
+        TaskTime(tuesday, 16 * 60, alert: true),
+        repeat: TaskRepeat.weekly(tuesday),
+      );
+      final entry = tasks.index.byId(item.id)!;
+      tasks.index.update(entry.copyWith(ticks: ticks));
+      return tasks.read().open.firstWhere((i) => i.id == item.id);
+    }
+
+    testWidgets('the panel shows Repeat under When only for a task that '
+        'repeats, with Last done and Skip, and the row its mark', (
+      tester,
+    ) async {
+      await setUpTasks(tester, 'Errands\n☐ Send the report\n☐ Book flights');
+      final item = repeatFirst(
+        ticks: {
+          '2026-11-10': DateTime(2026, 11, 10, 16).millisecondsSinceEpoch,
+        },
+      );
+      await pumpScreen(tester);
+      expect(
+        find.descendant(of: rowOf(item.id), matching: find.byType(RepeatMark)),
+        findsOneWidget,
+      );
+      await tester.tap(nameIn(item.id, 'Send the report'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('task-repeat-row')), findsOneWidget);
+      expect(find.text('Every Tuesday'), findsOneWidget);
+      expect(find.text('Last done Tue 10 Nov'), findsOneWidget);
+      // The When row carries no mark: Repeat follows it.
+      expect(
+        find.descendant(
+          of: find.byType(TaskEditor),
+          matching: find.byType(RepeatMark),
+        ),
+        findsNothing,
+      );
+
+      await tester.tap(find.byKey(const ValueKey('task-skip')));
+      await tester.pumpAndSettle();
+      expect(tasks.index.byId(item.id)!.time.v!.day, DateTime(2026, 11, 24));
+      expect(find.text('Skipped to Tue 24 Nov'), findsOneWidget);
+      await tester.tap(find.text('Undo'));
+      await tester.pumpAndSettle();
+      expect(tasks.index.byId(item.id)!.time.v!.day, tuesday);
+      expect(tasks.index.byId(item.id)!.repeating, TaskRepeat.weekly(tuesday));
+
+      final other = tasks.read().open.firstWhere(
+        (i) => i.words == 'Book flights',
+      );
+      await tester.tap(nameIn(other.id, 'Book flights'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('task-repeat-row')), findsNothing);
+      await settle(tester);
+    });
+
+    testWidgets('the panel\'s box ticks through the one tick: the panel '
+        'stays, When shows the next date, and the toast says it with Undo', (
+      tester,
+    ) async {
+      await setUpTasks(tester, 'Errands\n☐ Send the report');
+      final item = repeatFirst();
+      await pumpScreen(tester);
+      await tester.tap(nameIn(item.id, 'Send the report'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('task-box')));
+      await tester.pumpAndSettle();
+      expect(find.text('Next: Tue 24 Nov'), findsOneWidget);
+      expect(noteBody(), 'Errands\n☐ Send the report');
+      expect(tasks.index.byId(item.id)!.time.v!.day, DateTime(2026, 11, 24));
+      await tester.tap(find.text('Undo'));
+      await tester.pumpAndSettle();
+      expect(tasks.index.byId(item.id)!.time.v!.day, tuesday);
+      await settle(tester);
+    });
+
+    testWidgets('golden: the Task panel with Repeat, dark', (tester) async {
+      await setUpTasks(
+        tester,
+        'Errands\n☐ Send the report\n  Numbers from Friday.',
+      );
+      final item = repeatFirst(
+        ticks: {
+          '2026-11-10': DateTime(2026, 11, 10, 16).millisecondsSinceEpoch,
+        },
+      );
+      await pumpScreen(tester);
+      await tester.tap(nameIn(item.id, 'Send the report'));
+      await tester.pumpAndSettle();
+      await expectLater(
+        find.byType(TaskEditor),
+        matchesGoldenFile('goldens/task_panel_repeat_dark.png'),
+      );
+      await settle(tester);
+    });
+
+    testWidgets('on a note shared to view only, Repeat reads without Skip', (
+      tester,
+    ) async {
+      await setUpTasks(tester, 'Errands\n☐ Send the report', editable: false);
+      final item = repeatFirst();
+      await pumpScreen(tester);
+      await tester.tap(nameIn(item.id, 'Send the report'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('task-repeat-row')), findsOneWidget);
+      expect(find.byKey(const ValueKey('task-skip')), findsNothing);
       await settle(tester);
     });
   });

@@ -11,9 +11,11 @@ import '../../data/note_attachment.dart';
 import '../../data/task_board.dart';
 import '../../data/task_details.dart';
 import '../../data/task_index.dart';
+import '../../data/task_repeat.dart';
 import '../../images/note_image_provider.dart';
 import '../editor/editor_context_menu.dart';
 import '../page_toolbar.dart';
+import '../reminders/reminder_notices.dart';
 import '../reminders/reminder_scope.dart';
 import '../reminders/reminder_time.dart';
 import '../reminders/task_time_row.dart';
@@ -23,6 +25,7 @@ import '../sheet_grabber.dart';
 import '../window_drag_area.dart';
 import 'task_marks.dart';
 import 'tasks_controller.dart';
+import 'repeat_actions.dart';
 
 /// What a task's sheet or panel does beyond writing its own fields, which
 /// the page answers: it knows the list, the note picker and the toasts.
@@ -364,8 +367,9 @@ class _TaskEditorState extends State<TaskEditor> {
     final item = widget.item;
     final tasks = widget.tasks;
     final time = item.entry.time.v;
+    final rule = item.entry.repeating;
     final editable = _editable;
-    void restore() => tasks.setTime(item, time);
+    void restore() => tasks.setWhen(item, time, repeat: rule);
     return Builder(
       builder: (row) => TaskTimeRow(
         time: time,
@@ -376,35 +380,156 @@ class _TaskEditorState extends State<TaskEditor> {
           _ => null,
         },
         off: ReminderScope.maybeOf(row)?.cantRemind ?? false,
-        onTap: !editable
-            ? null
-            : () => unawaited(
-                editTime(
-                  row,
-                  kind: WhenFor.task,
-                  now: tasks.now,
-                  current: time == null
-                      ? null
-                      : (day: time.day, minute: time.minute, alert: time.alert),
-                  set: (choice) {
-                    tasks.setTime(
-                      item,
-                      TaskTime(choice.day, choice.minute, alert: choice.alert),
-                    );
-                    return true;
-                  },
-                  clear: () => tasks.setTime(item, null),
-                  restore: restore,
-                ),
-              ),
+        onTap: !editable ? null : () => _openWhen(row),
         onClear: !editable || time == null
             ? null
             : () => removeTime(
                 Overlay.of(row, rootOverlay: true),
                 alert: time.alert,
+                repeats: rule != null,
                 clear: () => tasks.setTime(item, null),
                 restore: restore,
               ),
+      ),
+    );
+  }
+
+  /// Opens When for the task, at Repeat when [atRepeat].
+  void _openWhen(BuildContext row, {bool atRepeat = false}) {
+    final item = widget.item;
+    final tasks = widget.tasks;
+    final time = item.entry.time.v;
+    final rule = item.entry.repeating;
+    unawaited(
+      editTime(
+        row,
+        kind: WhenFor.task,
+        now: tasks.now,
+        current: time == null
+            ? null
+            : (day: time.day, minute: time.minute, alert: time.alert),
+        repeat: rule,
+        atRepeat: atRepeat,
+        set: (choice) {
+          tasks.setWhen(
+            item,
+            TaskTime(choice.day, choice.minute, alert: choice.alert),
+            repeat: choice.repeat,
+          );
+          return true;
+        },
+        clear: () => tasks.setTime(item, null),
+        restore: () => tasks.setWhen(item, time, repeat: rule),
+      ),
+    );
+  }
+
+  /// Repeat, under When, only for a task that repeats: the rule, "Last
+  /// done" under it once ticked, and Skip as a pill. The row opens When at
+  /// Repeat. A note shared to view only shows the rule alone.
+  Widget? _repeat() {
+    final item = widget.item;
+    final rule = item.entry.repeating;
+    if (rule == null) return null;
+    final palette = context.palette;
+    final phone = widget.phone;
+    final editable = _editable;
+    final taken = takenDays(item.entry.ticks);
+    final last = taken.isEmpty ? null : taken.last;
+    final canSkip = editable && item.entry.skipTo(widget.tasks.now()) != null;
+    final words = _style(
+      phone ? 15 : 13,
+      phone ? 20 : 18,
+      palette.textSecondary,
+    );
+    return Builder(
+      builder: (row) => Semantics(
+        button: editable,
+        label:
+            'Repeat, ${rule.short}${last == null ? '' : ', last done ${firstOnLabel(last)}'}',
+        hint: editable ? 'Changes how it repeats' : null,
+        child: InkWell(
+          key: const ValueKey('task-repeat-row'),
+          onTap: editable ? () => _openWhen(row, atRepeat: true) : null,
+          child: Container(
+            constraints: BoxConstraints(minHeight: phone ? 52 : 40),
+            padding: const EdgeInsets.symmetric(vertical: 6),
+            decoration: BoxDecoration(
+              border: Border(
+                bottom: BorderSide(
+                  color: palette.pageBorder,
+                  width: AppHairline.of(context),
+                ),
+              ),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Row(
+                  children: [
+                    KapyIcon(
+                      ReminderIcons.repeat,
+                      size: phone ? 20 : 16,
+                      color: palette.textSecondary,
+                    ),
+                    SizedBox(width: phone ? 12 : 10),
+                    ExcludeSemantics(child: Text('Repeat', style: words)),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: ExcludeSemantics(
+                        child: Text(
+                          rule.short,
+                          textAlign: TextAlign.right,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: _style(
+                            phone ? 15 : 13,
+                            phone ? 20 : 18,
+                            palette.textPrimary,
+                            FontWeight.w500,
+                          ),
+                        ),
+                      ),
+                    ),
+                    if (canSkip) ...[
+                      SizedBox(width: phone ? 10 : 8),
+                      _Pill(
+                        key: const ValueKey('task-skip'),
+                        label: 'Skip',
+                        phone: phone,
+                        onPressed: () => skipTask(row, widget.tasks, item),
+                      ),
+                    ],
+                    if (editable) ...[
+                      SizedBox(width: phone ? 6 : 4),
+                      KapyIcon(
+                        KapyIcons.chevronRightRounded,
+                        size: phone ? 16 : 13,
+                        color: palette.textTertiary,
+                      ),
+                    ],
+                  ],
+                ),
+                if (last != null)
+                  Padding(
+                    padding: EdgeInsets.only(left: phone ? 32 : 26),
+                    child: ExcludeSemantics(
+                      child: Text(
+                        'Last done ${firstOnLabel(last)}',
+                        key: const ValueKey('task-last-done'),
+                        style: _style(
+                          phone ? 13 : 12,
+                          phone ? 18 : 16,
+                          palette.textTertiary,
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -558,7 +683,7 @@ class _TaskEditorState extends State<TaskEditor> {
     final done = item.line.done;
     final editable = _editable;
     final tick = editable
-        ? () => unawaited(widget.tasks.setDone(item, done: !done))
+        ? () => unawaited(tickTask(context, widget.tasks, item, done: !done))
         : null;
     final size = widget.phone || !AppPlatform.hasPointer ? 44.0 : 28.0;
     return Semantics(
@@ -658,7 +783,7 @@ class _TaskEditorState extends State<TaskEditor> {
                 padding: const EdgeInsets.symmetric(horizontal: 20),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [_when(), _note()],
+                  children: [_when(), ?_repeat(), _note()],
                 ),
               ),
               Padding(
@@ -731,6 +856,7 @@ class _TaskEditorState extends State<TaskEditor> {
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         _when(),
+                        ?_repeat(),
                         _note(),
                         const SizedBox(height: 14),
                         _foot(),

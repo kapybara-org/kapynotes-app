@@ -15,6 +15,7 @@ import 'package:kapy_notes/core/permissions.dart';
 import 'package:kapy_notes/data/local_store.dart';
 import 'package:kapy_notes/data/task_board.dart';
 import 'package:kapy_notes/data/task_index.dart';
+import 'package:kapy_notes/data/task_repeat.dart';
 import 'package:kapy_notes/sync/key_store.dart';
 
 /// A keychain in memory, counting what it's asked.
@@ -348,6 +349,14 @@ class FakeCalendarTimes extends ChangeNotifier implements CalendarTimes {
     }
     notifyListeners();
     return true;
+  }
+
+  final List<(String, TaskRepeat?)> repeatWrites = [];
+
+  @override
+  bool setTaskWhen(TaskItem task, CalendarTime? time, TaskRepeat? repeat) {
+    repeatWrites.add((task.words, repeat));
+    return setTask(task, time);
   }
 
   @override
