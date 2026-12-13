@@ -1,14 +1,15 @@
-// Kapy AI over a narrow page on the Mac: the whole app in a window 400 and
-// 520 points wide, over notes kept in memory and a Kapy AI that answers from
-// the test and never from a model or the network.
+// Kapy AI over a narrow page on the Mac: the whole app in a window 400, 520
+// and 900 points wide, over notes kept in memory and a Kapy AI that answers
+// from the test and never from a model or the network.
 //
 //   flutter drive --driver test_driver/integration_test.dart \
 //     --target integration_test/kapy_ai_narrow_test.dart -d macos \
 //     --dart-define=KAPYNOTES_SYNC=false
 //
-// The panel opens over the note from the page's sparkle. It checks that the
-// panel sits inside the page with its margins, that nothing overflows, and
-// that Esc closes it after a click on its header. Each width is a screenshot
+// The panel opens from the page's sparkle. On a page too narrow for it as a
+// card, it takes the page's place and offers Back to the note; on a wider
+// one it sits inside the page with its margins. It checks that nothing
+// overflows, and that Esc closes it after a click on its header. Each width is a screenshot
 // in build/screenshots, for a person to look at.
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -49,7 +50,7 @@ void main() {
   const answer =
       'One task: send the deck this morning. The pricing page is due Friday.';
 
-  for (final width in [400.0, 520.0]) {
+  for (final width in [400.0, 520.0, 900.0]) {
     testWidgets('the panel over a page ${width.toInt()} wide', (tester) async {
       kapyAiAvailable = true;
       final ratio = tester.view.devicePixelRatio;
@@ -119,11 +120,17 @@ void main() {
       expect(tester.takeException(), isNull);
       final over = tester.getRect(panel);
       final page = tester.getRect(find.byType(KapyAiDock));
-      expect(
-        over.left >= page.left + 12 - 1 && over.right <= page.right - 12 + 1,
-        isTrue,
-        reason: 'the panel $over sits inside the page $page',
-      );
+      if (page.width < kapyAiFillsBelow) {
+        expect(over, page, reason: 'the panel takes the page $page');
+        expect(find.byTooltip('Back to note'), findsOneWidget);
+      } else {
+        expect(
+          over.left >= page.left + 12 - 1 && over.right <= page.right - 12 + 1,
+          isTrue,
+          reason: 'the panel $over sits inside the page $page',
+        );
+        expect(find.byTooltip('Back to note'), findsNothing);
+      }
       expect(find.textContaining(answer, findRichText: true), findsOneWidget);
       await screenshot('kapy-ai-narrow-${width.toInt()}-dark');
 

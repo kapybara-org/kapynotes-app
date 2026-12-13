@@ -2146,6 +2146,71 @@ void main() {
         );
       });
 
+      // KAPY-216: signed out, the empty panel offers Connect for the apps
+      // that answer without Pro, as a held question does.
+      testWidgets('signed out, a new chat offers Connect for the apps that '
+          'answer without Pro', (tester) async {
+        var managed = 0;
+        final ai = _LockedUpFront(
+          const KapyCloudLocked(signIn: true, upgrade: true),
+        );
+        ai.accountList = const [
+          KapyAccountState(
+            kind: KapyAccountKind.codex,
+            status: KapyAccountStatus.notConnected,
+          ),
+          KapyAccountState(
+            kind: KapyAccountKind.claudeCode,
+            status: KapyAccountStatus.notConnected,
+          ),
+        ];
+        final controller = KapyAiPanelController()..open();
+        addTearDown(controller.dispose);
+        await tester.pumpWidget(
+          _harness(
+            _panel(
+              ai,
+              controller,
+              onManage: () => managed++,
+              onSignIn: () {},
+              onUpgrade: () {},
+            ),
+          ),
+        );
+
+        final line = find.byKey(const ValueKey('kapy-ai-signed-out-line'));
+        expect(
+          tester.widget<Text>(line).data,
+          'Codex or Claude Code can answer without Pro. Connect one to ask '
+          'now.',
+        );
+        expect(find.text('Kapy AI Cloud is part of Pro'), findsOneWidget);
+        expect(
+          tester.getRect(line).bottom,
+          lessThan(
+            tester.getRect(find.byKey(const ValueKey('kapy-ai-notice'))).top,
+          ),
+        );
+        await tester.tap(find.byKey(const ValueKey('kapy-ai-connect')));
+        expect(managed, 1);
+
+        ai.set(
+          accounts: const [
+            KapyAccountState(
+              kind: KapyAccountKind.codex,
+              status: KapyAccountStatus.connected,
+            ),
+          ],
+        );
+        await tester.pump();
+        expect(
+          tester.widget<Text>(line).data,
+          'Codex can answer without Pro. Switch to it below.',
+          reason: 'nothing is asked yet, so not "this"',
+        );
+        expect(find.byKey(const ValueKey('kapy-ai-connect')), findsNothing);
+      });
+
       testWidgets('a way that can answer keeps the questions to start from', (
         tester,
       ) async {

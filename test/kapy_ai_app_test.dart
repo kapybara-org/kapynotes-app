@@ -760,6 +760,95 @@ void main() {
       expect(_panel, findsOneWidget);
     });
 
+    // KAPY-216: about 400 wide, a card over the page left a sliver of the
+    // note under it with its title cut. The panel takes the page's place
+    // there, and leads with Back to the note.
+    testWidgets('a page too narrow for the card has the panel in its place, '
+        'with Back to the note', (tester) async {
+      notes.create(body: 'Hand-typed rig list');
+      await _pump(
+        tester,
+        size: const Size(400, 700),
+        platform: TargetPlatform.linux,
+      );
+      await _toggleWithKeys(tester);
+
+      final overlay = find.byKey(const ValueKey('kapy-ai-overlay'));
+      expect(tester.getRect(overlay), tester.getRect(find.byType(KapyAiDock)));
+      expect(find.byType(PagePane).hitTestable(), findsNothing);
+      // The note stays mounted, so it keeps its state, but takes no keys
+      // while the panel is in its place.
+      final note = find.byType(NoteField, skipOffstage: false);
+      final noteState = tester.state(note);
+      final field = tester.widget<NoteField>(note);
+      field.focusNode.requestFocus();
+      await tester.pump();
+      expect(field.focusNode.hasFocus, isFalse);
+      final back = find.byKey(const ValueKey('kapy-ai-close'));
+      expect(
+        tester.getRect(back).left,
+        lessThan(
+          tester
+              .getRect(find.byKey(const ValueKey('kapy-ai-header-icon')))
+              .left,
+        ),
+      );
+      expect(find.byTooltip('Back to note'), findsOneWidget);
+
+      await tester.tap(back);
+      await tester.pumpAndSettle();
+      expect(_panel, findsNothing);
+      expect(find.byType(PagePane).hitTestable(), findsOneWidget);
+      expect(tester.state(find.byType(NoteField)), same(noteState));
+
+      await _pump(
+        tester,
+        size: const Size(800, 700),
+        platform: TargetPlatform.linux,
+      );
+      if (_panel.evaluate().isEmpty) await _toggleWithKeys(tester);
+      expect(
+        tester.getRect(overlay).width,
+        kapyAiPanelWidth,
+        reason: 'a card over a page that has room for it',
+      );
+      expect(find.byTooltip('Close'), findsWidgets);
+      expect(find.byTooltip('Back to note'), findsNothing);
+    });
+
+    // KAPY-216: the panel's header leads with Kapy AI's own icon, the one on
+    // the page's button.
+    testWidgets('the header shows the Kapy AI icon before its title', (
+      tester,
+    ) async {
+      notes.create(body: 'Trip budget');
+      await _pump(tester);
+      await tester.tap(_button);
+      await tester.pumpAndSettle();
+
+      final icon = find.descendant(
+        of: _panel,
+        matching: find.byKey(const ValueKey('kapy-ai-header-icon')),
+      );
+      expect(
+        tester.widget<KapyIcon>(icon).icon,
+        tester
+            .widget<KapyIcon>(
+              find.descendant(of: _button, matching: find.byType(KapyIcon)),
+            )
+            .icon,
+      );
+      final title = find.descendant(of: _panel, matching: find.text('Kapy AI'));
+      expect(
+        tester.getRect(icon).right,
+        lessThan(tester.getRect(title.first).left),
+      );
+      expect(
+        (tester.getCenter(icon).dy - tester.getCenter(title.first).dy).abs(),
+        lessThan(2),
+      );
+    });
+
     final notice = find.byKey(const ValueKey('toast-surface'));
 
     testWidgets('a notice centres on the page between the notes list and the '

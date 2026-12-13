@@ -1,5 +1,9 @@
 /// Numbers written as words, in English and Hindi, read as the figure they
-/// say: 'two hundred fifty' and 'दो सौ पचास' as 250.
+/// say: 'two hundred fifty', 'दो सौ पचास' and 'do sau pachaas' as 250.
+///
+/// Hindi typed in Latin letters is read for the words whose spelling people
+/// agree on: one to twenty, the tens, sau and hazaar. A number such as
+/// 'pachpan' has too many spellings to read, and stays prose.
 ///
 /// Only a run of words is read here; whether it counts is up to the caller,
 /// which takes one only where a currency word follows it, so a sentence that
@@ -46,14 +50,59 @@ class NumberWords {
     'छः': 6,
     'पन्द्रह': 15,
     'अठाईस': 28,
+    ..._romanHindi,
   };
 
-  static const Set<String> _hundreds = {'hundred', 'सौ'};
+  static const Map<String, int> _romanHindi = {
+    'ek': 1,
+    'do': 2,
+    'teen': 3,
+    'char': 4,
+    'chaar': 4,
+    'paanch': 5,
+    'panch': 5,
+    'chhah': 6,
+    'chhe': 6,
+    'saat': 7,
+    'aath': 8,
+    'nau': 9,
+    'das': 10,
+    'dus': 10,
+    'gyarah': 11,
+    'gyaarah': 11,
+    'barah': 12,
+    'baarah': 12,
+    'terah': 13,
+    'chaudah': 14,
+    'pandrah': 15,
+    'solah': 16,
+    'satrah': 17,
+    'atharah': 18,
+    'athaarah': 18,
+    'unnis': 19,
+    'unnees': 19,
+    'bees': 20,
+    'tees': 30,
+    'chalis': 40,
+    'chaalis': 40,
+    'chalees': 40,
+    'pachas': 50,
+    'pachaas': 50,
+    'saath': 60,
+    'sattar': 70,
+    'assi': 80,
+    'nabbe': 90,
+  };
+
+  static const Set<String> _hundreds = {'hundred', 'सौ', 'sau'};
 
   static const Map<String, int> _scales = {
     'thousand': 1000,
     'हज\u093Cार': 1000,
     'हजार': 1000,
+    'hazaar': 1000,
+    'hazar': 1000,
+    'hajar': 1000,
     'lakhs': 100000,
     'lakh': 100000,
     'lacs': 100000,
@@ -81,6 +130,13 @@ class NumberWords {
         '$word'
         r')*';
   }();
+
+  /// Whether [run] starts with 'hundred', 'thousand' or another scale, which
+  /// stands for one of it on its own.
+  static bool startsWithScale(String run) {
+    final first = run.toLowerCase().split(RegExp(r'[\s-]+')).first;
+    return _hundreds.contains(first) || _scales.containsKey(first);
+  }
 
   /// The number a run matched by [pattern] says, or null where its words do
   /// not make one, as in 'one two' or 'twenty and fifty'.

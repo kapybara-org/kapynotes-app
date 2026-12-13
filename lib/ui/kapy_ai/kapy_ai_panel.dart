@@ -182,6 +182,10 @@ const double kapyAiPanelWidth = 360;
 /// readable width, and lays over the page instead.
 const double kapyAiOverlayBelow = 1180;
 
+/// Below this page width the panel over the page would leave only a sliver
+/// of it, so it takes the page's place, with Back to the note.
+const double kapyAiFillsBelow = 2 * kapyAiPanelWidth;
+
 /// Kapy AI: the header, a chat or the chats, and the composer. The same in
 /// the panel beside the page, over it in a narrow window, and on a phone's
 /// sheet pulled up to full height.
@@ -1079,6 +1083,9 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
     }
     final docked = !widget.inSheet;
     final period = widget.controller.period != null;
+    // Over a narrow page it takes the page's place, and leads with the way
+    // back to the note.
+    final back = docked && SidePanelDock.fills(context);
     const button = (extent: 28.0, radius: 6.0);
     return SizedBox(
       height: docked ? 52 : 56,
@@ -1094,13 +1101,35 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
               : null,
         ),
         child: Padding(
-          padding: EdgeInsets.only(left: 16, right: docked ? 10 : 4),
+          padding: EdgeInsets.only(
+            left: back ? 10 : 16,
+            right: docked ? 10 : 4,
+          ),
           child: Row(
             children: [
+              if (back) ...[
+                KapyAiIconButton(
+                  key: const ValueKey('kapy-ai-close'),
+                  icon: KapyIcons.arrowBackRounded,
+                  tooltip: 'Back to note',
+                  extent: button.extent,
+                  radius: button.radius,
+                  onPressed: widget.onClose,
+                ),
+                const SizedBox(width: 6),
+              ],
+              KapyIcon(
+                KapyIcons.sparklesOutlined,
+                key: const ValueKey('kapy-ai-header-icon'),
+                size: docked ? 17 : 18,
+                color: palette.textPrimary,
+              ),
+              const SizedBox(width: 8),
               Expanded(
                 child: Text(
                   _chats ? 'Chats' : 'Kapy AI',
                   maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: docked
                       ? handTitle(
                           size: 17,
@@ -1157,7 +1186,7 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
                     ),
                   ),
                 )
-              else
+              else if (!back)
                 KapyAiIconButton(
                   key: const ValueKey('kapy-ai-close'),
                   icon: KapyIcons.closeRounded,
@@ -1672,6 +1701,7 @@ class KapyAiDock extends StatelessWidget {
       return SidePanelDock(
         beside: MediaQuery.sizeOf(context).width >= kapyAiOverlayBelow,
         width: kapyAiPanelWidth,
+        fillsBelow: kapyAiFillsBelow,
         overlayKey: const ValueKey('kapy-ai-overlay'),
         panel: panel,
         child: _PanelOpen(child: child),

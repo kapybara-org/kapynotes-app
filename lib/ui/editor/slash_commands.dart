@@ -48,7 +48,21 @@ class SlashCommandInvocation {
 
 final _slashQuery = RegExp(r'^[\p{L}\p{N} _-]*$', unicode: true);
 
-/// Finds a slash command only when `/` begins the current line.
+/// A list item's marker, written plain or in Markdown, after its indent.
+final _listMarker = RegExp(
+  r'^([ \t]*)(?:[☐☑•◦▪] |[-*+] (?:\[[ xX]\] )?|\d{1,9}[.)] )$',
+);
+
+/// Where the marker of the list item [slash] begins, when the `/` at [slash]
+/// is the first thing in that item, or null when it is not in one.
+int? slashListItemStart(String text, int slash) {
+  final lineStart = slash == 0 ? 0 : text.lastIndexOf('\n', slash - 1) + 1;
+  final marker = _listMarker.firstMatch(text.substring(lineStart, slash));
+  return marker == null ? null : lineStart + marker.group(1)!.length;
+}
+
+/// Finds a slash command only when `/` begins the current line, or the
+/// list item on it, as `☐ /` does.
 ///
 /// Division is the app's primary language, so a slash after any other
 /// character must remain an operator. Requiring the caret at the end of the
@@ -66,22 +80,30 @@ SlashCommandInvocation? slashCommandInvocation(TextEditingValue value) {
   final nextLine = value.text.indexOf('\n', lineStart);
   final lineEnd = nextLine < 0 ? value.text.length : nextLine;
   if (caret != lineEnd || lineStart >= lineEnd) return null;
-  if (value.text.codeUnitAt(lineStart) != 0x2F) return null;
+  var slash = lineStart;
+  if (value.text.codeUnitAt(slash) != 0x2F) {
+    slash = value.text.indexOf('/', lineStart);
+    if (slash < 0 ||
+        slash >= caret ||
+        slashListItemStart(value.text, slash) == null) {
+      return null;
+    }
+  }
 
-  final query = value.text.substring(lineStart + 1, caret);
+  final query = value.text.substring(slash + 1, caret);
   if (query.length > 48 || !_slashQuery.hasMatch(query)) return null;
   return SlashCommandInvocation(
-    range: TextRange(start: lineStart, end: caret),
+    range: TextRange(start: slash, end: caret),
     query: query,
   );
 }
 
 /// Plain GFM source for a simple table.
 ///
-/// [rows] counts visible content rows. Markdown's delimiter row is structural
-/// and is added in addition to them. The header cells are written empty: the
-/// editor shows what each is for in grey, which is never saved, so typing
-/// fills a header rather than adding to a label.
+/// [rows] counts the rows under the header, the ones the size picker shows.
+/// The header and Markdown's delimiter row come on top of them. The header
+/// cells are written empty: the editor shows what each is for in grey, which
+/// is never saved, so typing fills a header rather than adding to a label.
 String markdownTableTemplate({required int rows, required int columns}) {
   final rowCount = rows.clamp(1, 6);
   final columnCount = columns.clamp(1, 6);
@@ -90,7 +112,7 @@ String markdownTableTemplate({required int rows, required int columns}) {
   return [
     row(List.filled(columnCount, '')),
     row(List.filled(columnCount, '---')),
-    for (var index = 1; index < rowCount; index++)
+    for (var index = 0; index < rowCount; index++)
       row(List.filled(columnCount, '')),
   ].join('\n');
 }
