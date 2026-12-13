@@ -1087,6 +1087,9 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
     }
     final docked = !widget.inSheet;
     final period = widget.controller.period != null;
+    // Over the whole page of a narrow window it leads with the way back to
+    // the note, in place of the ×.
+    final back = docked && SidePanelDock.fills(context);
     const button = (extent: 28.0, radius: 6.0);
     return SizedBox(
       height: docked ? 52 : 56,
@@ -1103,9 +1106,23 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
               : null,
         ),
         child: Padding(
-          padding: EdgeInsets.only(left: 16, right: docked ? 10 : 4),
+          padding: EdgeInsets.only(
+            left: back ? 10 : 16,
+            right: docked ? 10 : 4,
+          ),
           child: Row(
             children: [
+              if (back) ...[
+                KapyAiIconButton(
+                  key: const ValueKey('kapy-ai-close'),
+                  icon: KapyIcons.arrowBackRounded,
+                  tooltip: 'Back to note',
+                  extent: button.extent,
+                  radius: button.radius,
+                  onPressed: widget.onClose,
+                ),
+                const SizedBox(width: 6),
+              ],
               // The pane says whose it is with the toolbar button's mark.
               if (docked) ...[
                 KapyIcon(
@@ -1176,7 +1193,7 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
                     ),
                   ),
                 )
-              else
+              else if (!back)
                 KapyAiIconButton(
                   key: const ValueKey('kapy-ai-close'),
                   icon: KapyIcons.closeRounded,
@@ -1711,7 +1728,7 @@ class KapyAiDock extends StatelessWidget {
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: Listenable.merge([controller, kapyAi]),
     builder: (context, _) {
-      if (!controller.isOpen || !kapyAi.enabled) return child;
+      final open = controller.isOpen && kapyAi.enabled;
       final beside = MediaQuery.sizeOf(context).width >= kapyAiOverlayBelow;
       return LayoutBuilder(
         builder: (context, box) => SidePanelDock(
@@ -1720,8 +1737,8 @@ class KapyAiDock extends StatelessWidget {
               ? double.infinity
               : kapyAiPanelWidth,
           overlayKey: const ValueKey('kapy-ai-overlay'),
-          panel: panel,
-          child: _PanelOpen(child: child),
+          panel: open ? panel : null,
+          child: open ? _PanelOpen(child: child) : child,
         ),
       );
     },

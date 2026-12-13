@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../core/theme.dart';
 import '../core/toast.dart';
 import 'context_menu.dart';
+import 'glass_motion.dart';
 import 'window_pane.dart';
 
 /// The rail with the notes list, in one pane inset from the window's edges,
@@ -59,7 +60,8 @@ class SplitView extends StatefulWidget {
   State<SplitView> createState() => _SplitViewState();
 }
 
-class _SplitViewState extends State<SplitView> {
+class _SplitViewState extends State<SplitView>
+    with SingleTickerProviderStateMixin {
   /// The least of the body the sidebar leaves beside it.
   static const double _minBodyWidth = 320;
 
@@ -79,9 +81,53 @@ class _SplitViewState extends State<SplitView> {
 
   bool get _dragging => _dragWidth != null;
 
+  /// How far open the notes list is: it springs open and shut as glass
+  /// does (glass-motion.md), beside the page or over it.
+  late final _open = GlassSpring(
+    GlassMotion.morph,
+    value: widget.sidebarVisible ? 1 : 0,
+  );
+
+  /// Reduce Motion's fade of the list as it comes, 0 to 1.
+  double _fade = 1;
+
+  late final _springs = GlassSpringTicker(this, (seconds) {
+    if (_fade < 1) {
+      _fade = math.min(
+        1,
+        _fade + seconds / (GlassMotion.fade.inMicroseconds / 1e6),
+      );
+    }
+    setState(() {});
+  })..keepAwake = () => _fade < 1;
+
+  /// Whether the window has just come: the list takes its place at once.
+  bool _settling = true;
+
+  @override
+  void initState() {
+    super.initState();
+    GlassMotion.afterFirstFrames(() => _settling = false);
+    _springs.springs.add(_open);
+  }
+
   @override
   void didUpdateWidget(SplitView oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (widget.sidebarVisible != oldWidget.sidebarVisible) {
+      final to = widget.sidebarVisible ? 1.0 : 0.0;
+      if (_settling) {
+        _open.snap(to);
+      } else {
+        if (GlassMotion.still(context)) {
+          _open.snap(to);
+          if (widget.sidebarVisible) _fade = 0;
+        } else {
+          _open.target = to;
+        }
+        _springs.wake();
+      }
+    }
     if (!widget.overlay || !widget.sidebarVisible) return;
     if (oldWidget.overlay && oldWidget.sidebarVisible) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -91,6 +137,7 @@ class _SplitViewState extends State<SplitView> {
 
   @override
   void dispose() {
+    _springs.dispose();
     _overlayFocus.dispose();
     super.dispose();
   }
@@ -127,27 +174,31 @@ class _SplitViewState extends State<SplitView> {
         final width = clamped(_dragWidth ?? widget.sidebarWidth);
         final shown = widget.sidebarVisible;
         final beside = shown && !overlay;
+        // Over the page it may pass its mark a little; beside, where the
+        // page gives way to it, it stops there.
+        final open = overlay
+            ? math.max(0.0, _open.value)
+            : _open.value.clamp(0.0, 1.0);
         final listHeight = math.max(
           constraints.maxHeight - 2 * inset,
           SplitView.minSidebarHeight,
         );
-        // Slides open and shut beside the page, but comes and goes at once
-        // over it, and with the room for it, rather than squeezing the page.
-        final slide = overlay || _dragging
-            ? Duration.zero
-            : const Duration(milliseconds: 160);
-        const curve = Curves.easeOutCubic;
-        final paneEnd = inset + widget.railWidth + (beside ? width : 0);
+        final paneEnd =
+            inset +
+            widget.railWidth +
+            (overlay || _dragging && !beside
+                ? 0
+                : _dragging
+                ? width
+                : width * open);
 
         Widget pane = WindowPane(
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               SizedBox(width: widget.railWidth, child: widget.rail),
-              AnimatedContainer(
-                duration: slide,
-                curve: curve,
-                width: shown ? width : 0,
+              SizedBox(
+                width: _dragging ? width : width * open,
                 child: ExcludeFocus(
                   excluding: !shown,
                   child: ClipRect(
@@ -157,9 +208,12 @@ class _SplitViewState extends State<SplitView> {
                       maxWidth: width,
                       minHeight: listHeight,
                       maxHeight: listHeight,
-                      child: overlay && !shown
+                      child: overlay && !shown && open == 0
                           ? const SizedBox.shrink()
-                          : widget.sidebar,
+                          : GlassFade(
+                              opacity: Curves.easeOut.transform(_fade),
+                              child: widget.sidebar,
+                            ),
                     ),
                   ),
                 ),
@@ -181,9 +235,7 @@ class _SplitViewState extends State<SplitView> {
         return Stack(
           children: [
             Positioned.fill(
-              child: AnimatedPadding(
-                duration: slide,
-                curve: curve,
+              child: Padding(
                 padding: EdgeInsets.only(left: paneEnd),
                 child: ExcludeFocus(
                   excluding: overlay && shown,

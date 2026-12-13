@@ -16,6 +16,7 @@ import 'chrome_capsule.dart';
 import 'compact_icon_button.dart';
 import 'context_menu.dart';
 import 'floating_glass.dart';
+import 'glass_motion.dart';
 import 'notes_grouping.dart';
 import 'sheet_grabber.dart';
 import 'sidebar_timestamp.dart';
@@ -998,8 +999,6 @@ class DayNavigator extends StatefulWidget {
 
   static const Duration openDelay = Duration(milliseconds: 120);
   static const Duration closeDelay = Duration(milliseconds: 400);
-  static const Duration grow = Duration(milliseconds: 220);
-  static const Duration shrink = Duration(milliseconds: 180);
 
   @override
   State<DayNavigator> createState() => _DayNavigatorState();
@@ -1294,24 +1293,24 @@ class _DayNavigatorState extends State<DayNavigator> {
             key: const ValueKey('rest'),
             child: inline ? inlineDay() : restRow(),
           );
-    // With less motion it changes at once: AnimatedSize can't run at zero.
+    // The capsule's glass springs open and shut round it (ChromeCapsule),
+    // showing it only within itself, while the face crossfades; the face
+    // going out hangs where it was rather than holding the capsule's size.
+    // With less motion the capsule fades the new face in itself.
     final grown = still
         ? face
-        : AnimatedSize(
-            duration: _open ? DayNavigator.grow : DayNavigator.shrink,
-            reverseDuration: DayNavigator.shrink,
-            curve: _open ? Curves.easeOutBack : Curves.easeInCubic,
-            alignment: Alignment.centerRight,
-            clipBehavior: Clip.hardEdge,
-            child: AnimatedSwitcher(
-              duration: _open ? DayNavigator.grow : DayNavigator.shrink,
-              layoutBuilder: (current, previous) => Stack(
-                alignment: Alignment.centerRight,
-                clipBehavior: Clip.none,
-                children: [...previous, ?current],
-              ),
-              child: face,
+        : AnimatedSwitcher(
+            duration: GlassMotion.fade,
+            layoutBuilder: (current, previous) => Stack(
+              alignment: Alignment.centerRight,
+              clipBehavior: Clip.none,
+              children: [
+                for (final face in previous)
+                  Positioned(top: 0, bottom: 0, right: 0, child: face),
+                ?current,
+              ],
             ),
+            child: face,
           );
     final capsule = inline
         ? grown

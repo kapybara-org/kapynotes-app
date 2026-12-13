@@ -112,19 +112,21 @@ void main() {
             (widget.decoration! as BoxDecoration).color != null,
       ),
     );
-    expect(chip('t0'), findsOneWidget);
-    final fill = tester.getRect(chip('t0'));
+    // The open tab's pill is the glass that travels between tabs.
+    final lens = find.byKey(const ValueKey('note-tab-lens'));
+    final fill = tester.getRect(lens);
     expect(fill.height, 28);
     expect(fill.center.dy, row.center.dy);
+    expect(fill.left, tester.getRect(tab('t0')).left);
     expect(fill.width, tester.getSize(tab('t0')).width);
     final decoration =
-        tester.widget<Container>(chip('t0')).decoration! as BoxDecoration;
+        tester.widget<Container>(lens).decoration! as BoxDecoration;
     expect(
       decoration.color,
       KapyTheme.dark().extension<CalcPalette>()!.controlBackground,
     );
     expect(decoration.borderRadius, BorderRadius.circular(14));
-    for (final id in ['t1', 't2']) {
+    for (final id in ['t0', 't1', 't2']) {
       expect(chip(id), findsNothing);
     }
   });
@@ -309,7 +311,9 @@ void main() {
     );
     expect(made, 2);
     Focus.of(
-      tester.element(find.descendant(of: plus, matching: find.byType(KapyIcon))),
+      tester.element(
+        find.descendant(of: plus, matching: find.byType(KapyIcon)),
+      ),
     ).requestFocus();
     await tester.pump();
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
@@ -1210,8 +1214,10 @@ void main() {
         expect(moves, hasLength(2), reason: 'the first has nowhere left');
 
         Focus.of(
-      tester.element(find.descendant(of: plus, matching: find.byType(KapyIcon))),
-    ).requestFocus();
+          tester.element(
+            find.descendant(of: plus, matching: find.byType(KapyIcon)),
+          ),
+        ).requestFocus();
         await tester.pump();
         await press(LogicalKeyboardKey.arrowRight);
         expect(moves, hasLength(2), reason: 'only a focused tab moves');

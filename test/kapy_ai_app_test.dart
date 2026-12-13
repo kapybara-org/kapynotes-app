@@ -752,8 +752,8 @@ void main() {
 
     for (final sidebar in [false, true]) {
       testWidgets('where it would leave the page a strip, it takes the whole '
-          "page, and Close is the way back (${sidebar ? 'with' : 'no'} notes "
-          'list)', (tester) async {
+          'page, leads with Back to note in place of ×, and Esc closes it '
+          "too (${sidebar ? 'with' : 'no'} notes list)", (tester) async {
         notes.create(body: 'Trip budget');
         for (final width in [400.0, 520.0, 700.0]) {
           await _pump(tester, size: Size(width, 700), sidebar: sidebar);
@@ -769,6 +769,15 @@ void main() {
             reason: 'over the whole page at $width',
           );
           expect(overlay.left - dock.left, lessThan(16), reason: 'at $width');
+          expect(find.byTooltip('Back to note'), findsOneWidget);
+          expect(find.byTooltip('Close'), findsNothing, reason: 'at $width');
+          expect(
+            tester.getRect(find.byKey(const ValueKey('kapy-ai-close'))).right,
+            lessThan(
+              tester.getRect(find.byKey(const ValueKey('kapy-ai-mark'))).left,
+            ),
+            reason: 'it leads, at $width',
+          );
           // What a new chat says reads as it does in the pane, centred.
           final suggestion = tester.getRect(find.byType(KapySuggestion).first);
           expect(
@@ -785,11 +794,19 @@ void main() {
         await tester.tap(find.byKey(const ValueKey('kapy-ai-close')).first);
         await tester.pumpAndSettle();
         expect(_panel, findsNothing);
+
+        await _toggleWithKeys(tester);
+        expect(_panel, findsOneWidget);
+        await tester.tap(find.byKey(const ValueKey('kapy-ai-field')));
+        await tester.pump();
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+        expect(_panel, findsNothing, reason: 'Esc closes it');
       });
     }
 
     testWidgets('over a page wide enough to read beside it, it keeps its '
-        'own width', (tester) async {
+        'own width, and its ×', (tester) async {
       notes.create(body: 'Trip budget');
       await _pump(tester, size: const Size(1100, 760));
       await tester.tap(_button);
@@ -800,6 +817,8 @@ void main() {
         tester.getRect(find.byKey(const ValueKey('kapy-ai-overlay'))).width,
         kapyAiPanelWidth - WindowPane.inset,
       );
+      expect(find.byTooltip('Close'), findsOneWidget);
+      expect(find.byTooltip('Back to note'), findsNothing);
     });
 
     testWidgets("the pane's header leads with the toolbar button's mark, "
