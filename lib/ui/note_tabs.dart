@@ -269,17 +269,19 @@ class _NoteTabRowState extends State<NoteTabRow> {
         alignment: Alignment.centerLeft,
         widthFactor: 1,
         heightFactor: 1,
-        child: _FoldedTabs(
-          open: tabs.firstWhere(
-            (tab) => tab.id == activeId,
-            orElse: () => tabs.first,
+        child: FadesUnder(
+          child: _FoldedTabs(
+            open: tabs.firstWhere(
+              (tab) => tab.id == activeId,
+              orElse: () => tabs.first,
+            ),
+            tabs: tabs,
+            onSelect: widget.onSelect,
+            onClose: widget.onClose,
+            onCloseOthers: activeId == null
+                ? null
+                : () => widget.onCloseOthers(activeId),
           ),
-          tabs: tabs,
-          onSelect: widget.onSelect,
-          onClose: widget.onClose,
-          onCloseOthers: activeId == null
-              ? null
-              : () => widget.onCloseOthers(activeId),
         ),
       );
     }
@@ -532,124 +534,128 @@ class _NoteTabRowState extends State<NoteTabRow> {
                   alignment: Alignment.centerLeft,
                   constrainedAxis: Axis.vertical,
                   clipBehavior: Clip.hardEdge,
-                  child: ChromeCapsule(
-                    padding: EdgeInsets.zero,
-                    child: Stack(
-                      children: [
-                        Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: NoteTabRow._inset,
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              for (final (index, tab) in shown.indexed) ...[
-                                if (index > 0)
-                                  const SizedBox(width: NoteTabRow._gap),
-                                _TabChip(
-                                  key: ValueKey('note-tab-${tab.id}'),
-                                  tab: tab,
-                                  labelWidth: label(tab),
-                                  short: short,
-                                  cut:
-                                      titles[tab.id]! >
-                                      NoteTabRow.maxLabelWidth,
-                                  active: tab.id == widget.activeId,
-                                  onSelect: () => widget.onSelect(tab.id),
-                                  onClose: () => widget.onClose(tab.id),
-                                  onCloseOthers: () =>
-                                      widget.onCloseOthers(tab.id),
-                                  closeShortcut: tab.id == widget.activeId
-                                      ? widget.closeShortcut
-                                      : null,
-                                  onPin: switch ((tab.pinned, widget.onPin)) {
-                                    (final pinned?, final onPin?) =>
-                                      () => onPin(tab.id, pin: !pinned),
-                                    _ => null,
-                                  },
-                                  onOpenToSide:
-                                      tab.noteId != null &&
-                                          tab.id != widget.activeId &&
-                                          widget.onOpenToSide != null
-                                      ? () => widget.onOpenToSide!(tab.id)
-                                      : null,
-                                  noteMenu: widget.noteMenu,
-                                  drag: onMove == null ? null : _TabDrag(tab),
-                                  dragging: _dragging,
-                                  dragBounds: _bounds,
-                                  pointer: _pointer,
-                                  onDragStart: (grab, pointer) => setState(() {
-                                    _grab = grab;
-                                    _pointer.value = pointer;
-                                    _dragging = true;
-                                  }),
-                                  onDragEnd: () => setState(() {
-                                    _dragging = false;
-                                    _mark = null;
-                                  }),
-                                  onMoveLeft:
-                                      onMove != null && index > placeOf(tab).low
-                                      ? () => moveBy(tab, -1)
-                                      : null,
-                                  onMoveRight:
-                                      onMove != null &&
-                                          index < placeOf(tab).high
-                                      ? () => moveBy(tab, 1)
-                                      : null,
-                                ),
-                              ],
-                              if (folded.isNotEmpty) ...[
-                                const SizedBox(width: NoteTabRow._gap),
-                                Center(
-                                  child: _MoreButton(
-                                    folded: folded,
-                                    onSelect: widget.onSelect,
-                                    onClose: widget.onClose,
-                                    onCloseOthers: switch (widget.activeId) {
-                                      final id? => () => widget.onCloseOthers(
-                                        id,
-                                      ),
-                                      null => null,
+                  child: FadesUnder(
+                    child: ChromeCapsule(
+                      padding: EdgeInsets.zero,
+                      child: Stack(
+                        children: [
+                          Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: NoteTabRow._inset,
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                for (final (index, tab) in shown.indexed) ...[
+                                  if (index > 0)
+                                    const SizedBox(width: NoteTabRow._gap),
+                                  _TabChip(
+                                    key: ValueKey('note-tab-${tab.id}'),
+                                    tab: tab,
+                                    labelWidth: label(tab),
+                                    short: short,
+                                    cut:
+                                        titles[tab.id]! >
+                                        NoteTabRow.maxLabelWidth,
+                                    active: tab.id == widget.activeId,
+                                    onSelect: () => widget.onSelect(tab.id),
+                                    onClose: () => widget.onClose(tab.id),
+                                    onCloseOthers: () =>
+                                        widget.onCloseOthers(tab.id),
+                                    closeShortcut: tab.id == widget.activeId
+                                        ? widget.closeShortcut
+                                        : null,
+                                    onPin: switch ((tab.pinned, widget.onPin)) {
+                                      (final pinned?, final onPin?) =>
+                                        () => onPin(tab.id, pin: !pinned),
+                                      _ => null,
                                     },
+                                    onOpenToSide:
+                                        tab.noteId != null &&
+                                            tab.id != widget.activeId &&
+                                            widget.onOpenToSide != null
+                                        ? () => widget.onOpenToSide!(tab.id)
+                                        : null,
+                                    noteMenu: widget.noteMenu,
+                                    drag: onMove == null ? null : _TabDrag(tab),
+                                    dragging: _dragging,
+                                    dragBounds: _bounds,
+                                    pointer: _pointer,
+                                    onDragStart: (grab, pointer) =>
+                                        setState(() {
+                                          _grab = grab;
+                                          _pointer.value = pointer;
+                                          _dragging = true;
+                                        }),
+                                    onDragEnd: () => setState(() {
+                                      _dragging = false;
+                                      _mark = null;
+                                    }),
+                                    onMoveLeft:
+                                        onMove != null &&
+                                            index > placeOf(tab).low
+                                        ? () => moveBy(tab, -1)
+                                        : null,
+                                    onMoveRight:
+                                        onMove != null &&
+                                            index < placeOf(tab).high
+                                        ? () => moveBy(tab, 1)
+                                        : null,
                                   ),
-                                ),
-                              ],
-                              if (onNew != null) ...[
-                                const Center(child: CapsuleDivider()),
-                                Center(
-                                  child: CapsuleButton(
-                                    key: const ValueKey('note-tabs-new'),
-                                    tooltip: [
-                                      _newTabLabel,
-                                      ?widget.newShortcut,
-                                    ].join('  '),
-                                    icon: KapyIcons.addRounded,
-                                    onPressed: onNew,
+                                ],
+                                if (folded.isNotEmpty) ...[
+                                  const SizedBox(width: NoteTabRow._gap),
+                                  Center(
+                                    child: _MoreButton(
+                                      folded: folded,
+                                      onSelect: widget.onSelect,
+                                      onClose: widget.onClose,
+                                      onCloseOthers: switch (widget.activeId) {
+                                        final id? => () => widget.onCloseOthers(
+                                          id,
+                                        ),
+                                        null => null,
+                                      },
+                                    ),
                                   ),
-                                ),
+                                ],
+                                if (onNew != null) ...[
+                                  const Center(child: CapsuleDivider()),
+                                  Center(
+                                    child: CapsuleButton(
+                                      key: const ValueKey('note-tabs-new'),
+                                      tooltip: [
+                                        _newTabLabel,
+                                        ?widget.newShortcut,
+                                      ].join('  '),
+                                      icon: KapyIcons.addRounded,
+                                      onPressed: onNew,
+                                    ),
+                                  ),
+                                ],
                               ],
-                            ],
+                            ),
                           ),
-                        ),
-                        if (_mark case final mark?)
-                          Positioned(
-                            key: const ValueKey('tab-drop-mark'),
-                            left: mark - 1,
-                            top: 0,
-                            bottom: 0,
-                            width: 2,
-                            child: Center(
-                              child: Container(
-                                height: 18,
-                                decoration: BoxDecoration(
-                                  color: palette.selectedBorder,
-                                  borderRadius: BorderRadius.circular(1),
+                          if (_mark case final mark?)
+                            Positioned(
+                              key: const ValueKey('tab-drop-mark'),
+                              left: mark - 1,
+                              top: 0,
+                              bottom: 0,
+                              width: 2,
+                              child: Center(
+                                child: Container(
+                                  height: 18,
+                                  decoration: BoxDecoration(
+                                    color: palette.selectedBorder,
+                                    borderRadius: BorderRadius.circular(1),
+                                  ),
                                 ),
                               ),
                             ),
-                          ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
                 ),

@@ -598,12 +598,141 @@ class RenderFirstFit extends RenderBox
       child?.getMaxIntrinsicHeight(width) ?? 0;
 }
 
-/// Sent up as what [HoldsShutWidth] holds grows open or shuts: the day
-/// navigator opening in the actions' capsule.
+/// Sent up as something in the row grows open or shuts: the day
+/// navigator, which hangs out over what sits before it.
 class GrowsOpen extends Notification {
-  const GrowsOpen(this.open);
+  const GrowsOpen(this.open, {this.cover});
 
   final bool open;
+
+  /// What it covers now, read each frame while it is open.
+  final RenderObject? Function()? cover;
+}
+
+/// Fades out each [FadesUnder] below it that what grows open covers or
+/// touches, so no half control shows at its edge, and brings it back as it
+/// shuts.
+class FadesUnderCover extends StatefulWidget {
+  const FadesUnderCover({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  State<FadesUnderCover> createState() => _FadesUnderCoverState();
+}
+
+class _FadesUnderCoverState extends State<FadesUnderCover> {
+  final _faders = <_FadesUnderState>{};
+  RenderObject? Function()? _cover;
+  bool _watching = false;
+
+  static Rect? _rect(RenderObject? box) =>
+      box is RenderBox && box.attached && box.hasSize
+      ? MatrixUtils.transformRect(
+          box.getTransformTo(null),
+          Offset.zero & box.size,
+        )
+      : null;
+
+  void _look() {
+    final cover = _rect(_cover?.call())?.inflate(_FadesUnderState.touch);
+    for (final fader in _faders) {
+      final mine = cover == null
+          ? null
+          : _rect(fader.context.findRenderObject());
+      fader.hidden = mine != null && mine.overlaps(cover!);
+    }
+  }
+
+  void _watch() {
+    if (_watching) return;
+    _watching = true;
+    void frame(Duration _) {
+      if (!mounted || _cover == null) {
+        _watching = false;
+        return;
+      }
+      _look();
+      SchedulerBinding.instance.addPostFrameCallback(frame);
+    }
+
+    SchedulerBinding.instance.addPostFrameCallback(frame);
+  }
+
+  @override
+  Widget build(BuildContext context) => NotificationListener<GrowsOpen>(
+    onNotification: (note) {
+      _cover = note.open ? note.cover : null;
+      if (_cover == null) {
+        _look();
+      } else {
+        _watch();
+      }
+      return false;
+    },
+    child: _FadeScope(state: this, child: widget.child),
+  );
+}
+
+class _FadeScope extends InheritedWidget {
+  const _FadeScope({required this.state, required super.child});
+
+  final _FadesUnderCoverState state;
+
+  @override
+  bool updateShouldNotify(_FadeScope oldWidget) => state != oldWidget.state;
+}
+
+/// A control in the row that fades out, and takes no clicks, while what
+/// grows open in a [FadesUnderCover] covers or touches it.
+class FadesUnder extends StatefulWidget {
+  const FadesUnder({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  State<FadesUnder> createState() => _FadesUnderState();
+}
+
+class _FadesUnderState extends State<FadesUnder> {
+  /// How near counts as touching.
+  static const double touch = 8;
+
+  _FadesUnderCoverState? _scope;
+  bool _hidden = false;
+
+  set hidden(bool value) {
+    if (value != _hidden) setState(() => _hidden = value);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final scope = context
+        .dependOnInheritedWidgetOfExactType<_FadeScope>()
+        ?.state;
+    if (scope == _scope) return;
+    _scope?._faders.remove(this);
+    _scope = scope?.._faders.add(this);
+  }
+
+  @override
+  void dispose() {
+    _scope?._faders.remove(this);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => IgnorePointer(
+    ignoring: _hidden,
+    child: AnimatedOpacity(
+      opacity: _hidden ? 0 : 1,
+      duration: MediaQuery.disableAnimationsOf(context)
+          ? Duration.zero
+          : const Duration(milliseconds: 120),
+      child: widget.child,
+    ),
+  );
 }
 
 /// Keeps the width [child] had shut while something inside it grows open,
@@ -625,7 +754,7 @@ class _HoldsShutWidthState extends State<HoldsShutWidth> {
   Widget build(BuildContext context) => NotificationListener<GrowsOpen>(
     onNotification: (note) {
       if (note.open != _open) setState(() => _open = note.open);
-      return true;
+      return false;
     },
     child: _HoldWidth(open: _open, child: widget.child),
   );
@@ -647,8 +776,7 @@ class _HoldWidth extends SingleChildRenderObjectWidget {
   ) => renderObject.open = open;
 }
 
-class _RenderHoldWidth extends RenderBox
-    with RenderObjectWithChildMixin<RenderBox> {
+class _RenderHoldWidth extends RenderProxyBox {
   _RenderHoldWidth(this._open);
 
   bool _open;

@@ -296,4 +296,45 @@ void main() {
     expect(selected, ['books']);
     semantics.dispose();
   });
+
+  testWidgets('a capsule held while something grows open in it lets go once '
+      'that shuts, and follows its content again', (tester) async {
+    final grows = GlobalKey();
+    var width = 100.0;
+    late StateSetter set;
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: Align(
+          alignment: Alignment.topRight,
+          child: StatefulBuilder(
+            builder: (context, setState) {
+              set = setState;
+              return HoldsShutWidth(
+                child: SizedBox(key: grows, width: width, height: 20),
+              );
+            },
+          ),
+        ),
+      ),
+    );
+    final held = find.byType(HoldsShutWidth);
+    double heldWidth() => tester.getSize(held).width;
+    expect(heldWidth(), 100);
+
+    const GrowsOpen(true).dispatch(grows.currentContext);
+    set(() => width = 160);
+    await tester.pump();
+    expect(heldWidth(), 100, reason: 'held while open');
+    expect(tester.getRect(find.byKey(grows)).left, 800 - 160);
+
+    const GrowsOpen(false).dispatch(grows.currentContext);
+    await tester.pump();
+    expect(heldWidth(), 100, reason: 'held while it shrinks back');
+    set(() => width = 100);
+    await tester.pump();
+    set(() => width = 140);
+    await tester.pump();
+    expect(heldWidth(), 140);
+  });
 }

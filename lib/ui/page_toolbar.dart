@@ -199,140 +199,150 @@ class PageToolbar extends StatelessWidget {
           const Positioned.fill(
             child: WindowDragArea(child: SizedBox.expand()),
           ),
-          LayoutBuilder(
-            builder: (context, constraints) {
-              final width = constraints.maxWidth;
-              // New takes its room before the path decides what fits.
-              final pathWidth =
-                  width - (create == null ? 0 : CapsuleButton.width + 2);
-              final right =
-                  inset +
-                  (SidePanelDock.besideOf(context)
-                      ? 0
-                      : WindowChrome.captionWidth);
-              // What the right end may take: all the row past the way back
-              // to the list, less the room the tabs keep at each stage.
-              final trailingRoom = math.max(
-                0.0,
-                width -
-                    inset -
-                    right -
-                    16 -
-                    (listVisible
+          // What the open day navigator covers fades out beneath it.
+          FadesUnderCover(
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final width = constraints.maxWidth;
+                // New takes its room before the path decides what fits.
+                final pathWidth =
+                    width - (create == null ? 0 : CapsuleButton.width + 2);
+                final right =
+                    inset +
+                    (SidePanelDock.besideOf(context)
                         ? 0
-                        : 12 +
-                              CapsuleButton.width +
-                              (create == null ? 0 : CapsuleButton.width + 2) +
-                              8),
-              );
-              return Padding(
-                padding: EdgeInsets.only(left: inset, right: right),
-                child: Row(
-                  children: [
-                    if (!listVisible) ...[
-                      ChromeCapsule(
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            CapsuleButton(
-                              key: const ValueKey('page-show-list'),
-                              tooltip: [
-                                'Show notes',
-                                ?showListShortcut,
-                              ].join('  '),
-                              icon: KapyIcons.menuOpenRounded,
-                              onPressed: onShowList,
+                        : WindowChrome.captionWidth);
+                // What the right end may take: all the row past the way back
+                // to the list, less the room the tabs keep at each stage.
+                final trailingRoom = math.max(
+                  0.0,
+                  width -
+                      inset -
+                      right -
+                      16 -
+                      (listVisible
+                          ? 0
+                          : 12 +
+                                CapsuleButton.width +
+                                (create == null ? 0 : CapsuleButton.width + 2) +
+                                8),
+                );
+                return Padding(
+                  padding: EdgeInsets.only(left: inset, right: right),
+                  child: Row(
+                    children: [
+                      if (!listVisible) ...[
+                        FadesUnder(
+                          child: ChromeCapsule(
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                CapsuleButton(
+                                  key: const ValueKey('page-show-list'),
+                                  tooltip: [
+                                    'Show notes',
+                                    ?showListShortcut,
+                                  ].join('  '),
+                                  icon: KapyIcons.menuOpenRounded,
+                                  onPressed: onShowList,
+                                ),
+                                if (create != null) ...[
+                                  const SizedBox(width: 2),
+                                  CapsuleButton(
+                                    key: const ValueKey('page-new'),
+                                    tooltip: create.tooltip,
+                                    semanticLabel: create.label,
+                                    icon: KapyIcons.addRounded,
+                                    color: context.palette.accentText,
+                                    onPressed: create.onPressed,
+                                  ),
+                                ],
+                              ],
                             ),
-                            if (create != null) ...[
-                              const SizedBox(width: 2),
-                              CapsuleButton(
-                                key: const ValueKey('page-new'),
-                                tooltip: create.tooltip,
-                                semanticLabel: create.label,
-                                icon: KapyIcons.addRounded,
-                                color: context.palette.accentText,
-                                onPressed: create.onPressed,
-                              ),
-                            ],
-                          ],
+                          ),
                         ),
-                      ),
-                      const SizedBox(width: 8),
-                    ],
-                    // A pointer on the left of a folded row unfolds it;
-                    // the day keeps it folded, to grow in its capsule.
-                    Expanded(
-                      child: MouseRegion(
-                        hitTestBehavior: HitTestBehavior.translucent,
-                        onEnter: folded
-                            ? (_) => RowFold.pointed(context)
-                            : null,
-                        child: Align(
-                          alignment: Alignment.centerLeft,
-                          child:
-                              tabs ??
-                              crumb ??
-                              _Path(
-                                path: path!,
-                                form: pathWidth < _shortWidth
-                                    ? _PathForm.last
-                                    : pathWidth >= _fullWidth ||
-                                          path!.levels.length <= 1
-                                    ? _PathForm.full
-                                    : _PathForm.short,
-                                onOpenFolder: onOpenFolder,
-                              ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 16),
-                    // Update coming or going looks for a stage again.
-                    ListenableBuilder(
-                      listenable: Listenable.merge([?updates]),
-                      builder: (context, _) => FirstFit(
-                        maxWidth: trailingRoom,
-                        stages: _TrailingStage.values.length,
-                        // The open tab keeps a whole title while Update has
-                        // its word, shortens before the date folds, and only
-                        // then gives up the rest of it.
-                        reserve: (stage) => NoteTabRow.leastWidth(
-                          folded: folded,
-                          title: switch (_TrailingStage.values[stage]) {
-                            _TrailingStage.whole => NoteTabRow.maxLabelWidth,
-                            _TrailingStage.updateIcon =>
-                              NoteTabRow.minLabelWidth,
-                            _ => 0,
-                          },
-                        ),
-                        // The date moves into the capsule at dayInCapsule.
-                        group: (stage) =>
-                            !folded &&
-                                stage >= _TrailingStage.dayInCapsule.index
-                            ? 1
-                            : 0,
-                        content: (
-                          folded,
-                          listVisible,
-                          create == null,
-                          updates != null && UpdateRestartButton.ready(updates),
-                          unloadedPictures > 0,
-                          members.length,
-                          actions?.length,
-                        ),
-                        builder: (context, stage) => Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: _trailing(
-                            width,
-                            folded: folded,
-                            stage: _TrailingStage.values[stage],
+                        const SizedBox(width: 8),
+                      ],
+                      // A pointer on the left of a folded row unfolds it;
+                      // the day keeps it folded, to grow in its capsule.
+                      Expanded(
+                        child: MouseRegion(
+                          hitTestBehavior: HitTestBehavior.translucent,
+                          onEnter: folded
+                              ? (_) => RowFold.pointed(context)
+                              : null,
+                          child: Align(
+                            alignment: Alignment.centerLeft,
+                            // The tabs fade their capsule alone.
+                            child:
+                                tabs ??
+                                FadesUnder(
+                                  child:
+                                      crumb ??
+                                      _Path(
+                                        path: path!,
+                                        form: pathWidth < _shortWidth
+                                            ? _PathForm.last
+                                            : pathWidth >= _fullWidth ||
+                                                  path!.levels.length <= 1
+                                            ? _PathForm.full
+                                            : _PathForm.short,
+                                        onOpenFolder: onOpenFolder,
+                                      ),
+                                ),
                           ),
                         ),
                       ),
-                    ),
-                  ],
-                ),
-              );
-            },
+                      const SizedBox(width: 16),
+                      // Update coming or going looks for a stage again.
+                      ListenableBuilder(
+                        listenable: Listenable.merge([?updates]),
+                        builder: (context, _) => FirstFit(
+                          maxWidth: trailingRoom,
+                          stages: _TrailingStage.values.length,
+                          // The open tab keeps a whole title while Update has
+                          // its word, shortens before the date folds, and only
+                          // then gives up the rest of it.
+                          reserve: (stage) => NoteTabRow.leastWidth(
+                            folded: folded,
+                            title: switch (_TrailingStage.values[stage]) {
+                              _TrailingStage.whole => NoteTabRow.maxLabelWidth,
+                              _TrailingStage.updateIcon =>
+                                NoteTabRow.minLabelWidth,
+                              _ => 0,
+                            },
+                          ),
+                          // The date moves into the capsule at dayInCapsule.
+                          group: (stage) =>
+                              !folded &&
+                                  stage >= _TrailingStage.dayInCapsule.index
+                              ? 1
+                              : 0,
+                          content: (
+                            folded,
+                            listVisible,
+                            create == null,
+                            updates != null &&
+                                UpdateRestartButton.ready(updates),
+                            unloadedPictures > 0,
+                            members.length,
+                            actions?.length,
+                          ),
+                          builder: (context, stage) => Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: _trailing(
+                              width,
+                              folded: folded,
+                              stage: _TrailingStage.values[stage],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              },
+            ),
           ),
         ],
       ),
@@ -366,37 +376,43 @@ class PageToolbar extends StatelessWidget {
     final buttons = [?calculations, ?calendar, ?assistant];
     return [
       if (unloadedPictures > 0)
-        Padding(
-          padding: const EdgeInsets.only(right: 8),
-          child: UnloadedPicturesStatus(
-            count: unloadedPictures,
-            onPressed: onShowUnloadedPicture,
+        FadesUnder(
+          child: Padding(
+            padding: const EdgeInsets.only(right: 8),
+            child: UnloadedPicturesStatus(
+              count: unloadedPictures,
+              onPressed: onShowUnloadedPicture,
+            ),
           ),
         ),
       if (actions == null && members.any((m) => m.userId != currentUserId))
         // Not flexible: a flexible slot would split the free room with the
         // path and leave the actions short of the row's end.
-        ConstrainedBox(
-          constraints: BoxConstraints(maxWidth: width / 3),
-          child: Padding(
-            padding: const EdgeInsets.only(right: 8),
-            child: MemberAvatars(
-              members: members,
-              present: present,
-              currentUserId: currentUserId,
-              onPressed: onShare,
+        FadesUnder(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: width / 3),
+            child: Padding(
+              padding: const EdgeInsets.only(right: 8),
+              child: MemberAvatars(
+                members: members,
+                present: present,
+                currentUserId: currentUserId,
+                onPressed: onShare,
+              ),
             ),
           ),
         ),
       if (updates != null && !updateInMore)
-        UpdateRestartButton(
-          updates: updates,
-          wide: width >= _updateLabelWidth,
-          iconOnly: stage != _TrailingStage.whole,
-          gap: 8,
+        FadesUnder(
+          child: UpdateRestartButton(
+            updates: updates,
+            wide: width >= _updateLabelWidth,
+            iconOnly: stage != _TrailingStage.whole,
+            gap: 8,
+          ),
         ),
       for (final action in actions ?? const <Widget>[]) ...[
-        action,
+        FadesUnder(child: action),
         const SizedBox(width: 8),
       ],
       if (!folded) ?date,

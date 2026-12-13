@@ -1042,9 +1042,17 @@ class _DayNavigatorState extends State<DayNavigator> {
     _timer?.cancel();
     if (_open == open || !mounted) return;
     setState(() => _open = open);
-    // In the actions' capsule, which holds its width while it is open.
-    GrowsOpen(open).dispatch(context);
+    // For the actions' capsule, which holds its width while it is open,
+    // and for what it comes to cover, which fades beneath it.
+    GrowsOpen(open, cover: _covering).dispatch(context);
   }
+
+  BuildContext? _face;
+
+  RenderObject? _covering() => switch (_face) {
+    final face? when face.mounted => face.findRenderObject(),
+    _ => null,
+  };
 
   void _closeSoon() {
     _timer?.cancel();
@@ -1312,7 +1320,7 @@ class _DayNavigatorState extends State<DayNavigator> {
             child: grown,
           );
 
-    Widget live(Widget face) => BackForwardArea(
+    Widget liveFace(Widget face) => BackForwardArea(
       onStep: (step) {
         _step(step == BackForwardStep.back ? -1 : 1);
         return true;
@@ -1361,6 +1369,13 @@ class _DayNavigatorState extends State<DayNavigator> {
           ),
         ),
       ),
+    );
+
+    Widget live(Widget face) => Builder(
+      builder: (context) {
+        _face = context;
+        return liveFace(face);
+      },
     );
 
     if (inline) return live(capsule);
