@@ -14844,6 +14844,24 @@ void main() {
         await tester.dragFrom(below, const Offset(160, 0));
         await tester.pumpAndSettle();
         expect(barTab(tester), PhoneTab.tasks);
+
+        // Across the header, between its title and the month.
+        await tester.tap(find.byKey(const ValueKey('bar-calendar')));
+        await tester.pumpAndSettle();
+        final header = Offset(
+          tester.view.physicalSize.width / tester.view.devicePixelRatio / 2,
+          tester
+              .getCenter(
+                find.descendant(
+                  of: find.byKey(const ValueKey('phone-calendar')),
+                  matching: find.text('Calendar'),
+                ),
+              )
+              .dy,
+        );
+        await tester.dragFrom(header, const Offset(160, 0));
+        await tester.pumpAndSettle();
+        expect(barTab(tester), PhoneTab.tasks);
       });
 
       testWidgets('while notes are picked, a swipe turns no tab', (

@@ -8183,15 +8183,20 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     now: widget.notes.now,
   );
 
-  /// Calendar's tab on a phone.
-  Widget _phoneCalendarPage() => PhoneCalendar(
+  /// Calendar's tab on a phone. All of it takes a press, so a swipe across
+  /// its header's gaps turns to the tab beside; the week strip keeps its
+  /// own swipe.
+  Widget _phoneCalendarPage() => ColoredBox(
     key: const ValueKey('phone-calendar-turn'),
-    memory: _calendarMemory,
-    source: _calendars,
-    agenda: _calendarAgenda(),
-    actions: _calendarActions,
-    now: widget.notes.now,
-    account: _phoneAccount(),
+    color: Colors.transparent,
+    child: PhoneCalendar(
+      memory: _calendarMemory,
+      source: _calendars,
+      agenda: _calendarAgenda(),
+      actions: _calendarActions,
+      now: widget.notes.now,
+      account: _phoneAccount(),
+    ),
   );
 
   /// Tasks' tab on a phone, under its header. A task opens in its sheet
