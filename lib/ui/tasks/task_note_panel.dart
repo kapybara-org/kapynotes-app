@@ -22,7 +22,7 @@ class TaskNotePanelController extends ChangeNotifier {
 
   final LayoutPrefs prefs;
   String? _noteId;
-  ({String noteId, TextRange range, bool edit})? _pending;
+  ({String noteId, TextRange range})? _pending;
   ({String noteId, GlobalKey<NoteEditorState> key})? _editor;
 
   /// Whether the note is asked for. It shows while there is a note to show.
@@ -60,12 +60,11 @@ class TaskNotePanelController extends ChangeNotifier {
   void follow(String noteId) => _noteId = noteId;
 
   /// Shows [item]'s note and points at the task's words in it, once the
-  /// note is on screen; with [edit] the words are selected to change.
-  void pointAt(TaskItem item, {bool edit = false}) {
+  /// note is on screen.
+  void pointAt(TaskItem item) {
     _pending = (
       noteId: item.note.id,
       range: TextRange(start: item.line.textStart, end: item.line.end),
-      edit: edit,
     );
     show(noteId: item.note.id);
     _deliver(3);
@@ -84,7 +83,7 @@ class TaskNotePanelController extends ChangeNotifier {
           return;
         }
         _pending = null;
-        state.point(pending.range, select: pending.edit);
+        state.point(pending.range);
       });
 
   /// The key of the editor showing [noteId], one per note, so one note's

@@ -53,7 +53,7 @@ Future<List<String>> pumpRow(
 void main() {
   for (final phone in [true, false]) {
     final where = phone ? 'phone' : 'desktop';
-    testWidgets('a time reads "Today at 15:00" with a bell and a ✕ ($where)', (
+    testWidgets('When reads "Today at 15:00" with a bell and a ✕ ($where)', (
       tester,
     ) async {
       final calls = await pumpRow(
@@ -61,12 +61,12 @@ void main() {
         phone: phone,
         time: TaskTime(DateTime(2025, 11, 19), 900, alert: true),
       );
-      expect(find.text('Time'), findsOneWidget);
+      expect(find.text('When'), findsOneWidget);
       expect(find.text('Today at 15:00'), findsOneWidget);
       expect(findKapyIcon(ReminderIcons.bell), findsOneWidget);
       expect(
         tester.getSize(find.byKey(const ValueKey('task-time-row'))).height,
-        phone ? 48 : 40,
+        phone ? 52 : 40,
       );
       await tester.tap(find.byKey(const ValueKey('task-time-clear')));
       expect(calls, ['clear']);
@@ -124,7 +124,7 @@ void main() {
         palette.textPrimary,
       );
       expect(
-        tester.widget<Text>(find.text('Time')).style?.color,
+        tester.widget<Text>(find.text('When')).style?.color,
         palette.textSecondary,
       );
       final line =
@@ -140,8 +140,9 @@ void main() {
                       .decoration!
                   as BoxDecoration)
               .border!
-              .top;
-      expect(line.color, palette.pageBorder);
+              as Border;
+      expect(line.bottom.color, palette.pageBorder);
+      expect(line.top, BorderSide.none);
     });
   }
 

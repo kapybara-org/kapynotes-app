@@ -87,7 +87,7 @@ class TaskDetailsIcon extends StatelessWidget {
             ? 'Has a picture or video'
             : details.hasPicture
             ? 'Has a picture'
-            : 'Has details',
+            : 'Has a description',
         child: KapyIcon(
           details.hasMedia ? KapyIcons.imageOutlined : KapyIcons.alignLeft,
           size: 14,

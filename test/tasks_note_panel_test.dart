@@ -250,8 +250,8 @@ void main() {
       expect(countOf(tester, trip), '1');
     }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
 
-    testWidgets("a task's menu: Show note, Edit, Copy text and Open in "
-        'Notes', (tester) async {
+    testWidgets("a task's menu: Show note, Edit in place, Copy text and "
+        'Open in Notes', (tester) async {
       await pumpTasks(tester);
       final words = inRow(['Pack the adapters', 'Book the train', 'Buy euros']);
       await rowMenu(tester, words);
@@ -264,8 +264,8 @@ void main() {
         'Mark done',
         'Edit',
         'Copy text',
-        'Details',
-        'Remove…',
+        'Open task',
+        'Remove',
       ]) {
         expect(find.byKey(ValueKey('task-menu-$entry')), findsOneWidget);
       }
@@ -278,14 +278,29 @@ void main() {
       await rowMenu(tester, words);
       await tester.tap(find.byKey(const ValueKey('task-menu-Edit')));
       await tester.pumpAndSettle();
-      final field = panelField(tester);
-      final start = _trip.indexOf(words);
-      expect(
-        field.controller.selection,
-        TextSelection(baseOffset: start, extentOffset: start + words.length),
+      final field = tester.widget<TextField>(
+        find.byKey(const ValueKey('task-row-field')),
       );
-      expect(field.focusNode.hasFocus, isTrue);
-      await tester.pump(const Duration(seconds: 5));
+      expect(field.controller!.text, words);
+      expect(
+        field.controller!.selection,
+        TextSelection(baseOffset: 0, extentOffset: words.length),
+      );
+      expect(
+        tester
+            .widget<EditableText>(
+              find.descendant(
+                of: find.byKey(const ValueKey('task-row-field')),
+                matching: find.byType(EditableText),
+              ),
+            )
+            .focusNode
+            .hasFocus,
+        isTrue,
+      );
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('task-row-field')), findsNothing);
 
       String? copied;
       tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
@@ -443,8 +458,8 @@ void main() {
       expect(_overlay, findsNothing);
     }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
 
-    testWidgets("a task's Details take the edge, and the note comes back as "
-        'they close', (tester) async {
+    testWidgets("a task's panel takes the edge, and the note comes back as "
+        'it closes', (tester) async {
       await pumpTasks(tester);
       await pick(tester, trip);
       await tester.tap(_toggle);
@@ -453,11 +468,11 @@ void main() {
         tester,
         inRow(['Buy euros', 'Pack the adapters', 'Book the train']),
       );
-      await tester.tap(find.byKey(const ValueKey('task-menu-Details')));
+      await tester.tap(find.byKey(const ValueKey('task-menu-Open task')));
       await tester.pumpAndSettle();
-      expect(find.byKey(const ValueKey('tasks-details')), findsOneWidget);
+      expect(find.byKey(const ValueKey('task-panel')), findsOneWidget);
       expect(panelNote(tester), isNull);
-      await tester.tap(find.text('Close'));
+      await tester.tap(find.byKey(const ValueKey('task-done')));
       await tester.pumpAndSettle();
       expect(panelNote(tester), trip.id);
     }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
@@ -563,11 +578,11 @@ void main() {
         'Do now',
         'Mark done',
         'Copy text',
-        'Remove…',
+        'Remove',
       ]) {
         expect(find.byKey(ValueKey('task-menu-$entry')), findsOneWidget);
       }
-      expect(find.byKey(const ValueKey('task-menu-Details')), findsNothing);
+      expect(find.byKey(const ValueKey('task-menu-Open task')), findsNothing);
       expect(
         find.byKey(const ValueKey('task-menu-Open in Notes')),
         findsNothing,

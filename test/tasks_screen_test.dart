@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
@@ -18,7 +19,7 @@ import 'package:kapy_notes/ui/note_day_scope.dart';
 import 'package:kapy_notes/ui/sidebar.dart' show SidebarSearchField;
 import 'package:kapy_notes/ui/tasks/task_choice.dart';
 import 'package:kapy_notes/ui/tasks/task_choice_cards.dart';
-import 'package:kapy_notes/ui/tasks/task_details_sheet.dart';
+import 'package:kapy_notes/ui/tasks/task_sheet.dart';
 import 'package:kapy_notes/ui/tasks/task_marks.dart';
 import 'package:kapy_notes/ui/tasks/tasks_controller.dart';
 import 'package:kapy_notes/ui/tasks/tasks_screen.dart';
@@ -1160,9 +1161,10 @@ void main() {
         'Add to Up next',
         'Move to the end',
         'Mark done',
+        'Edit',
         'Copy text',
-        'Details',
-        'Remove…',
+        'Open task',
+        'Remove',
       ]) {
         expect(find.byKey(ValueKey('task-menu-$entry')), findsOneWidget);
       }
@@ -1225,8 +1227,8 @@ void main() {
         'Move to the end',
         'Mark done',
         'Copy text',
-        'Details',
-        'Remove…',
+        'Open task',
+        'Remove',
       ];
       for (final side in ['left', 'right']) {
         await rightClick(find.byKey(ValueKey('tasks-pair-$side')));
@@ -1321,7 +1323,7 @@ void main() {
       await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
       await tester.pumpAndSettle();
       expect(menu('Do now'), findsOneWidget);
-      expect(menu('Remove…'), findsOneWidget);
+      expect(menu('Remove'), findsOneWidget);
       final card = tester.getRect(left);
       final shown = tester.getRect(
         find.byKey(const ValueKey('kapy-context-menu')),
@@ -1398,6 +1400,60 @@ void main() {
       expect(find.byKey(const ValueKey('task-menu-Do now')), findsNothing);
     });
 
+    testWidgets(
+      'on a touch screen laid out as a window, an iPad or a phone '
+      'on its side, a long press opens a row\'s or a card\'s menu and each '
+      'box is 44 pt to tap',
+      (tester) async {
+        AppPlatform.debugTargetPlatformOverride = defaultTargetPlatform;
+        await setUpTasks(tester, errands);
+        await pumpScreen(tester, size: const Size(874, 402));
+        Finder menu(String entry) => find.byKey(ValueKey('task-menu-$entry'));
+        await tester.longPress(find.byKey(const ValueKey('tasks-pair-right')));
+        await tester.pumpAndSettle();
+        await tester.tap(menu('Add to Up next'));
+        await settle(tester);
+        expect(item('Book flights').dotted, isTrue);
+
+        final rent = find.text('Pay the rent');
+        await tester.ensureVisible(rent);
+        await tester.pumpAndSettle();
+        expect(tester.getSize(box('Pay the rent')), const Size.square(44));
+        expect(
+          tester.getTopLeft(find.byKey(const ValueKey('tasks-add-field'))).dx,
+          tester.getTopLeft(rent).dx,
+          reason: 'what is typed starts where the tasks above it do',
+        );
+        await tester.longPress(rent);
+        await tester.pumpAndSettle();
+        expect(menu('Remove'), findsOneWidget);
+        await tester.tap(menu('Do now'));
+        await settle(tester);
+        expect(item('Pay the rent').doNow, isTrue);
+      },
+      variant: TargetPlatformVariant({
+        TargetPlatform.iOS,
+        TargetPlatform.android,
+      }),
+    );
+
+    testWidgets('with a pointer a long press opens no menu, and the box keeps '
+        'its 20 pt', (tester) async {
+      await setUpTasks(tester, errands);
+      await pumpScreen(tester, size: const Size(874, 402));
+      final rent = find.text('Pay the rent');
+      await tester.ensureVisible(rent);
+      await tester.pumpAndSettle();
+      expect(tester.getSize(box('Pay the rent')).width, 20);
+      await tester.longPress(rent);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('task-menu-Remove')), findsNothing);
+      await tester.longPress(find.byKey(const ValueKey('tasks-pair-right')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('task-menu-Do now')), findsNothing);
+      await settle(tester);
+    });
+
     testWidgets('the menu reads out to screen readers as actions', (
       tester,
     ) async {
@@ -1416,7 +1472,7 @@ void main() {
             )
             .first,
       );
-      expect(node.getSemanticsData().customSemanticsActionIds, hasLength(9));
+      expect(node.getSemanticsData().customSemanticsActionIds, hasLength(10));
       semantics.dispose();
       await settle(tester);
     });
@@ -1501,10 +1557,11 @@ void main() {
       ['Errands', for (var i = 1; i <= 14; i++) '☐ Errand $i'].join('\n'),
     );
     await pumpScreen(tester, size: const Size(900, 420));
-    final first = tester.getTopLeft(find.text('Errand 1').first);
 
+    // The add row opens into the composer as it takes focus.
     addFocus.requestFocus();
-    await tester.pump();
+    await tester.pumpAndSettle();
+    final first = tester.getTopLeft(find.text('Errand 1').first);
     await tester.enterText(
       find.byKey(const ValueKey('tasks-add-field')),
       'Book the dentist',
@@ -1892,6 +1949,47 @@ void main() {
     });
   });
 
+  for (final width in [400.0, 520.0]) {
+    testWidgets('the window composer at $width wide, with a time and a long '
+        'note, keeps ↵ Add inside its card at the right end, and the note '
+        'its full 200 where there is room', (tester) async {
+      const title = 'Weekly planning with the design and product teams';
+      await setUpTasks(tester, '$title\n☐ One');
+      await pumpScreen(tester, size: Size(width, 800), textScale: 1.5);
+      addFocus.requestFocus();
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const ValueKey('tasks-add-field')),
+        'Pack',
+      );
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('tasks-note-picker')));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find
+            .byKey(ValueKey('task-note-choice-${notes.allNotes.first.id}'))
+            .last,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('tasks-add-when')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('when-save')).first);
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      final row = tester.getRect(find.byKey(const ValueKey('tasks-add-row')));
+      final add = tester.getRect(
+        find.byKey(const ValueKey('tasks-add-button')),
+      );
+      expect(add.right, row.right - 8);
+      final picker = tester.getRect(
+        find.byKey(const ValueKey('tasks-note-picker')),
+      );
+      if (width == 520) expect(picker.width, 200);
+      await settle(tester);
+    });
+  }
+
   group('on a phone', () {
     setUp(() => AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS);
 
@@ -1987,7 +2085,9 @@ void main() {
     });
 
     testWidgets('in the sheet over a note: Today and the count, then Do now '
-        'first and the list, with no add row', (tester) async {
+        'first and the list, with Add a task resting at its foot', (
+      tester,
+    ) async {
       await setUpTasks(tester, errands);
       tasks.dot(tasks.read().open[2]);
       tasks.doNow(tasks.read().open[0]);
@@ -2014,7 +2114,10 @@ void main() {
         ),
       );
       await settle(tester);
-      expect(find.byKey(const ValueKey('tasks-add-row')), findsNothing);
+      final add = find.byKey(const ValueKey('tasks-add-row'));
+      expect(add, findsOneWidget);
+      expect(tester.getRect(add).bottom, greaterThan(520 - 60));
+      expect(find.byKey(const ValueKey('tasks-add-description')), findsNothing);
       expect(find.text('0 of 4 done'), findsOneWidget);
       final today = tester.getRect(find.text('Today'));
       final card = tester.getRect(find.byKey(const ValueKey('tasks-do-now')));
@@ -2059,9 +2162,10 @@ void main() {
       },
     );
 
-    testWidgets('the note picker sits at the right end of the bar over the '
-        'keyboard: a 30 high, radius 7 control on the control fill, in a 44 '
-        'high row with no field or + of its own (2NTB-0)', (tester) async {
+    testWidgets('the composer over the keyboard (Phone 2): the title, a '
+        'quiet Description, then When and the note on a 30 high, radius 7 '
+        'control fill, and the arrow at the right end, grey until there are '
+        'words', (tester) async {
       await setUpTasks(tester, errands);
       await pumpScreen(tester, phone: true);
       addFocus.requestFocus();
@@ -2070,8 +2174,27 @@ void main() {
 
       final palette = KapyTheme.darkPalette;
       final row = find.byKey(const ValueKey('tasks-add-row'));
-      expect(tester.widget<Container>(row).decoration, isNull);
-      expect(tester.getSize(row).height, 44);
+      final field = find.byKey(const ValueKey('tasks-add-field'));
+      final description = find.byKey(const ValueKey('tasks-add-description'));
+      final when = find.byKey(const ValueKey('tasks-add-when'));
+      final picker = find.byKey(const ValueKey('tasks-note-picker'));
+      final add = find.byKey(const ValueKey('tasks-add-button'));
+      expect(
+        tester.widget<TextField>(description).decoration?.hintText,
+        'Description',
+      );
+      expect(
+        tester.getRect(description).top,
+        greaterThanOrEqualTo(tester.getRect(field).bottom),
+      );
+      expect(
+        tester.getRect(when).top,
+        greaterThanOrEqualTo(tester.getRect(description).bottom),
+      );
+      expect(
+        tester.getCenter(picker).dy,
+        closeTo(tester.getCenter(when).dy, 1),
+      );
       expect(
         find.descendant(
           of: row,
@@ -2082,23 +2205,98 @@ void main() {
         findsNothing,
       );
       final chip = find
-          .descendant(
-            of: find.byKey(const ValueKey('tasks-note-picker')),
-            matching: find.byType(Container),
-          )
+          .descendant(of: picker, matching: find.byType(Container))
           .first;
       final control =
           tester.widget<Container>(chip).decoration! as BoxDecoration;
       expect(tester.getSize(chip).height, 30);
       expect(control.borderRadius, BorderRadius.circular(7));
       expect(control.color, palette.controlBackground);
-      final outer = tester.getRect(row);
-      final inner = tester.getRect(chip);
-      expect(outer.contains(inner.topLeft), isTrue);
-      expect(outer.contains(inner.bottomRight - const Offset(1, 1)), isTrue);
-      expect(outer.right - inner.right, lessThanOrEqualTo(8));
+      expect(tester.getSize(add), const Size.square(44));
+      expect(
+        tester.getRect(row).right - tester.getRect(add).right,
+        lessThanOrEqualTo(8),
+      );
+      Color arrow() =>
+          (tester
+                      .widget<Container>(
+                        find
+                            .descendant(
+                              of: add,
+                              matching: find.byType(Container),
+                            )
+                            .first,
+                      )
+                      .decoration!
+                  as BoxDecoration)
+              .color!;
+      expect(arrow(), isNot(palette.accentFill));
+      await tester.enterText(field, 'Pack');
+      await tester.pump();
+      expect(arrow(), palette.accentFill);
+      await tester.tap(add);
+      await tester.pumpAndSettle();
+      expect(tasks.read().open.map((item) => item.words), contains('Pack'));
+      expect(addFocus.hasFocus, isTrue, reason: 'ready for the next one');
       await settle(tester);
     });
+
+    testWidgets('a phone composer keeps its field, and so the keyboard, as '
+        'it opens around the + focus', (tester) async {
+      await setUpTasks(tester, errands);
+      await pumpScreen(tester, phone: true);
+      addFocus.requestFocus();
+      await tester.pump();
+      final field = find.descendant(
+        of: find.byKey(const ValueKey('tasks-add-field'), skipOffstage: false),
+        matching: find.byType(EditableText, skipOffstage: false),
+        skipOffstage: false,
+      );
+      final first = tester.state(field);
+      await tester.pump();
+      await tester.pump();
+      expect(find.byKey(const ValueKey('tasks-add-description')), findsOne);
+      expect(tester.state(field), same(first));
+      expect(tester.testTextInput.hasAnyClients, isTrue);
+      expect(tester.testTextInput.isVisible, isTrue);
+      await settle(tester);
+    });
+
+    testWidgets('When on a phone hands the composer back with its words, '
+        'though the keyboard went down under the sheet', (tester) async {
+      await setUpTasks(tester, errands);
+      await pumpScreen(tester, phone: true);
+      final keyboard = FakeViewPadding(
+        bottom: 300 * tester.view.devicePixelRatio,
+      );
+      addTearDown(tester.view.resetViewInsets);
+      final field = find.byKey(const ValueKey('tasks-add-field'));
+      addFocus.requestFocus();
+      await tester.pump();
+      tester.view.viewInsets = keyboard;
+      await tester.pumpAndSettle();
+      await tester.enterText(field, 'Pack');
+      await tester.pump();
+
+      await tester.tap(find.byKey(const ValueKey('tasks-add-when')));
+      await tester.pump();
+      expect(addFocus.hasFocus, isFalse, reason: 'the sheet takes the keys');
+      tester.view.viewInsets = FakeViewPadding.zero;
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('when-save')).first);
+      await tester.pump();
+      await tester.pump();
+      tester.view.viewInsets = keyboard;
+      await tester.pumpAndSettle();
+      expect(addFocus.hasFocus, isTrue);
+      expect(field.hitTestable(), findsOneWidget);
+      expect(tester.widget<TextField>(field).controller!.text, 'Pack');
+
+      tester.view.viewInsets = FakeViewPadding.zero;
+      await tester.pumpAndSettle();
+      expect(addFocus.hasFocus, isFalse, reason: 'the keyboard put away');
+      await settle(tester);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 
     for (final scale in [2.0, 3.1]) {
       testWidgets('at $scale× text the note picker keeps its whole name, under '
@@ -2330,7 +2528,7 @@ void main() {
       await settle(tester);
     });
 
-    testWidgets('a tap on the words opens its details, Open in note opens '
+    testWidgets('a tap on the words opens its Task sheet, its Note row opens '
         'the note; a long press opens the row menu', (tester) async {
       await setUpTasks(tester, errands);
       String? opened;
@@ -2339,17 +2537,17 @@ void main() {
 
       await tester.tap(words(rent));
       await settle(tester);
-      expect(find.byType(PhoneTaskPage), findsOneWidget);
+      expect(find.byType(TaskEditor), findsOneWidget);
       expect(opened, isNull);
 
-      await tester.tap(find.text('Open in note'));
+      await tester.tap(find.byKey(const ValueKey('task-note-row')));
       await settle(tester);
-      expect(find.byType(PhoneTaskPage), findsNothing);
+      expect(find.byType(TaskEditor), findsNothing);
       expect(opened, rent.note.id);
 
       await tester.longPress(words(rent));
       await tester.pumpAndSettle();
-      expect(find.byKey(const ValueKey('task-menu-Details')), findsNothing);
+      expect(find.byKey(const ValueKey('task-menu-Open task')), findsNothing);
       await tester.tap(find.byKey(const ValueKey('task-menu-Add to Up next')));
       await settle(tester);
       expect(item('Pay the rent').dotted, isTrue);

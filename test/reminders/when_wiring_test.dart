@@ -19,7 +19,7 @@ import 'package:kapy_notes/ui/reminders/when_picker.dart'
 import 'package:kapy_notes/ui/reminders/reminder_scope.dart';
 import 'package:kapy_notes/ui/reminders/reminder_notices.dart';
 import 'package:kapy_notes/ui/reminders/reminder_time.dart';
-import 'package:kapy_notes/ui/tasks/task_details_sheet.dart';
+import 'package:kapy_notes/ui/tasks/task_sheet.dart';
 import 'package:kapy_notes/ui/tasks/task_marks.dart' show TaskFilter;
 import 'package:kapy_notes/ui/tasks/tasks_controller.dart';
 import 'package:kapy_notes/ui/tasks/tasks_screen.dart';
@@ -161,7 +161,7 @@ void main() {
         await pumpScreen(tester);
         tasks.requestSheet(room().id);
         await tester.pumpAndSettle();
-        expect(find.byType(TaskDetailsSheet), findsOneWidget);
+        expect(find.byType(TaskEditor), findsOneWidget);
         expect(find.text('Add a time'), findsOneWidget);
         expect(timeIn(room()), findsNothing);
 
@@ -344,7 +344,7 @@ void main() {
       await pumpScreen(tester, phone: true);
       tasks.requestSheet(room().id);
       await tester.pumpAndSettle();
-      expect(find.byType(PhoneTaskPage), findsOneWidget);
+      expect(find.byType(TaskEditor), findsOneWidget);
       expect(find.text('Add a time'), findsOneWidget);
       await settle(tester);
     });
