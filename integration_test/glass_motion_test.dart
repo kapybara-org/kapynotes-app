@@ -17,8 +17,7 @@ import 'dart:ui' show FrameTiming, Offset, Size;
 
 import 'package:flutter/foundation.dart' show kProfileMode;
 import 'package:flutter/rendering.dart' show OffsetLayer;
-import 'package:flutter/gestures.dart'
-    show PointerDeviceKind, PointerScrollEvent;
+import 'package:flutter/gestures.dart';
 import 'package:flutter/scheduler.dart' show SchedulerBinding, timeDilation;
 import 'package:flutter/services.dart'
     show
@@ -140,7 +139,6 @@ void main() {
 
     // Each motion: what starts it, and what it does on each frame after,
     // as the wheel turning.
-    TestGesture? mouse;
     final steps = <String, Future<void> Function(int frame)>{
       'scroll': (frame) async {
         if (frame >= 24) return;
@@ -152,26 +150,64 @@ void main() {
           ),
         );
       },
-      // In from the left of the Kapy AI button, onto it, a press, and off
-      // it before letting go, so the press clicks nothing.
+      // Up from the page onto the Kapy AI button, a press, and off it
+      // before letting go, so the press clicks nothing. Sent as a mouse of
+      // the device's, which the test binding draws no marker over.
       'hover-press': (frame) async {
         final button = tester.getCenter(
           find.byKey(const ValueKey('page-kapy-ai')),
         );
+        void mouse(PointerEvent event) => binding.handlePointerEventForSource(
+          event,
+          source: TestBindingEventSource.device,
+        );
+        Offset at(int step) => button + Offset(0, 80 - step * 10.0);
+        const kind = PointerDeviceKind.mouse;
         switch (frame) {
           case 0:
-            mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
-            await mouse!.addPointer(location: button - const Offset(80, 0));
-          case < 8:
-            await mouse!.moveTo(button - Offset(80 - frame * 10.0, 0));
+            binding.shouldPropagateDevicePointerEvents = true;
+            mouse(PointerAddedEvent(kind: kind, device: 99, position: at(0)));
+          case < 9:
+            mouse(
+              PointerHoverEvent(kind: kind, device: 99, position: at(frame)),
+            );
           case 14:
-            await mouse!.down(button);
+            mouse(
+              PointerDownEvent(
+                kind: kind,
+                device: 99,
+                pointer: 99,
+                position: button,
+                buttons: kPrimaryButton,
+              ),
+            );
           case 22:
-            await mouse!.moveTo(button + const Offset(0, 60));
+            mouse(
+              PointerMoveEvent(
+                kind: kind,
+                device: 99,
+                pointer: 99,
+                position: button + const Offset(0, 60),
+                buttons: kPrimaryButton,
+              ),
+            );
           case 23:
-            await mouse!.up();
-            await mouse!.removePointer();
-            mouse = null;
+            mouse(
+              PointerUpEvent(
+                kind: kind,
+                device: 99,
+                pointer: 99,
+                position: button + const Offset(0, 60),
+              ),
+            );
+            mouse(
+              PointerRemovedEvent(
+                kind: kind,
+                device: 99,
+                position: button + const Offset(0, 60),
+              ),
+            );
+            binding.shouldPropagateDevicePointerEvents = false;
         }
       },
     };
