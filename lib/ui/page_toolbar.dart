@@ -188,6 +188,7 @@ class PageToolbar extends StatelessWidget {
         : this.create;
     final crumb = this.crumb;
     final tabs = this.tabs;
+    final updates = this.updates;
     final folded = RowFold.of(context);
     return SizedBox(
       key: const ValueKey('page-toolbar'),
@@ -285,40 +286,46 @@ class PageToolbar extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(width: 16),
-                    FirstFit(
-                      maxWidth: trailingRoom,
-                      stages: _TrailingStage.values.length,
-                      // The open tab keeps a whole title while Update has
-                      // its word, shortens before the date folds, and only
-                      // then gives up the rest of it.
-                      reserve: (stage) => NoteTabRow.leastWidth(
-                        folded: folded,
-                        title: switch (_TrailingStage.values[stage]) {
-                          _TrailingStage.whole => NoteTabRow.maxLabelWidth,
-                          _TrailingStage.updateIcon => NoteTabRow.minLabelWidth,
-                          _ => 0,
-                        },
-                      ),
-                      // The date moves into the capsule at dayInCapsule.
-                      group: (stage) =>
-                          !folded && stage >= _TrailingStage.dayInCapsule.index
-                          ? 1
-                          : 0,
-                      content: (
-                        folded,
-                        listVisible,
-                        create == null,
-                        updates?.staged?.version,
-                        unloadedPictures > 0,
-                        members.length,
-                        actions?.length,
-                      ),
-                      builder: (context, stage) => Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: _trailing(
-                          width,
+                    // Update coming or going looks for a stage again.
+                    ListenableBuilder(
+                      listenable: Listenable.merge([?updates]),
+                      builder: (context, _) => FirstFit(
+                        maxWidth: trailingRoom,
+                        stages: _TrailingStage.values.length,
+                        // The open tab keeps a whole title while Update has
+                        // its word, shortens before the date folds, and only
+                        // then gives up the rest of it.
+                        reserve: (stage) => NoteTabRow.leastWidth(
                           folded: folded,
-                          stage: _TrailingStage.values[stage],
+                          title: switch (_TrailingStage.values[stage]) {
+                            _TrailingStage.whole => NoteTabRow.maxLabelWidth,
+                            _TrailingStage.updateIcon =>
+                              NoteTabRow.minLabelWidth,
+                            _ => 0,
+                          },
+                        ),
+                        // The date moves into the capsule at dayInCapsule.
+                        group: (stage) =>
+                            !folded &&
+                                stage >= _TrailingStage.dayInCapsule.index
+                            ? 1
+                            : 0,
+                        content: (
+                          folded,
+                          listVisible,
+                          create == null,
+                          updates != null && UpdateRestartButton.ready(updates),
+                          unloadedPictures > 0,
+                          members.length,
+                          actions?.length,
+                        ),
+                        builder: (context, stage) => Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: _trailing(
+                            width,
+                            folded: folded,
+                            stage: _TrailingStage.values[stage],
+                          ),
                         ),
                       ),
                     ),
