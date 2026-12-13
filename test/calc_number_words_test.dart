@@ -48,6 +48,70 @@ void main() {
       expect(_line('पाँच हज़ार दो सौ रुपये'), '5,200.00 INR');
     });
 
+    // KAPY-216: Hindi in Latin letters, for the words whose spelling people
+    // agree on, and 'do' that is an English verb before an English number.
+    test('reads Hindi number words written in Latin letters', () {
+      expect(_line('das hazaar rupaye'), '10,000.00 INR');
+      expect(_line('rent pachaas hazaar rupaye'), '50,000.00 INR');
+      expect(_line('do sau pachaas rupaye'), '250.00 INR');
+      expect(_line('paanch lakh rupaye'), '500,000.00 INR');
+      expect(_line('chai bees rupaye'), '20.00 INR');
+      expect(_line('10 hazaar rupaye'), '10,000.00 INR');
+      expect(_line('I can do ten dollars'), '10.00 USD');
+      expect(_line('das hazaar'), isNull, reason: 'no currency, prose');
+      expect(_line('bees paanch rupaye'), isNull, reason: 'no such number');
+    });
+
+    // KAPY-216: a hundred or a scale is one of it on its own only where no
+    // word in Latin letters comes before it. Such a word may be a number it
+    // can't read, as 'pachpan' (55), so the line is marked and left out,
+    // rather than counted as 1,000 or 100. Every Hindi number to 99 is read
+    // in Devanagari, so a Devanagari word there is a label.
+    test('marks an amount whose words before the scale it cannot read', () {
+      final engine = CalcEngine(ratesPerUsd: _rates);
+      for (final (body, words) in [
+        ('pachpan thousand rupees', 'pachpan thousand'),
+        ('rent pachpan hazaar rupaye', 'pachpan hazaar'),
+        ('pachpan sau rupaye', 'pachpan sau'),
+        ('lunch hundred rupees', 'lunch hundred'),
+      ]) {
+        final result = engine.evaluateDocumentWithSummary(
+          'thousand rupees\n$body',
+        );
+        final line = result.results[1]!;
+        expect(line.text, '? INR', reason: body);
+        expect(line.shows, isTrue, reason: body);
+        expect(line.count?.mark, isTrue, reason: body);
+        expect(line.count?.text, contains('“$words”'), reason: body);
+        expect(result.totalText, '1,000.00 INR', reason: body);
+        expect(result.totalLeavesOut, isTrue, reason: body);
+      }
+      expect(_line('thousand rupees'), '1,000.00 INR');
+      expect(_line('sau rupaye'), '100.00 INR');
+      expect(_line('rent: thousand rupees'), '1,000.00 INR');
+      expect(_line('कमरा हज़ार रुपये'), '1,000.00 INR');
+      expect(_line('खाना सौ रुपये'), '100.00 INR');
+      expect(_line('पचपन हज़ार रुपये'), '55,000.00 INR');
+      expect(_line('rent paanch hazaar rupaye'), '5,000.00 INR');
+      expect(_line('not thousand rupees'), isNull);
+      // 'a' before the scale says one of it, so nothing goes unread.
+      for (final body in [
+        'a hundred dollars',
+        'rent a thousand rupees',
+        'about an hundred rupees',
+        'A lakh rupees',
+      ]) {
+        expect(Phrases.unreadAmount(body), isNull, reason: body);
+        expect(_line(body), isNot(startsWith('?')), reason: body);
+      }
+      final total = engine.evaluateDocumentWithSummary(
+        'pachpan thousand rupees\n500 rupees\ntotal',
+      );
+      expect(total.results[2]!.text, '500.00 INR');
+      expect(total.results[2]!.count?.mark, isTrue);
+      expect(total.results[2]!.count?.text, contains('line 1'));
+    });
+
     test('leaves a figure with a scale word to that figure', () {
       expect(_line('budget 2 lakh rupees'), '200,000.00 INR');
       expect(_line('बजट 5 सौ रुपये'), isNot('100.00 INR'));

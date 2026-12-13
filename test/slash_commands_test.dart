@@ -24,6 +24,39 @@ void main() {
       expect(second?.query, 'todo');
     });
 
+    // KAPY-216: a list item's first character counts as a line's.
+    test('starts first in a list item, plain or in Markdown', () {
+      for (final (text, start) in [
+        ('☐ /', 2),
+        ('- [ ] /ta', 6),
+        ('above\n  • /', 10),
+        ('3. /h', 3),
+        ('* [x] /', 6),
+      ]) {
+        final found = slashCommandInvocation(
+          TextEditingValue(
+            text: text,
+            selection: TextSelection.collapsed(offset: text.length),
+          ),
+        );
+        expect(found?.range.start, start, reason: text);
+        expect(found?.range.end, text.length, reason: text);
+      }
+      expect(slashListItemStart('above\n  • /', 10), 8);
+      for (final text in ['☐ a/', '☐ 10 /', 'x - /', '-/']) {
+        expect(
+          slashCommandInvocation(
+            TextEditingValue(
+              text: text,
+              selection: TextSelection.collapsed(offset: text.length),
+            ),
+          ),
+          isNull,
+          reason: text,
+        );
+      }
+    });
+
     test('does not claim division, URLs, or a moved caret', () {
       for (final value in [
         const TextEditingValue(
@@ -48,11 +81,13 @@ void main() {
     });
   });
 
-  test('table template counts content rows and columns', () {
+  // KAPY-216: the rows picked are the rows under the header.
+  test('table template makes the rows picked under its header', () {
     expect(
       markdownTableTemplate(rows: 2, columns: 3),
       '|  |  |  |\n'
       '| --- | --- | --- |\n'
+      '|  |  |  |\n'
       '|  |  |  |',
     );
   });

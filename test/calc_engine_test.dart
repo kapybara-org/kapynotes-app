@@ -2300,6 +2300,25 @@ void main() {
       expect(shown('budget 3 crore'), isEmpty, reason: 'prose (KAP-122)');
     });
 
+    // KAPY-216: an amount written in words counts as a figure that is not
+    // written, so it shows it, in English, Hindi and Hindi in Latin letters.
+    // A label and a bare number is prose outside a block a total closes.
+    test('an amount in words shows what it counts as', () {
+      expect(
+        shown('ten thousand rupees\ndas hazaar rupaye\nrent 12000\nfood 4500'),
+        {0: '10,000.00 INR', 1: '10,000.00 INR'},
+      );
+      expect(shown('दस हज़ार रुपये'), {0: '10,000.00 INR'});
+      expect(shown('10 hazaar rupaye'), {0: '10,000.00 INR'});
+      expect(shown('5 हज़ार रुपये'), {0: '5,000.00 INR'});
+      expect(shown('rent 12000\nfood 4500'), isEmpty);
+      expect(shown('rent 12000\nfood 4500\ntotal'), {
+        0: '12,000',
+        1: '4,500',
+        2: '16,500',
+      });
+    });
+
     test('a date shows only when the line is the date and nothing else', () {
       final clock = clockEngine();
       Iterable<int> showing(String body) => clock

@@ -1973,8 +1973,10 @@ class KapyAiNotice extends StatelessWidget {
       ),
     };
     final lead = switch (pending) {
-      KapyCloudLocked(signIn: true) when !upFront && onSignIn != null =>
-        _signedOutLine(ai.accounts),
+      KapyCloudLocked(signIn: true) when onSignIn != null => _signedOutLine(
+        ai.accounts,
+        upFront: upFront,
+      ),
       _ => null,
     };
     final card = DecoratedBox(
@@ -2066,10 +2068,14 @@ class KapyAiNotice extends StatelessWidget {
   }
 
   /// Said above the card when nobody is signed in, the way an answer would
-  /// be: the apps this platform lets the person connect, which answer without
-  /// Pro, and whether it offers Connect for them. Null where it offers none,
-  /// since the card says the rest.
-  static (String, bool)? _signedOutLine(List<KapyAccountState> accounts) {
+  /// be, in a new chat too: the apps this platform lets the person connect,
+  /// which answer without Pro, and whether it offers Connect for them. Null
+  /// where it offers none, since the card says the rest. [upFront], nothing
+  /// has been asked yet.
+  static (String, bool)? _signedOutLine(
+    List<KapyAccountState> accounts, {
+    required bool upFront,
+  }) {
     String named(Iterable<KapyAccountState> tools) =>
         tools.map((tool) => kapyAccountName(tool.kind)).join(' or ');
     final tools = [
@@ -2082,7 +2088,8 @@ class KapyAiNotice extends StatelessWidget {
     ];
     if (ready.isNotEmpty) {
       return (
-        '${named(ready)} can answer this now. Switch to '
+        '${named(ready)} can answer ${upFront ? 'without Pro' : 'this now'}. '
+            'Switch to '
             '${ready.length == 1 ? 'it' : 'one'} below.',
         false,
       );

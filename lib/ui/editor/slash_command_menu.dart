@@ -1304,7 +1304,10 @@ class _TableSizePicker extends StatelessWidget {
                       ),
                     ),
                     Text(
-                      '${controller.tableColumns} × ${controller.tableRows}',
+                      tableSizeLabel(
+                        columns: controller.tableColumns,
+                        rows: controller.tableRows,
+                      ),
                       key: const ValueKey('table-size-label'),
                       style: TextStyle(
                         color: palette.textSecondary,
@@ -1335,7 +1338,7 @@ class _TableSizePicker extends StatelessWidget {
                           column <= controller.tableColumns;
                       return Semantics(
                         button: true,
-                        label: '$column columns by $row rows',
+                        label: tableSizeLabel(columns: column, rows: row),
                         child: MouseRegion(
                           onEnter: (_) =>
                               controller.chooseTableSize(row, column),
@@ -1370,7 +1373,8 @@ class _TableSizePicker extends StatelessWidget {
                 ),
                 const SizedBox(height: 8),
                 Text(
-                  'Columns × rows',
+                  'Plus a header row',
+                  key: const ValueKey('table-size-header-note'),
                   style: TextStyle(
                     color: palette.textTertiary,
                     fontSize: AppTypeScale.small,
@@ -1433,3 +1437,9 @@ class _SlashMenuPosition extends SingleChildLayoutDelegate {
   bool shouldRelayout(_SlashMenuPosition oldDelegate) =>
       oldDelegate.anchor != anchor || oldDelegate.safeArea != safeArea;
 }
+
+/// What a table the size picker would make holds, under its header: `3
+/// columns, 2 rows`.
+String tableSizeLabel({required int columns, required int rows}) =>
+    '$columns ${columns == 1 ? 'column' : 'columns'}, '
+    '$rows ${rows == 1 ? 'row' : 'rows'}';
