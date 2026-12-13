@@ -7220,187 +7220,207 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         color: palette.isGlass ? Colors.transparent : palette.sidebarColor,
         child: ListenableBuilder(
           listenable: _toolbarSources,
-          builder: (context, _) =>
-              root ? _asPhoneRoot(_phoneListBody) : _phoneListBody(),
+          builder: (context, _) => root
+              ? _asPhoneRoot(() => _phoneListBody(root: true))
+              : _phoneListBody(root: false),
         ),
       ),
     );
   }
 
-  Widget _phoneListBody() {
-    final tasks = _phoneTab == PhoneTab.tasks ? _taskController : null;
-    final ai = _phoneTab == PhoneTab.kapyAi && _kapyAiOn ? _kapyAi : null;
+  /// A phone's list: on the tab's own page, with [root], each tab's page,
+  /// turned between by the bar and by a sideways swipe; else the level
+  /// opened from Notes, which goes back from a drag right, as its left edge
+  /// does.
+  Widget _phoneListBody({required bool root}) {
     final regular = _windowLayout == WindowLayout.regular;
-    // Notes' tab turns between its Notes and Folders headings with a
-    // sideways drag that follows the finger, and the Notes list stays built
-    // under Folders, out of sight, so it comes back scrolled and narrowed as
-    // it was left. Each is drawn as it will be once turned to, while it
-    // slides in. A level's page goes back from a drag right, as its left
-    // edge does.
-    final notesPage = _asHeading(
-      folders: false,
-      () => KeyedSubtree(
-        key: const ValueKey('phone-notes-turn'),
-        child: _phoneNotes(),
-      ),
-    );
-    final foldersPage = _asHeading(
-      folders: true,
-      () => KeyedSubtree(
-        key: const ValueKey('phone-folders-turn'),
-        child: !_drawingsOnly && !_sharedPage && widget.folders == null
-            // A build without folders still has Drawings to open.
-            ? Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  regular
-                      ? PhoneListTitle(
-                          title: 'Folders',
-                          trailing: _phoneAccount(),
-                          handwritten: true,
-                        )
-                      : HiddenWhileTurning(child: _phoneHomeHeader()),
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(20, 12, 20, 8),
-                    child: _phoneFolderTiles(rows: regular),
-                  ),
-                ],
-              )
-            : _phoneNotes(),
-      ),
-    );
-    final folders = _foldersHeading;
-    // In the regular layout Folders is a place on the rail rather than a
-    // turn of Notes'.
-    final turns = !regular;
-    // Notes stays built under Tasks and Kapy AI, out of sight, so it comes
-    // back as it was left.
-    final page = Stack(
-      fit: StackFit.expand,
-      children: [
-        Visibility(
-          visible: ai == null && tasks == null,
-          maintainState: true,
-          child: PageTurn(
-            // A page of Folders' own, Drawings, Shared or a folder's, goes
-            // back to the tree from a drag right rather than turning to
-            // Notes.
-            before: turns && folders && _phoneLevel == null
-                ? (_) => notesPage
-                : null,
-            keepBefore: true,
-            // Archive, Hidden Notes and Recently deleted are lists of their
-            // own, with no Folders beside them.
-            after: turns && !folders && !_specialMode
-                ? (_) => foldersPage
-                : null,
-            onTurn: (folders) {
-              if (_phoneTab == PhoneTab.notes) {
-                _showHeading(folders: folders);
-              }
-            },
-            // The header stays put while Notes and Folders turn under
-            // it: each page's own hides, and the Notes and Folders
-            // copies are drawn over them instead, crossfading as the
-            // turn goes.
-            over: !turns
-                ? null
-                : (_, shift) {
-                    final toFolders = (folders ? 1 - shift : -shift).clamp(
-                      0.0,
-                      1.0,
-                    );
-                    return Stack(
-                      children: [
-                        Opacity(
-                          opacity: 1 - toFolders,
-                          child: _asHeading(folders: false, _phoneHomeHeader),
-                        ),
-                        Positioned.fill(
-                          child: Opacity(
-                            opacity: toFolders,
-                            child: _asHeading(folders: true, _phoneHomeHeader),
-                          ),
-                        ),
-                      ],
-                    );
-                  },
-            onBack: _phoneLevel != null
-                ? () => unawaited(_phoneNavigator.currentState?.maybePop())
-                : null,
-            child: folders ? foldersPage : notesPage,
-          ),
+    if (!root) {
+      final level = SafeArea(
+        bottom: false,
+        child: PageTurn(
+          onBack: () => unawaited(_phoneNavigator.currentState?.maybePop()),
+          child: _phoneNotesTab(root: false),
         ),
-        if (tasks != null) _phoneTasksPage(tasks),
-        if (ai != null)
-          KapyAiPage(
-            key: _kapyAiPage,
-            kapyAi: ai,
-            // The page is about no note, so neither is what it opens.
-            onOpenChat: () => _openKapyAi(aboutNote: false),
-            onManageAccounts: () => _manageKapyAccounts(ai),
-            account: _phoneAccount(),
-            onNewChat: _windowLayout == WindowLayout.regular
-                ? () {
-                    ai.newChat();
-                    if (!_kapyPanel.isOpen) _openKapyAi(aboutNote: false);
-                  }
-                : null,
-            now: widget.notes.now,
-          ),
-      ],
-    );
-    if (_windowLayout == WindowLayout.regular) {
-      return SafeArea(bottom: false, child: page);
+      );
+      return regular ? level : _phoneSpaces(page: (_, _) => level);
     }
-    return PhoneSpaces(
-      tab: _phoneTab,
-      onSelected: _selectPhoneTab,
-      // Shared's news shows once, on the next thing to tap: the Folders
-      // heading and Shared's tile mark it on Notes' tab, the bar elsewhere.
-      notesDot: _invitationsWaiting > 0 && _phoneTab != PhoneTab.notes,
-      showTasks: _taskController != null,
-      // Kapy AI's tab only while it can be asked, as its other ways in
-      // are: its page has no switched-off state of its own.
-      showKapyAi: _kapyAiOn,
-      // On Tasks a tap on the + adds a task, and a hold opens New as
-      // anywhere else.
-      onTapPlus: _phoneTab == PhoneTab.tasks ? _newTask : null,
-      plusLabel: _phoneTab == PhoneTab.tasks ? 'New task' : 'New',
-      createActions: [
-        const KapyMenuAction(
-          value: 'note',
-          label: 'New note',
-          icon: KapyIcons.noteAddRounded,
+    final tasks = _taskController;
+    final ai = _kapyAiOn ? _kapyAi : null;
+    // Built as the tab's own page whenever it is built: the pages a swipe
+    // brings in are built as they show, under a level opened since too.
+    Widget pageOf(PhoneTab tab) => _asPhoneRoot(
+      () => _asPhoneTab(
+        tab,
+        () => switch (tab) {
+          PhoneTab.tasks when tasks != null => _phoneTasksPage(tasks),
+          PhoneTab.kapyAi when ai != null => _phoneKapyAiPage(ai),
+          _ => _phoneNotesTab(root: true),
+        },
+      ),
+    );
+    if (regular) {
+      // The rail chooses the tab; Notes stays built under the others, out of
+      // sight, so it comes back as it was left.
+      final open = switch (_phoneTab) {
+        PhoneTab.tasks when tasks != null => PhoneTab.tasks,
+        PhoneTab.kapyAi when ai != null => PhoneTab.kapyAi,
+        _ => PhoneTab.notes,
+      };
+      return SafeArea(
+        bottom: false,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            Visibility(
+              visible: open == PhoneTab.notes,
+              maintainState: true,
+              child: pageOf(PhoneTab.notes),
+            ),
+            if (open != PhoneTab.notes) pageOf(open),
+          ],
         ),
-        if (_taskController != null)
-          const KapyMenuAction(
-            value: 'task',
-            label: 'New task',
-            icon: KapyIcons.tasksOutlined,
-          ),
-        if (widget.recording != null)
-          const KapyMenuAction(
-            value: 'voice',
-            label: 'New voice note',
-            icon: KapyIcons.micRounded,
-          ),
-        if (AppPlatform.isMobile)
-          const KapyMenuAction(
-            value: 'camera',
-            label: 'New photo or video',
-            icon: KapyIcons.cameraOutlined,
-          ),
-        const KapyMenuAction(
-          value: 'drawing',
-          label: 'New drawing',
-          icon: KapyIcons.penRounded,
-        ),
-      ],
-      onCreateAction: _createFromPhone,
-      child: SafeArea(bottom: false, child: page),
+      );
+    }
+    return _phoneSpaces(
+      page: (_, tab) => SafeArea(bottom: false, child: pageOf(tab)),
+      canSwipe: (_) => _phoneSwipes,
     );
   }
+
+  /// Whether a sideways swipe on the phone's tab turns to the tab beside:
+  /// on the tab's own page, not a task's over Tasks, and not while notes
+  /// are picked.
+  bool get _phoneSwipes =>
+      !_picks.on && _tasksNavigator.currentState?.canPop() != true;
+
+  /// The phone's bar over [page], with [canSwipe] where a swipe turns tabs.
+  Widget _phoneSpaces({
+    required Widget Function(BuildContext context, PhoneTab tab) page,
+    bool Function(Offset position)? canSwipe,
+  }) => PhoneSpaces(
+    tab: _phoneTab,
+    onSelected: _selectPhoneTab,
+    // Shared's news shows once, on the next thing to tap: the Folders
+    // heading and Shared's tile mark it on Notes' tab, the bar elsewhere.
+    notesDot: _invitationsWaiting > 0 && _phoneTab != PhoneTab.notes,
+    showTasks: _taskController != null,
+    // Kapy AI's tab only while it can be asked, as its other ways in
+    // are: its page has no switched-off state of its own.
+    showKapyAi: _kapyAiOn,
+    // On Tasks a tap on the + adds a task, and a hold opens New as
+    // anywhere else.
+    onTapPlus: _phoneTab == PhoneTab.tasks ? _newTask : null,
+    plusLabel: _phoneTab == PhoneTab.tasks ? 'New task' : 'New',
+    createActions: [
+      const KapyMenuAction(
+        value: 'note',
+        label: 'New note',
+        icon: KapyIcons.noteAddRounded,
+      ),
+      if (_taskController != null)
+        const KapyMenuAction(
+          value: 'task',
+          label: 'New task',
+          icon: KapyIcons.tasksOutlined,
+        ),
+      if (widget.recording != null)
+        const KapyMenuAction(
+          value: 'voice',
+          label: 'New voice note',
+          icon: KapyIcons.micRounded,
+        ),
+      if (AppPlatform.isMobile)
+        const KapyMenuAction(
+          value: 'camera',
+          label: 'New photo or video',
+          icon: KapyIcons.cameraOutlined,
+        ),
+      const KapyMenuAction(
+        value: 'drawing',
+        label: 'New drawing',
+        icon: KapyIcons.penRounded,
+      ),
+    ],
+    onCreateAction: _createFromPhone,
+    page: page,
+    canSwipe: canSwipe,
+  );
+
+  /// Notes' tab, on its Notes or its Folders heading, which its header's
+  /// titles turn between; with [root] false, the level opened from it. On
+  /// the tab's own page the Notes list stays built under Folders, out of
+  /// sight, so it comes back scrolled and narrowed as it was left.
+  Widget _phoneNotesTab({required bool root}) {
+    final regular = _windowLayout == WindowLayout.regular;
+    final folders = _foldersHeading;
+    final notesPage = !folders || (root && !regular)
+        ? _asHeading(
+            folders: false,
+            () => KeyedSubtree(
+              key: const ValueKey('phone-notes-turn'),
+              child: _phoneNotes(),
+            ),
+          )
+        : null;
+    final foldersPage = folders
+        ? _asHeading(
+            folders: true,
+            () => KeyedSubtree(
+              key: const ValueKey('phone-folders-turn'),
+              child: !_drawingsOnly && !_sharedPage && widget.folders == null
+                  // A build without folders still has Drawings to open.
+                  ? Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        regular
+                            ? PhoneListTitle(
+                                title: 'Folders',
+                                trailing: _phoneAccount(),
+                                handwritten: true,
+                              )
+                            : _phoneHomeHeader(),
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(20, 12, 20, 8),
+                          child: _phoneFolderTiles(rows: regular),
+                        ),
+                      ],
+                    )
+                  : _phoneNotes(),
+            ),
+          )
+        : null;
+    if (!root) return (foldersPage ?? notesPage)!;
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        if (notesPage != null)
+          Visibility(
+            key: const ValueKey('phone-notes-heading'),
+            visible: !folders,
+            maintainState: true,
+            child: notesPage,
+          ),
+        ?foldersPage,
+      ],
+    );
+  }
+
+  /// Kapy AI's tab on a phone.
+  Widget _phoneKapyAiPage(KapyAi ai) => KapyAiPage(
+    key: _kapyAiPage,
+    kapyAi: ai,
+    // The page is about no note, so neither is what it opens.
+    onOpenChat: () => _openKapyAi(aboutNote: false),
+    onManageAccounts: () => _manageKapyAccounts(ai),
+    account: _phoneAccount(),
+    onNewChat: _windowLayout == WindowLayout.regular
+        ? () {
+            ai.newChat();
+            if (!_kapyPanel.isOpen) _openKapyAi(aboutNote: false);
+          }
+        : null,
+    now: widget.notes.now,
+  );
 
   /// Tasks' tab on a phone, on a navigator of its own that its task pages go
   /// over, under its header.
@@ -7414,7 +7434,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              HiddenWhileTurning(child: _phoneHomeHeader()),
+              _phoneHomeHeader(),
               Expanded(
                 child: TasksScreen(
                   key: _tasksPage,
@@ -7446,20 +7466,28 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   );
 
   /// Draws [build] as Notes' tab on its Notes heading, or with [folders]
-  /// Folders, on screen: the page it turns to, which slides in before it is
-  /// the one shown, and the list kept under Tasks.
+  /// Folders, on screen: the Notes list kept under Folders.
   T _asHeading<T>(T Function() build, {required bool folders}) {
     final heading = _foldersHeadingShown;
-    final tab = _phoneTab;
-    final tasks = _tasksMode;
     _foldersHeadingShown = folders;
-    if (tab == PhoneTab.tasks) _phoneTab = PhoneTab.notes;
-    _tasksMode = false;
     try {
       return build();
     } finally {
       _foldersHeadingShown = heading;
-      _phoneTab = tab;
+    }
+  }
+
+  /// Draws [build] as the phone shows [tab] once it is open: the tab a
+  /// swipe brings in beside the open one, and Notes kept under the others.
+  T _asPhoneTab<T>(PhoneTab tab, T Function() build) {
+    final open = _phoneTab;
+    final tasks = _tasksMode;
+    _phoneTab = tab;
+    _tasksMode = tab == PhoneTab.tasks;
+    try {
+      return build();
+    } finally {
+      _phoneTab = open;
       _tasksMode = tasks;
     }
   }
@@ -7635,7 +7663,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
               trailing: _phoneAccount(),
             )
           : _phoneHome || (tree && _windowLayout != WindowLayout.regular)
-          ? HiddenWhileTurning(child: _phoneHomeHeader())
+          ? _phoneHomeHeader()
           : tree
           ? PhoneListTitle(
               title: 'Folders',

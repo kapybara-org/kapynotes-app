@@ -795,14 +795,14 @@ void main() {
       expect(tasksPage, findsNothing);
     });
 
-    testWidgets('a drag on the header turns to Folders', (tester) async {
+    testWidgets('a drag on the header turns to Tasks', (tester) async {
       await pump(tester);
       await _drag(tester, find.byKey(const ValueKey('home-title-notes')), -200);
-      expect(foldersPage, findsOneWidget);
-      expect(tasksPage, findsNothing);
+      expect(tasksPage, findsOneWidget);
+      expect(foldersPage, findsNothing);
     });
 
-    testWidgets('a drag on the empty space under the rows turns to Folders', (
+    testWidgets('a drag on the empty space under the rows turns to Tasks', (
       tester,
     ) async {
       await pump(tester);
@@ -810,7 +810,7 @@ void main() {
       expect(below, lessThan(700));
       await tester.dragFrom(Offset(200, below), const Offset(-200, 0));
       await tester.pumpAndSettle();
-      expect(foldersPage, findsOneWidget);
+      expect(tasksPage, findsOneWidget);
     });
   });
 
