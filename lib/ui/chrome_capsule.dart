@@ -634,8 +634,22 @@ class _FadesUnderCoverState extends State<FadesUnderCover> {
         )
       : null;
 
+  /// What [box] covers as shown: the whole capsule holding it, if one
+  /// does, less what a clipped row cuts away.
+  static Rect? _shown(RenderObject? box) {
+    var shown = box;
+    Rect? clip;
+    for (var at = box?.parent; at != null; at = at.parent) {
+      if (at is _RenderHoldWidth) shown = at.child;
+      if (at is RenderFirstFit && at._clipped) clip = _rect(at);
+    }
+    final rect = _rect(shown);
+    if (rect == null || clip == null) return rect;
+    return clip.overlaps(rect) ? clip.intersect(rect) : null;
+  }
+
   void _look() {
-    final cover = _rect(_cover?.call())?.inflate(_FadesUnderState.touch);
+    final cover = _shown(_cover?.call())?.inflate(_FadesUnderState.touch);
     for (final fader in _faders) {
       final mine = cover == null
           ? null
@@ -696,7 +710,7 @@ class FadesUnder extends StatefulWidget {
 
 class _FadesUnderState extends State<FadesUnder> {
   /// How near counts as touching.
-  static const double touch = 8;
+  static const double touch = 2;
 
   _FadesUnderCoverState? _scope;
   bool _hidden = false;
