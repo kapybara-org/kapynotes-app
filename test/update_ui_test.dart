@@ -480,6 +480,10 @@ void main() {
       tester.getSize(restart),
     );
     expect(find.byTooltip('Update to 1.0.1 and restart'), findsOne);
+    expect(
+      tester.getSemantics(restart),
+      isSemantics(label: 'Update to 1.0.1 and restart', isButton: true),
+    );
   });
 
   Future<Rect> openNavigator(WidgetTester tester, double width) async {

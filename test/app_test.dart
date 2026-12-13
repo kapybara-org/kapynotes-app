@@ -14804,6 +14804,48 @@ void main() {
         expect(await swipe(160), PhoneTab.notes);
       });
 
+      testWidgets("on Calendar, a swipe on the week strip goes a week on "
+          'and turns no tab; anywhere else it turns the tab', (tester) async {
+        await pumpHome(tester);
+        await tester.tap(find.byKey(const ValueKey('bar-calendar')));
+        await tester.pumpAndSettle();
+        expect(barTab(tester), PhoneTab.calendar);
+        final week = find.byKey(const ValueKey('phone-calendar-week'));
+        Set<String> days() => {
+          for (final element
+              in find
+                  .descendant(
+                    of: week,
+                    matching: find.byWidgetPredicate(
+                      (w) =>
+                          w.key is ValueKey<String> &&
+                          (w.key! as ValueKey<String>).value.startsWith(
+                            'phone-calendar-day-',
+                          ),
+                    ),
+                  )
+                  .evaluate())
+            (element.widget.key! as ValueKey<String>).value,
+        };
+        final shown = days();
+        expect(shown, hasLength(7));
+
+        await tester.fling(week, const Offset(-300, 0), 1000);
+        await tester.pumpAndSettle();
+        expect(barTab(tester), PhoneTab.calendar);
+        expect(days().intersection(shown), isEmpty, reason: 'a week on');
+
+        await tester.fling(week, const Offset(300, 0), 1000);
+        await tester.pumpAndSettle();
+        expect(barTab(tester), PhoneTab.calendar);
+        expect(days(), shown);
+
+        final below = tester.getRect(week).bottomCenter + const Offset(0, 120);
+        await tester.dragFrom(below, const Offset(160, 0));
+        await tester.pumpAndSettle();
+        expect(barTab(tester), PhoneTab.tasks);
+      });
+
       testWidgets('while notes are picked, a swipe turns no tab', (
         tester,
       ) async {
