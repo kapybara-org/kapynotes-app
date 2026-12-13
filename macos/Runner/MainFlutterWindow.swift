@@ -307,10 +307,9 @@ final class ReminderClock {
 
 #if DEBUG
   /// For integration_test/title_bar_click_test.dart, in debug builds only:
-  /// clicks at a point of the window, given from its top left as Flutter
-  /// measures it, through the system's event queue ("cg") or the app's own
-  /// dispatch ("appkit", NSApp.sendEvent), and answers which view AppKit finds there, so a
-  /// test shows whether the title bar takes clicks meant for the row.
+  /// names the views AppKit finds at a point of the window, given from its
+  /// top left as Flutter measures it, so a test shows whether the title bar
+  /// takes clicks meant for the toolbar row.
   enum TestClicks {
     static func register(window: NSWindow, messenger: FlutterBinaryMessenger)
       -> FlutterMethodChannel
@@ -318,49 +317,21 @@ final class ReminderClock {
       let channel = FlutterMethodChannel(
         name: "kapynotes/test_clicks", binaryMessenger: messenger)
       channel.setMethodCallHandler { [weak window] call, result in
-        guard let window, call.method == "click",
+        guard let window, call.method == "hitTest",
           let args = call.arguments as? [String: Any],
           let x = args["x"] as? Double, let y = args["y"] as? Double
         else {
           result(FlutterMethodNotImplemented)
           return
         }
-        // A click on a window that isn't key only makes it key, so the
-        // test's window comes to the front first, as a person's would be.
-        NSApp.activate(ignoringOtherApps: true)
-        window.makeKeyAndOrderFront(nil)
-        let point = NSPoint(x: x, y: window.frame.height - y)
         var chain: [String] = []
-        var view = window.contentView?.superview?.hitTest(point)
-        while let shown = view, chain.count < 6 {
+        var view = window.contentView?.superview?.hitTest(
+          NSPoint(x: x, y: window.frame.height - y))
+        while let shown = view {
           chain.append(String(describing: type(of: shown)))
           view = shown.superview
         }
-        let found =
-          (chain.isEmpty ? "nothing" : chain.joined(separator: " < "))
-          + (window.isKeyWindow ? ", key" : ", not key")
-        if args["via"] as? String == "appkit" {
-          for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
-            if let event = NSEvent.mouseEvent(
-              with: type, location: point, modifierFlags: [],
-              timestamp: ProcessInfo.processInfo.systemUptime,
-              windowNumber: window.windowNumber, context: nil, eventNumber: 0,
-              clickCount: 1, pressure: 1)
-            {
-              NSApp.sendEvent(event)
-            }
-          }
-        } else {
-          let onScreen = window.convertPoint(toScreen: point)
-          let height = NSScreen.screens.first?.frame.height ?? 0
-          let at = CGPoint(x: onScreen.x, y: height - onScreen.y)
-          for type in [CGEventType.leftMouseDown, .leftMouseUp] {
-            CGEvent(
-              mouseEventSource: nil, mouseType: type, mouseCursorPosition: at,
-              mouseButton: .left)?.post(tap: .cghidEventTap)
-          }
-        }
-        result(found)
+        result(chain)
       }
       return channel
     }
