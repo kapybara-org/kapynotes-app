@@ -394,10 +394,43 @@ void main() {
       of: find.byKey(const ValueKey('note-tab-lisbon')),
       matching: find.textContaining('Lisb'),
     );
+    // Each capsule's own glass that is drawn: not the date's place-holder,
+    // at 0, nor a capsule only starting to come out of another.
+    List<Rect> glasses() =>
+        [
+            for (final capsule in find.byType(ChromeCapsule).evaluate())
+              if (!capsule.debugGetDiagnosticChain().any(
+                (element) =>
+                    element.widget is Opacity &&
+                    (element.widget as Opacity).opacity == 0,
+              ))
+                tester.getRect(
+                  find
+                      .descendant(
+                        of: find.byWidget(capsule.widget),
+                        matching: find.byType(FloatingGlass),
+                      )
+                      .first,
+                ),
+          ].where((glass) => glass.width >= 1).toList()
+          ..sort((a, b) => a.left.compareTo(b.left));
+
+    void apart(String when) {
+      final row = glasses();
+      for (var i = 1; i < row.length; i++) {
+        expect(
+          row[i].left - row[i - 1].right,
+          greaterThan(7.9),
+          reason: '$when: no glass draws in under the next: $row',
+        );
+      }
+    }
+
     final seen = [(stage(), inside(), title.evaluate().isNotEmpty)];
     for (var frame = 0; frame < 40; frame++) {
       await tester.pump(const Duration(microseconds: 16667));
       seen.add((stage(), inside(), title.evaluate().isNotEmpty));
+      apart('opening, frame $frame');
     }
     int flips(Object? Function((int, bool, bool)) of) => [
       for (var i = 1; i < seen.length; i++)
@@ -414,6 +447,13 @@ void main() {
       lessThanOrEqualTo(2),
       reason: 'it folds for the settled width as the pane starts',
     );
+
+    await tester.pumpAndSettle();
+    await tester.pumpWidget(page(pane: false));
+    for (var frame = 0; frame < 40; frame++) {
+      await tester.pump(const Duration(microseconds: 16667));
+      apart('closing, frame $frame');
+    }
   });
 
   testWidgets('a capsule held while something grows open in it lets go once '

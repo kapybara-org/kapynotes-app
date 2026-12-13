@@ -548,6 +548,9 @@ class _NoteTabRowState extends State<NoteTabRow> {
                     child: ChromeCapsule(
                       padding: EdgeInsets.zero,
                       anchor: Alignment.centerLeft,
+                      room: constraints.hasBoundedWidth
+                          ? constraints.maxWidth
+                          : null,
                       child: Stack(
                         children: [
                           if (shown.indexWhere(

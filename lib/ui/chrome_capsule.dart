@@ -43,6 +43,7 @@ class ChromeCapsule extends StatefulWidget {
     this.anchor = Alignment.centerRight,
     this.shares,
     this.splitsFrom,
+    this.room,
   });
 
   final Widget child;
@@ -62,6 +63,13 @@ class ChromeCapsule extends StatefulWidget {
   /// end as it draws back, its right end held to it, on the morph spring,
   /// and what it holds fades in, so the two never lie over each other.
   final CapsuleSplit? splitsFrom;
+
+  /// The most its glass may take from [anchor], where what it holds is laid
+  /// out unbounded: the room its place in the row leaves before the next
+  /// capsule. Glass still drawing in as that room narrows is held to its
+  /// edge, as the tabs are to the actions' capsule while a pane opens, so it
+  /// never lies under the next one. Its constraints' width otherwise.
+  final double? room;
 
   /// A group's height in the row: 36, or 52 around a finger's 44 targets.
   static double get outer => AppPlatform.hasPointer ? 36 : 52;
@@ -166,6 +174,7 @@ class _ChromeCapsuleState extends State<ChromeCapsule>
           anchor: widget.anchor,
           shares: widget.shares,
           splitsFrom: widget.splitsFrom,
+          room: widget.room,
           scroll: scroll,
           light: still ? null : _light,
           glass: FloatingGlass(
@@ -307,6 +316,7 @@ class _GlassMorph
     required this.anchor,
     required this.shares,
     required this.splitsFrom,
+    required this.room,
     required this.scroll,
     required this.light,
     required this.glass,
@@ -318,6 +328,7 @@ class _GlassMorph
   final Alignment anchor;
   final CapsuleSplit? shares;
   final CapsuleSplit? splitsFrom;
+  final double? room;
   final ValueListenable<GlassScrollState>? scroll;
   final _CapsuleLightState? light;
   final Widget glass;
@@ -339,6 +350,7 @@ class _GlassMorph
         ..anchor = anchor
         ..shares = shares
         ..splitsFrom = splitsFrom
+        ..room = room
         ..scroll = scroll
         ..light = light;
 
@@ -351,6 +363,7 @@ class _GlassMorph
     ..anchor = anchor
     ..shares = shares
     ..splitsFrom = splitsFrom
+    ..room = room
     ..scroll = scroll
     ..light = light;
 }
@@ -408,7 +421,14 @@ class _RenderGlassMorph extends RenderBox
   /// Where the glass is drawn now, within a capsule of [size].
   Rect _glassIn(Size size) {
     final bounds = Offset.zero & size;
-    if (_splitting == null) return _anchor.inscribe(shown, bounds);
+    // Never past the room it is given, so glass drawing in after that room
+    // has gone is held to its edge rather than lying under what is next.
+    if (_splitting == null) {
+      return _anchor.inscribe(
+        Size(math.min(shown.width, _room), shown.height),
+        bounds,
+      );
+    }
     final right = math.max(0.0, size.width - _drawingBack);
     final left = math.max(0.0, right - shown.width);
     final top = (size.height - shown.height) / 2;
@@ -507,8 +527,20 @@ class _RenderGlassMorph extends RenderBox
     super.dispose();
   }
 
+  /// The most it may be drawn wide ([ChromeCapsule.room]).
+  double? _roomGiven;
+  set room(double? value) {
+    if (value == _roomGiven) return;
+    _roomGiven = value;
+    markNeedsLayout();
+  }
+
+  /// The widest it may be drawn: [room], or the room its constraints give.
+  double _room = double.infinity;
+
   @override
   void performLayout() {
+    _room = math.min(constraints.maxWidth, _roomGiven ?? double.infinity);
     final content = _content!;
     content.layout(constraints, parentUsesSize: true);
     size = content.size;
