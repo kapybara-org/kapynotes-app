@@ -131,6 +131,12 @@ class NumberWords {
         r')*';
   }();
 
+  /// Whether [run] starts with 'thousand' or another scale, which stands for
+  /// one of it only where no word comes before it. 'सौ रुपये' after a word
+  /// is still a hundred, as people say it.
+  static bool startsWithScale(String run) =>
+      _scales.containsKey(run.toLowerCase().split(RegExp(r'[\s-]+')).first);
+
   /// The number a run matched by [pattern] says, or null where its words do
   /// not make one, as in 'one two' or 'twenty and fifty'.
   static int? value(String run) {

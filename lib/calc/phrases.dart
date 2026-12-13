@@ -188,17 +188,35 @@ class Phrases {
   /// dollars'.
   static final RegExp _leadingDo = RegExp(r'^do[\s-]+', caseSensitive: false);
 
-  /// The number a [_spelled] match of [text] says, after any [lead] of words
-  /// that are not part of it, or null where it does not count: its words make
-  /// no number, it follows 'not' or 'or', or it is a whole unit after 'and'
-  /// (a minor unit after 'and' is a compound amount).
-  static ({String lead, int number})? _spelledValue(String text, Match match) {
+  /// The word right before an amount.
+  static final RegExp _wordBefore = _spokenPattern(r'([\p{L}\p{M}]+)\s+$');
+
+  /// Whether a [_spelled] match of [text] is an amount at all: not after
+  /// 'not' or 'or', and not a whole unit after 'and' (a minor unit after
+  /// 'and' is a compound amount).
+  static bool _isAmount(String text, Match match) {
     final before = text.substring(0, match.start);
     final minor = _minors.containsKey(match.group(2)!.toLowerCase());
-    if (_negation.hasMatch(before) ||
-        (!minor && _conjunction.hasMatch(before))) {
-      return null;
-    }
+    return !_negation.hasMatch(before) &&
+        (minor || !_conjunction.hasMatch(before));
+  }
+
+  /// The words of a [_spelled] match of [text] that make no number it can
+  /// read: a scale with a word before it, as in 'pachpan thousand rupees',
+  /// where the word is most likely a number it does not know.
+  static String? _unread(String text, Match match) {
+    final run = match.group(1)!;
+    if (!NumberWords.startsWithScale(run)) return null;
+    final word = _wordBefore.firstMatch(text.substring(0, match.start));
+    return word == null ? null : '${word.group(1)} $run';
+  }
+
+  /// The number a [_spelled] match of [text] says, after any [lead] of words
+  /// that are not part of it, or null where it does not count: it is not an
+  /// amount, its words make no number, or a word it cannot read comes before
+  /// its scale.
+  static ({String lead, int number})? _spelledValue(String text, Match match) {
+    if (!_isAmount(text, match) || _unread(text, match) != null) return null;
     final run = match.group(1)!;
     final number = NumberWords.value(run);
     if (number != null) return (lead: '', number: number);
@@ -218,6 +236,23 @@ class Phrases {
   static bool hasSpelledAmount(String line) {
     final text = _decomposed(line);
     return _spelled.allMatches(text).any((m) => _spelledValue(text, m) != null);
+  }
+
+  /// The words of an amount in [line] that it cannot read, as 'pachpan
+  /// thousand' in 'pachpan thousand rupees', with the currency they were
+  /// given in, or null where it has none. Such an amount is left out of the
+  /// total and marked, rather than counted as one thousand.
+  static ({String words, String currency})? unreadAmount(String line) {
+    final text = _decomposed(line);
+    for (final match in _spelled.allMatches(text)) {
+      if (!_isAmount(text, match)) continue;
+      final words = _unread(text, match);
+      if (words == null) continue;
+      final name = match.group(2)!.toLowerCase();
+      final code = _majors[name] ?? _minors[name]!.first;
+      return (words: words, currency: code.toUpperCase());
+    }
+    return null;
   }
 
   static final RegExp _scaledFigure = _spokenPattern('\\d\\s*(?:$_scale)$_end');
