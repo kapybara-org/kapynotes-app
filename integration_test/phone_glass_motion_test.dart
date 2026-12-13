@@ -233,20 +233,25 @@ void main() {
       expect(tab(), PhoneTab.notes);
 
       await motion('swipe-between-tabs', () async {
-        // A slow drag to Tasks, a quick flick on to Kapy AI, a drag let go
-        // short that springs back, then back to Notes.
+        // Along the header, since a note's row keeps its own swipes: a slow
+        // drag to Tasks, a quick flick on to Kapy AI, a drag let go short
+        // that springs back, then back to Notes.
+        final across = Offset(
+          middle.dx,
+          tester.getCenter(find.byKey(const ValueKey('home-title-notes'))).dy,
+        );
         await tester.timedDragFrom(
-          middle,
+          across,
           Offset(-size.width * 0.55, 0),
           const Duration(milliseconds: 900),
         );
         await rest();
         expect(tab(), PhoneTab.tasks);
-        await tester.flingFrom(middle, const Offset(-90, 0), 1400);
+        await tester.flingFrom(across, const Offset(-90, 0), 1400);
         await rest();
         expect(tab(), PhoneTab.kapyAi);
         await tester.timedDragFrom(
-          middle,
+          across,
           Offset(size.width * 0.18, 0),
           const Duration(milliseconds: 700),
         );
@@ -254,7 +259,7 @@ void main() {
         expect(tab(), PhoneTab.kapyAi);
         for (var i = 0; i < 2; i++) {
           await tester.timedDragFrom(
-            middle,
+            across,
             Offset(size.width * 0.55, 0),
             const Duration(milliseconds: 600),
           );

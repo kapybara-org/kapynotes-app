@@ -14773,6 +14773,26 @@ void main() {
         expect(tester.getCenter(selection).dx, closeTo(from + step, 0.5));
       });
 
+      testWidgets('swipes along the header turn from tab to tab and stop at '
+          'either end, with no Kapy AI tab after Tasks here', (tester) async {
+        await pumpHome(tester);
+        final across = Offset(
+          250,
+          tester.getCenter(find.byType(PhoneHomeHeader)).dy,
+        );
+        Future<PhoneTab> swipe(double dx) async {
+          await tester.dragFrom(across, Offset(dx, 0));
+          await tester.pumpAndSettle();
+          return barTab(tester);
+        }
+
+        expect(find.byKey(const ValueKey('bar-kapyAi')), findsNothing);
+        expect(await swipe(160), PhoneTab.notes);
+        expect(await swipe(-160), PhoneTab.tasks);
+        expect(await swipe(-160), PhoneTab.tasks);
+        expect(await swipe(160), PhoneTab.notes);
+      });
+
       testWidgets('while notes are picked, a swipe turns no tab', (
         tester,
       ) async {
