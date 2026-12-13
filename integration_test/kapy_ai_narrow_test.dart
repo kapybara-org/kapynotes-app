@@ -22,6 +22,7 @@ import 'package:kapy_notes/data/onboarding.dart';
 import 'package:kapy_notes/data/shortcut_prefs.dart';
 import 'package:kapy_notes/data/tags.dart';
 import 'package:kapy_notes/ui/kapy_ai/kapy_ai_panel.dart';
+import 'package:kapy_notes/ui/window_pane.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../test/fake_kapy_ai.dart';
@@ -119,11 +120,15 @@ void main() {
       expect(tester.takeException(), isNull);
       final over = tester.getRect(panel);
       final page = tester.getRect(find.byType(KapyAiDock));
+      // Over the whole page, in from its edges as a pane is, leading with
+      // the way back to the note.
       expect(
-        over.left >= page.left + 12 - 1 && over.right <= page.right - 12 + 1,
+        over.left >= page.left + WindowPane.inset - 1 &&
+            over.right <= page.right - WindowPane.inset + 1,
         isTrue,
         reason: 'the panel $over sits inside the page $page',
       );
+      expect(find.byTooltip('Back to note'), findsOneWidget);
       expect(find.textContaining(answer, findRichText: true), findsOneWidget);
       await screenshot('kapy-ai-narrow-${width.toInt()}-dark');
 

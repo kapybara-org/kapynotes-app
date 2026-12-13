@@ -276,6 +276,11 @@ void main() {
         return at;
       }
 
+      // The long note, to scroll.
+      if (name == 'scroll') {
+        await tester.tap(find.text('Lisbon trip budget').first);
+        await tester.pumpAndSettle();
+      }
       final from = await frame();
       final step = steps[name];
       if (step == null) await motions[name]!();
@@ -304,6 +309,10 @@ void main() {
     };
     Future<void> cost(String look) async {
       for (final MapEntry(key: name, value: parts) in rounds.entries) {
+        if (name == 'scroll') {
+          await tester.tap(find.text('Lisbon trip budget').first);
+          await tester.pumpAndSettle();
+        }
         final frames = <FrameTiming>[];
         void count(List<FrameTiming> timings) => frames.addAll(timings);
         SchedulerBinding.instance.addTimingsCallback(count);
