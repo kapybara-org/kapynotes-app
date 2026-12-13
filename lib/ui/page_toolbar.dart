@@ -203,7 +203,12 @@ class PageToolbar extends StatelessWidget {
           FadesUnderCover(
             child: LayoutBuilder(
               builder: (context, constraints) {
-                final width = constraints.maxWidth;
+                // While a pane springs open beside the page, the row gives
+                // way once, for the width the page settles at.
+                final width = math.max(
+                  0.0,
+                  constraints.maxWidth - SidePanelDock.stillToGive(context),
+                );
                 // New takes its room before the path decides what fits.
                 final pathWidth =
                     width - (create == null ? 0 : CapsuleButton.width + 2);
@@ -332,6 +337,7 @@ class PageToolbar extends StatelessWidget {
                             mainAxisSize: MainAxisSize.min,
                             children: _trailing(
                               width,
+                              split: RowFold.split(context),
                               folded: folded,
                               stage: _TrailingStage.values[stage],
                             ),
@@ -355,6 +361,7 @@ class PageToolbar extends StatelessWidget {
   /// More behind its hairline.
   List<Widget> _trailing(
     double width, {
+    required CapsuleSplit? split,
     required bool folded,
     required _TrailingStage stage,
   }) {
@@ -421,6 +428,7 @@ class PageToolbar extends StatelessWidget {
         HoldsShutWidth(
           child: ChromeCapsule(
             key: const ValueKey('page-actions'),
+            shares: split,
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [

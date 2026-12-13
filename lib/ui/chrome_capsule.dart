@@ -1,5 +1,7 @@
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show ValueListenable;
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:material_ui/material_ui.dart';
@@ -7,6 +9,7 @@ import 'package:material_ui/material_ui.dart';
 import '../core/platform.dart';
 import '../core/theme.dart';
 import 'floating_glass.dart';
+import 'glass_motion.dart';
 
 /// What a capsule in the window's toolbar row is (Liquid Glass, Final M1).
 enum CapsuleRole {
@@ -24,17 +27,49 @@ enum CapsuleRole {
 /// on macOS and iPadOS 26 and later, today's solid colours with the Read
 /// me's soft lift elsewhere and under Reduce Transparency, and under Increase
 /// Contrast solid with a 1.5 outline in the text colour.
-class ChromeCapsule extends StatelessWidget {
+///
+/// It moves as glass does (glass-motion.md): when what it holds changes
+/// size, the glass springs from its old shape to the new one, held at
+/// [anchor], and shows what it holds only within itself as it goes. The
+/// light under the pointer comes up on it, a press glows where it lands, and
+/// on glass its rim lights up with the page's scrolling under it. Reduce
+/// Motion changes its size at once and fades what it holds in.
+class ChromeCapsule extends StatefulWidget {
   const ChromeCapsule({
     super.key,
     required this.child,
     this.role = CapsuleRole.group,
     this.padding = const EdgeInsets.symmetric(horizontal: 6),
+    this.anchor = Alignment.centerRight,
+    this.shares,
+    this.splitsFrom,
+    this.room,
   });
 
   final Widget child;
   final CapsuleRole role;
   final EdgeInsetsGeometry padding;
+
+  /// Where the glass keeps its place as it changes shape: the row's right
+  /// end for what sits there, its left for the tabs.
+  final Alignment anchor;
+
+  /// The shape it shares with the date while the row is folded
+  /// ([RowFold.split]), as the actions' capsule does.
+  final CapsuleSplit? shares;
+
+  /// The shape it comes out of as it arrives, as the date leaves the actions'
+  /// capsule when the row unfolds: its glass grows out of that capsule's left
+  /// end as it draws back, its right end held to it, on the morph spring,
+  /// and what it holds fades in, so the two never lie over each other.
+  final CapsuleSplit? splitsFrom;
+
+  /// The most its glass may take from [anchor], where what it holds is laid
+  /// out unbounded: the room its place in the row leaves before the next
+  /// capsule. Glass still drawing in as that room narrows is held to its
+  /// edge, as the tabs are to the actions' capsule while a pane opens, so it
+  /// never lies under the next one. Its constraints' width otherwise.
+  final double? room;
 
   /// A group's height in the row: 36, or 52 around a finger's 44 targets.
   static double get outer => AppPlatform.hasPointer ? 36 : 52;
@@ -91,15 +126,599 @@ class ChromeCapsule extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) => FloatingGlass(
-    role: switch (role) {
-      CapsuleRole.group => GlassRole.bar,
-      CapsuleRole.raised => GlassRole.thick,
-      CapsuleRole.selected => GlassRole.selected,
-    },
-    look: GlassLook.of(context),
-    child: Container(height: outer, padding: padding, child: child),
-  );
+  State<ChromeCapsule> createState() => _ChromeCapsuleState();
+}
+
+class _ChromeCapsuleState extends State<ChromeCapsule>
+    with TickerProviderStateMixin {
+  final _light = _CapsuleLightState();
+  late final _springs = GlassSpringTicker(this, (_) => _light.changed())
+    ..springs.addAll([_light.hover, _light.press]);
+
+  void _point(Offset at, {double? hover, double? press}) {
+    _light.at = at;
+    if (hover != null) _light.hover.target = hover;
+    if (press != null) _light.press.target = press;
+    _springs.wake();
+    _light.changed();
+  }
+
+  @override
+  void dispose() {
+    _springs.dispose();
+    _light.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final look = GlassLook.of(context);
+    final still = GlassMotion.still(context);
+    final scroll = still ? null : GlassScroll.of(context);
+    final palette = context.palette;
+    // Over what the capsule holds only, so its gaps still drag the window.
+    return MouseRegion(
+      hitTestBehavior: HitTestBehavior.deferToChild,
+      onHover: (event) => _point(event.localPosition, hover: 1),
+      onExit: (event) => _point(event.localPosition, hover: 0, press: 0),
+      child: Listener(
+        onPointerDown: (event) {
+          _light.touch = event.kind == PointerDeviceKind.touch;
+          _point(event.localPosition, press: 1);
+        },
+        onPointerUp: (event) => _point(event.localPosition, press: 0),
+        onPointerCancel: (event) => _point(event.localPosition, press: 0),
+        child: _GlassMorph(
+          vsync: this,
+          still: still,
+          anchor: widget.anchor,
+          shares: widget.shares,
+          splitsFrom: widget.splitsFrom,
+          room: widget.room,
+          scroll: scroll,
+          light: still ? null : _light,
+          glass: FloatingGlass(
+            role: switch (widget.role) {
+              CapsuleRole.group => GlassRole.bar,
+              CapsuleRole.raised => GlassRole.thick,
+              CapsuleRole.selected => GlassRole.selected,
+            },
+            look: look,
+            child: CustomPaint(
+              painter: _CapsuleLight(
+                state: _light,
+                scroll: look == GlassLook.glass ? scroll : null,
+                glass: look == GlassLook.glass,
+                dark: palette.brightness == Brightness.dark,
+              ),
+              child: const SizedBox.expand(),
+            ),
+          ),
+          content: Container(
+            height: ChromeCapsule.outer,
+            padding: widget.padding,
+            child: widget.child,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Where the pointer is on a capsule, and how far its hover and press have
+/// come up, for the light it puts on the glass.
+class _CapsuleLightState extends ChangeNotifier {
+  Offset? at;
+
+  /// Whether a finger presses, rather than a mouse: the whole capsule
+  /// swells under it, as the phone's bar does.
+  bool touch = false;
+  final hover = GlassSpring(GlassMotion.press);
+  final press = GlassSpring(GlassMotion.press);
+
+  void changed() => notifyListeners();
+}
+
+/// The light on a capsule's glass: a soft glow round the pointer, brighter
+/// while it presses, and on glass the rim's light with the page's scrolling.
+class _CapsuleLight extends CustomPainter {
+  _CapsuleLight({
+    required this.state,
+    required this.scroll,
+    required this.glass,
+    required this.dark,
+  }) : super(repaint: Listenable.merge([state, ?scroll]));
+
+  final _CapsuleLightState state;
+  final ValueListenable<GlassScrollState>? scroll;
+  final bool glass;
+  final bool dark;
+
+  /// The glow's strength under a pointer resting on the glass, and under a
+  /// press: glass-motion.md's press glow, with a quieter hover for a mouse.
+  double get _hoverAlpha =>
+      glass ? (dark ? 0.07 : 0.16) : (dark ? 0.03 : 0.025);
+  double get _pressAlpha => glass ? (dark ? 0.22 : 0.40) : (dark ? 0.06 : 0.05);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final shape = RRect.fromRectAndRadius(
+      Offset.zero & size,
+      Radius.circular(size.shortestSide / 2),
+    );
+    final glow =
+        _hoverAlpha * state.hover.value.clamp(0.0, 1.0) +
+        _pressAlpha * state.press.value.clamp(0.0, 1.0);
+    if (state.at case final at? when glow > 0.002) {
+      final ink = glass || dark ? Colors.white : Colors.black;
+      canvas.drawRRect(
+        shape,
+        Paint()
+          ..shader =
+              RadialGradient(
+                colors: [
+                  ink.withValues(alpha: glow),
+                  ink.withValues(alpha: 0),
+                ],
+              ).createShader(
+                Rect.fromCircle(center: at, radius: size.height * 1.3),
+              ),
+      );
+    }
+    final sheen = scroll?.value;
+    if (sheen != null && sheen.sheen > 0.002) {
+      final peak = (dark ? 0.45 : 0.95) * sheen.sheen;
+      final band = sheen.sheenAt;
+      canvas.save();
+      canvas.clipRect(Rect.fromLTWH(0, 0, size.width, size.height / 2));
+      canvas.drawRRect(
+        shape.deflate(0.75),
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.5
+          ..shader = LinearGradient(
+            colors: [
+              Colors.white.withValues(alpha: 0),
+              Colors.white.withValues(alpha: peak),
+              Colors.white.withValues(alpha: 0),
+            ],
+            stops: [
+              (band - 0.35).clamp(0.0, 1.0),
+              band.clamp(0.0, 1.0),
+              (band + 0.35).clamp(0.0, 1.0),
+            ],
+          ).createShader(Offset.zero & size),
+      );
+      canvas.restore();
+    }
+  }
+
+  @override
+  bool shouldRepaint(_CapsuleLight old) =>
+      old.state != state ||
+      old.scroll != scroll ||
+      old.glass != glass ||
+      old.dark != dark;
+}
+
+enum _MorphPart { glass, content }
+
+/// [content] over [glass], the glass springing to [content]'s size held at
+/// [anchor] whenever that changes, and [content] shown only within it until
+/// it settles. On a fast fling under it, the whole capsule stretches a
+/// touch from its top. With [still], sizes change at once and [content]
+/// fades in instead.
+class _GlassMorph
+    extends SlottedMultiChildRenderObjectWidget<_MorphPart, RenderBox> {
+  const _GlassMorph({
+    required this.vsync,
+    required this.still,
+    required this.anchor,
+    required this.shares,
+    required this.splitsFrom,
+    required this.room,
+    required this.scroll,
+    required this.light,
+    required this.glass,
+    required this.content,
+  });
+
+  final TickerProvider vsync;
+  final bool still;
+  final Alignment anchor;
+  final CapsuleSplit? shares;
+  final CapsuleSplit? splitsFrom;
+  final double? room;
+  final ValueListenable<GlassScrollState>? scroll;
+  final _CapsuleLightState? light;
+  final Widget glass;
+  final Widget content;
+
+  @override
+  Iterable<_MorphPart> get slots => _MorphPart.values;
+
+  @override
+  Widget childForSlot(_MorphPart slot) => switch (slot) {
+    _MorphPart.glass => _GlassBody(child: glass),
+    _MorphPart.content => content,
+  };
+
+  @override
+  _RenderGlassMorph createRenderObject(BuildContext context) =>
+      _RenderGlassMorph(vsync: vsync)
+        ..still = still
+        ..anchor = anchor
+        ..shares = shares
+        ..splitsFrom = splitsFrom
+        ..room = room
+        ..scroll = scroll
+        ..light = light;
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    _RenderGlassMorph renderObject,
+  ) => renderObject
+    ..still = still
+    ..anchor = anchor
+    ..shares = shares
+    ..splitsFrom = splitsFrom
+    ..room = room
+    ..scroll = scroll
+    ..light = light;
+}
+
+class _RenderGlassMorph extends RenderBox
+    with SlottedContainerRenderObjectMixin<_MorphPart, RenderBox> {
+  _RenderGlassMorph({required TickerProvider vsync}) {
+    _springs = GlassSpringTicker(vsync, _tick)
+      ..springs.addAll([_width, _height])
+      ..keepAwake = () => _fade < 1 || _splitting != null;
+  }
+
+  late final GlassSpringTicker _springs;
+  final _width = GlassSpring(GlassMotion.morph, epsilon: 0.05);
+  final _height = GlassSpring(GlassMotion.morph, epsilon: 0.05);
+
+  /// Whether the capsule has just come: it takes its size at once.
+  bool _settling = true;
+
+  /// Reduce Motion's fade of what the capsule holds, 0 to 1 over
+  /// [GlassMotion.fade].
+  double _fade = 1;
+
+  bool still = false;
+
+  Alignment _anchor = Alignment.centerRight;
+  set anchor(Alignment value) {
+    if (value == _anchor) return;
+    _anchor = value;
+    markNeedsPaint();
+  }
+
+  CapsuleSplit? _shares;
+  set shares(CapsuleSplit? value) {
+    if (value == _shares) return;
+    if (attached && _shares?._source == this) _shares?._source = null;
+    _shares = value;
+    if (attached) _shares?._source = this;
+  }
+
+  /// What it comes out of when it arrives ([ChromeCapsule.splitsFrom]).
+  CapsuleSplit? splitsFrom;
+
+  /// What it is still coming out of: until it has its size and that has
+  /// drawn back, its right end is held to that one's left end.
+  CapsuleSplit? _splitting;
+
+  /// How far the capsule it comes out of has still to draw back.
+  double get _drawingBack {
+    final source = _splitting?._source;
+    if (source == null) return 0;
+    return math.max(0, source._width.value - source._width.target);
+  }
+
+  /// Where the glass is drawn now, within a capsule of [size].
+  Rect _glassIn(Size size) {
+    final bounds = Offset.zero & size;
+    // Never past the room it is given, so glass drawing in after that room
+    // has gone is held to its edge rather than lying under what is next.
+    if (_splitting == null) {
+      return _anchor.inscribe(
+        Size(math.min(shown.width, _room), shown.height),
+        bounds,
+      );
+    }
+    final right = math.max(0.0, size.width - _drawingBack);
+    final left = math.max(0.0, right - shown.width);
+    final top = (size.height - shown.height) / 2;
+    return Rect.fromLTRB(left, top, right, top + shown.height);
+  }
+
+  ValueListenable<GlassScrollState>? _scroll;
+  set scroll(ValueListenable<GlassScrollState>? value) {
+    if (value == _scroll) return;
+    if (attached) _scroll?.removeListener(_scrolled);
+    _scroll = value;
+    if (attached) _scroll?.addListener(_scrolled);
+    markNeedsPaint();
+  }
+
+  _CapsuleLightState? _light;
+  set light(_CapsuleLightState? value) {
+    if (value == _light) return;
+    if (attached) _light?.removeListener(_pressed);
+    _light = value;
+    if (attached) _light?.addListener(_pressed);
+    markNeedsPaint();
+  }
+
+  /// How far a finger's press has swollen the capsule, 0 to 1.
+  double _press = 0;
+  void _pressed() {
+    final light = _light!;
+    final press = light.touch ? light.press.value : 0.0;
+    if (press == _press) return;
+    _press = press;
+    markNeedsPaint();
+  }
+
+  double _stretch = 0;
+  void _scrolled() {
+    final stretch = _scroll?.value.stretch ?? 0;
+    if ((stretch - _stretch).abs() < 0.0005) return;
+    _stretch = stretch;
+    markNeedsPaint();
+  }
+
+  RenderBox? get _glass => childForSlot(_MorphPart.glass);
+  RenderBox? get _content => childForSlot(_MorphPart.content);
+
+  /// The glass's size as it is drawn now.
+  Size get shown => Size(_width.value, _height.value);
+
+  void _tick(double seconds) {
+    if (_splitting != null && _width.settled && _drawingBack == 0) {
+      _splitting = null;
+    }
+    if (_fade < 1) {
+      _fade = math.min(
+        1,
+        _fade + seconds / (GlassMotion.fade.inMicroseconds / 1e6),
+      );
+    }
+    _glass?.markNeedsLayout();
+    markNeedsPaint();
+  }
+
+  @override
+  void attach(PipelineOwner owner) {
+    super.attach(owner);
+    _scroll?.addListener(_scrolled);
+    _light?.addListener(_pressed);
+    _shares?._source = this;
+    _splitting = splitsFrom;
+    if (_splitting != null) {
+      _settling = false;
+      _width.snap(0);
+      _height.snap(0);
+    } else {
+      _settling = true;
+      GlassMotion.afterFirstFrames(() => _settling = false);
+    }
+    if (_width.value != _width.target || _height.value != _height.target) {
+      _springs.wake();
+    }
+  }
+
+  @override
+  void detach() {
+    if (_shares?._source == this) _shares?._source = null;
+    _splitting = null;
+    _scroll?.removeListener(_scrolled);
+    _light?.removeListener(_pressed);
+    _springs.stop();
+    super.detach();
+  }
+
+  @override
+  void dispose() {
+    _springs.dispose();
+    super.dispose();
+  }
+
+  /// The most it may be drawn wide ([ChromeCapsule.room]).
+  double? _roomGiven;
+  set room(double? value) {
+    if (value == _roomGiven) return;
+    _roomGiven = value;
+    markNeedsLayout();
+  }
+
+  /// The widest it may be drawn: [room], or the room its constraints give.
+  double _room = double.infinity;
+
+  @override
+  void performLayout() {
+    _room = math.min(constraints.maxWidth, _roomGiven ?? double.infinity);
+    final content = _content!;
+    content.layout(constraints, parentUsesSize: true);
+    size = content.size;
+    if (_settling) {
+      _width.snap(size.width);
+      _height.snap(size.height);
+    } else if (size.width != _width.target || size.height != _height.target) {
+      if (still) {
+        final changed =
+            (size.width - _width.value).abs() > 1 ||
+            (size.height - _height.value).abs() > 1;
+        _width.snap(size.width);
+        _height.snap(size.height);
+        _splitting = null;
+        if (changed) {
+          _fade = 0;
+          _springs.wake();
+        }
+      } else {
+        if (_splitting != null && _height.value == 0) {
+          _height.snap(size.height);
+          _fade = 0;
+        }
+        _width.target = size.width;
+        _height.target = size.height;
+        _springs.wake();
+      }
+    }
+    _glass!.layout(BoxConstraints.tight(size));
+  }
+
+  @override
+  Size computeDryLayout(BoxConstraints constraints) =>
+      _content?.getDryLayout(constraints) ?? constraints.smallest;
+
+  @override
+  double computeMinIntrinsicWidth(double height) =>
+      _content?.getMinIntrinsicWidth(height) ?? 0;
+
+  @override
+  double computeMaxIntrinsicWidth(double height) =>
+      _content?.getMaxIntrinsicWidth(height) ?? 0;
+
+  @override
+  double computeMinIntrinsicHeight(double width) =>
+      _content?.getMinIntrinsicHeight(width) ?? 0;
+
+  @override
+  double computeMaxIntrinsicHeight(double width) =>
+      _content?.getMaxIntrinsicHeight(width) ?? 0;
+
+  @override
+  double? computeDistanceToActualBaseline(TextBaseline baseline) =>
+      _content?.getDistanceToActualBaseline(baseline);
+
+  /// A finger's press swells it by up to 0.04 about the finger, and a fast
+  /// fling stretches it, both hanging from its top edge, the window's side,
+  /// as the phone's bar stands on its foot. Null at rest.
+  Matrix4? get _swell {
+    final swell = 0.04 * _press;
+    if (_stretch <= 0.001 && swell <= 0.0005) return null;
+    final x = (1 - 0.015 * _stretch) * (1 + swell);
+    final y = (1 + 0.05 * _stretch) * (1 + swell);
+    final pivot = swell > 0.0005
+        ? _light?.at?.dx ?? size.width / 2
+        : size.width / 2;
+    return Matrix4.identity()
+      ..translateByDouble(pivot, 0, 0, 1)
+      ..scaleByDouble(x, y, 1, 1)
+      ..translateByDouble(-pivot, 0, 0, 1);
+  }
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    if (_swell case final swell?) {
+      context.pushTransform(needsCompositing, offset, swell, _paintParts);
+    } else {
+      _paintParts(context, offset);
+    }
+  }
+
+  @override
+  void applyPaintTransform(RenderBox child, Matrix4 transform) {
+    if (_swell case final swell?) transform.multiply(swell);
+    if (child == _content) transform.translateByDouble(-_drawingBack, 0, 0, 1);
+  }
+
+  void _paintParts(PaintingContext context, Offset offset) {
+    context.paintChild(_glass!, offset);
+    final content = _content!;
+    final glass = _glassIn(size);
+    // Coming out of another capsule, what it holds rides on the glass's
+    // right end, so its last mark comes first.
+    final at = Offset(-_drawingBack, 0);
+    void paintContent(PaintingContext context, Offset offset) {
+      if (_fade < 1) {
+        context.pushOpacity(
+          offset,
+          (Curves.easeOut.transform(_fade) * 255).round(),
+          (context, offset) => context.paintChild(content, offset + at),
+        );
+      } else {
+        context.paintChild(content, offset + at);
+      }
+    }
+
+    // Within the glass's round ends, as the glass itself clips what it
+    // holds, at rest and as it moves.
+    context.pushClipRRect(
+      needsCompositing,
+      offset,
+      Offset.zero & size,
+      RRect.fromRectAndRadius(glass, Radius.circular(glass.shortestSide / 2)),
+      paintContent,
+    );
+  }
+
+  @override
+  bool hitTestChildren(BoxHitTestResult result, {required Offset position}) {
+    final content = _content;
+    if (content == null) return false;
+    return result.addWithPaintTransform(
+      transform: _swell,
+      position: position,
+      hitTest: (result, position) => result.addWithPaintOffset(
+        offset: Offset(-_drawingBack, 0),
+        position: position,
+        hitTest: (result, position) =>
+            content.hitTest(result, position: position),
+      ),
+    );
+  }
+}
+
+/// The glass of a [_GlassMorph], as big as its capsule but drawn at the
+/// glass's own [_RenderGlassMorph.shown] size, held at its anchor; laid out
+/// again alone on each step of the springs.
+class _GlassBody extends SingleChildRenderObjectWidget {
+  const _GlassBody({super.child});
+
+  @override
+  RenderObject createRenderObject(BuildContext context) => _RenderGlassBody();
+}
+
+class _RenderGlassBody extends RenderProxyBox {
+  _RenderGlassMorph get _morph => parent! as _RenderGlassMorph;
+
+  Offset _at = Offset.zero;
+
+  @override
+  bool get sizedByParent => true;
+
+  @override
+  Size computeDryLayout(BoxConstraints constraints) => constraints.biggest;
+
+  @override
+  void performLayout() {
+    final child = this.child;
+    if (child == null) return;
+    final glass = _morph._glassIn(size);
+    child.layout(BoxConstraints.tight(glass.size));
+    _at = glass.topLeft;
+  }
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    // Nothing yet of a capsule only starting to come out of another.
+    if (child case final child? when child.size.width >= 1) {
+      context.paintChild(child, offset + _at);
+    }
+  }
+
+  @override
+  void applyPaintTransform(RenderBox child, Matrix4 transform) =>
+      transform.translateByDouble(_at.dx, _at.dy, 0, 1);
+
+  @override
+  bool hitTest(BoxHitTestResult result, {required Offset position}) => false;
 }
 
 /// A 32 × 28 icon button inside a capsule, its hover a capsule fill; 44 × 44
@@ -128,8 +747,25 @@ class CapsuleButton extends StatefulWidget {
   State<CapsuleButton> createState() => _CapsuleButtonState();
 }
 
-class _CapsuleButtonState extends State<CapsuleButton> {
+class _CapsuleButtonState extends State<CapsuleButton>
+    with SingleTickerProviderStateMixin {
   bool _lit = false;
+
+  /// A press swells it about its centre and springs back on release.
+  final _press = GlassSpring(GlassMotion.press);
+  late final _springs = GlassSpringTicker(this, (_) => setState(() {}))
+    ..springs.add(_press);
+
+  void _pressed(bool down) {
+    _press.target = down ? 1 : 0;
+    _springs.wake();
+  }
+
+  @override
+  void dispose() {
+    _springs.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -158,33 +794,43 @@ class _CapsuleButtonState extends State<CapsuleButton> {
         },
         child: Tooltip(
           message: widget.tooltip,
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: onPressed,
-            child: Container(
-              width: CapsuleButton.width,
-              height: ChromeCapsule.inner,
-              alignment: Alignment.center,
-              decoration: widget.selected
-                  ? BoxDecoration(
-                      color: palette.tonalBackground,
-                      borderRadius: BorderRadius.circular(
-                        ChromeCapsule.inner / 2,
-                      ),
-                    )
-                  : ChromeCapsule.innerFill(
-                      context,
-                      selected: false,
-                      hovered: _lit && onPressed != null,
-                    ),
-              child: KapyIcon(
-                widget.icon,
-                size: 17,
-                color: onPressed == null
-                    ? palette.textTertiary
-                    : widget.selected
-                    ? palette.tonalForeground
-                    : widget.color ?? palette.textSecondary,
+          child: Listener(
+            onPointerDown: onPressed == null ? null : (_) => _pressed(true),
+            onPointerUp: (_) => _pressed(false),
+            onPointerCancel: (_) => _pressed(false),
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: onPressed,
+              child: Transform.scale(
+                scale: GlassMotion.still(context)
+                    ? 1
+                    : 1 + GlassMotion.buttonSwell * _press.value,
+                child: Container(
+                  width: CapsuleButton.width,
+                  height: ChromeCapsule.inner,
+                  alignment: Alignment.center,
+                  decoration: widget.selected
+                      ? BoxDecoration(
+                          color: palette.tonalBackground,
+                          borderRadius: BorderRadius.circular(
+                            ChromeCapsule.inner / 2,
+                          ),
+                        )
+                      : ChromeCapsule.innerFill(
+                          context,
+                          selected: false,
+                          hovered: _lit && onPressed != null,
+                        ),
+                  child: KapyIcon(
+                    widget.icon,
+                    size: 17,
+                    color: onPressed == null
+                        ? palette.textTertiary
+                        : widget.selected
+                        ? palette.tonalForeground
+                        : widget.color ?? palette.textSecondary,
+                  ),
+                ),
               ),
             ),
           ),
@@ -209,6 +855,13 @@ class CapsuleDivider extends StatelessWidget {
   );
 }
 
+/// The one shape the date and the actions' capsule make while the row is
+/// folded, which the date's capsule comes out of as it unfolds
+/// ([ChromeCapsule.shares], [ChromeCapsule.splitsFrom]).
+class CapsuleSplit {
+  _RenderGlassMorph? _source;
+}
+
 /// Whether the toolbar row is folded for a page scrolled down (Final M1,
 /// Scrolled): the tabs down to the open note with a count, and the date and
 /// the note's actions into one capsule. Scrolling up, coming back to the
@@ -228,6 +881,10 @@ class RowFold extends StatefulWidget {
   static bool of(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<_RowFolded>()?.folded ?? false;
 
+  /// The shape the date and the actions' capsule share while it is folded.
+  static CapsuleSplit? split(BuildContext context) =>
+      context.getInheritedWidgetOfExactType<_RowFolded>()?.split;
+
   /// [child] drawn as in a folded row, whatever the page's scrolling.
   static Widget asFolded({required Widget child}) =>
       _RowFolded(folded: true, child: child);
@@ -242,6 +899,7 @@ class RowFold extends StatefulWidget {
 
 class _RowFoldState extends State<RowFold> {
   bool _folded = false;
+  final _split = CapsuleSplit();
 
   @override
   void didUpdateWidget(RowFold oldWidget) {
@@ -286,14 +944,20 @@ class _RowFoldState extends State<RowFold> {
   Widget build(BuildContext context) =>
       NotificationListener<ScrollNotification>(
         onNotification: _onScroll,
-        child: _RowFolded(folded: _folded, child: widget.child),
+        // The row's glass reacts to the same scrolling (glass-motion.md).
+        child: _RowFolded(
+          folded: _folded,
+          split: _split,
+          child: GlassScroll(child: widget.child),
+        ),
       );
 }
 
 class _RowFolded extends InheritedWidget {
-  const _RowFolded({required this.folded, required super.child});
+  const _RowFolded({required this.folded, this.split, required super.child});
 
   final bool folded;
+  final CapsuleSplit? split;
 
   @override
   bool updateShouldNotify(_RowFolded oldWidget) => folded != oldWidget.folded;
@@ -366,20 +1030,20 @@ class _FirstFitElement extends RenderObjectElement {
   @override
   void mount(Element? parent, Object? newSlot) {
     super.mount(parent, newSlot);
-    renderObject.configure(_fit, _build, again: true);
+    renderObject.configure(_fit, _build, again: true, measured: false);
   }
 
   @override
   void update(FirstFit newWidget) {
     final old = _fit;
     super.update(newWidget);
+    final changed =
+        old.stages != newWidget.stages || old.content != newWidget.content;
     renderObject.configure(
       newWidget,
       _build,
-      again:
-          old.maxWidth != newWidget.maxWidth ||
-          old.stages != newWidget.stages ||
-          old.content != newWidget.content,
+      again: changed || old.maxWidth != newWidget.maxWidth,
+      measured: !changed,
     );
   }
 
@@ -433,7 +1097,9 @@ class RenderFirstFit extends RenderBox
   int? _next;
 
   /// How wide each stage came out when last laid out, to know whether one
-  /// in another group would fit without building it.
+  /// in another group would fit without building it. Kept while only the
+  /// room changes, so a row narrowing or widening a frame at a time steps
+  /// one way, never back and forth.
   final Map<int, double> _widths = {};
 
   void markNeedsBuild() {
@@ -445,16 +1111,15 @@ class RenderFirstFit extends RenderBox
     FirstFit widget,
     void Function(int stage) build, {
     required bool again,
+    required bool measured,
   }) {
     _maxWidth = widget.maxWidth;
     _stages = widget.stages;
     _reserve = widget.reserve;
     _group = widget.group;
     _build = build;
-    if (again) {
-      _again = true;
-      _widths.clear();
-    }
+    if (again) _again = true;
+    if (!measured) _widths.clear();
     markNeedsBuild();
   }
 

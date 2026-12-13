@@ -3,6 +3,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/physics.dart';
+import 'package:flutter/scheduler.dart' show Ticker;
 import 'package:flutter/semantics.dart' show CustomSemanticsAction;
 import 'package:flutter/rendering.dart'
     show BoxHitTestEntry, BoxHitTestResult, RenderStack;
@@ -16,6 +17,7 @@ import 'chrome_capsule.dart';
 import 'compact_icon_button.dart';
 import 'context_menu.dart';
 import 'floating_glass.dart';
+import 'glass_motion.dart';
 import 'notes_grouping.dart';
 import 'sheet_grabber.dart';
 import 'sidebar_timestamp.dart';
@@ -998,8 +1000,6 @@ class DayNavigator extends StatefulWidget {
 
   static const Duration openDelay = Duration(milliseconds: 120);
   static const Duration closeDelay = Duration(milliseconds: 400);
-  static const Duration grow = Duration(milliseconds: 220);
-  static const Duration shrink = Duration(milliseconds: 180);
 
   @override
   State<DayNavigator> createState() => _DayNavigatorState();
@@ -1012,6 +1012,10 @@ class _DayNavigatorState extends State<DayNavigator> {
   bool _pointed = false;
   bool _monthOpen = false;
   BuildContext? _monthButton;
+
+  /// Whether it was last built inside the actions' capsule; null before its
+  /// first build.
+  bool? _wasInline;
 
   DateTime get _shown => widget.picked ?? widget.today;
 
@@ -1286,37 +1290,42 @@ class _DayNavigatorState extends State<DayNavigator> {
     );
 
     // In a folded row the date is the day alone, inside the actions'
-    // capsule, and grows leftwards within it.
+    // capsule, and grows leftwards within it. Moving out, its own capsule
+    // comes out of that one; moving in, the day fades in as the capsule
+    // grows round it.
     final inline = RowFold.of(context);
+    final moved = _wasInline != null && _wasInline != inline;
+    _wasInline = inline;
     final face = _open
         ? KeyedSubtree(key: const ValueKey('open'), child: open)
         : KeyedSubtree(
             key: const ValueKey('rest'),
             child: inline ? inlineDay() : restRow(),
           );
-    // With less motion it changes at once: AnimatedSize can't run at zero.
+    // The capsule's glass springs open and shut round it (ChromeCapsule),
+    // showing it only within itself, while the face crossfades; the face
+    // going out hangs where it was rather than holding the capsule's size.
+    // With less motion the capsule fades the new face in itself.
     final grown = still
         ? face
-        : AnimatedSize(
-            duration: _open ? DayNavigator.grow : DayNavigator.shrink,
-            reverseDuration: DayNavigator.shrink,
-            curve: _open ? Curves.easeOutBack : Curves.easeInCubic,
-            alignment: Alignment.centerRight,
-            clipBehavior: Clip.hardEdge,
-            child: AnimatedSwitcher(
-              duration: _open ? DayNavigator.grow : DayNavigator.shrink,
-              layoutBuilder: (current, previous) => Stack(
-                alignment: Alignment.centerRight,
-                clipBehavior: Clip.none,
-                children: [...previous, ?current],
-              ),
-              child: face,
+        : AnimatedSwitcher(
+            duration: GlassMotion.fade,
+            layoutBuilder: (current, previous) => Stack(
+              alignment: Alignment.centerRight,
+              clipBehavior: Clip.none,
+              children: [
+                for (final face in previous)
+                  Positioned(top: 0, bottom: 0, right: 0, child: face),
+                ?current,
+              ],
             ),
+            child: face,
           );
     final capsule = inline
-        ? grown
+        ? _FadesIn(fades: moved && !still, child: grown)
         : ChromeCapsule(
             role: _open ? CapsuleRole.raised : CapsuleRole.group,
+            splitsFrom: moved ? RowFold.split(context) : null,
             child: grown,
           );
 
@@ -1398,6 +1407,49 @@ class _DayNavigatorState extends State<DayNavigator> {
       ],
     );
   }
+}
+
+/// [child], fading in over [GlassMotion.fade] when it comes with [fades].
+class _FadesIn extends StatefulWidget {
+  const _FadesIn({required this.fades, required this.child});
+
+  final bool fades;
+  final Widget child;
+
+  @override
+  State<_FadesIn> createState() => _FadesInState();
+}
+
+class _FadesInState extends State<_FadesIn>
+    with SingleTickerProviderStateMixin {
+  late double _shown = widget.fades ? 0 : 1;
+  Ticker? _ticker;
+
+  @override
+  void initState() {
+    super.initState();
+    if (_shown < 1) {
+      _ticker = createTicker((elapsed) {
+        setState(
+          () => _shown = math.min(
+            1,
+            elapsed.inMicroseconds / GlassMotion.fade.inMicroseconds,
+          ),
+        );
+        if (_shown >= 1) _ticker?.stop();
+      })..start();
+    }
+  }
+
+  @override
+  void dispose() {
+    _ticker?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      GlassFade(opacity: Curves.easeOut.transform(_shown), child: widget.child);
 }
 
 /// "Nov ⌄", the navigator's way to the month, filled while it is open.

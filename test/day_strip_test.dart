@@ -333,7 +333,8 @@ void main() {
     semantics.dispose();
   });
 
-  testWidgets('with less motion it opens and closes at once', (tester) async {
+  testWidgets('with less motion it opens at once and only fades its face in, '
+      'and lets the press light go out', (tester) async {
     await pumpNavigator(tester);
     tester.view.platformDispatcher.accessibilityFeaturesTestValue =
         const FakeAccessibilityFeatures(disableAnimations: true);
@@ -345,6 +346,26 @@ void main() {
     await tester.pump();
     await tester.pump();
     expect(open, findsOneWidget);
+    final capsule = find.ancestor(
+      of: open,
+      matching: find.byType(ChromeCapsule),
+    );
+    final first = tester.getRect(capsule.first);
+    for (final transform in tester.widgetList<Transform>(
+      find.descendant(of: capsule.first, matching: find.byType(Transform)),
+    )) {
+      expect(transform.transform, Matrix4.identity(), reason: 'no swell');
+    }
+    // The face's fade, then the press's light going out, which it keeps,
+    // a frame at a time.
+    const frame = Duration(microseconds: 16667);
+    for (var i = 0; i < 9; i++) {
+      await tester.pump(frame);
+      expect(tester.getRect(capsule.first), first, reason: 'no spring');
+    }
+    for (var i = 0; i < 12; i++) {
+      await tester.pump(frame);
+    }
     expect(tester.hasRunningAnimations, isFalse);
   });
 

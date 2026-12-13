@@ -4787,12 +4787,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       panel: _kapyAiPanel(
         ai,
         onClose: _kapyPanel.close,
-        onOpenNote: (id) {
-          if (MediaQuery.sizeOf(context).width < kapyAiOverlayBelow) {
-            _kapyPanel.close();
-          }
-          _openKapySource(id);
-        },
+        onOpenNote: _openKapySource,
       ),
       child: page,
     );
@@ -5096,26 +5091,28 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   Widget _withCalendarPanel(Widget page) => ListenableBuilder(
     listenable: _calendarMemory,
     builder: (context, _) {
-      if (!_calendarMemory.panelOpen ||
-          _calendarMode ||
-          _tasksMode ||
-          _calendars == null) {
-        return page;
-      }
+      final calendars = _calendars;
+      final open =
+          _calendarMemory.panelOpen &&
+          !_calendarMode &&
+          !_tasksMode &&
+          calendars != null;
       final beside = MediaQuery.sizeOf(context).width >= kapyAiOverlayBelow;
       return SidePanelDock(
         beside: beside,
         width: calendarPanelWidth,
         overlayKey: const ValueKey('calendar-panel-overlay'),
         onDismiss: beside ? null : () => _calendarMemory.setPanelOpen(false),
-        panel: CalendarPanel(
-          window: _calendarMemory,
-          source: _calendars,
-          agenda: _calendarAgenda(),
-          day: _shownDate,
-          actions: _calendarActions,
-          now: widget.notes.now,
-        ),
+        panel: open
+            ? CalendarPanel(
+                window: _calendarMemory,
+                source: calendars,
+                agenda: _calendarAgenda(),
+                day: _shownDate,
+                actions: _calendarActions,
+                now: widget.notes.now,
+              )
+            : null,
         child: page,
       );
     },

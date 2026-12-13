@@ -12,6 +12,7 @@ import '../core/platform.dart';
 import '../core/theme.dart';
 import 'chrome_capsule.dart';
 import 'context_menu.dart';
+import 'glass_motion.dart';
 import 'editor_panes.dart' show NoteDragData, NoteDragFeedback;
 
 /// Whether the click under way asks for a tab behind the one in front:
@@ -242,13 +243,22 @@ class _NoteTabRowState extends State<NoteTabRow> {
   /// pointer, so the mark alone shows where it would land.
   bool _dragging = false;
 
+  /// The tab being dragged: the open one carries its own chip, faded with
+  /// it, rather than the lens.
+  String? _held;
+
   /// Where in the tab the pointer took hold of it, and where the pointer is
   /// now: the copy and the place it would take both follow from them.
   Offset _grab = Offset.zero;
   final ValueNotifier<Offset> _pointer = ValueNotifier(Offset.zero);
 
+  /// Where the open tab's glass is on its way, and how lively it is: the
+  /// tabs it passes over swell under it.
+  final _lens = ValueNotifier<_Lens>((centre: 0, live: 0));
+
   @override
   void dispose() {
+    _lens.dispose();
     _pointer.dispose();
     super.dispose();
   }
@@ -537,8 +547,31 @@ class _NoteTabRowState extends State<NoteTabRow> {
                   child: FadesUnder(
                     child: ChromeCapsule(
                       padding: EdgeInsets.zero,
+                      anchor: Alignment.centerLeft,
+                      room: constraints.hasBoundedWidth
+                          ? constraints.maxWidth
+                          : null,
                       child: Stack(
                         children: [
+                          if (shown.indexWhere(
+                                (tab) => tab.id == widget.activeId,
+                              )
+                              case final at
+                              when at >= 0 &&
+                                  !(_dragging && _held == widget.activeId))
+                            Positioned.fill(
+                              child: _TabLens(
+                                lens: _lens,
+                                left:
+                                    NoteTabRow._inset +
+                                    [
+                                      for (final tab in shown.take(at))
+                                        _TabChip.widthFor(label(tab)) +
+                                            NoteTabRow._gap,
+                                    ].fold(0.0, (sum, width) => sum + width),
+                                width: _TabChip.widthFor(label(shown[at])),
+                              ),
+                            ),
                           Padding(
                             padding: const EdgeInsets.symmetric(
                               horizontal: NoteTabRow._inset,
@@ -550,58 +583,72 @@ class _NoteTabRowState extends State<NoteTabRow> {
                                 for (final (index, tab) in shown.indexed) ...[
                                   if (index > 0)
                                     const SizedBox(width: NoteTabRow._gap),
-                                  _TabChip(
-                                    key: ValueKey('note-tab-${tab.id}'),
-                                    tab: tab,
-                                    labelWidth: label(tab),
-                                    short: short,
-                                    cut:
-                                        titles[tab.id]! >
-                                        NoteTabRow.maxLabelWidth,
-                                    active: tab.id == widget.activeId,
-                                    onSelect: () => widget.onSelect(tab.id),
-                                    onClose: () => widget.onClose(tab.id),
-                                    onCloseOthers: () =>
-                                        widget.onCloseOthers(tab.id),
-                                    closeShortcut: tab.id == widget.activeId
-                                        ? widget.closeShortcut
-                                        : null,
-                                    onPin: switch ((tab.pinned, widget.onPin)) {
-                                      (final pinned?, final onPin?) =>
-                                        () => onPin(tab.id, pin: !pinned),
-                                      _ => null,
-                                    },
-                                    onOpenToSide:
-                                        tab.noteId != null &&
-                                            tab.id != widget.activeId &&
-                                            widget.onOpenToSide != null
-                                        ? () => widget.onOpenToSide!(tab.id)
-                                        : null,
-                                    noteMenu: widget.noteMenu,
-                                    drag: onMove == null ? null : _TabDrag(tab),
-                                    dragging: _dragging,
-                                    dragBounds: _bounds,
-                                    pointer: _pointer,
-                                    onDragStart: (grab, pointer) =>
-                                        setState(() {
-                                          _grab = grab;
-                                          _pointer.value = pointer;
-                                          _dragging = true;
-                                        }),
-                                    onDragEnd: () => setState(() {
-                                      _dragging = false;
-                                      _mark = null;
-                                    }),
-                                    onMoveLeft:
-                                        onMove != null &&
-                                            index > placeOf(tab).low
-                                        ? () => moveBy(tab, -1)
-                                        : null,
-                                    onMoveRight:
-                                        onMove != null &&
-                                            index < placeOf(tab).high
-                                        ? () => moveBy(tab, 1)
-                                        : null,
+                                  _Magnified(
+                                    lens: _lens,
+                                    centre:
+                                        leftOf(tab) +
+                                        _TabChip.widthFor(label(tab)) / 2,
+                                    width: _TabChip.widthFor(label(tab)),
+                                    child: _TabChip(
+                                      key: ValueKey('note-tab-${tab.id}'),
+                                      tab: tab,
+                                      labelWidth: label(tab),
+                                      short: short,
+                                      cut:
+                                          titles[tab.id]! >
+                                          NoteTabRow.maxLabelWidth,
+                                      active: tab.id == widget.activeId,
+                                      onSelect: () => widget.onSelect(tab.id),
+                                      onClose: () => widget.onClose(tab.id),
+                                      onCloseOthers: () =>
+                                          widget.onCloseOthers(tab.id),
+                                      closeShortcut: tab.id == widget.activeId
+                                          ? widget.closeShortcut
+                                          : null,
+                                      onPin: switch ((
+                                        tab.pinned,
+                                        widget.onPin,
+                                      )) {
+                                        (final pinned?, final onPin?) =>
+                                          () => onPin(tab.id, pin: !pinned),
+                                        _ => null,
+                                      },
+                                      onOpenToSide:
+                                          tab.noteId != null &&
+                                              tab.id != widget.activeId &&
+                                              widget.onOpenToSide != null
+                                          ? () => widget.onOpenToSide!(tab.id)
+                                          : null,
+                                      noteMenu: widget.noteMenu,
+                                      drag: onMove == null
+                                          ? null
+                                          : _TabDrag(tab),
+                                      dragging: _dragging,
+                                      dragBounds: _bounds,
+                                      pointer: _pointer,
+                                      onDragStart: (grab, pointer) =>
+                                          setState(() {
+                                            _grab = grab;
+                                            _pointer.value = pointer;
+                                            _dragging = true;
+                                            _held = tab.id;
+                                          }),
+                                      onDragEnd: () => setState(() {
+                                        _dragging = false;
+                                        _held = null;
+                                        _mark = null;
+                                      }),
+                                      onMoveLeft:
+                                          onMove != null &&
+                                              index > placeOf(tab).low
+                                          ? () => moveBy(tab, -1)
+                                          : null,
+                                      onMoveRight:
+                                          onMove != null &&
+                                              index < placeOf(tab).high
+                                          ? () => moveBy(tab, 1)
+                                          : null,
+                                    ),
                                   ),
                                 ],
                                 if (folded.isNotEmpty) ...[
@@ -840,9 +887,9 @@ class _TabChipState extends State<_TabChip> {
   /// row a quiet copy of the tab hangs under it, following the pointer along
   /// the row; over the editor, a card with its title follows the pointer as
   /// a note dragged from the list does.
-  Widget _lifted(Widget face) {
+  Widget _lifted(Widget Function({required bool held}) face) {
     final drag = widget.drag;
-    if (drag == null) return face;
+    if (drag == null) return face(held: false);
     return _TabDraggable(
       data: drag,
       // The panes read the pointer, so the pointer is the anchor.
@@ -857,7 +904,7 @@ class _TabChipState extends State<_TabChip> {
       // These come even once the tab is gone, as when a pane takes its note.
       onDragCompleted: widget.onDragEnd,
       onDraggableCanceled: (_, _) => widget.onDragEnd(),
-      childWhenDragging: Opacity(opacity: 0.4, child: face),
+      childWhenDragging: Opacity(opacity: 0.4, child: face(held: true)),
       feedback: ValueListenableBuilder<Offset>(
         valueListenable: widget.pointer,
         builder: (context, pointer, _) {
@@ -924,7 +971,7 @@ class _TabChipState extends State<_TabChip> {
           );
         },
       ),
-      child: face,
+      child: face(held: false),
     );
   }
 
@@ -1042,12 +1089,15 @@ class _TabChipState extends State<_TabChip> {
               onEnter: (_) => setState(() => _hovered = true),
               onExit: (_) => setState(() => _hovered = false),
               child: _lifted(
-                SizedBox(
+                ({required held}) => SizedBox(
                   width: _TabChip.widthFor(widget.labelWidth),
                   child: Stack(
                     fit: StackFit.expand,
                     children: [
-                      if (active || hovered)
+                      // The open tab's chip is the row's lens (_TabLens),
+                      // but for the open tab held in a drag, which keeps
+                      // its own, faded with it.
+                      if (hovered && !active || held && active)
                         Center(
                           child: Container(
                             height: _TabChip.chipHeight,
@@ -1143,6 +1193,170 @@ class _TabChipState extends State<_TabChip> {
 }
 
 const String _newTabLabel = 'New note in a new tab';
+
+/// The open tab's chip, one lens for the row: it travels to a tab newly
+/// opened on two springs, its leading edge on the stiffer one, so it
+/// stretches the way it goes and squashes a touch as it does, then settles
+/// (glass-motion.md). With less motion it fades from the old tab into the
+/// new.
+typedef _Lens = ({double centre, double live});
+
+/// The open tab's glass, travelling between tabs on its two edges' springs:
+/// the edge ahead leads and the one behind trails, which stretches it, and
+/// it tells [lens] where it is so the tabs under it swell while it moves.
+class _TabLens extends StatefulWidget {
+  const _TabLens({required this.lens, required this.left, required this.width});
+
+  final ValueNotifier<_Lens> lens;
+  final double left;
+  final double width;
+
+  @override
+  State<_TabLens> createState() => _TabLensState();
+}
+
+class _TabLensState extends State<_TabLens>
+    with SingleTickerProviderStateMixin {
+  late var _left = GlassSpring(
+    GlassMotion.lead,
+    value: widget.left,
+    epsilon: 0.05,
+  );
+  late var _right = GlassSpring(
+    GlassMotion.lead,
+    value: widget.left + widget.width,
+    epsilon: 0.05,
+  );
+
+  /// How lively the glass is, from its speed: 1 at three tabs a second.
+  final _live = GlassSpring((stiffness: 200.0, damping: 28.0));
+
+  /// Reduce Motion's fade: the tab it leaves, and how far it has come.
+  ({double left, double right})? _leaving;
+  double _fade = 1;
+
+  late final _ticker = GlassSpringTicker(this, (seconds) {
+    if (_fade < 1) {
+      _fade = math.min(
+        1,
+        _fade + seconds / (GlassMotion.fade.inMicroseconds / 1e6),
+      );
+    }
+    final speed = (_left.velocity + _right.velocity).abs() / 2;
+    _live
+      ..target = (speed / (3 * widget.width)).clamp(0.0, 1.0)
+      ..step(seconds);
+    widget.lens.value = (
+      centre: (_left.value + _right.value) / 2,
+      live: _live.value.clamp(0.0, 1.0),
+    );
+    setState(() {});
+  })..keepAwake = () => _fade < 1 || !_live.settled || _live.target > 0;
+
+  static GlassSpring _on(
+    ({double stiffness, double damping}) spring,
+    GlassSpring from,
+    double to,
+  ) => GlassSpring(spring, value: from.value, epsilon: 0.05)
+    ..velocity = from.velocity
+    ..target = to;
+
+  @override
+  void didUpdateWidget(_TabLens oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final left = widget.left;
+    final right = widget.left + widget.width;
+    if (left == _left.target && right == _right.target) return;
+    if (_settling) {
+      _left.snap(left);
+      _right.snap(right);
+      return;
+    }
+    if (GlassMotion.still(context)) {
+      _leaving = (left: _left.value, right: _right.value);
+      _fade = 0;
+      _left.snap(left);
+      _right.snap(right);
+    } else {
+      final rightwards = left > _left.target;
+      _left = _on(
+        rightwards ? GlassMotion.trail : GlassMotion.lead,
+        _left,
+        left,
+      );
+      _right = _on(
+        rightwards ? GlassMotion.lead : GlassMotion.trail,
+        _right,
+        right,
+      );
+    }
+    _ticker
+      ..springs.setAll(0, [_left, _right])
+      ..wake();
+  }
+
+  /// Whether the row has just come: the glass takes its place at once.
+  bool _settling = true;
+
+  @override
+  void initState() {
+    super.initState();
+    GlassMotion.afterFirstFrames(() => _settling = false);
+    _ticker.springs.addAll([_left, _right]);
+  }
+
+  @override
+  void dispose() {
+    _ticker.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final fill = ChromeCapsule.innerFill(
+      context,
+      selected: true,
+      hovered: false,
+    )!;
+    Widget chip(double left, double right, double opacity, {Key? key}) {
+      // At least 0.8 of a tab wide, and squashed by up to a tenth as it
+      // stretches past one.
+      final width = widget.width;
+      final across = math.max(right - left, 0.8 * width);
+      final stretch = (across / width - 1).clamp(0.0, 1.0);
+      final height = _TabChip.chipHeight * (1 - 0.1 * stretch);
+      Widget glass = Container(
+        key: key,
+        width: across,
+        height: height,
+        decoration: fill.copyWith(
+          borderRadius: BorderRadius.circular(height / 2),
+        ),
+      );
+      if (opacity < 1) glass = Opacity(opacity: opacity, child: glass);
+      return Positioned(
+        left: (left + right - across) / 2,
+        top: 0,
+        bottom: 0,
+        child: Center(child: glass),
+      );
+    }
+
+    final leaving = _fade < 1 ? _leaving : null;
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        if (leaving != null) chip(leaving.left, leaving.right, 1 - _fade),
+        chip(
+          _left.value,
+          _right.value,
+          leaving == null ? 1 : _fade,
+          key: const ValueKey('note-tab-lens'),
+        ),
+      ],
+    );
+  }
+}
 
 /// "+N ⌄": the tabs the row has no room for, as a menu with an × on each,
 /// and Close other tabs at its end.
@@ -1553,5 +1767,31 @@ class _PinnedMark extends StatelessWidget {
         color: context.palette.textTertiary,
       ),
     ),
+  );
+}
+
+/// A tab swelling as the open tab's glass passes over it: by up to 0.12 at
+/// its middle while the glass moves fast, and not at all at rest.
+class _Magnified extends StatelessWidget {
+  const _Magnified({
+    required this.lens,
+    required this.centre,
+    required this.width,
+    required this.child,
+  });
+
+  final ValueNotifier<_Lens> lens;
+  final double centre;
+  final double width;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder<_Lens>(
+    valueListenable: lens,
+    child: child,
+    builder: (context, lens, child) {
+      final near = (1 - (lens.centre - centre).abs() / width).clamp(0.0, 1.0);
+      return Transform.scale(scale: 1 + 0.12 * near * lens.live, child: child);
+    },
   );
 }
