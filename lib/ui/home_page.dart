@@ -3965,9 +3965,33 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     // holding the cursor is already mounted, and nothing on screen changes
     // until it is next built.
     if (id == _untouchedWelcomeId) _untouchedWelcomeId = null;
+    final before = widget.notes.byId(id);
     widget.notes.updateDocument(id, body, formats, attachments, edit);
     _saveStatus.edited();
     _namer?.typed(id);
+    if (before != null) _followToToday(before);
+  }
+
+  /// The page follows a note on an earlier day's page that an edit has just
+  /// moved to today: today's tabs come on screen with its tab in front, and
+  /// the editor, the same one, keeps its caret and focus. The day left keeps
+  /// its other tabs, and a note that has a day of its own stays on it.
+  void _followToToday(Note before) {
+    final id = before.id;
+    final after = widget.notes.byId(id);
+    final today = _todayShown;
+    if (after == null ||
+        _ownPage ||
+        id != _selectedId ||
+        _shownDate == today ||
+        _dayOfNote(before) == today ||
+        _dayOfNote(after) != today) {
+      return;
+    }
+    final previous = _selectedId;
+    final moved = _showRowOf(today);
+    if (!(_workspace.open(id) || moved)) return;
+    setState(() => _adoptWorkspaceSelection(previous));
   }
 
   NoteNamer? _namer;

@@ -6905,12 +6905,14 @@ void main() {
       expect(tabTitles(tester), ['Call with Arjun']);
     });
 
-    testWidgets("a picked day's note, once typed in, moves under Today and is "
-        'no longer lit', (tester) async {
+    testWidgets("a picked day's note, once typed in, moves under Today and "
+        "takes the page with it: today's tabs, its own in front, still typing "
+        '(KAPY-220)', (tester) async {
       await library(tester);
       await tap(tester, day(18));
       expect(lit(tester), ['Standup notes']);
       expect(outlined(tester), [18]);
+      expect(tabTitles(tester), ['Standup notes']);
 
       await tap(tester, find.widgetWithText(NoteRow, 'Standup notes'));
       await tester.enterNote('Standup notes\nShip it');
@@ -6923,12 +6925,55 @@ void main() {
         'October',
       ]);
       expect(lit(tester), isEmpty);
+      expect(outlined(tester), [19], reason: 'the page shows today');
+      expect(tester.getSemantics(day(19)), isSemantics(isSelected: true));
+      expect(tester.getSemantics(day(18)), isSemantics(isSelected: false));
       expect(
-        outlined(tester),
-        isEmpty,
-        reason: 'the day left with no note has no date to outline',
+        find.descendant(
+          of: find.byType(NoteTabRow),
+          matching: find.textContaining(' · '),
+        ),
+        findsNothing,
+        reason: 'on its own day, the tab names none',
       );
+      expect(tabTitles(tester), ['Call with Arjun', 'Standup notes']);
+      expect(openNoteBody(tester), 'Standup notes\nShip it');
+
+      // The same editor, still focused, with the caret where the typing left
+      // it: the next keys go on.
+      final field = tester.state<NoteFieldState>(noteField);
+      expect(
+        FocusManager.instance.primaryFocus?.context
+            ?.findAncestorStateOfType<NoteFieldState>(),
+        same(field),
+      );
+      expect(
+        tester.widget<NoteField>(noteField).controller.selection,
+        const TextSelection.collapsed(offset: 'Standup notes\nShip it'.length),
+      );
+      tester.testTextInput.enterText('Standup notes\nShip it today');
+      await tester.pumpAndSettle();
+      expect(notes.byId('Standup notes')!.body, 'Standup notes\nShip it today');
+      expect(tester.state<NoteFieldState>(noteField), same(field));
+
+      // The day left keeps no tab of the note; its page lists what is left.
+      await tap(tester, day(18));
+      expect(find.byType(NoteTabRow), findsNothing);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
+
+    testWidgets("a note given a day of its own, once typed in on that day's "
+        'page, stays there (KAPY-220)', (tester) async {
+      final days = NoteDayStore(store);
+      await days.load();
+      days.setDay('Standup notes', DateTime(2026, 11, 18));
+      await library(tester, days: days);
+      await tap(tester, day(18));
+      await tester.enterNote('Standup notes\nShip it');
+      await tester.pumpAndSettle();
+      expect(outlined(tester), [18]);
       expect(tester.getSemantics(day(18)), isSemantics(isSelected: true));
+      expect(tabTitles(tester), ['Standup notes']);
+      expect(dots(18), findsOneWidget);
     });
 
     Future<void> closeFrontTab(WidgetTester tester) async {
@@ -7290,8 +7335,9 @@ void main() {
       );
       expect(dayOfTab(), findsNothing);
 
-      // Edited today, the note moves to today in the list and the week.
-      await tester.enterNote('Standup notes\nShip it');
+      // Edited today somewhere else, as on another device, the note moves to
+      // today in the list and the week, and the page stays where it is.
+      notes.updateBody('Standup notes', 'Standup notes\nShip it');
       await tester.pumpAndSettle();
       expect(tabTitles(tester), ['Standup notes']);
       expect(dots(18), findsNothing);
@@ -7300,6 +7346,14 @@ void main() {
       await tap(tester, day(19));
       expect(dayOfTab(), findsNothing);
       await tap(tester, day(18));
+      expect(tabTitles(tester), ['Standup notes']);
+      expect(tester.widget<Text>(dayOfTab()).data, ' · Today');
+
+      // Already today's, typed in here it leaves the page where it is: only
+      // an edit that moves it to today takes the page there (KAPY-220).
+      await tester.enterNote('Standup notes\nShip it now');
+      await tester.pumpAndSettle();
+      expect(tester.getSemantics(day(18)), isSemantics(isSelected: true));
       expect(tabTitles(tester), ['Standup notes']);
       expect(tester.widget<Text>(dayOfTab()).data, ' · Today');
 
