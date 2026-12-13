@@ -1036,6 +1036,29 @@ void main() {
       d.dispose();
     });
 
+    test('a copy typed into is kept even when its edit is read last', () async {
+      final kept = (await copiesFrom(1)).single;
+      final writer = await signedIn();
+      final edited = await oldCopy(writer);
+      writer.notes.updateBody(edited.id, '${welcomeNoteBody}Mine');
+      await sent(writer);
+      writer.dispose();
+
+      // One item a page: partway through, both copies still read as the
+      // welcome note, and only the last page says one is somebody's.
+      server.pageSize = 1;
+      final d = await signedIn();
+      await until(
+        () => d.notes.byId(edited.id)?.body.endsWith('Mine') ?? false,
+        reason: 'the edit never came down',
+      );
+      await settle(server);
+
+      expect(untouched(d).single.id, kept.id);
+      expect(d.notes.trashedNotes, isEmpty);
+      d.dispose();
+    });
+
     test('two devices tidying at once keep the same copy', () async {
       final copies = await copiesFrom(3);
       final keep = oldestOf(copies);

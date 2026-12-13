@@ -197,4 +197,18 @@ void main() {
       expect(state.cursorFor('a'), 5);
     },
   );
+
+  test('the welcome tidy is remembered for the account, and only for it', () {
+    state
+      ..adopt('user-1')
+      ..welcomesTidiedNow();
+    expect((SyncState(store)..load()).welcomesTidied, isTrue);
+
+    state.clearCursor();
+    expect((SyncState(store)..load()).welcomesTidied, isTrue);
+
+    state.adopt('user-2');
+    expect(state.welcomesTidied, isFalse);
+    expect((SyncState(store)..load()).welcomesTidied, isFalse);
+  });
 }

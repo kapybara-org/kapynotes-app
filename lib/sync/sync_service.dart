@@ -1317,7 +1317,7 @@ class SyncService extends ChangeNotifier implements RemoteCaretSource {
   /// by when it was made and then by id, which every device reads the same:
   /// two devices tidying at once keep the same one. Once per account, and
   /// again only when another copy arrives, as one from an older build that
-  /// signs in later. A copy pinned here stays where it is.
+  /// signs in later.
   void _tidyWelcomes() {
     final personal = _keyring.personal;
     if (personal == null || !_caughtUp.contains(personal.id)) return;
@@ -1336,10 +1336,7 @@ class SyncService extends ChangeNotifier implements RemoteCaretSource {
       final made = a.createdAt.compareTo(b.createdAt);
       return made != 0 ? made : a.id.compareTo(b.id);
     });
-    _notes.trashAll([
-      for (final note in copies.skip(1))
-        if (!_notes.isPinned(note.id)) note.id,
-    ]);
+    _notes.trashAll([for (final note in copies.skip(1)) note.id]);
   }
 
   Future<void> _uploadThenReconcile(Note note) async {
