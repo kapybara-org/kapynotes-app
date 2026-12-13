@@ -1,0 +1,10 @@
+Kapy Notes 1.35.34
+
+- Swipe sideways to move between Notes, Tasks and Kapy AI. To open Folders, tap Folders at the top.
+- The tab bar now moves with you: it springs from tab to tab and swells under your finger.
+- Money written in words, like “ten thousand rupees”, “das hazaar rupaye” or “a hundred and twenty euros”, now shows its value.
+- When an amount in words can’t be read, the line shows a question mark and stays out of the total, instead of a wrong number.
+- When you type in a note from an earlier day, the page goes to today with it.
+- Typing “/” at the start of a list item opens the commands menu.
+- When you add a table, the rows you pick are the rows under the header.
+- If older versions left more than one welcome note in your account, the extra ones move to Recently deleted.

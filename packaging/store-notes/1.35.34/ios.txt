@@ -1,0 +1,7 @@
+Kapy Notes 1.35.34
+
+- Swipe sideways to move between Notes, Tasks and Kapy AI. To open Folders, tap Folders at the top.
+- The tab bar now moves with you: it springs from tab to tab and swells under your finger.
+- “a hundred and twenty euros” now shows 120.00 EUR.
+- When you type in a note from an earlier day, the page goes to today with it.
+- If older versions left more than one welcome note in your account, the extra ones move to Recently deleted.
