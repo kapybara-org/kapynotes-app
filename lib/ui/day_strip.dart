@@ -1325,7 +1325,7 @@ class _DayNavigatorState extends State<DayNavigator> {
         ? _FadesIn(fades: moved && !still, child: grown)
         : ChromeCapsule(
             role: _open ? CapsuleRole.raised : CapsuleRole.group,
-            splits: moved,
+            splitsFrom: moved ? RowFold.split(context) : null,
             child: grown,
           );
 

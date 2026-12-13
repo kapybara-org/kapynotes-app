@@ -332,6 +332,7 @@ class PageToolbar extends StatelessWidget {
                             mainAxisSize: MainAxisSize.min,
                             children: _trailing(
                               width,
+                              split: RowFold.split(context),
                               folded: folded,
                               stage: _TrailingStage.values[stage],
                             ),
@@ -355,6 +356,7 @@ class PageToolbar extends StatelessWidget {
   /// More behind its hairline.
   List<Widget> _trailing(
     double width, {
+    required CapsuleSplit? split,
     required bool folded,
     required _TrailingStage stage,
   }) {
@@ -421,6 +423,7 @@ class PageToolbar extends StatelessWidget {
         HoldsShutWidth(
           child: ChromeCapsule(
             key: const ValueKey('page-actions'),
+            shares: split,
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [

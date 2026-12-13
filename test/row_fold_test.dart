@@ -341,15 +341,19 @@ void main() {
       final glass = glassOf(dateCapsule);
       widths.add(glass.width);
       expect(
-        glass.left,
-        moreOrLessEquals(rest.left, epsilon: 1),
-        reason: 'it grows from its left end, give or take the stretch',
-      );
-      expect(
         glass.right,
         lessThanOrEqualTo(glassOf(actions).left),
         reason: 'frame $frame: it never lies over the actions\' glass',
       );
+      if (glass.width >= 1) {
+        expect(
+          glassOf(actions).left - glass.right,
+          moreOrLessEquals(actionsRest.left - rest.right, epsilon: 1.5),
+          reason:
+              'frame $frame: it comes out of the actions\' left end, held '
+              'to it, give or take the stretch',
+        );
+      }
     }
     expect(widths.first, lessThan(rest.width / 2));
     await tester.pumpAndSettle();

@@ -41,7 +41,8 @@ class ChromeCapsule extends StatefulWidget {
     this.role = CapsuleRole.group,
     this.padding = const EdgeInsets.symmetric(horizontal: 6),
     this.anchor = Alignment.centerRight,
-    this.splits = false,
+    this.shares,
+    this.splitsFrom,
   });
 
   final Widget child;
@@ -52,11 +53,15 @@ class ChromeCapsule extends StatefulWidget {
   /// end for what sits there, its left for the tabs.
   final Alignment anchor;
 
-  /// Whether it comes out of the capsule after it, as the date leaves the
-  /// actions' capsule when the row unfolds: its glass grows from its left
-  /// end on the morph spring as that capsule's draws back, and what it holds
-  /// fades in, so the two never lie over each other.
-  final bool splits;
+  /// The shape it shares with the date while the row is folded
+  /// ([RowFold.split]), as the actions' capsule does.
+  final CapsuleSplit? shares;
+
+  /// The shape it comes out of as it arrives, as the date leaves the actions'
+  /// capsule when the row unfolds: its glass grows out of that capsule's left
+  /// end as it draws back, its right end held to it, on the morph spring,
+  /// and what it holds fades in, so the two never lie over each other.
+  final CapsuleSplit? splitsFrom;
 
   /// A group's height in the row: 36, or 52 around a finger's 44 targets.
   static double get outer => AppPlatform.hasPointer ? 36 : 52;
@@ -159,7 +164,8 @@ class _ChromeCapsuleState extends State<ChromeCapsule>
           vsync: this,
           still: still,
           anchor: widget.anchor,
-          splits: widget.splits,
+          shares: widget.shares,
+          splitsFrom: widget.splitsFrom,
           scroll: scroll,
           light: still ? null : _light,
           glass: FloatingGlass(
@@ -299,7 +305,8 @@ class _GlassMorph
     required this.vsync,
     required this.still,
     required this.anchor,
-    required this.splits,
+    required this.shares,
+    required this.splitsFrom,
     required this.scroll,
     required this.light,
     required this.glass,
@@ -309,7 +316,8 @@ class _GlassMorph
   final TickerProvider vsync;
   final bool still;
   final Alignment anchor;
-  final bool splits;
+  final CapsuleSplit? shares;
+  final CapsuleSplit? splitsFrom;
   final ValueListenable<GlassScrollState>? scroll;
   final _CapsuleLightState? light;
   final Widget glass;
@@ -329,7 +337,8 @@ class _GlassMorph
       _RenderGlassMorph(vsync: vsync)
         ..still = still
         ..anchor = anchor
-        ..splits = splits
+        ..shares = shares
+        ..splitsFrom = splitsFrom
         ..scroll = scroll
         ..light = light;
 
@@ -340,7 +349,8 @@ class _GlassMorph
   ) => renderObject
     ..still = still
     ..anchor = anchor
-    ..splits = splits
+    ..shares = shares
+    ..splitsFrom = splitsFrom
     ..scroll = scroll
     ..light = light;
 }
@@ -350,7 +360,7 @@ class _RenderGlassMorph extends RenderBox
   _RenderGlassMorph({required TickerProvider vsync}) {
     _springs = GlassSpringTicker(vsync, _tick)
       ..springs.addAll([_width, _height])
-      ..keepAwake = () => _fade < 1;
+      ..keepAwake = () => _fade < 1 || _splitting != null;
   }
 
   late final GlassSpringTicker _springs;
@@ -373,16 +383,37 @@ class _RenderGlassMorph extends RenderBox
     markNeedsPaint();
   }
 
-  /// Whether it comes out of the capsule after it when it arrives
-  /// ([ChromeCapsule.splits]).
-  bool splits = false;
+  CapsuleSplit? _shares;
+  set shares(CapsuleSplit? value) {
+    if (value == _shares) return;
+    if (attached && _shares?._source == this) _shares?._source = null;
+    _shares = value;
+    if (attached) _shares?._source = this;
+  }
 
-  /// Whether it is still coming out: its glass grows from its left end
-  /// rather than [_anchor] until it has its size.
-  bool _splitting = false;
+  /// What it comes out of when it arrives ([ChromeCapsule.splitsFrom]).
+  CapsuleSplit? splitsFrom;
 
-  /// Where the glass keeps its place now.
-  Alignment get _held => _splitting ? Alignment.centerLeft : _anchor;
+  /// What it is still coming out of: until it has its size and that has
+  /// drawn back, its right end is held to that one's left end.
+  CapsuleSplit? _splitting;
+
+  /// How far the capsule it comes out of has still to draw back.
+  double get _drawingBack {
+    final source = _splitting?._source;
+    if (source == null) return 0;
+    return math.max(0, source._width.value - source._width.target);
+  }
+
+  /// Where the glass is drawn now, within a capsule of [size].
+  Rect _glassIn(Size size) {
+    final bounds = Offset.zero & size;
+    if (_splitting == null) return _anchor.inscribe(shown, bounds);
+    final right = math.max(0.0, size.width - _drawingBack);
+    final left = math.max(0.0, right - shown.width);
+    final top = (size.height - shown.height) / 2;
+    return Rect.fromLTRB(left, top, right, top + shown.height);
+  }
 
   ValueListenable<GlassScrollState>? _scroll;
   set scroll(ValueListenable<GlassScrollState>? value) {
@@ -427,7 +458,9 @@ class _RenderGlassMorph extends RenderBox
   Size get shown => Size(_width.value, _height.value);
 
   void _tick(double seconds) {
-    if (_splitting && _width.settled) _splitting = false;
+    if (_splitting != null && _width.settled && _drawingBack == 0) {
+      _splitting = null;
+    }
     if (_fade < 1) {
       _fade = math.min(
         1,
@@ -443,8 +476,9 @@ class _RenderGlassMorph extends RenderBox
     super.attach(owner);
     _scroll?.addListener(_scrolled);
     _light?.addListener(_pressed);
-    _splitting = splits;
-    if (_splitting) {
+    _shares?._source = this;
+    _splitting = splitsFrom;
+    if (_splitting != null) {
       _settling = false;
       _width.snap(0);
       _height.snap(0);
@@ -459,6 +493,8 @@ class _RenderGlassMorph extends RenderBox
 
   @override
   void detach() {
+    if (_shares?._source == this) _shares?._source = null;
+    _splitting = null;
     _scroll?.removeListener(_scrolled);
     _light?.removeListener(_pressed);
     _springs.stop();
@@ -486,13 +522,13 @@ class _RenderGlassMorph extends RenderBox
             (size.height - _height.value).abs() > 1;
         _width.snap(size.width);
         _height.snap(size.height);
-        _splitting = false;
+        _splitting = null;
         if (changed) {
           _fade = 0;
           _springs.wake();
         }
       } else {
-        if (_splitting && _height.value == 0) {
+        if (_splitting != null && _height.value == 0) {
           _height.snap(size.height);
           _fade = 0;
         }
@@ -562,7 +598,7 @@ class _RenderGlassMorph extends RenderBox
   void _paintParts(PaintingContext context, Offset offset) {
     context.paintChild(_glass!, offset);
     final content = _content!;
-    final glass = _held.inscribe(shown, Offset.zero & size);
+    final glass = _glassIn(size);
     void paintContent(PaintingContext context, Offset offset) {
       if (_fade < 1) {
         context.pushOpacity(
@@ -624,14 +660,17 @@ class _RenderGlassBody extends RenderProxyBox {
   void performLayout() {
     final child = this.child;
     if (child == null) return;
-    final shown = _morph.shown;
-    child.layout(BoxConstraints.tight(shown));
-    _at = _morph._held.inscribe(shown, Offset.zero & size).topLeft;
+    final glass = _morph._glassIn(size);
+    child.layout(BoxConstraints.tight(glass.size));
+    _at = glass.topLeft;
   }
 
   @override
   void paint(PaintingContext context, Offset offset) {
-    if (child case final child?) context.paintChild(child, offset + _at);
+    // Nothing yet of a capsule only starting to come out of another.
+    if (child case final child? when child.size.width >= 1) {
+      context.paintChild(child, offset + _at);
+    }
   }
 
   @override
@@ -776,6 +815,13 @@ class CapsuleDivider extends StatelessWidget {
   );
 }
 
+/// The one shape the date and the actions' capsule make while the row is
+/// folded, which the date's capsule comes out of as it unfolds
+/// ([ChromeCapsule.shares], [ChromeCapsule.splitsFrom]).
+class CapsuleSplit {
+  _RenderGlassMorph? _source;
+}
+
 /// Whether the toolbar row is folded for a page scrolled down (Final M1,
 /// Scrolled): the tabs down to the open note with a count, and the date and
 /// the note's actions into one capsule. Scrolling up, coming back to the
@@ -795,6 +841,10 @@ class RowFold extends StatefulWidget {
   static bool of(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<_RowFolded>()?.folded ?? false;
 
+  /// The shape the date and the actions' capsule share while it is folded.
+  static CapsuleSplit? split(BuildContext context) =>
+      context.getInheritedWidgetOfExactType<_RowFolded>()?.split;
+
   /// [child] drawn as in a folded row, whatever the page's scrolling.
   static Widget asFolded({required Widget child}) =>
       _RowFolded(folded: true, child: child);
@@ -809,6 +859,7 @@ class RowFold extends StatefulWidget {
 
 class _RowFoldState extends State<RowFold> {
   bool _folded = false;
+  final _split = CapsuleSplit();
 
   @override
   void didUpdateWidget(RowFold oldWidget) {
@@ -856,15 +907,17 @@ class _RowFoldState extends State<RowFold> {
         // The row's glass reacts to the same scrolling (glass-motion.md).
         child: _RowFolded(
           folded: _folded,
+          split: _split,
           child: GlassScroll(child: widget.child),
         ),
       );
 }
 
 class _RowFolded extends InheritedWidget {
-  const _RowFolded({required this.folded, required super.child});
+  const _RowFolded({required this.folded, this.split, required super.child});
 
   final bool folded;
+  final CapsuleSplit? split;
 
   @override
   bool updateShouldNotify(_RowFolded oldWidget) => folded != oldWidget.folded;
