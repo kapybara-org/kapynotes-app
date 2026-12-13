@@ -2060,63 +2060,62 @@ class _Composer extends StatelessWidget {
           ready: controller.text.trim().isNotEmpty,
           onPressed: onSubmit,
         );
-        if (phone && !open) {
-          return Padding(
-            key: const ValueKey('tasks-add-row'),
-            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 11),
-            child: title,
-          );
-        }
         if (phone) {
+          // The title keeps its place as the rest opens around it, so the
+          // field the + focused keeps its keyboard.
           return Column(
             key: const ValueKey('tasks-add-row'),
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Padding(
-                padding: const EdgeInsets.fromLTRB(4, 10, 4, 0),
+                padding: open
+                    ? const EdgeInsets.fromLTRB(4, 10, 4, 0)
+                    : const EdgeInsets.symmetric(horizontal: 4, vertical: 11),
                 child: title,
               ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(4, 6, 4, 4),
-                child: details,
-              ),
-              LayoutBuilder(
-                builder: (context, constraints) {
-                  // At large text the chips stand one over the other, so
-                  // the note keeps its whole name (KAP-468).
-                  if (MediaQuery.textScalerOf(context).scale(13) > 13 * 1.5) {
-                    return Row(
-                      crossAxisAlignment: CrossAxisAlignment.end,
-                      children: [
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              when,
-                              Padding(
-                                padding: const EdgeInsets.only(bottom: 8),
-                                child: picker(constraints.maxWidth - 52),
-                              ),
-                            ],
+              if (open) ...[
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(4, 6, 4, 4),
+                  child: details,
+                ),
+                LayoutBuilder(
+                  builder: (context, constraints) {
+                    // At large text the chips stand one over the other, so
+                    // the note keeps its whole name (KAP-468).
+                    if (MediaQuery.textScalerOf(context).scale(13) > 13 * 1.5) {
+                      return Row(
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                when,
+                                Padding(
+                                  padding: const EdgeInsets.only(bottom: 8),
+                                  child: picker(constraints.maxWidth - 52),
+                                ),
+                              ],
+                            ),
                           ),
+                          add,
+                        ],
+                      );
+                    }
+                    return Row(
+                      children: [
+                        when,
+                        const SizedBox(width: 8),
+                        picker(
+                          math.min(180, constraints.maxWidth * taskMarkShare),
                         ),
+                        const Spacer(),
                         add,
                       ],
                     );
-                  }
-                  return Row(
-                    children: [
-                      when,
-                      const SizedBox(width: 8),
-                      picker(
-                        math.min(180, constraints.maxWidth * taskMarkShare),
-                      ),
-                      const Spacer(),
-                      add,
-                    ],
-                  );
-                },
-              ),
+                  },
+                ),
+              ],
             ],
           );
         }
