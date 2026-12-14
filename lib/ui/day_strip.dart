@@ -970,7 +970,9 @@ Future<DateTime?> showDayPicker(
 /// Pointed at for [openDelay], clicked or focused, it grows leftwards from
 /// its right edge into the navigator, "Nov ⌄ ‹ Thu 20 · Fri 21 · Sat 22 ›",
 /// each day with a dot for each of its notes up to three, floating over what
-/// is beside it so nothing moves. "Nov ⌄" opens the month. It closes
+/// is beside it so nothing moves; short of room back to the row's start
+/// ([RowStart]) it takes a shorter form rather than reach under the rail or
+/// the list. "Nov ⌄" opens the month. It closes
 /// [closeDelay] after the pointer leaves it, unless the month is open or the
 /// keyboard is inside it; Escape closes it and leaves the keyboard on the
 /// date. ← and → step a day while the keyboard is on it.
@@ -1045,10 +1047,57 @@ class _DayNavigatorState extends State<DayNavigator> {
   void _setOpen(bool open) {
     _timer?.cancel();
     if (_open == open || !mounted) return;
-    setState(() => _open = open);
+    setState(() {
+      _open = open;
+      if (open) _room = _roomNow();
+    });
+    if (open) _watchRoom();
     // For the actions' capsule, which holds its width while it is open,
     // and for what it comes to cover, which fades beneath it.
     GrowsOpen(open, cover: _covering).dispatch(context);
+  }
+
+  /// Its faces, whose right edge it grows leftwards from.
+  BuildContext? _faces;
+
+  /// The room it has to grow into leftwards, to the row's start, where it
+  /// takes a shorter form rather than reach under the rail or the list;
+  /// null outside a row.
+  double? _room;
+  bool _watchingRoom = false;
+
+  double? _roomNow() {
+    final faces = _faces;
+    final box = faces != null && faces.mounted
+        ? faces.findRenderObject()
+        : null;
+    if (box is! RenderBox) return null;
+    final room = RowStart.toRightOf(context, box);
+    // Its capsule's glass, around it, starts with the row.
+    return room == null ? null : math.max(0.0, room - ChromeCapsule.side);
+  }
+
+  /// Looks again at its room each frame while it is open, as the window or
+  /// what is beside it in the row changes.
+  void _watchRoom() {
+    if (_watchingRoom) return;
+    _watchingRoom = true;
+    void frame(Duration _) {
+      if (!mounted || !_open) {
+        _watchingRoom = false;
+        return;
+      }
+      final room = _roomNow();
+      final was = _room;
+      if (room == null
+          ? was != null
+          : was == null || (room - was).abs() > 0.5) {
+        setState(() => _room = room);
+      }
+      WidgetsBinding.instance.addPostFrameCallback(frame);
+    }
+
+    WidgetsBinding.instance.addPostFrameCallback(frame);
   }
 
   BuildContext? _face;
@@ -1239,54 +1288,66 @@ class _DayNavigatorState extends State<DayNavigator> {
       for (final by in const [-1, 0, 1])
         DateTime(shown.year, shown.month, shown.day + by),
     ];
-    // One stop for Tab: the navigator itself, whose keys step the day and
-    // open the month, so Tab never lands on what closes behind it.
-    final open = ExcludeFocus(
-      child: Row(
-        key: const ValueKey('day-navigator'),
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Builder(
-            builder: (button) {
-              _monthButton = button;
-              return _MonthButton(
-                label: SidebarTimestamp.shortMonth(shown),
-                spoken: SidebarTimestamp.monthName(shown),
-                open: _monthOpen,
-                onPressed: () => unawaited(_showMonth(button)),
-              );
-            },
-          ),
-          const CapsuleDivider(),
+    Widget openRow(_OpenForm form) => Row(
+      key: const ValueKey('day-navigator'),
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Builder(
+          builder: (button) {
+            _monthButton = button;
+            return _MonthButton(
+              label: SidebarTimestamp.shortMonth(shown),
+              spoken: SidebarTimestamp.monthName(shown),
+              open: _monthOpen,
+              onPressed: () => unawaited(_showMonth(button)),
+            );
+          },
+        ),
+        const CapsuleDivider(),
+        if (form.arrows)
           arrow(
             'day-nav-back',
             'The day before',
             KapyIcons.chevronLeftRounded,
             -1,
           ),
-          for (final day in days)
-            _Day(
-              key: ValueKey('day-strip-${_date(day)}'),
-              day: day,
-              today: day == widget.today,
-              picked: day == widget.picked,
-              filled: day == shown,
-              count: counts[day] ?? 0,
-              // A day clicked is where the click was going: the keyboard
-              // goes back to the page, and the navigator closes behind it.
-              onTap: () {
-                _pick(day);
-                _focus.unfocus();
-              },
-            ),
+        for (final day in form.around ? days : [shown])
+          _Day(
+            key: ValueKey('day-strip-${_date(day)}'),
+            day: day,
+            today: day == widget.today,
+            picked: day == widget.picked,
+            filled: day == shown,
+            count: counts[day] ?? 0,
+            // A day clicked is where the click was going: the keyboard
+            // goes back to the page, and the navigator closes behind it.
+            onTap: () {
+              _pick(day);
+              _focus.unfocus();
+            },
+          ),
+        if (form.arrows)
           arrow(
             'day-nav-forward',
             'The day after',
             KapyIcons.chevronRightRounded,
             1,
           ),
-        ],
-      ),
+      ],
+    );
+    // One stop for Tab: the navigator itself, whose keys step the day and
+    // open the month, so Tab never lands on what closes behind it. Short of
+    // room in the row it takes the first of its forms that fits.
+    final room = _room;
+    final open = ExcludeFocus(
+      child: room == null
+          ? openRow(_OpenForm.whole)
+          : FirstFit(
+              maxWidth: room,
+              stages: _OpenForm.values.length,
+              content: (shown, widget.picked),
+              builder: (context, stage) => openRow(_OpenForm.values[stage]),
+            ),
     );
 
     // In a folded row the date is the day alone, inside the actions'
@@ -1321,12 +1382,18 @@ class _DayNavigatorState extends State<DayNavigator> {
             ),
             child: face,
           );
+    final faces = Builder(
+      builder: (context) {
+        _faces = context;
+        return grown;
+      },
+    );
     final capsule = inline
-        ? _FadesIn(fades: moved && !still, child: grown)
+        ? _FadesIn(fades: moved && !still, child: faces)
         : ChromeCapsule(
             role: _open ? CapsuleRole.raised : CapsuleRole.group,
             splitsFrom: moved ? RowFold.split(context) : null,
-            child: grown,
+            child: faces,
           );
 
     Widget liveFace(Widget face) => BackForwardArea(
@@ -1407,6 +1474,25 @@ class _DayNavigatorState extends State<DayNavigator> {
       ],
     );
   }
+}
+
+/// The open navigator's forms, the first that fits its room taken, each
+/// with the month: whole; without ‹ and ›, as the days either side step the
+/// day too; the day alone between ‹ and ›; and the day alone, the month
+/// still reaching every other.
+enum _OpenForm {
+  whole(arrows: true, around: true),
+  days(arrows: false, around: true),
+  day(arrows: true, around: false),
+  dayAlone(arrows: false, around: false);
+
+  const _OpenForm({required this.arrows, required this.around});
+
+  /// With ‹ and ›.
+  final bool arrows;
+
+  /// With the days either side.
+  final bool around;
 }
 
 /// [child], fading in over [GlassMotion.fade] when it comes with [fades].
