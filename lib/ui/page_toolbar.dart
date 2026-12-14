@@ -231,117 +231,120 @@ class PageToolbar extends StatelessWidget {
                 );
                 return Padding(
                   padding: EdgeInsets.only(left: inset, right: right),
-                  child: Row(
-                    children: [
-                      if (!listVisible) ...[
-                        FadesUnder(
-                          child: ChromeCapsule(
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                CapsuleButton(
-                                  key: const ValueKey('page-show-list'),
-                                  tooltip: [
-                                    'Show notes',
-                                    ?showListShortcut,
-                                  ].join('  '),
-                                  icon: KapyIcons.menuOpenRounded,
-                                  onPressed: onShowList,
-                                ),
-                                if (create != null) ...[
-                                  const SizedBox(width: 2),
+                  child: RowStart(
+                    child: Row(
+                      children: [
+                        if (!listVisible) ...[
+                          FadesUnder(
+                            child: ChromeCapsule(
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
                                   CapsuleButton(
-                                    key: const ValueKey('page-new'),
-                                    tooltip: create.tooltip,
-                                    semanticLabel: create.label,
-                                    icon: KapyIcons.addRounded,
-                                    color: context.palette.accentText,
-                                    onPressed: create.onPressed,
+                                    key: const ValueKey('page-show-list'),
+                                    tooltip: [
+                                      'Show notes',
+                                      ?showListShortcut,
+                                    ].join('  '),
+                                    icon: KapyIcons.menuOpenRounded,
+                                    onPressed: onShowList,
                                   ),
+                                  if (create != null) ...[
+                                    const SizedBox(width: 2),
+                                    CapsuleButton(
+                                      key: const ValueKey('page-new'),
+                                      tooltip: create.tooltip,
+                                      semanticLabel: create.label,
+                                      icon: KapyIcons.addRounded,
+                                      color: context.palette.accentText,
+                                      onPressed: create.onPressed,
+                                    ),
+                                  ],
                                 ],
-                              ],
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                        ],
+                        // A pointer on the left of a folded row unfolds it;
+                        // the day keeps it folded, to grow in its capsule.
+                        Expanded(
+                          child: MouseRegion(
+                            hitTestBehavior: HitTestBehavior.translucent,
+                            onEnter: folded
+                                ? (_) => RowFold.pointed(context)
+                                : null,
+                            child: Align(
+                              alignment: Alignment.centerLeft,
+                              // The tabs fade their capsule alone.
+                              child:
+                                  tabs ??
+                                  FadesUnder(
+                                    child:
+                                        crumb ??
+                                        _Path(
+                                          path: path!,
+                                          form: pathWidth < _shortWidth
+                                              ? _PathForm.last
+                                              : pathWidth >= _fullWidth ||
+                                                    path!.levels.length <= 1
+                                              ? _PathForm.full
+                                              : _PathForm.short,
+                                          onOpenFolder: onOpenFolder,
+                                        ),
+                                  ),
                             ),
                           ),
                         ),
-                        const SizedBox(width: 8),
-                      ],
-                      // A pointer on the left of a folded row unfolds it;
-                      // the day keeps it folded, to grow in its capsule.
-                      Expanded(
-                        child: MouseRegion(
-                          hitTestBehavior: HitTestBehavior.translucent,
-                          onEnter: folded
-                              ? (_) => RowFold.pointed(context)
-                              : null,
-                          child: Align(
-                            alignment: Alignment.centerLeft,
-                            // The tabs fade their capsule alone.
-                            child:
-                                tabs ??
-                                FadesUnder(
-                                  child:
-                                      crumb ??
-                                      _Path(
-                                        path: path!,
-                                        form: pathWidth < _shortWidth
-                                            ? _PathForm.last
-                                            : pathWidth >= _fullWidth ||
-                                                  path!.levels.length <= 1
-                                            ? _PathForm.full
-                                            : _PathForm.short,
-                                        onOpenFolder: onOpenFolder,
-                                      ),
-                                ),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 16),
-                      // Update coming or going looks for a stage again.
-                      ListenableBuilder(
-                        listenable: Listenable.merge([?updates]),
-                        builder: (context, _) => FirstFit(
-                          maxWidth: trailingRoom,
-                          stages: _TrailingStage.values.length,
-                          // The open tab keeps a whole title at first,
-                          // shortens before the date folds, and only then
-                          // gives up the rest of it.
-                          reserve: (stage) => NoteTabRow.leastWidth(
-                            folded: folded,
-                            title: switch (_TrailingStage.values[stage]) {
-                              _TrailingStage.whole => NoteTabRow.maxLabelWidth,
-                              _TrailingStage.tabShort =>
-                                NoteTabRow.minLabelWidth,
-                              _ => 0,
-                            },
-                          ),
-                          // The date moves into the capsule at dayInCapsule.
-                          group: (stage) =>
-                              !folded &&
-                                  stage >= _TrailingStage.dayInCapsule.index
-                              ? 1
-                              : 0,
-                          content: (
-                            folded,
-                            listVisible,
-                            create == null,
-                            updates != null &&
-                                UpdateRestartButton.ready(updates),
-                            unloadedPictures > 0,
-                            members.length,
-                            actions?.length,
-                          ),
-                          builder: (context, stage) => Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: _trailing(
-                              width,
-                              split: RowFold.split(context),
+                        const SizedBox(width: 16),
+                        // Update coming or going looks for a stage again.
+                        ListenableBuilder(
+                          listenable: Listenable.merge([?updates]),
+                          builder: (context, _) => FirstFit(
+                            maxWidth: trailingRoom,
+                            stages: _TrailingStage.values.length,
+                            // The open tab keeps a whole title at first,
+                            // shortens before the date folds, and only then
+                            // gives up the rest of it.
+                            reserve: (stage) => NoteTabRow.leastWidth(
                               folded: folded,
-                              stage: _TrailingStage.values[stage],
+                              title: switch (_TrailingStage.values[stage]) {
+                                _TrailingStage.whole =>
+                                  NoteTabRow.maxLabelWidth,
+                                _TrailingStage.tabShort =>
+                                  NoteTabRow.minLabelWidth,
+                                _ => 0,
+                              },
+                            ),
+                            // The date moves into the capsule at dayInCapsule.
+                            group: (stage) =>
+                                !folded &&
+                                    stage >= _TrailingStage.dayInCapsule.index
+                                ? 1
+                                : 0,
+                            content: (
+                              folded,
+                              listVisible,
+                              create == null,
+                              updates != null &&
+                                  UpdateRestartButton.ready(updates),
+                              unloadedPictures > 0,
+                              members.length,
+                              actions?.length,
+                            ),
+                            builder: (context, stage) => Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: _trailing(
+                                width,
+                                split: RowFold.split(context),
+                                folded: folded,
+                                stage: _TrailingStage.values[stage],
+                              ),
                             ),
                           ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 );
               },

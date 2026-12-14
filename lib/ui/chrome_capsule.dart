@@ -39,7 +39,7 @@ class ChromeCapsule extends StatefulWidget {
     super.key,
     required this.child,
     this.role = CapsuleRole.group,
-    this.padding = const EdgeInsets.symmetric(horizontal: 6),
+    this.padding = const EdgeInsets.symmetric(horizontal: side),
     this.anchor = Alignment.centerRight,
     this.shares,
     this.splitsFrom,
@@ -70,6 +70,9 @@ class ChromeCapsule extends StatefulWidget {
   /// edge, as the tabs are to the actions' capsule while a pane opens, so it
   /// never lies under the next one. Its constraints' width otherwise.
   final double? room;
+
+  /// From its glass's ends to what it holds, unless [padding] says other.
+  static const double side = 6;
 
   /// A group's height in the row: 36, or 52 around a finger's 44 targets.
   static double get outer => AppPlatform.hasPointer ? 36 : 52;
@@ -1060,7 +1063,17 @@ class _FirstFitElement extends RenderObjectElement {
   }
 
   void _build(int stage) => owner!.buildScope(this, () {
-    _child = updateChild(_child, _fit.builder(this, stage), null);
+    _child = updateChild(
+      _child,
+      NotificationListener<GrowsOpen>(
+        onNotification: (note) {
+          renderObject.grown = note.open ? note.cover : null;
+          return false;
+        },
+        child: _fit.builder(this, stage),
+      ),
+      null,
+    );
   });
 
   @override
@@ -1092,6 +1105,18 @@ class RenderFirstFit extends RenderBox
   bool _again = true;
   bool _dirty = true;
   bool _clipped = false;
+
+  /// What it holds that is grown open, as the day navigator in a row short
+  /// of room: while it is there, it hangs out over the row, so the clip
+  /// lets it be.
+  RenderObject? Function()? _grown;
+  set grown(RenderObject? Function()? value) {
+    if (value == _grown) return;
+    _grown = value;
+    markNeedsPaint();
+  }
+
+  bool get _clips => _clipped && _grown?.call()?.attached != true;
 
   /// The stage to take at the next frame, in another group.
   int? _next;
@@ -1197,7 +1222,7 @@ class RenderFirstFit extends RenderBox
     final child = this.child;
     if (child == null) return;
     final at = Offset(size.width - child.size.width, 0);
-    if (!_clipped) {
+    if (!_clips) {
       context.paintChild(child, offset + at);
       return;
     }
@@ -1217,7 +1242,7 @@ class RenderFirstFit extends RenderBox
   bool hitTestChildren(BoxHitTestResult result, {required Offset position}) {
     final child = this.child;
     if (child == null) return false;
-    if (_clipped && !size.contains(position)) return false;
+    if (_clips && !size.contains(position)) return false;
     return result.addWithPaintOffset(
       offset: Offset(size.width - child.size.width, 0),
       position: position,
@@ -1263,6 +1288,40 @@ class RenderFirstFit extends RenderBox
       child?.getMaxIntrinsicHeight(width) ?? 0;
 }
 
+/// The start of the toolbar row, which what grows open leftwards in it, the
+/// day navigator, never reaches past: past it lie the rail and the list
+/// beside the page, which would take its clicks.
+class RowStart extends StatelessWidget {
+  const RowStart({super.key, required this.child});
+
+  final Widget child;
+
+  /// How far [box]'s right edge is from the start of the row [context] is
+  /// in; null outside one.
+  static double? toRightOf(BuildContext context, RenderBox box) {
+    final start = context
+        .getInheritedWidgetOfExactType<_RowStartScope>()
+        ?.start
+        .findRenderObject();
+    if (start is! RenderBox || !start.attached) return null;
+    if (!box.attached || !box.hasSize) return null;
+    return box.localToGlobal(Offset(box.size.width, 0), ancestor: start).dx;
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      _RowStartScope(start: context, child: child);
+}
+
+class _RowStartScope extends InheritedWidget {
+  const _RowStartScope({required this.start, required super.child});
+
+  final BuildContext start;
+
+  @override
+  bool updateShouldNotify(_RowStartScope oldWidget) => start != oldWidget.start;
+}
+
 /// Sent up as something in the row grows open or shuts: the day
 /// navigator, which hangs out over what sits before it.
 class GrowsOpen extends Notification {
@@ -1306,7 +1365,7 @@ class _FadesUnderCoverState extends State<FadesUnderCover> {
     Rect? clip;
     for (var at = box?.parent; at != null; at = at.parent) {
       if (at is _RenderHoldWidth) shown = at.child;
-      if (at is RenderFirstFit && at._clipped) clip = _rect(at);
+      if (at is RenderFirstFit && at._clips) clip = _rect(at);
     }
     final rect = _rect(shown);
     if (rect == null || clip == null) return rect;
