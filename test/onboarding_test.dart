@@ -1,6 +1,7 @@
 import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/testing.dart';
 import 'package:kapy_notes/ai/kapy_ai.dart';
 import 'package:kapy_notes/app.dart';
 import 'package:kapy_notes/core/appearance.dart';
@@ -12,6 +13,7 @@ import 'package:kapy_notes/data/notes_store.dart';
 import 'package:kapy_notes/data/onboarding.dart';
 import 'package:kapy_notes/data/rates.dart';
 import 'package:kapy_notes/data/shortcut_prefs.dart';
+import 'package:kapy_notes/data/update_checker.dart';
 import 'package:kapy_notes/sync/account.dart';
 import 'package:kapy_notes/import/import_model.dart' show ImportApp;
 import 'package:kapy_notes/ui/import/import_notes.dart'
@@ -19,9 +21,12 @@ import 'package:kapy_notes/ui/import/import_notes.dart'
 import 'package:kapy_notes/ui/import/import_parts.dart' show ImportAppWords;
 import 'package:kapy_notes/ui/onboarding/onboarding_art.dart';
 import 'package:kapy_notes/ui/onboarding/onboarding_flow.dart';
+import 'package:kapy_notes/ui/settings/settings_sections.dart';
+import 'package:kapy_notes/ui/settings_dialog.dart' show SettingsDialog;
 import 'package:material_ui/material_ui.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 
-import 'app_test.dart' show DeferredMemoryStore, MemoryStore;
+import 'app_test.dart' show DeferredMemoryStore, MemoryStore, openSettings;
 import 'billing/billing_fakes.dart';
 import 'fake_kapy_ai.dart';
 import 'support/onboarding_account.dart';
@@ -42,6 +47,7 @@ Future<LayoutPrefs> _launch(
   bool signedIn = false,
   bool reduceMotion = false,
   bool settle = true,
+  UpdateChecker? updates,
 }) async {
   if (platform != null) {
     AppPlatform.debugTargetPlatformOverride = platform;
@@ -80,6 +86,7 @@ Future<LayoutPrefs> _launch(
       shortcuts: shortcuts,
       account: made,
       kapyAi: kapyAi,
+      updates: updates,
     ),
   );
   if (settle) {
@@ -836,6 +843,111 @@ void main() {
       expect(find.byKey(const ValueKey('onboarding-back')), findsOneWidget);
       await _tap(tester, find.byKey(const ValueKey('onboarding-back')));
       expect(find.text('Welcome back'), findsNothing);
+    });
+  });
+
+  // KAP-885: Skip ends the steps for good, so Settings › About plays them
+  // again.
+  group('Replay intro', () {
+    testWidgets('plays every step again from About, and undoes nothing', (
+      tester,
+    ) async {
+      final store = MemoryStore();
+      store.data[Onboarding.storeKey] = Onboarding.welcomeRevision;
+      store.data[Onboarding.setupKey] = true;
+      final available = kapyAiAvailable;
+      kapyAiAvailable = true;
+      addTearDown(() => kapyAiAvailable = available);
+      final ai = FakeKapyAi();
+      final prefs = await _launch(
+        tester,
+        store,
+        account: _signedOut(store),
+        signedIn: true,
+        kapyAi: ai,
+        updates: UpdateChecker(
+          store,
+          client: MockClient((_) async => throw StateError('no network')),
+          packageInfo: PackageInfo(
+            appName: 'Kapy Notes',
+            packageName: 'com.kapybara.kapynotes',
+            version: '1.0.0',
+            buildNumber: '1',
+          ),
+        ),
+      );
+      expect(_flow, findsNothing, reason: 'set up already');
+      prefs.theme = AppTheme.fjord;
+      await tester.pumpAndSettle();
+      final notesBefore = store.data['notes.v2'];
+
+      await openSettings(tester, section: SettingsSection.about);
+      await _tap(tester, find.byKey(const ValueKey('replay-intro')));
+      expect(_flow, findsOneWidget);
+      expect(find.byType(SettingsDialog), findsNothing);
+      expect(
+        find.descendant(
+          of: _flow,
+          matching: find.text('Welcome to Kapy Notes'),
+        ),
+        findsWidgets,
+      );
+      expect(
+        _dots(tester),
+        6,
+        reason: 'Welcome, Make it yours, Import, Kapy AI, Pro, Done',
+      );
+
+      await _tap(tester, _primary);
+      expect(find.text('Make it yours'), findsOneWidget);
+      expect(prefs.theme, AppTheme.fjord, reason: 'shown as it is');
+      await _onward(tester);
+      expect(find.text('Bring your notes'), findsOneWidget);
+      await _onward(tester);
+      expect(find.text('Ask your notes'), findsOneWidget);
+      await _onward(tester);
+      expect(find.text('Write without limits'), findsOneWidget);
+      await _onward(tester);
+      expect(find.text('You’re all set'), findsOneWidget);
+      expect(
+        find.text('You can change any of this in Settings.'),
+        findsOneWidget,
+      );
+      await _tap(tester, _primary);
+
+      expect(_flow, findsNothing);
+      expect(prefs.theme, AppTheme.fjord);
+      expect(ai.enabled, isTrue);
+      expect(store.data[Onboarding.setupKey], isTrue);
+      expect(store.data['notes.v2'], notesBefore, reason: 'no welcome note');
+    });
+
+    testWidgets('Skip on its second step still ends it at once', (
+      tester,
+    ) async {
+      final store = MemoryStore();
+      store.data[Onboarding.storeKey] = Onboarding.welcomeRevision;
+      store.data[Onboarding.setupKey] = true;
+      await _launch(
+        tester,
+        store,
+        updates: UpdateChecker(
+          store,
+          client: MockClient((_) async => throw StateError('no network')),
+          packageInfo: PackageInfo(
+            appName: 'Kapy Notes',
+            packageName: 'com.kapybara.kapynotes',
+            version: '1.0.0',
+            buildNumber: '1',
+          ),
+        ),
+      );
+      await openSettings(tester, section: SettingsSection.about);
+      await _tap(tester, find.byKey(const ValueKey('replay-intro')));
+      await _tap(tester, _primary);
+      await _skip(tester);
+      expect(_flow, findsNothing);
+      expect(store.data[Onboarding.setupKey], isTrue);
     });
   });
 

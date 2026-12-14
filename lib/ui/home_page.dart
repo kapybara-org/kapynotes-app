@@ -130,6 +130,7 @@ import 'note_picks.dart';
 import 'note_tabs.dart';
 import 'notes_grouping.dart';
 import 'notes_list.dart';
+import 'onboarding/onboarding_flow.dart';
 import 'page_pane.dart';
 import 'page_toolbar.dart';
 import 'page_turn.dart';
@@ -2509,6 +2510,28 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     setState(() => _adoptWorkspaceSelection(previous));
   }
 
+  /// Settings › About's Replay intro, once settings has closed: plays the
+  /// first-run steps again over the notes, leaving what they set up as it is.
+  void _replayIntro() {
+    unawaited(
+      showOnboarding(
+        context,
+        prefs: widget.prefs,
+        account: widget.account,
+        kapyAi: _kapyAi,
+        replay: true,
+        onImport: (context) => showImportNotes(
+          context,
+          notes: widget.notes,
+          folders: widget.folders,
+          tags: widget.tags,
+          days: widget.days,
+          account: widget.account,
+        ),
+      ),
+    );
+  }
+
   /// Opens Import over whatever is showing; [dropped] are files dropped on
   /// the window. Show notes closes Import and Settings and opens the folder
   /// the import went into.
@@ -4666,6 +4689,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     SharingStart? sharing,
     String? page,
   ) async {
+    var replayIntro = false;
     try {
       await showSettings(
         context,
@@ -4696,10 +4720,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         listedTags: _listedTags,
         onOpenNote: _select,
         onImportNotes: _importNotes,
+        onReplayIntro: () => replayIntro = true,
       );
     } finally {
       if (mounted && _settingsOpen) setState(() => _settingsOpen = false);
     }
+    if (replayIntro && mounted) _replayIntro();
   }
 
   void _focusSelectedEditorAtEnd() {

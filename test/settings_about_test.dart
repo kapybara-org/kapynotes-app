@@ -136,6 +136,7 @@ void main() {
     UpdateChecker updates, {
     Size size = const Size(1000, 860),
     SettingsSection section = SettingsSection.about,
+    VoidCallback? onReplayIntro,
   }) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
@@ -153,12 +154,44 @@ void main() {
             notes: notes,
             updates: updates,
             section: section,
+            onReplayIntro: onReplayIntro,
           ),
         ),
       ),
     );
     await tester.pumpAndSettle();
   }
+
+  // KAP-885: Skip ends the first-run steps for good, so About plays them
+  // again, last on the page as on a phone.
+  testWidgets('About ends with Replay intro, which plays the steps again', (
+    tester,
+  ) async {
+    final store = _MemoryStore();
+    var replays = 0;
+    await pumpAbout(
+      tester,
+      store,
+      _checker(store),
+      onReplayIntro: () => replays++,
+    );
+    final replay = find.byKey(const ValueKey('replay-intro'));
+    await tester.ensureVisible(replay);
+    await tester.pumpAndSettle();
+    expect(
+      find.descendant(of: replay, matching: find.text('Replay intro')),
+      findsOneWidget,
+    );
+    expect(
+      tester.getTopLeft(replay).dy,
+      greaterThan(
+        tester.getTopLeft(find.byKey(const ValueKey('changelog-page'))).dy,
+      ),
+    );
+    await tester.tap(replay);
+    await tester.pumpAndSettle();
+    expect(replays, 1);
+  });
 
   testWidgets('About names the running version, says what it brought, and '
       'keeps every release one level in', (tester) async {
