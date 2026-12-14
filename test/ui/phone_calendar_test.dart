@@ -4,6 +4,8 @@ import 'package:kapy_notes/calendar/calendar_model.dart';
 import 'package:kapy_notes/core/permissions.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/ui/calendar/calendar_when.dart';
+import 'package:kapy_notes/ui/calendar/phone_calendar.dart';
+import 'package:kapy_notes/ui/calendars_pane.dart' show CalendarScope;
 import 'package:material_ui/material_ui.dart';
 
 import '../calendar/agenda_fixtures.dart';
@@ -331,6 +333,50 @@ void main() {
       expect(source.prefs.deviceCalendarsOn, isTrue);
 
       await tester.pumpWidget(const SizedBox());
+      expect(source.prefs.panelIntroSeen, isTrue);
+    }, variant: onIPhone);
+
+    testWidgets('leaving the tab after its intro marks it seen once the '
+        'tab is gone, with what listens to the calendars still standing', (
+      tester,
+    ) async {
+      final source = fakeSource(
+        keychain: MemorySecureStore(),
+        store: MemoryLocalStore(),
+        device: FakeDeviceCalendar(),
+        providers: [testProvider(CalendarKind.google)],
+        now: () => calendarNow,
+      );
+      addTearDown(source.dispose);
+      final shown = ValueNotifier(true);
+      addTearDown(shown.dispose);
+      await pumpCalendar(
+        tester,
+        size: const Size(393, 852),
+        CalendarScope(
+          source: source,
+          child: ValueListenableBuilder(
+            valueListenable: shown,
+            builder: (context, on, _) {
+              CalendarScope.maybeOf(context);
+              return on
+                  ? PhoneCalendar(
+                      memory: memoryAt(calendarNow),
+                      source: source,
+                      agenda: boardAgenda().agenda,
+                      actions: ActionLog().actions,
+                      now: () => calendarNow,
+                    )
+                  : const SizedBox();
+            },
+          ),
+        ),
+      );
+      expect(find.text('See your meetings here'), findsOneWidget);
+
+      shown.value = false;
+      await tester.pump();
+      expect(tester.takeException(), isNull);
       expect(source.prefs.panelIntroSeen, isTrue);
     }, variant: onIPhone);
 

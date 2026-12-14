@@ -1,7 +1,7 @@
 // Every sideways page turn on a phone (KAP-429), for KAPY-35 to judge the
 // motion: a note's page turned to the tab before and back on, a short drag
 // let go that springs back, a turn let go and caught before it settles, and
-// Notes' tab turned from its Notes heading to Folders and back. Each runs in light and dark,
+// the bar's Notes tab turned to Tasks and back. Each runs in light and dark,
 // recorded off the device's own screen as
 // build/screenshots/page-turn-<appearance>.mp4 when the run's host reads
 // screens, and the frames the turns take are counted from the engine's own
@@ -30,6 +30,7 @@ import 'package:kapy_notes/data/shortcut_prefs.dart';
 import 'package:kapy_notes/data/task_library.dart';
 import 'package:kapy_notes/sync/doc_store.dart';
 import 'package:kapy_notes/ui/editor/note_editor.dart';
+import 'package:kapy_notes/ui/tasks/tasks_screen.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../test/support/store_updates.dart';
@@ -194,16 +195,21 @@ void main() {
       if (!caught) await drag(header(), -0.5, 500);
       expect(_dayShown(tester), contains('19'));
 
-      // Notes' tab, turned to Folders and back to Notes from its header.
+      // The bar's Notes tab, turned to Tasks and back from its header.
       await tester.tap(find.byKey(const ValueKey('note-back')));
       await tester.pumpAndSettle();
       await Future<void>.delayed(const Duration(milliseconds: 600));
       final title = find.byKey(const ValueKey('home-title-notes'));
-      final folders = find.byKey(const ValueKey('folders-drawings-tile'));
+      final tasks = find.byType(TasksScreen);
       await drag(tester.getCenter(title), -0.5, 500);
-      expect(folders, findsOneWidget);
-      await drag(tester.getCenter(title), 0.5, 500);
-      expect(folders, findsNothing);
+      expect(tasks, findsOneWidget);
+      await drag(
+        tester.getCenter(find.byKey(const ValueKey('home-title-tasks'))),
+        0.5,
+        500,
+      );
+      expect(tasks, findsNothing);
+      expect(title, findsOneWidget);
 
       SchedulerBinding.instance.removeTimingsCallback(count);
       await tester.pump();

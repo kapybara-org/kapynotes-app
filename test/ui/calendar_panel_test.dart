@@ -9,6 +9,7 @@ import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/ui/calendar/calendar_memory.dart';
 import 'package:kapy_notes/ui/calendar/calendar_panel.dart';
 import 'package:kapy_notes/ui/calendar/calendar_parts.dart';
+import 'package:kapy_notes/ui/calendars_pane.dart' show CalendarScope;
 import 'package:material_ui/material_ui.dart';
 
 import '../calendar/agenda_fixtures.dart';
@@ -329,6 +330,53 @@ void main() {
       expect(outlook.dy, greaterThan(google.dy));
       expect(outlook.dx, google.dx);
     }, variant: onLinux);
+
+    testWidgets('closing the panel after its intro marks it seen once the '
+        'panel is gone, with what listens to the calendars still standing', (
+      tester,
+    ) async {
+      final source = fakeSource(
+        keychain: MemorySecureStore(),
+        store: MemoryLocalStore(),
+        device: FakeDeviceCalendar(),
+        providers: [testProvider(CalendarKind.google)],
+        now: () => calendarNow,
+      );
+      addTearDown(source.dispose);
+      final shown = ValueNotifier(true);
+      addTearDown(shown.dispose);
+      await pumpCalendar(
+        tester,
+        CalendarScope(
+          source: source,
+          child: ValueListenableBuilder(
+            valueListenable: shown,
+            builder: (context, on, _) {
+              CalendarScope.maybeOf(context);
+              return SizedBox(
+                width: calendarPanelWidth,
+                child: on
+                    ? CalendarPanel(
+                        window: memoryAt(calendarNow)..setPanelOpen(true),
+                        source: source,
+                        agenda: boardAgenda().agenda,
+                        day: calendarToday,
+                        actions: ActionLog().actions,
+                        now: () => calendarNow,
+                      )
+                    : null,
+              );
+            },
+          ),
+        ),
+      );
+      expect(key('calendar-panel-intro'), findsOneWidget);
+
+      shown.value = false;
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      expect(source.prefs.panelIntroSeen, isTrue);
+    }, variant: onMac);
 
     testWidgets('with a calendar connected, there is no first run', (
       tester,

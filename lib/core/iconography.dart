@@ -467,10 +467,6 @@ class KapyIcons {
     HugeIcons.strokeRoundedSettings02,
   );
   static const stopRounded = KapyIconData(0xE059, HugeIcons.strokeRoundedStop);
-  static const systemUpdateRounded = KapyIconData(
-    0xE05C,
-    HugeIcons.strokeRoundedDownloadSquare01,
-  );
   static const tagRounded = KapyIconData(0xE05D, HugeIcons.strokeRoundedTag01);
   static const textFormatRounded = KapyIconData(
     0xE05F,
