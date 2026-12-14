@@ -359,6 +359,12 @@ class Note {
     );
   }
 
+  /// What [matches] looks through, each piece lower-cased with its runs of
+  /// space as one: what an assistant's read copy of this note searches.
+  List<String> get searchTexts => [
+    for (final candidate in _searchCandidates()) candidate.normalized,
+  ];
+
   /// The line that best explains why this note matched [query].
   ///
   /// The title is already visible above this text in the sidebar, so a nested

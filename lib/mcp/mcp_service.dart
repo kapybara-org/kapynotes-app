@@ -13,6 +13,7 @@ import '../sync/key_store.dart';
 import '../sync/mcp_web_api.dart';
 import 'mcp_clients.dart';
 import 'mcp_library.dart';
+import 'mcp_read_copies.dart';
 import 'mcp_relay.dart';
 import 'mcp_server.dart';
 import 'mcp_tools.dart';
@@ -61,13 +62,21 @@ class McpService extends ChangeNotifier {
        _appVersion = appVersion ?? _installedVersion,
        _now = now ?? DateTime.now,
        _random = random ?? Random.secure(),
-       _scratch = scratch ?? _temporary {
+       _scratch = scratch ?? _temporary,
+       _library = library {
+    final tools = McpTools(library);
+    _copies = McpReadCopies(tools);
     _server = McpServer(
-      tools: McpTools(library),
+      tools: tools,
       authenticate: _authenticate,
       level: _levelOf,
       onCall: _onCall,
     );
+    _libraryChanges = Listenable.merge([
+      library.notes,
+      ?library.folders,
+      ?library.tags,
+    ])..addListener(_libraryChanged);
   }
 
   final LocalStore _store;
@@ -76,6 +85,12 @@ class McpService extends ChangeNotifier {
   final Random _random;
   final Future<Directory> Function() _scratch;
   late final McpServer _server;
+  final McpLibrary _library;
+  late final McpReadCopies _copies;
+  late final Listenable _libraryChanges;
+  Timer? _copyTimer;
+  Future<void>? _copying;
+  bool _copyAgain = false;
 
   /// The server's side of assistants on the web while the person is signed
   /// in, or null.
@@ -113,6 +128,10 @@ class McpService extends ChangeNotifier {
   static const String _activityKey = 'mcp.activity.v1';
   static const String _secretKey = 'mcp.clients.v1';
   static const int activityLimit = 50;
+
+  /// How long a read copy waits after the notes change before it's written,
+  /// so a burst of typing is one write.
+  static const Duration copyAfter = Duration(seconds: 20);
 
   /// How often an open device looks for changes that waited for it, beyond
   /// opening, coming back to the screen and signing in.
@@ -279,6 +298,7 @@ class McpService extends ChangeNotifier {
         (last == null || _now().difference(last) >= waitingEvery)) {
       unawaited(applyWaiting());
     }
+    if (ready && !_wasReady) _copySoon(now: true);
     _wasReady = ready;
     final api = _webEnabled && _foreground ? _web() : null;
     if (identical(api, _webApi) && (api == null) == (_relay == null)) return;
@@ -289,6 +309,7 @@ class McpService extends ChangeNotifier {
     if (api == null) {
       _grants = const [];
       _webProblem = null;
+      _copies.clear();
       notifyListeners();
       return;
     }
@@ -316,8 +337,111 @@ class McpService extends ChangeNotifier {
     } catch (_) {
       if (!identical(api, _webApi)) return;
       _webProblem = 'Couldn’t reach Kapy Notes to list them. Try again later.';
+      notifyListeners();
+      return;
     }
     notifyListeners();
+    unawaited(keepCopies());
+  }
+
+  /// Whether this device finished catching up with the person's other
+  /// devices since it opened, signed in or came back to the screen.
+  bool get _caughtUp {
+    final caughtUp = _caughtUpAt();
+    return caughtUp != null && !caughtUp.isBefore(_freshAfter);
+  }
+
+  /// Whether [grant]'s server keeps read copies: false for one from before.
+  bool readAnytimeOffered(McpWebGrant grant) =>
+      grant.readAnytimeOffered && _webApi != null;
+
+  /// The folders [grant] reads at any time, once this device opened them.
+  Set<String>? readAnytimeFolders(String grant) => _copies.foldersOf(grant);
+
+  /// Whether [grant]'s folders were too big to copy when last written.
+  bool readAnytimeTooBig(String grant) => _copies.tooBig(grant);
+
+  /// The person's folders, each after its parent, for choosing which an
+  /// assistant reads at any time.
+  List<({String id, String name, int depth, String? parentId})>
+  get readAnytimeChoices {
+    if (_library.folders == null) return const [];
+    final depth = <String, int>{};
+    return [
+      for (final folder in _library.listFolders())
+        if (folder case {
+          'id': final String id,
+          'name': final String name,
+          'parent_id': final String? parent,
+        })
+          (
+            id: id,
+            name: name,
+            depth: depth[id] = (depth[parent] ?? -1) + 1,
+            parentId: parent,
+          ),
+    ];
+  }
+
+  /// Lets [grant] read [folders] at any time, or changes which.
+  Future<McpReadWrite> allowReadAnytime(
+    String grant,
+    Set<String> folders,
+  ) async {
+    final api = _webApi;
+    if (api == null) throw StateError('assistants on the web are off');
+    final result = await _copies.allow(api, grant, folders, now: _now());
+    await refreshWebGrants();
+    return result;
+  }
+
+  /// Stops [grant] reading at any time: its copy is deleted.
+  Future<void> stopReadAnytime(String grant) async {
+    final api = _webApi;
+    if (api == null) throw StateError('assistants on the web are off');
+    await _copies.stop(api, grant);
+    await refreshWebGrants();
+  }
+
+  void _libraryChanged() => _copySoon();
+
+  /// Writes the read copies after the notes settle, or [now].
+  void _copySoon({bool now = false}) {
+    if (_webApi == null) return;
+    if (!now && !_grants.any((grant) => grant.readAnytime != null)) return;
+    _copyTimer?.cancel();
+    _copyTimer = Timer(
+      now ? Duration.zero : copyAfter,
+      () => unawaited(keepCopies()),
+    );
+  }
+
+  /// Opens each read copy's key, seals it to the assistant's new tokens,
+  /// and, once this device has caught up, writes each copy whose notes
+  /// changed. One pass at a time.
+  Future<void> keepCopies() {
+    if (_copying case final running?) {
+      _copyAgain = true;
+      return running;
+    }
+    return _copying = _copyAll().whenComplete(() => _copying = null);
+  }
+
+  Future<void> _copyAll() async {
+    do {
+      _copyAgain = false;
+      final api = _webApi;
+      if (api == null) return;
+      try {
+        await _copies.sync(api, _grants);
+        if (_caughtUp && identical(api, _webApi)) {
+          await _copies.keepCurrent(api, now: _now());
+        }
+      } catch (_) {
+        // Tried again when the notes or the connections next change.
+      }
+      notifyListeners();
+    } while (_copyAgain);
   }
 
   /// Lets an assistant on the web read only, or read and change.
@@ -850,6 +974,8 @@ class McpService extends ChangeNotifier {
   @override
   void dispose() {
     _waitingRetry?.cancel();
+    _copyTimer?.cancel();
+    _libraryChanges.removeListener(_libraryChanged);
     discardClaudeExtension();
     final relay = _relay;
     _relay = null;

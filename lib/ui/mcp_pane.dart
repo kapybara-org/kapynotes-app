@@ -8,11 +8,13 @@ import '../core/keyring.dart';
 import '../core/platform.dart';
 import '../core/theme.dart';
 import '../sync/config.dart';
-import '../sync/mcp_web_api.dart' show McpWebGrant;
+import '../core/toast.dart';
+import '../sync/mcp_web_api.dart' show McpReadWrite, McpWebGrant;
 import '../mcp/mcp_clients.dart';
 import '../mcp/mcp_service.dart';
 import '../mcp/mcp_tools.dart';
 import 'context_menu.dart';
+import 'read_anytime_sheet.dart';
 import 'settings_dialog.dart';
 import 'settings_rows.dart';
 import 'settings_search.dart';
@@ -142,6 +144,9 @@ List<SettingsSearchEntry<SettingsSection>> mcpSearchEntries(
         'ChatGPT',
         'Grok',
         'connector',
+        'Read when no device is open',
+        'read anytime',
+        'always on',
         ...words,
       ],
     ),
@@ -327,6 +332,8 @@ class _McpPaneState extends State<McpPane> {
     required McpLevel current,
     required FutureOr<void> Function(McpLevel level) onLevel,
     required Future<void> Function() onRemove,
+    Future<void> Function()? onReadAnytime,
+    Future<void> Function()? onStopReading,
   }) async {
     final box = context.findRenderObject() as RenderBox?;
     if (box == null) return;
@@ -352,6 +359,24 @@ class _McpPaneState extends State<McpPane> {
               checked: level == current,
             ),
           ),
+        if (onReadAnytime != null) ...[
+          const PopupMenuDivider(height: 9),
+          item(
+            const KapyMenuAction(
+              value: 'read-anytime',
+              label: 'Read when no device is open…',
+              icon: KapyIcons.scheduleRounded,
+            ),
+          ),
+          if (onStopReading != null)
+            item(
+              const KapyMenuAction(
+                value: 'stop-reading',
+                label: 'Stop reading anytime',
+                icon: KapyIcons.cancelRounded,
+              ),
+            ),
+        ],
         const PopupMenuDivider(height: 9),
         item(
           const KapyMenuAction(
@@ -365,12 +390,63 @@ class _McpPaneState extends State<McpPane> {
     );
     try {
       if (choice == 'remove') return await onRemove();
+      if (choice == 'read-anytime') return await onReadAnytime?.call();
+      if (choice == 'stop-reading') return await onStopReading?.call();
       if (McpLevel.named(choice) case final level? when level != current) {
         await onLevel(level);
       }
     } catch (_) {
       if (mounted) setState(() => _webError = _unreachable);
     }
+  }
+
+  /// Which folders [grant] may read while no device is open, chosen on the
+  /// sheet; the copy is made and kept by the service.
+  Future<void> _readAnytime(McpService service, McpWebGrant grant) async {
+    final chosen = await showReadAnytimeSheet(
+      context,
+      client: grant.client,
+      folders: service.readAnytimeChoices,
+      chosen: service.readAnytimeFolders(grant.id) ?? const {},
+    );
+    if (chosen == null || chosen.isEmpty || !mounted) return;
+    try {
+      final result = await service.allowReadAnytime(grant.id, chosen);
+      if (!mounted) return;
+      setState(
+        () => _webError = switch (result) {
+          McpReadWrite.done => null,
+          McpReadWrite.tooBig => _tooBig,
+          McpReadWrite.gone || McpReadWrite.stale => _unreachable,
+        },
+      );
+    } on StateError {
+      if (mounted) setState(() => _webError = _locked);
+    }
+  }
+
+  Future<void> _stopReading(McpService service, McpWebGrant grant) async {
+    await service.stopReadAnytime(grant.id);
+    if (mounted) Toast.show(context, 'The copy was deleted.');
+  }
+
+  static const String _tooBig =
+      'Those folders hold too much to keep a copy of. Choose fewer.';
+  static const String _locked =
+      'Enter your encryption passphrase on this device first.';
+
+  /// What a connection reads at any time, once it does.
+  String? _reads(McpService service, McpWebGrant grant) {
+    if (grant.readAnytime == null) return null;
+    if (service.readAnytimeTooBig(grant.id)) {
+      return 'Too much to copy. Choose fewer folders';
+    }
+    final count = service.readAnytimeFolders(grant.id)?.length;
+    return switch (count) {
+      null => 'Reads folders anytime',
+      1 => 'Reads 1 folder anytime',
+      final n => 'Reads $n folders anytime',
+    };
   }
 
   String _used(McpWebGrant grant) => switch (grant.lastUsedAt) {
@@ -424,8 +500,8 @@ class _McpPaneState extends State<McpPane> {
                 key: ValueKey('mcp-web-${grant.id}'),
                 title: grant.client,
                 subtitle: AppPlatform.isDesktop
-                    ? grant.host
-                    : '${grant.host}\n${_used(grant)}',
+                    ? [grant.host, ?_reads(service, grant)].join('\n')
+                    : '${grant.host}\n${_reads(service, grant) ?? _used(grant)}',
                 trailing: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
@@ -447,6 +523,12 @@ class _McpPaneState extends State<McpPane> {
                               onLevel: (level) =>
                                   service.setWebLevel(grant.id, level),
                               onRemove: () => service.revokeWeb(grant.id),
+                              onReadAnytime: service.readAnytimeOffered(grant)
+                                  ? () => _readAnytime(service, grant)
+                                  : null,
+                              onStopReading: grant.readAnytime == null
+                                  ? null
+                                  : () => _stopReading(service, grant),
                             ),
                           ),
                         );
@@ -462,8 +544,9 @@ class _McpPaneState extends State<McpPane> {
             ? 'In ChatGPT, Claude or Grok, add a connector with this address, '
                   'then sign in with your Kapy Notes email. To read your '
                   'notes, they need Kapy Notes open on a device where this '
-                  'switch is on. When it isn’t open, changes they ask for '
-                  'wait until it opens.'
+                  'switch is on, except folders you let one read at any '
+                  'time. When it isn’t open, changes they ask for wait '
+                  'until it opens.'
             : 'ChatGPT, Claude, Grok and others in a browser. They reach your '
                   'notes while Kapy Notes is open.',
       ),
