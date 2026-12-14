@@ -253,6 +253,33 @@ class Phrases {
     '(${NumberWords.pattern})\\s*\$',
   );
 
+  /// English words that put a hundred or a scale in a heading or a phrase,
+  /// as 'Top hundred' and 'the thousand' do, rather than stand for a number.
+  static const Set<String> _headingWords = {
+    'the',
+    'this',
+    'that',
+    'my',
+    'our',
+    'your',
+    'his',
+    'her',
+    'their',
+    'its',
+    'top',
+    'first',
+    'last',
+    'next',
+    'few',
+    'several',
+    'many',
+    'some',
+    'couple',
+    'every',
+    'each',
+    'per',
+  };
+
   static final RegExp _numberRun = _spokenPattern(
     '^(?:${NumberWords.pattern})\$',
   );
@@ -277,7 +304,10 @@ class Phrases {
       return null;
     }
     final words = '${bare.group(1)} ${bare.group(2)}';
-    return _numberRun.hasMatch(words) ? null : (words: words, currency: null);
+    return _numberRun.hasMatch(words) ||
+            _headingWords.contains(bare.group(1)!.toLowerCase())
+        ? null
+        : (words: words, currency: null);
   }
 
   static final RegExp _scaledFigure = _spokenPattern('\\d\\s*(?:$_scale)$_end');

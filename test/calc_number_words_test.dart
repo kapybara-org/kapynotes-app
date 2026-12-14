@@ -153,6 +153,11 @@ void main() {
         'one in a thousand',
         'I walked a thousand miles',
         'कमरा हज़ार',
+        'Top hundred',
+        'the thousand',
+        'my hundred',
+        'few hundred',
+        'First thousand',
       ]) {
         expect(Phrases.unreadAmount(body), isNull, reason: body);
         expect(_line(body), isNull, reason: body);

@@ -21,13 +21,17 @@ extension _AboutSection on _SettingsDialogState {
     return [
       _AboutHeader(key: const ValueKey('app-version'), updates: updates),
       SizedBox(height: SettingsMetrics.groupGap),
-      ..._fromGroups(_aboutGroups()),
+      ..._fromGroups(_updateGroups(updates)),
       SizedBox(height: SettingsMetrics.groupGap),
       _ReleaseNotes(
         key: const ValueKey('changelog'),
         updates: updates,
         onEarlier: () => _openSubpage(_earlierPage),
       ),
+      if (_replayIntroGroup() case final replay?) ...[
+        SizedBox(height: SettingsMetrics.groupGap),
+        ..._fromGroups([replay]),
+      ],
     ];
   }
 
@@ -72,10 +76,12 @@ extension _AboutSection on _SettingsDialogState {
     ]);
   }
 
-  List<_Group> _aboutGroups() {
-    final updates = widget.updates;
-    final replay = _replayIntroGroup();
-    if (updates == null) return [?replay];
+  List<_Group> _aboutGroups() => [
+    if (widget.updates case final updates?) ..._updateGroups(updates),
+    ?_replayIntroGroup(),
+  ];
+
+  List<_Group> _updateGroups(UpdateChecker updates) {
     return [
       _Group(null, [
         if (!AppPlatform.isFlatpak)
@@ -96,7 +102,6 @@ extension _AboutSection on _SettingsDialogState {
             keywords: ['auto update', 'automatic', 'background', 'restart'],
           ),
       ], note: _updatesNote(updates)),
-      ?replay,
     ];
   }
 
