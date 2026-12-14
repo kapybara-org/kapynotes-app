@@ -177,6 +177,172 @@ void main() {
     expect(web.revoked, ['g1']);
   });
 
+  for (final platform in [TargetPlatform.macOS, TargetPlatform.iOS]) {
+    testWidgets('an assistant on the web reads chosen folders at any time, '
+        'and stops, on ${platform.name}', (tester) async {
+      final work = f.folders.create('Work')!.id;
+      f.folders.create('Journal');
+      final web = FakeWebApi()
+        ..grants_ = [webGrant('g1')]
+        ..readsOffered = true;
+      service.dispose();
+      service = McpService(
+        store: f.store,
+        secrets: MemorySecrets(),
+        library: f.library,
+        web: () => web,
+        appVersion: () async => '1.35.40',
+        scratch: () async => scratch,
+      );
+      await tester.runAsync(() async {
+        await web.unlock();
+        await service.load();
+        await service.setWebEnabled(true);
+        web.socket.receive({'t': 'ready'});
+        await pumpEventQueue();
+      });
+      await pumpPane(tester, platform: platform);
+      await tester.pumpAndSettle();
+      Future<void> settle(bool Function() done) async {
+        for (var i = 0; i < 50 && !done(); i++) {
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 10)),
+          );
+          await tester.pump();
+        }
+        await tester.pump(const Duration(milliseconds: 400));
+      }
+
+      final level = find.byKey(const ValueKey('mcp-level-web-g1'));
+      await tester.ensureVisible(level);
+      await tester.pumpAndSettle();
+      await tester.tap(level);
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('mcp-web-g1-stop-reading')),
+        findsNothing,
+      );
+      await tester.tap(find.text('Read when no device is open…'));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Let ChatGPT read these folders at any time'),
+        findsOneWidget,
+      );
+      expect(
+        find.text(
+          'We keep a locked copy of these folders on our server so ChatGPT '
+          'can read them when Kapy Notes isn’t open. We can open it only '
+          'while ChatGPT is asking. Hidden notes are never copied.',
+        ),
+        findsOneWidget,
+      );
+      final allow = find.byKey(const ValueKey('read-anytime-allow'));
+      expect(
+        tester.widget<ButtonStyleButton>(allow).onPressed,
+        isNull,
+        reason: 'nothing is chosen at first',
+      );
+      await tester.tap(find.byKey(ValueKey('read-anytime-folder-$work')));
+      await tester.pump();
+      await tester.tap(allow);
+      await settle(() => web.reads.containsKey('g1'));
+      expect(web.readLog.first, 'PUT g1');
+      expect(service.readAnytimeFolders('g1'), {work});
+      expect(find.textContaining('Reads 1 folder anytime'), findsOneWidget);
+
+      await tester.ensureVisible(level);
+      await tester.pumpAndSettle();
+      await tester.tap(level);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Stop reading when no device is open'));
+      await settle(() => web.reads.isEmpty);
+      expect(web.readLog.last, 'DELETE g1');
+      expect(
+        find.text('Copy deleted. ChatGPT reads only while Kapy Notes is open.'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('folder anytime'), findsNothing);
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+    });
+  }
+
+  testWidgets('folders that grew too big to copy say so after the copy is '
+      'deleted', (tester) async {
+    final work = f.folders.create('Work')!.id;
+    final web = FakeWebApi()
+      ..grants_ = [webGrant('g1')]
+      ..readsOffered = true;
+    service.dispose();
+    service = McpService(
+      store: f.store,
+      secrets: MemorySecrets(),
+      library: f.library,
+      web: () => web,
+      appVersion: () async => '1.35.40',
+      scratch: () async => scratch,
+    );
+    await tester.runAsync(() async {
+      await web.unlock();
+      await service.load();
+      await service.setWebEnabled(true);
+      web.socket.receive({'t': 'ready'});
+      await pumpEventQueue();
+      await service.allowReadAnytime('g1', {work});
+      await service.keepCopies();
+      await service.refreshWebGrants();
+    });
+    await pumpPane(tester, platform: TargetPlatform.macOS);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Reads 1 folder anytime'), findsOneWidget);
+
+    await tester.runAsync(() async {
+      web.copyTooBig = true;
+      expect(f.folders.file([f.plain], work), isNull);
+      await pumpEventQueue();
+      await service.keepCopies();
+      await service.refreshWebGrants();
+    });
+    await tester.pumpAndSettle();
+    expect(web.reads, isEmpty);
+    expect(service.webGrants.single.readAnytime, isNull);
+    expect(
+      find.textContaining('Too much to copy. Choose fewer folders'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('a server from before reading at any time offers none of it', (
+    tester,
+  ) async {
+    final web = FakeWebApi()..grants_ = [webGrant('g1')];
+    service.dispose();
+    service = McpService(
+      store: f.store,
+      secrets: MemorySecrets(),
+      library: f.library,
+      web: () => web,
+      appVersion: () async => '1.35.40',
+      scratch: () async => scratch,
+    );
+    await tester.runAsync(() async {
+      await service.load();
+      await service.setWebEnabled(true);
+      web.socket.receive({'t': 'ready'});
+      await pumpEventQueue();
+    });
+    await pumpPane(tester);
+    await tester.pumpAndSettle();
+    final level = find.byKey(const ValueKey('mcp-level-web-g1'));
+    await tester.ensureVisible(level);
+    await tester.pumpAndSettle();
+    await tester.tap(level);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('mcp-web-g1-remove')), findsOneWidget);
+    expect(find.text('Read when no device is open…'), findsNothing);
+    expect(web.readLog, isEmpty);
+  });
+
   testWidgets('a missing keyring is named before an app is connected', (
     tester,
   ) async {

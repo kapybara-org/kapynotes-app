@@ -15,6 +15,7 @@ import 'package:kapy_notes/mcp/mcp_settings.dart';
 import 'package:kapy_notes/sync/key_store.dart';
 import 'package:kapy_notes/sync/key_wrap.dart';
 import 'package:kapy_notes/sync/mcp_web_api.dart';
+import 'package:kapy_notes/sync/sealed_box.dart';
 import 'package:kapy_notes/sync/sync_socket.dart';
 
 class McpTestStore extends LocalStore {
@@ -152,7 +153,149 @@ class FakeWebApi implements McpWebApi {
   SyncSocket openRelay() => socket;
 
   @override
-  Future<List<McpWebGrant>> grants() async => grants_;
+  Future<List<McpWebGrant>> grants() async => [
+    for (final grant in grants_)
+      McpWebGrant(
+        id: grant.id,
+        client: grant.client,
+        host: grant.host,
+        level: grant.level,
+        createdAt: grant.createdAt,
+        lastUsedAt: grant.lastUsedAt,
+        readAnytimeOffered: readsOffered,
+        readAnytime: _readOf(grant.id),
+      ),
+  ];
+
+  /// Whether this server keeps read copies, as one from before doesn't.
+  var readsOffered = false;
+
+  /// Each connection's read copy as the server keeps it: `key_id`, `key`,
+  /// `choice` and `copy`, as the device wrote them.
+  final reads = <String, Map<String, Object?>>{};
+
+  /// The assistant's live tokens, per connection: each one's public key,
+  /// and the copy key sealed to it once a device or a refresh did.
+  final tokens =
+      <String, Map<String, ({Uint8List publicKey, Object? sealed})>>{};
+
+  /// Every read-copy request, as `METHOD grant`.
+  final readLog = <String>[];
+
+  /// Whether the next copy is over the server's size.
+  var copyTooBig = false;
+
+  /// Issues the assistant of [grant] a token, as a sign-in or refresh
+  /// does; its key pair is returned so a test can open what is sealed.
+  Future<({Uint8List private, Uint8List public})> issue(
+    String grant,
+    String id,
+  ) async {
+    final pair = await X25519().newKeyPair();
+    final keys = (
+      private: Uint8List.fromList(await pair.extractPrivateKeyBytes()),
+      public: Uint8List.fromList((await pair.extractPublicKey()).bytes),
+    );
+    (tokens[grant] ??= {})[id] = (publicKey: keys.public, sealed: null);
+    return keys;
+  }
+
+  McpReadAnytime? _readOf(String grant) {
+    final read = reads[grant];
+    if (read == null) return null;
+    return McpReadAnytime(
+      keyId: read['key_id']! as String,
+      key: SealedToPublicKey.fromJson(read['key'])!,
+      choice: SealedBox.fromJson(read['choice'])!,
+      needs: [
+        for (final MapEntry(key: id, value: token)
+            in (tokens[grant] ?? const {}).entries)
+          if (token.sealed == null) (id: id, publicKey: token.publicKey),
+      ],
+    );
+  }
+
+  @override
+  Uint8List? get identityPublic => identity?.public;
+
+  @override
+  Future<Uint8List?> openReadKey(SealedToPublicKey sealed) async {
+    final keys = identity;
+    if (keys == null) return null;
+    return openSealedToPublicKey(sealed, keys.private, keys.public);
+  }
+
+  @override
+  Future<McpReadWrite> putReadCopy(
+    String grant,
+    Map<String, Object?> body,
+  ) async {
+    readLog.add('PUT $grant');
+    if (!grants_.any((each) => each.id == grant)) return McpReadWrite.gone;
+    if (copyTooBig) return _tooBigFor(grant);
+    reads[grant] = {...body}..remove('keys');
+    final mine = tokens[grant] ?? {};
+    for (final id in [...mine.keys]) {
+      mine[id] = (publicKey: mine[id]!.publicKey, sealed: null);
+    }
+    return McpReadWrite.done;
+  }
+
+  @override
+  Future<McpReadWrite> patchReadCopy(
+    String grant,
+    Map<String, Object?> body,
+  ) async {
+    readLog.add('PATCH $grant');
+    final read = reads[grant];
+    if (read == null) return McpReadWrite.gone;
+    if (read['key_id'] != body['key_id']) return McpReadWrite.stale;
+    if (copyTooBig) return _tooBigFor(grant);
+    read
+      ..['choice'] = body['choice']
+      ..['copy'] = body['copy'];
+    return McpReadWrite.done;
+  }
+
+  @override
+  Future<McpReadWrite> addReadKeys(
+    String grant,
+    Map<String, Object?> body,
+  ) async {
+    readLog.add('POST $grant/keys');
+    final read = reads[grant];
+    if (read == null) return McpReadWrite.gone;
+    if (read['key_id'] != body['key_id']) return McpReadWrite.stale;
+    final mine = tokens[grant] ?? {};
+    for (final key in body['keys']! as List<Object?>) {
+      final entry = key! as Map<String, Object?>;
+      final id = entry['id']! as String;
+      if (mine[id] case final token? when token.sealed == null) {
+        mine[id] = (publicKey: token.publicKey, sealed: entry['sealed']);
+      }
+    }
+    return McpReadWrite.done;
+  }
+
+  /// As the server does: a copy that grew too big is deleted.
+  McpReadWrite _tooBigFor(String grant) {
+    _dropRead(grant);
+    return McpReadWrite.tooBig;
+  }
+
+  @override
+  Future<void> deleteReadCopy(String grant) async {
+    readLog.add('DELETE $grant');
+    _dropRead(grant);
+  }
+
+  void _dropRead(String grant) {
+    reads.remove(grant);
+    final mine = tokens[grant] ?? {};
+    for (final id in [...mine.keys]) {
+      mine[id] = (publicKey: mine[id]!.publicKey, sealed: null);
+    }
+  }
 
   @override
   Future<void> setLevel(String id, String level) async => levels[id] = level;
