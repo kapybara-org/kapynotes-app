@@ -1,9 +1,9 @@
 Kapy Notes 1.35.36
 
-- An assistant on the web, like ChatGPT, can now read folders you choose even when Kapy Notes isn’t open. Turn it on for each connection in Settings › Connected apps › On the web. We keep a locked copy of those folders for it, hidden notes are never copied, and you can stop at any time.
+- An assistant on the web, like ChatGPT, can now read folders you choose even when Kapy Notes isn’t open. Turn it on for each connection in Settings › Connected apps › On the web. We keep a locked copy of those folders on our server for it, hidden notes are never copied, and you can stop at any time.
 - When an assistant on the web asks for a change while Kapy Notes isn’t open, the change now waits for you. The next device you open makes it, and you can undo it from Recent changes. A change that waits more than 30 days isn’t made.
 - Assistants on the web can work with your notes while Kapy Notes is open on your phone, and Connected apps in Settings now opens.
-- A name given a value in a list item, like • y = 5, now works on the lines below it.
+- A value you name in a list item, like • y = 5, now works on the lines below it.
 - A calculation with no currency of its own, like 20% of 300, now shows a plain number.
-- A line the calculator can’t read as a number, like “blah thousand”, now shows a ? instead of nothing.
+- A line the calculator can’t read as a number, like “blah thousand”, now shows a ?, so you can see it isn’t in the total.
 - Replay intro in Settings › About plays the intro again.

@@ -1,6 +1,6 @@
 Assistants can read folders you choose, even when Kapy Notes isn’t open.
 
-- In Settings › Connected apps › On the web, let an assistant like ChatGPT read chosen folders at any time. We keep a locked copy of them, and hidden notes are never copied.
-- A name given a value in a list item, like • y = 5, works on the lines below it.
+- In Settings › Connected apps › On the web, let an assistant like ChatGPT read chosen folders at any time. We keep a locked copy of them on our server, and hidden notes are never copied.
+- A value you name in a list item, like • y = 5, works on the lines below it.
 - A calculation with no currency of its own, like 20% of 300, shows a plain number.
-- Replay intro is in Settings › About.
+- Replay intro in Settings › About plays the intro again.
