@@ -455,7 +455,7 @@ jobs:
     steps:
       # Store release makes the same check: Android finds an update's notes by
       # its build in the changelog (KAP-310). It runs before anything is
-      # uploaded, ahead of the changelog page check in Publish the update feeds.
+      # uploaded or released, along with the changelog page check.
       - name: The changelog must list this version with this build
         env:
           VERSION: ${{ needs.verify.outputs.version }}
@@ -474,6 +474,11 @@ jobs:
             exit 1
           fi
           echo "$url lists $VERSION as build $BUILD"
+          notes="https://kapynotes.com/changelog/$VERSION"
+          if ! curl -fsS --max-time 20 "$notes" | grep -Fq "data-release-version=\"$VERSION\""; then
+            echo "::error::$notes is missing. Add and deploy the changelog entry before tagging $VERSION."
+            exit 1
+          fi
 
       - uses: actions/download-artifact@v4
         with:
@@ -499,6 +504,35 @@ jobs:
             --file="dist/KapyNotes-$VERSION-setup.exe" --remote \
             --content-type=application/vnd.microsoft.portable-executable \
             --cache-control='public, max-age=31536000, immutable'
+
+      # Cut before the feeds name this version: downloads from India are
+      # redirected to this release's files, so a feed must never point at one
+      # GitHub doesn't have yet. A rerun after a failed feed finds the release
+      # already cut and replaces its files with this run's identical ones.
+      - name: Cut the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.verify.outputs.version }}
+        run: |
+          set -euo pipefail
+          # The symbol bundles are attached here and nowhere else: they are
+          # for reading a crash from this build (`flutter symbolize`), not for
+          # users, so they stay off R2 and off the site.
+          files=(
+            "dist/KapyNotes-$VERSION.dmg"
+            "dist/KapyNotes-$VERSION-setup.exe"
+            "dist/KapyNotes-$VERSION-symbols-macos.zip"
+            "dist/KapyNotes-$VERSION-symbols-windows.zip"
+          )
+          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --clobber "${files[@]}"
+          else
+            gh release create "$GITHUB_REF_NAME" \
+              --repo "$GITHUB_REPOSITORY" \
+              --title "Kapy Notes $VERSION" \
+              --generate-notes \
+              "${files[@]}"
+          fi
 
       # The three mutable objects. Everything above this point is content the
       # bucket will serve forever under a versioned name; these are pointers,
@@ -529,10 +563,6 @@ jobs:
           # scrolls the full changelog and used to leave every older release
           # below the version somebody was deciding whether to install.
           notes="https://kapynotes.com/changelog/$VERSION"
-          if ! curl -fsS --max-time 20 "$notes" | grep -Fq "data-release-version=\"$VERSION\""; then
-            echo "::error::$notes is missing. Add and deploy the changelog entry before tagging $VERSION."
-            exit 1
-          fi
           published="$(date -u '+%a, %d %b %Y %H:%M:%S +0000')"
           win_bytes="$(stat -c %s "dist/KapyNotes-$VERSION-setup.exe")"
 
@@ -607,23 +637,6 @@ jobs:
               --content-type="$type" \
               --cache-control='public, max-age=300'
           done
-
-      - name: Cut the GitHub release
-        env:
-          GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ needs.verify.outputs.version }}
-        run: |
-          # The symbol bundles are attached here and nowhere else: they are
-          # for reading a crash from this build (`flutter symbolize`), not for
-          # users, so they stay off R2 and off the site.
-          gh release create "$GITHUB_REF_NAME" \
-            --repo "$GITHUB_REPOSITORY" \
-            --title "Kapy Notes $VERSION" \
-            --generate-notes \
-            "dist/KapyNotes-$VERSION.dmg" \
-            "dist/KapyNotes-$VERSION-setup.exe" \
-            "dist/KapyNotes-$VERSION-symbols-macos.zip" \
-            "dist/KapyNotes-$VERSION-symbols-windows.zip"
 
       # The site names this version in three load-bearing places: the download
       # links, the public changelog anchor, and the focused page WinSparkle
