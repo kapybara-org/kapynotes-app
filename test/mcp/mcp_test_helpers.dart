@@ -232,7 +232,7 @@ class FakeWebApi implements McpWebApi {
   ) async {
     readLog.add('PUT $grant');
     if (!grants_.any((each) => each.id == grant)) return McpReadWrite.gone;
-    if (copyTooBig) return McpReadWrite.tooBig;
+    if (copyTooBig) return _tooBigFor(grant);
     reads[grant] = {...body}..remove('keys');
     final mine = tokens[grant] ?? {};
     for (final id in [...mine.keys]) {
@@ -249,8 +249,8 @@ class FakeWebApi implements McpWebApi {
     readLog.add('PATCH $grant');
     final read = reads[grant];
     if (read == null) return McpReadWrite.gone;
-    if (copyTooBig) return McpReadWrite.tooBig;
     if (read['key_id'] != body['key_id']) return McpReadWrite.stale;
+    if (copyTooBig) return _tooBigFor(grant);
     read
       ..['choice'] = body['choice']
       ..['copy'] = body['copy'];
@@ -277,9 +277,19 @@ class FakeWebApi implements McpWebApi {
     return McpReadWrite.done;
   }
 
+  /// As the server does: a copy that grew too big is deleted.
+  McpReadWrite _tooBigFor(String grant) {
+    _dropRead(grant);
+    return McpReadWrite.tooBig;
+  }
+
   @override
   Future<void> deleteReadCopy(String grant) async {
     readLog.add('DELETE $grant');
+    _dropRead(grant);
+  }
+
+  void _dropRead(String grant) {
     reads.remove(grant);
     final mine = tokens[grant] ?? {};
     for (final id in [...mine.keys]) {

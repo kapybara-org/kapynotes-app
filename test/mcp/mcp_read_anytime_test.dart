@@ -20,6 +20,7 @@ void main() {
   late McpService service;
   late FakeWebApi web;
   DateTime? syncedAt;
+  var signedIn = true;
   late String work;
   late String clients;
   late String journal;
@@ -38,6 +39,9 @@ void main() {
     expect(f.folders.file([f.plain], work), isNull);
     expect(f.folders.file([memo], clients), isNull);
     expect(f.folders.file([diary], journal), isNull);
+    for (final never in [f.hidden, f.shared, f.drawing, f.archived]) {
+      expect(f.folders.file([never], work), isNull, reason: never);
+    }
     final tag = f.tags.create('travel')!;
     f.tags.addTag(f.plain, tag.id);
 
@@ -48,11 +52,12 @@ void main() {
     syncedAt = DateTime.now().add(const Duration(minutes: 1));
     final temp = await Directory.systemTemp.createTemp('mcp-read');
     addTearDown(() => temp.delete(recursive: true));
+    signedIn = true;
     service = McpService(
       store: f.store,
       secrets: MemorySecrets(),
       library: f.library,
-      web: () => web,
+      web: () => signedIn ? web : null,
       appVersion: () async => '1.35.40',
       scratch: () async => Directory('${temp.path}/kapy-mcpb'),
       caughtUpAt: () => syncedAt,
@@ -130,12 +135,21 @@ void main() {
               ).call('list_notes', {'folder_id': work}, level: McpLevel.read),
             )['structuredContent']!
             as Map;
-    expect(idsIn(copy), [
+    final ids = [
       for (final note in listed['notes']! as List) (note as Map)['id'],
+    ];
+    expect(ids, containsAll([f.shared, f.drawing]));
+    expect(idsIn(copy), [
+      for (final id in ids)
+        if (id != f.shared && id != f.drawing) id,
     ]);
-    expect([
-      for (final note in copy['notes']! as List) (note as Map)['summary'],
-    ], listed['notes']);
+    expect(
+      [for (final note in copy['notes']! as List) (note as Map)['summary']],
+      [
+        for (final note in listed['notes']! as List)
+          if ((note as Map)['id'] != f.shared && note['id'] != f.drawing) note,
+      ],
+    );
     final first =
         (copy['notes']! as List).firstWhere(
               (note) => ((note as Map)['summary'] as Map)['id'] == f.plain,
@@ -242,11 +256,71 @@ void main() {
     expect(service.webGrants.single.readAnytime, isNull);
   });
 
-  test('turning assistants on the web off here forgets every key', () async {
+  test('a note hidden on a device with assistants on the web off leaves '
+      'the copy', () async {
+    final access = await web.issue('g1', 'a1');
+    await service.allowReadAnytime('g1', {work});
+    await service.keepCopies();
+    expect(idsIn((await openAs(access, 'a1'))!), contains(f.plain));
+
+    // The person's phone, signed in, with the switch off here.
+    final phone = McpService(
+      store: McpTestStore(),
+      secrets: MemorySecrets(),
+      library: f.library,
+      web: () => web,
+      appVersion: () async => '1.35.40',
+      scratch: () async =>
+          Directory('${Directory.systemTemp.path}/k75-phone-mcpb'),
+      caughtUpAt: () => syncedAt,
+    );
+    addTearDown(phone.dispose);
+    await phone.load();
+    await service.setWebEnabled(false);
+    f.notes.hide(f.plain);
+    await pumpEventQueue();
+    await phone.keepCopies();
+    await service.keepCopies();
+    expect(idsIn((await openAs(access, 'a1'))!), isNot(contains(f.plain)));
+  });
+
+  test('with assistants on the web off here it still keeps the copies '
+      'current; signing out forgets every key', () async {
+    final access = await web.issue('g1', 'a1');
     await service.allowReadAnytime('g1', {work});
     await service.keepCopies();
     await service.setWebEnabled(false);
+    expect(service.readAnytimeFolders('g1'), {work});
+    expect(f.folders.file([memo], null), isNull);
+    await pumpEventQueue();
+    await service.keepCopies();
+    expect(idsIn((await openAs(access, 'a1'))!), [f.plain]);
+
+    signedIn = false;
+    service.accountChanged();
     expect(service.readAnytimeFolders('g1'), isNull);
+  });
+
+  test('allowing again after another device replaced or deleted the copy '
+      'writes it under a new key', () async {
+    await service.allowReadAnytime('g1', {work});
+    await service.keepCopies();
+    final first = web.reads['g1']!['key_id'];
+
+    web.reads['g1']!['key_id'] = 'another-devices-key';
+    web.readLog.clear();
+    expect(await service.allowReadAnytime('g1', {journal}), McpReadWrite.done);
+    expect(web.readLog, ['PATCH g1', 'PUT g1']);
+    final second = web.reads['g1']!['key_id'];
+    expect(second, isNot(anyOf(first, 'another-devices-key')));
+    expect(service.readAnytimeFolders('g1'), {journal});
+
+    await web.deleteReadCopy('g1');
+    web.readLog.clear();
+    expect(await service.allowReadAnytime('g1', {work}), McpReadWrite.done);
+    expect(web.readLog, ['PATCH g1', 'PUT g1']);
+    expect(web.reads['g1']!['key_id'], isNot(second));
+    expect(service.readAnytimeFolders('g1'), {work});
   });
 
   test('a server from before offers nothing, and nothing is written', () async {
@@ -279,9 +353,16 @@ void main() {
     f.notes.updateBody(f.plain, 'Trip budget\nflights = 500');
     await service.keepCopies();
     expect(service.readAnytimeTooBig('g1'), isTrue);
+    expect(web.reads, isEmpty);
+    expect(service.readAnytimeFolders('g1'), isNull);
+
     web.copyTooBig = false;
+    web.readLog.clear();
     f.notes.updateBody(f.plain, 'Trip budget\nflights = 450');
     await service.keepCopies();
+    expect(web.readLog, isEmpty);
+    expect(service.readAnytimeTooBig('g1'), isTrue);
+    expect(await service.allowReadAnytime('g1', {clients}), McpReadWrite.done);
     expect(service.readAnytimeTooBig('g1'), isFalse);
   });
 

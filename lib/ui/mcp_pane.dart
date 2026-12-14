@@ -437,10 +437,10 @@ class _McpPaneState extends State<McpPane> {
 
   /// What a connection reads at any time, once it does.
   String? _reads(McpService service, McpWebGrant grant) {
-    if (grant.readAnytime == null) return null;
     if (service.readAnytimeTooBig(grant.id)) {
       return 'Too much to copy. Choose fewer folders';
     }
+    if (grant.readAnytime == null) return null;
     final count = service.readAnytimeFolders(grant.id)?.length;
     return switch (count) {
       null => 'Reads folders anytime',

@@ -33,8 +33,9 @@ class McpReadCopies {
   /// What this device last wrote to each copy, without when it was built.
   final Map<String, Digest> _written = {};
 
-  /// Connections whose chosen folders are over the server's size.
-  final Set<String> _tooBig = {};
+  /// Connections whose chosen folders grew over the server's size, with the
+  /// keys of the copies the server deleted for it.
+  final Map<String, Set<String>> _tooBig = {};
 
   /// The tokens this device sealed each connection's key to.
   final Map<String, Set<String>> _keyed = {};
@@ -45,8 +46,12 @@ class McpReadCopies {
   /// The folders [grant] reads at any time, once this device opened them.
   Set<String>? foldersOf(String grant) => _opened[grant]?.folders;
 
-  /// Whether [grant]'s folders were too big to copy when last written.
-  bool tooBig(String grant) => _tooBig.contains(grant);
+  /// Whether [grant]'s folders grew too big to copy, so the server
+  /// deleted the copy, until it reads at any time again.
+  bool tooBig(String grant) => _tooBig.containsKey(grant);
+
+  /// Whether this device holds the key of any copy.
+  bool get hasCopies => _opened.isNotEmpty;
 
   /// Opens each copy's key and folders as [grants] lists them, forgets the
   /// ones turned off, and seals each key to the tokens that need it.
@@ -55,8 +60,13 @@ class McpReadCopies {
     _opened.removeWhere((id, opened) => on[id]?.keyId != opened.keyId);
     _written.removeWhere((id, _) => !_opened.containsKey(id));
     _keyed.removeWhere((id, _) => !_opened.containsKey(id));
-    _tooBig.removeWhere((id) => !on.containsKey(id));
+    _tooBig.removeWhere(
+      (id, dropped) =>
+          !grants.any((grant) => grant.id == id) ||
+          (on[id] != null && !dropped.contains(on[id]!.keyId)),
+    );
     for (final MapEntry(key: id, value: reading) in on.entries) {
+      if (_tooBig.containsKey(id)) continue;
       final key = _opened[id]?.key ?? await api.openReadKey(reading.key);
       if (key == null) continue;
       final folders = await _folders(reading.choice, key);
@@ -99,7 +109,7 @@ class McpReadCopies {
         'choice': (await _sealed(_choiceOf(opened.folders), opened.key)),
         'copy': (await _sealed(copy, opened.key)),
       });
-      _settle(id, result, digest);
+      _settle(id, result, digest, opened.keyId);
     }
   }
 
@@ -126,7 +136,7 @@ class McpReadCopies {
           folders: folders,
         );
       }
-      _settle(grant, result, digest);
+      _settle(grant, result, digest, opened.keyId);
       if (result case McpReadWrite.done || McpReadWrite.tooBig) return result;
     }
     final identity = api.identityPublic;
@@ -144,7 +154,7 @@ class McpReadCopies {
       _keyed.remove(grant);
       _opened[grant] = (keyId: keyId, key: key, folders: folders);
     }
-    _settle(grant, result, digest);
+    _settle(grant, result, digest, keyId);
     return result;
   }
 
@@ -171,14 +181,15 @@ class McpReadCopies {
     _keyed.clear();
   }
 
-  void _settle(String grant, McpReadWrite result, Digest digest) {
+  void _settle(String grant, McpReadWrite result, Digest digest, String keyId) {
     switch (result) {
       case McpReadWrite.done:
         _written[grant] = digest;
         _tooBig.remove(grant);
       case McpReadWrite.tooBig:
-        _written[grant] = digest;
-        _tooBig.add(grant);
+        final dropped = {...?_tooBig[grant], ?_opened[grant]?.keyId, keyId};
+        forget(grant);
+        _tooBig[grant] = dropped;
       case McpReadWrite.gone || McpReadWrite.stale:
         forget(grant);
     }

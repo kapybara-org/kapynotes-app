@@ -268,6 +268,11 @@ class McpService extends ChangeNotifier {
   void setForeground(bool foreground) {
     if (foreground == _foreground) return;
     _foreground = foreground;
+    // A change made just before leaving the screen still reaches the copies.
+    if (!foreground && (_copyTimer?.isActive ?? false)) {
+      _copyTimer!.cancel();
+      unawaited(keepCopies());
+    }
     if (foreground) {
       _lastClaim = null;
       _freshAfter = _now();
@@ -283,6 +288,7 @@ class McpService extends ChangeNotifier {
     if (available != _wasAvailable) {
       _wasAvailable = available;
       if (!available) _lastClaim = null;
+      if (!available) _copies.clear();
       if (available) _freshAfter = _now();
       notifyListeners();
     }
@@ -309,7 +315,6 @@ class McpService extends ChangeNotifier {
     if (api == null) {
       _grants = const [];
       _webProblem = null;
-      _copies.clear();
       notifyListeners();
       return;
     }
@@ -407,8 +412,8 @@ class McpService extends ChangeNotifier {
 
   /// Writes the read copies after the notes settle, or [now].
   void _copySoon({bool now = false}) {
-    if (_webApi == null) return;
-    if (!now && !_grants.any((grant) => grant.readAnytime != null)) return;
+    if (_web() == null) return;
+    if (!now && !_copies.hasCopies) return;
     _copyTimer?.cancel();
     _copyTimer = Timer(
       now ? Duration.zero : copyAfter,
@@ -418,7 +423,9 @@ class McpService extends ChangeNotifier {
 
   /// Opens each read copy's key, seals it to the assistant's new tokens,
   /// and, once this device has caught up, writes each copy whose notes
-  /// changed. One pass at a time.
+  /// changed. One pass at a time. Every signed-in device that can open the
+  /// keys does this, whether or not assistants on the web are on here, so a
+  /// note hidden, moved or deleted on any of them leaves the copies.
   Future<void> keepCopies() {
     if (_copying case final running?) {
       _copyAgain = true;
@@ -430,11 +437,12 @@ class McpService extends ChangeNotifier {
   Future<void> _copyAll() async {
     do {
       _copyAgain = false;
-      final api = _webApi;
+      final api = _web();
       if (api == null) return;
       try {
-        await _copies.sync(api, _grants);
-        if (_caughtUp && identical(api, _webApi)) {
+        final grants = identical(api, _webApi) ? _grants : await api.grants();
+        await _copies.sync(api, grants);
+        if (_caughtUp && identical(api, _web())) {
           await _copies.keepCurrent(api, now: _now());
         }
       } catch (_) {

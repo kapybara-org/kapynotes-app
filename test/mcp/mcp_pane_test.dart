@@ -264,6 +264,51 @@ void main() {
     });
   }
 
+  testWidgets('folders that grew too big to copy say so after the copy is '
+      'deleted', (tester) async {
+    final work = f.folders.create('Work')!.id;
+    final web = FakeWebApi()
+      ..grants_ = [webGrant('g1')]
+      ..readsOffered = true;
+    service.dispose();
+    service = McpService(
+      store: f.store,
+      secrets: MemorySecrets(),
+      library: f.library,
+      web: () => web,
+      appVersion: () async => '1.35.40',
+      scratch: () async => scratch,
+    );
+    await tester.runAsync(() async {
+      await web.unlock();
+      await service.load();
+      await service.setWebEnabled(true);
+      web.socket.receive({'t': 'ready'});
+      await pumpEventQueue();
+      await service.allowReadAnytime('g1', {work});
+      await service.keepCopies();
+      await service.refreshWebGrants();
+    });
+    await pumpPane(tester, platform: TargetPlatform.macOS);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Reads 1 folder anytime'), findsOneWidget);
+
+    await tester.runAsync(() async {
+      web.copyTooBig = true;
+      expect(f.folders.file([f.plain], work), isNull);
+      await pumpEventQueue();
+      await service.keepCopies();
+      await service.refreshWebGrants();
+    });
+    await tester.pumpAndSettle();
+    expect(web.reads, isEmpty);
+    expect(service.webGrants.single.readAnytime, isNull);
+    expect(
+      find.textContaining('Too much to copy. Choose fewer folders'),
+      findsOneWidget,
+    );
+  });
+
   testWidgets('a server from before reading at any time offers none of it', (
     tester,
   ) async {
