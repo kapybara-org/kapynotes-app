@@ -2510,13 +2510,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     setState(() => _adoptWorkspaceSelection(previous));
   }
 
-  /// Opens Import over whatever is showing; [dropped] are files dropped on
-  /// the window. Show notes closes Import and Settings and opens the folder
-  /// the import went into.
-  /// Settings › About's Replay intro: closes settings and plays the first-run
-  /// steps again over the notes, leaving what they set up as it is.
+  /// Settings › About's Replay intro, once settings has closed: plays the
+  /// first-run steps again over the notes, leaving what they set up as it is.
   void _replayIntro() {
-    Navigator.of(context).popUntil((route) => route.isFirst);
     unawaited(
       showOnboarding(
         context,
@@ -2536,6 +2532,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     );
   }
 
+  /// Opens Import over whatever is showing; [dropped] are files dropped on
+  /// the window. Show notes closes Import and Settings and opens the folder
+  /// the import went into.
   void _importNotes({List<ImportInput> dropped = const []}) {
     if (_importOpen) return;
     _importOpen = true;
@@ -4690,6 +4689,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     SharingStart? sharing,
     String? page,
   ) async {
+    var replayIntro = false;
     try {
       await showSettings(
         context,
@@ -4720,11 +4720,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         listedTags: _listedTags,
         onOpenNote: _select,
         onImportNotes: _importNotes,
-        onReplayIntro: _replayIntro,
+        onReplayIntro: () => replayIntro = true,
       );
     } finally {
       if (mounted && _settingsOpen) setState(() => _settingsOpen = false);
     }
+    if (replayIntro && mounted) _replayIntro();
   }
 
   void _focusSelectedEditorAtEnd() {

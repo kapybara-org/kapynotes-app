@@ -1287,6 +1287,11 @@ void main() {
         4: '15',
         5: '47.00 USD',
       });
+      expect(shown('rent = 1200\nlunch \$12\ntotal'), {
+        0: '1,200',
+        1: '12.00 USD',
+        2: '1,212.00 USD',
+      }, reason: 'a name given a plain number keeps it plain, and counts');
       expect(shown('price = \$4\nprice * 3\nlunch \$12'), {
         0: '4.00 USD',
         1: '12.00 USD',

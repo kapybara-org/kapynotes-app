@@ -66,7 +66,10 @@ extension _AboutSection on _SettingsDialogState {
         'replay-intro',
         'Replay intro',
         keywords: ['intro', 'welcome', 'onboarding', 'tour', 'get started'],
-        onTap: replay,
+        onTap: () {
+          replay();
+          Navigator.of(context).pop();
+        },
         control: KapyIcon(
           KapyIcons.chevronRightRounded,
           size: SettingsMetrics.chevronSize,

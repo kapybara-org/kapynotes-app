@@ -309,8 +309,8 @@ class SettingsDialog extends StatefulWidget {
   /// Opens Import, which needs the window's stores and folders.
   final VoidCallback? onImportNotes;
 
-  /// Closes settings and plays the first-run steps again. Null leaves Replay
-  /// intro out.
+  /// Asks for the first-run steps again, to play once settings, which Replay
+  /// intro closes, has gone. Null leaves Replay intro out.
   final VoidCallback? onReplayIntro;
 
   /// Why whatever sent the user here did so — "Sign in first to share this
