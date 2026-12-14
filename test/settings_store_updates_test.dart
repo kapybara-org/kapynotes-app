@@ -46,8 +46,9 @@ Future<void> _pump(
   WidgetTester tester,
   TargetPlatform platform,
   LocalStore store,
-  StoreUpdates updates,
-) async {
+  StoreUpdates updates, {
+  VoidCallback? onReplayIntro,
+}) async {
   AppPlatform.debugTargetPlatformOverride = platform;
   addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
   PackageInfo.setMockInitialValues(
@@ -72,6 +73,7 @@ Future<void> _pump(
           rates: RatesRepository(store),
           notes: notes,
           storeUpdates: updates,
+          onReplayIntro: onReplayIntro,
           asSheet: true,
         ),
       ),
@@ -308,6 +310,37 @@ void main() {
     expect(find.text('Swipe a note to pin it.'), findsOneWidget);
     expect(find.text('Home puts your notes first.'), findsOneWidget);
     expect(find.textContaining('Kapy Notes 1.35.5'), findsNothing);
+  });
+
+  // KAP-885: Skip ends the first-run steps for good, so About plays them
+  // again, on a phone as on a computer.
+  testWidgets('About has Replay intro, under the versions', (tester) async {
+    final store = _Store();
+    final updates = fakeStoreUpdates(
+      store,
+      releases: aboutReleases(),
+      answer: () async => const StoreOffer(version: '1.35.4'),
+    );
+    var replays = 0;
+    await _pump(
+      tester,
+      TargetPlatform.android,
+      store,
+      updates,
+      onReplayIntro: () => replays++,
+    );
+    await _tap(tester, _about);
+    final replay = find.byKey(const ValueKey('replay-intro'));
+    expect(
+      find.descendant(of: replay, matching: find.text('Replay intro')),
+      findsOneWidget,
+    );
+    expect(
+      tester.getTopLeft(replay).dy,
+      greaterThan(tester.getTopLeft(_earlier).dy),
+    );
+    await _tap(tester, replay);
+    expect(replays, 1);
   });
 
   testWidgets('the latest version says so, and Earlier versions opens every '

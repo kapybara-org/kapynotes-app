@@ -36,13 +36,15 @@ import 'onboarding_art.dart';
 enum OnboardingStep { welcome, account, appearance, import, kapyAi, pro, done }
 
 /// Shows the first-run steps over the app: a window on a desktop, full-screen
-/// pages on a phone. Returns when they are done or skipped.
+/// pages on a phone. Returns when they are done or skipped. With [replay],
+/// they are played again from Settings, every step there is.
 Future<void> showOnboarding(
   BuildContext context, {
   required LayoutPrefs prefs,
   required Future<bool> Function(BuildContext context) onImport,
   Account? account,
   KapyAi? kapyAi,
+  bool replay = false,
 }) => showGeneralDialog<void>(
   context: context,
   barrierLabel: 'Welcome to Kapy Notes',
@@ -55,6 +57,7 @@ Future<void> showOnboarding(
     account: account,
     kapyAi: kapyAi,
     onImport: onImport,
+    replay: replay,
     onFinish: () => Navigator.of(context).pop(),
   ),
   transitionBuilder: (context, animation, _, child) => FadeTransition(
@@ -200,12 +203,19 @@ class OnboardingFlow extends StatefulWidget {
     required this.onFinish,
     this.account,
     this.kapyAi,
+    this.replay = false,
   });
 
   final LayoutPrefs prefs;
   final Account? account;
   final KapyAi? kapyAi;
   final Future<bool> Function(BuildContext context) onImport;
+
+  /// Played again from Settings: every step this device has, as on a first
+  /// launch, though the account may be one it has been signed in to for a
+  /// while. Each step shows what is set now, and changes only what is
+  /// changed on it.
+  final bool replay;
 
   /// Done, Skip, Esc and the system's back from the first step all end here.
   final VoidCallback onFinish;
@@ -265,7 +275,10 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
     _offerSignIn =
         _seen == AccountState.signedOut || _seen == AccountState.restoring;
     _returning =
-        _seen != null && !_offerSignIn && _seen != AccountState.needsProfile;
+        !widget.replay &&
+        _seen != null &&
+        !_offerSignIn &&
+        _seen != AccountState.needsProfile;
     _account?.addListener(_onAccount);
     _billing?.addListener(_refresh);
     widget.kapyAi?.addListener(_refresh);
@@ -722,6 +735,10 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
       'Welcome back',
       'Your notes are on their way to this $kapyDeviceWord. They’ll appear '
           'as they arrive.',
+    ),
+    OnboardingStep.done when widget.replay => (
+      'You’re all set',
+      'You can change any of this in Settings.',
     ),
     OnboardingStep.done => (
       'You’re all set',
