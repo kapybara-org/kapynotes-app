@@ -125,6 +125,52 @@ void main() {
       expect(total.results[2]!.count?.text, contains('line 1'));
     });
 
+    // KAP-885: a line of just a word and a scale, as '3 thousand' is with a
+    // figure, is marked where the word makes no number.
+    test('marks a word before a scale on a line of its own', () {
+      final engine = CalcEngine(ratesPerUsd: _rates);
+      for (final (body, words) in [
+        ('blah thousand', 'blah thousand'),
+        ('pachpan hazaar', 'pachpan hazaar'),
+        ('Blah Thousand', 'Blah Thousand'),
+        ('blah thousand five hundred', 'blah thousand five hundred'),
+      ]) {
+        final result = engine.evaluateDocumentWithSummary('$body\n500\ntotal');
+        final line = result.results[0]!;
+        expect(line.text, '?', reason: body);
+        expect(line.shows, isTrue, reason: body);
+        expect(line.count?.mark, isTrue, reason: body);
+        expect(line.count?.text, contains('“$words”'), reason: body);
+        expect(result.results[2]!.text, '500', reason: body);
+        expect(result.results[2]!.count?.mark, isTrue, reason: body);
+      }
+      for (final body in [
+        'five thousand',
+        'a thousand',
+        'thousand',
+        'Thousand Oaks',
+        'blah five thousand',
+        'one in a thousand',
+        'I walked a thousand miles',
+        'कमरा हज़ार',
+      ]) {
+        expect(Phrases.unreadAmount(body), isNull, reason: body);
+        expect(_line(body), isNull, reason: body);
+      }
+      expect(
+        engine.evaluateDocument('blah = 3\nblah thousand')[1]?.text,
+        '3,000',
+        reason: 'a name the note gave a value is read',
+      );
+    });
+
+    // KAPY-75 L1 on #639: 'a' or 'an' is one only before a hundred or a
+    // scale, never before any other number word.
+    test('reads "a" before other number words as nothing', () {
+      expect(_line('a twenty dollars'), isNull);
+      expect(_line('an fifty rupees'), isNull);
+    });
+
     test('leaves a figure with a scale word to that figure', () {
       expect(_line('budget 2 lakh rupees'), '200,000.00 INR');
       expect(_line('बजट 5 सौ रुपये'), isNot('100.00 INR'));

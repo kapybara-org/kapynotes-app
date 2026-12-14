@@ -244,11 +244,25 @@ class Phrases {
     return _spelled.allMatches(text).any((m) => _spelledValue(text, m) != null);
   }
 
+  /// A line that is nothing but a word in Latin letters and a hundred or a
+  /// scale after it, as 'blah thousand': the number '3 thousand' says, with
+  /// a word it cannot read in place of the 3. Where the word is a number,
+  /// 'five thousand' and 'a thousand', the line says a number it can read.
+  static final RegExp _bareUnread = _spokenPattern(
+    '^\\s*(\\p{Script=Latin}[\\p{Script=Latin}\\p{M}]*)\\s+'
+    '(${NumberWords.pattern})\\s*\$',
+  );
+
+  static final RegExp _numberRun = _spokenPattern(
+    '^(?:${NumberWords.pattern})\$',
+  );
+
   /// The words of an amount in [line] that it cannot read, as 'pachpan
   /// thousand' in 'pachpan thousand rupees', with the currency they were
   /// given in, or null where it has none. Such an amount is left out of the
-  /// total and marked, rather than counted as one thousand.
-  static ({String words, String currency})? unreadAmount(String line) {
+  /// total and marked, rather than counted as one thousand. A line of just
+  /// such words, 'blah thousand', has them with no currency.
+  static ({String words, String? currency})? unreadAmount(String line) {
     final text = _decomposed(line);
     for (final match in _spelled.allMatches(text)) {
       if (!_isAmount(text, match)) continue;
@@ -258,7 +272,12 @@ class Phrases {
       final code = _majors[name] ?? _minors[name]!.first;
       return (words: words, currency: code.toUpperCase());
     }
-    return null;
+    final bare = _bareUnread.firstMatch(text);
+    if (bare == null || !NumberWords.startsWithScale(bare.group(2)!)) {
+      return null;
+    }
+    final words = '${bare.group(1)} ${bare.group(2)}';
+    return _numberRun.hasMatch(words) ? null : (words: words, currency: null);
   }
 
   static final RegExp _scaledFigure = _spokenPattern('\\d\\s*(?:$_scale)$_end');

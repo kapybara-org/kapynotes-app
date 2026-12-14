@@ -130,6 +130,7 @@ import 'note_picks.dart';
 import 'note_tabs.dart';
 import 'notes_grouping.dart';
 import 'notes_list.dart';
+import 'onboarding/onboarding_flow.dart';
 import 'page_pane.dart';
 import 'page_toolbar.dart';
 import 'page_turn.dart';
@@ -2512,6 +2513,29 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// Opens Import over whatever is showing; [dropped] are files dropped on
   /// the window. Show notes closes Import and Settings and opens the folder
   /// the import went into.
+  /// Settings › About's Replay intro: closes settings and plays the first-run
+  /// steps again over the notes, leaving what they set up as it is.
+  void _replayIntro() {
+    Navigator.of(context).popUntil((route) => route.isFirst);
+    unawaited(
+      showOnboarding(
+        context,
+        prefs: widget.prefs,
+        account: widget.account,
+        kapyAi: _kapyAi,
+        replay: true,
+        onImport: (context) => showImportNotes(
+          context,
+          notes: widget.notes,
+          folders: widget.folders,
+          tags: widget.tags,
+          days: widget.days,
+          account: widget.account,
+        ),
+      ),
+    );
+  }
+
   void _importNotes({List<ImportInput> dropped = const []}) {
     if (_importOpen) return;
     _importOpen = true;
@@ -4696,6 +4720,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         listedTags: _listedTags,
         onOpenNote: _select,
         onImportNotes: _importNotes,
+        onReplayIntro: _replayIntro,
       );
     } finally {
       if (mounted && _settingsOpen) setState(() => _settingsOpen = false);

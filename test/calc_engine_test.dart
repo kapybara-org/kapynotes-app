@@ -1269,6 +1269,36 @@ void main() {
       );
     });
 
+    // KAP-885: a line takes a currency only from what is written on it or
+    // the names it reads, never from the note's other lines.
+    test('a line that names a value, or works from one, shows it in its own '
+        'units', () {
+      final engine = CalcEngine(ratesPerUsd: _rates, defaultCurrency: 'USD');
+      Map<int, String> shown(String body) => {
+        for (final MapEntry(key: line, value: result)
+            in engine.evaluateDocumentWithSummary(body).results.entries)
+          if (result.shows) line: result.text,
+      };
+      expect(shown('lunch \$12\nx = 10\nx * 2\n• y = 5\ny * 3\ntotal'), {
+        0: '12.00 USD',
+        1: '10',
+        2: '20',
+        3: '5',
+        4: '15',
+        5: '47.00 USD',
+      });
+      expect(shown('price = \$4\nprice * 3\nlunch \$12'), {
+        0: '4.00 USD',
+        1: '12.00 USD',
+      }, reason: 'a name in money is money');
+      expect(shown('lunch \$12\nrent 1200\nfood: 300 + 50\ntotal'), {
+        0: '12.00 USD',
+        1: '1,200.00 USD',
+        2: '350.00 USD',
+        3: '1,562.00 USD',
+      }, reason: 'a plain amount in a total of money stays as it was');
+    });
+
     test('a total all in one currency stays in it, as before', () {
       final engine = inr();
       final euros = engine.evaluateDocumentWithSummary('100 eur\n50 eur');
@@ -2045,6 +2075,22 @@ void main() {
       expect(line('• 2 + 2'), isNull);
       expect(line('  • 2 + 2'), isNull);
       expect(line('☐ 2 + 2'), isNull);
+    });
+
+    // KAP-885: a list item that gives a name its value gives it to every
+    // line below, as a line of its own does.
+    test('a name given a value in a list item is seen below it', () {
+      expect(doc('• y = 5\ny * 3'), {0: '5', 1: '15'});
+      expect(doc('  ◦ w = 7\nw + 1'), {0: '7', 1: '8'});
+      expect(doc('☐ z = 2\nz * 4'), {0: '2', 1: '8'});
+      expect(doc('☑ z = 2\nz * 4'), {0: '2', 1: '8'});
+      expect(doc('•   y = 5\ny * 3'), {0: '5', 1: '15'}, reason: 'markdown');
+      expect(doc('• rent = 1200 usd\nrent / 4'), {
+        0: '1,200.00 USD',
+        1: '300.00 USD',
+      });
+      expect(line('• 2 + 2'), isNull, reason: 'still not arithmetic');
+      expect(doc('• milk 2 + 3\nmilk'), isEmpty);
     });
   });
 

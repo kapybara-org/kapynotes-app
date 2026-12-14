@@ -142,6 +142,7 @@ Future<void> showSettings(
   SharingStart? sharingStart,
   ValueChanged<String>? onOpenNote,
   VoidCallback? onImportNotes,
+  VoidCallback? onReplayIntro,
 }) {
   SettingsDialog build({required bool asSheet}) => SettingsDialog(
     layoutPrefs: layoutPrefs,
@@ -171,6 +172,7 @@ Future<void> showSettings(
     sharingStart: sharingStart,
     onOpenNote: onOpenNote,
     onImportNotes: onImportNotes,
+    onReplayIntro: onReplayIntro,
     asSheet: asSheet,
   );
 
@@ -221,6 +223,7 @@ class SettingsDialog extends StatefulWidget {
     this.sharingStart,
     this.onOpenNote,
     this.onImportNotes,
+    this.onReplayIntro,
     this.onIndex,
     this.asSheet = false,
   });
@@ -305,6 +308,10 @@ class SettingsDialog extends StatefulWidget {
 
   /// Opens Import, which needs the window's stores and folders.
   final VoidCallback? onImportNotes;
+
+  /// Closes settings and plays the first-run steps again. Null leaves Replay
+  /// intro out.
+  final VoidCallback? onReplayIntro;
 
   /// Why whatever sent the user here did so — "Sign in first to share this
   /// note" — said as a toast once this is on screen. Raised here rather than

@@ -12,6 +12,10 @@ extension _AboutSection on _SettingsDialogState {
           updates: widget.storeUpdates!,
           onEarlier: () => _openSubpage(_earlierPage),
         ),
+        if (_replayIntroGroup() case final replay?) ...[
+          SizedBox(height: SettingsMetrics.groupGap),
+          ..._fromGroups([replay]),
+        ],
       ];
     }
     return [
@@ -49,9 +53,29 @@ extension _AboutSection on _SettingsDialogState {
     return (title: 'Earlier versions', children: [group]);
   }
 
+  /// Replay intro, which plays the first-run steps again over the app.
+  _Group? _replayIntroGroup() {
+    final replay = widget.onReplayIntro;
+    if (replay == null) return null;
+    return _Group(null, [
+      _Setting(
+        'replay-intro',
+        'Replay intro',
+        keywords: ['intro', 'welcome', 'onboarding', 'tour', 'get started'],
+        onTap: replay,
+        control: KapyIcon(
+          KapyIcons.chevronRightRounded,
+          size: SettingsMetrics.chevronSize,
+          color: context.palette.textTertiary,
+        ),
+      ),
+    ]);
+  }
+
   List<_Group> _aboutGroups() {
     final updates = widget.updates;
-    if (updates == null) return const [];
+    final replay = _replayIntroGroup();
+    if (updates == null) return [?replay];
     return [
       _Group(null, [
         if (!AppPlatform.isFlatpak)
@@ -72,6 +96,7 @@ extension _AboutSection on _SettingsDialogState {
             keywords: ['auto update', 'automatic', 'background', 'restart'],
           ),
       ], note: _updatesNote(updates)),
+      ?replay,
     ];
   }
 
