@@ -1344,6 +1344,34 @@ void main() {
       }, reason: 'a currency written on the line is its own');
     });
 
+    test('a line worked out from the one above or from the total shows as '
+        'it did before KAP-886', () {
+      final engine = CalcEngine(ratesPerUsd: _rates, defaultCurrency: 'USD');
+      Map<int, String> shown(String body) => {
+        for (final MapEntry(key: line, value: result)
+            in engine.evaluateDocumentWithSummary(body).results.entries)
+          if (result.shows) line: result.text,
+      };
+      expect(shown('lunch \$12\n-5\n+ 12\ntotal'), {
+        0: '12.00 USD',
+        1: '-5.00 USD',
+        2: '7',
+        3: '7.00 USD',
+      });
+      expect(shown('lunch \$12\nrent 1200\n+ 12\ntotal'), {
+        0: '12.00 USD',
+        1: '1,200.00 USD',
+        2: '1,212',
+        3: '1,212.00 USD',
+      });
+      expect(shown('lunch \$12\n20% of 300\ntotal / 2\ntotal'), {
+        0: '12.00 USD',
+        1: '60',
+        2: '36.00 USD',
+        3: '72.00 USD',
+      });
+    });
+
     test('a total all in one currency stays in it, as before', () {
       final engine = inr();
       final euros = engine.evaluateDocumentWithSummary('100 eur\n50 eur');
