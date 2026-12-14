@@ -11,6 +11,7 @@
 import 'dart:io' show Platform, Process;
 
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/app.dart';
 import 'package:kapy_notes/data/layout_prefs.dart';
@@ -265,17 +266,8 @@ void main() {
     final todayShown = dateShown();
     await tester.tap(date, kind: PointerDeviceKind.mouse);
     await tester.pumpAndSettle();
-    // The navigator opens on the days around the one shown, yesterday among
-    // them.
-    final yesterday = today().subtract(const Duration(days: 1));
-    await tester.tap(
-      find.byKey(
-        ValueKey(
-          'day-strip-${yesterday.year}-${yesterday.month}-${yesterday.day}',
-        ),
-      ),
-      kind: PointerDeviceKind.mouse,
-    );
+    // Open, the navigator has the keys: the left arrow picks the day before.
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
     await tester.pumpAndSettle();
     expect(dateShown(), isNot(todayShown));
     expect(
