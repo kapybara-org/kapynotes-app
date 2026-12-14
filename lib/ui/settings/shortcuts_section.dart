@@ -99,7 +99,7 @@ extension _ShortcutsSection on _SettingsDialogState {
         ...?binding?.modifierWords,
         ?alias?.keycapLabel,
       ],
-      value: binding?.keycapLabel ?? 'None',
+      value: binding?.keycapLabel ?? 'Not set',
       reset: changed ? reset : null,
       row: _ShortcutRow(
         action: action,
@@ -347,7 +347,7 @@ class _Keycap extends StatelessWidget {
     }
     if (keys.isEmpty) {
       return Text(
-        'None',
+        'Not set',
         style: chromeStyle(
           size: SettingsMetrics.titleSize,
           line: SettingsMetrics.titleLine,
@@ -422,9 +422,7 @@ class _ShortcutFilter extends StatelessWidget {
           cursorHeight: 14,
           decoration: kapyFieldDecoration(
             context,
-            hintText: pressing
-                ? 'Press the keys…'
-                : 'Search shortcuts, or press keys',
+            hintText: pressing ? 'Press the keys…' : 'Search shortcuts',
             hintStyle: text.copyWith(color: palette.textTertiary),
             fillColor: palette.cardBackground,
             borderColor: pressing ? palette.accent : Colors.transparent,

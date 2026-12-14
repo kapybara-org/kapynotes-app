@@ -53,6 +53,7 @@ extension _AccountSection on _SettingsDialogState {
         account.state != AccountState.ready) {
       return const [];
     }
+    final readsAnytime = McpScope.maybeOf(context)?.readsAnytime ?? false;
     return [
       _Group(null, [
         _Setting(
@@ -67,7 +68,9 @@ extension _AccountSection on _SettingsDialogState {
         _Setting(
           'passphrase-row',
           'Passphrase',
-          about: 'Locks your notes so only you can read them',
+          about:
+              'Locks your notes so only you can read them'
+              '${readsAnytime ? readAnytimeException : ''}',
           keywords: const ['encryption', 'change passphrase', 'unlock', 'key'],
           row: PassphraseRow(account: account),
         ),
@@ -78,7 +81,7 @@ extension _AccountSection on _SettingsDialogState {
           keywords: const ['recovery', 'lost passphrase', 'backup key'],
           row: RecoveryKeyRow(account: account),
         ),
-      ], note: encryptionNote(account)),
+      ], note: encryptionNote(account, readsAnytime: readsAnytime)),
       if (account.canRestore)
         _Group(null, [
           _Setting(

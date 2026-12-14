@@ -2106,6 +2106,84 @@ class McpTools {
     return value.cast<String>();
   }
 
+  /// The read copy of [folders] and every folder under them, for an
+  /// assistant on the web to read while no device of the person's is open:
+  /// each note as list_notes, read_note and list_tasks answer for it, the
+  /// folders as list_folders does, and the tags these notes carry, counted
+  /// over them alone. Text only: Hidden notes, archived ones, notes in
+  /// shared spaces and drawings are never in it. Mirrors `McpReadCopy` in
+  /// packages/contract/src/mcp.ts, whose server answers from it.
+  Map<String, Object?> readCopy(Set<String> folders, {required DateTime at}) {
+    final tree = library.folders?.tree;
+    bool inCopy(String? folder) =>
+        folder != null &&
+        tree != null &&
+        folders.any((chosen) => tree.isWithin(folder, chosen));
+    final notes = [
+      for (final note in library.list())
+        if (library.showsInFolder(note) &&
+            !note.isShared &&
+            inCopy(library.folderIdOf(note)))
+          note,
+    ];
+    final ids = {for (final note in notes) note.id};
+    final counts = <String, int>{};
+    for (final note in notes) {
+      for (final tag in library.tagsOf(note)) {
+        counts[tag.id] = (counts[tag.id] ?? 0) + 1;
+      }
+    }
+    final listed = tree == null
+        ? const <Map<String, Object?>>[]
+        : library.listFolders();
+    final kept = {
+      for (final folder in listed)
+        if (inCopy(folder['id'] as String?)) folder['id'] as String,
+    };
+    return {
+      'v': 1,
+      'built_at': at.toUtc().toIso8601String(),
+      'notes': [
+        for (final note in notes)
+          {
+            'summary': _summaryOf(note),
+            'body': library.bodyOf(note),
+            'results': [
+              for (final MapEntry(key: line, :value)
+                  in library.resultsOf(note).entries)
+                {'line': line, 'value': value},
+            ],
+            'read_only': library.readOnlyReason(note),
+            'attachments': [
+              for (final (index, ref) in note.attachments.indexed)
+                {'index': index, ..._attachmentOf(ref)},
+            ],
+            'search': note.searchTexts,
+            'tasks': [for (final task in library.tasksIn(note)) _taskOf(task)],
+          },
+      ],
+      'folders': [
+        for (final folder in listed)
+          if (kept.contains(folder['id']))
+            {
+              ...folder,
+              'parent_id': kept.contains(folder['parent_id'])
+                  ? folder['parent_id']
+                  : null,
+              'notes': [
+                for (final id in folder['notes']! as List<Object?>)
+                  if (ids.contains(id)) id,
+              ],
+            },
+      ],
+      'tags': [
+        for (final tag in library.tags?.tags ?? const <Tag>[])
+          if (counts[tag.id] case final count?)
+            {'name': tag.name.v, 'colour': tag.colour.v, 'notes': count},
+      ],
+    };
+  }
+
   Map<String, Object?> _summaryOf(Note note) {
     final tasks = [for (final task in library.tasksIn(note)) task.done];
     return {
