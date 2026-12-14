@@ -20,6 +20,7 @@ import 'package:kapy_notes/data/shortcut_prefs.dart';
 import 'package:kapy_notes/data/voice_prefs.dart';
 import 'package:kapy_notes/speech/cloud_access.dart';
 import 'package:kapy_notes/speech/transcriber.dart';
+import 'package:kapy_notes/mcp/mcp_service.dart';
 import 'package:kapy_notes/sync/account.dart';
 import 'package:kapy_notes/sync/doc_store.dart';
 import 'package:kapy_notes/sync/key_store.dart';
@@ -28,10 +29,12 @@ import 'package:kapy_notes/sync/spaces.dart';
 import 'package:kapy_notes/sync/sync_state.dart';
 import 'package:kapy_notes/ui/settings/settings_sections.dart'
     show settingsGroups;
+import 'package:kapy_notes/ui/mcp_pane.dart' show McpScope;
 import 'package:kapy_notes/ui/settings_dialog.dart';
 import 'package:kapy_notes/ui/settings_rows.dart';
 import 'package:kapy_notes/ui/settings_search.dart';
 
+import '../mcp/mcp_test_helpers.dart';
 import '../support/store_updates.dart';
 import '../test_fonts.dart';
 import 'fake_server.dart';
@@ -97,6 +100,7 @@ Future<void> pumpSettings(
   LinkFlows? links,
   bool signIn = true,
   Brightness brightness = Brightness.dark,
+  McpService? mcp,
 }) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
@@ -170,25 +174,29 @@ Future<void> pumpSettings(
       : null;
   if (cloudAccess != null) addTearDown(cloudAccess.dispose);
 
+  Widget scoped(Widget app) =>
+      mcp == null ? app : McpScope(service: mcp, child: app);
   await tester.pumpWidget(
-    MaterialApp(
-      debugShowCheckedModeBanner: false,
-      theme: brightness == Brightness.dark
-          ? KapyTheme.dark(increaseContrast: increaseContrast)
-          : KapyTheme.light(increaseContrast: increaseContrast),
-      home: Scaffold(
-        body: SettingsDialog(
-          layoutPrefs: LayoutPrefs(store)..load(),
-          shortcuts: ShortcutPrefs(store)..load(),
-          rates: RatesRepository(store),
-          notes: notes,
-          account: account,
-          storeUpdates: AppPlatform.isMobile ? fakeStoreUpdates(store) : null,
-          cloudAccess: cloudAccess,
-          asSheet: asSheet,
-          section: section,
-          page: page,
-          reveal: reveal,
+    scoped(
+      MaterialApp(
+        debugShowCheckedModeBanner: false,
+        theme: brightness == Brightness.dark
+            ? KapyTheme.dark(increaseContrast: increaseContrast)
+            : KapyTheme.light(increaseContrast: increaseContrast),
+        home: Scaffold(
+          body: SettingsDialog(
+            layoutPrefs: LayoutPrefs(store)..load(),
+            shortcuts: ShortcutPrefs(store)..load(),
+            rates: RatesRepository(store),
+            notes: notes,
+            account: account,
+            storeUpdates: AppPlatform.isMobile ? fakeStoreUpdates(store) : null,
+            cloudAccess: cloudAccess,
+            asSheet: asSheet,
+            section: section,
+            page: page,
+            reveal: reveal,
+          ),
         ),
       ),
     ),
@@ -466,6 +474,87 @@ void main() {
       expect(find.byKey(const ValueKey('passphrase-row')), findsOneWidget);
     });
   }
+
+  testWidgets('the passphrase says what it locks, with the folders an '
+      'assistant reads at any time named only while one does', (tester) async {
+    final f = McpFixture();
+    final work = f.folders.create('Work')!.id;
+    final web = FakeWebApi()
+      ..grants_ = [webGrant('g1', level: 'read')]
+      ..readsOffered = true;
+    final scratch = Directory.systemTemp.createTempSync('mcp-reads');
+    addTearDown(() => scratch.deleteSync(recursive: true));
+    final mcp = McpService(
+      store: f.store,
+      secrets: MemorySecrets(),
+      library: f.library,
+      web: () => web,
+      appVersion: () async => '1.35.40',
+      scratch: () async => Directory('${scratch.path}/kapy-mcpb'),
+    );
+    addTearDown(mcp.dispose);
+    await tester.runAsync(() async {
+      await web.unlock();
+      await mcp.load();
+      await mcp.setWebEnabled(true);
+      web.socket.receive({'t': 'ready'});
+      await pumpEventQueue();
+    });
+    await pumpSettings(
+      tester,
+      size: const Size(1000, 800),
+      asSheet: false,
+      section: SettingsSection.account,
+      page: 'security',
+      reveal: 'passphrase-row',
+      mcp: mcp,
+    );
+    const only = 'locks your notes so only you can read them';
+    const except = ', except folders you let an assistant read at any time';
+    const note = 'Your passphrase locks your notes so only you can read them';
+    Future<void> expectSaid({required bool reading}) async {
+      expect(mcp.readsAnytime, reading);
+      expect(
+        find.textContaining('$note${reading ? except : ''}. The recovery key'),
+        findsOneWidget,
+      );
+      await tester.enterText(
+        find.byKey(const ValueKey('settings-search')),
+        'passphrase',
+      );
+      await tester.pumpAndSettle();
+      final result = find.byKey(
+        const ValueKey('settings-search-result-passphrase-row'),
+      );
+      expect(
+        find.descendant(
+          of: result,
+          matching: find.textContaining(
+            RegExp('· $only${reading ? except : ''}\$'),
+          ),
+        ),
+        findsOneWidget,
+      );
+      await tester.enterText(find.byKey(const ValueKey('settings-search')), '');
+      await tester.pumpAndSettle();
+      if (!reading) {
+        expect(find.textContaining('except folders'), findsNothing);
+      }
+    }
+
+    await expectSaid(reading: false);
+
+    await tester.runAsync(() async {
+      await mcp.allowReadAnytime('g1', {work});
+      await mcp.keepCopies();
+    });
+    await tester.pumpAndSettle();
+    await expectSaid(reading: true);
+
+    await tester.runAsync(() => mcp.stopReadAnytime('g1'));
+    await tester.pumpAndSettle();
+    await expectSaid(reading: false);
+  });
 
   testWidgets('a search for a sharing row lands in Sharing', (tester) async {
     await pumpSettings(

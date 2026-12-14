@@ -76,14 +76,20 @@ class RecoveryKeyRow extends StatelessWidget {
   }
 }
 
+/// Said after "only you can read them" once the person lets an assistant
+/// read folders at any time, since the server can open that copy.
+const String readAnytimeException =
+    ', except folders you let an assistant read at any time';
+
 /// What the passphrase and recovery key are for, and where each stands when
 /// that is worth knowing: one that went unsaved, or who changed it last.
-String encryptionNote(Account account) {
+String encryptionNote(Account account, {bool readsAnytime = false}) {
   final changes = account.keyBundle?.changes ?? const KeyChanges();
   final missing = account.keyBundle != null && !account.hasRecoveryKey;
   return [
-    'Your passphrase locks your notes so only you can read them. The '
-        'recovery key gets you back in if you forget it.',
+    'Your passphrase locks your notes so only you can read them'
+        '${readsAnytime ? readAnytimeException : ''}. The recovery key gets '
+        'you back in if you forget it.',
     if (account.recoveryKeyUnsaved)
       "Your new recovery key wasn't saved. Make another."
     else if (missing)
