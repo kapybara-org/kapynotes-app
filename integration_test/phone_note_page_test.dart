@@ -399,50 +399,17 @@ void main() {
       findsOneWidget,
     );
     await shot('tabs-new-typing');
-    // A tab keeps its place and its pin, though its note's first words move
-    // the note to today.
-    await tester.ensureVisible(tab('oct-reading'));
-    await tester.pumpAndSettle();
-    await tap(tab('oct-reading'));
-    // A tapped tab opens with the keyboard down (#590); a tap on the text
-    // brings it up to type.
-    await tester.tapAt(tester.getTopLeft(fieldFinder) + const Offset(40, 12));
-    await settleKeyboard(tester, up: true);
-    const reading = 'Reading list for the trip';
-    field().controller.value = const TextEditingValue(
-      text: reading,
-      selection: TextSelection.collapsed(offset: reading.length),
-    );
-    await tester.pumpAndSettle();
-    expect(
-      find.descendant(of: tab('oct-reading'), matching: find.text(reading)),
-      findsOneWidget,
-    );
-    expect(
-      tester.getRect(tab('oct-reading')).left,
-      lessThan(tester.getRect(tab('oct-run')).left),
-    );
-    await shot('tabs-earlier-typing');
-    await tester.ensureVisible(tab('oct-run'));
-    await tester.pumpAndSettle();
-    await tap(tab('oct-run'));
+    // KAP-820: a tab whose note became today's some other way, as from
+    // another device, stays with Fri 17 Oct's row and says, muted after its
+    // title, that its note is today's now. The pinned one, on every day,
+    // says nothing.
+    await pick('oct-run');
     expect(field().controller.text, startsWith('Morning run'));
-    expect(
-      tester.getRect(tab('oct-reading')).left,
-      lessThan(tester.getRect(tab('oct-run')).left),
-    );
-    // KAP-820: written on today, a tab that isn't pinned stays with Fri 17
-    // Oct's row and says, muted after its title, that its note is today's
-    // now. The pinned one, on every day, says nothing.
     expect(
       find.byKey(const ValueKey('phone-day-of-tab-oct-run')),
       findsNothing,
     );
-    const run = 'Morning run, 5k';
-    field().controller.value = const TextEditingValue(
-      text: run,
-      selection: TextSelection.collapsed(offset: run.length),
-    );
+    notes.updateBody('oct-run', 'Morning run, 5k');
     await tester.pumpAndSettle();
     expect(
       tester
@@ -469,5 +436,32 @@ void main() {
       ' · Pinned',
     );
     await shot('tabs-pinned-note');
+    // KAPY-220: typed in, a note of Fri 17 Oct's moves to today and takes
+    // the page with it: today's tabs, its own in front and still first with
+    // its pin, the keyboard still up.
+    await pick('oct-reading');
+    // A tapped tab opens with the keyboard down (#590); a tap on the text
+    // brings it up to type.
+    await tester.tapAt(tester.getTopLeft(fieldFinder) + const Offset(40, 12));
+    await settleKeyboard(tester, up: true);
+    const reading = 'Reading list for the trip';
+    field().controller.value = const TextEditingValue(
+      text: reading,
+      selection: TextSelection.collapsed(offset: reading.length),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.descendant(of: tab('oct-reading'), matching: find.text(reading)),
+      findsOneWidget,
+    );
+    expect(tab('arjun'), findsOneWidget, reason: "today's own tabs");
+    expect(tab('oct-run'), findsNothing);
+    expect(
+      tester.getRect(tab('oct-reading')).left,
+      lessThan(tester.getRect(tab('arjun')).left),
+    );
+    expect(tester.view.viewInsets.bottom, greaterThan(0));
+    expect(field().controller.text, reading);
+    await shot('tabs-earlier-typing');
   });
 }
