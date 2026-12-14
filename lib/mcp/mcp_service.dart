@@ -366,6 +366,10 @@ class McpService extends ChangeNotifier {
   /// Whether [grant]'s folders were too big to copy when last written.
   bool readAnytimeTooBig(String grant) => _copies.tooBig(grant);
 
+  /// Whether any connection of the person's reads at any time, so the
+  /// server keeps a copy it can open while that assistant asks.
+  bool get readsAnytime => _copies.anyReading;
+
   /// The person's folders, each after its parent, for choosing which an
   /// assistant reads at any time.
   List<({String id, String name, int depth, String? parentId})>

@@ -331,6 +331,52 @@ void main() {
     expect(jsonEncode(copy), contains('New numbers'));
   });
 
+  test('whether any connection reads at any time is known on every '
+      'signed-in device, the switch on or off', () async {
+    expect(service.readsAnytime, isFalse);
+    await service.allowReadAnytime('g1', {work});
+    expect(service.readsAnytime, isTrue);
+
+    final keys = web.identity;
+    web.identity = null;
+    final phone = McpService(
+      store: McpTestStore(),
+      secrets: MemorySecrets(),
+      library: f.library,
+      web: () => web,
+      appVersion: () async => '1.35.40',
+      scratch: () async =>
+          Directory('${Directory.systemTemp.path}/reads-phone-mcpb'),
+      caughtUpAt: () => syncedAt,
+    );
+    addTearDown(phone.dispose);
+    await phone.load();
+    await phone.keepCopies();
+    expect(phone.readsAnytime, isTrue, reason: 'even before its key opens');
+    web.identity = keys;
+
+    web.copyTooBig = true;
+    f.notes.updateBody(f.plain, 'Trip budget\nflights = 500');
+    await service.keepCopies();
+    expect(service.readsAnytime, isFalse);
+    await phone.keepCopies();
+    expect(phone.readsAnytime, isFalse);
+
+    web.copyTooBig = false;
+    await service.allowReadAnytime('g1', {work});
+    await phone.keepCopies();
+    expect(phone.readsAnytime, isTrue);
+    await service.stopReadAnytime('g1');
+    expect(service.readsAnytime, isFalse);
+    await phone.keepCopies();
+    expect(phone.readsAnytime, isFalse);
+
+    await service.allowReadAnytime('g1', {work});
+    signedIn = false;
+    service.accountChanged();
+    expect(service.readsAnytime, isFalse);
+  });
+
   test('allowing again after another device replaced or deleted the copy '
       'writes it under a new key', () async {
     await service.allowReadAnytime('g1', {work});
