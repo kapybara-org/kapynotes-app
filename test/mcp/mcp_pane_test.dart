@@ -42,8 +42,12 @@ void main() {
     clipboard = null;
   });
 
-  Future<void> pumpPane(WidgetTester tester, {bool scoped = true}) async {
-    AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
+  Future<void> pumpPane(
+    WidgetTester tester, {
+    bool scoped = true,
+    TargetPlatform platform = TargetPlatform.macOS,
+  }) async {
+    AppPlatform.debugTargetPlatformOverride = platform;
     addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
       SystemChannels.platform,
@@ -67,6 +71,40 @@ void main() {
       scoped ? McpScope(service: service, child: pane) : pane,
     );
   }
+
+  testWidgets('a phone lists only the assistants on the web and what they '
+      'changed', (tester) async {
+    final web = FakeWebApi()..grants_ = [webGrant('g1')];
+    service.dispose();
+    service = McpService(
+      store: f.store,
+      secrets: MemorySecrets(),
+      library: f.library,
+      web: () => web,
+      appVersion: () async => '1.35.32',
+      scratch: () async => scratch,
+    );
+    await tester.runAsync(service.load);
+    service.record(
+      client: McpService.webClient('g1'),
+      app: 'ChatGPT',
+      text: 'Added to “Trip budget”',
+      at: DateTime.now(),
+      refused: false,
+    );
+    for (final platform in [TargetPlatform.iOS, TargetPlatform.android]) {
+      await pumpPane(tester, platform: platform);
+      expect(find.byKey(const ValueKey('mcp-web-enabled')), findsOneWidget);
+      expect(find.byKey(const ValueKey('mcp-changes')), findsOneWidget);
+      expect(find.text('ChatGPT added to “Trip budget”'), findsOneWidget);
+      expect(find.byKey(const ValueKey('mcp-enabled')), findsNothing);
+      expect(find.byKey(const ValueKey('mcp-connect')), findsNothing);
+      expect(
+        mcpSearchEntries(service).map((entry) => entry.target),
+        isNot(contains('mcp-enabled')),
+      );
+    }
+  });
 
   testWidgets('assistants on the web: off until signed in, then the address '
       'to give them and each one let in', (tester) async {

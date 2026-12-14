@@ -286,8 +286,9 @@ class McpServer {
     String client,
     String name,
     Map<String, Object?> args,
-    McpLevel level,
-  ) async {
+    McpLevel level, {
+    String? noteId,
+  }) async {
     if (level == McpLevel.change &&
         ((McpTools.writeTools.contains(name) &&
                 !_take(_writes, client, writesPerMinute)) ||
@@ -295,7 +296,7 @@ class McpServer {
                 !_take(_removals, client, removalsPerMinute)))) {
       return null;
     }
-    final result = await tools.call(name, args, level: level);
+    final result = await tools.call(name, args, level: level, noteId: noteId);
     onCall(
       client,
       activity: result.activity,
@@ -304,6 +305,23 @@ class McpServer {
       undo: result.undo,
     );
     return McpTools.response(result);
+  }
+
+  /// Whether [client] may make one more [name] call at [level] now, within
+  /// its limits on changes, without counting it.
+  bool hasRoom(String client, String name, McpLevel level) =>
+      level != McpLevel.change ||
+      ((!McpTools.writeTools.contains(name) ||
+              _room(_writes, client, writesPerMinute)) &&
+          (!McpTools.removingTools.contains(name) ||
+              _room(_removals, client, removalsPerMinute)));
+
+  bool _room(Map<String, List<DateTime>> windows, String client, int limit) {
+    final at = now();
+    return (windows[client] ?? const <DateTime>[])
+            .where((t) => at.difference(t) < const Duration(minutes: 1))
+            .length <
+        limit;
   }
 
   /// Counts one more call in [client]'s last minute, unless that would pass

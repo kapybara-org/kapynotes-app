@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:cryptography_plus/cryptography_plus.dart';
 import 'package:kapy_notes/calc/engine.dart';
 import 'package:kapy_notes/data/blob_store.dart';
 import 'package:kapy_notes/data/layout_prefs.dart';
@@ -17,6 +18,7 @@ import 'package:kapy_notes/data/tags.dart';
 import 'package:kapy_notes/mcp/mcp_library.dart';
 import 'package:kapy_notes/mcp/mcp_settings.dart';
 import 'package:kapy_notes/sync/key_store.dart';
+import 'package:kapy_notes/sync/key_wrap.dart';
 import 'package:kapy_notes/sync/mcp_web_api.dart';
 import 'package:kapy_notes/sync/sync_socket.dart';
 
@@ -162,7 +164,93 @@ class FakeWebApi implements McpWebApi {
 
   @override
   Future<void> revoke(String id) async => revoked.add(id);
+
+  /// Changes waiting on the server, and the ids this device said it made.
+  final waiting = <McpWaitingChange>[];
+  final taken = <String>[];
+
+  /// Changes another device holds now: taking them gives nothing.
+  final lost = <String>{};
+
+  /// Whether the server can be reached to take a change.
+  var takeFails = false;
+
+  /// Runs while a take is on its way, as other calls may.
+  Future<void> Function()? beforeTake;
+  var claims = 0;
+
+  /// The account's identity keypair, once unlocked.
+  ({Uint8List private, Uint8List public})? identity;
+
+  @override
+  Future<List<McpWaitingChange>> claimWaiting() async {
+    claims++;
+    return waiting.take(50).toList();
+  }
+
+  @override
+  Future<List<String>> takeWaiting(List<String> ids) async {
+    if (takeFails) throw Exception('offline');
+    await beforeTake?.call();
+    final mine = [
+      for (final id in ids)
+        if (!lost.contains(id) && waiting.any((change) => change.id == id)) id,
+    ];
+    taken.addAll(mine);
+    waiting.removeWhere((change) => mine.contains(change.id));
+    return mine;
+  }
+
+  @override
+  bool get canOpenWaiting => identity != null;
+
+  @override
+  Future<Uint8List?> openWaiting(SealedToPublicKey sealed) async {
+    final keys = identity;
+    if (keys == null) return null;
+    return openSealedPayload(sealed, keys.private, keys.public);
+  }
+
+  /// Unlocks a fresh identity keypair for this account.
+  Future<void> unlock() async {
+    final pair = await X25519().newKeyPair();
+    identity = (
+      private: Uint8List.fromList(await pair.extractPrivateKeyBytes()),
+      public: Uint8List.fromList((await pair.extractPublicKey()).bytes),
+    );
+  }
+
+  /// Seals [call] to this account, as the server does, and leaves it
+  /// waiting.
+  Future<String> wait(Map<String, Object?> call, {String? id}) async {
+    final changeId = id ?? 'w${waiting.length + taken.length + 1}';
+    final sealed = await sealToPublicKey(
+      Uint8List.fromList(utf8.encode(jsonEncode({'id': changeId, ...call}))),
+      identity!.public,
+    );
+    waiting.add(McpWaitingChange(id: changeId, sealed: sealed));
+    return changeId;
+  }
 }
+
+/// A waiting change's call, as the server seals it.
+Map<String, Object?> waitingCall(
+  String name,
+  Map<String, Object?> args, {
+  String grant = 'g1',
+  String level = 'change',
+  String? note,
+}) => {
+  'v': 1,
+  'grant': grant,
+  'client': 'ChatGPT',
+  'host': 'chatgpt.com',
+  'level': level,
+  'name': name,
+  'args': args,
+  'at': '2026-12-13T08:00:00.000Z',
+  'note': ?note,
+};
 
 McpWebGrant webGrant(String id, {String level = 'change'}) => McpWebGrant(
   id: id,

@@ -63,7 +63,10 @@ void main() {
   });
 
   Future<void> tap(WidgetTester tester, String key) async {
-    await tester.tap(find.byKey(ValueKey(key)));
+    final target = find.byKey(ValueKey(key));
+    await tester.ensureVisible(target);
+    await tester.pumpAndSettle();
+    await tester.tap(target);
     await tester.pumpAndSettle();
   }
 
