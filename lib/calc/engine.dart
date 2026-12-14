@@ -307,6 +307,7 @@ class CalcEngine {
     final results = <int, LineResult>{};
     final dates = <int>{};
     final unread = <int, String>{};
+    final named = <int>{};
     final pass = _memo.begin(body);
     final cover = _coverByTotal(pass.lines, titled: titled);
 
@@ -317,6 +318,9 @@ class CalcEngine {
       if (evaluated.unread case final words?) {
         unread[i] = words;
         continue;
+      }
+      if (_givesAName(pass.lines[i]) || _usesNames(evaluated.node, scope)) {
+        named.add(i);
       }
       if (evaluated.result.value is DateTimeValue &&
           evaluated.node is! AssignNode) {
@@ -383,12 +387,16 @@ class CalcEngine {
       results[line] = result._copy(count: result.count, shows: false);
     }
     // A plain number in a total of money is in the default currency, so it
-    // shows as that, as the note's other amounts show theirs.
+    // shows as that, as the note's other amounts show theirs. A line that
+    // gives a name its value with `=`, or works from a name, is in the units
+    // its own values are in: `x * 2` under `x = 10` is 20.
     final home = scope.plainCurrency;
     if (home != null && scope.totalsMoney) {
       for (final entry in scope.counted) {
         final result = results[entry.line];
-        if (result == null || !result.shows) continue;
+        if (result == null || !result.shows || named.contains(entry.line)) {
+          continue;
+        }
         if (result.value case NumberValue(:final value, :final decimals)) {
           results[entry.line] = result._as(
             QuantityValue(value, home, decimals),
@@ -449,6 +457,25 @@ class CalcEngine {
     }
     return false;
   }
+
+  /// Whether [node] reads a name the note gave a value.
+  static bool _usesNames(Node? node, CalcScope scope) => switch (node) {
+    null || NumberNode() => false,
+    AssignNode(:final value) => _usesNames(value, scope),
+    IdentifierNode(:final name) => scope.defines(name),
+    QuantityNode(:final magnitude) => _usesNames(magnitude, scope),
+    PercentNode(:final operand) ||
+    UnaryNode(:final operand) => _usesNames(operand, scope),
+    BinaryNode(:final left, :final right) =>
+      _usesNames(left, scope) || _usesNames(right, scope),
+    CallNode(:final args) => args.any((arg) => _usesNames(arg, scope)),
+    ConvertNode(:final value) ||
+    FormatNode(:final value) => _usesNames(value, scope),
+    AsPercentOfNode(:final part, :final whole) =>
+      _usesNames(part, scope) || _usesNames(whole, scope),
+    SolvePercentNode(:final rate, :final result) =>
+      _usesNames(rate, scope) || _usesNames(result, scope),
+  };
 
   /// Whether [line] gives a name its value with `=`, as `flights = 412` does.
   static bool _givesAName(String line) => Lexer(line).tokenize().any(
@@ -597,7 +624,10 @@ class CalcEngine {
   static _EvaluatedLine? _unreadAmount(String line, int index) {
     final unread = Phrases.unreadAmount(line);
     if (unread == null) return null;
-    final text = '? ${unread.currency}';
+    final text = switch (unread.currency) {
+      final currency? => '? $currency',
+      null => '?',
+    };
     return _EvaluatedLine(
       result: LineResult(
         line: index,
@@ -1300,6 +1330,12 @@ class CalcEngine {
   String? _prepare(String rawLine, CalcScope scope) {
     var line = rawLine.trim();
     if (line.isEmpty) return null;
+    // A list item is not arithmetic, but one that gives a name its value,
+    // `• rent = 1200`, gives it to the lines below as a line of its own does.
+    if (_listMark.firstMatch(line) case final mark?) {
+      final item = line.substring(mark.end);
+      if (_assigns(item)) line = item;
+    }
     // Full-line comments must be dismissed before the leading-operator
     // continuation below. Otherwise `// note` begins with `/` and can be
     // rewritten as `prev // note`, accidentally repeating the prior result.
@@ -1326,6 +1362,22 @@ class CalcEngine {
     }
 
     return _looksLikeMath(line, scope.defines) ? line : null;
+  }
+
+  /// The bullet or box an item of this app's lists starts with, at any depth.
+  static final _listMark = RegExp(r'^[•◦▪☐☑]\s+');
+
+  /// Whether [line] gives a name its value with `=`, as `rent = 1200` does.
+  static bool _assigns(String line) {
+    final tokens = Lexer(line)
+        .tokenize()
+        .where((t) => t.isSignificant && t.type != TokenType.eof)
+        .take(3)
+        .toList();
+    return tokens.length == 3 &&
+        tokens[0].type == TokenType.identifier &&
+        tokens[1].type == TokenType.operator &&
+        tokens[1].text == '=';
   }
 
   /// Prose and calculations share the document, so the engine only attempts
