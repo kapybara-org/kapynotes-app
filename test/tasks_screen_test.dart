@@ -2429,6 +2429,8 @@ void main() {
 
       await tester.tap(find.byKey(const ValueKey('tasks-pair-left')));
       await settle(tester);
+      await tester.runAsync(() => tasks.setDone(item('Three'), done: true));
+      await settle(tester);
       final doNow = tester.getRect(find.byKey(const ValueKey('tasks-do-now')));
       final rows = {
         for (final i in tasks.read().open)
