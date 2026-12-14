@@ -87,6 +87,13 @@ class McpRelay {
     if (_ready) _socket.send(const {'t': 'active'});
   }
 
+  /// Tells the server the person turned assistants on the web off here, so
+  /// changes stop waiting for this device. A server from before waiting
+  /// changes ignores it.
+  void off() {
+    if (_ready) _socket.send(const {'t': 'off'});
+  }
+
   Future<void> close() async {
     _ready = false;
     _retrying = false;
@@ -134,6 +141,7 @@ class McpRelay {
       'v': version,
       'app': app.isEmpty ? 'unknown' : app,
       'tools': McpTools.all,
+      'waiting': true,
     });
   }
 

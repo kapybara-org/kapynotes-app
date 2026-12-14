@@ -382,18 +382,19 @@ class McpLibrary {
   }
 
   /// A new note called [title] that says [body] below it, with [formats]
-  /// over [body] from its start.
+  /// over [body] from its start, under [id] when one was promised for it.
   Note create({
     required String title,
     String body = '',
     List<NoteFormatRange> formats = const [],
+    String? id,
   }) {
     final heading = _clean(title, maxTitle, 'title').trim();
     if (heading.isEmpty) throw const McpRefusal('A note needs a title.');
     final rest = _clean(body, maxNoteText, 'body');
     _checkCreate();
     final text = rest.isEmpty ? heading : '$heading\n$rest';
-    final note = notes.create(body: text, authored: false);
+    final note = notes.create(body: text, id: id, authored: false);
     if (formats.isEmpty || rest.isEmpty) return note;
     notes.updateForAssistant(
       note.id,
