@@ -5034,6 +5034,55 @@ void main() {
     });
   }
 
+  // KAP-886: at the default window, Shortcuts' search says what it does in
+  // full, and a shortcut with no keys says Not set and is set the same way.
+  testWidgets('Shortcuts at the default window: the search fits, and an unset '
+      'shortcut says Not set', (tester) async {
+    await pumpApp(tester, size: LayoutPrefs.defaultWindowSize);
+    await openSettings(tester, section: SettingsSection.shortcuts);
+    final hint = find.descendant(
+      of: find.byKey(const ValueKey('shortcut-filter')),
+      matching: find.text('Search shortcuts'),
+    );
+    expect(hint, findsOneWidget);
+    final words = tester.renderObject<RenderParagraph>(hint);
+    expect(
+      words.size.width,
+      greaterThanOrEqualTo(words.getMaxIntrinsicWidth(double.infinity)),
+      reason: 'drawn whole, not cut short',
+    );
+    expect(words.didExceedMaxLines, isFalse);
+
+    for (final action in [
+      ShortcutAction.importNotes,
+      ShortcutAction.exportNote,
+    ]) {
+      final row = find.byKey(ValueKey('shortcut-row-${action.name}'));
+      await tester.ensureVisible(row);
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(of: row, matching: find.text('Not set')),
+        findsOneWidget,
+        reason: action.name,
+      );
+      expect(
+        find.descendant(of: row, matching: find.text('None')),
+        findsNothing,
+      );
+    }
+    await tester.tap(find.byKey(const ValueKey('shortcut-importNotes')));
+    await tester.pumpAndSettle();
+    expect(find.text('Press new keys'), findsOneWidget);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.keyY);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.keyY);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await tester.pumpAndSettle();
+    expect(shortcuts.bindingFor(ShortcutAction.importNotes), isNotNull);
+  });
+
   testWidgets('a shortcut can be removed, and then answers nothing', (
     tester,
   ) async {
@@ -5057,7 +5106,7 @@ void main() {
     expect(shortcuts.bindingFor(ShortcutAction.toggleResults), isNull);
     // The row stays where it was — it is also the way to give the key back.
     expect(
-      find.descendant(of: row, matching: find.text('None')),
+      find.descendant(of: row, matching: find.text('Not set')),
       findsOneWidget,
     );
 
@@ -9962,6 +10011,28 @@ void main() {
       await press(tester, ShortcutAction.findNotes);
       expect(find.byKey(const ValueKey('command-menu')), findsOneWidget);
     });
+
+    testWidgets('once How Tasks works is put away, the pair still says what '
+        'picking does', (tester) async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      await tester.runAsync(TaskFolds.open);
+      await pumpWithPair(tester);
+      await tester.tap(find.byKey(const ValueKey('rail-tasks')));
+      await tester.pumpAndSettle();
+      final gotIt = find.byKey(const ValueKey('tasks-got-it'));
+      if (gotIt.evaluate().isNotEmpty) {
+        await tester.tap(gotIt);
+        await tester.pumpAndSettle();
+      }
+      expect(gotIt, findsNothing);
+      const line =
+          'Tasks shows two at a time. Pick the more important one. The most '
+          'important becomes Do now.';
+      expect(find.text('Which is more important?'), findsOneWidget);
+      expect(find.text(line), findsOneWidget);
+      await tester.pump(const Duration(seconds: 1));
+    }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
 
     Future<void> pumpWithWaiting(WidgetTester tester, {Size? size}) async {
       await notes.load();

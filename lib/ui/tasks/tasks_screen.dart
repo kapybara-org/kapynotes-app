@@ -84,7 +84,6 @@ class TasksScreen extends StatefulWidget {
     this.scrollController,
     this.onFilter,
     this.toolbar,
-    this.explainPair = true,
     this.notePanel,
     this.noteEditor,
     this.onNoteShown,
@@ -154,11 +153,6 @@ class TasksScreen extends StatefulWidget {
 
   /// Printed on the add row at rest.
   final String? newTaskShortcut;
-
-  /// Whether a round's first pair says in a line how choosing works: on a
-  /// desktop until How Tasks works is put away, and always on a phone, which
-  /// has no such card.
-  final bool explainPair;
 
   @override
   State<TasksScreen> createState() => TasksScreenState();
@@ -1127,7 +1121,6 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
               now: now,
               labelOf: labelOf,
               justDone: _tasks.justDone,
-              explain: widget.explainPair,
               phone: phone,
               onKeep: () => _tasks.keepChoice(stage),
               onTake: () => _tasks.takeNext(stage),

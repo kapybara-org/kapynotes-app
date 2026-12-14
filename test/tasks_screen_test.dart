@@ -62,7 +62,6 @@ void main() {
     NoteDayStore? days,
     double textScale = 1,
     Size? size,
-    bool explainPair = true,
   }) async {
     await tester.binding.setSurfaceSize(
       size ?? (phone ? const Size(393, 852) : const Size(900, 1000)),
@@ -90,7 +89,6 @@ void main() {
               onFilter: onFilter,
               newTaskShortcut: '⌘N',
               phone: phone,
-              explainPair: explainPair,
             ),
           ),
         ),
@@ -794,7 +792,7 @@ void main() {
         'one and the foot says the pick becomes Do now', (tester) async {
       final semantics = tester.ensureSemantics();
       await setUpTasks(tester, 'Errands\n☐ One\n☐ Two');
-      await pumpScreen(tester, explainPair: false);
+      await pumpScreen(tester);
       expect(find.text('Stop choosing'), findsOneWidget);
       expect(find.semantics.byLabel('Stop choosing and start One'), findsOne);
       expect(
@@ -858,8 +856,8 @@ void main() {
       await settle(tester);
     });
 
-    testWidgets('a round\'s first pair says how choosing works until a pick, '
-        'and not once How Tasks works is put away', (tester) async {
+    testWidgets('every round\'s first pair says how choosing works until a '
+        'pick', (tester) async {
       await setUpTasks(tester, errands);
       await pumpScreen(tester);
       const line =
@@ -871,9 +869,9 @@ void main() {
       expect(find.text(line), findsNothing);
 
       tasks.chooseAgain();
-      await pumpScreen(tester, explainPair: false);
+      await pumpScreen(tester);
       expect(inPair('left', 'First on your list'), findsOneWidget);
-      expect(find.byKey(const ValueKey('tasks-pair-explain')), findsNothing);
+      expect(find.text(line), findsOneWidget);
       await settle(tester);
     });
 
@@ -2259,13 +2257,10 @@ void main() {
         'new task in sight shows by its wash alone, with no notice line', (
       tester,
     ) async {
-      await setUpTasks(tester, 'Errands\n☐ One\n☐ Two\n☐ Three');
-      await pumpScreen(
-        tester,
-        phone: true,
-        size: const Size(320, 568),
-        explainPair: false,
-      );
+      await setUpTasks(tester, 'Errands\n☐ Zero\n☐ One\n☐ Two\n☐ Three');
+      await pumpScreen(tester, phone: true, size: const Size(320, 568));
+      await tester.tap(find.byKey(const ValueKey('tasks-pair-left')));
+      await settle(tester);
       final pair = find.byKey(const ValueKey('tasks-pair'));
       final start = find.byKey(const ValueKey('tasks-start'));
       Finder foot(String text) =>

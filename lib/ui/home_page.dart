@@ -6558,7 +6558,6 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           newTaskShortcut: widget.shortcuts
               .hintFor(ShortcutAction.newNote)
               ?.keycapLabel,
-          explainPair: _taskFolds?.howSeen == false,
           notePanel: _taskNotePanel,
           noteEditor: (note, key) =>
               _buildEditor(note, key: key, active: false, cramped: true),
