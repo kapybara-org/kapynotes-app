@@ -1,0 +1,6 @@
+Kapy Notes 1.35.35
+
+- When an assistant on the web, like ChatGPT, asks for a change while Kapy Notes isn’t open on any of your devices, the change now waits for you. Only your own devices can read it while it waits.
+- The next device you open Kapy Notes on makes the change, and you can undo it from Recent changes.
+- A change that waits more than 30 days isn’t made, and Recent changes says so.
+- On your phone, assistants on the web can work with your notes while Kapy Notes is open, and Settings now lists Connected apps.

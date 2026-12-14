@@ -1,0 +1,6 @@
+Changes from assistants wait for you.
+
+- When an assistant on the web, like ChatGPT, asks for a change while Kapy Notes isn’t open, the change waits for you, locked so only your devices can read it.
+- The next device you open makes it, with Undo in Recent changes.
+- A change that waits more than 30 days isn’t made, and Recent changes says so.
+- On your phone, assistants on the web can work with your notes while Kapy Notes is open, and Settings lists Connected apps.
