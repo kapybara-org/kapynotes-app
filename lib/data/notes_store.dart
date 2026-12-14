@@ -336,6 +336,7 @@ class NotesStore extends ChangeNotifier {
   /// [drawing] it starts as a blank drawing instead.
   Note create({
     String body = '',
+    String? id,
     String? spaceId,
     Uint8List? contentKey,
     int keyGeneration = 1,
@@ -346,7 +347,7 @@ class NotesStore extends ChangeNotifier {
     assert((spaceId == null) == (contentKey == null));
     final now = _now();
     final note = Note(
-      id: newId(),
+      id: id ?? newId(),
       body: body,
       createdAt: now,
       updatedAt: now,

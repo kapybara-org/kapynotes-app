@@ -85,6 +85,7 @@ void main() {
     expect(hello['v'], McpRelay.version);
     expect(hello['app'], '1.35.21');
     expect((hello['tools']! as List), hasLength(McpTools.all.length));
+    expect(hello['waiting'], isTrue);
     expect(service.webConnected, isFalse);
     web.socket.receive({'t': 'ready'});
     expect(service.webConnected, isTrue);
