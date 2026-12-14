@@ -53,6 +53,13 @@ class McpReadCopies {
   /// Whether this device holds the key of any copy.
   bool get hasCopies => _opened.isNotEmpty;
 
+  /// Whether any connection reads at any time, as the server last listed
+  /// them, whether or not this device could open its key.
+  bool get anyReading => _on.isNotEmpty;
+
+  /// The connections that read at any time.
+  final Set<String> _on = {};
+
   /// Opens each copy's key and folders as [grants] lists them, forgets the
   /// ones turned off, and seals each key to the tokens that need it.
   Future<void> sync(McpWebApi api, List<McpWebGrant> grants) async {
@@ -65,6 +72,9 @@ class McpReadCopies {
           !grants.any((grant) => grant.id == id) ||
           (on[id] != null && !dropped.contains(on[id]!.keyId)),
     );
+    _on
+      ..clear()
+      ..addAll(on.keys.where((id) => !_tooBig.containsKey(id)));
     for (final MapEntry(key: id, value: reading) in on.entries) {
       if (_tooBig.containsKey(id)) continue;
       final key = _opened[id]?.key ?? await api.openReadKey(reading.key);
@@ -153,6 +163,7 @@ class McpReadCopies {
     if (result == McpReadWrite.done) {
       _keyed.remove(grant);
       _opened[grant] = (keyId: keyId, key: key, folders: folders);
+      _on.add(grant);
     }
     _settle(grant, result, digest, keyId);
     return result;
@@ -162,6 +173,7 @@ class McpReadCopies {
   Future<void> stop(McpWebApi api, String grant) async {
     await api.deleteReadCopy(grant);
     forget(grant);
+    _on.remove(grant);
   }
 
   /// Forgets [grant]'s key and copy on this device.
@@ -175,6 +187,7 @@ class McpReadCopies {
   /// Forgets every key, when the person signs out or turns assistants on
   /// the web off here.
   void clear() {
+    _on.clear();
     _opened.clear();
     _written.clear();
     _tooBig.clear();
@@ -189,8 +202,12 @@ class McpReadCopies {
       case McpReadWrite.tooBig:
         final dropped = {...?_tooBig[grant], ?_opened[grant]?.keyId, keyId};
         forget(grant);
+        _on.remove(grant);
         _tooBig[grant] = dropped;
-      case McpReadWrite.gone || McpReadWrite.stale:
+      case McpReadWrite.gone:
+        forget(grant);
+        _on.remove(grant);
+      case McpReadWrite.stale:
         forget(grant);
     }
   }
