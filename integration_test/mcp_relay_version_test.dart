@@ -15,7 +15,9 @@ void main() {
     final f = McpFixture();
     final web = FakeWebApi();
     final scratch = await Directory.systemTemp.createTemp('mcp-version');
-    addTearDown(() => scratch.delete(recursive: true));
+    addTearDown(() async {
+      if (scratch.existsSync()) await scratch.delete(recursive: true);
+    });
     final service = McpService(
       store: f.store,
       secrets: MemorySecrets(),
