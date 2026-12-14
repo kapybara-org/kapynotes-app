@@ -230,9 +230,9 @@ void main() {
       );
       expect(
         find.text(
-          'A locked copy of these folders is kept so ChatGPT can read them '
-          'when Kapy Notes isn’t open. We can open it only while ChatGPT is '
-          'asking.',
+          'We keep a locked copy of these folders on our server so ChatGPT '
+          'can read them when Kapy Notes isn’t open. We can open it only '
+          'while ChatGPT is asking. Hidden notes are never copied.',
         ),
         findsOneWidget,
       );
@@ -254,10 +254,13 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(level);
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Stop reading anytime'));
+      await tester.tap(find.text('Stop reading when no device is open'));
       await settle(() => web.reads.isEmpty);
       expect(web.readLog.last, 'DELETE g1');
-      expect(find.text('The copy was deleted.'), findsOneWidget);
+      expect(
+        find.text('Copy deleted. ChatGPT reads only while Kapy Notes is open.'),
+        findsOneWidget,
+      );
       expect(find.textContaining('folder anytime'), findsNothing);
       await tester.pump(const Duration(seconds: 5));
       await tester.pumpAndSettle();

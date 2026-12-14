@@ -56,9 +56,10 @@ class _ReadAnytimeState extends State<_ReadAnytime> {
   String get _title => 'Let ${widget.client} read these folders at any time';
 
   String get _body =>
-      'A locked copy of these folders is kept so ${widget.client} can read '
-      'them when Kapy Notes isn’t open. We can open it only while '
-      '${widget.client} is asking.';
+      'We keep a locked copy of these folders on our server so '
+      '${widget.client} can read them when Kapy Notes isn’t open. We can '
+      'open it only while ${widget.client} is asking. Hidden notes are never '
+      'copied.';
 
   late final Map<String, String?> _parents = {
     for (final folder in widget.folders) folder.id: folder.parentId,
@@ -220,12 +221,12 @@ class _ReadAnytimeState extends State<_ReadAnytime> {
                   onPressed: allow,
                   style: TextButton.styleFrom(
                     minimumSize: const Size.fromHeight(44),
-                    backgroundColor: palette.tonalBackground,
-                    foregroundColor: palette.tonalForeground,
+                    backgroundColor: palette.accentFill,
+                    foregroundColor: palette.onAccent,
                     disabledBackgroundColor: palette.textPrimary.withValues(
                       alpha: 0.04,
                     ),
-                    textStyle: label(palette.tonalForeground),
+                    textStyle: label(palette.onAccent),
                     shape: shape,
                   ),
                   child: const Text('Allow'),

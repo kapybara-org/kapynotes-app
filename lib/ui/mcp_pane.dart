@@ -372,7 +372,7 @@ class _McpPaneState extends State<McpPane> {
             item(
               const KapyMenuAction(
                 value: 'stop-reading',
-                label: 'Stop reading anytime',
+                label: 'Stop reading when no device is open',
                 icon: KapyIcons.cancelRounded,
               ),
             ),
@@ -427,7 +427,12 @@ class _McpPaneState extends State<McpPane> {
 
   Future<void> _stopReading(McpService service, McpWebGrant grant) async {
     await service.stopReadAnytime(grant.id);
-    if (mounted) Toast.show(context, 'The copy was deleted.');
+    if (mounted) {
+      Toast.show(
+        context,
+        'Copy deleted. ${grant.client} reads only while Kapy Notes is open.',
+      );
+    }
   }
 
   static const String _tooBig =
@@ -544,8 +549,8 @@ class _McpPaneState extends State<McpPane> {
             ? 'In ChatGPT, Claude or Grok, add a connector with this address, '
                   'then sign in with your Kapy Notes email. To read your '
                   'notes, they need Kapy Notes open on a device where this '
-                  'switch is on, except folders you let one read at any '
-                  'time. When it isn’t open, changes they ask for wait '
+                  'switch is on, except folders you’ve let an assistant read '
+                  'at any time. When it isn’t open, changes they ask for wait '
                   'until it opens.'
             : 'ChatGPT, Claude, Grok and others in a browser. They reach your '
                   'notes while Kapy Notes is open.',
