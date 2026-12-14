@@ -2,6 +2,8 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:fake_async/fake_async.dart';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/mcp/mcp_service.dart';
 import 'package:kapy_notes/mcp/mcp_tools.dart';
@@ -299,6 +301,34 @@ void main() {
     signedIn = false;
     service.accountChanged();
     expect(service.readAnytimeFolders('g1'), isNull);
+  });
+
+  test('with assistants on the web off here, a change reaches the copy once '
+      'the notes settle, or at once on leaving the screen', () async {
+    final access = await web.issue('g1', 'a1');
+    await service.allowReadAnytime('g1', {work});
+    await service.keepCopies();
+    await service.setWebEnabled(false);
+    web.readLog.clear();
+
+    fakeAsync((async) {
+      f.notes.hide(f.plain);
+      async.elapse(McpService.copyAfter - const Duration(seconds: 1));
+      expect(web.readLog, isEmpty);
+      async.elapse(const Duration(seconds: 2));
+      expect(web.readLog, contains('PATCH g1'));
+
+      web.readLog.clear();
+      f.notes.updateBody(memo, 'Client memo\nNew numbers');
+      async.flushMicrotasks();
+      expect(web.readLog, isEmpty);
+      service.setForeground(false);
+      async.elapse(Duration.zero);
+      expect(web.readLog, contains('PATCH g1'));
+    });
+    final copy = (await openAs(access, 'a1'))!;
+    expect(idsIn(copy), [memo]);
+    expect(jsonEncode(copy), contains('New numbers'));
   });
 
   test('allowing again after another device replaced or deleted the copy '
