@@ -268,7 +268,6 @@ class TaskPairCard extends StatefulWidget {
     required this.onStart,
     this.onMenu,
     this.justDone,
-    this.explain = false,
     this.phone = false,
   });
 
@@ -286,8 +285,6 @@ class TaskPairCard extends StatefulWidget {
   /// since you chose.
   final TaskItem? justDone;
 
-  /// Whether a round's first pair says in a line how choosing works.
-  final bool explain;
   final bool phone;
 
   @override
@@ -420,7 +417,7 @@ class _TaskPairCardState extends State<TaskPairCard> {
               progress,
             ],
           );
-    final explain = widget.explain && !pair.chosen && !pair.joined;
+    final explain = !pair.chosen && !pair.joined;
     final or = ExcludeSemantics(
       child: Text(
         'or',

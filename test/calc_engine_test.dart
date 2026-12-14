@@ -1304,6 +1304,74 @@ void main() {
       }, reason: 'a plain amount in a total of money stays as it was');
     });
 
+    // KAP-886: a calculation with no label, no currency written on it and
+    // no input that carries one shows a plain number.
+    test('a calculation with no currency of its own shows a plain number', () {
+      final engine = CalcEngine(ratesPerUsd: _rates, defaultCurrency: 'USD');
+      Map<int, String> shown(String body) => {
+        for (final MapEntry(key: line, value: result)
+            in engine.evaluateDocumentWithSummary(body).results.entries)
+          if (result.shows) line: result.text,
+      };
+      expect(shown('5 lakh rupees\n20% of 300\ntotal'), {
+        0: '500,000.00 INR',
+        1: '60',
+        2: '6,310.00 USD',
+      });
+      expect(
+        shown(
+          'lunch \$12\n2 * 3\n300 + 50\n10% off 200\nsqrt(16)\n'
+          'rent 1200\nfood: 300 + 50\ntaxi 300 + 50\ntip 20% of 300\n'
+          '1200\ntotal',
+        ),
+        {
+          0: '12.00 USD',
+          1: '6',
+          2: '350',
+          3: '180',
+          4: '4',
+          5: '1,200.00 USD',
+          6: '350.00 USD',
+          7: '350.00 USD',
+          8: '60.00 USD',
+          9: '1,200.00 USD',
+          10: '3,712.00 USD',
+        },
+        reason: 'a labelled amount, and a bare one, stay as KAP-859 has them',
+      );
+      expect(shown('lunch \$12\n\$5 * 3'), {
+        1: '15.00 USD',
+      }, reason: 'a currency written on the line is its own');
+    });
+
+    test('a line worked out from the one above or from the total shows as '
+        'it did before KAP-886', () {
+      final engine = CalcEngine(ratesPerUsd: _rates, defaultCurrency: 'USD');
+      Map<int, String> shown(String body) => {
+        for (final MapEntry(key: line, value: result)
+            in engine.evaluateDocumentWithSummary(body).results.entries)
+          if (result.shows) line: result.text,
+      };
+      expect(shown('lunch \$12\n-5\n+ 12\ntotal'), {
+        0: '12.00 USD',
+        1: '-5.00 USD',
+        2: '7',
+        3: '7.00 USD',
+      });
+      expect(shown('lunch \$12\nrent 1200\n+ 12\ntotal'), {
+        0: '12.00 USD',
+        1: '1,200.00 USD',
+        2: '1,212',
+        3: '1,212.00 USD',
+      });
+      expect(shown('lunch \$12\n20% of 300\ntotal / 2\ntotal'), {
+        0: '12.00 USD',
+        1: '60',
+        2: '36.00 USD',
+        3: '72.00 USD',
+      });
+    });
+
     test('a total all in one currency stays in it, as before', () {
       final engine = inr();
       final euros = engine.evaluateDocumentWithSummary('100 eur\n50 eur');

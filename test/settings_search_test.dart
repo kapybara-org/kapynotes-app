@@ -479,6 +479,20 @@ void main() {
       expect(tester.widget<TextField>(_field).controller!.text, isEmpty);
     });
 
+    testWidgets('a shortcut with no keys says Not set in the results', (
+      tester,
+    ) async {
+      await _open(tester, platform: TargetPlatform.macOS);
+      await _type(tester, 'import notes');
+      expect(
+        find.descendant(
+          of: _result('shortcut-row-importNotes'),
+          matching: find.text('Not set'),
+        ),
+        findsOneWidget,
+      );
+    });
+
     testWidgets('lights the row it lands on for a moment', (tester) async {
       await _open(tester, platform: TargetPlatform.macOS);
       await _type(tester, 'release notes');
