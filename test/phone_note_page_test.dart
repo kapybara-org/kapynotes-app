@@ -1088,6 +1088,38 @@ void main() {
       );
     });
 
+    testWidgets("a past day's note, once typed in, takes the page to today: "
+        "today's tabs with its own in front, the same page and editor, "
+        'still typing (KAPY-220)', (tester) async {
+      seed();
+      await pump(tester);
+      await open(tester, 18);
+      expect(openNoteBody(tester), startsWith('Standup notes'));
+      expect(tester.getSemantics(day(18)), isSemantics(isSelected: true));
+      final field = tester.state<NoteFieldState>(noteField);
+
+      await tester.enterNote('Standup notes\nShip it today');
+      await tester.pumpAndSettle();
+      expect(tester.state<NoteFieldState>(noteField), same(field));
+      expect(days.dayOf('tue'), isNull);
+      expect(tester.getSemantics(day(19)), isSemantics(isSelected: true));
+      expect(tester.getSemantics(day(18)), isSemantics(isSelected: false));
+      expect(tester.getSemantics(tab('tue')), isSemantics(isSelected: true));
+      expect(find.byKey(const ValueKey('phone-day-of-tab-tue')), findsNothing);
+      expect(tab('arjun'), findsOneWidget, reason: "today's own tabs are back");
+      expect(header, findsOneWidget, reason: 'the page was not opened again');
+      expect(notes.byId('tue')!.body, endsWith(' today'));
+
+      final typed = tester.widget<NoteField>(noteField).controller.text;
+      tester.testTextInput.enterText('$typed, 4pm');
+      await tester.pumpAndSettle();
+      expect(notes.byId('tue')!.body, endsWith(' today, 4pm'));
+      expect(tester.state<NoteFieldState>(noteField), same(field));
+
+      await open(tester, 18);
+      expect(tab('tue'), findsNothing, reason: 'the day it left keeps no tab');
+    });
+
     testWidgets('only the open tab has the ×, which follows the open note', (
       tester,
     ) async {
