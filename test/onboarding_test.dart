@@ -120,10 +120,8 @@ Future<void> _tap(WidgetTester tester, Finder finder) async {
 /// Presses whatever moves the step on: the quiet choice where the step has
 /// one, else the primary button.
 Future<void> _onward(WidgetTester tester) {
-  for (final key in ['onboarding-no-account', 'onboarding-not-now']) {
-    final quiet = find.byKey(ValueKey(key));
-    if (quiet.evaluate().isNotEmpty) return _tap(tester, quiet);
-  }
+  final quiet = find.byKey(const ValueKey('onboarding-not-now'));
+  if (quiet.evaluate().isNotEmpty) return _tap(tester, quiet);
   return _tap(tester, _primary);
 }
 
@@ -261,6 +259,52 @@ void main() {
   });
 
   group('moving through the steps', () {
+    // KAP-887: Get started goes on without an account, and Sign in, a
+    // button the same size under it, opens today's sign-in.
+    for (final (platform, size) in [
+      (null, const Size(1200, 800)),
+      (TargetPlatform.iOS, _iPhone),
+    ]) {
+      testWidgets('on ${platform?.name ?? 'a desktop'}, Get started goes on '
+          'without an account, and Sign in under it opens sign-in', (
+        tester,
+      ) async {
+        final store = MemoryStore();
+        await _launch(
+          tester,
+          store,
+          size: size,
+          platform: platform,
+          account: _signedOut(store, purchases: FakePurchaseStore()),
+        );
+        final signIn = find.byKey(const ValueKey('onboarding-sign-in'));
+        expect(
+          find.descendant(of: signIn, matching: find.text('Sign in')),
+          findsOneWidget,
+        );
+        expect(tester.getSize(signIn), tester.getSize(_primary));
+        expect(
+          tester.getTopLeft(signIn).dy,
+          greaterThan(tester.getBottomLeft(_primary).dy),
+        );
+        expect(find.text('I already have an account'), findsNothing);
+
+        await _tap(tester, _primary);
+        expect(find.text('Make it yours'), findsOneWidget);
+        await _tap(tester, find.byKey(const ValueKey('onboarding-back')));
+        expect(find.text('Get started'), findsOneWidget);
+
+        await _tap(tester, signIn);
+        expect(find.text('Your notes, everywhere'), findsOneWidget);
+        expect(find.byKey(const ValueKey('onboarding-email')), findsOneWidget);
+        expect(find.text('Continue without an account'), findsNothing);
+        await _tap(tester, find.byKey(const ValueKey('onboarding-back')));
+        expect(find.text('Get started'), findsOneWidget);
+        await _tap(tester, _primary);
+        expect(find.text('Make it yours'), findsOneWidget);
+      });
+    }
+
     testWidgets('Get started, Back, Not now and Start writing', (tester) async {
       final store = MemoryStore();
       await _launch(tester, store);
@@ -432,9 +476,10 @@ void main() {
     ) async {
       final store = MemoryStore();
       await _launch(tester, store, account: _signedOut(store));
-      expect(_dots(tester), 6);
-      await _tap(tester, _primary);
+      expect(_dots(tester), 5, reason: 'Get started goes on without one');
+      await _tap(tester, find.byKey(const ValueKey('onboarding-sign-in')));
       expect(find.text('Your notes, everywhere'), findsOneWidget);
+      expect(_dots(tester), 6);
       // Email and password first, filled by the password manager, with the
       // one-time code as the other way.
       final email = tester.widget<TextField>(
@@ -455,7 +500,8 @@ void main() {
       expect(find.byKey(const ValueKey('onboarding-password')), findsNothing);
       await _tap(tester, find.text('Sign in with your password'));
 
-      await _tap(tester, find.byKey(const ValueKey('onboarding-no-account')));
+      await _tap(tester, find.byKey(const ValueKey('onboarding-back')));
+      await _tap(tester, _primary);
       await _tap(tester, _primary);
       await _tap(tester, find.byKey(const ValueKey('onboarding-not-now')));
       expect(find.text('Write without limits'), findsOneWidget);
@@ -478,7 +524,7 @@ void main() {
         findsOneWidget,
         reason: 'buying on the web needs an account first',
       );
-      await _tap(tester, find.byKey(const ValueKey('onboarding-no-account')));
+      await _tap(tester, find.byKey(const ValueKey('onboarding-back')));
       expect(find.text('Write without limits'), findsOneWidget);
 
       await _tap(tester, notNow);
@@ -502,7 +548,6 @@ void main() {
         reason: 'a phone gets the whole screen',
       );
       await _tap(tester, _primary);
-      await _tap(tester, find.byKey(const ValueKey('onboarding-no-account')));
       await _tap(tester, _primary);
       await _tap(tester, find.byKey(const ValueKey('onboarding-not-now')));
       expect(find.text('Write without limits'), findsOneWidget);
@@ -560,7 +605,7 @@ void main() {
         account: (notes) => account = _signedOut(store)(notes),
         kapyAi: FakeKapyAi(),
       );
-      await _tap(tester, _primary);
+      await _tap(tester, find.byKey(const ValueKey('onboarding-sign-in')));
       expect(find.text('Your notes, everywhere'), findsOneWidget);
       await tester.runAsync(
         () => account.signIn(email: 'someone@example.com', password: 'x'),
@@ -740,7 +785,6 @@ void main() {
         account: _signedOut(store, purchases: FakePurchaseStore()),
       );
       await _tap(tester, _primary);
-      await _tap(tester, find.byKey(const ValueKey('onboarding-no-account')));
       await _tap(tester, _primary);
       expect(find.text('Bring your notes'), findsOneWidget);
 

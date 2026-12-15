@@ -176,8 +176,18 @@ class _ResultChipState extends State<ResultChip> {
   bool _hovering = false;
   bool _justCopied = false;
 
-  /// Copies the full-precision value, not the truncated chip text.
+  /// Copies the full-precision value, not the truncated chip text. A mark
+  /// on an amount the note can't read has nothing to copy, so it says which
+  /// word it couldn't read.
   Future<void> _copy() async {
+    if (widget.result.unread case final word?) {
+      Toast.show(
+        context,
+        'Can’t read “$word” as a number',
+        icon: KapyIcons.infoOutlined,
+      );
+      return;
+    }
     final value = widget.result.copyText;
     try {
       await Clipboard.setData(ClipboardData(text: value));
@@ -210,17 +220,25 @@ class _ResultChipState extends State<ResultChip> {
         ? count.text
         : null;
     final quiet = TextStyle(color: palette.textSecondary);
-    final copy = AppPlatform.hasPointer ? 'Click to copy' : 'Tap to copy';
+    final copy = result.unread != null
+        ? null
+        : AppPlatform.hasPointer
+        ? 'Click to copy'
+        : 'Tap to copy';
     return TextSpan(
       children: [
         if (words != null) TextSpan(text: '$words\n'),
-        TextSpan(text: copy, style: words == null ? null : quiet),
+        if (copy != null)
+          TextSpan(text: copy, style: words == null ? null : quiet),
         if (into != null)
           TextSpan(
             text: '\nNot added to the total, which is in $into',
             style: quiet,
           ),
-        if (why != null) TextSpan(text: '\n$why', style: quiet),
+        if (why != null)
+          copy == null
+              ? TextSpan(text: why)
+              : TextSpan(text: '\n$why', style: quiet),
       ],
     );
   }

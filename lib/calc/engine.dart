@@ -39,6 +39,10 @@ class LineResult {
   /// one value as `2 apples`, `rent = 1200`, `3 days` or `today` do.
   final bool calculates;
 
+  /// The word of the line's amount the note can't read, as `blah` in `blah
+  /// thousand`: its mark has nothing to copy.
+  final String? unread;
+
   /// Whether the note shows the result beside the line. A line that only
   /// states its value, as `Clips: 25mm` does, already says it, so it shows
   /// nothing unless a total line in the note counts it. A line that works its
@@ -60,6 +64,7 @@ class LineResult {
     this.count,
     this.calculates = false,
     this.shows = true,
+    this.unread,
   });
 
   /// The same result with what the total says about it.
@@ -76,6 +81,7 @@ class LineResult {
     count: count,
     calculates: calculates,
     shows: shows,
+    unread: unread,
   );
 
   LineResult _copy({required CountNote? count, required bool shows}) =>
@@ -89,6 +95,7 @@ class LineResult {
         count: count,
         calculates: calculates,
         shows: shows,
+        unread: unread,
       );
 
   ResultKind get kind => value.kind;
@@ -207,6 +214,7 @@ class _EvaluatedLine {
       grouping: result.grouping,
       isTotal: result.isTotal,
       calculates: result.calculates,
+      unread: result.unread,
     ),
     isAggregateReadout: isAggregateReadout,
     node: node,
@@ -650,6 +658,7 @@ class CalcEngine {
         value: PhraseValue(text),
         text: text,
         copyText: text,
+        unread: unread.word,
       ),
       isAggregateReadout: false,
       unread: unread.words,

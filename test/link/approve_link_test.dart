@@ -90,7 +90,7 @@ void main() {
       expect(link().shown, isTrue);
       expect(
         find.text(
-          'On your new phone, tap “I already have an account”, then “With '
+          'On your new phone, tap “Sign in”, then “With '
           'your other device”',
         ),
         findsOneWidget,
