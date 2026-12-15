@@ -155,12 +155,14 @@ class NoteMediaReader {
   };
 
   /// [notes], best first, with what they hold beyond typed words: their
-  /// pictures when [pictures], else a line saying they weren't read.
+  /// pictures when [pictures], else a line saying they weren't read. The
+  /// notes in [wordsOnly] go as their typed words alone.
   Future<GatheredMedia> gather({
     required List<ReadNote> notes,
     required NotesStore store,
     required RetrievalBudget budget,
     required bool pictures,
+    Set<String> wordsOnly = const {},
   }) async {
     final byId = {for (final note in store.allNotes) note.id: note};
     final images = <AnswerImage>[];
@@ -176,7 +178,7 @@ class NoteMediaReader {
 
     for (final readNote in notes) {
       final note = readNote.id.isEmpty ? null : byId[readNote.id];
-      if (note == null) {
+      if (note == null || wordsOnly.contains(note.id)) {
         out.add(readNote);
         continue;
       }

@@ -35,10 +35,10 @@ class KapyAiStore {
   set defaultModel(KapyModel? value) => _set('defaultModel', value?.toJson());
 
   /// "Before the first answer", agreed to on this device since it has said
-  /// that pictures, videos and files go too. Agreeing to the words alone,
-  /// before that, is asked once more.
-  bool get cloudConsent => _settings['cloudMediaConsent'] == true;
-  set cloudConsent(bool value) => _set('cloudMediaConsent', value);
+  /// that the latest notes go too when no note matches. Agreeing to an
+  /// earlier notice, before that, is asked once more.
+  bool get cloudConsent => _settings['cloudLatestConsent'] == true;
+  set cloudConsent(bool value) => _set('cloudLatestConsent', value);
 
   /// The same, agreed to for a recording's transcript: it covers questions
   /// about a recording only, so the panel still asks before it sends notes.

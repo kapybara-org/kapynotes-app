@@ -577,17 +577,43 @@ void main() {
       expect(result.lookedFor, isEmpty);
     });
 
-    test('so does an activity question that names a note, the recent notes '
-        'first and then the one it names', () async {
+    test('a note the question names is read before the recent notes, '
+        'however long they are', () async {
+      final long = List.filled(700, 'standup notes and more words').join(' ');
+      final store = await notesWith([
+        for (var i = 0; i < 8; i++)
+          noteJson(
+            'day$i',
+            'Daily $i\n$long',
+            updated: testNow.subtract(Duration(hours: i + 1)),
+          ),
+        noteJson(
+          'board',
+          'Board meeting\nBudget, hiring, Q1 plan',
+          updated: testNow.subtract(const Duration(days: 20)),
+        ),
+      ]);
+      for (final question in [
+        'board agenda',
+        'What is the board working on?',
+      ]) {
+        final result = ask(store, question);
+        expect(result.notes.first.id, 'board', reason: question);
+        expect(result.matching, 1, reason: question);
+      }
+    });
+
+    test('so does an activity question that names a note, the one it names '
+        'first and then the recent notes', () async {
       final result = ask(
         await notebook(),
         'What am I up to, and what about Lisbon?',
       );
       expect(result.notes.map((note) => note.id), [
+        'march',
         'today',
         'monday',
         'archived',
-        'march',
       ]);
       expect(result.latest, 3);
       expect(result.matching, 1);

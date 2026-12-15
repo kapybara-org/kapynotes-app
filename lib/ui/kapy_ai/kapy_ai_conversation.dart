@@ -114,9 +114,11 @@ class KapyAiEmpty extends StatelessWidget {
                     color: palette.textTertiary,
                   ),
                   const SizedBox(width: 6),
-                  Text(
-                    'Hidden notes are never used',
-                    style: kapyText(12, 16, palette.textTertiary),
+                  Flexible(
+                    child: Text(
+                      'Hidden notes are used only while Hidden Notes is open',
+                      style: kapyText(12, 16, palette.textTertiary),
+                    ),
                   ),
                 ],
               ),
@@ -1769,19 +1771,20 @@ class KapyAiNotice extends StatelessWidget {
                 ?remembered,
               ]
             : [
-                'Kapy AI sends your question and the notes that match it '
-                    'through Kapy cloud, where an AI service answers it. If '
-                    'no note matches, or you ask what you’ve been up to, it '
-                    'also sends your latest notes and a short list of the '
-                    'past week’s note titles and open tasks. Pictures, '
-                    'videos and files in those notes go with them. Kapy '
-                    'keeps nothing, and it is never used to train AI.',
+                'Kapy AI sends your question and the notes that match it, '
+                    'with their pictures, videos and files, through Kapy '
+                    'cloud, where an AI service answers it. If no note '
+                    'matches, or you ask what you’ve been up to, it also '
+                    'sends the words you typed in your latest notes and a '
+                    'short list of the past week’s note titles and open '
+                    'tasks. Kapy keeps nothing, and it is never used to '
+                    'train AI.',
                 ?remembered,
                 'Questions with pictures or videos can take more than 1 '
                     'credit.',
                 'Kapy AI can change the note you’re in when you ask it to. '
                     'You can undo each change.',
-                'Hidden notes are never used, locked or unlocked.',
+                'Hidden notes are used only while Hidden Notes is open.',
               ],
         [
           goAhead,

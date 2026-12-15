@@ -22,6 +22,20 @@ void main() {
     expect(store.isToolAllowed(KapyAccountKind.codex), isTrue);
   });
 
+  test('agreeing to Kapy AI Cloud before it said the latest notes go is '
+      'asked once more', () {
+    final local = MemoryStore()
+      ..data['kapyAi.v1'] = {
+        'cloudMediaConsent': true,
+        'recordingCloudConsent': true,
+      };
+    final store = KapyAiStore(local);
+    expect(store.cloudConsent, isFalse);
+    expect(store.recordingCloudConsent, isTrue);
+    store.cloudConsent = true;
+    expect(KapyAiStore(local).cloudConsent, isTrue);
+  });
+
   test('settings round trip through the JSON store', () {
     final local = MemoryStore();
     KapyAiStore(local)

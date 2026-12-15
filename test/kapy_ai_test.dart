@@ -1833,13 +1833,13 @@ void main() {
       expect(
         find.textContaining(
           'If no note matches, or you ask what you’ve been up to, it also '
-          'sends your latest notes',
+          'sends the words you typed in your latest notes',
         ),
         findsOneWidget,
       );
       expect(find.textContaining('only the notes that match'), findsNothing);
       expect(
-        find.textContaining('Hidden notes are never used'),
+        find.text('Hidden notes are used only while Hidden Notes is open.'),
         findsOneWidget,
       );
       expect(find.textContaining('Gemini'), findsNothing);
@@ -3122,6 +3122,11 @@ void main() {
 
       await tester.tap(find.text('Two'));
       expect(asked, 'Two');
+      expect(
+        find.text('Hidden notes are used only while Hidden Notes is open'),
+        findsOneWidget,
+      );
+      expect(find.text('Hidden notes are never used'), findsNothing);
     });
   });
 

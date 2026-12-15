@@ -1306,6 +1306,7 @@ class KapyAiController extends KapyAi {
               store: _notes,
               budget: budget,
               pictures: _seesPictures(using),
+              wordsOnly: retrieval.latestIds,
             ),
       keepUnnamed: gathered != null,
     );

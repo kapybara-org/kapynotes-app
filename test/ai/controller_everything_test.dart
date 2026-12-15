@@ -1,14 +1,22 @@
 import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:image/image.dart' as img;
 import 'package:kapy_notes/ai/kapy_actions.dart';
 import 'package:kapy_notes/ai/kapy_ai.dart';
 import 'package:kapy_notes/ai/kapy_ai_controller.dart';
+import 'package:kapy_notes/ai/media_native.dart';
+import 'package:kapy_notes/ai/note_media.dart';
 import 'package:kapy_notes/calc/engine.dart';
 import 'package:kapy_notes/core/appearance.dart';
+import 'package:kapy_notes/data/blob_store.dart';
 import 'package:kapy_notes/data/layout_prefs.dart';
+import 'package:kapy_notes/data/note.dart';
+import 'package:kapy_notes/data/note_attachment.dart';
 import 'package:kapy_notes/data/notes_store.dart';
 import 'package:kapy_notes/mcp/mcp_library.dart';
 import 'package:kapy_notes/mcp/mcp_settings.dart';
@@ -79,8 +87,12 @@ void main() {
       note as Map<String, Object?>,
   ];
 
-  Future<KapyAiController> build({bool cloud = true}) async {
+  Future<KapyAiController> build({
+    bool cloud = true,
+    NoteMediaReader? media,
+  }) async {
     final ai = KapyAiController(
+      media: media,
       store: store,
       notes: notes,
       device: device,
@@ -100,8 +112,15 @@ void main() {
             200,
           );
         }
+        final pictures = (jsonDecode(request.body) as Map).containsKey(
+          'images',
+        );
         return http.Response(
-          jsonEncode({'answer': 'cloud answer', 'usage': usage}),
+          jsonEncode({
+            'answer': 'cloud answer',
+            'usage': usage,
+            if (pictures) 'credits': 2,
+          }),
           200,
         );
       }),
@@ -241,6 +260,70 @@ void main() {
         ]);
       },
     );
+
+    testWidgets('a latest note goes as its words alone, so its picture stays '
+        'on the device and the answer is 1 credit, while a note that '
+        'matches still sends its picture', (tester) async {
+      await tester.runAsync(() async {
+        final temp = await Directory.systemTemp.createTemp('kapy-latest-');
+        addTearDown(() => temp.delete(recursive: true));
+        final blobs = BlobStore(directory: Directory('${temp.path}/blobs'));
+        final picture = NoteImageRef(
+          offset: 11,
+          hash: await blobs.put(
+            img.encodePng(img.Image(width: 64, height: 32)),
+            extension: 'png',
+          ),
+          key: Uint8List(32),
+          mime: 'image/png',
+          width: 64,
+          height: 32,
+          bytes: 1,
+        );
+        store = MemoryStore();
+        store.data['kapyAi.v1'] = {'cloudLatestConsent': true};
+        notes = await notesWith([
+          Note(
+            id: 'board',
+            body: 'Whiteboard\n${NoteAttachmentRef.placeholder}',
+            attachments: [picture],
+            createdAt: testNow,
+            updatedAt: testNow,
+          ).toJson(),
+          noteJson('pricing', 'Pricing\nPro is 4 a month'),
+        ], store: store);
+        final ai = await build(
+          media: NoteMediaReader(
+            blobs: blobs,
+            native: const PlatformMediaNative(),
+            cache: () async => Directory('${temp.path}/cache'),
+          ),
+        );
+
+        await ask(ai, 'what am i upto?');
+        expect(sentNotes('/ai/answer').map((note) => note['title']), [
+          'Whiteboard',
+          'Pricing',
+          'Your Kapy Notes',
+        ]);
+        expect(body('/ai/answer').containsKey('images'), isFalse);
+        expect(answerOf(ai).latest, 2);
+        expect(answerOf(ai).read.every((ref) => ref.media == null), isTrue);
+        expect(answerOf(ai).credits, isNull);
+
+        await ask(ai, 'What does the whiteboard show?');
+        expect(sentNotes('/ai/answer').map((note) => note['title']), [
+          'Whiteboard',
+        ]);
+        expect(body('/ai/answer')['images'], hasLength(1));
+        expect(answerOf(ai).latest, 0);
+        expect(answerOf(ai).credits, 2);
+        expect(
+          answerOf(ai).read.single.media,
+          const KapyMediaRead(pictures: 1),
+        );
+      });
+    });
 
     test('on this device, the same notes go, within its room', () async {
       final ai = await build(cloud: false);

@@ -410,7 +410,7 @@ void main() {
       List<KapyMention> mentions, {
       String? noteId = 'trip',
     }) async {
-      store.data['kapyAi.v1'] = {'cloudMediaConsent': true};
+      store.data['kapyAi.v1'] = {'cloudLatestConsent': true};
       final ai = await build(
         billing: await billingOn(pro: true),
         notes: [
@@ -552,7 +552,7 @@ void main() {
       String? onScreen,
       bool justOne = false,
     }) async {
-      store.data['kapyAi.v1'] = {'cloudMediaConsent': true};
+      store.data['kapyAi.v1'] = {'cloudLatestConsent': true};
       final ai = asked = await build(
         billing: await billingOn(pro: true),
         notes: [
@@ -651,7 +651,7 @@ void main() {
 
     Future<({KapyAiController ai, Map<String, Object?> body, _Media media})>
     ask(Object? credits) async {
-      store.data['kapyAi.v1'] = {'cloudMediaConsent': true};
+      store.data['kapyAi.v1'] = {'cloudLatestConsent': true};
       server = (request) => request.url.path.endsWith('/ai/usage')
           ? http.Response(jsonEncode(_usage), 200)
           : http.Response(
@@ -722,7 +722,7 @@ void main() {
     Future<({KapyAiController ai, Map<String, Object?> body})> ask({
       String? noteId,
     }) async {
-      store.data['kapyAi.v1'] = {'cloudMediaConsent': true};
+      store.data['kapyAi.v1'] = {'cloudLatestConsent': true};
       final ai = await build(billing: await billingOn(pro: true), notes: notes);
       await ai.ask('what do you think about these', noteId: noteId);
       final call = sent.lastWhere((r) => r.url.path.endsWith('/ai/answer'));
@@ -1660,7 +1660,7 @@ void main() {
 
     test('a Hidden note never reaches what a chat would send', () async {
       const secret = 'HIDDEN-SECRET-4410';
-      store.data['kapyAi.v1'] = {'cloudMediaConsent': true};
+      store.data['kapyAi.v1'] = {'cloudLatestConsent': true};
       final book = KapyChatBook(store);
       final ai = await build(
         billing: await billingOn(pro: true),
@@ -2586,6 +2586,7 @@ class _Media implements NoteMediaReader {
     required NotesStore store,
     required RetrievalBudget budget,
     required bool pictures,
+    Set<String> wordsOnly = const {},
   }) async {
     this.pictures.add(pictures);
     final first = notes.first;

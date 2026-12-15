@@ -26,7 +26,7 @@ class Retrieval {
     this.leftOver = 0,
     this.lookedFor,
     this.recent = false,
-    this.latest = 0,
+    this.latestIds = const {},
   });
 
   /// Whether the question also read the person's recent notes, since it
@@ -34,9 +34,13 @@ class Retrieval {
   /// then gets the last week's days and the open tasks too.
   final bool recent;
 
+  /// Which of [notes] are recent notes rather than ones that match. They
+  /// go as their words alone, with none of their pictures, videos or files.
+  final Set<String> latestIds;
+
   /// How many of [notes] are recent notes rather than ones that match:
   /// "Read your 8 latest notes", "Read 2 matching notes and your 6 latest".
-  final int latest;
+  int get latest => latestIds.length;
 
   /// The words a search looked for when no note held them or anything they
   /// mean, empty when the question had none; null when one did.
@@ -254,7 +258,7 @@ Retrieval retrieve({
       recent.add(read);
     }
   }
-  final ranked = lately ? [...recent, ...matched] : [...matched, ...recent];
+  final ranked = [...matched, ...recent];
   final read = _fit(
     results == null
         ? ranked
@@ -267,7 +271,10 @@ Retrieval retrieve({
     matching: matched.length,
     lookedFor: matched.isEmpty ? terms : null,
     recent: lately || weak,
-    latest: read.where((note) => recentIds.contains(note.id)).length,
+    latestIds: {
+      for (final note in read)
+        if (recentIds.contains(note.id)) note.id,
+    },
   );
 }
 
