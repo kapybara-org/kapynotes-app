@@ -199,6 +199,9 @@ Set<KapyFactTopic> kapyFactTopics(String question) => {
 /// tasks, folders, tags, titles, settings, shortcuts and [account] lines.
 /// Null when the question needs none of it.
 ///
+/// With [lately], the question asks what the person has been doing, or found
+/// nothing to read by its words: its days are the last week's.
+///
 /// Hidden Notes count only while [hiddenOpen]; otherwise nothing here says
 /// they exist. Nothing secret is in it: settings list no key, PIN or
 /// password.
@@ -210,6 +213,7 @@ String? kapyFacts({
   required int streak,
   bool hiddenOpen = false,
   List<String> account = const [],
+  bool lately = false,
 }) {
   if (topics.isEmpty) return null;
   final visible = library.list(place: McpPlace.notesAndArchive);
@@ -259,7 +263,7 @@ String? kapyFacts({
     ]);
   }
   if (topics.contains(KapyFactTopic.day)) {
-    final days = _daysIn(question, today);
+    final days = _daysIn(question, today, lately: lately);
     for (final day in days) {
       final on = [
         for (final note in all)
@@ -352,8 +356,9 @@ String _line(Note note, McpLibrary library) {
 }
 
 /// The days [question] names: today, yesterday and tomorrow, a weekday (the
-/// last one, or today), a date written out, or the last week's days.
-List<DateTime> _daysIn(String question, DateTime now) {
+/// last one, or today), a date written out, or the last week's days, as
+/// for a question about what the person has been doing [lately].
+List<DateTime> _daysIn(String question, DateTime now, {bool lately = false}) {
   final today = DateTime(now.year, now.month, now.day);
   final lower = question.toLowerCase();
   final days = <DateTime>{};
@@ -398,7 +403,8 @@ List<DateTime> _daysIn(String question, DateTime now) {
       days.add(date);
     }
   }
-  if (days.isEmpty && RegExp(r'\b(this|last) week\b').hasMatch(lower)) {
+  if (days.isEmpty &&
+      (lately || RegExp(r'\b(this|last) week\b').hasMatch(lower))) {
     final start = lower.contains('last week') ? 7 : 0;
     for (var back = start; back < start + 7; back++) {
       days.add(DateTime(today.year, today.month, today.day - back));

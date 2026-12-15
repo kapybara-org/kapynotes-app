@@ -174,6 +174,7 @@ Map<String, Object?> _messageToJson(KapyMessage message) => {
         },
     ],
   if (message.matching > 0) 'matching': message.matching,
+  if (message.latest > 0) 'latest': message.latest,
   if (message.model case final model?) 'model': model.toJson(),
   if (message.readTo case final readTo?) 'readTo': readTo.inMilliseconds,
   if (message.leftOut.isNotEmpty) 'leftOut': message.leftOut,
@@ -206,6 +207,7 @@ KapyMessage? _messageFromJson(Object? raw) {
           ),
     ],
     matching: matching is int ? matching : 0,
+    latest: raw['latest'] is int ? raw['latest'] as int : 0,
     model: KapyModel.fromJson(raw['model']),
     readTo: raw['readTo'] is int
         ? Duration(milliseconds: raw['readTo'] as int)

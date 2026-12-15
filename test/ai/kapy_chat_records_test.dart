@@ -36,6 +36,25 @@ void main() {
       expect(chatMessageOf(parts)!.text, 'Flights.');
     });
 
+    test('how many of the notes read were the recent ones goes with it, '
+        'and a record from before reads as none', () {
+      final message = KapyMessage(
+        id: '0195f0d0-bbbb-4ccc-8ddd-eeeeeeeeeeee',
+        role: KapyRole.assistant,
+        text: 'You shipped the beta.',
+        at: DateTime.utc(2026, 11, 17, 10),
+        latest: 6,
+        model: KapyModel.cloud,
+      );
+      final part = chatMessageParts(_chatId, message).single;
+      final again = ChatMessagePart.fromPayload(
+        jsonDecode(jsonEncode(part.toPayload())) as Map<String, Object?>,
+      )!;
+      expect(chatMessageOf([again])!.latest, 6);
+      final before = part.toPayload()..remove('latest');
+      expect(chatMessageOf([ChatMessagePart.fromPayload(before)!])!.latest, 0);
+    });
+
     test('an empty answer is still a part', () {
       final parts = chatMessageParts(_chatId, _message(''));
       expect(parts, hasLength(1));

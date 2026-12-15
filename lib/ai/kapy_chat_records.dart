@@ -175,6 +175,7 @@ class ChatMessagePart {
     this.at,
     this.read = const [],
     this.matching = 0,
+    this.latest = 0,
     this.model,
     this.readTo,
     this.leftOut = const [],
@@ -193,6 +194,7 @@ class ChatMessagePart {
   final int? at;
   final List<KapyNoteRef> read;
   final int matching;
+  final int latest;
   final KapyModel? model;
   final int? readTo;
   final List<String> leftOut;
@@ -226,6 +228,7 @@ class ChatMessagePart {
           },
       ],
     if (matching > 0) 'matching': matching,
+    if (latest > 0) 'latest': latest,
     if (model != null) 'model': model!.toJson(),
     if (readTo != null) 'readTo': readTo,
     if (leftOut.isNotEmpty) 'leftOut': leftOut,
@@ -289,6 +292,7 @@ class ChatMessagePart {
             ),
       ],
       matching: raw['matching'] is int ? raw['matching'] as int : 0,
+      latest: raw['latest'] is int ? raw['latest'] as int : 0,
       model: KapyModel.fromJson(raw['model']),
       readTo: raw['readTo'] is int ? raw['readTo'] as int : null,
       leftOut: leftOutOf(raw['leftOut']),
@@ -327,6 +331,7 @@ List<ChatMessagePart> chatMessageParts(String chatId, KapyMessage message) {
     at: message.at.millisecondsSinceEpoch,
     read: read,
     matching: message.matching,
+    latest: message.latest,
     model: message.model,
     readTo: message.readTo?.inMilliseconds,
     leftOut: message.leftOut.take(chatLeftOutMax).toList(),
@@ -420,6 +425,7 @@ KapyMessage? chatMessageOf(List<ChatMessagePart> parts) {
     at: DateTime.fromMillisecondsSinceEpoch(head.at!),
     read: head.read,
     matching: head.matching,
+    latest: head.latest,
     model: head.model,
     readTo: head.readTo == null ? null : Duration(milliseconds: head.readTo!),
     leftOut: head.leftOut,

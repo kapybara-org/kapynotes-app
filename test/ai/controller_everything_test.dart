@@ -187,6 +187,72 @@ void main() {
     });
   });
 
+  group('with nothing tagged, all the notes', () {
+    test('"what am i upto?" reads the last week’s notes and gets the days '
+        'and open tasks, and Hidden Notes stays out', () async {
+      store = MemoryStore();
+      notes = await notesWith([
+        noteJson('kyoto', 'Kyoto in April\nSuica card\n☐ Book the ryokan'),
+        noteJson('pricing', 'Pricing\nPro is 4 a month'),
+        noteJson(
+          'march',
+          'Lisbon\nTram 28',
+          updated: testNow.subtract(const Duration(days: 40)),
+        ),
+        noteJson('diary', 'Secret diary\nKyoto plans with Sam', hidden: true),
+      ], store: store);
+      final ai = await build();
+      await ask(ai, 'what am i upto?');
+      final sent = sentNotes('/ai/answer');
+      expect(sent.map((note) => note['title']), [
+        'Kyoto in April',
+        'Pricing',
+        'Your Kapy Notes',
+      ]);
+      final facts = sent.last['text']! as String;
+      expect(facts, contains('2026-11-17 (Tuesday):'));
+      expect(facts, contains('2026-11-11 (Wednesday):'));
+      expect(facts, contains('Tasks: 1 open, 0 done. Open ones:'));
+      expect(facts, contains('Book the ryokan'));
+      expect(jsonEncode(sent), isNot(contains('Secret diary')));
+      expect(answerOf(ai).leftOut, isEmpty);
+      expect(answerOf(ai).latest, 2);
+      expect(answerOf(ai).read.map((ref) => ref.noteId), ['kyoto', 'pricing']);
+    });
+
+    test(
+      'a question whose words no note holds reads the recent notes, the '
+      'last week\'s days and the open tasks, and the answer says so',
+      () async {
+        final ai = await build();
+        await ask(ai, 'What did the dentist say?');
+        final sent = sentNotes('/ai/answer');
+        expect(sent.map((note) => note['title']), [
+          'Kyoto in April',
+          'Pricing',
+          'Your Kapy Notes',
+        ]);
+        expect(sent.last['text'], contains('2026-11-11 (Wednesday):'));
+        expect(jsonEncode(sent), isNot(contains('Secret diary')));
+        expect(answerOf(ai).latest, 2);
+        expect(answerOf(ai).leftOut, [
+          'No note mentions “dentist”, so Kapy AI read your latest notes. Type '
+              '@ to pick others.',
+        ]);
+      },
+    );
+
+    test('on this device, the same notes go, within its room', () async {
+      final ai = await build(cloud: false);
+      await ask(ai, 'what am i upto?');
+      expect(device.asked.last.notes.map((note) => note.title), [
+        'Kyoto in April',
+        'Pricing',
+        'Your Kapy Notes',
+      ]);
+    });
+  });
+
   group('acting', () {
     test('Kapy AI Cloud is offered the actions, takes the ones it chose, and '
         'one Undo takes back everything', () async {

@@ -546,12 +546,13 @@ void main() {
   });
 
   group('when no note holds the question’s words', () {
+    late KapyAiController asked;
     Future<Map<String, Object?>> ask(
       String question, {
       String? onScreen,
     }) async {
       store.data['kapyAi.v1'] = {'cloudMediaConsent': true};
-      final ai = await build(
+      final ai = asked = await build(
         billing: await billingOn(pro: true),
         notes: [
           noteJson('standup', 'Standup\nShip the beta'),
@@ -565,14 +566,53 @@ void main() {
       return body;
     }
 
-    test('it reads nothing, not even the note on screen, and says what it '
-        'looked for', () async {
-      final body = await ask('What did the Dentist say?', onScreen: 'standup');
-      expect(body['notes'], isEmpty);
-      expect(body['leftOut'], [
-        'No note mentions “Dentist”. Type @ to pick the notes to ask about.',
-      ]);
-    });
+    test(
+      'it reads the latest notes instead, and says what it looked for',
+      () async {
+        final body = await ask(
+          'What did the Dentist say?',
+          onScreen: 'standup',
+        );
+        expect(
+          [
+            for (final note in body['notes']! as List)
+              (note as Map<String, Object?>)['title'],
+          ],
+          ['Standup', 'Groceries'],
+        );
+        expect(body['leftOut'], [
+          'No note mentions “Dentist”, so Kapy AI read your latest notes. Type '
+              '@ to pick others.',
+        ]);
+        expect(asked.current!.messages.last.latest, 2);
+        expect(asked.current!.messages.last.matching, 0);
+      },
+    );
+
+    test(
+      'Codex and Claude Code still read only the notes that match',
+      () async {
+        final ai = await build(
+          billing: await billingOn(pro: false),
+          notes: [
+            noteJson('standup', 'Standup\nShip the beta'),
+            noteJson('groceries', 'Groceries\nMilk'),
+          ],
+        );
+        ai.accounts;
+        await settle();
+        ai.pickModel(
+          ai.accounts
+              .firstWhere((account) => account.kind == KapyAccountKind.codex)
+              .models
+              .single,
+        );
+        await ai.ask('What did the Dentist say?');
+        await ai.proceed();
+        expect(codex.asked.single.notes, isEmpty);
+        expect(ai.current!.messages.last.latest, 0);
+      },
+    );
 
     test('the note on screen ranks first when it matches', () async {
       final body = await ask('What about the beta?', onScreen: 'standup');
@@ -588,10 +628,10 @@ void main() {
 
     test('a question of a place and a topic names its own words', () async {
       final body = await ask('How much is the Lisbon trip so far?');
-      expect(body['notes'], isEmpty);
+      expect(body['notes'], hasLength(2));
       expect(body['leftOut'], [
-        'No note mentions “Lisbon” or “trip”. Type @ to pick the notes to ask '
-            'about.',
+        'No note mentions “Lisbon” or “trip”, so Kapy AI read your latest '
+            'notes. Type @ to pick others.',
       ]);
     });
   });

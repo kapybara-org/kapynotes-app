@@ -54,6 +54,7 @@ KapyMessage _answer(
   KapyModel? model = FakeKapyAi.appleIntelligence,
   List<KapyNoteRef> read = const [],
   int matching = 0,
+  int latest = 0,
   List<String> leftOut = const [],
   int? credits,
 }) => KapyMessage(
@@ -63,6 +64,7 @@ KapyMessage _answer(
   at: _now,
   read: read,
   matching: matching,
+  latest: latest,
   model: model,
   leftOut: leftOut,
   credits: credits,
@@ -1237,6 +1239,49 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('kapy-ai-read-n1')));
       await tester.tap(find.byKey(const ValueKey('kapy-ai-read-gone')));
       expect(opened, ['n1']);
+    });
+
+    testWidgets('an answer that read the recent notes says so, and each '
+        'still opens', (tester) async {
+      KapyNoteRef ref(String id) =>
+          KapyNoteRef(noteId: id, title: id, edited: DateTime(2026, 11, 16));
+      for (final (refs, matching, latest, heading) in [
+        (['n1', 'n2', 'n3'], 0, 3, 'Read your 3 latest notes'),
+        (['n1'], 0, 1, 'Read your latest note'),
+        (['n1', 'n2', 'n3'], 1, 2, 'Read 1 matching note and your 2 latest'),
+        (
+          ['n1', 'n2', 'n3'],
+          4,
+          1,
+          'Read 2 matching notes and your latest note',
+        ),
+      ]) {
+        final opened = <String>[];
+        final ai = FakeKapyAi()
+          ..set(
+            current: _chat(
+              'c1',
+              'Lately',
+              messages: [
+                _question('what am i upto?'),
+                _answer(
+                  'You shipped the beta.',
+                  read: [for (final id in refs) ref(id)],
+                  matching: matching,
+                  latest: latest,
+                ),
+              ],
+            ),
+          );
+        final controller = KapyAiPanelController()..open();
+        addTearDown(controller.dispose);
+        await tester.pumpWidget(
+          _harness(_panel(ai, controller, onOpenNote: opened.add)),
+        );
+        expect(find.text(heading), findsOneWidget, reason: heading);
+        await tester.tap(find.byKey(const ValueKey('kapy-ai-read-n1')));
+        expect(opened, ['n1']);
+      }
     });
 
     testWidgets('an answer about the chip’s note says it read that note, and '

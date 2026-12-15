@@ -1219,7 +1219,9 @@ class _VersionsState extends State<_Versions> {
 /// In a chat about a period, it says the period too: "Read 3 of the 14 notes
 /// from 17–23 Nov" where the answer could read any of them, and "Read 12 of
 /// the 31 matching notes from November" where its words narrowed them. An
-/// answer that searched nothing read the note it was asked about.
+/// answer that searched nothing read the note it was asked about. One that
+/// also read the person's recent notes says so: "Read your 8 latest notes",
+/// "Read 2 matching notes and your 6 latest".
 class _NotesRead extends StatelessWidget {
   const _NotesRead({
     required this.message,
@@ -1249,7 +1251,16 @@ class _NotesRead extends StatelessWidget {
     final narrowed = period == null || (total != null && matching < total);
     final kind = narrowed ? 'matching note' : 'note';
     final from = period == null ? '' : ' from ${period.label}';
-    final heading = period == null && message.matching == 0
+    final latest = message.latest;
+    final found = read - latest;
+    final heading = latest > 0
+        ? (found <= 0
+              ? (read == 1
+                    ? 'Read your latest note'
+                    : 'Read your $read latest notes')
+              : 'Read ${found == 1 ? '1 matching note' : '$found matching notes'} '
+                    '${latest == 1 ? 'and your latest note' : 'and your $latest latest'}')
+        : period == null && message.matching == 0
         ? (read == 1
               ? 'Read the note you asked about'
               : 'Read the $read notes you asked about')

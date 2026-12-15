@@ -72,6 +72,7 @@ void main() {
             ),
           ],
           matching: 4,
+          latest: 3,
           model: apple,
         ),
       ],
@@ -80,6 +81,7 @@ void main() {
     expect(chatToJson(back), chatToJson(chat));
     expect(back.messages.last.read.single.noteId, 'n1');
     expect(back.messages.last.matching, 4);
+    expect(back.messages.last.latest, 3);
   });
 
   test(
