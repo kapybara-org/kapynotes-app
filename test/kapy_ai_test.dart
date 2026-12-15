@@ -3169,6 +3169,53 @@ void main() {
       );
     }
 
+    FakeKapyAi withLatest() =>
+        FakeKapyAi(
+          pro: true,
+          usage: CloudUsage(
+            remaining: 412,
+            limit: 500,
+            resetsAt: DateTime(2026, 12),
+          ),
+        )..set(
+          model: KapyModel.cloud,
+          current: _chat(
+            'c1',
+            'Dentist',
+            messages: [
+              _question('What did the dentist say?'),
+              _answer(
+                'None of your notes this week mention the dentist. You have '
+                'a few open tasks: book the Lisbon hotel and pay the '
+                'electricity bill by 20 Nov.',
+                model: KapyModel.cloud,
+                latest: 3,
+                leftOut: const [
+                  'No note mentions “dentist”, so Kapy AI read your latest '
+                      'notes. Type @ to pick others.',
+                ],
+                read: [
+                  KapyNoteRef(
+                    noteId: 'n1',
+                    title: 'Trip budget',
+                    edited: DateTime(2026, 11, 16),
+                  ),
+                  KapyNoteRef(
+                    noteId: 'n2',
+                    title: 'Lisbon flights',
+                    edited: DateTime(2026, 11, 14),
+                  ),
+                  KapyNoteRef(
+                    noteId: 'n3',
+                    title: 'Packing list',
+                    edited: DateTime(2026, 11, 12),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        );
+
     FakeKapyAi withAnswer({bool pro = true, bool media = false}) =>
         FakeKapyAi(
             pro: pro,
@@ -3244,6 +3291,16 @@ void main() {
           tester,
           'panel_answer_$suffix',
           panelFor(withAnswer(), noteId: 'n1'),
+          brightness: brightness,
+        );
+      });
+
+      testWidgets('an answer from the latest notes, when no note matched, '
+          '$suffix', (tester) async {
+        await shoot(
+          tester,
+          'panel_latest_$suffix',
+          panelFor(withLatest()),
           brightness: brightness,
         );
       });
