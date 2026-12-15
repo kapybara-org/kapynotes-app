@@ -1802,16 +1802,18 @@ class KapyAiNotice extends StatelessWidget {
           switch (account) {
             KapyAccountKind.codex =>
               'Your question and the notes it reads leave this $word through '
-                  'Codex, under your ChatGPT plan. Hidden notes never do. '
-                  'Turn this off in Settings › Voice & AI.',
+                  'Codex, under your ChatGPT plan. Hidden notes are used only '
+                  'while Hidden Notes is open. Turn this off in Settings › '
+                  'Voice & AI.',
             KapyAccountKind.claudeCode =>
               'Your question and the notes it reads leave this $word through '
-                  'Claude Code. Hidden notes never do. Turn this off in '
-                  'Settings › Voice & AI.',
+                  'Claude Code. Hidden notes are used only while Hidden Notes '
+                  'is open. Turn this off in Settings › Voice & AI.',
             KapyAccountKind.openRouter =>
               'Your question and the notes it reads, with their pictures and '
-                  'files, leave this $word through your key. Hidden notes '
-                  'never do. Turn this off in Settings › Voice & AI.',
+                  'files, leave this $word through your key. Hidden notes are '
+                  'used only while Hidden Notes is open. Turn this off in '
+                  'Settings › Voice & AI.',
           },
           ?remembered,
           'Kapy AI can change the note you’re in when you ask it to. You can '

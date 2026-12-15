@@ -1884,6 +1884,13 @@ void main() {
         ),
         findsOneWidget,
       );
+      expect(
+        find.textContaining(
+          'Hidden notes are used only while Hidden Notes is open.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.textContaining('Hidden notes never do'), findsNothing);
       await tester.tap(find.text('Go ahead'));
       expect(ai.calls, ['proceed']);
     });
@@ -1896,6 +1903,13 @@ void main() {
       expect(find.text('Leaves this Mac'), findsOneWidget);
       expect(find.textContaining('through Claude Code'), findsOneWidget);
       expect(find.textContaining('Anthropic'), findsNothing);
+      expect(
+        find.textContaining(
+          'Hidden notes are used only while Hidden Notes is open.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.textContaining('Hidden notes never do'), findsNothing);
     });
 
     testWidgets('a key’s first use does not name a provider', (tester) async {
@@ -1910,6 +1924,13 @@ void main() {
       expect(find.textContaining('through your key'), findsOneWidget);
       expect(find.textContaining('OpenRouter'), findsNothing);
       expect(find.textContaining('Google'), findsNothing);
+      expect(
+        find.textContaining(
+          'Hidden notes are used only while Hidden Notes is open.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.textContaining('Hidden notes never do'), findsNothing);
     });
 
     testWidgets('Pick another opens the picker', (tester) async {
