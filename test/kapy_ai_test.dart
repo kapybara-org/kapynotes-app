@@ -1832,8 +1832,8 @@ void main() {
       );
       expect(
         find.textContaining(
-          'If no note matches, or you ask what you’ve been up to, it also '
-          'sends the words you typed in your latest notes',
+          'If no note matches well, or you ask what you’ve been up to, it '
+          'also sends the words you typed in your latest notes',
         ),
         findsOneWidget,
       );

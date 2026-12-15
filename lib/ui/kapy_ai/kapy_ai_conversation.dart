@@ -1774,7 +1774,7 @@ class KapyAiNotice extends StatelessWidget {
                 'Kapy AI sends your question and the notes that match it, '
                     'with their pictures, videos and files, through Kapy '
                     'cloud, where an AI service answers it. If no note '
-                    'matches, or you ask what you’ve been up to, it also '
+                    'matches well, or you ask what you’ve been up to, it also '
                     'sends the words you typed in your latest notes and a '
                     'short list of the past week’s note titles and open '
                     'tasks. Kapy keeps nothing, and it is never used to '
