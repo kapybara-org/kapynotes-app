@@ -12,6 +12,7 @@ import '../ai/kapy_memory.dart';
 import '../audio/live_text.dart';
 import '../audio/noise_removals.dart';
 import '../calc/format.dart';
+import '../calc/unit_registry.dart';
 import '../core/appearance.dart';
 import '../core/desktop_integration.dart';
 import '../core/device_memory.dart';

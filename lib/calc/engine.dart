@@ -316,7 +316,10 @@ class CalcEngine {
     String body, {
     bool titled = false,
   }) {
-    final scope = CalcScope(plainCurrency: _plainCurrency);
+    final scope = CalcScope(
+      plainCurrency: _plainCurrency,
+      rupees: registry.currency('INR'),
+    );
     final evaluator = Evaluator(
       registry: registry,
       scope: scope,
@@ -363,6 +366,7 @@ class CalcEngine {
             isVariable: scope.defines,
           ),
           counts: evaluated.counts,
+          inRupees: _inLakhs(pass.lines[i]),
         );
       }
     }
@@ -409,8 +413,9 @@ class CalcEngine {
       final result = results[line]!;
       results[line] = result._copy(count: result.count, shows: false);
     }
-    // A plain number in a total of money is in the default currency, so it
-    // shows as that, as the note's other amounts show theirs. A line that
+    // A plain number in a total of money is in the default currency, and
+    // one in lakh or crore in rupees, so it shows as that, as the note's
+    // other amounts show theirs. A line that
     // gives a name its value with `=`, works from a name, or works something
     // out with no label is in the units its own values are in: `x * 2` under
     // `x = 10` is 20, and `20% of 300` is 60.
@@ -423,7 +428,11 @@ class CalcEngine {
         }
         if (result.value case NumberValue(:final value, :final decimals)) {
           results[entry.line] = result._as(
-            QuantityValue(value, home, decimals),
+            QuantityValue(
+              value,
+              entry.inRupees ? scope.rupees ?? home : home,
+              decimals,
+            ),
           );
         }
       }
@@ -461,6 +470,23 @@ class CalcEngine {
       grouping: grouping,
     );
   }
+
+  /// Whether [line] writes its amount in lakh or crore, which only rupees
+  /// are counted in.
+  static bool _inLakhs(String line) => Lexer(line).tokenize().any(
+    (token) =>
+        token.type == TokenType.identifier &&
+        _rupeeScales.contains(token.text.toLowerCase()),
+  );
+
+  static const _rupeeScales = {
+    'lakh',
+    'lakhs',
+    'lac',
+    'lacs',
+    'crore',
+    'crores',
+  };
 
   /// Whether [line] scales a number with a word, as `1.5 crore` and
   /// `5 lakh INR` do, or writes its amount in words, as `ten thousand
@@ -621,9 +647,7 @@ class CalcEngine {
   ) {
     final prepared = _prepare(rawLine, scope);
     if (prepared == null) return null;
-    final source =
-        Phrases.spoken(prepared, plainCurrency: _plainCurrency != null) ??
-        prepared;
+    final source = Phrases.spoken(prepared) ?? prepared;
 
     final whole = _evaluateExpression(source, index, evaluator, scope);
     if (whole != null) {
