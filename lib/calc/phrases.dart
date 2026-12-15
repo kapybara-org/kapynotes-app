@@ -392,10 +392,10 @@ class Phrases {
   );
 
   /// [text] with its spoken amounts written as ordinary ones, '15 dollars and
-  /// 20 cents' as '15.2 usd', or null where it holds none. With
-  /// [plainCurrency], a plain number has a currency, which a scaled amount
-  /// converted as '2 lakh in usd' is left in.
-  static String? spoken(String source, {bool plainCurrency = false}) {
+  /// 20 cents' as '15.2 usd', or null where it holds none. A scaled amount
+  /// converted as '2 lakh in usd' is in rupees, the only currency counted in
+  /// lakh and crore.
+  static String? spoken(String source) {
     final text = _decomposed(source);
     var written = text.replaceAllMapped(_spelled, (m) {
       final read = _spelledValue(text, m);
@@ -425,7 +425,7 @@ class Phrases {
       }
       final scale = _scales[m.group(2)!.toLowerCase()]!;
       final amount = double.parse(m.group(1)!) * scale;
-      return plainCurrency ? '$amount in $target' : '$amount inr in $target';
+      return '$amount inr in $target';
     });
     written = written.replaceAllMapped(_compoundAmount, (m) {
       final code = _majors[m.group(2)!.toLowerCase()]!;

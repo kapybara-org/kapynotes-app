@@ -1177,8 +1177,8 @@ void main() {
     });
   });
 
-  // KAP-828: a plain number, lakh and crore included, is in the default
-  // currency, the device region's, and the total is shown in it.
+  // KAP-828: a plain number is in the default currency, the device region's,
+  // and the total is shown in it. KAP-889: one in lakh or crore is in rupees.
   group('a plain number in the default currency', () {
     CalcEngine inr() => CalcEngine(ratesPerUsd: _rates, defaultCurrency: 'INR');
     String? say(CalcEngine engine, String body, [int line = 0]) =>
@@ -1199,10 +1199,14 @@ void main() {
       );
     });
 
-    test('a scaled amount is in the default currency wherever that is', () {
+    test('a scaled amount converted is in rupees wherever the device is', () {
       final usd = CalcEngine(ratesPerUsd: _rates, defaultCurrency: 'USD');
-      expect(say(usd, '2 lakh in eur'), '100,000.00 EUR');
+      expect(say(usd, '2 lakh in eur'), '1,250.00 EUR');
+      expect(say(usd, '2 lakh in usd'), '2,500.00 USD');
+      expect(say(usd, '1.5 crore to usd'), '187,500.00 USD');
+      expect(say(usd, '₹100\n2 lakh in usd', 1), '2,500.00 USD');
       expect(say(usd, '500 in eur'), '250.00 EUR');
+      expect(say(usd, '2 lakh'), '200,000');
     });
 
     test('a total that mixes currencies is in the default currency, other '

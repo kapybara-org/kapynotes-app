@@ -647,9 +647,7 @@ class CalcEngine {
   ) {
     final prepared = _prepare(rawLine, scope);
     if (prepared == null) return null;
-    final source =
-        Phrases.spoken(prepared, plainCurrency: _plainCurrency != null) ??
-        prepared;
+    final source = Phrases.spoken(prepared) ?? prepared;
 
     final whole = _evaluateExpression(source, index, evaluator, scope);
     if (whole != null) {
