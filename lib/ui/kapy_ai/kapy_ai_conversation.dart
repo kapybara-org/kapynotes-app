@@ -106,17 +106,20 @@ class KapyAiEmpty extends StatelessWidget {
               ),
               const SizedBox(height: 24),
               Row(
-                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  KapyIcon(
-                    KapyIcons.lockRounded,
-                    size: 13,
-                    color: palette.textTertiary,
+                  Padding(
+                    padding: const EdgeInsets.only(top: 1.5),
+                    child: KapyIcon(
+                      KapyIcons.lockRounded,
+                      size: 13,
+                      color: palette.textTertiary,
+                    ),
                   ),
                   const SizedBox(width: 6),
                   Flexible(
                     child: Text(
-                      'Hidden notes are used only while Hidden Notes is open',
+                      'Hidden notes are used only while unlocked',
                       style: kapyText(12, 16, palette.textTertiary),
                     ),
                   ),
@@ -1804,16 +1807,16 @@ class KapyAiNotice extends StatelessWidget {
               'Your question and the notes it reads leave this $word through '
                   'Codex, under your ChatGPT plan. Hidden notes are used only '
                   'while Hidden Notes is open. Turn this off in Settings › '
-                  'Voice & AI.',
+                  'Kapy AI.',
             KapyAccountKind.claudeCode =>
               'Your question and the notes it reads leave this $word through '
                   'Claude Code. Hidden notes are used only while Hidden Notes '
-                  'is open. Turn this off in Settings › Voice & AI.',
+                  'is open. Turn this off in Settings › Kapy AI.',
             KapyAccountKind.openRouter =>
               'Your question and the notes it reads, with their pictures and '
                   'files, leave this $word through your key. Hidden notes are '
                   'used only while Hidden Notes is open. Turn this off in '
-                  'Settings › Voice & AI.',
+                  'Settings › Kapy AI.',
           },
           ?remembered,
           'Kapy AI can change the note you’re in when you ask it to. You can '

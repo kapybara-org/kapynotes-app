@@ -1885,6 +1885,11 @@ void main() {
         findsOneWidget,
       );
       expect(
+        find.textContaining('Turn this off in Settings › Kapy AI.'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('Voice & AI'), findsNothing);
+      expect(
         find.textContaining(
           'Hidden notes are used only while Hidden Notes is open.',
         ),
@@ -3144,7 +3149,7 @@ void main() {
       await tester.tap(find.text('Two'));
       expect(asked, 'Two');
       expect(
-        find.text('Hidden notes are used only while Hidden Notes is open'),
+        find.text('Hidden notes are used only while unlocked'),
         findsOneWidget,
       );
       expect(find.text('Hidden notes are never used'), findsNothing);
