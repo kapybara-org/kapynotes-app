@@ -5083,6 +5083,57 @@ void main() {
     expect(shortcuts.bindingFor(ShortcutAction.importNotes), isNotNull);
   });
 
+  // KAP-887: Shortcuts' own search finds a shortcut by what its row shows,
+  // so Not set lists every shortcut with no keys.
+  testWidgets('Shortcuts\' search lists every shortcut that says Not set', (
+    tester,
+  ) async {
+    await pumpApp(tester, size: LayoutPrefs.defaultWindowSize);
+    await openSettings(tester, section: SettingsSection.shortcuts);
+    final unset = [
+      for (final action in ShortcutAction.values)
+        if (shortcuts.bindingFor(action) == null &&
+            find
+                .byKey(ValueKey('shortcut-row-${action.name}'))
+                .evaluate()
+                .isNotEmpty)
+          action,
+    ];
+    expect(
+      unset,
+      containsAll([ShortcutAction.importNotes, ShortcutAction.exportNote]),
+    );
+    for (final query in ['Not set', 'not set', 'set', 'Not']) {
+      await tester.enterText(
+        find.byKey(const ValueKey('shortcut-filter')),
+        query,
+      );
+      await tester.pumpAndSettle();
+      for (final action in unset) {
+        expect(
+          find.byKey(ValueKey('shortcut-row-${action.name}')),
+          findsOneWidget,
+          reason: '$query: ${action.name}',
+        );
+      }
+      expect(
+        find.textContaining('No shortcut is called'),
+        findsNothing,
+        reason: query,
+      );
+    }
+    await tester.enterText(
+      find.byKey(const ValueKey('shortcut-filter')),
+      'Not set',
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('shortcut-row-toggleResults')),
+      findsNothing,
+      reason: 'a shortcut with keys is not Not set',
+    );
+  });
+
   testWidgets('a shortcut can be removed, and then answers nothing', (
     tester,
   ) async {
@@ -21405,6 +21456,42 @@ void main() {
         },
       );
     }
+  }
+
+  // KAP-887: the mark on an amount the note can't read has nothing to copy,
+  // so a click or a tap on it names the word it couldn't read instead.
+  for (final (platform, size) in [
+    (TargetPlatform.linux, const Size(1100, 760)),
+    (TargetPlatform.iOS, const Size(393, 852)),
+  ]) {
+    testWidgets('on ${platform.name}, the ? on an amount it can\'t read copies '
+        'nothing and names the word', (tester) async {
+      AppPlatform.debugTargetPlatformOverride = platform;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      final copied = <String>[];
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'Clipboard.setData') {
+          copied.add((call.arguments as Map)['text'] as String);
+        }
+        return null;
+      });
+      addTearDown(
+        () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+      );
+      await notes.load();
+      notes.create(body: 'Costs\nblah thousand');
+      await pumpApp(tester, size: size);
+      final mark = find.widgetWithText(ResultChip, '?');
+      expect(mark, findsOneWidget);
+      await tester.tap(mark);
+      await tester.pump();
+      expect(copied, isEmpty);
+      expect(find.text('Can’t read “blah” as a number'), findsOneWidget);
+      expect(find.textContaining('Copied'), findsNothing);
+      await tester.pump(const Duration(seconds: 10));
+      await tester.pumpAndSettle();
+    });
   }
 
   for (final platform in [TargetPlatform.iOS, TargetPlatform.android]) {

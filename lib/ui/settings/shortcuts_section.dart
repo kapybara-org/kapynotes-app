@@ -1,5 +1,8 @@
 part of '../settings_dialog.dart';
 
+/// What a shortcut with no keys shows, and what finds it in the search.
+const _notSet = 'Not set';
+
 extension _ShortcutsSection on _SettingsDialogState {
   static String _count(int count, String one) => switch (count) {
     0 => 'No ${one}s',
@@ -20,7 +23,9 @@ extension _ShortcutsSection on _SettingsDialogState {
         (action != ShortcutAction.openCamera || AppPlatform.hasDesktopCamera) &&
         (filter.isEmpty ||
             _shortcutLabel(action).toLowerCase().contains(filter) ||
-            _keys(action).toLowerCase() == filter);
+            _keys(action).toLowerCase() == filter ||
+            (widget.shortcuts.bindingFor(action) == null &&
+                _notSet.toLowerCase().contains(filter)));
     final systemShortcuts =
         widget.desktopIntegration?.systemShortcutsSupported ?? true;
     return [
@@ -99,7 +104,7 @@ extension _ShortcutsSection on _SettingsDialogState {
         ...?binding?.modifierWords,
         ?alias?.keycapLabel,
       ],
-      value: binding?.keycapLabel ?? 'Not set',
+      value: binding?.keycapLabel ?? _notSet,
       reset: changed ? reset : null,
       row: _ShortcutRow(
         action: action,
@@ -346,7 +351,7 @@ class _Keycap extends StatelessWidget {
     }
     if (keys.isEmpty) {
       return Text(
-        'Not set',
+        _notSet,
         style: chromeStyle(
           size: SettingsMetrics.titleSize,
           line: SettingsMetrics.titleLine,

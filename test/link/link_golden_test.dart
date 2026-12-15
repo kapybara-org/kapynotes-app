@@ -144,7 +144,7 @@ void main() {
           brightness: brightness,
         );
         await tester.pumpAndSettle();
-        await tester.tap(find.byKey(const ValueKey('onboarding-have-account')));
+        await tester.tap(find.byKey(const ValueKey('onboarding-sign-in')));
         await tester.pumpAndSettle();
         await expectLater(
           shot,

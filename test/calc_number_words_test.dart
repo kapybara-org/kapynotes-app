@@ -125,6 +125,26 @@ void main() {
       expect(total.results[2]!.count?.text, contains('line 1'));
     });
 
+    // KAP-887: the mark names the one word it couldn't read.
+    test('a marked amount knows the word it could not read', () {
+      final engine = CalcEngine(ratesPerUsd: _rates);
+      for (final (body, word) in [
+        ('blah thousand', 'blah'),
+        ('Blah Thousand', 'Blah'),
+        ('blah thousand five hundred', 'blah'),
+        ('pachpan thousand rupees', 'pachpan'),
+        ('rent pachpan hazaar rupaye', 'pachpan'),
+      ]) {
+        final line = engine.evaluateDocumentWithSummary(body).results[0]!;
+        expect(line.text, startsWith('?'), reason: body);
+        expect(line.unread, word, reason: body);
+      }
+      expect(
+        engine.evaluateDocumentWithSummary('5 thousand').results[0]?.unread,
+        isNull,
+      );
+    });
+
     // KAP-885: a line of just a word and a scale, as '3 thousand' is with a
     // figure, is marked where the word makes no number.
     test('marks a word before a scale on a line of its own', () {
