@@ -3826,6 +3826,43 @@ void main() {
     expect(notesToggleWithLabel('Show notes'), findsOneWidget);
   });
 
+  // KAP-889: on a fresh profile in a US region, a note of rupees totals in
+  // rupees, with its plain lines counted in them.
+  testWidgets('a note of rupees totals in rupees on a device set to the US', (
+    tester,
+  ) async {
+    store.data['rates.v1'] = RateSnapshot(
+      base: 'USD',
+      date: '15 Dec 2026',
+      fetchedAt: DateTime(2026, 12, 15, 12),
+      rates: const {'INR': 92.06},
+      provider: RateProvider.frankfurter,
+    ).toJson();
+    prefs = LayoutPrefs(
+      store,
+      locale: () => const Locale('en', 'US'),
+      region: () async => 'US',
+    );
+    await pumpApp(tester);
+    expect(prefs.defaultCurrency, 'USD');
+    await tester.tap(emptyStateNewNote());
+    await tester.pumpAndSettle();
+
+    await tester.enterNote(
+      'Rupees\n5 lakh rupees\ntwo thousand rupees\n20% of 300\nx = 4\n'
+      'x * 2\n3 pm',
+    );
+    await tester.pumpAndSettle();
+    expect(
+      tester
+          .widget<Text>(find.byKey(const ValueKey('note-total')))
+          .textSpan!
+          .toPlainText()
+          .replaceAll('\u00A0', ' '),
+      'Total: 502,068.00 INR',
+    );
+  });
+
   testWidgets('types into a note, calculates, and derives its title', (
     tester,
   ) async {

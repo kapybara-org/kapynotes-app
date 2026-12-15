@@ -16,13 +16,17 @@ import 'value.dart';
 /// line read and what it changed. [reuse] then tells whether the same text
 /// would do exactly the same again in another scope, and if so does it.
 class CalcScope {
-  CalcScope({this.plainCurrency});
+  CalcScope({this.plainCurrency, this.rupees});
 
   /// The currency a plain number is in, where one is known: a total that
-  /// mixes currencies, or plain numbers with money, is shown in it, the rest
-  /// converted, and `500 in usd` converts 500 of it. A total all in one
-  /// currency stays in that one.
+  /// mixes currencies is shown in it, the rest converted, and `500 in usd`
+  /// converts 500 of it. A total all in one currency stays in that one, and
+  /// its plain numbers are in it too; see [plainIn].
   final Unit? plainCurrency;
+
+  /// Rupees, which a plain amount written in lakh or crore is in wherever a
+  /// plain amount takes a currency, as `flat 45 lakh` beside dollars.
+  final Unit? rupees;
 
   final Map<String, CalcValue> _variables = {};
   CalcValue? _prev;
@@ -47,6 +51,10 @@ class CalcScope {
   int _bareCount = 0;
   CalcValue? _plainSum;
   int _plainCount = 0;
+
+  /// The plain amounts written in lakh or crore, apart from [_plainSum]: in
+  /// a total of money they are [rupees].
+  CalcValue? _rupeeSum;
 
   /// The currencies of the amounts in [_unitSum], by symbol.
   final Set<String> _currencies = {};
@@ -144,13 +152,40 @@ class CalcScope {
     final sum = _unitSum;
     if (sum == null) return _bareSum;
     if (!_inMoney) return sum;
-    // All in one currency, the total stays in it. Mixed, or with plain
-    // numbers beside it, it is in the default currency, which the plain
-    // numbers are in.
+    // All in one currency, the total stays in it, and so do the plain
+    // numbers beside it. Mixed, it is in the default currency, which the
+    // plain numbers are then in.
     final home = plainCurrency;
-    final mixed = _plainSum != null || _currencies.length > 1;
-    final money = home == null || !mixed ? sum : Arith.convert(sum, home);
-    return _plainSum == null ? money : Arith.add(money, _plainSum!);
+    final mixed = _moneyIn.length > 1;
+    var money = home == null || !mixed ? sum : Arith.convert(sum, home);
+    if (_plainSum case final plain?) money = Arith.add(money, plain);
+    if (_rupeeSum case final plain?) {
+      final inRupees = Arith.add(QuantityValue(0, rupees!), plain);
+      money = Arith.add(
+        money,
+        home == null || !mixed ? inRupees : Arith.convert(inRupees, home),
+      );
+    }
+    return money;
+  }
+
+  /// The currencies a total of money holds: its amounts', and rupees where
+  /// a plain amount was written in lakh or crore.
+  Set<String> get _moneyIn => {
+    ..._currencies,
+    if (_rupeeSum != null) rupees!.format(),
+  };
+
+  /// The currency the note's plain numbers count in: the one its amounts of
+  /// money all share, as rupees in a note of rupees whatever the device's
+  /// region, else [plainCurrency].
+  Unit? get plainIn {
+    if (_stale) _addUp();
+    return switch (_unitSum) {
+      QuantityValue(:final unit) when unit.isCurrency && _moneyIn.length == 1 =>
+        unit,
+      _ => plainCurrency,
+    };
   }
 
   int get _totalCount {
@@ -201,6 +236,7 @@ class CalcScope {
     CalcValue value,
     Contribution claim, {
     bool counts = false,
+    bool inRupees = false,
   }) {
     _prev = value;
     if (claim.skipped case final reason?) _skipped[line] = CountNote(reason);
@@ -230,7 +266,13 @@ class CalcScope {
     final amount = claim.amount;
     final entry = amount == null
         ? null
-        : CountedAmount(line, amount, name, counts: counts);
+        : CountedAmount(
+            line,
+            amount,
+            name,
+            counts: counts,
+            inRupees: inRupees && amount is! QuantityValue,
+          );
     if (entry != null) {
       _entries.add(entry);
       if (!_stale) _join(entry);
@@ -277,6 +319,7 @@ class CalcScope {
     _bareCount = 0;
     _plainSum = null;
     _plainCount = 0;
+    _rupeeSum = null;
     _currencies.clear();
     // Money first: the total is in the first currency amount, and only a
     // note with no money totals in the first unit it has.
@@ -309,7 +352,15 @@ class CalcScope {
       _bareSum = _bareSum == null ? amount : Arith.add(_bareSum!, amount);
       _bareCount++;
       if (!entry.counts) {
-        _plainSum = _plainSum == null ? amount : Arith.add(_plainSum!, amount);
+        if (entry.inRupees && rupees != null) {
+          _rupeeSum = _rupeeSum == null
+              ? amount
+              : Arith.add(_rupeeSum!, amount);
+        } else {
+          _plainSum = _plainSum == null
+              ? amount
+              : Arith.add(_plainSum!, amount);
+        }
         _plainCount++;
       }
       return;

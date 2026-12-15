@@ -43,7 +43,17 @@ class CountedAmount {
   /// Why the amount is no longer in the total, once it is not.
   CountNote? note;
 
-  CountedAmount(this.line, this.amount, this.name, {this.counts = false});
+  /// Whether a plain amount was written in lakh or crore, so that it is
+  /// rupees wherever a plain amount takes a currency.
+  final bool inRupees;
+
+  CountedAmount(
+    this.line,
+    this.amount,
+    this.name, {
+    this.counts = false,
+    this.inRupees = false,
+  });
 }
 
 /// What one line adds to the note's total, worked out from what the line
