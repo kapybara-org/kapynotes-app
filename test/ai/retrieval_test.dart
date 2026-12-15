@@ -566,6 +566,17 @@ void main() {
       expect(result.matching, 0);
     });
 
+    test('so does "kya chal raha hai?", with no Hinglish word left to look '
+        'for', () async {
+      final result = ask(await notebook(), 'kya chal raha hai?');
+      expect(result.notes.map((note) => note.id), [
+        'today',
+        'monday',
+        'archived',
+      ]);
+      expect(result.lookedFor, isEmpty);
+    });
+
     test('so does an activity question that names a note, the recent notes '
         'first and then the one it names', () async {
       final result = ask(

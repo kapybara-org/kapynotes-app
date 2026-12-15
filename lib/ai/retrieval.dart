@@ -588,8 +588,9 @@ final RegExp _edges = RegExp(r"^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$", unicode: true);
 final RegExp _possessive = RegExp(r"['’]s$");
 final RegExp _whitespace = RegExp(r'\s+');
 
-/// English words that say nothing about which note is meant, and the words
-/// a question to a notes app is made of ("find", "notes", "summarise").
+/// English words that say nothing about which note is meant, the words a
+/// question to a notes app is made of ("find", "notes", "summarise"), and
+/// Hinglish's own ("kya", "hai", "raha").
 final Set<String> _stopWords =
     ('about above after again all also am an and any are as at be '
             'because been before being below between both but by can could did '
@@ -602,6 +603,8 @@ final Set<String> _stopWords =
             'there these they thing things this those through to too under '
             'until up us very was we were what when where which while who whom '
             'why will with would wrote write written you your yours anything '
-            'something summarise summarize summary still yet already')
+            'something summarise summarize summary still yet already '
+            'hai hain kya ka ki ke ko mein se aur bhi toh tha thi raha rahi '
+            'rahe hoon hun kuch mera meri mere')
         .split(' ')
         .toSet();
