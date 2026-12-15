@@ -1769,10 +1769,13 @@ class KapyAiNotice extends StatelessWidget {
                 ?remembered,
               ]
             : [
-                'Kapy AI sends your question and only the notes that match '
-                    'it, with their pictures, videos and files, through Kapy '
-                    'cloud, where an AI service answers it. Kapy keeps '
-                    'nothing, and it is never used to train AI.',
+                'Kapy AI sends your question and the notes that match it '
+                    'through Kapy cloud, where an AI service answers it. If '
+                    'no note matches, or you ask what you’ve been up to, it '
+                    'also sends your latest notes and a short list of the '
+                    'past week’s note titles and open tasks. Pictures, '
+                    'videos and files in those notes go with them. Kapy '
+                    'keeps nothing, and it is never used to train AI.',
                 ?remembered,
                 'Questions with pictures or videos can take more than 1 '
                     'credit.',

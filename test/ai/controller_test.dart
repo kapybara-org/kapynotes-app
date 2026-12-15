@@ -550,13 +550,14 @@ void main() {
     Future<Map<String, Object?>> ask(
       String question, {
       String? onScreen,
+      bool justOne = false,
     }) async {
       store.data['kapyAi.v1'] = {'cloudMediaConsent': true};
       final ai = asked = await build(
         billing: await billingOn(pro: true),
         notes: [
           noteJson('standup', 'Standup\nShip the beta'),
-          noteJson('groceries', 'Groceries\nMilk'),
+          if (!justOne) noteJson('groceries', 'Groceries\nMilk'),
         ],
       );
       await ai.ask(question, onScreen: onScreen);
@@ -588,6 +589,15 @@ void main() {
         expect(asked.current!.messages.last.matching, 0);
       },
     );
+
+    test('with one latest note, it says so', () async {
+      final body = await ask('What did the Dentist say?', justOne: true);
+      expect(body['leftOut'], [
+        'No note mentions “Dentist”, so Kapy AI read your latest note. Type '
+            '@ to pick others.',
+      ]);
+      expect(asked.current!.messages.last.latest, 1);
+    });
 
     test(
       'Codex and Claude Code still read only the notes that match',

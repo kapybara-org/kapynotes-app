@@ -1831,6 +1831,14 @@ void main() {
         findsOneWidget,
       );
       expect(
+        find.textContaining(
+          'If no note matches, or you ask what you’ve been up to, it also '
+          'sends your latest notes',
+        ),
+        findsOneWidget,
+      );
+      expect(find.textContaining('only the notes that match'), findsNothing);
+      expect(
         find.textContaining('Hidden notes are never used'),
         findsOneWidget,
       );

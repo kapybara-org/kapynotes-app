@@ -2290,14 +2290,17 @@ class KapyAiController extends KapyAi {
           '“${RegExp(RegExp.escape(word), caseSensitive: false).firstMatch(question)?[0] ?? word}”',
     ].take(3).toList();
     if (retrieval.latest > 0) {
+      final latest = retrieval.latest == 1
+          ? 'your latest note'
+          : 'your latest notes';
       return switch (named) {
         [] => null,
         [final one] =>
-          'No note mentions $one, so Kapy AI read your latest '
-              'notes. Type @ to pick others.',
+          'No note mentions $one, so Kapy AI read $latest. Type @ to pick '
+              'others.',
         [...final rest, final last] =>
           'No note mentions ${rest.join(', ')} or $last, so Kapy AI read '
-              'your latest notes. Type @ to pick others.',
+              '$latest. Type @ to pick others.',
       };
     }
     final looked = switch (named) {
