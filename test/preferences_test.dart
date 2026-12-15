@@ -422,6 +422,15 @@ void main() {
       reason: 'the time zone picked in Settings',
     );
     expect(
+      (await at(
+        Duration.zero,
+        region: 'US',
+        zone: 'Asia/Calcutta',
+      )).defaultCurrency,
+      'INR',
+      reason: 'its old name',
+    );
+    expect(
       (await at(india, region: 'US', zone: 'America/New_York')).defaultCurrency,
       'USD',
     );
