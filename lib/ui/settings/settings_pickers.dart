@@ -166,6 +166,123 @@ class _DefaultNotePickerDialog extends StatelessWidget {
   }
 }
 
+/// The currency plain numbers count as: the region's, or one of those the
+/// rates are known for, found by typing its code.
+class _CurrencyPickerDialog extends StatefulWidget {
+  const _CurrencyPickerDialog({
+    required this.codes,
+    required this.selected,
+    required this.label,
+  });
+
+  final List<String> codes;
+  final String? selected;
+  final String Function(String? code) label;
+
+  @override
+  State<_CurrencyPickerDialog> createState() => _CurrencyPickerDialogState();
+}
+
+class _CurrencyPickerDialogState extends State<_CurrencyPickerDialog> {
+  String _query = '';
+
+  @override
+  Widget build(BuildContext context) {
+    final media = MediaQuery.sizeOf(context);
+    final palette = context.palette;
+    final accent = Theme.of(context).colorScheme.primary;
+    final query = _query.trim().toLowerCase();
+    final options = <String?>[
+      for (final code in <String?>[null, ...widget.codes])
+        if (widget.label(code).toLowerCase().contains(query)) code,
+    ];
+    return AlertDialog(
+      title: const Text('Currency'),
+      contentPadding: const EdgeInsets.fromLTRB(20, 14, 20, 0),
+      actionsPadding: const EdgeInsets.fromLTRB(16, 8, 16, 14),
+      content: SizedBox(
+        width: math.min(360, media.width - 80),
+        height: (media.height - 220).clamp(240.0, 440.0),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            TextField(
+              key: const ValueKey('currency-search'),
+              contextMenuBuilder: kapyTextFieldMenu,
+              style: TextStyle(
+                fontSize: AppPlatform.isWindows ? AppTypeScale.control : 13,
+              ),
+              decoration: InputDecoration(
+                hintText: 'Search currencies',
+                prefixIcon: const KapyIcon(KapyIcons.searchRounded, size: 16),
+                prefixIconConstraints: const BoxConstraints(
+                  minWidth: 34,
+                  minHeight: 32,
+                ),
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 9,
+                ),
+                isDense: true,
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(AppRadii.control),
+                ),
+              ),
+              onChanged: (value) => setState(() => _query = value),
+            ),
+            const SizedBox(height: 10),
+            Expanded(
+              child: options.isEmpty
+                  ? Center(
+                      child: Text(
+                        'No matching currencies',
+                        style: TextStyle(color: palette.textSecondary),
+                      ),
+                    )
+                  : ListView.builder(
+                      itemExtent: 44,
+                      itemCount: options.length,
+                      itemBuilder: (context, index) {
+                        final code = options[index];
+                        final selected = code == widget.selected;
+                        return Semantics(
+                          selected: selected,
+                          button: true,
+                          child: ListTile(
+                            key: ValueKey(
+                              'currency-option-${code ?? 'region'}',
+                            ),
+                            dense: true,
+                            contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                            ),
+                            title: Text(widget.label(code)),
+                            trailing: KapyIcon(
+                              selected
+                                  ? KapyIcons.checkCircleRounded
+                                  : KapyIcons.circleOutlined,
+                              size: 18,
+                              color: selected ? accent : palette.textTertiary,
+                            ),
+                            onTap: () => Navigator.of(context).pop(code ?? ''),
+                          ),
+                        );
+                      },
+                    ),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
+        ),
+      ],
+    );
+  }
+}
+
 class _TimeZonePickerDialog extends StatefulWidget {
   const _TimeZonePickerDialog({required this.selectedId});
 

@@ -413,14 +413,14 @@ class CalcEngine {
       final result = results[line]!;
       results[line] = result._copy(count: result.count, shows: false);
     }
-    // A plain number in a total of money is in the note's currency, or the
-    // default one where the note mixes them, so it shows as that, as the
-    // note's other amounts show theirs. A line that
+    // A plain number in a total of money is in the default currency, and
+    // one in lakh or crore in rupees, so it shows as that, as the note's
+    // other amounts show theirs. A line that
     // gives a name its value with `=`, works from a name, or works something
     // out with no label is in the units its own values are in: `x * 2` under
     // `x = 10` is 20, and `20% of 300` is 60.
-    final home = scope.plainIn;
-    if (home != null && scope.plainCurrency != null && scope.totalsMoney) {
+    final home = scope.plainCurrency;
+    if (home != null && scope.totalsMoney) {
       for (final entry in scope.counted) {
         final result = results[entry.line];
         if (result == null || !result.shows || ownUnits.contains(entry.line)) {

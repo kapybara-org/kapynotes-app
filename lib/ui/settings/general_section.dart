@@ -269,9 +269,22 @@ extension _GeneralSection on _SettingsDialogState {
               'commas',
               'lakh',
               'exchange rates',
-              'currency',
             ],
             onPressed: () => unawaited(_chooseNumberSystem()),
+          ),
+          _picker(
+            'currency-setting',
+            'Currency',
+            about: 'What plain numbers count as, beside money',
+            value: _currencyLabel(prefs.currency),
+            reset: _resetTo<String?>(
+              prefs.currency,
+              null,
+              (code) => prefs.currency = code,
+            ),
+            buttonKey: const ValueKey('currency-button'),
+            keywords: ['currency', 'money', 'dollars', 'rupees', 'euros'],
+            onPressed: () => unawaited(_chooseCurrency()),
           ),
         ],
         after: [
@@ -429,6 +442,31 @@ extension _GeneralSection on _SettingsDialogState {
     );
     if (chosen == null || !mounted) return;
     prefs.numberSystem = chosen;
+  }
+
+  /// A currency as the Currency row and its list name it, null being the
+  /// region's: Match my region (INR).
+  String _currencyLabel(String? code) =>
+      code ?? 'Match my region (${widget.layoutPrefs.regionCurrency})';
+
+  Future<void> _chooseCurrency() async {
+    final prefs = widget.layoutPrefs;
+    final codes = {
+      'USD',
+      for (final MapEntry(:key, :value) in widget.rates.rates.entries)
+        if (value.isFinite && value > 0) key.toUpperCase(),
+      ?prefs.currency,
+    }.toList()..sort();
+    final chosen = await showDialog<String>(
+      context: context,
+      builder: (context) => _CurrencyPickerDialog(
+        codes: codes,
+        selected: prefs.currency,
+        label: _currencyLabel,
+      ),
+    );
+    if (chosen == null || !mounted) return;
+    prefs.currency = chosen.isEmpty ? null : chosen;
   }
 
   /// What a person's own system is called, for the words that send them to

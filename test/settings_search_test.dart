@@ -696,6 +696,18 @@ void main() {
       expect(SettingsSection.voice.label, 'Voice notes');
     });
 
+    // KAP-889: currency finds the Currency row, not Number format.
+    testWidgets('currency lands on Currency in General', (tester) async {
+      final index = await _phoneIndex(tester);
+      for (final query in ['currency', 'Currency', 'rupees']) {
+        expect(_found(index, query).first, 'currency-setting', reason: query);
+      }
+      expect(
+        _found(index, 'currency'),
+        isNot(contains('number-format-setting')),
+      );
+    });
+
     testWidgets('Search on Home finds the release notes', (tester) async {
       final index = await _phoneIndex(tester);
       expect(_found(index, "what's new"), contains('changelog'));

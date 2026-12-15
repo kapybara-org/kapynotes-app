@@ -1209,8 +1209,8 @@ void main() {
       expect(say(usd, '2 lakh'), '200,000');
     });
 
-    test('a total that mixes currencies is in the default currency, other '
-        'money converted at the same rates', () {
+    test('the total is in the default currency, other money converted at the '
+        'same rates', () {
       final engine = inr();
       final mixed = engine.evaluateDocumentWithSummary(
         'rent: 500\nbooks ₹1000\nlunch \$10\n1.5 crore',
@@ -1221,14 +1221,11 @@ void main() {
         startsWith('4 amounts · INR · USD converted at 1 INR = 0.0125 USD'),
       );
       expect(
-        say(engine, 'rent 500\nbooks ₹1000\nlunch \$10\ntotal', 3),
-        '2,300.00 INR',
+        say(engine, 'rent 500\nlunch \$10\ntotal', 2),
+        '1,300.00 INR',
         reason: 'a total line reads the same total',
       );
-      expect(
-        say(engine, 'rent 500\nbooks ₹1000\nlunch \$10\ntotal in usd', 3),
-        '28.75 USD',
-      );
+      expect(say(engine, 'rent 500\nlunch \$10\ntotal in usd', 2), '16.25 USD');
       expect(
         engine.evaluateDocumentWithSummary('\$10\n50 eur').totalText,
         '8,800.00 INR',
@@ -1259,7 +1256,7 @@ void main() {
         1: '15,000,000.00 INR',
         2: '15,000,010.00 INR',
       });
-      expect(shown('food: 300 + 50\n₹10'), {0: '350.00 INR'});
+      expect(shown('food: 300 + 50\n\$10'), {0: '350.00 INR'});
       expect(shown('1.5 crore\n500 + 2'), {
         0: '15,000,000',
         1: '502',
@@ -1323,7 +1320,7 @@ void main() {
       expect(shown('5 lakh rupees\n20% of 300\ntotal'), {
         0: '500,000.00 INR',
         1: '60',
-        2: '500,060.00 INR',
+        2: '6,310.00 USD',
       });
       expect(
         shown(
@@ -1403,21 +1400,29 @@ void main() {
       );
     });
 
-    // KAP-889: a note's money in one currency keeps its total in it, and
-    // its plain numbers count in it, whatever the device's region. A plain
-    // amount in lakh or crore is rupees.
-    test('a plain number beside one currency is in that currency, and one in '
-        'lakh or crore is in rupees', () {
+    test('a plain number beside one currency puts the total in the default '
+        'currency', () {
       final engine = inr();
       expect(
         engine.evaluateDocumentWithSummary('\$10\n500').totalText,
-        '510.00 USD',
+        '1,300.00 INR',
       );
       expect(
         engine.evaluateDocumentWithSummary('100 eur\n2 lakh').totalText,
         '216,000.00 INR',
-        reason: 'euros and rupees mix, so the default currency',
       );
+      final sanjay = engine.evaluateDocumentWithSummary(
+        '5 lakh rupees\ntwo thousand rupees\n20% of 300\nx = 4\nx * 2\n'
+        '3 pm',
+      );
+      expect(sanjay.totalText, '502,068.00 INR');
+      expect(sanjay.results[3]!.count?.text, contains('used as a base'));
+      expect(sanjay.results[5]!.count, isNull);
+    });
+
+    // KAP-889: a plain amount in lakh or crore is rupees wherever a plain
+    // amount takes a currency, whatever the default.
+    test('a plain amount in lakh or crore is in rupees', () {
       final usd = CalcEngine(ratesPerUsd: _rates, defaultCurrency: 'USD');
       Map<int, String> shown(String body) => {
         for (final MapEntry(key: line, value: result)
@@ -1427,34 +1432,28 @@ void main() {
       expect(
         usd.evaluateDocumentWithSummary('100 eur\n2 lakh').totalText,
         '2,700.00 USD',
+        reason: 'euros and rupees mix, so the default currency',
       );
       expect(shown('lunch \$12\nflat 45 lakh\ntotal'), {
         0: '12.00 USD',
         1: '4,500,000.00 INR',
         2: '56,262.00 USD',
       });
-      expect(shown('50 eur\nrent 1200\ntotal'), {
-        0: '50.00 EUR',
-        1: '1,200.00 EUR',
-        2: '1,250.00 EUR',
-      });
       expect(shown('₹10\n1.5 crore\ntotal'), {
         0: '10.00 INR',
         1: '15,000,000.00 INR',
         2: '15,000,010.00 INR',
       });
+      expect(shown('50 eur\nrent 1200\ntotal'), {
+        0: '50.00 EUR',
+        1: '1,200.00 USD',
+        2: '1,300.00 USD',
+      }, reason: 'a plain number without lakh stays in the default');
       expect(shown('flat 45 lakh\nrent 1200\ntotal'), {
         0: '4,500,000',
         1: '1,200',
         2: '4,501,200',
       }, reason: 'a note with no money keeps plain numbers');
-      final sanjay = usd.evaluateDocumentWithSummary(
-        '5 lakh rupees\ntwo thousand rupees\n20% of 300\nx = 4\nx * 2\n'
-        '3 pm',
-      );
-      expect(sanjay.totalText, '502,068.00 INR');
-      expect(sanjay.results[3]!.count?.text, contains('used as a base'));
-      expect(sanjay.results[5]!.count, isNull);
     });
 
     test('a note of plain numbers keeps a plain total, and converts it from '

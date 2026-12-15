@@ -19,9 +19,9 @@ class CalcScope {
   CalcScope({this.plainCurrency, this.rupees});
 
   /// The currency a plain number is in, where one is known: a total that
-  /// mixes currencies is shown in it, the rest converted, and `500 in usd`
-  /// converts 500 of it. A total all in one currency stays in that one, and
-  /// its plain numbers are in it too; see [plainIn].
+  /// mixes currencies, or plain numbers with money, is shown in it, the rest
+  /// converted, and `500 in usd` converts 500 of it. A total all in one
+  /// currency stays in that one.
   final Unit? plainCurrency;
 
   /// Rupees, which a plain amount written in lakh or crore is in wherever a
@@ -152,11 +152,11 @@ class CalcScope {
     final sum = _unitSum;
     if (sum == null) return _bareSum;
     if (!_inMoney) return sum;
-    // All in one currency, the total stays in it, and so do the plain
-    // numbers beside it. Mixed, it is in the default currency, which the
-    // plain numbers are then in.
+    // All in one currency, the total stays in it. Mixed, or with plain
+    // numbers beside it, it is in the default currency, which the plain
+    // numbers are in. Lakh and crore are rupees, a currency of their own.
     final home = plainCurrency;
-    final mixed = _moneyIn.length > 1;
+    final mixed = _plainSum != null || _moneyIn.length > 1;
     var money = home == null || !mixed ? sum : Arith.convert(sum, home);
     if (_plainSum case final plain?) money = Arith.add(money, plain);
     if (_rupeeSum case final plain?) {
@@ -175,18 +175,6 @@ class CalcScope {
     ..._currencies,
     if (_rupeeSum != null) rupees!.format(),
   };
-
-  /// The currency the note's plain numbers count in: the one its amounts of
-  /// money all share, as rupees in a note of rupees whatever the device's
-  /// region, else [plainCurrency].
-  Unit? get plainIn {
-    if (_stale) _addUp();
-    return switch (_unitSum) {
-      QuantityValue(:final unit) when unit.isCurrency && _moneyIn.length == 1 =>
-        unit,
-      _ => plainCurrency,
-    };
-  }
 
   int get _totalCount {
     if (_stale) _addUp();
