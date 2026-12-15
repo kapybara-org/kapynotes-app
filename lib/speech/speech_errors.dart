@@ -32,11 +32,11 @@ String describeSpeechError(Object error) => switch (error) {
     SpeechCodes.offline =>
       'Couldn’t reach Kapy cloud. This will finish when you’re back online.',
     SpeechCodes.summaryNeedsCloud =>
-      '${_languageSummaries(body)} on ${_device()} use the cloud. Choose '
-          'Online for Summaries made in Settings › Voice notes.',
+      '${_languageSummaries(body)} on ${_device()} use the cloud. In '
+          'Settings › Voice notes, set Summaries made to Online.',
     SpeechCodes.summaryNeedsCloudSignIn =>
       '${_languageSummaries(body)} on ${_device()} use the cloud. Sign in, '
-          'then choose Online for Summaries made in Settings › Voice notes.',
+          'then set Summaries made to Online in Settings › Voice notes.',
     SpeechCodes.summaryNeedsCloudPlan =>
       "${_languageSummaries(body)} on ${_device()} use the cloud, which isn't "
           'part of the Free plan. The transcript is here.',

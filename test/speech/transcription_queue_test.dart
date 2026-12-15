@@ -1020,8 +1020,8 @@ void main() {
         describeSpeechError(
           SyncRefusedException(400, entry.lastError!, {'lang': entry.lang}),
         ),
-        'Hindi summaries on iPhone use the cloud. Sign in, then choose Online '
-        'for Summaries made in Settings › Voice notes.',
+        'Hindi summaries on iPhone use the cloud. Sign in, then set Summaries '
+        'made to Online in Settings › Voice notes.',
       );
     });
 
@@ -1050,8 +1050,8 @@ void main() {
           'lang': 'hi',
         }),
       ),
-      'Hindi summaries on iPhone use the cloud. Choose Online for Summaries '
-      'made in Settings › Voice notes.',
+      'Hindi summaries on iPhone use the cloud. In Settings › Voice notes, set '
+      'Summaries made to Online.',
     );
     expect(
       describeSpeechError(
