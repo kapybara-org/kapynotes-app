@@ -1,0 +1,5 @@
+Get started goes on without an account.
+
+- On the first screen, Get started now goes straight on without an account. Sign in is the button right under it.
+- Tapping the ? next to an amount the calculator can’t read tells you which word it can’t read.
+- Messages about voice note summaries, and the voice notes consent sheet, point to Settings › Voice notes, where those settings are.
