@@ -3886,12 +3886,27 @@ void main() {
       await tester.tap(button);
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('currency-option-EUR')), findsOneWidget);
-      await tester.enterText(
-        find.byKey(const ValueKey('currency-search')),
-        'inr',
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('currency-option-EUR')),
+          matching: find.text('EUR €'),
+        ),
+        findsOneWidget,
       );
+      final search = find.byKey(const ValueKey('currency-search'));
+      await tester.enterText(search, 'inr');
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('currency-option-EUR')), findsNothing);
+      expect(find.byKey(const ValueKey('currency-option-INR')), findsOneWidget);
+      await tester.enterText(search, 'rupee');
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('currency-option-EUR')), findsNothing);
+      expect(find.text('INR ₹'), findsOneWidget);
+      await tester.enterText(search, 'yen');
+      await tester.pumpAndSettle();
+      expect(find.text('No matching currencies'), findsOneWidget);
+      await tester.enterText(search, 'rupee');
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('currency-option-INR')));
       await tester.pumpAndSettle();
       expect(prefs.currency, 'INR');

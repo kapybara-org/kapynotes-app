@@ -275,7 +275,7 @@ extension _GeneralSection on _SettingsDialogState {
           _picker(
             'currency-setting',
             'Currency',
-            about: 'What plain numbers count as, beside money',
+            about: 'The currency plain numbers count in when a note has money',
             value: _currencyLabel(prefs.currency),
             reset: _resetTo<String?>(
               prefs.currency,
@@ -463,6 +463,7 @@ extension _GeneralSection on _SettingsDialogState {
         codes: codes,
         selected: prefs.currency,
         label: _currencyLabel,
+        words: UnitRegistry.currencyWords,
       ),
     );
     if (chosen == null || !mounted) return;

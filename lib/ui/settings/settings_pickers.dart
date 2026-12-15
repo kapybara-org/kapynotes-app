@@ -166,18 +166,21 @@ class _DefaultNotePickerDialog extends StatelessWidget {
   }
 }
 
-/// The currency plain numbers count as: the region's, or one of those the
-/// rates are known for, found by typing its code.
+/// The currency plain numbers count in: the region's, or one of those the
+/// rates are known for, found by its code or the words a note writes it with,
+/// and shown with its symbol.
 class _CurrencyPickerDialog extends StatefulWidget {
   const _CurrencyPickerDialog({
     required this.codes,
     required this.selected,
     required this.label,
+    required this.words,
   });
 
   final List<String> codes;
   final String? selected;
   final String Function(String? code) label;
+  final List<String> Function(String code) words;
 
   @override
   State<_CurrencyPickerDialog> createState() => _CurrencyPickerDialogState();
@@ -185,6 +188,20 @@ class _CurrencyPickerDialog extends StatefulWidget {
 
 class _CurrencyPickerDialogState extends State<_CurrencyPickerDialog> {
   String _query = '';
+
+  /// A code with its symbol, where it has one: INR ₹.
+  String _shown(String? code) {
+    if (code == null) return widget.label(code);
+    final symbol = widget.words(code).firstOrNull;
+    return symbol == null || RegExp(r'\p{L}', unicode: true).hasMatch(symbol)
+        ? code
+        : '$code $symbol';
+  }
+
+  bool _matches(String? code, String query) =>
+      _shown(code).toLowerCase().contains(query) ||
+      (code != null &&
+          widget.words(code).any((word) => word.toLowerCase().contains(query)));
 
   @override
   Widget build(BuildContext context) {
@@ -194,7 +211,7 @@ class _CurrencyPickerDialogState extends State<_CurrencyPickerDialog> {
     final query = _query.trim().toLowerCase();
     final options = <String?>[
       for (final code in <String?>[null, ...widget.codes])
-        if (widget.label(code).toLowerCase().contains(query)) code,
+        if (_matches(code, query)) code,
     ];
     return AlertDialog(
       title: const Text('Currency'),
@@ -256,7 +273,7 @@ class _CurrencyPickerDialogState extends State<_CurrencyPickerDialog> {
                             contentPadding: const EdgeInsets.symmetric(
                               horizontal: 10,
                             ),
-                            title: Text(widget.label(code)),
+                            title: Text(_shown(code)),
                             trailing: KapyIcon(
                               selected
                                   ? KapyIcons.checkCircleRounded
