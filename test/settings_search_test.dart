@@ -688,6 +688,14 @@ void main() {
       expect(find.text('Notes'), findsOneWidget);
     });
 
+    // The path voice messages send people to: Settings › Voice notes, at
+    // Summaries made.
+    testWidgets('Summaries made is a setting in Voice notes', (tester) async {
+      final index = await _phoneIndex(tester);
+      expect(_found(index, 'Summaries made'), contains('summarise-with'));
+      expect(SettingsSection.voice.label, 'Voice notes');
+    });
+
     testWidgets('Search on Home finds the release notes', (tester) async {
       final index = await _phoneIndex(tester);
       expect(_found(index, "what's new"), contains('changelog'));

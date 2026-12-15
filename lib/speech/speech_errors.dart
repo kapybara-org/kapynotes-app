@@ -33,10 +33,10 @@ String describeSpeechError(Object error) => switch (error) {
       'Couldn’t reach Kapy cloud. This will finish when you’re back online.',
     SpeechCodes.summaryNeedsCloud =>
       '${_languageSummaries(body)} on ${_device()} use the cloud. Choose '
-          'Cloud for summaries in Settings › Voice & AI.',
+          'Online for Summaries made in Settings › Voice notes.',
     SpeechCodes.summaryNeedsCloudSignIn =>
       '${_languageSummaries(body)} on ${_device()} use the cloud. Sign in, '
-          'then choose Cloud for summaries in Settings › Voice & AI.',
+          'then choose Online for Summaries made in Settings › Voice notes.',
     SpeechCodes.summaryNeedsCloudPlan =>
       "${_languageSummaries(body)} on ${_device()} use the cloud, which isn't "
           'part of the Free plan. The transcript is here.',

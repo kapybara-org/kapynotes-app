@@ -27,7 +27,7 @@ const String _existing =
     'Recordings you already have stay as voice memos until you choose to '
     'transcribe them.';
 
-const String _turnOffLater = 'Turn this off anytime in Settings › Voice & AI.';
+const String _turnOffLater = 'Turn this off anytime in Settings › Voice notes.';
 
 /// Asks, once, before anything is sent anywhere.
 ///

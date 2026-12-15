@@ -983,7 +983,7 @@ void main() {
       expect(here.calls, 1, reason: 'a language no model has is not retried');
     });
 
-    test('signed out, it says to sign in before choosing Cloud', () async {
+    test('signed out, it says to sign in before choosing Online', () async {
       final signedOut = TranscriptionQueue(
         store: queueStore,
         notes: notes,
@@ -1020,8 +1020,8 @@ void main() {
         describeSpeechError(
           SyncRefusedException(400, entry.lastError!, {'lang': entry.lang}),
         ),
-        'Hindi summaries on iPhone use the cloud. Sign in, then choose Cloud '
-        'for summaries in Settings › Voice & AI.',
+        'Hindi summaries on iPhone use the cloud. Sign in, then choose Online '
+        'for Summaries made in Settings › Voice notes.',
       );
     });
 
@@ -1050,8 +1050,8 @@ void main() {
           'lang': 'hi',
         }),
       ),
-      'Hindi summaries on iPhone use the cloud. Choose Cloud for summaries in '
-      'Settings › Voice & AI.',
+      'Hindi summaries on iPhone use the cloud. Choose Online for Summaries '
+      'made in Settings › Voice notes.',
     );
     expect(
       describeSpeechError(

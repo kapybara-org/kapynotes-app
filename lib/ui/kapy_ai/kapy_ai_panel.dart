@@ -248,7 +248,7 @@ class KapyAiPanel extends StatefulWidget {
   final KapyNoteOf noteOf;
   final ValueChanged<String> onOpenNote;
 
-  /// Settings › Voice & AI at Your accounts.
+  /// Settings › Kapy AI at Your accounts.
   final VoidCallback onManageAccounts;
 
   /// Kapy AI Cloud's card: sign in, and see Pro.
