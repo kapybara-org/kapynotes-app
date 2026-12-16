@@ -181,12 +181,12 @@ class CalendarDetails extends StatelessWidget {
           CalendarTap(
             key: const ValueKey('calendar-details-last-time'),
             onTap: () => actions.openNote(earlier.note.id),
-            label: 'Last time: ${earlier.note.title}',
+            label: 'Last time: ${earlier.note.name}',
             radius: AppRadii.small,
             hover: false,
             child: _Row(
               icon: KapyIcons.noteOutlined,
-              text: 'Last time: ${earlier.note.title}',
+              text: 'Last time: ${earlier.note.name}',
               detail: [
                 relativeDay(earlier.day, now),
                 ?stillOpen(agenda.openTasksIn(earlier.note.id)),
@@ -234,7 +234,7 @@ class CalendarDetails extends StatelessWidget {
         ),
         _Row(
           icon: KapyIcons.noteOutlined,
-          text: 'In ${note.title}',
+          text: 'In ${note.name}',
           detail: relativeDay(agenda.note(note.id)?.day ?? note.updatedAt, now),
         ),
       ],
@@ -262,7 +262,7 @@ class CalendarDetails extends StatelessWidget {
           color: context.palette.textSecondary,
         ),
       ),
-      title: note.note.title,
+      title: note.note.name,
       subtitle: firstWords,
       rows: [
         _TimeRow(

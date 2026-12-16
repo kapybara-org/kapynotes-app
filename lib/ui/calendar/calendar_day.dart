@@ -587,7 +587,7 @@ class _DayTimedNote extends StatelessWidget {
         '${note.note.id}',
       ),
       onTap: onTap,
-      label: note.note.title,
+      label: note.note.name,
       child: Padding(
         padding: EdgeInsets.fromLTRB(
           10,
@@ -605,7 +605,7 @@ class _DayTimedNote extends StatelessWidget {
             ),
             Expanded(
               child: Text(
-                note.note.title,
+                note.note.name,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: style.text(style.title, palette.textPrimary),
@@ -744,7 +744,7 @@ class CalendarNoteRow extends StatelessWidget {
     final time = note.time;
     final highlight = noteHighlight(
       meeting: switch (note.meeting) {
-        final meeting? => meetingMention(meeting, note.note.title, region),
+        final meeting? => meetingMention(meeting, note.note.name, region),
         null => null,
       },
       tasks: glance.boxes,
@@ -755,7 +755,7 @@ class CalendarNoteRow extends StatelessWidget {
     return CalendarTap(
       key: ValueKey('calendar-day-note-${note.note.id}'),
       onTap: onTap,
-      label: note.note.title,
+      label: note.note.name,
       radius: 0,
       child: Padding(
         padding: phone
@@ -770,7 +770,7 @@ class CalendarNoteRow extends StatelessWidget {
               children: [
                 Expanded(
                   child: Text(
-                    note.note.title,
+                    note.note.name,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: chromeStyle(

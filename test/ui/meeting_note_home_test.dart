@@ -150,6 +150,30 @@ void main() {
       expect(key('calendar-meeting-note-${note.id}'), findsOneWidget);
     }, variant: onMac);
 
+    testWidgets('a meeting note nobody named, its first words the meeting\'s '
+        'title, still names the meeting by its time and people in its row', (
+      tester,
+    ) async {
+      final event = pricing();
+      await app(tester);
+      await openPanel(tester);
+      await meetingNote(tester, event);
+      final note = madeFrom(event)!;
+      goldenNotes.updateBody(
+        note.id,
+        '${Note.untitled}\nPricing review with Arjun\n',
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('● 16:00–16:45 · Arjun Mehta', findRichText: true),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining('● Pricing review', findRichText: true),
+        findsNothing,
+      );
+    }, variant: onMac);
+
     testWidgets('a meeting with twelve people copies eight, in the link and '
         'in the note', (tester) async {
       final event = pricing(people: 12);
@@ -245,6 +269,35 @@ void main() {
         variant: onMac,
       );
     }
+
+    testWidgets('Last time names a note nobody named by its first words', (
+      tester,
+    ) async {
+      final source = await app(tester);
+      source.prefs.linkEarlierNotes = true;
+      final note = goldenNotes.notes.firstWhere((n) => !n.isDrawing);
+      goldenNotes.updateBody(
+        note.id,
+        '${Note.untitled}\nPricing, the old plan\n',
+      );
+      expect(
+        goldenDays.setMeeting(
+          note.id,
+          meetingCopyOf(
+            pricing(id: 'last-week', start: DateTime(2026, 8, 25, 16)),
+          ),
+        ),
+        isTrue,
+      );
+      await openPanel(tester);
+      await tester.tap(key('calendar-meeting-${pricing().key}'));
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('Last time: Pricing, the old plan'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('Last time: ${Note.untitled}'), findsNothing);
+    }, variant: onMac);
 
     testWidgets('the meeting line of a note whose calendar this device '
         'doesn\'t have opens Details from the note\'s copy', (tester) async {

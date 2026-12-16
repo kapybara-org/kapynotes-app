@@ -611,7 +611,7 @@ class _DayColumn extends StatelessWidget {
             past: !end.isAfter(args.now),
             notes: [
               for (final note in args.agenda.notesOfMeeting(event))
-                note.note.title,
+                note.note.name,
             ],
             onTap: () => args.open(day, MeetingPick(event)),
           ),
@@ -644,7 +644,7 @@ class _DayColumn extends StatelessWidget {
           end: minute + 30,
           child: CalendarDraggable(
             drag: NoteDrag(note),
-            label: note.note.title,
+            label: note.note.name,
             child: _GridNote(
               note: note,
               onTap: () => args.open(day, NotePick(note.note.id)),
@@ -912,7 +912,7 @@ class _GridNote extends StatelessWidget {
           CalendarTap(
             key: ValueKey('calendar-note-${note.note.id}'),
             onTap: onTap,
-            label: note.note.title,
+            label: note.note.name,
             radius: 6,
             child: Container(
               height: 20,
@@ -931,7 +931,7 @@ class _GridNote extends StatelessWidget {
                   ),
                   Expanded(
                     child: Text(
-                      note.note.title,
+                      note.note.name,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: chromeStyle(
@@ -1379,7 +1379,7 @@ class _DayLists extends StatelessWidget {
                               child: Text(
                                 switch (task.time) {
                                   final time? => region.minute(time.minute),
-                                  null => task.note.title,
+                                  null => task.note.name,
                                 },
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
@@ -1445,7 +1445,7 @@ class _DayNote extends StatelessWidget {
         ? row
         : CalendarDraggable(
             drag: NoteDrag(note),
-            label: note.note.title,
+            label: note.note.name,
             child: row,
           );
   }
@@ -1615,7 +1615,7 @@ class _MonthView extends StatelessWidget {
         (
           order: note.time!.minute,
           time: region.minute(note.time!.minute),
-          title: note.note.title,
+          title: note.note.name,
           dot: null,
           task: null,
           reminds: note.reminds,

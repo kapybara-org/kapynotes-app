@@ -138,6 +138,13 @@ class CalendarPrefs extends ChangeNotifier {
     _setChoice(calendar, 'color', index);
   }
 
+  /// Says every choice here went at once, with the record that held them:
+  /// the notes were removed from this device. Each reads as by default.
+  void forgotten() {
+    _store.data.remove(storeKey);
+    notifyListeners();
+  }
+
   /// Forgets what was picked for [accountKey]'s calendars: the account was
   /// removed. Not when it only needs reconnecting.
   void forgetAccount(String accountKey) {
