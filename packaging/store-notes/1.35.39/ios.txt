@@ -1,8 +1,8 @@
 Kapy Notes 1.35.39
 
-- You can now sign out any one of your other devices in Settings › Account & sync › Devices. Tick Also remove my notes from it, and your notes leave that device the next time it connects. They stay in your account and on your other devices.
-- On a new day, the widgets and quick actions carry on your last note: Dictate starts recording, Capture opens the camera and Write opens the note, instead of an empty page.
+- You can now sign out any one of your other devices in Settings › Account & sync › Devices. Tick Also remove my notes from it, and your notes leave that device the next time it connects. They stay in your account and on your other devices. Anything on it that hasn’t synced yet is lost.
+- On a new day, the widgets carry on your last note: Dictate starts recording, Capture opens the camera and Write opens the note, instead of doing nothing or opening an empty page.
 - Notes without a title now show their first line instead of New Note, and Quick find tells notes that look alike apart.
 - Amounts in lakh or crore count as rupees even when nothing else in the note is money.
-- A plain number worked out from a value you named, like x * 2, is no longer added to the Total again.
+- A plain number you name, like x = 4, now counts in the Total once, and a line worked out from it, like x * 2, isn’t added.
 - Confirmations in Settings now show as a small card instead of filling the screen.
