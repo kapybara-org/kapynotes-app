@@ -1230,6 +1230,12 @@ void main() {
         reason: 'x * 2 is no money, so x = 4 is an amount of its own',
       );
       expect(
+        read('n = 5\nn * 2 kg').totalText,
+        '10 kg',
+        reason:
+            'an amount with a unit times a plain count counts, as money does',
+      );
+      expect(
         read('hours = 6\nrate = 40 eur\nrate * hours').totalText,
         '240.00 EUR',
         reason: 'rate * hours takes the place of the rate',
