@@ -2454,9 +2454,11 @@ class FakeApi implements SyncApi {
   }
 
   @override
-  Future<void> signOutDevice(String id) async {
+  Future<void> signOutDevice(String id, {bool removeNotes = false}) async {
     _gate(keys: true);
-    _record('signOutDevice:$id');
+    _record(
+      removeNotes ? 'signOutDevice:$id:removeNotes' : 'signOutDevice:$id',
+    );
     final listed = server.deviceLists[userId];
     if (listed == null || !listed.any((d) => d.id == id && !d.current)) {
       throw const SyncRefusedException(404, 'no-such-device', {});
@@ -2918,6 +2920,17 @@ class FakeAuth implements AuthApi {
   AuthResult? nextResult;
   bool sessionValid = true;
   int signOutCalls = 0;
+
+  /// What the server says about an ended session, and the tokens it was
+  /// asked about.
+  SignedOutAnswer signedOutAnswer = SignedOutAnswer.signedOut;
+  final List<String> signedOutAsks = [];
+
+  @override
+  Future<SignedOutAnswer> signedOut(String token) async {
+    signedOutAsks.add(token);
+    return signedOutAnswer;
+  }
 
   AccountUser get _user => AccountUser(
     id: id,

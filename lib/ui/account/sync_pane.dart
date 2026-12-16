@@ -1291,6 +1291,7 @@ class _ReadyState extends State<_Ready> {
   /// and the list is read again.
   Future<void> _signOutDevice(SyncDevice device) async {
     final name = DevicesGroup.nameOf(device);
+    final remove = ValueNotifier(false);
     final sure = await showSettingsConfirm(
       context,
       title: 'Sign out $name?',
@@ -1299,12 +1300,19 @@ class _ReadyState extends State<_Ready> {
           'it stay there.',
       action: 'Sign out',
       actionKey: const ValueKey('device-sign-out-confirm'),
+      field: _RemoveNotesField(remove: remove),
     );
+    final removeNotes = remove.value;
+    remove.dispose();
     if (!sure || !mounted) return;
     final progress = Toast.showProgress(context, 'Signing out $name…');
-    switch (await account.signOutDevice(device)) {
+    switch (await account.signOutDevice(device, removeNotes: removeNotes)) {
       case SignOutElsewhere.done:
-        progress.success('$name signed out');
+        progress.success(
+          removeNotes
+              ? '$name signed out. Your notes leave it when it next connects.'
+              : '$name signed out',
+        );
         if (!mounted) return;
         setState(() => _devices = [...?_devices]..remove(device));
         // Read again for what else changed; a list that can't be read now
@@ -1628,6 +1636,80 @@ class _Chip extends StatelessWidget {
                 ],
               )
             : text,
+      ),
+    );
+  }
+}
+
+/// Signing out another device: whether to also remove your notes from it,
+/// off until ticked, and once ticked what that means.
+class _RemoveNotesField extends StatelessWidget {
+  const _RemoveNotesField({required this.remove});
+
+  final ValueNotifier<bool> remove;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final touch = !AppPlatform.hasPointer;
+    return ValueListenableBuilder<bool>(
+      valueListenable: remove,
+      builder: (context, on, _) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          InkWell(
+            key: const ValueKey('device-remove-notes'),
+            borderRadius: BorderRadius.circular(AppRadii.control),
+            onTap: () => remove.value = !on,
+            child: ConstrainedBox(
+              constraints: BoxConstraints(minHeight: touch ? 44 : 28),
+              child: Row(
+                children: [
+                  SizedBox.square(
+                    dimension: 20,
+                    child: Checkbox(
+                      value: on,
+                      onChanged: (value) => remove.value = value ?? false,
+                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      visualDensity: VisualDensity.compact,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(5),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      'Also remove my notes from it',
+                      style: chromeStyle(
+                        size: touch ? 15 : 13,
+                        line: touch ? 21 : 19,
+                        weight: AppWeight.regular,
+                        color: palette.textPrimary,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          if (on) ...[
+            const SizedBox(height: 6),
+            Text(
+              'They go the next time it connects, and stay in your account '
+              'and on your other devices. Anything on it that hasn’t synced '
+              'yet is lost. An older version of Kapy Notes is only signed '
+              'out.',
+              key: const ValueKey('device-remove-notes-note'),
+              style: chromeStyle(
+                size: touch ? 13 : 12,
+                line: touch ? 18 : 16,
+                weight: AppWeight.regular,
+                color: palette.textSecondary,
+              ),
+            ),
+          ],
+        ],
       ),
     );
   }

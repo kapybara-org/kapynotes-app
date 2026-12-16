@@ -384,12 +384,14 @@ class KeyStore {
   static const String _tokenEntry = 'kapynotes.sessionToken';
   static const String _userEntry = 'kapynotes.sessionUser';
   static const String _pendingKeyEntry = 'kapynotes.pendingMasterKey';
+  static const String _endedTokenEntry = 'kapynotes.endedSessionToken';
 
   /// Every entry this store keeps.
   static const List<String> entries = [
     _masterKeyEntry,
     _tokenEntry,
     _userEntry,
+    _endedTokenEntry,
   ];
 
   Uint8List? _masterKey;
@@ -506,6 +508,16 @@ class KeyStore {
     await _store.delete(_masterKeyEntry);
   }
 
+  /// A session the server ended before this device could ask whether it
+  /// should also remove its notes. No longer a sign-in, it is kept only to
+  /// ask that once the server can be reached.
+  Future<String?> readEndedToken() => _store.read(_endedTokenEntry);
+
+  Future<void> writeEndedToken(String token) =>
+      _store.write(_endedTokenEntry, token);
+
+  Future<void> forgetEndedToken() => _store.delete(_endedTokenEntry);
+
   /// Signing out. Drops the key and the token but never the notes: those are
   /// the user's, they are on their device, and a sign-out is not a delete.
   Future<void> clear() async {
@@ -519,5 +531,6 @@ class KeyStore {
     await _store.delete(_pendingKeyEntry);
     await _store.delete(_tokenEntry);
     await _store.delete(_userEntry);
+    await _store.delete(_endedTokenEntry);
   }
 }

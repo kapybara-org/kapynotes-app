@@ -708,9 +708,11 @@ abstract class SyncApi {
   /// that has no such list, or answers with something that is not one.
   Future<List<SyncDevice>?> fetchDevices();
 
-  /// Ends the session of the device the list named [id]. A device no longer
-  /// signed in is refused as `no-such-device`.
-  Future<void> signOutDevice(String id);
+  /// Ends the session of the device the list named [id], and with
+  /// [removeNotes] has it remove what it keeps for the account the next time
+  /// it reaches the server. A device no longer signed in is refused as
+  /// `no-such-device`.
+  Future<void> signOutDevice(String id, {bool removeNotes = false});
 
   /// Replaces the master key itself, if the bundle is still at
   /// [expectedVersion]. The server moves the old copy aside and starts the
@@ -1125,10 +1127,10 @@ class HttpSyncApi implements SyncApi {
   }
 
   @override
-  Future<void> signOutDevice(String id) => _send(
+  Future<void> signOutDevice(String id, {bool removeNotes = false}) => _send(
     'POST',
     _baseUrl.resolve('keys/devices/${Uri.encodeComponent(id)}/sign-out'),
-    payload: {'removeNotes': false},
+    payload: {'removeNotes': removeNotes},
   );
 
   @override

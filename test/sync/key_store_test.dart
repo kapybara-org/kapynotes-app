@@ -151,6 +151,7 @@ void main() {
         'kapynotes.pendingMasterKey': base64.encode(key(6)),
         'kapynotes.sessionToken': 'session',
         'kapynotes.sessionUser': '{}',
+        'kapynotes.endedSessionToken': 'ended',
       });
       final status = KeyringStatus(available: false);
       final store = KeyStore(ForgivingSecureStore(backing, status: status));
@@ -164,6 +165,7 @@ void main() {
         'kapynotes.pendingMasterKey',
         'kapynotes.sessionToken',
         'kapynotes.sessionUser',
+        'kapynotes.endedSessionToken',
       ]);
       expect(backing.values, isEmpty);
     },

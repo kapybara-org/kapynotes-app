@@ -517,5 +517,18 @@ void main() {
       expect(service.activity, isEmpty);
       expect(f.store.data['mcp.activity.v1'], isEmpty);
     });
+
+    test('the account removed from this device takes the connected apps '
+        'and their changes with it', () async {
+      await call('update_note', {'id': f.plain, 'pinned': true});
+      final entry = service.activity.first;
+      expect(service.connections, isNotEmpty);
+
+      service.forgetAccount();
+
+      expect(service.connections, isEmpty);
+      expect(service.activity, isEmpty);
+      expect(service.canUndo(entry), isFalse);
+    });
   });
 }

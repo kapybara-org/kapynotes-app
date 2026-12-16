@@ -219,4 +219,56 @@ void main() {
       }
     });
   });
+
+  group('signedOut', () {
+    test('asks with the ended session and reads whether to remove', () async {
+      final seen = <http.Request>[];
+      expect(
+        await _answering(
+          200,
+          '{"removeNotes":true}',
+          seen: seen,
+        ).signedOut('ended'),
+        SignedOutAnswer.removeNotes,
+      );
+      expect(seen.single.method, 'POST');
+      expect(seen.single.url.path, '/signed-out');
+      expect(seen.single.headers['authorization'], 'Bearer ended');
+      expect(
+        await _answering(200, '{"removeNotes":false}').signedOut('ended'),
+        SignedOutAnswer.signedOut,
+      );
+    });
+
+    test('a server from before, and any refusal, is only signed out', () async {
+      for (final status in [401, 403, 404]) {
+        expect(
+          await _answering(status, 'Not Found').signedOut('ended'),
+          SignedOutAnswer.signedOut,
+          reason: '$status',
+        );
+      }
+    });
+
+    test('no answer is asked again later', () async {
+      for (final (status, body) in [
+        (429, '{"error":"slow down"}'),
+        (502, '<html/>'),
+        (200, '<html>Sign in to the Wi-Fi</html>'),
+        (200, '{"removeNotes":"yes"}'),
+        (200, '[]'),
+      ]) {
+        expect(
+          await _answering(status, body).signedOut('ended'),
+          SignedOutAnswer.unreachable,
+          reason: '$status $body',
+        );
+      }
+      final offline = HttpAuthApi(
+        baseUrl: Uri.parse('https://sync.test/'),
+        client: MockClient((_) => throw http.ClientException('offline')),
+      );
+      expect(await offline.signedOut('ended'), SignedOutAnswer.unreachable);
+    });
+  });
 }

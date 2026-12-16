@@ -861,6 +861,86 @@ void main() {
       app.account.dispose();
     }, timeout: const Timeout(Duration(minutes: 2)));
 
+    testWidgets('removing the notes is off until ticked, and then says what '
+        'it means', (tester) async {
+      final app = await ready(tester);
+      await tester.tap(find.byKey(const ValueKey('device-sign-out-1')));
+      await tester.pumpAndSettle();
+      final option = find.byKey(const ValueKey('device-remove-notes'));
+      expect(find.text('Also remove my notes from it'), findsOneWidget);
+      expect(
+        tester
+            .widget<Checkbox>(
+              find.descendant(of: option, matching: find.byType(Checkbox)),
+            )
+            .value,
+        isFalse,
+      );
+      expect(
+        find.byKey(const ValueKey('device-remove-notes-note')),
+        findsNothing,
+      );
+
+      await tester.tap(option);
+      await tester.pumpAndSettle();
+      expect(
+        find.text(
+          'They go the next time it connects, and stay in your account and '
+          'on your other devices. Anything on it that hasn’t synced yet is '
+          'lost. An older version of Kapy Notes is only signed out.',
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(option);
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('device-remove-notes-note')),
+        findsNothing,
+      );
+      await tester.tap(option);
+      await tester.pumpAndSettle();
+
+      await confirm(tester);
+      expect(
+        find.text(
+          'Sam’s iPhone signed out. Your notes leave it when it next '
+          'connects.',
+        ),
+        findsOneWidget,
+      );
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      await tester.pumpAndSettle();
+      expect(app.server.calls, contains('signOutDevice:phone:removeNotes'));
+      expect(app.server.calls, isNot(contains('signOutDevice:phone')));
+      expect(find.text('Sam’s iPhone'), findsNothing);
+      app.account.dispose();
+    }, timeout: const Timeout(Duration(minutes: 2)));
+
+    testWidgets('ticked and then cancelled asks nothing', (tester) async {
+      final app = await ready(tester);
+      await tester.tap(find.byKey(const ValueKey('device-sign-out-1')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('device-remove-notes')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(
+        app.server.calls.where((call) => call.startsWith('signOutDevice')),
+        isEmpty,
+      );
+
+      await tester.tap(find.byKey(const ValueKey('device-sign-out-1')));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('device-remove-notes-note')),
+        findsNothing,
+        reason: 'each confirm starts unticked',
+      );
+      app.account.dispose();
+    }, timeout: const Timeout(Duration(minutes: 2)));
+
     testWidgets('the row goes even when the list cannot be read again', (
       tester,
     ) async {
@@ -931,6 +1011,38 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text(Account.sessionEndedReason), findsOneWidget);
+    expect(find.byKey(const ValueKey('sign-in-continue')), findsOneWidget);
+    app.account.dispose();
+  }, timeout: const Timeout(Duration(minutes: 2)));
+
+  testWidgets('notes removed from another device says so on the sign-in '
+      'form', (tester) async {
+    final auth = FakeAuth();
+    final app = build(auth: auth);
+    await tester.runAsync(() async {
+      await app.notes.load();
+      await app.account.restore();
+      await app.account.signIn(email: 'a@b.co', password: 'x');
+      await app.account.createPassphrase('a good passphrase');
+      app.notes.create(body: 'Mine');
+      auth
+        ..sessionValid = false
+        ..signedOutAnswer = SignedOutAnswer.removeNotes;
+      app.server.failNext = const SyncAuthException('session rejected');
+      await app.account.sync!.syncNow();
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    });
+    await tester.pumpWidget(harness(app.account));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.text(
+        'This device was signed out from another of your devices, and your '
+        'notes were removed from it. Sign in to get them back.',
+      ),
+      findsOneWidget,
+    );
+    expect(app.notes.notes, isEmpty);
     expect(find.byKey(const ValueKey('sign-in-continue')), findsOneWidget);
     app.account.dispose();
   }, timeout: const Timeout(Duration(minutes: 2)));

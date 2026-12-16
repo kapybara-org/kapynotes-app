@@ -801,6 +801,17 @@ class McpService extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Lets go of the connected assistants and what they did, for when the
+  /// account's data is removed from this device; the keychain entry and the
+  /// saved activity are removed with the rest of it.
+  void forgetAccount() {
+    _connections = {};
+    _undos.clear();
+    _activity = [];
+    _copies.clear();
+    notifyListeners();
+  }
+
   void clearActivity() {
     _undos.clear();
     _activity = [];

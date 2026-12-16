@@ -101,6 +101,13 @@ class NoteMediaReader {
   /// Loads the words this device has already made, once.
   Future<void> warm() => _warmed ??= _warm();
 
+  /// Lets go of every word kept, in memory and, through whoever removes the
+  /// cache folder, on disk.
+  void forget() {
+    _words.clear();
+    _warmed = null;
+  }
+
   Future<void> _warm() async {
     try {
       final dir = await _cache();

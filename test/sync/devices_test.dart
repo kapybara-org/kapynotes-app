@@ -194,6 +194,13 @@ void main() {
       expect(jsonDecode(request.body), {'removeNotes': false});
     });
 
+    test('asks for the notes to be removed only when told to', () async {
+      await api(
+        () => http.Response('', 204),
+      ).signOutDevice('k-phone', removeNotes: true);
+      expect(jsonDecode(requests.single.body), {'removeNotes': true});
+    });
+
     test('a device no longer signed in, and an older server, are refused '
         'differently', () async {
       await expectLater(
@@ -395,10 +402,7 @@ void main() {
           ),
         );
         expect(tester.takeException(), isNull);
-        expect(
-          find.byKey(const ValueKey('device-sign-out-1')),
-          findsOneWidget,
-        );
+        expect(find.byKey(const ValueKey('device-sign-out-1')), findsOneWidget);
         debugDefaultTargetPlatformOverride = null;
       });
     }
