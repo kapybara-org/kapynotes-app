@@ -859,7 +859,7 @@ void main() {
         expect(total(sums), '1,500');
         expect(
           hover(sums, 2),
-          'Not added: it is worked out from rent and food',
+          "Not added: it's worked out from rent and food",
         );
         expect(marked(sums, 2), isFalse, reason: 'left out by rule, no mark');
       },
@@ -872,7 +872,7 @@ void main() {
       expect(total('a = 10\nb = a + 5\nc = 7'), '17');
       expect(
         hover('flights = 412 eur\nflights + 20 eur', 1),
-        'Not added: it is worked out from flights',
+        "Not added: it's worked out from flights",
       );
     });
 
@@ -882,14 +882,14 @@ void main() {
       expect(total('dinner = 80\ntip = dinner * 15%'), '80');
       expect(
         hover('a = 1\nb = 2\nc = 3\nd = a + b * c', 3),
-        'Not added: it is worked out from a, b and c',
+        "Not added: it's worked out from a, b and c",
       );
     });
 
     test('counts a name that is redefined once', () {
       const twice = 'flights = 412 eur\nflights = 412 eur';
       expect(total(twice), '412.00 EUR');
-      expect(hover(twice, 0), 'Not in the total: replaced by a later flights');
+      expect(hover(twice, 0), 'Not in the total: flights is set again below');
       expect(total('x = 5\nx = 7'), '7');
       expect(total('x = 5\nx = x + 1'), '5', reason: 'x + 1 is worked out');
     });
@@ -902,9 +902,9 @@ void main() {
       expect(hover(budget, 0), isNull);
       expect(
         hover(budget, 2),
-        'Not added: it is worked out from rent and utilities',
+        "Not added: it's worked out from rent and utilities",
       );
-      expect(hover(budget, 3), 'Not added: it is worked out from monthly');
+      expect(hover(budget, 3), "Not added: it's worked out from monthly");
       expect(total('a = 10\nb = a + 5\nc = b * 2'), '10');
       expect(total('a = 10\nb = a + 5\nb'), '10');
     });
@@ -966,7 +966,7 @@ void main() {
     test('counts a labelled redefinition once', () {
       const body = 'Lunch = \$10\nLunch = Burger \$12';
       expect(total(body), '12.00 USD');
-      expect(hover(body, 0), 'Not in the total: replaced by a later Lunch');
+      expect(hover(body, 0), 'Not in the total: Lunch is set again below');
       expect(total('$body\nLunch = Pizza \$9'), '9.00 USD');
     });
 
@@ -974,7 +974,7 @@ void main() {
       const rate = 'nightly = 128 eur\nhotel = nightly * 7';
       expect(total(rate), '128.00 EUR');
       expect(hover(rate, 0), isNull);
-      expect(hover(rate, 1), 'Not added: it is worked out from nightly');
+      expect(hover(rate, 1), "Not added: it's worked out from nightly");
       expect(total('nightly = 128 eur\nhotel = 7 * nightly'), '128.00 EUR');
     });
 
@@ -987,7 +987,7 @@ void main() {
       );
       expect(
         hover(body, 2),
-        'Not added: it is worked out from nightly and nights',
+        "Not added: it's worked out from nightly and nights",
       );
     });
 
@@ -1002,10 +1002,10 @@ void main() {
     test('lets a redefinition replace a name, worked out or not', () {
       const body = 'nightly = 128 eur\nhotel = nightly * 7\nhotel = 800 eur';
       expect(total(body), '928.00 EUR');
-      expect(hover(body, 1), 'Not added: it is worked out from nightly');
+      expect(hover(body, 1), "Not added: it's worked out from nightly");
       const worked = 'nightly = 128 eur\nhotel = 800 eur\nhotel = nightly * 7';
       expect(total(worked), '128.00 EUR');
-      expect(hover(worked, 1), 'Not in the total: replaced by a later hotel');
+      expect(hover(worked, 1), 'Not in the total: hotel is set again below');
     });
 
     test('adds each amount of a kind to the first amount that has a unit', () {
@@ -1452,7 +1452,7 @@ void main() {
       expect(sanjay.results[3]!.count, isNull, reason: 'x = 4 counts');
       expect(
         sanjay.results[4]!.count?.text,
-        'Not added: it is worked out from x',
+        "Not added: it's worked out from x",
       );
       expect(sanjay.results[5]!.count, isNull);
     });

@@ -118,7 +118,7 @@ class Contribution {
     );
 
     if (readsAggregate) {
-      return claim(skipped: 'Not added: it is worked out from the total');
+      return claim(skipped: "Not added: it's worked out from the total");
     }
     if (!_isAmount(value)) return claim();
     final reads = <String>{
@@ -131,7 +131,7 @@ class Contribution {
       skipped: switch (expression) {
         IdentifierNode() || ConvertNode(value: IdentifierNode()) =>
           'Not added again: restates ${reads.single}',
-        _ => 'Not added: it is worked out from ${_list(reads)}',
+        _ => "Not added: it's worked out from ${_list(reads)}",
       },
     );
   }

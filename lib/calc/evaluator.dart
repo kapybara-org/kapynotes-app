@@ -208,7 +208,7 @@ class CalcScope {
       if (_owners.remove(name) case final replaced?) {
         replaced
           ..live = false
-          ..note = CountNote('Not in the total: replaced by a later $name');
+          ..note = CountNote('Not in the total: $name is set again below');
         _stale = true;
       }
     }
