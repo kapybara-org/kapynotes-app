@@ -46,4 +46,18 @@ void main() {
       '$title · With coders',
     );
   });
+
+  test('names a note nobody named by its first words', () {
+    final note = Note(
+      id: 'note-2',
+      body: '${Note.untitled}\nDentist on Friday\n☐ Call the clinic',
+      createdAt: DateTime.utc(2026, 11, 1),
+      updatedAt: DateTime.utc(2026, 11, 20),
+    );
+    expect(taskNoteLabel(note, null), 'Dentist on Friday');
+    expect(
+      taskNoteLabel(note, _space(name: 'With coders')),
+      'Dentist on Friday · With coders',
+    );
+  });
 }

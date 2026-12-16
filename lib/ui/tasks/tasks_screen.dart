@@ -1626,7 +1626,7 @@ class _LaterRow extends StatelessWidget {
     return Semantics(
       button: true,
       label: '$words, the first on $day',
-      onTapHint: 'Open ${first.note.title}',
+      onTapHint: 'Open ${first.note.name}',
       excludeSemantics: true,
       onTap: () => onOpenNote(first.note.id),
       child: InkWell(

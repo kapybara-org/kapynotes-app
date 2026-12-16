@@ -65,8 +65,8 @@ class TaskFilter {
 /// "Title · null" beside the task, on the Tasks list, on phones, and in ⌘K.
 String taskNoteLabel(Note note, Space? space) {
   final name = space?.name?.trim();
-  if (name == null || name.isEmpty) return note.title;
-  return '${note.title} · $name';
+  if (name == null || name.isEmpty) return note.name;
+  return '${note.name} · $name';
 }
 
 /// A quiet mark that a task has details: lines for words, a picture mark for

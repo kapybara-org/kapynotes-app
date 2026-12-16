@@ -198,6 +198,33 @@ void main() {
     expect(_action(tester, _item('delete', first)).label, 'Delete note…');
   });
 
+  testWidgets('asks first about a note nobody named by its first words', (
+    tester,
+  ) async {
+    await _pump(
+      tester,
+      bodies: ['First', '${Note.untitled}\nDentist on Friday'],
+    );
+
+    await tester.tap(_row('Dentist on Friday'), buttons: kSecondaryButton);
+    await tester.pumpAndSettle();
+    await tester.tap(
+      _item(
+        'delete',
+        notes.allNotes.singleWhere((n) => n.name == 'Dentist on Friday'),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(
+      find.text(
+        'Moves "Dentist on Friday" to Recently deleted. You can put it back '
+        'for 30 days.',
+      ),
+      findsOneWidget,
+    );
+  });
+
   testWidgets('asks first, and moves the note to Recently deleted once the '
       'answer is yes', (tester) async {
     await _pump(tester);

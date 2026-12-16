@@ -8,6 +8,7 @@ import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/core/toast.dart';
 import 'package:kapy_notes/data/local_store.dart';
+import 'package:kapy_notes/data/note.dart';
 import 'package:kapy_notes/data/note_days.dart';
 import 'package:kapy_notes/data/notes_store.dart';
 import 'package:kapy_notes/data/task_board.dart';
@@ -437,6 +438,23 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('tasks-later')));
       await settle(tester);
       expect(opened, [item('Plant the bulbs').note.id]);
+    });
+
+    testWidgets('a screen reader hears Later open a note nobody named by its '
+        'first words', (tester) async {
+      final semantics = tester.ensureSemantics();
+      await setUpTasks(tester, errands);
+      await addNotes(['${Note.untitled}\nRenewal notes\n☐ Renew the domain']);
+      final days = await waitingFor(Note.untitled, DateTime(2026, 11, 20));
+      await pumpScreen(tester, days: days);
+      final later = find.byKey(const ValueKey('tasks-later'));
+      await tester.ensureVisible(later);
+      await settle(tester);
+      expect(
+        tester.getSemantics(later).hintOverrides?.onTapHint,
+        'Open Renewal notes',
+      );
+      semantics.dispose();
     });
 
     for (final (platform, phone) in [
