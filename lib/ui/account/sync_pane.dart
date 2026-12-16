@@ -1291,19 +1291,23 @@ class _ReadyState extends State<_Ready> {
   /// and the list is read again.
   Future<void> _signOutDevice(SyncDevice device) async {
     final name = DevicesGroup.nameOf(device);
+    const stops = 'It stops syncing until it’s signed in again.';
+    const stays = '$stops The notes already on it stay there.';
     final remove = ValueNotifier(false);
+    final body = ValueNotifier(stays);
+    remove.addListener(() => body.value = remove.value ? stops : stays);
     final sure = await showSettingsConfirm(
       context,
       title: 'Sign out $name?',
-      body:
-          'It stops syncing until it’s signed in again. The notes already on '
-          'it stay there.',
+      body: stays,
+      bodyFollows: body,
       action: 'Sign out',
       actionKey: const ValueKey('device-sign-out-confirm'),
       field: _RemoveNotesField(remove: remove),
     );
     final removeNotes = remove.value;
     remove.dispose();
+    body.dispose();
     if (!sure || !mounted) return;
     final progress = Toast.showProgress(context, 'Signing out $name…');
     switch (await account.signOutDevice(device, removeNotes: removeNotes)) {
@@ -1696,10 +1700,10 @@ class _RemoveNotesField extends StatelessWidget {
           if (on) ...[
             const SizedBox(height: 6),
             Text(
-              'They go the next time it connects, and stay in your account '
-              'and on your other devices. Anything on it that hasn’t synced '
-              'yet is lost. An older version of Kapy Notes is only signed '
-              'out.',
+              'Your notes leave it the next time it connects, and stay in '
+              'your account and on your other devices. Anything on it that '
+              'hasn’t synced yet is lost. If it has an older version of Kapy '
+              'Notes, it’s only signed out and keeps its notes.',
               key: const ValueKey('device-remove-notes-note'),
               style: chromeStyle(
                 size: touch ? 13 : 12,

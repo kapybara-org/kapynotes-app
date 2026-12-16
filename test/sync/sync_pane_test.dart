@@ -885,17 +885,31 @@ void main() {
       await tester.pumpAndSettle();
       expect(
         find.text(
-          'They go the next time it connects, and stay in your account and '
-          'on your other devices. Anything on it that hasn’t synced yet is '
-          'lost. An older version of Kapy Notes is only signed out.',
+          'Your notes leave it the next time it connects, and stay in your '
+          'account and on your other devices. Anything on it that hasn’t '
+          'synced yet is lost. If it has an older version of Kapy Notes, '
+          'it’s only signed out and keeps its notes.',
         ),
         findsOneWidget,
       );
+      expect(
+        find.text('It stops syncing until it’s signed in again.'),
+        findsOneWidget,
+        reason: 'the notes no longer stay there',
+      );
+      expect(find.textContaining('The notes already on it'), findsNothing);
       await tester.tap(option);
       await tester.pumpAndSettle();
       expect(
         find.byKey(const ValueKey('device-remove-notes-note')),
         findsNothing,
+      );
+      expect(
+        find.text(
+          'It stops syncing until it’s signed in again. The notes already on '
+          'it stay there.',
+        ),
+        findsOneWidget,
       );
       await tester.tap(option);
       await tester.pumpAndSettle();
