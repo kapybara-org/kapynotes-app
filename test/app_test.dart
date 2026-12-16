@@ -3893,14 +3893,14 @@ void main() {
     testWidgets('totals in rupees in India\'s time zone', (tester) async {
       await pumpAt(tester, const Duration(hours: 5, minutes: 30));
       expect(prefs.defaultCurrency, 'INR');
-      expect(total(tester), 'Total: 502,068.00 INR');
+      expect(total(tester), 'Total: 502,064.00 INR');
     });
 
     testWidgets('totals in dollars elsewhere, until Currency is set to '
         'rupees', (tester) async {
       await pumpAt(tester, const Duration(hours: -5));
       expect(prefs.defaultCurrency, 'USD');
-      expect(total(tester), 'Total: 5,520.97 USD');
+      expect(total(tester), 'Total: 5,516.97 USD');
 
       await openSettings(tester, section: SettingsSection.general);
       final button = find.byKey(const ValueKey('currency-button'));
@@ -3947,7 +3947,7 @@ void main() {
 
       await tester.tap(find.byKey(const ValueKey('settings-done')));
       await tester.pumpAndSettle();
-      expect(total(tester), 'Total: 502,068.00 INR');
+      expect(total(tester), 'Total: 502,064.00 INR');
     });
   });
 
@@ -3967,9 +3967,8 @@ void main() {
           .widget<Text>(find.byKey(const ValueKey('note-total')))
           .textSpan!
           .toPlainText(),
-      'Total: 192',
-      reason:
-          'dinner * 3 takes dinner as its base, so dinner is not added again',
+      'Total: 64',
+      reason: 'dinner * 3 is worked out from dinner, which is counted once',
     );
     expect(settingsAffordance(), findsOneWidget);
     // Note identity stays in the note list instead of being repeated in the

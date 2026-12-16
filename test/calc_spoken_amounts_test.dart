@@ -72,7 +72,8 @@ void main() {
 
   group('lakh, crore and thousand words', () {
     test('scale the number before them', () {
-      expect(_line('2.5 lakh'), '250,000');
+      expect(_line('2.5 lakh'), '250,000.00 INR');
+      expect(_line('2 lakh'), '200,000.00 INR');
       expect(_line('2.5 lakh rupees'), '250,000.00 INR');
       expect(_line('budget 3 crore rupees'), '30,000,000.00 INR');
       expect(_line('बजट 2.5 लाख रुपये'), '250,000.00 INR');
@@ -113,8 +114,7 @@ void main() {
       expect(_line('2 lakh in inr'), '200,000.00 INR');
     });
 
-    test('stay a plain scale where nothing converts them', () {
-      expect(_line('2 lakh'), '200,000');
+    test('give nothing when converted to something other than money', () {
       expect(_line('2 lakh people in usd'), isNull);
       expect(_line('2 lakh in kg'), isNull);
       expect(_line('2 lakh in all'), isNull);
