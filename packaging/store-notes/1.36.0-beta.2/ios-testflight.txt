@@ -1,0 +1,23 @@
+Calendars in Kapy Notes (beta 2)
+
+New in beta 2:
+- Everything in Kapy Notes 1.35.39:
+  - Sign out any one of your other devices in Settings › Account & sync › Devices.
+  - On a new day, the widgets carry on your last note.
+  - Notes without a title show their first line.
+  - Lakh and crore count as rupees.
+  - A number you name, like x = 4, counts in the Total once.
+  - Confirmations in Settings show as a small card.
+- The Calendar names notes the same way: a note without a title shows its first line there too.
+- When you sign out a device and tick Also remove my notes from it, that device also disconnects its calendars and stops meeting reminders the next time it connects.
+
+Please try these and tell us what breaks or feels wrong:
+
+1. Settings › Calendars: connect Google, then Outlook, then this iPhone's own calendars. Google may say "Google hasn't verified this app". Tap Advanced, then continue. Hiding a calendar should hide its events.
+2. The Calendar tab in the bar: the week strip, the month (it closes once you tap a day), a day's list, and a meeting's details. Join should open Meet, Teams or Zoom.
+3. Add from the Calendar: + adds a task by default, or a note with Note.
+4. Meeting note: open a meeting and make a note from it. The meeting shows under the note's title, and opening the meeting again finds the note.
+5. Kapy AI: ask it to get you ready for a meeting. The names in its answer open the meeting and its note. Search also lists meetings.
+6. A task's time: Show in Calendar opens its day.
+7. Meeting-start reminders: turn them on in Settings › Calendars and allow notifications. One should come as a meeting starts. They work while the app has been opened that day, with nothing checked in the background.
+8. On your other devices, a meeting note made here shows its meeting too. Your other events never show up anywhere except inside a note you make.
