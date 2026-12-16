@@ -54,7 +54,10 @@ class CountedAmount {
 /// as much as `1200`. A line worked out from a name the note gave a value,
 /// or from the total, adds nothing: what it is built from is in the total
 /// already, so `x * 2` under `x = 4` and `rent in eur` under `rent = 1200`
-/// leave it as it was.
+/// leave it as it was. The one exception is a line that multiplies or
+/// divides an amount it states by plain numbers the note named, as
+/// `cost = $30 * guests` does: those are counts, which a total of money
+/// leaves out, so the amount is in no other line, and the line counts.
 class Contribution {
   /// The amount the line adds, or null where it adds none.
   final CalcValue? amount;
@@ -83,14 +86,14 @@ class Contribution {
   });
 
   /// The contribution of a line that gave [value]: [node] is what the line
-  /// says (null for a line worked out from words alone), and [isVariable]
-  /// whether the note gave a name a value. A line worked out from the total
-  /// itself adds nothing, whatever it says.
+  /// says (null for a line worked out from words alone), and [valueOf] the
+  /// value the note gave a name, null where it gave it none. A line worked
+  /// out from the total itself adds nothing, whatever it says.
   factory Contribution.of(
     Node? node,
     CalcValue value, {
     required bool readsAggregate,
-    required bool Function(String name) isVariable,
+    required CalcValue? Function(String name) valueOf,
   }) {
     var expression = node;
     String? name;
@@ -124,9 +127,13 @@ class Contribution {
     final reads = <String>{
       if (expression != null)
         for (final read in _names(expression))
-          if (isVariable(read)) read,
+          if (valueOf(read) != null) read,
     }.toList();
-    if (reads.isEmpty) return claim(amount: value);
+    if (reads.isEmpty ||
+        (operands.isNotEmpty &&
+            reads.every((read) => _isPlain(valueOf(read))))) {
+      return claim(amount: value);
+    }
     return claim(
       skipped: switch (expression) {
         IdentifierNode() || ConvertNode(value: IdentifierNode()) =>
@@ -157,6 +164,9 @@ class Contribution {
   static String _list(List<String> names) => names.length == 1
       ? names.single
       : '${names.take(names.length - 1).join(', ')} and ${names.last}';
+
+  static bool _isPlain(CalcValue? value) =>
+      value is NumberValue || value is FormattedNumberValue;
 
   static bool _isAmount(CalcValue value) => switch (value) {
     NumberValue(:final value) => value.isFinite,

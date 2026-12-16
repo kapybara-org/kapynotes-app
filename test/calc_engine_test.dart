@@ -857,10 +857,7 @@ void main() {
         expect(marked(priced, 1), isFalse, reason: 'left out by rule, no mark');
         const sums = 'rent = 1200\nfood = 300\nrent + food';
         expect(total(sums), '1,500');
-        expect(
-          hover(sums, 2),
-          "Not added: it's worked out from rent and food",
-        );
+        expect(hover(sums, 2), "Not added: it's worked out from rent and food");
         expect(marked(sums, 2), isFalse, reason: 'left out by rule, no mark');
       },
     );
@@ -1171,25 +1168,43 @@ void main() {
       expect(evaluation.results[2]!.count!.mark, isFalse);
     });
 
+    test('shows no total of counts alone', () {
+      const body = 'guests = 12\ncost = \$30 * guests\ncost = guests * 2';
+      expect(read(body).totalText, isNull, reason: 'guests is a count');
+      expect(read('guests = 12\nrent = 1200').totalText, '1,212');
+      expect(read('12 mangoes\n13 bananas\ntotal').results[2]!.text, '25');
+    });
+
     test('leaves out a plain number a later line multiplies or divides money '
-        'by', () {
+        'by, and counts the money that line makes', () {
       final hotel = read('\$100\nnights = 7\nhotel = nights * \$20\ntotal');
-      expect(hotel.results[3]!.text, '100.00 USD');
+      expect(hotel.results[3]!.text, '240.00 USD');
       expect(hotel.results[1]!.count!.mark, isTrue);
-      final split = read('\$50\npeople = 4\nshare = \$120 / people');
-      expect(split.totalText, '50.00 USD');
+      final split = read('people = 4\nshare = \$120 / people');
+      expect(split.totalText, '30.00 USD');
       expect(
-        split.results[1]!.count!.text,
+        split.results[0]!.count!.text,
         "Not in the total: it has no unit, so it doesn't add to USD",
       );
+      expect(split.results[1]!.count, isNull);
       expect(
-        read('\$5\nqty = 3\ncost = qty * 15 usd\ntotal').results[3]!.text,
-        '5.00 USD',
+        read('qty = 3\ncost = qty * 15 usd\ntotal').results[2]!.text,
+        '45.00 USD',
+      );
+      expect(read('guests = 12\ncost = \$30 * guests').totalText, '360.00 USD');
+      expect(
+        read('guests = 12\ncost = \$30 * guests\ntips = \$20').totalText,
+        '380.00 USD',
       );
       expect(
         read('x = 4\nx * 2\n\$10').totalText,
         '14.00 USD',
         reason: 'x * 2 is no money, so x = 4 is an amount of its own',
+      );
+      expect(
+        read('hours = 6\nrate = 40 eur\nrate * hours').totalText,
+        '40.00 EUR',
+        reason: 'rate * hours is worked out from money the note named',
       );
     });
 
@@ -1489,6 +1504,41 @@ void main() {
         ).evaluateDocumentWithSummary('100\n250\n1.5 crore').totalText,
         '187,850.00 USD',
         reason: 'rupees and plain numbers mix, so the default currency',
+      );
+    });
+
+    // KAP-893: a name given an amount in lakh or crore holds rupees, so what
+    // is worked out from it is rupees too.
+    test('a name given lakh or crore holds rupees', () {
+      final engine = inr();
+      Map<int, String> texts(String body) => {
+        for (final MapEntry(key: line, value: result)
+            in engine.evaluateDocumentWithSummary(body).results.entries)
+          line: result.text,
+      };
+      expect(texts('salary = 12 lakh\nmonthly = salary / 12'), {
+        0: '1,200,000.00 INR',
+        1: '100,000.00 INR',
+      });
+      expect(texts('x = 2 lakh\nx'), {
+        0: '200,000.00 INR',
+        1: '200,000.00 INR',
+      });
+      expect(texts('price = 5 lakh\ntax = 18% of price')[1], '90,000.00 INR');
+      expect(
+        engine
+            .evaluateDocumentWithSummary(
+              'salary = 12 lakh\nmonthly = salary / 12',
+            )
+            .totalText,
+        '1,200,000.00 INR',
+        reason: 'monthly is worked out from salary',
+      );
+      expect(texts('lakh = 7\nlakh * 2'), {0: '7', 1: '14'});
+      expect(
+        texts('2 lakh in usd')[0],
+        '2,500.00 USD',
+        reason: 'a conversion is in the currency it asks for',
       );
     });
 

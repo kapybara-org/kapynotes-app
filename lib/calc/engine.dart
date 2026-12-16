@@ -193,6 +193,17 @@ class _EvaluatedLine {
     whole: whole,
   );
 
+  /// The same outcome, worked out as [amount].
+  _EvaluatedLine valued(CalcValue amount) => _EvaluatedLine(
+    result: result._as(amount),
+    isAggregateReadout: isAggregateReadout,
+    node: node,
+    readsAggregate: readsAggregate,
+    counts: counts,
+    unread: unread,
+    whole: whole,
+  );
+
   /// The same outcome, marked as a count of what the line names.
   _EvaluatedLine counting() => _EvaluatedLine(
     result: result,
@@ -362,10 +373,9 @@ class CalcEngine {
             evaluated.node,
             evaluated.result.value,
             readsAggregate: evaluated.readsAggregate,
-            isVariable: scope.defines,
+            valueOf: (name) => scope[name],
           ),
           counts: evaluated.counts,
-          inRupees: _inLakhs(pass.lines[i], scope),
         );
       }
     }
@@ -412,26 +422,23 @@ class CalcEngine {
       final result = results[line]!;
       results[line] = result._copy(count: result.count, shows: false);
     }
-    // A plain amount in lakh or crore is in rupees, which it says on its
-    // line, so it shows as rupees wherever it is: `1.5 crore` and
-    // `x = 2 lakh` alike. Any other plain number in a total of money is in
-    // the default currency, so it shows as that, as the note's other amounts
-    // show theirs, except on a line that gives a name its value with `=`,
-    // works from a name, or works something out with no label: that one is
-    // in the units its own values are in, so `x * 2` under `x = 10` is 20,
-    // and `20% of 300` is 60.
-    final home = scope.totalsMoney ? scope.plainCurrency : null;
-    for (final entry in scope.counted) {
-      final result = results[entry.line];
-      if (result == null || !result.shows) continue;
-      if (result.value case NumberValue(:final value, :final decimals)) {
-        final amount = switch (entry.amount) {
-          final QuantityValue inRupees => inRupees,
-          _ when home != null && !ownUnits.contains(entry.line) =>
+    // A plain number in a total of money is in the default currency, so it
+    // shows as that, as the note's other amounts show theirs. A line that
+    // gives a name its value with `=`, works from a name, or works something
+    // out with no label is in the units its own values are in: `x * 2` under
+    // `x = 10` is 20, and `20% of 300` is 60.
+    final home = scope.plainCurrency;
+    if (home != null && scope.totalsMoney) {
+      for (final entry in scope.counted) {
+        final result = results[entry.line];
+        if (result == null || !result.shows || ownUnits.contains(entry.line)) {
+          continue;
+        }
+        if (result.value case NumberValue(:final value, :final decimals)) {
+          results[entry.line] = result._as(
             QuantityValue(value, home, decimals),
-          _ => null,
-        };
-        if (amount != null) results[entry.line] = result._as(amount);
+          );
+        }
       }
     }
     final notes = {
@@ -459,13 +466,36 @@ class CalcEngine {
     }
     return DocumentEvaluation(
       results: Map<int, LineResult>.unmodifiable(results),
-      total: results.values.any((result) => result.isTotal)
+      total: results.values.any((result) => result.isTotal) || scope.countsOnly
           ? null
           : scope.runningSum,
       describeTotal: describe,
       totalLeavesOut: leavesOut,
       grouping: grouping,
     );
+  }
+
+  /// [evaluated] in rupees where [line] gives a plain amount in lakh or
+  /// crore, as `1.5 crore` and `salary = 12 lakh` do (KAP-889): those count
+  /// only rupees, so the line's answer is rupees, and so is the name it
+  /// gives it, which makes `salary / 12` rupees too. Done while the line is
+  /// traced, so a line read again gives its name rupees again.
+  _EvaluatedLine _inRupees(
+    _EvaluatedLine evaluated,
+    String line,
+    CalcScope scope,
+  ) {
+    final rupees = scope.rupees;
+    if (rupees == null) return evaluated;
+    if (evaluated.result.value case NumberValue(
+      :final value,
+      :final decimals,
+    ) when _inLakhs(line, scope)) {
+      final amount = QuantityValue(value, rupees, decimals);
+      if (evaluated.node case AssignNode(:final name)) scope[name] = amount;
+      return evaluated.valued(amount);
+    }
+    return evaluated;
   }
 
   /// Whether [line] writes its amount in lakh or crore, which only rupees
@@ -633,6 +663,9 @@ class CalcEngine {
     );
     if (evaluated != null && scope.tracedReadsAggregate) {
       evaluated = evaluated.readingAggregate();
+    }
+    if (evaluated != null) {
+      evaluated = _inRupees(evaluated, pass.lines[index], scope);
     }
     _memo.remember(pass, index, cover, scope.endTrace(), evaluated);
     return evaluated;

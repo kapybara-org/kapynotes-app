@@ -25,7 +25,8 @@ class CalcScope {
   final Unit? plainCurrency;
 
   /// Rupees, which a plain amount written in lakh or crore is in, as
-  /// `1.5 crore` and `flat 45 lakh` are, whatever else the note holds.
+  /// `1.5 crore` and `flat 45 lakh` are, whatever else the note holds: the
+  /// engine gives such a line, and the name it sets, rupees.
   final Unit? rupees;
 
   final Map<String, CalcValue> _variables = {};
@@ -192,14 +193,12 @@ class CalcScope {
 
   /// Folds line [line], which gave [value], into the total as [claim] says.
   /// A line that adds nothing still updates `prev`, and one that gives a
-  /// name a new value takes the place of the amount it had. A plain amount
-  /// written in lakh or crore, [inRupees], is counted in rupees.
+  /// name a new value takes the place of the amount it had.
   void record(
     int line,
     CalcValue value,
     Contribution claim, {
     bool counts = false,
-    bool inRupees = false,
   }) {
     _prev = value;
     if (claim.skipped case final reason?) _skipped[line] = CountNote(reason);
@@ -220,17 +219,20 @@ class CalcScope {
       entry.counts = true;
       _stale = true;
     }
-    final amount = switch (claim.amount) {
-      NumberValue(:final value, :final decimals)
-          when inRupees && rupees != null =>
-        QuantityValue(value, rupees!, decimals),
-      final amount => amount,
-    };
+    final amount = claim.amount;
     if (amount == null) return;
     final entry = CountedAmount(line, amount, name, counts: counts);
     _entries.add(entry);
     if (!_stale) _join(entry);
     if (name != null) _owners[name] = entry;
+  }
+
+  /// Whether the total holds nothing but counts, as `guests = 12` is under
+  /// `cost = $30 * guests`: they say how many of something, not an amount,
+  /// so the note's own total shows none.
+  bool get countsOnly {
+    final total = _total;
+    return total != null && _unitSum == null && _plainCount == 0;
   }
 
   /// Whether the total so far is an amount of money.
