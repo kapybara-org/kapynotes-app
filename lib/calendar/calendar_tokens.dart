@@ -161,8 +161,10 @@ class CalendarTokenStore {
     );
   }
 
-  /// Forgets the accounts read, once something else has deleted [entry].
-  void forgetRead() => _accounts = [];
+  /// Forgets every account and its tokens, after any write already under
+  /// way: the notes were removed from this device, and a token refreshed
+  /// while that ran must not bring its account back.
+  Future<void> forgetAll() => _save(const []);
 
   /// Forgets [key] and its tokens.
   Future<void> remove(String key) async {

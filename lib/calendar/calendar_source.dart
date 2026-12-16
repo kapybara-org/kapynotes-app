@@ -479,7 +479,7 @@ class CalendarSource extends ChangeNotifier {
   /// do the device's own calendars, off again as before they were turned on.
   void forgetAccounts() {
     _accounts = const [];
-    _tokens.forgetRead();
+    unawaited(_tokens.forgetAll());
     _readers.clear();
     _problems.clear();
     _calendars.clear();

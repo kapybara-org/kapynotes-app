@@ -357,6 +357,30 @@ void main() {
     source.dispose();
   });
 
+  test('a token refreshed while the notes were being removed brings no '
+      'account back', () async {
+    final source = fakeSource(
+      keychain: keychain,
+      store: MemoryLocalStore(),
+      device: apple,
+      readers: {googleAccount().key: google, outlookAccount.key: outlook},
+      now: () => now,
+    );
+    source.open();
+    await source.refresh();
+    expect(source.accounts, isNotEmpty);
+    final held = keychain.entries[CalendarTokenStore.entry]!;
+
+    keychain.entries.remove(CalendarTokenStore.entry);
+    keychain.entries[CalendarTokenStore.entry] = held;
+    source.forgetAccounts();
+    await Future<void>.delayed(Duration.zero);
+
+    expect(keychain.entries[CalendarTokenStore.entry], isNull);
+    source.close();
+    source.dispose();
+  });
+
   test('Apple Calendar asks macOS the first time, and stays off when '
       'refused', () async {
     apple = FakeDeviceCalendar(grant: false);
