@@ -1,0 +1,7 @@
+Kapy AI reads your latest notes when nothing matches.
+
+- With no notes tagged, when nothing matches well or you ask what you’ve been up to, Kapy AI also reads the words of up to 8 recent notes and a summary of your week.
+- Kapy AI Cloud asks you once more first. Hidden notes are used only while Hidden Notes is open.
+- Settings › General › Currency is new.
+- Lakh and crore always count as rupees.
+- A device set to the US but in India’s time zone uses rupees.
