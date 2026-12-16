@@ -16,6 +16,7 @@ import 'package:kapy_notes/data/task_library.dart';
 import 'package:kapy_notes/speech/speech_api.dart';
 import 'package:kapy_notes/sync/account.dart';
 import 'package:kapy_notes/sync/aead.dart';
+import 'package:kapy_notes/sync/key_bundle.dart';
 import 'package:kapy_notes/sync/key_wrap.dart';
 import 'package:kapy_notes/sync/spaces.dart';
 import 'package:kapy_notes/sync/auth_api.dart';
@@ -713,22 +714,129 @@ void main() {
     await d.account.signIn(email: 'a@b.co', password: 'x');
     await d.account.createPassphrase('a good passphrase');
 
-    expect(await d.account.signOutOtherDevices(), RevokeOthers.done);
+    expect(await d.account.signOutOtherDevices(), SignOutElsewhere.done);
     expect(d.auth.revokeOthersCalls, 1);
     expect(d.account.state, AccountState.ready);
 
     d.auth.reachable = false;
-    expect(await d.account.signOutOtherDevices(), RevokeOthers.failed);
+    expect(await d.account.signOutOtherDevices(), SignOutElsewhere.failed);
     expect(d.account.state, AccountState.ready);
 
     d.auth
       ..reachable = true
       ..sessionValid = false;
-    expect(await d.account.signOutOtherDevices(), RevokeOthers.sessionEnded);
+    expect(
+      await d.account.signOutOtherDevices(),
+      SignOutElsewhere.sessionEnded,
+    );
     await pumpEventQueue();
     expect(d.account.state, AccountState.signedOut);
     expect(d.account.signedOutReason, Account.sessionEndedReason);
     d.dispose();
+  });
+
+  group('signing out one other device', () {
+    final now = DateTime.now();
+    SyncDevice device(String id, {bool current = false}) =>
+        SyncDevice(id: id, name: id, lastSeenAt: now, current: current);
+
+    Future<Device> ready() async {
+      final d = Device(server);
+      await d.boot();
+      await d.account.signIn(email: 'a@b.co', password: 'x');
+      await d.account.createPassphrase('a good passphrase');
+      server.deviceLists[d.account.user!.id] = [
+        device('mine', current: true),
+        device('phone'),
+        device('laptop'),
+      ];
+      return d;
+    }
+
+    test('ends that one, and the list no longer has it', () async {
+      final d = await ready();
+      expect(
+        await d.account.signOutDevice(device('phone')),
+        SignOutElsewhere.done,
+      );
+      expect(server.calls, contains('signOutDevice:phone'));
+      expect(
+        [for (final x in (await d.account.devices())!) x.id],
+        ['mine', 'laptop'],
+      );
+      expect(d.account.state, AccountState.ready);
+      d.dispose();
+    });
+
+    test('one already signed out is done, not an error', () async {
+      final d = await ready();
+      expect(
+        await d.account.signOutDevice(device('gone')),
+        SignOutElsewhere.done,
+      );
+      d.dispose();
+    });
+
+    test(
+      'offline or refused for another reason fails, and ends nothing',
+      () async {
+        final d = await ready();
+        server.failNext = const SyncTransientException('down', offline: true);
+        expect(
+          await d.account.signOutDevice(device('phone')),
+          SignOutElsewhere.failed,
+        );
+        server.failNext = const SyncRefusedException(
+          404,
+          'server returned 404',
+          {},
+        );
+        expect(
+          await d.account.signOutDevice(device('phone')),
+          SignOutElsewhere.failed,
+        );
+        expect(server.deviceLists[d.account.user!.id], hasLength(3));
+        expect(d.account.state, AccountState.ready);
+        d.dispose();
+      },
+    );
+
+    test(
+      'never asks for this device, or for one from a server that cannot',
+      () async {
+        final d = await ready();
+        server.calls.clear();
+        expect(
+          await d.account.signOutDevice(device('mine', current: true)),
+          SignOutElsewhere.failed,
+        );
+        expect(
+          await d.account.signOutDevice(
+            SyncDevice(name: 'Old', lastSeenAt: now),
+          ),
+          SignOutElsewhere.failed,
+        );
+        expect(
+          server.calls.where((c) => c.startsWith('signOutDevice')),
+          isEmpty,
+        );
+        d.dispose();
+      },
+    );
+
+    test("this device's own session having ended signs it out", () async {
+      final d = await ready();
+      server.failNext = const SyncAuthException('session rejected');
+      d.auth.sessionValid = false;
+      expect(
+        await d.account.signOutDevice(device('phone')),
+        SignOutElsewhere.sessionEnded,
+      );
+      await pumpEventQueue();
+      expect(d.account.state, AccountState.signedOut);
+      expect(d.account.signedOutReason, Account.sessionEndedReason);
+      d.dispose();
+    });
   });
 
   test('signing out drops the key but never the notes', () async {

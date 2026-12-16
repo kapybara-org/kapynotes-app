@@ -141,8 +141,21 @@ class SessionUnreachable extends SessionCheck {
   const SessionUnreachable();
 }
 
-/// How asking to end every other device's session went.
-enum RevokeOthers { done, sessionEnded, failed }
+/// How asking to end another device's session, or every other one, went.
+enum SignOutElsewhere { done, sessionEnded, failed }
+
+/// What the server said about a session it ended: whether the device that
+/// held it was also asked, from another device, to remove the notes it keeps.
+enum SignedOutAnswer {
+  /// Remove what this device keeps for the account.
+  removeNotes,
+
+  /// Only signed out, or a server that has never heard of removing notes.
+  signedOut,
+
+  /// No answer: ask again later.
+  unreachable,
+}
 
 /// A 401 in the server's own words: Better Auth's `{"code":"UNAUTHORIZED"}`
 /// or the sync API's `{"error":"unauthorized"}`. A 401 from a proxy or a
@@ -210,7 +223,17 @@ abstract class AuthApi {
   Future<SessionCheck> checkSession(String token);
 
   /// Ends every session of this account except the one holding [token].
-  Future<RevokeOthers> revokeOtherSessions(String token);
+  Future<SignOutElsewhere> revokeOtherSessions(String token);
+
+  /// Asked with a session the server has ended: whether this device should
+  /// also remove its notes. The server answers yes each time until this
+  /// device acknowledges it ([acknowledgeRemoval]).
+  Future<SignedOutAnswer> signedOut(String token);
+
+  /// Tells the server, with the ended session, that this device has recorded
+  /// the removal and will finish it on its own. False when it should be
+  /// tried again later.
+  Future<bool> acknowledgeRemoval(String token);
 }
 
 class HttpAuthApi implements AuthApi {
@@ -403,7 +426,7 @@ class HttpAuthApi implements AuthApi {
   }
 
   @override
-  Future<RevokeOthers> revokeOtherSessions(String token) async {
+  Future<SignOutElsewhere> revokeOtherSessions(String token) async {
     try {
       final response = await _client
           .post(
@@ -415,12 +438,63 @@ class HttpAuthApi implements AuthApi {
             body: '{}',
           )
           .timeout(timeout);
-      if (response.statusCode == 200) return RevokeOthers.done;
+      if (response.statusCode == 200) return SignOutElsewhere.done;
       return _serverSaysUnauthorized(response)
-          ? RevokeOthers.sessionEnded
-          : RevokeOthers.failed;
+          ? SignOutElsewhere.sessionEnded
+          : SignOutElsewhere.failed;
     } catch (_) {
-      return RevokeOthers.failed;
+      return SignOutElsewhere.failed;
+    }
+  }
+
+  @override
+  Future<bool> acknowledgeRemoval(String token) async {
+    final http.Response response;
+    try {
+      response = await _client
+          .post(
+            _baseUrl.resolve('signed-out/removed'),
+            headers: {'authorization': 'Bearer $token'},
+          )
+          .timeout(timeout);
+    } catch (_) {
+      return false;
+    }
+    final status = response.statusCode;
+    // Busy or not reached: again later. Any other answer has nothing left to
+    // acknowledge, which is all a retry could learn.
+    return status != 429 && status < 500;
+  }
+
+  @override
+  Future<SignedOutAnswer> signedOut(String token) async {
+    final http.Response response;
+    try {
+      response = await _client
+          .post(
+            _baseUrl.resolve('signed-out'),
+            headers: {'authorization': 'Bearer $token'},
+          )
+          .timeout(timeout);
+    } catch (_) {
+      return SignedOutAnswer.unreachable;
+    }
+    final status = response.statusCode;
+    // Busy, or not the server at all (a captive portal's page): ask again.
+    if (status == 429 || status >= 500) return SignedOutAnswer.unreachable;
+    // A server from before removing notes has no such route, so its 404
+    // means only signed out, as does any other refusal.
+    if (status != 200) return SignedOutAnswer.signedOut;
+    try {
+      final body = jsonDecode(response.body);
+      if (body is! Map || body['removeNotes'] is! bool) {
+        return SignedOutAnswer.unreachable;
+      }
+      return body['removeNotes'] == true
+          ? SignedOutAnswer.removeNotes
+          : SignedOutAnswer.signedOut;
+    } on FormatException {
+      return SignedOutAnswer.unreachable;
     }
   }
 

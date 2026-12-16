@@ -1736,6 +1736,17 @@ class NotesStore extends ChangeNotifier {
     _persist();
   }
 
+  /// This device's own marks on notes, pins, hidden calculations, notes
+  /// named here and changes from elsewhere, let go of with the notes they
+  /// were on when the account's data is removed from this device.
+  void forgetDeviceMarks() {
+    _pinnedNoteIds = const {};
+    _calculationsHidden = const {};
+    _changedElsewhere = const {};
+    _nameHere = const [];
+    notifyListeners();
+  }
+
   Future<void> flush() => _store.flush();
 
   /// Whether the notes are on disk, on their way there, or failed to get

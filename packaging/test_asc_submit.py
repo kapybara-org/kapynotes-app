@@ -663,5 +663,146 @@ class HoldTest(unittest.TestCase):
         self.assertEqual(writes[2:], [])
 
 
+
+class Recorder(FakeApi):
+    """FakeApi that also keeps every request's method, path and body."""
+
+    def __init__(self, routes):
+        super().__init__(routes)
+        self.requests = []
+
+    def __call__(self, request, timeout=None):
+        body = json.loads(request.data) if request.data else None
+        self.requests.append((request.get_method(), request.full_url.split("?")[0], body))
+        return super().__call__(request, timeout)
+
+
+class TestFlightTest(unittest.TestCase):
+    BUILD = {"id": "b100", "attributes": {"version": "100", "processingState": "VALID"}}
+    GROUP = {"id": "g1", "attributes": {"name": "Kapybara team", "isInternalGroup": True,
+                                        "hasAccessToAllBuilds": False}}
+
+    def setUp(self):
+        self.patch(asc_submit, "token", lambda: "token")
+        for name, value in (("VER", "1.36.0"), ("BUILD", "100")):
+            self.addCleanup(os.environ.pop, name, None)
+            os.environ[name] = value
+        self.addCleanup(os.environ.pop, "WHAT_TO_TEST", None)
+        os.environ.pop("WHAT_TO_TEST", None)
+
+    def patch(self, owner, name, value):
+        original = getattr(owner, name)
+        setattr(owner, name, value)
+        self.addCleanup(setattr, owner, name, original)
+
+    def serve(self, *routes, build=None, group=None, localizations=(), groups_after=("g1",)):
+        build = build or self.BUILD
+        group = group or self.GROUP
+        api = Recorder([
+            *routes,
+            ("/betaGroups?", (200, {"data": [group]})),
+            ("/betaBuildLocalizations/", (200, {"data": {}})),
+            (f"/builds/{build['id']}/betaBuildLocalizations", (200, {"data": list(localizations)})),
+            ("/v1/betaBuildLocalizations", (201, {"data": {}})),
+            ("/relationships/builds", (204, {})),
+            (f"/builds/{build['id']}/betaGroups", (200, {"data": [{"id": g} for g in groups_after]})),
+            ("/v1/builds?", (200, {"data": [build]})),
+        ])
+        self.patch(asc_submit.urllib.request, "urlopen", api)
+        return api
+
+    def what_to_test(self, text):
+        handle = tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False, encoding="utf-8")
+        handle.write(text)
+        handle.close()
+        self.addCleanup(os.unlink, handle.name)
+        os.environ["WHAT_TO_TEST"] = handle.name
+
+    def run_testflight(self):
+        printed = io.StringIO()
+        with contextlib.redirect_stdout(printed):
+            asc_submit.testflight()
+        return printed.getvalue()
+
+    def writes(self, api):
+        return [(method, path, body) for method, path, body in api.requests if method != "GET"]
+
+    def assert_no_app_store_version(self, api):
+        for _, path, _ in api.requests:
+            self.assertNotIn("appStoreVersions", path)
+            self.assertNotIn("reviewSubmissions", path)
+
+    def test_adds_the_build_to_the_internal_group_and_touches_no_version(self):
+        api = self.serve()
+        printed = self.run_testflight()
+        self.assertEqual(self.writes(api), [
+            ("POST", asc_submit.API + "/v1/betaGroups/g1/relationships/builds",
+             {"data": [{"type": "builds", "id": "b100"}]}),
+        ])
+        self.assert_no_app_store_version(api)
+        self.assertIn("is on TestFlight for Kapybara team", printed)
+
+    def test_what_to_test_is_created_or_updated_in_english(self):
+        self.what_to_test("Calendars: connect Google and Outlook.\n")
+        api = self.serve()
+        self.run_testflight()
+        self.assertEqual(self.writes(api)[0], ("POST", asc_submit.API + "/v1/betaBuildLocalizations", {"data": {
+            "type": "betaBuildLocalizations",
+            "attributes": {"locale": "en-US", "whatsNew": "Calendars: connect Google and Outlook."},
+            "relationships": {"build": {"data": {"type": "builds", "id": "b100"}}},
+        }}))
+
+        api = self.serve(localizations=[{"id": "loc9", "attributes": {"locale": "en-US"}}])
+        self.run_testflight()
+        self.assertEqual(self.writes(api)[0], ("PATCH", asc_submit.API + "/v1/betaBuildLocalizations/loc9", {
+            "data": {"type": "betaBuildLocalizations", "id": "loc9",
+                     "attributes": {"whatsNew": "Calendars: connect Google and Outlook."}}}))
+        self.assert_no_app_store_version(api)
+
+    def test_a_group_that_gets_every_build_is_left_alone(self):
+        group = {"id": "g1", "attributes": {**self.GROUP["attributes"], "hasAccessToAllBuilds": True}}
+        api = self.serve(group=group)
+        printed = self.run_testflight()
+        self.assertEqual(self.writes(api), [])
+        self.assertIn("gets every build already", printed)
+
+    def test_a_build_not_yet_valid_writes_nothing(self):
+        for state in ("PROCESSING", "INVALID"):
+            with self.subTest(state=state):
+                api = self.serve(build={"id": "b100", "attributes": {"version": "100", "processingState": state}})
+                with self.assertRaises(SystemExit):
+                    self.run_testflight()
+                self.assertEqual(self.writes(api), [])
+
+    def test_an_external_or_missing_group_writes_nothing(self):
+        external = {"id": "g2", "attributes": {"name": "Kapybara team", "isInternalGroup": False}}
+        api = self.serve(group=external)
+        with self.assertRaises(SystemExit) as raised:
+            self.run_testflight()
+        self.assertIn("not an internal group", str(raised.exception.code))
+        self.assertEqual(self.writes(api), [])
+
+        other = {"id": "g3", "attributes": {"name": "Friends", "isInternalGroup": True}}
+        api = self.serve(group=other)
+        with self.assertRaises(SystemExit) as raised:
+            self.run_testflight()
+        self.assertIn("found 0", str(raised.exception.code))
+        self.assertEqual(self.writes(api), [])
+
+    def test_a_build_missing_from_the_group_after_adding_fails(self):
+        self.serve(groups_after=())
+        with self.assertRaises(SystemExit) as raised:
+            self.run_testflight()
+        self.assertIn("is not in Kapybara team", str(raised.exception.code))
+
+    def test_an_empty_or_long_what_to_test_stops_before_any_request(self):
+        for text in ("  \n", "x" * (asc_submit.WHATS_NEW_LIMIT + 1)):
+            with self.subTest(length=len(text)):
+                self.what_to_test(text)
+                api = self.serve()
+                with self.assertRaises(SystemExit):
+                    self.run_testflight()
+                self.assertEqual(api.requests, [])
+
 if __name__ == "__main__":
     unittest.main()

@@ -196,11 +196,16 @@ class ResetDevice {
 /// One of the account's signed-in devices. Mirrors `SyncDevices`.
 class SyncDevice {
   const SyncDevice({
+    this.id,
     this.name,
     this.platform,
     required this.lastSeenAt,
     this.current = false,
   });
+
+  /// What names the device to sign it out. Null from a server that cannot
+  /// sign out one device, which is how the list knows not to offer it.
+  final String? id;
 
   /// What the device called itself: untrusted text, shown only as plain
   /// text. Null for a build that never said.
@@ -221,9 +226,11 @@ class SyncDevice {
         ? DateTime.tryParse(raw['lastSeenAt'] as String)
         : null;
     if (seen == null) return null;
+    final id = raw['id'];
     final name = raw['name'];
     final platform = raw['platform'];
     return SyncDevice(
+      id: id is String && id.isNotEmpty ? id : null,
       name: name is String && name.trim().isNotEmpty ? name.trim() : null,
       platform: platforms.contains(platform) ? platform as String : null,
       lastSeenAt: seen.toLocal(),

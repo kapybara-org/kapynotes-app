@@ -62,7 +62,12 @@ class LocalStore {
     required this.fileName,
     this.delay = const Duration(milliseconds: 250),
     this.retry = const Duration(seconds: 5),
+    this.afterLoad,
   });
+
+  /// Runs once the file is read and before [load] completes, so before
+  /// anything reads the store: where an account removal cut short finishes.
+  final Future<void> Function(LocalStore store)? afterLoad;
 
   final Duration retry;
 
@@ -81,6 +86,15 @@ class LocalStore {
   bool _foundOnDisk = false;
 
   Future<void> _load() async {
+    await _read();
+    try {
+      await afterLoad?.call(this);
+    } catch (error) {
+      debugPrint('KapyNotes: after loading $fileName: $error');
+    }
+  }
+
+  Future<void> _read() async {
     try {
       final dir = await getApplicationSupportDirectory();
       final file = File('${dir.path}/$fileName');
