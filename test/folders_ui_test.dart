@@ -253,10 +253,10 @@ void main() {
       expect(goldenPrefs.openFolders, isEmpty);
     });
 
-    // KAP-828: the tree names a note as the list does, so one left titled
-    // New Note shows the line the list shows under that title.
-    testWidgets('a note left titled New Note shows its first line in the '
-        'tree, as the list does', (tester) async {
+    // KAP-893: the tree names a note as the list does, so one left titled
+    // New Note is called by its first line of words.
+    testWidgets('a note left titled New Note is named by its first line in '
+        'the tree, as the list does', (tester) async {
       await pumpWindow(tester);
       final work = goldenFolders.create('Work')!;
       final untitled = goldenNotes.create(
@@ -268,14 +268,10 @@ void main() {
       await tapKey(tester, 'notes-switch-folders');
       await tapKey(tester, 'folder-chevron-${work.id}');
 
+      expect(inTab(find.text('Groceries for Sunday')), findsOneWidget);
       expect(
-        inTab(
-          find.text(
-            '${Note.untitled}  Groceries for Sunday',
-            findRichText: true,
-          ),
-        ),
-        findsOneWidget,
+        inTab(find.textContaining(Note.untitled, findRichText: true)),
+        findsNothing,
       );
       expect(
         inTab(find.text('Pricing ideas', findRichText: true)),

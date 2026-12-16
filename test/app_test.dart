@@ -3219,6 +3219,35 @@ void main() {
       expect(model.asked, 0);
       expect(notes.notes.first.title, 'New Note');
     });
+
+    // KAP-893: shown by its first line where its name shows, while its first
+    // line, and so its title and what syncs, stay New Note.
+    testWidgets('one left unnamed is called by its first line in the list '
+        'and its tab', (tester) async {
+      prefs.autoTitlesEnabled = false;
+      await pumpApp(tester);
+      final field = await newNote(tester);
+      const body = 'New Note\nGroceries for Sunday\nmilk';
+      field.value = const TextEditingValue(
+        text: body,
+        selection: TextSelection.collapsed(offset: body.length),
+      );
+      await tester.pump(const Duration(seconds: 2));
+      await tester.pumpAndSettle();
+      expect(notes.notes.first.title, 'New Note');
+      expect(notes.notes.first.body, body);
+      Finder inTabs(String text) => find.descendant(
+        of: find.byType(NoteTabRow),
+        matching: find.text(text),
+      );
+      expect(inTabs('Groceries for Sunday'), findsOneWidget);
+      expect(inTabs('New Note'), findsNothing);
+      expect(
+        find.widgetWithText(NoteRow, 'Groceries for Sunday'),
+        findsOneWidget,
+      );
+      expect(find.widgetWithText(NoteRow, 'New Note'), findsNothing);
+    });
   });
 
   testWidgets('coming back the same day leaves the caret where it was', (

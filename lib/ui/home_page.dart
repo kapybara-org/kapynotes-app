@@ -2330,7 +2330,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     final tab = _workspace.tabs[index];
     final title = switch (tab.folderId) {
       final folderId? => widget.folders?.tree.byId(folderId)?.name,
-      null => widget.notes.byId(tab.noteId)?.title,
+      null => widget.notes.byId(tab.noteId)?.name,
     };
     _changeTabs(
       index == _workspace.frontTabIndex ? _workspace.openNoteIds : const {},
@@ -6465,7 +6465,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         ? await showKapyMenuSheet(
             context,
             menu,
-            title: title ?? note.title,
+            title: title ?? note.name,
             key: key,
             useRootNavigator: true,
           )
@@ -6617,7 +6617,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           ] else if (widget.notes.byId(tab.noteId) case final note?)
             NoteTab(
               id: '${tab.id}',
-              title: note.title,
+              title: note.name,
               icon: _tabIcon(note),
               pinned: tab.pinned,
               listedUnder: _listedUnder(note, pinned: tab.pinned),
@@ -6813,11 +6813,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       index: index,
       paneCount: _workspace.paneCount,
       active: active,
-      title: note?.title,
+      title: note?.name,
       shared: note?.isShared ?? false,
       dragData: note == null
           ? null
-          : NoteDragData(noteId: note.id, title: note.title),
+          : NoteDragData(noteId: note.id, title: note.name),
       onActivate: () => _activatePane(index),
       onTitlePressed: () => _focusPane(index),
       onClose: split ? () => _closePane(index) : null,

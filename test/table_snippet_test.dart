@@ -112,11 +112,12 @@ void main() {
       expect(_listed('${desk.text}\n\nBuy before Friday'), 'Buy before Friday');
     }, variant: TargetPlatformVariant.desktop());
 
-    testWidgets('names the header while the rows are empty, unless the '
-        'header is the title', (tester) async {
+    testWidgets('names the note by the header while the rows are empty, '
+        'under New Note as at its top', (tester) async {
       final under = await tableIn(tester, Note.blankBody);
       await fill(tester, under, ['Item', 'Qty']);
-      expect(_listed(under.text), 'Item · Qty');
+      expect(_note(under.text).name, 'Item · Qty', reason: 'KAP-893');
+      expect(_listed(under.text), isNull);
 
       final opening = await tableIn(tester, '');
       await fill(tester, opening, ['Item', 'Qty']);
@@ -146,10 +147,11 @@ void main() {
       expect(_listed('${Note.blankBody}$body'), 'Milk | 2');
     });
 
-    test('with no body rows names its header under a title', () {
+    test('with no body rows names the note by its header', () {
       final body = markdown('| Item | Qty |\n| --- | --- |');
       expect(_listed(body), isNull);
-      expect(_listed('${Note.blankBody}$body'), 'Item · Qty');
+      expect(_note('${Note.blankBody}$body').name, 'Item · Qty');
+      expect(_listed('${Note.blankBody}$body'), isNull);
     });
   });
 
@@ -180,7 +182,8 @@ void main() {
         '<table><thead><tr><th>Item</th><th>Qty</th></tr></thead></table>',
       );
       expect(_listed(body), isNull);
-      expect(_listed('${Note.blankBody}$body'), 'Item · Qty');
+      expect(_note('${Note.blankBody}$body').name, 'Item · Qty');
+      expect(_listed('${Note.blankBody}$body'), isNull);
     });
 
     test('copied from Google Sheets, Excel and Numbers', () {
