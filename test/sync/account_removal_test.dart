@@ -242,7 +242,7 @@ void main() {
     expect(phone.chats.chats, isEmpty);
     expect(phone.tasks.docs.records, isEmpty);
     expect(
-      SyncState(phone.store).accountId,
+      (SyncState(phone.store)..load()).accountId,
       isNull,
       reason: 'the next sign-in starts from the beginning',
     );
@@ -507,6 +507,24 @@ void main() {
       expect(phone.account.signedOutReason, Account.notesRemovedReason);
     },
   );
+
+  test('an app closed while it tells the server tries no more', () async {
+    Account.endedRetryAfter = const Duration(milliseconds: 20);
+    final told = Completer<void>();
+    phone.auth
+      ..acknowledgeAnswer = false
+      ..onAcknowledge = () => told.future;
+    await signedOutFromElsewhere(SignedOutAnswer.removeNotes);
+    await until(() => phone.auth.acknowledged.isNotEmpty);
+
+    phone.account.dispose();
+    phone.account = phone._open();
+    told.complete();
+    await Future<void>.delayed(const Duration(milliseconds: 80));
+
+    expect(phone.auth.acknowledged, hasLength(1));
+    expect(await phone.keys.readRemovalAck(), 'token-user-1');
+  });
 
   test('only signed out, it acknowledges nothing', () async {
     await signedOutFromElsewhere(SignedOutAnswer.signedOut);
