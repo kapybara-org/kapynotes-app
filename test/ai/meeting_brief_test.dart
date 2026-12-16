@@ -6,6 +6,7 @@ import 'package:http/testing.dart';
 import 'package:kapy_notes/ai/kapy_ai.dart';
 import 'package:kapy_notes/ai/kapy_ai_controller.dart';
 import 'package:kapy_notes/ai/meeting_brief.dart';
+import 'package:kapy_notes/ai/retrieval.dart';
 import 'package:kapy_notes/calendar/calendar_model.dart';
 import 'package:kapy_notes/calendar/calendar_region.dart';
 import 'package:kapy_notes/calendar/meeting_notes.dart';
@@ -163,11 +164,14 @@ void main() {
       const KapyLink(KapyLinkKind.note, 'pricing', 'Pricing'),
     ];
 
-    Future<KapyAiController> build({KapyMeetingBrief? brief}) async {
+    Future<KapyAiController> build({
+      KapyMeetingBrief? brief,
+      String pricing = 'Pricing\nPro is 4 a month',
+    }) async {
       final store = MemoryStore();
       notes = await notesWith([
         noteJson('kyoto', 'Kyoto in April\nSuica card'),
-        noteJson('pricing', 'Pricing\nPro is 4 a month'),
+        noteJson('pricing', pricing),
       ], store: store);
       sent = [];
       asked = [];
@@ -243,6 +247,26 @@ void main() {
         answer.read.map((ref) => ref.noteId),
         isNot(contains('')),
         reason: 'the calendar is no note of the person\'s',
+      );
+    });
+
+    test('the brief takes its room from what the notes may fill, so a long '
+        'note is cut short beside it', () async {
+      final brief = KapyMeetingBrief(
+        text: 'Meeting: Pricing review\n${'Agenda line. ' * 3000}',
+        noteIds: const ['pricing'],
+        links: links,
+      );
+      final ai = await build(
+        brief: brief,
+        pricing: 'Pricing\n${'Pro is 4 a month. ' * 700}',
+      );
+      await ask(ai, 'Get me ready for the pricing review');
+      final read = sentNotes();
+      final pricing = read.singleWhere((note) => note['title'] == 'Pricing');
+      expect(
+        (pricing['text']! as String).length,
+        lessThanOrEqualTo(RetrievalBudget.cloud.chars - brief.text.length),
       );
     });
 
