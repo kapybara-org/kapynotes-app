@@ -1051,9 +1051,14 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     if (!mounted) return;
     if (!uncovered) {
       // What stays over the page keeps the person on it. Dictate and Capture
-      // would only run out of sight behind it, so they wait for another tap;
-      // Write puts the note behind it, and leaves the keyboard where it is.
-      if (intent != LaunchIntent.continueWriting) return;
+      // would only run out of sight behind it, so they say to tap again once
+      // it is done; Write puts the note behind it, and leaves the keyboard
+      // where it is.
+      if (intent != LaunchIntent.continueWriting) {
+        final name = intent == LaunchIntent.dictate ? 'Dictate' : 'Capture';
+        Toast.show(context, 'Finish this first, then tap $name again');
+        return;
+      }
       if (_selectedId == null) {
         if (_noteToCarryOn() case final last?) {
           _select(last.id, focusEditor: false);

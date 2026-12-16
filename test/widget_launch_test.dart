@@ -654,6 +654,25 @@ void main() {
       await tester.pumpAndSettle();
     }
 
+    /// The toast a dropped Dictate or Capture says, and Write never needs.
+    void expectToldToTapAgain(String action) {
+      final name = switch (action) {
+        'dictate' => 'Dictate',
+        'capture' => 'Capture',
+        _ => null,
+      };
+      expect(
+        find.textContaining('then tap'),
+        name == null ? findsNothing : findsOneWidget,
+      );
+      if (name != null) {
+        expect(
+          find.text('Finish this first, then tap $name again'),
+          findsOneWidget,
+        );
+      }
+    }
+
     BuildContext home(WidgetTester tester) =>
         tester.element(find.byType(HomePage));
 
@@ -674,6 +693,7 @@ void main() {
         expect(Onboarding(store).setupDue, isTrue);
         expect(recording.isRecording, isFalse);
         expect(imageRequests, isEmpty);
+        expectToldToTapAgain(action);
       });
     }
 
@@ -694,6 +714,7 @@ void main() {
         expect(dialog, findsOneWidget);
         expect(recording.isRecording, isFalse);
         expect(imageRequests, isEmpty);
+        expectToldToTapAgain(action);
       });
     }
 
@@ -730,6 +751,7 @@ void main() {
         );
         expect(recording.isRecording, isFalse);
         expect(imageRequests, isEmpty);
+        expectToldToTapAgain(action);
       });
     }
 
