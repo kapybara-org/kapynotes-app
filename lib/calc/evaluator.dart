@@ -35,8 +35,8 @@ class CalcScope {
   /// Every amount some line has added to the note's total, in line order.
   final List<CountedAmount> _entries = [];
 
-  /// The amount each name was last given, while it is in the total.
-  final Map<String, CountedAmount> _owners = {};
+  /// The entry that last defined each name an amount was counted under.
+  final Map<String, List<CountedAmount>> _owners = {};
 
   /// What the total says about the lines that added nothing, by line.
   final Map<int, CountNote> _skipped = {};
@@ -191,9 +191,17 @@ class CalcScope {
     return trace._readsPrev || trace._readsSum || trace._readsCount;
   }
 
+  /// The amounts an earlier line is still counting under [name]: the ones it
+  /// gave it, and the ones the name was built on, as `rent + utilities` is.
+  List<CountedAmount> liveOwner(String name) => [
+    for (final entry in _owners[name] ?? const <CountedAmount>[])
+      if (entry.live) entry,
+  ];
+
   /// Folds line [line], which gave [value], into the total as [claim] says.
-  /// A line that adds nothing still updates `prev`, and one that gives a
-  /// name a new value takes the place of the amount it had.
+  /// A line that adds nothing still updates `prev`; one that redefines a
+  /// name, or takes earlier amounts as its input, takes their place in the
+  /// total, and a name stands for every amount it was built from.
   void record(
     int line,
     CalcValue value,
@@ -203,36 +211,60 @@ class CalcScope {
     _prev = value;
     if (claim.skipped case final reason?) _skipped[line] = CountNote(reason);
     final name = claim.defines;
+    final standsFor = <CountedAmount>{
+      for (final stands in claim.stands) ...liveOwner(stands),
+    };
+    claim.consumes.forEach((consumed, role) {
+      final entries = liveOwner(consumed);
+      final part = entries.length > 1 ? 'base' : role;
+      for (final entry in entries) {
+        _retire(entry, 'used as a $part by ${name ?? 'line ${line + 1}'}');
+      }
+    });
     if (name != null && claim.replaces) {
-      if (_owners.remove(name) case final replaced?) {
-        replaced
-          ..live = false
-          ..note = CountNote('Not in the total: $name is set again below');
-        _stale = true;
+      for (final entry in liveOwner(name)) {
+        _retire(entry, '$name is set again below');
       }
     }
     for (final operand in claim.operands) {
-      final entry = _owners[operand];
-      if (entry == null || entry.counts || entry.amount is QuantityValue) {
-        continue;
+      for (final entry in liveOwner(operand)) {
+        if (entry.amount is QuantityValue) continue;
+        entry.factor = true;
+        if (entry.counts) continue;
+        entry.counts = true;
+        _stale = true;
       }
-      entry.counts = true;
-      _stale = true;
     }
     final amount = claim.amount;
-    if (amount == null) return;
-    final entry = CountedAmount(line, amount, name, counts: counts);
-    _entries.add(entry);
-    if (!_stale) _join(entry);
-    if (name != null) _owners[name] = entry;
+    final entry = amount == null
+        ? null
+        : CountedAmount(line, amount, name, counts: counts);
+    if (entry != null) {
+      _entries.add(entry);
+      if (!_stale) _join(entry);
+    }
+    if (name == null) return;
+    final holds = [
+      for (final held in standsFor)
+        if (held.live) held,
+      ?entry,
+    ];
+    if (holds.isEmpty) {
+      _owners.remove(name);
+    } else {
+      _owners[name] = holds;
+    }
   }
 
-  /// Whether the total holds nothing but counts, as `guests = 12` is under
-  /// `cost = $30 * guests`: they say how many of something, not an amount,
-  /// so the note's own total shows none.
+  /// Whether the total holds nothing but headcounts that money was
+  /// multiplied or divided by, as `guests = 12` is under `cost = $30 *
+  /// guests`: they say how many people, not an amount, so the note's own
+  /// total shows none. Counts of things, as `12 mangoes`, add up as usual.
   bool get countsOnly {
-    final total = _total;
-    return total != null && _unitSum == null && _plainCount == 0;
+    if (_total == null || _unitSum != null) return false;
+    return _entries.every(
+      (entry) => !entry.live || !entry.joined || entry.factor,
+    );
   }
 
   /// Whether the total so far is an amount of money.
@@ -244,6 +276,12 @@ class CalcScope {
     if (lines.isEmpty) return;
     _entries.removeWhere((entry) => lines.contains(entry.line));
     _skipped.removeWhere((line, _) => lines.contains(line));
+    _stale = true;
+  }
+
+  void _retire(CountedAmount entry, String reason) {
+    entry.live = false;
+    entry.note = CountNote('Not in the total: $reason');
     _stale = true;
   }
 

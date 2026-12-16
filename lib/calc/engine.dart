@@ -373,6 +373,7 @@ class CalcEngine {
             evaluated.node,
             evaluated.result.value,
             readsAggregate: evaluated.readsAggregate,
+            owner: scope.liveOwner,
             valueOf: (name) => scope[name],
           ),
           counts: evaluated.counts,
