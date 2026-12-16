@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/calendar/calendar_model.dart';
 import 'package:kapy_notes/core/permissions.dart';
 import 'package:kapy_notes/core/theme.dart';
+import 'package:kapy_notes/data/note.dart';
 import 'package:kapy_notes/ui/calendar/calendar_when.dart';
 import 'package:kapy_notes/ui/calendar/phone_calendar.dart';
 import 'package:kapy_notes/ui/calendars_pane.dart' show CalendarScope;
@@ -289,6 +290,40 @@ void main() {
       await tester.pumpAndSettle();
       expect(log.whens, hasLength(1));
       expect((log.whens.single as WhenForTask).task.words, 'Book the train');
+    }, variant: onPhones);
+    testWidgets('in To plan, a note nobody named goes by its first words', (
+      tester,
+    ) async {
+      final dentist = agendaNote(
+        'dentist',
+        '${Note.untitled}\nDentist on Friday\nBring the forms',
+        DateTime(2026, 12, 8, 9),
+      );
+      await pumpPhoneCalendar(
+        tester,
+        source: await boardSource(tester),
+        agenda: agendaOf(
+          open: [agendaItem(dentist, 'Call the clinic')],
+          notes: [dentist],
+        ),
+      );
+      final row = key('phone-calendar-to-plan-row');
+      await tester.scrollUntilVisible(
+        row,
+        200,
+        scrollable: find.byType(Scrollable).last,
+      );
+      await tester.tap(row);
+      await tester.pumpAndSettle();
+      final sheet = key('phone-calendar-to-plan');
+      expect(
+        find.descendant(of: sheet, matching: find.text('Dentist on Friday')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: sheet, matching: find.text(Note.untitled)),
+        findsNothing,
+      );
     }, variant: onPhones);
   });
 

@@ -4711,7 +4711,7 @@ class _NoteRowState extends State<NoteRow> {
             snippet ??
             switch (NoteDayScope.maybeOf(context)?.meetingOf(note.id)) {
               final meeting? => meetingLine(
-                meetingMention(meeting, note.title, CalendarRegion.of(context)),
+                meetingMention(meeting, note.name, CalendarRegion.of(context)),
                 glance.listed,
               ),
               null => null,

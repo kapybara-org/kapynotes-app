@@ -281,7 +281,7 @@ class _PhoneCalendarState extends State<PhoneCalendar> {
                                     ),
                                   ),
                                   Text(
-                                    task.note.title,
+                                    task.note.name,
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: chromeStyle(

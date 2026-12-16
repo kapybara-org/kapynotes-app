@@ -548,7 +548,7 @@ class _TaskEditorState extends State<TaskEditor> {
     return Semantics(
       button: true,
       label:
-          'Note, ${widget.tasks.read().isHome(widget.item) ? 'No note' : widget.item.note.title}',
+          'Note, ${widget.tasks.read().isHome(widget.item) ? 'No note' : widget.item.note.name}',
       hint: 'Opens the note',
       child: InkWell(
         key: const ValueKey('task-note-row'),
@@ -578,7 +578,7 @@ class _TaskEditorState extends State<TaskEditor> {
                   child: Text(
                     widget.tasks.read().isHome(widget.item)
                         ? 'No note'
-                        : widget.item.note.title,
+                        : widget.item.note.name,
                     textAlign: TextAlign.right,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,

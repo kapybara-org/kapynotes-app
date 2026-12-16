@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/data/local_store.dart';
+import 'package:kapy_notes/data/note.dart';
 import 'package:kapy_notes/data/note_attachment.dart';
 import 'package:kapy_notes/data/notes_store.dart';
 import 'package:kapy_notes/data/task_board.dart';
@@ -161,6 +162,26 @@ void main() {
     );
     expect(find.byKey(const ValueKey('task-note-row')), findsOneWidget);
     expect(sheetDetails(tester), 'It shrinks to a pill after a few seconds.');
+    await settle(tester);
+  });
+
+  testWidgets('a note nobody named goes by its first words in the panel\'s '
+      'Note row', (tester) async {
+    await setUpTasks(tester, '${Note.untitled}\nErrands\n☐ Hide the menu');
+    await pumpScreen(tester);
+    await tester.tap(nameIn(tasks.read().open.first.id, 'Hide the menu'));
+    await tester.pumpAndSettle();
+
+    final row = find.byKey(const ValueKey('task-note-row'));
+    expect(
+      find.descendant(of: row, matching: find.text('Errands')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: row, matching: find.text(Note.untitled)),
+      findsNothing,
+    );
+    expect(find.bySemanticsLabel('Note, Errands'), findsOneWidget);
     await settle(tester);
   });
 

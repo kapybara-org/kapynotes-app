@@ -1,6 +1,7 @@
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kapy_notes/data/note.dart';
 import 'package:kapy_notes/ui/calendar/calendar_memory.dart';
 import 'package:kapy_notes/ui/calendar/calendar_page.dart';
 import 'package:kapy_notes/ui/calendar/calendar_when.dart';
@@ -109,6 +110,53 @@ void main() {
           .dx,
       closeTo(tester.getTopRight(note).dx - 14, 0.5),
     );
+  }, variant: onMac);
+
+  testWidgets('a note nobody named goes by its first words, in Day, its '
+      'Details, its tasks\' Details and Week', (tester) async {
+    final dentist = agendaNote(
+      'dentist',
+      '${Note.untitled}\nDentist on Friday\nBring the forms',
+      DateTime(2026, 12, 10, 9),
+    );
+    final times = FakeCalendarTimes(
+      notes: {'dentist': (day: calendarToday, minute: 960, alert: false)},
+    );
+    final own = (
+      agenda: agendaOf(
+        open: [agendaItem(dentist, 'Call the clinic')],
+        notes: [dentist],
+        times: times,
+      ),
+      times: times,
+    );
+    await pumpCalendarPage(tester, own: own);
+    Finder named(Finder of) =>
+        find.descendant(of: of, matching: find.text('Dentist on Friday'));
+    final task = key('calendar-day-task-dentist:Call the clinic');
+    final note = key('calendar-note-dentist');
+    expect(named(task), findsOneWidget);
+    expect(named(note), findsOneWidget);
+    expect(find.text(Note.untitled), findsNothing);
+
+    await tester.tap(note);
+    await tester.pumpAndSettle();
+    expect(named(key('calendar-details')), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    await tester.tap(task);
+    await tester.pumpAndSettle();
+    expect(
+      find.descendant(
+        of: key('calendar-details'),
+        matching: find.text('In Dentist on Friday'),
+      ),
+      findsOneWidget,
+    );
+
+    await pumpCalendarPage(tester, own: own, view: CalendarView.week);
+    expect(find.text('Dentist on Friday'), findsWidgets);
+    expect(find.text(Note.untitled), findsNothing);
   }, variant: onMac);
 
   testWidgets('a meeting opens its Details in Day\'s right half, and the way '
