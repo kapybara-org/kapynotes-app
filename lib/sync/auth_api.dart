@@ -141,8 +141,8 @@ class SessionUnreachable extends SessionCheck {
   const SessionUnreachable();
 }
 
-/// How asking to end every other device's session went.
-enum RevokeOthers { done, sessionEnded, failed }
+/// How asking to end another device's session, or every other one, went.
+enum SignOutElsewhere { done, sessionEnded, failed }
 
 /// A 401 in the server's own words: Better Auth's `{"code":"UNAUTHORIZED"}`
 /// or the sync API's `{"error":"unauthorized"}`. A 401 from a proxy or a
@@ -210,7 +210,7 @@ abstract class AuthApi {
   Future<SessionCheck> checkSession(String token);
 
   /// Ends every session of this account except the one holding [token].
-  Future<RevokeOthers> revokeOtherSessions(String token);
+  Future<SignOutElsewhere> revokeOtherSessions(String token);
 }
 
 class HttpAuthApi implements AuthApi {
@@ -403,7 +403,7 @@ class HttpAuthApi implements AuthApi {
   }
 
   @override
-  Future<RevokeOthers> revokeOtherSessions(String token) async {
+  Future<SignOutElsewhere> revokeOtherSessions(String token) async {
     try {
       final response = await _client
           .post(
@@ -415,12 +415,12 @@ class HttpAuthApi implements AuthApi {
             body: '{}',
           )
           .timeout(timeout);
-      if (response.statusCode == 200) return RevokeOthers.done;
+      if (response.statusCode == 200) return SignOutElsewhere.done;
       return _serverSaysUnauthorized(response)
-          ? RevokeOthers.sessionEnded
-          : RevokeOthers.failed;
+          ? SignOutElsewhere.sessionEnded
+          : SignOutElsewhere.failed;
     } catch (_) {
-      return RevokeOthers.failed;
+      return SignOutElsewhere.failed;
     }
   }
 

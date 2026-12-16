@@ -708,6 +708,10 @@ abstract class SyncApi {
   /// that has no such list, or answers with something that is not one.
   Future<List<SyncDevice>?> fetchDevices();
 
+  /// Ends the session of the device the list named [id]. A device no longer
+  /// signed in is refused as `no-such-device`.
+  Future<void> signOutDevice(String id);
+
   /// Replaces the master key itself, if the bundle is still at
   /// [expectedVersion]. The server moves the old copy aside and starts the
   /// account's next key generation. Returns the bundle's new version and
@@ -1119,6 +1123,13 @@ class HttpSyncApi implements SyncApi {
       return null;
     }
   }
+
+  @override
+  Future<void> signOutDevice(String id) => _send(
+    'POST',
+    _baseUrl.resolve('keys/devices/${Uri.encodeComponent(id)}/sign-out'),
+    payload: {'removeNotes': false},
+  );
 
   @override
   Future<({int version, int generation})> resetEncryption({

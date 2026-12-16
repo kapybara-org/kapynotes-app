@@ -197,7 +197,7 @@ void main() {
       final seen = <http.Request>[];
       final api = _answering(200, '{"status":true}', seen: seen);
 
-      expect(await api.revokeOtherSessions('tok'), RevokeOthers.done);
+      expect(await api.revokeOtherSessions('tok'), SignOutElsewhere.done);
       expect(seen.single.url.path, '/api/auth/revoke-other-sessions');
       expect(seen.single.headers['authorization'], 'Bearer tok');
     });
@@ -208,12 +208,12 @@ void main() {
           401,
           '{"message":"Unauthorized","code":"UNAUTHORIZED"}',
         ).revokeOtherSessions('tok'),
-        RevokeOthers.sessionEnded,
+        SignOutElsewhere.sessionEnded,
       );
       for (final (status, body) in [(401, '<html/>'), (503, ''), (403, '')]) {
         expect(
           await _answering(status, body).revokeOtherSessions('tok'),
-          RevokeOthers.failed,
+          SignOutElsewhere.failed,
           reason: '$status',
         );
       }

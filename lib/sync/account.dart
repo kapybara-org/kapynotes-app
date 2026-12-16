@@ -975,12 +975,34 @@ class Account extends ChangeNotifier {
 
   /// Ends every other device's session. This one stays signed in, unless
   /// the server says its own session has already ended.
-  Future<RevokeOthers> signOutOtherDevices() async {
+  Future<SignOutElsewhere> signOutOtherDevices() async {
     final token = _token;
-    if (token == null) return RevokeOthers.sessionEnded;
+    if (token == null) return SignOutElsewhere.sessionEnded;
     final result = await _auth.revokeOtherSessions(token);
-    if (result == RevokeOthers.sessionEnded) unawaited(_confirmSession());
+    if (result == SignOutElsewhere.sessionEnded) unawaited(_confirmSession());
     return result;
+  }
+
+  /// Ends one other device's session, as [signOutOtherDevices] ends each of
+  /// them. A device that was already signed out is done too.
+  Future<SignOutElsewhere> signOutDevice(SyncDevice device) async {
+    final token = _token;
+    if (token == null) return SignOutElsewhere.sessionEnded;
+    final id = device.id;
+    if (id == null || device.current) return SignOutElsewhere.failed;
+    try {
+      await _syncApiFor(token).signOutDevice(id);
+      return SignOutElsewhere.done;
+    } on SyncAuthException {
+      unawaited(_confirmSession());
+      return SignOutElsewhere.sessionEnded;
+    } on SyncRefusedException catch (error) {
+      return error.code == 'no-such-device'
+          ? SignOutElsewhere.done
+          : SignOutElsewhere.failed;
+    } on SyncException {
+      return SignOutElsewhere.failed;
+    }
   }
 
   /// What is kept for the account rather than for the device.

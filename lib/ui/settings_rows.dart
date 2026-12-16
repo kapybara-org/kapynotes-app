@@ -1521,7 +1521,10 @@ Future<bool> showSettingsConfirm(
             );
           },
         )
-      : await showDialog<bool>(context: context, builder: (_) => sheet);
+      : await showDialog<bool>(
+          context: context,
+          builder: (_) => Center(child: sheet),
+        );
   return result ?? false;
 }
 
