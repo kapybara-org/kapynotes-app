@@ -1084,6 +1084,10 @@ abstract class KapyAi extends ChangeNotifier {
 
   /// Stop: ends the answer being written and keeps what it says so far.
   void stopAnswer() {}
+
+  /// Lets go of the words read out of the notes' pictures, recordings and
+  /// files, for when the account's data is removed from this device.
+  void forgetMediaWords() {}
   KapyPending? get pending;
 
   /// What already stands between the chosen way to answer and an answer,

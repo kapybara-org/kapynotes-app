@@ -2454,9 +2454,11 @@ class FakeApi implements SyncApi {
   }
 
   @override
-  Future<void> signOutDevice(String id) async {
+  Future<void> signOutDevice(String id, {bool removeNotes = false}) async {
     _gate(keys: true);
-    _record('signOutDevice:$id');
+    _record(
+      removeNotes ? 'signOutDevice:$id:removeNotes' : 'signOutDevice:$id',
+    );
     final listed = server.deviceLists[userId];
     if (listed == null || !listed.any((d) => d.id == id && !d.current)) {
       throw const SyncRefusedException(404, 'no-such-device', {});
@@ -2918,6 +2920,34 @@ class FakeAuth implements AuthApi {
   AuthResult? nextResult;
   bool sessionValid = true;
   int signOutCalls = 0;
+
+  /// What the server says about an ended session, and the tokens it was
+  /// asked about.
+  SignedOutAnswer signedOutAnswer = SignedOutAnswer.signedOut;
+  final List<String> signedOutAsks = [];
+
+  /// Holds the server's answer about an ended session until completed.
+  Completer<void>? signedOutHold;
+
+  /// Whether the server hears an acknowledgement, the tokens sent with each,
+  /// and what a test wants to look at at that moment.
+  bool acknowledgeAnswer = true;
+  final List<String> acknowledged = [];
+  Future<void> Function()? onAcknowledge;
+
+  @override
+  Future<bool> acknowledgeRemoval(String token) async {
+    acknowledged.add(token);
+    await onAcknowledge?.call();
+    return acknowledgeAnswer;
+  }
+
+  @override
+  Future<SignedOutAnswer> signedOut(String token) async {
+    signedOutAsks.add(token);
+    await signedOutHold?.future;
+    return signedOutAnswer;
+  }
 
   AccountUser get _user => AccountUser(
     id: id,

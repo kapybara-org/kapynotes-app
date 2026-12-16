@@ -16,6 +16,7 @@ import '../data/note_attachment.dart';
 import '../data/notes_store.dart';
 import '../data/tags.dart';
 import '../data/task_library.dart';
+import 'account_removal.dart';
 import 'auth_api.dart';
 import 'device_name.dart';
 import 'key_bundle.dart';
@@ -100,7 +101,9 @@ class Account extends ChangeNotifier {
     LinkApi? linkApi,
     LinkTimings linkTimings = const LinkTimings(),
     LinkKdf linkKdf = const LinkKdf(),
+    AccountRemoval? removal,
   }) : _auth = auth,
+       _removal = removal,
        _syncApiFor = syncApi,
        _keys = keys,
        _notes = notes,
@@ -186,6 +189,16 @@ class Account extends ChangeNotifier {
   }
 
   final KeyStore _keys;
+
+  /// Deletes what this device keeps for the account when another device
+  /// signs it out with its notes removed; null in a test that does not look.
+  final AccountRemoval? _removal;
+
+  /// Called once this device's account data has been removed, for what the
+  /// app keeps outside this object: an open Kapy AI chat, assistants' recent
+  /// changes, pictures held in memory.
+  Future<void> Function()? onDataRemoved;
+
   final NotesStore _notes;
   final SyncState _state;
   final LocalStore _store;
@@ -242,6 +255,10 @@ class Account extends ChangeNotifier {
   static const String sessionEndedReason =
       'Your session ended. Sign in again to keep syncing. '
       'Your notes are still on this device.';
+
+  static const String notesRemovedReason =
+      'This device was signed out from another of your devices, and your '
+      'notes were removed from it. Sign in to get them back.';
   AccountUser? get user => _user;
 
   /// The current session token, for API clients built outside this object.
@@ -331,12 +348,20 @@ class Account extends ChangeNotifier {
         _tasks.index.cursor > 0) {
       _tasks.index.recordCursor(0);
     }
+    // A removal recorded on an earlier launch that the server never heard of.
+    unawaited(_acknowledgeRemoval());
     final token = await _keys.readToken();
     if (token == null) {
       // A key and an owner with no session left: the server ended it on an
       // earlier launch, and the reason still stands.
       if (await _keys.readUser() != null) _signedOutReason = sessionEndedReason;
-      return _moveTo(AccountState.signedOut);
+      if (_store.read<bool>(AccountRemoval.signedOutRemovedKey) == true) {
+        _signedOutReason = notesRemovedReason;
+      }
+      _moveTo(AccountState.signedOut);
+      // Ended while the server could not say whether to remove the notes.
+      unawaited(_askAboutEndedSession());
+      return;
     }
 
     switch (await _checkSession(token)) {
@@ -522,6 +547,10 @@ class Account extends ChangeNotifier {
     if (previous?.id != user.id) await _keys.forgetMasterKey();
     if (previous != null && previous.id != user.id) _forgetAccountData();
     _signedOutReason = null;
+    _store.put(AccountRemoval.signedOutRemovedKey, null);
+    _endedRetry?.cancel();
+    _endedRetry = null;
+    await _keys.forgetEndedToken();
     _token = token;
     _user = user;
     await _keys.writeToken(token);
@@ -962,15 +991,128 @@ class Account extends ChangeNotifier {
   /// the notes kept. The key goes, because a session ended from another
   /// device may be ending this one for being lost, and whoever holds it then
   /// should need the passphrase as well as the password.
+  ///
+  /// The server is asked first whether that device also asked for this
+  /// one's notes to be removed. Without an answer the ended session is kept
+  /// to ask again ([_askAboutEndedSession]).
   Future<void> _endSession() async {
+    final token = _token;
     _teardownSync();
     _linked = null;
     _token = null;
     _user = null;
+    final answer = token == null
+        ? SignedOutAnswer.signedOut
+        : await _auth.signedOut(token);
+    if (answer == SignedOutAnswer.removeNotes) {
+      return _removeAccountData(token!);
+    }
+    if (answer == SignedOutAnswer.unreachable) {
+      await _keys.writeEndedToken(token!);
+      _askAgainLater();
+    }
     await _keys.forgetToken();
     await _keys.forgetMasterKey();
     _signedOutReason = sessionEndedReason;
     _moveTo(AccountState.signedOut);
+  }
+
+  Timer? _endedRetry;
+
+  /// How long to wait before asking again about an ended session.
+  @visibleForTesting
+  static Duration endedRetryAfter = const Duration(minutes: 1);
+
+  void _askAgainLater() {
+    _endedRetry?.cancel();
+    _endedRetry = Timer(endedRetryAfter, () {
+      _endedRetry = null;
+      unawaited(_askAboutEndedSession());
+    });
+  }
+
+  /// Asks, with a session ended earlier, whether to remove the notes, until
+  /// the server answers. Signing in again lets the question go.
+  Future<void> _askAboutEndedSession() async {
+    final token = await _keys.readEndedToken();
+    if (token == null || _accountState != AccountState.signedOut) return;
+    switch (await _auth.signedOut(token)) {
+      case SignedOutAnswer.removeNotes:
+        if (_accountState != AccountState.signedOut) return;
+        await _removeAccountData(token);
+      case SignedOutAnswer.signedOut:
+        await _keys.forgetEndedToken();
+      case SignedOutAnswer.unreachable:
+        _askAgainLater();
+    }
+  }
+
+  Timer? _ackRetry;
+  bool _disposed = false;
+
+  /// Tells the server the removal is recorded here, so it stops asking for
+  /// it, and again later until it hears. Whatever happens to it, the removal
+  /// on this device goes ahead: it was recorded before this was sent.
+  Future<void> _acknowledgeRemoval([String? ended]) async {
+    _ackRetry?.cancel();
+    _ackRetry = null;
+    try {
+      final token = ended ?? await _keys.readRemovalAck();
+      if (token == null) return;
+      if (await _auth.acknowledgeRemoval(token)) {
+        await _keys.forgetRemovalAck();
+        return;
+      }
+    } catch (_) {
+      // Tried again below.
+    }
+    if (_disposed) return;
+    _ackRetry = Timer(endedRetryAfter, () {
+      _ackRetry = null;
+      unawaited(_acknowledgeRemoval());
+    });
+  }
+
+  /// Another device signed this one out and asked for its notes to be
+  /// removed: everything kept here for the account goes, deleted on this
+  /// device only and never synced, so signing in again brings back all that
+  /// had reached the account. See [AccountRemoval] for what goes. Only ever
+  /// reached signed out, with sync already stopped and the session gone.
+  Future<void> _removeAccountData(String ended) async {
+    try {
+      await _keys.writeRemovalAck(ended);
+    } catch (_) {
+      // Told once below all the same; only a retry needs it kept.
+    }
+    await _removal?.begin();
+    unawaited(_acknowledgeRemoval(ended));
+    _endedRetry?.cancel();
+    _endedRetry = null;
+    _notes.forgetEverything();
+    _tags
+      ..clear()
+      ..forgetAccount();
+    _folders
+      ?..clear()
+      ..forgetAccount();
+    _days
+      ?..clear()
+      ..forgetAccount();
+    _memories
+      ?..clear()
+      ..forgetAccount();
+    _chats?.forgetEverything();
+    _tasks.index.clear();
+    if (_tasks.isLoaded) await _tasks.docs.clear();
+    _state.forgetAccount();
+    _trust = null;
+    await _keys.clear();
+    await _removal?.run();
+    _notes.forgetDeviceMarks();
+    _notes.blobs.forgetIndex();
+    _signedOutReason = notesRemovedReason;
+    _moveTo(AccountState.signedOut);
+    await onDataRemoved?.call();
   }
 
   /// Ends every other device's session. This one stays signed in, unless
@@ -984,14 +1126,19 @@ class Account extends ChangeNotifier {
   }
 
   /// Ends one other device's session, as [signOutOtherDevices] ends each of
-  /// them. A device that was already signed out is done too.
-  Future<SignOutElsewhere> signOutDevice(SyncDevice device) async {
+  /// them, and with [removeNotes] has it remove what it keeps for the account
+  /// the next time it reaches the server. A device that was already signed
+  /// out is done too.
+  Future<SignOutElsewhere> signOutDevice(
+    SyncDevice device, {
+    bool removeNotes = false,
+  }) async {
     final token = _token;
     if (token == null) return SignOutElsewhere.sessionEnded;
     final id = device.id;
     if (id == null || device.current) return SignOutElsewhere.failed;
     try {
-      await _syncApiFor(token).signOutDevice(id);
+      await _syncApiFor(token).signOutDevice(id, removeNotes: removeNotes);
       return SignOutElsewhere.done;
     } on SyncAuthException {
       unawaited(_confirmSession());
@@ -1766,7 +1913,10 @@ class Account extends ChangeNotifier {
 
   @override
   void dispose() {
+    _disposed = true;
     _teardownSync();
+    _endedRetry?.cancel();
+    _ackRetry?.cancel();
     noteLimit?.dispose();
     planTerms?.dispose();
     billing?.dispose();

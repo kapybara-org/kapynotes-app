@@ -1465,12 +1465,14 @@ class SettingsSwitch extends StatelessWidget {
 /// repeats the action's name. Esc or Cancel says no.
 ///
 /// [field], when given, is what must be filled before the action can be
-/// taken, such as the email Delete account asks for; [ready] says whether it
-/// has been.
+/// taken, such as the email Delete account asks for, or an option to the
+/// action; [ready] says whether it has been. [bodyFollows], when given,
+/// keeps the body in step with the field, starting from [body].
 Future<bool> showSettingsConfirm(
   BuildContext context, {
   required String title,
   required String body,
+  ValueListenable<String>? bodyFollows,
   required String action,
   String cancel = 'Cancel',
   bool destructive = true,
@@ -1481,6 +1483,7 @@ Future<bool> showSettingsConfirm(
   final sheet = _SettingsConfirm(
     title: title,
     body: body,
+    bodyFollows: bodyFollows,
     action: action,
     cancel: cancel,
     destructive: destructive,
@@ -1537,6 +1540,7 @@ class _SettingsConfirm extends StatelessWidget {
   const _SettingsConfirm({
     required this.title,
     required this.body,
+    required this.bodyFollows,
     required this.action,
     required this.cancel,
     required this.destructive,
@@ -1547,6 +1551,7 @@ class _SettingsConfirm extends StatelessWidget {
 
   final String title;
   final String body;
+  final ValueListenable<String>? bodyFollows;
   final String action;
   final String cancel;
   final bool destructive;
@@ -1637,13 +1642,18 @@ class _SettingsConfirm extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 12),
-              Text(
-                body,
-                style: chromeStyle(
-                  size: touch ? 15 : 13,
-                  line: touch ? 21 : 19,
-                  weight: AppWeight.regular,
-                  color: palette.textSecondary,
+              ValueListenableBuilder<String>(
+                valueListenable:
+                    bodyFollows ?? AlwaysStoppedAnimation<String>(body),
+                builder: (context, body, _) => Text(
+                  body,
+                  key: const ValueKey('settings-confirm-body'),
+                  style: chromeStyle(
+                    size: touch ? 15 : 13,
+                    line: touch ? 21 : 19,
+                    weight: AppWeight.regular,
+                    color: palette.textSecondary,
+                  ),
                 ),
               ),
               if (field != null) ...[const SizedBox(height: 12), field],

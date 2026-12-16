@@ -2578,6 +2578,9 @@ class _Media implements NoteMediaReader {
   Future<void> warm() async {}
 
   @override
+  void forget() {}
+
+  @override
   String wordsFor(Note note) => '';
 
   @override

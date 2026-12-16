@@ -116,6 +116,13 @@ class BlobStore {
     }();
   }
 
+  /// Lets go of what the store knew was on disk, for when its files were
+  /// deleted from under it; the next read lists the folder again.
+  void forgetIndex() {
+    _names = null;
+    _indexing = null;
+  }
+
   static String hashOf(Uint8List bytes) => sha256.convert(bytes).toString();
 
   /// Writes [bytes] and returns their address. A second call with the same
