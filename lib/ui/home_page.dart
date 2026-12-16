@@ -1047,8 +1047,17 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     if (intent == LaunchIntent.noiseRemoved) {
       return _showNoteFromOutside(QuickCapture.takeNoiseNote());
     }
+    await _uncoverPage();
+    if (!mounted) return;
     if (Onboarding.holdsOnlyWelcome(widget.notes)) {
       _createNoteNow();
+      await WidgetsBinding.instance.endOfFrame;
+      if (!mounted) return;
+    } else if (_selectedId == null) {
+      // A new day opens on its own page, with no note in front, until
+      // something is written on it. The tap carries on the last note all the
+      // same, as it does on any other day.
+      _openLastNote();
       await WidgetsBinding.instance.endOfFrame;
       if (!mounted) return;
     }
@@ -1064,6 +1073,31 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         await _takePhotoOrVideo();
       case LaunchIntent.dictate:
         await _startVoiceRecording();
+    }
+  }
+
+  /// Takes away Settings, or any sheet or dialog left open over the page when
+  /// the app went behind: a widget tap is for the note, and one left on top
+  /// would keep Write from it and record Dictate out of sight.
+  Future<void> _uncoverPage() async {
+    final page = ModalRoute.of(context);
+    if (page == null || page.isCurrent) return;
+    Navigator.of(context).popUntil((route) => route == page);
+    await WidgetsBinding.instance.endOfFrame;
+  }
+
+  /// The note a widget tap carries on, opened, or a new one where there is
+  /// none to carry on.
+  void _openLastNote() {
+    final ids = widget.notes.notes.map((note) => note.id);
+    final last = QuickCapture.continuing(
+      widget.notes,
+      target: widget.notes.byId(widget.prefs.resolveOpeningNoteId(ids)),
+    );
+    if (last == null) {
+      _createNoteNow();
+    } else {
+      _select(last.id, focusEditor: false);
     }
   }
 

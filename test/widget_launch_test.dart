@@ -23,7 +23,7 @@ import 'package:kapy_notes/ui/editor/note_editor.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:kapy_notes/ui/editor/note_field.dart';
 
-import 'app_test.dart' show MemoryStore;
+import 'app_test.dart' show MemoryStore, showNotesList;
 import 'quick_capture_test.dart' show stubLaunchIntent;
 import 'support/note_driver.dart';
 import 'test_fonts.dart';
@@ -419,6 +419,188 @@ void main() {
     expect(recording.session!.noteId, 'welcome');
     await tester.runAsync(recording.cancel);
   });
+
+  // A new day opens on its own page, with no note in front until something
+  // is written on it, and Sanjay's Dictate tap landed there and did nothing
+  // (KAP-891). A tap carries on the last note whatever the day.
+  group('the first tap of a new day', () {
+    late DateTime now;
+
+    setUp(() {
+      now = DateTime(2026, 12, 15, 12);
+      store.data['notes.v1'] = [
+        {
+          'id': 'last',
+          'body': 'Milk',
+          'createdAt': DateTime(2026, 12, 15, 9).millisecondsSinceEpoch,
+          'updatedAt': DateTime(2026, 12, 15, 10).millisecondsSinceEpoch,
+        },
+      ];
+      notes = NotesStore(store, now: () => now);
+    });
+
+    /// The app as it was left yesterday, then gone: what it saved is what
+    /// the next launch starts from.
+    Future<void> usedYesterday(WidgetTester tester) async {
+      await pumpLaunch(tester);
+      expect(tester.widget<NoteField>(noteField).controller.text, 'Milk');
+      await tester.pumpWidget(const SizedBox());
+      notes = NotesStore(store, now: () => now);
+      prefs = LayoutPrefs(store);
+      rates = RatesRepository(store);
+      shortcuts = ShortcutPrefs(store);
+    }
+
+    /// Yesterday's app, left running behind other apps overnight, and the
+    /// tap that brings it back today.
+    Future<void> resumeToday(WidgetTester tester, String action) async {
+      for (final state in [
+        AppLifecycleState.inactive,
+        AppLifecycleState.hidden,
+        AppLifecycleState.paused,
+      ]) {
+        tester.binding.handleAppLifecycleStateChanged(state);
+      }
+      await tester.pump();
+      now = DateTime(2026, 12, 16, 9);
+      stubLaunchIntent(action);
+      for (final state in [
+        AppLifecycleState.hidden,
+        AppLifecycleState.inactive,
+        AppLifecycleState.resumed,
+      ]) {
+        tester.binding.handleAppLifecycleStateChanged(state);
+      }
+      await tester.pumpAndSettle();
+    }
+
+    for (final platform in [TargetPlatform.iOS, TargetPlatform.android]) {
+      for (final warm in [false, true]) {
+        final how =
+            '${warm ? 'tapped at an app left open' : 'cold'} on '
+            '${platform.name}';
+
+        Future<void> tapToday(
+          WidgetTester tester,
+          String action, {
+          VoiceRecordingController? recording,
+        }) async {
+          AppPlatform.debugTargetPlatformOverride = platform;
+          if (warm) {
+            await pumpLaunch(tester, recording: recording);
+            await resumeToday(tester, action);
+          } else {
+            await usedYesterday(tester);
+            now = DateTime(2026, 12, 16, 9);
+            await pumpLaunch(tester, action: action, recording: recording);
+          }
+        }
+
+        testWidgets('Dictate, $how, records into the last note', (
+          tester,
+        ) async {
+          final recording = VoiceRecordingController(
+            recorder: _SilentRecorder(),
+            tempDirectory: Directory.systemTemp,
+          );
+          addTearDown(recording.dispose);
+
+          await tapToday(tester, 'dictate', recording: recording);
+
+          expect(recording.isRecording, isTrue);
+          expect(recording.session!.noteId, 'last');
+          expect(notes.notes.single.id, 'last');
+          expect(
+            tester.widget<NoteField>(noteField).controller.text,
+            startsWith('Milk'),
+          );
+          await tester.runAsync(recording.cancel);
+        });
+
+        testWidgets('Capture, $how, opens the camera over the last note', (
+          tester,
+        ) async {
+          await tapToday(tester, 'capture');
+
+          expect(imageRequests, ['camera']);
+          expect(notes.notes.single.id, 'last');
+          expect(
+            tester.widget<NoteField>(noteField).controller.text,
+            startsWith('Milk'),
+          );
+        });
+
+        testWidgets('Write, $how, opens the last note', (tester) async {
+          await tapToday(tester, 'continueWriting');
+
+          expect(notes.notes.single.id, 'last');
+          expect(
+            tester.widget<NoteField>(noteField).controller.text,
+            startsWith('Milk'),
+          );
+          expect(imageRequests, isEmpty);
+        });
+      }
+    }
+
+    testWidgets('with nothing left to carry on, the tap starts a note', (
+      tester,
+    ) async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
+      final recording = VoiceRecordingController(
+        recorder: _SilentRecorder(),
+        tempDirectory: Directory.systemTemp,
+      );
+      addTearDown(recording.dispose);
+      await pumpLaunch(tester, recording: recording);
+      notes.archive('last');
+      await resumeToday(tester, 'dictate');
+
+      expect(recording.isRecording, isTrue);
+      expect(notes.notes.single.id, isNot('last'));
+      expect(recording.session!.noteId, notes.notes.single.id);
+      await tester.runAsync(recording.cancel);
+    });
+  });
+
+  // Settings left open on a phone stayed over the note after a tap: Write
+  // never reached it, and Dictate recorded out of sight (KAP-891).
+  for (final action in ['continueWriting', 'dictate', 'capture']) {
+    testWidgets('a $action tap takes away Settings left open over the note', (
+      tester,
+    ) async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
+      final recording = VoiceRecordingController(
+        recorder: _SilentRecorder(),
+        tempDirectory: Directory.systemTemp,
+      );
+      addTearDown(recording.dispose);
+      await pumpLaunch(tester, recording: recording);
+      await showNotesList(tester);
+      await tester.tap(find.byKey(const ValueKey('phone-account')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('settings-sheet')), findsOneWidget);
+
+      stubLaunchIntent(action);
+      for (final state in [
+        AppLifecycleState.inactive,
+        AppLifecycleState.hidden,
+        AppLifecycleState.paused,
+        AppLifecycleState.hidden,
+        AppLifecycleState.inactive,
+        AppLifecycleState.resumed,
+      ]) {
+        tester.binding.handleAppLifecycleStateChanged(state);
+      }
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const ValueKey('settings-sheet')), findsNothing);
+      expect(noteField.hitTestable(), findsOneWidget);
+      expect(recording.isRecording, action == 'dictate');
+      expect(imageRequests, action == 'capture' ? ['camera'] : isEmpty);
+      if (recording.isRecording) await tester.runAsync(recording.cancel);
+    });
+  }
 
   testWidgets('an interrupted library return does not reopen Capture', (
     tester,
