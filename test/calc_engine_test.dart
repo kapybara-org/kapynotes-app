@@ -62,7 +62,11 @@ void main() {
         'rent = 1200\nrent * 12',
         titled: true,
       );
-      expect(rent.totalText, '14,400');
+      expect(
+        rent.totalText,
+        isNull,
+        reason: 'rent * 12 is worked out from rent, and the title adds nothing',
+      );
     });
 
     test('"Today" as a title is not worked out into a date', () {
@@ -203,8 +207,8 @@ void main() {
       expect(line('2 thousand'), '2,000');
       expect(line('2.5 million'), '2,500,000');
       expect(line('3 billion'), '3,000,000,000');
-      expect(line('1 lakh'), '100,000');
-      expect(line('2.5 crore'), '25,000,000');
+      expect(line('1 lakh'), '100,000.00 INR', reason: 'lakh is rupees');
+      expect(line('2.5 crore'), '25,000,000.00 INR');
       expect(line('2 million eur'), '2,000,000.00 EUR');
     });
   });
@@ -772,11 +776,11 @@ void main() {
     test('brings the footer back when the total line goes, and back again', () {
       const body = 'Rent = 1200\nFood = 300\nPer person = Rent / 2';
       for (final (edited, expected) in [
-        (body, '900'),
+        (body, '1,500'),
         ('$body\ntotal', null),
-        (body, '900'),
+        (body, '1,500'),
         ('$body\nsum', null),
-        (body, '900'),
+        (body, '1,500'),
       ]) {
         expect(total(edited), expected, reason: edited);
         expect(total(edited), freshTotal(edited), reason: 'as a fresh engine');
@@ -795,17 +799,21 @@ void main() {
       expect(total('total = 5\nextra = 3'), '8');
     });
 
-    test('keeps an add-on such as a tip, which is a new amount', () {
-      expect(total('Dinner = 80\nTip = Dinner * 15%'), '92');
+    test('drops an add-on such as a tip, by design', () {
+      expect(
+        total('Dinner = 80\nTip = Dinner * 15%'),
+        '80',
+        reason: 'a total that counts a derived line twice is the worse error',
+      );
     });
 
     test('follows an edit that turns a plain line derived, and back', () {
       const lines = ['a = 10', 'b = 5', 'c = 7'];
       for (final (body, expected) in [
         (lines.join('\n'), '22'),
-        ('a = 10\nb = a * 2\nc = 7', '27'),
+        ('a = 10\nb = a * 2\nc = 7', '17'),
         (lines.join('\n'), '22'),
-        ('a = 10\nb = 5\nc = b * 2', '20'),
+        ('a = 10\nb = 5\nc = b * 2', '15'),
         (lines.join('\n'), '22'),
       ]) {
         expect(total(body), expected, reason: body);
@@ -815,11 +823,11 @@ void main() {
 
     test('follows a referenced variable being renamed or deleted', () {
       const body = 'price = 10\nitem = price * 2\nextra = 5';
-      expect(total(body), '25');
+      expect(total(body), '15');
       for (final (edited, expected) in [
         ('cost = 10\nitem = price * 2\nextra = 5', '15'),
         ('item = price * 2\nextra = 5', '5'),
-        (body, '25'),
+        (body, '15'),
       ]) {
         expect(total(edited), expected, reason: edited);
         expect(total(edited), freshTotal(edited), reason: 'as a fresh engine');
@@ -840,7 +848,7 @@ void main() {
         read(body).results[index]?.count?.mark;
 
     test(
-      'counts a conversion, a bare reference or a restating sum as nothing',
+      'counts a conversion, a bare reference or a sum of names as nothing',
       () {
         const priced = 'price = 100 usd\nprice in eur\nprice';
         expect(total(priced), '100.00 USD');
@@ -849,20 +857,33 @@ void main() {
         expect(marked(priced, 1), isFalse, reason: 'left out by rule, no mark');
         const sums = 'rent = 1200\nfood = 300\nrent + food';
         expect(total(sums), '1,500');
-        expect(hover(sums, 2), 'Not added again: restates rent and food');
+        expect(
+          hover(sums, 2),
+          'Not added: it is worked out from rent and food',
+        );
+        expect(marked(sums, 2), isFalse, reason: 'left out by rule, no mark');
       },
     );
 
-    test('counts only what an additive line adds', () {
-      expect(total('flights = 412 eur\nflights + 20 eur'), '432.00 EUR');
-      expect(total('flights = 412 eur\n20 eur + flights'), '432.00 EUR');
-      expect(total('flights = 412 eur\nflights - 10%'), '370.80 EUR');
-      expect(total('a = 10\nb = a + 5\nc = 7'), '22');
+    test('leaves out a line that adds to a name', () {
+      expect(total('flights = 412 eur\nflights + 20 eur'), '412.00 EUR');
+      expect(total('flights = 412 eur\n20 eur + flights'), '412.00 EUR');
+      expect(total('flights = 412 eur\nflights - 10%'), '412.00 EUR');
+      expect(total('a = 10\nb = a + 5\nc = 7'), '17');
+      expect(
+        hover('flights = 412 eur\nflights + 20 eur', 1),
+        'Not added: it is worked out from flights',
+      );
     });
 
-    test('counts a line that makes a new amount, though it reads another', () {
+    test('counts a line that sets a name to an amount, not one that reads '
+        'a name', () {
       expect(total('hotel = 96 eur * 7'), '672.00 EUR');
-      expect(total('dinner = 80\ntip = dinner * 15%'), '92');
+      expect(total('dinner = 80\ntip = dinner * 15%'), '80');
+      expect(
+        hover('a = 1\nb = 2\nc = 3\nd = a + b * c', 3),
+        'Not added: it is worked out from a, b and c',
+      );
     });
 
     test('counts a name that is redefined once', () {
@@ -870,28 +891,31 @@ void main() {
       expect(total(twice), '412.00 EUR');
       expect(hover(twice, 0), 'Not in the total: replaced by a later flights');
       expect(total('x = 5\nx = 7'), '7');
-      expect(total('x = 5\nx = x + 1'), '6', reason: 'it builds on the old x');
+      expect(total('x = 5\nx = x + 1'), '5', reason: 'x + 1 is worked out');
     });
 
-    test('retires the amounts a budget total was built from', () {
+    test('leaves out the lines a budget works out from its amounts', () {
       const budget =
           'rent = 1000 eur\nutilities = 200 eur\nmonthly = rent + utilities\n'
           'yearly = monthly * 12';
-      expect(total(budget), '14,400.00 EUR');
-      expect(hover(budget, 0), 'Not in the total: used as a base by yearly');
-      expect(total('a = 10\nb = a + 5\nc = b * 2'), '30');
-      expect(total('a = 10\nb = a + 5\nb'), '15', reason: 'b only restates');
+      expect(total(budget), '1,200.00 EUR');
+      expect(hover(budget, 0), isNull);
+      expect(
+        hover(budget, 2),
+        'Not added: it is worked out from rent and utilities',
+      );
+      expect(hover(budget, 3), 'Not added: it is worked out from monthly');
+      expect(total('a = 10\nb = a + 5\nc = b * 2'), '10');
+      expect(total('a = 10\nb = a + 5\nb'), '10');
     });
 
-    test('retires a name built up by its own redefinitions', () {
-      expect(total('x = 5\nx = x + 1\nx = x * 2'), '12');
-      expect(total('x = 5\nx = x + 1\ny = x / 2'), '3');
-    });
-
-    test('retires a running balance when it is multiplied', () {
+    test('counts a name built up from itself as it was first given', () {
+      expect(total('x = 5\nx = x + 1\nx = x * 2'), '5');
+      expect(total('x = 5\nx = x + 1\ny = x / 2'), '5');
+      expect(total('x = 5\nx = x + 1\nx = 9'), '9', reason: 'a new amount');
       const balance =
           'balance = 100 eur\nbalance = balance - 20 eur\nbalance = balance * 2';
-      expect(total(balance), '160.00 EUR');
+      expect(total(balance), '100.00 EUR');
     });
 
     test('totals in money when any line has a currency amount', () {
@@ -946,43 +970,42 @@ void main() {
       expect(total('$body\nLunch = Pizza \$9'), '9.00 USD');
     });
 
-    test('takes a rate as the input of a line that multiplies it', () {
+    test('keeps a rate, and leaves out a line that multiplies it', () {
       const rate = 'nightly = 128 eur\nhotel = nightly * 7';
-      expect(total(rate), '896.00 EUR');
-      expect(hover(rate, 0), 'Not in the total: used as a rate by hotel');
-      expect(total('nightly = 128 eur\nhotel = 7 * nightly'), '896.00 EUR');
+      expect(total(rate), '128.00 EUR');
+      expect(hover(rate, 0), isNull);
+      expect(hover(rate, 1), 'Not added: it is worked out from nightly');
+      expect(total('nightly = 128 eur\nhotel = 7 * nightly'), '128.00 EUR');
     });
 
-    test(
-      'takes a rate and a unitless variable as the input of their product',
-      () {
-        const body = 'nightly = 128 eur\nnights = 7\nhotel = nightly * nights';
-        expect(total(body), '896.00 EUR');
-        expect(hover(body, 0), 'Not in the total: used as a rate by hotel');
-        expect(hover(body, 1), 'Not in the total: used as a count by hotel');
-      },
-    );
-
-    test('takes a base as the input of a share of it', () {
-      const body = 'dinner = 80\nshare = dinner / 2';
-      expect(total(body), '40');
-      expect(hover(body, 0), 'Not in the total: used as a base by share');
+    test('leaves a count out of a total in money', () {
+      const body = 'nightly = 128 eur\nnights = 7\nhotel = nightly * nights';
+      expect(total(body), '128.00 EUR');
+      expect(
+        hover(body, 1),
+        "Not in the total: it has no unit, so it doesn't add to EUR",
+      );
+      expect(
+        hover(body, 2),
+        'Not added: it is worked out from nightly and nights',
+      );
     });
 
-    test('keeps the base of a percentage', () {
-      expect(total('dinner = 80\ntip = dinner * 15%'), '92');
-      expect(total('dinner = 80\ntip = 15% * dinner'), '92');
+    test('keeps the base of a share or a percentage, and leaves the share '
+        'out', () {
+      expect(total('dinner = 80\nshare = dinner / 2'), '80');
+      expect(total('dinner = 80\ntip = 15% * dinner'), '80');
+      expect(total('dinner = 80\nx = 160 / dinner'), '80');
+      expect(total('hours = 40\nrate = 25\npay = hours * rate'), '65');
     });
 
-    test('takes a rate and then lets a redefinition replace the result', () {
+    test('lets a redefinition replace a name, worked out or not', () {
       const body = 'nightly = 128 eur\nhotel = nightly * 7\nhotel = 800 eur';
-      expect(total(body), '800.00 EUR');
-      expect(hover(body, 1), 'Not in the total: replaced by a later hotel');
-    });
-
-    test('takes nothing from a divisor, or from two amounts alike', () {
-      expect(total('dinner = 80\nx = 160 / dinner'), '82');
-      expect(total('hours = 40\nrate = 25\npay = hours * rate'), '1,065');
+      expect(total(body), '928.00 EUR');
+      expect(hover(body, 1), 'Not added: it is worked out from nightly');
+      const worked = 'nightly = 128 eur\nhotel = 800 eur\nhotel = nightly * 7';
+      expect(total(worked), '128.00 EUR');
+      expect(hover(worked, 1), 'Not in the total: replaced by a later hotel');
     });
 
     test('adds each amount of a kind to the first amount that has a unit', () {
@@ -1055,7 +1078,11 @@ void main() {
           'Food and getting around // rough guess\ndaily = 55 eur\ndaily * 7\n\n'
           'total\ntotal to usd';
       final results = read(body).results;
-      expect(results[14]!.text, '1,693.00 EUR');
+      expect(
+        results[14]!.text,
+        '595.00 EUR',
+        reason: 'nightly * 7 and daily * 7 are worked out from a name',
+      );
       expect(marked(body, 6), isTrue, reason: 'the bare 7 has no unit');
     });
 
@@ -1144,19 +1171,25 @@ void main() {
       expect(evaluation.results[2]!.count!.mark, isFalse);
     });
 
-    test('leaves out a plain number a later line multiplies or divides by', () {
+    test('leaves out a plain number a later line multiplies or divides money '
+        'by', () {
       final hotel = read('\$100\nnights = 7\nhotel = nights * \$20\ntotal');
-      expect(hotel.results[3]!.text, '240.00 USD');
+      expect(hotel.results[3]!.text, '100.00 USD');
       expect(hotel.results[1]!.count!.mark, isTrue);
-      final split = read('people = 4\nshare = \$120 / people');
-      expect(split.totalText, '30.00 USD');
+      final split = read('\$50\npeople = 4\nshare = \$120 / people');
+      expect(split.totalText, '50.00 USD');
       expect(
-        split.results[0]!.count!.text,
+        split.results[1]!.count!.text,
         "Not in the total: it has no unit, so it doesn't add to USD",
       );
       expect(
-        read('qty = 3\ncost = qty * 15 usd\ntotal').results[2]!.text,
-        '45.00 USD',
+        read('\$5\nqty = 3\ncost = qty * 15 usd\ntotal').results[3]!.text,
+        '5.00 USD',
+      );
+      expect(
+        read('x = 4\nx * 2\n\$10').totalText,
+        '14.00 USD',
+        reason: 'x * 2 is no money, so x = 4 is an amount of its own',
       );
     });
 
@@ -1206,7 +1239,7 @@ void main() {
       expect(say(usd, '1.5 crore to usd'), '187,500.00 USD');
       expect(say(usd, '₹100\n2 lakh in usd', 1), '2,500.00 USD');
       expect(say(usd, '500 in eur'), '250.00 EUR');
-      expect(say(usd, '2 lakh'), '200,000');
+      expect(say(usd, '2 lakh'), '200,000.00 INR');
     });
 
     test('the total is in the default currency, other money converted at the '
@@ -1258,17 +1291,17 @@ void main() {
       });
       expect(shown('food: 300 + 50\n\$10'), {0: '350.00 INR'});
       expect(shown('1.5 crore\n500 + 2'), {
-        0: '15,000,000',
+        0: '15,000,000.00 INR',
         1: '502',
-      }, reason: 'a plain-only note keeps plain numbers');
+      }, reason: 'a crore is rupees, and a sum keeps its own units');
       expect(shown('Hotel: 7 nights\nnightly = 128 eur'), {
         1: '128.00 EUR',
       }, reason: 'a count of something is not money');
       expect(
         CalcEngine(
           ratesPerUsd: _rates,
-        ).evaluateDocument('2 lakh\n\$10')[0]!.text,
-        '200,000',
+        ).evaluateDocument('rent 1200\n\$10\ntotal')[0]!.text,
+        '1,200',
         reason: 'with no default currency a plain number stays plain',
       );
     });
@@ -1289,8 +1322,8 @@ void main() {
         2: '20',
         3: '5',
         4: '15',
-        5: '47.00 USD',
-      });
+        5: '27.00 USD',
+      }, reason: 'x * 2 and y * 3 are worked out from a name');
       expect(shown('rent = 1200\nlunch \$12\ntotal'), {
         0: '1,200',
         1: '12.00 USD',
@@ -1415,9 +1448,48 @@ void main() {
         '5 lakh rupees\ntwo thousand rupees\n20% of 300\nx = 4\nx * 2\n'
         '3 pm',
       );
-      expect(sanjay.totalText, '502,068.00 INR');
-      expect(sanjay.results[3]!.count?.text, contains('used as a base'));
+      expect(sanjay.totalText, '502,064.00 INR');
+      expect(sanjay.results[3]!.count, isNull, reason: 'x = 4 counts');
+      expect(
+        sanjay.results[4]!.count?.text,
+        'Not added: it is worked out from x',
+      );
       expect(sanjay.results[5]!.count, isNull);
+    });
+
+    // KAP-893: a lakh or crore is rupees with no other money in the note, so
+    // the note totals in money and its bare numbers count as KAP-422 has
+    // them, exactly as beside `1.5 crore INR`.
+    test('a lakh or crore alone makes a total in rupees', () {
+      final engine = inr();
+      final crore = engine.evaluateDocumentWithSummary('100\n250\n1.5 crore');
+      expect(crore.results[2]!.text, '15,000,000.00 INR');
+      expect(crore.results[2]!.copyText, contains('INR'));
+      expect(crore.totalText, '15,000,350.00 INR');
+      expect(crore.results[0]!.shows, isFalse, reason: 'a bare 100 is clean');
+      final written = engine.evaluateDocumentWithSummary(
+        '100\n250\n1.5 crore INR',
+      );
+      expect(written.results[2]!.text, '15,000,000.00 INR');
+      expect(written.totalText, crore.totalText);
+      expect(
+        engine.evaluateDocumentWithSummary('100\n250').totalText,
+        isNull,
+        reason: 'bare numbers alone are no total',
+      );
+      expect(
+        engine.evaluateDocumentWithSummary('1.5 crore').totalText,
+        '15,000,000.00 INR',
+      );
+      expect(say(engine, '100\n250\n1.5 crore\ntotal', 3), '15,000,350.00 INR');
+      expect(
+        CalcEngine(
+          ratesPerUsd: _rates,
+          defaultCurrency: 'USD',
+        ).evaluateDocumentWithSummary('100\n250\n1.5 crore').totalText,
+        '187,850.00 USD',
+        reason: 'rupees and plain numbers mix, so the default currency',
+      );
     });
 
     // KAP-889: a plain amount in lakh or crore is rupees wherever a plain
@@ -1450,10 +1522,14 @@ void main() {
         2: '1,300.00 USD',
       }, reason: 'a plain number without lakh stays in the default');
       expect(shown('flat 45 lakh\nrent 1200\ntotal'), {
-        0: '4,500,000',
-        1: '1,200',
-        2: '4,501,200',
-      }, reason: 'a note with no money keeps plain numbers');
+        0: '4,500,000.00 INR',
+        1: '1,200.00 USD',
+        2: '57,450.00 USD',
+      }, reason: 'lakh is rupees with no other money in the note');
+      expect(shown('lakh = 7\nlakh * 2'), {
+        0: '7',
+        1: '14',
+      }, reason: 'a name is no scale');
     });
 
     test('a note of plain numbers keeps a plain total, and converts it from '
@@ -2420,11 +2496,11 @@ void main() {
     // written, so it shows what it counts as; a bare number still shows
     // nothing.
     test('a lakh or crore shows what it counts as', () {
-      expect(shown('1.5 crore'), {0: '15,000,000'});
-      expect(shown('2 lakh\n500'), {0: '200,000'});
+      expect(shown('1.5 crore'), {0: '15,000,000.00 INR'});
+      expect(shown('2 lakh\n500'), {0: '200,000.00 INR'});
       expect(shown('5 lakh INR'), {0: '500,000.00 INR'});
       expect(shown('₹2 lakh'), {0: '200,000.00 INR'});
-      expect(shown('-3 lakh'), {0: '-300,000'});
+      expect(shown('-3 lakh'), {0: '-300,000.00 INR'});
       expect(shown('500\n₹1000\nrent: 1200'), isEmpty);
       expect(shown('budget 3 crore'), isEmpty, reason: 'prose (KAP-122)');
     });

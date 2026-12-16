@@ -29,12 +29,12 @@ class CountedAmount {
   final String? name;
 
   /// Whether the amount is a count of things the line names, as `7 nights`
-  /// is, or a number a later line multiplies or divides by, as `people = 4`
-  /// is under `share = $120 / people`: a plain number that a total in money
-  /// leaves out.
+  /// is, or a number a later line multiplies or divides an amount with a
+  /// unit by, as `people = 4` is under `share = $120 / people`: a plain
+  /// number that a total in money leaves out.
   bool counts;
 
-  /// False once a later line took the amount's place.
+  /// False once a later line gave its name another value.
   bool live = true;
 
   /// False when the amount is of another kind than the total.
@@ -43,22 +43,18 @@ class CountedAmount {
   /// Why the amount is no longer in the total, once it is not.
   CountNote? note;
 
-  /// Whether a plain amount was written in lakh or crore, so that it is
-  /// rupees wherever a plain amount takes a currency.
-  final bool inRupees;
-
-  CountedAmount(
-    this.line,
-    this.amount,
-    this.name, {
-    this.counts = false,
-    this.inRupees = false,
-  });
+  CountedAmount(this.line, this.amount, this.name, {this.counts = false});
 }
 
 /// What one line adds to the note's total, worked out from what the line
 /// says and not from what the note held when it was first read, so that a
 /// line read again in a later pass counts the same as one read afresh.
+///
+/// A line that states its amount counts, `rent = 1200` and `hotel = 7 * 128`
+/// as much as `1200`. A line worked out from a name the note gave a value,
+/// or from the total, adds nothing: what it is built from is in the total
+/// already, so `x * 2` under `x = 4` and `rent in eur` under `rent = 1200`
+/// leave it as it was.
 class Contribution {
   /// The amount the line adds, or null where it adds none.
   final CalcValue? amount;
@@ -70,16 +66,8 @@ class Contribution {
   /// under [defines].
   final bool replaces;
 
-  /// The names of earlier amounts the line takes as its input, each with the
-  /// part it plays there: their contributions come off the total.
-  final Map<String, String> consumes;
-
-  /// The names whose amounts the line's own name now stands for, because it
-  /// restates them (`monthly = rent + utilities`) or builds on them.
-  final List<String> stands;
-
-  /// The names the line multiplies or divides by: a plain amount among them
-  /// is a count or a share, not money of its own.
+  /// The names the line multiplies or divides an amount with a unit by: a
+  /// plain amount among them is a count or a share, not money of its own.
   final List<String> operands;
 
   /// What the total says of a line that adds nothing the writer might have
@@ -90,22 +78,18 @@ class Contribution {
     this.amount,
     this.defines,
     this.replaces = false,
-    this.consumes = const {},
-    this.stands = const [],
     this.operands = const [],
     this.skipped,
   });
 
   /// The contribution of a line that gave [value]: [node] is what the line
-  /// says (null for a line worked out from words alone), [owner] the amount
-  /// an earlier line counted under a name, and [isVariable] whether the note
-  /// gave a name a value. A line worked out from the total itself adds
-  /// nothing, whatever it says.
+  /// says (null for a line worked out from words alone), and [isVariable]
+  /// whether the note gave a name a value. A line worked out from the total
+  /// itself adds nothing, whatever it says.
   factory Contribution.of(
     Node? node,
     CalcValue value, {
     required bool readsAggregate,
-    required List<CountedAmount> Function(String name) owner,
     required bool Function(String name) isVariable,
   }) {
     var expression = node;
@@ -115,20 +99,20 @@ class Contribution {
       expression = expression.value;
     }
     final replaces =
-        name != null && expression != null && !_reads(expression, name);
+        name != null &&
+        expression != null &&
+        !_names(expression).contains(name);
+    final operands = switch (expression) {
+      BinaryNode(op: '*' || '/') when value is QuantityValue => _names(
+        expression,
+      ),
+      _ => const <String>[],
+    };
 
-    Contribution claim({
-      CalcValue? amount,
-      String? skipped,
-      Map<String, String> consumes = const {},
-      List<String> stands = const [],
-      List<String> operands = const [],
-    }) => Contribution(
+    Contribution claim({CalcValue? amount, String? skipped}) => Contribution(
       amount: amount,
       defines: name,
       replaces: replaces,
-      consumes: consumes,
-      stands: stands,
       operands: operands,
       skipped: skipped,
     );
@@ -137,173 +121,42 @@ class Contribution {
       return claim(skipped: 'Not added: it is worked out from the total');
     }
     if (!_isAmount(value)) return claim();
-    switch (expression) {
-      case ConvertNode(value: final inner) when !_reads(inner):
-        return claim(amount: value);
-      case ConvertNode(value: final inner):
-        return claim(
-          skipped: _restates(inner),
-          stands: [if (inner is IdentifierNode) inner.name],
-        );
-      case IdentifierNode() when isVariable(expression.name):
-        return claim(
-          skipped: 'Not added again: restates ${expression.name}',
-          stands: [expression.name],
-        );
-      case BinaryNode(op: '+' || '-'):
-        return _additive(expression, value, owner, claim);
-      case BinaryNode(op: '*' || '/'):
-        return claim(
-          amount: value,
-          consumes: _consumed(expression, owner, isVariable),
-          operands: _names(expression),
-        );
-      case _:
-        return claim(amount: value);
-    }
-  }
-
-  static Contribution _additive(
-    BinaryNode expression,
-    CalcValue value,
-    List<CountedAmount> Function(String name) owner,
-    Contribution Function({
-      CalcValue? amount,
-      String? skipped,
-      Map<String, String> consumes,
-      List<String> stands,
-    })
-    claim,
-  ) {
-    final terms = <(int, Node)>[];
-    Node node = expression;
-    while (node is BinaryNode && (node.op == '+' || node.op == '-')) {
-      terms.add((node.op == '+' ? 1 : -1, node.right));
-      node = node.left;
-    }
-    terms.add((1, node));
-
-    var rest = value;
-    final names = <String>[];
-    try {
-      for (final (sign, term) in terms.reversed) {
-        final reference = switch (term) {
-          ConvertNode(value: IdentifierNode()) =>
-            (term.value as IdentifierNode).name,
-          IdentifierNode() => term.name,
-          _ => null,
-        };
-        final counted = reference == null
-            ? const <CountedAmount>[]
-            : owner(reference);
-        if (counted.isEmpty) continue;
-        for (final entry in counted) {
-          rest = sign > 0
-              ? Arith.subtract(rest, entry.amount)
-              : Arith.add(rest, entry.amount);
-        }
-        names.add(reference!);
-      }
-    } on CalcError {
-      return claim(amount: value);
-    }
-    if (names.isEmpty) return claim(amount: value);
-    if (_isNothing(rest, value)) {
-      return claim(
-        skipped: 'Not added again: restates ${names.join(' and ')}',
-        stands: names,
-      );
-    }
-    return claim(amount: rest, stands: names);
-  }
-
-  /// The earlier amounts a product or quotient takes as its input, and the
-  /// part each plays: a rate (or a base, where the line only divides) with a
-  /// unit, a count where a unitless amount goes with it, and a lone unitless
-  /// amount is a base. A percentage factor is a share of the base, which
-  /// stays; two amounts with units, or two unitless ones, are a new amount
-  /// of their own.
-  static Map<String, String> _consumed(
-    BinaryNode expression,
-    List<CountedAmount> Function(String name) owner,
-    bool Function(String name) isVariable,
-  ) {
-    final references = <String, List<CountedAmount>>{};
-    var multiplies = false;
-    var usable = true;
-
-    void walk(Node node, bool denominator) {
-      switch (node) {
-        case BinaryNode(op: '*'):
-          multiplies = true;
-          walk(node.left, denominator);
-          walk(node.right, denominator);
-        case BinaryNode(op: '/'):
-          walk(node.left, denominator);
-          walk(node.right, !denominator);
-        case NumberNode():
-          break;
-        case IdentifierNode():
-          final counted = owner(node.name);
-          if (counted.isNotEmpty) {
-            if (denominator || references.containsKey(node.name)) {
-              usable = false;
-            }
-            references[node.name] = counted;
-          } else if (isVariable(node.name)) {
-            usable = false;
-          }
-        default:
-          usable = false;
-      }
-    }
-
-    walk(expression, false);
-    if (!usable || references.isEmpty) return const {};
-    final withUnit = [
-      for (final entry in references.entries)
-        if (entry.value.any((held) => held.amount is QuantityValue)) entry.key,
-    ];
-    if (withUnit.length > 1) return const {};
-    if (withUnit.isEmpty && references.length > 1) return const {};
-    if (withUnit.isEmpty) return {references.keys.single: 'base'};
-    return {
-      for (final name in references.keys)
-        name: name == withUnit.single
-            ? (multiplies ? 'rate' : 'base')
-            : 'count',
-    };
+    final reads = <String>{
+      if (expression != null)
+        for (final read in _names(expression))
+          if (isVariable(read)) read,
+    }.toList();
+    if (reads.isEmpty) return claim(amount: value);
+    return claim(
+      skipped: switch (expression) {
+        IdentifierNode() || ConvertNode(value: IdentifierNode()) =>
+          'Not added again: restates ${reads.single}',
+        _ => 'Not added: it is worked out from ${_list(reads)}',
+      },
+    );
   }
 
   /// The names [node] reads.
   static List<String> _names(Node node) => switch (node) {
+    NumberNode() => const [],
     IdentifierNode() => [node.name],
     QuantityNode() => _names(node.magnitude),
     PercentNode() => _names(node.operand),
     UnaryNode() => _names(node.operand),
     BinaryNode() => [..._names(node.left), ..._names(node.right)],
     CallNode() => [for (final arg in node.args) ..._names(arg)],
+    AssignNode() => _names(node.value),
     ConvertNode() => _names(node.value),
-    _ => const [],
+    FormatNode() => _names(node.value),
+    AsPercentOfNode() => [..._names(node.part), ..._names(node.whole)],
+    SolvePercentNode() => [..._names(node.rate), ..._names(node.result)],
   };
 
-  static String _restates(Node node) => switch (node) {
-    IdentifierNode() => 'Not added again: restates ${node.name}',
-    _ => 'Not added again: a conversion restates its amount',
-  };
-
-  /// Whether [node] reads [name], or reads any name when [name] is null.
-  static bool _reads(Node node, [String? name]) => switch (node) {
-    IdentifierNode() => name == null || node.name == name,
-    QuantityNode() => _reads(node.magnitude, name),
-    PercentNode() => _reads(node.operand, name),
-    UnaryNode() => _reads(node.operand, name),
-    BinaryNode() => _reads(node.left, name) || _reads(node.right, name),
-    CallNode() => node.args.any((arg) => _reads(arg, name)),
-    AssignNode() => _reads(node.value, name),
-    ConvertNode() => _reads(node.value, name),
-    _ => false,
-  };
+  /// [names] as a reader says them: `rent`, `rent and food`, `rent, food
+  /// and tax`.
+  static String _list(List<String> names) => names.length == 1
+      ? names.single
+      : '${names.take(names.length - 1).join(', ')} and ${names.last}';
 
   static bool _isAmount(CalcValue value) => switch (value) {
     NumberValue(:final value) => value.isFinite,
@@ -311,20 +164,4 @@ class Contribution {
     QuantityValue(:final value) => value.isFinite,
     _ => false,
   };
-
-  static bool _isNothing(CalcValue rest, CalcValue value) {
-    final left = switch (rest) {
-      QuantityValue(:final value) => value,
-      NumberValue(:final value) => value,
-      FormattedNumberValue(:final value) => value,
-      _ => 1.0,
-    };
-    final whole = switch (value) {
-      QuantityValue(:final value) => value,
-      NumberValue(:final value) => value,
-      FormattedNumberValue(:final value) => value,
-      _ => 1.0,
-    };
-    return left.abs() <= 1e-9 * (whole.abs() > 1 ? whole.abs() : 1);
-  }
 }

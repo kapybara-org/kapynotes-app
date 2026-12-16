@@ -362,11 +362,10 @@ class CalcEngine {
             evaluated.node,
             evaluated.result.value,
             readsAggregate: evaluated.readsAggregate,
-            owner: scope.liveOwner,
             isVariable: scope.defines,
           ),
           counts: evaluated.counts,
-          inRupees: _inLakhs(pass.lines[i]),
+          inRupees: _inLakhs(pass.lines[i], scope),
         );
       }
     }
@@ -413,28 +412,26 @@ class CalcEngine {
       final result = results[line]!;
       results[line] = result._copy(count: result.count, shows: false);
     }
-    // A plain number in a total of money is in the default currency, and
-    // one in lakh or crore in rupees, so it shows as that, as the note's
-    // other amounts show theirs. A line that
-    // gives a name its value with `=`, works from a name, or works something
-    // out with no label is in the units its own values are in: `x * 2` under
-    // `x = 10` is 20, and `20% of 300` is 60.
-    final home = scope.plainCurrency;
-    if (home != null && scope.totalsMoney) {
-      for (final entry in scope.counted) {
-        final result = results[entry.line];
-        if (result == null || !result.shows || ownUnits.contains(entry.line)) {
-          continue;
-        }
-        if (result.value case NumberValue(:final value, :final decimals)) {
-          results[entry.line] = result._as(
-            QuantityValue(
-              value,
-              entry.inRupees ? scope.rupees ?? home : home,
-              decimals,
-            ),
-          );
-        }
+    // A plain amount in lakh or crore is in rupees, which it says on its
+    // line, so it shows as rupees wherever it is: `1.5 crore` and
+    // `x = 2 lakh` alike. Any other plain number in a total of money is in
+    // the default currency, so it shows as that, as the note's other amounts
+    // show theirs, except on a line that gives a name its value with `=`,
+    // works from a name, or works something out with no label: that one is
+    // in the units its own values are in, so `x * 2` under `x = 10` is 20,
+    // and `20% of 300` is 60.
+    final home = scope.totalsMoney ? scope.plainCurrency : null;
+    for (final entry in scope.counted) {
+      final result = results[entry.line];
+      if (result == null || !result.shows) continue;
+      if (result.value case NumberValue(:final value, :final decimals)) {
+        final amount = switch (entry.amount) {
+          final QuantityValue inRupees => inRupees,
+          _ when home != null && !ownUnits.contains(entry.line) =>
+            QuantityValue(value, home, decimals),
+          _ => null,
+        };
+        if (amount != null) results[entry.line] = result._as(amount);
       }
     }
     final notes = {
@@ -472,12 +469,15 @@ class CalcEngine {
   }
 
   /// Whether [line] writes its amount in lakh or crore, which only rupees
-  /// are counted in.
-  static bool _inLakhs(String line) => Lexer(line).tokenize().any(
-    (token) =>
-        token.type == TokenType.identifier &&
-        _rupeeScales.contains(token.text.toLowerCase()),
-  );
+  /// are counted in, so a plain amount on it is rupees. A word the note made
+  /// a name, as `lakh = 7` does, is that name.
+  static bool _inLakhs(String line, CalcScope scope) =>
+      Lexer(line).tokenize().any(
+        (token) =>
+            token.type == TokenType.identifier &&
+            _rupeeScales.contains(token.text.toLowerCase()) &&
+            !scope.defines(token.text),
+      );
 
   static const _rupeeScales = {
     'lakh',
