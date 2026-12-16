@@ -9,6 +9,7 @@ import 'package:kapy_notes/core/toast.dart';
 import 'package:kapy_notes/data/layout_prefs.dart';
 import 'package:kapy_notes/data/editor_workspace.dart';
 import 'package:kapy_notes/data/local_store.dart';
+import 'package:kapy_notes/data/note.dart';
 import 'package:kapy_notes/data/note_days.dart';
 import 'package:kapy_notes/data/notes_store.dart';
 import 'package:kapy_notes/data/onboarding.dart';
@@ -112,11 +113,14 @@ void main() {
   });
 
   /// Sam shares a note of his own with Priya, and she joins.
-  Future<String> shareWithPriya(WidgetTester tester) async {
+  Future<String> shareWithPriya(
+    WidgetTester tester, {
+    String body = 'Trip budget',
+  }) async {
     late String mine;
     await tester.runAsync(() async {
       await priya.boot();
-      mine = notes.create(body: 'Trip budget').id;
+      mine = notes.create(body: body).id;
       notes.create(body: 'Bank details');
       await account.sync!.syncNow();
       await account.sharing!.shareNoteWith(mine, email: priya.email);
@@ -964,6 +968,31 @@ void main() {
     expect(find.byKey(const ValueKey('shared-page')), findsOneWidget);
     expect(lit(tester, 'bar-notes'), isTrue);
     expect(listed(tester, 'Packing list'), isTrue);
+    await tester.pump(const Duration(seconds: 2));
+  });
+
+  testWidgets("on a phone, Shared's tile names a note nobody named by its "
+      'first words', (tester) async {
+    await signIn(tester);
+    await shareWithPriya(tester, body: '${Note.untitled}\nTrip budget');
+    await pumpApp(tester, phone: true);
+    await showList(tester, phone: true);
+    await tester.tap(find.byKey(const ValueKey('home-title-folders')));
+    await tester.pumpAndSettle();
+    expect(
+      find.descendant(
+        of: sharedTile,
+        matching: find.text('Trip budget · Today'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: sharedTile,
+        matching: find.textContaining(Note.untitled),
+      ),
+      findsNothing,
+    );
     await tester.pump(const Duration(seconds: 2));
   });
 
