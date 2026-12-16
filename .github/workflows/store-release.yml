@@ -52,6 +52,18 @@
 # still reviewing an earlier change: only the real promote finds that out, and
 # then it changes nothing.
 #
+# With ios_testflight_only (stores ios), the iOS build goes only to TestFlight's
+# internal group, "Kapybara team", for a beta: no What's New file, no changelog
+# entry, and no App Store version or review submission is read or written
+# (packaging/asc_submit.py testflight). ios_notes_file, if given, is the build's
+# What to Test. A beta takes its own version, such as 1.36.0, and its build
+# numbers come from the same sequence as releases: the calendar betas take 100
+# and up, 1.35.x stays below 100, and 1.36.0 itself goes above the last beta.
+#
+# The calendar's sign-in client IDs come from the repository secrets
+# KAPYNOTES_GOOGLE_IOS_CLIENT_ID and KAPYNOTES_MICROSOFT_CLIENT_ID (iOS) and
+# KAPYNOTES_MICROSOFT_CLIENT_ID (Android); see calendar_defines in release.sh.
+#
 # The notes files hold the text users see: What's New for the App Store (up to
 # 4000 characters) and the Play release notes (up to 500). Both are paths
 # inside this repository, for example under metadata/.
@@ -111,6 +123,11 @@ on:
         required: false
         type: boolean
         default: false
+      ios_testflight_only:
+        description: iOS only. Build, upload and give the build to TestFlight's internal group "Kapybara team", with no changelog entry, no What's New and no App Store version; ios_notes_file, if given, is What to Test
+        required: false
+        type: boolean
+        default: false
       ios_hold_submit:
         description: iOS only. Prepare the version and stop before review, leaving it in Prepare for Submission for hand edits; submit later with ios_submit_only. Never swaps out a version waiting for review
         required: false
@@ -163,6 +180,7 @@ jobs:
           STORES: ${{ inputs.stores }}
           SUBMIT_ONLY: ${{ inputs.ios_submit_only }}
           HOLD: ${{ inputs.ios_hold_submit }}
+          TESTFLIGHT: ${{ inputs.ios_testflight_only }}
           UPLOAD_ONLY: ${{ inputs.android_upload_only }}
           PROMOTE_ONLY: ${{ inputs.android_promote_only }}
           DRY_RUN: ${{ inputs.android_promote_dry_run }}
@@ -174,6 +192,10 @@ jobs:
           fi
           if [ "$HOLD" = true ] && [ "$STORES" != ios ]; then
             echo "::error::ios_hold_submit needs stores set to ios"
+            exit 1
+          fi
+          if [ "$TESTFLIGHT" = true ] && { [ "$STORES" != ios ] || [ "$SUBMIT_ONLY" = true ] || [ "$HOLD" = true ]; }; then
+            echo "::error::ios_testflight_only needs stores set to ios, without ios_submit_only or ios_hold_submit"
             exit 1
           fi
           if [ "$UPLOAD_ONLY" = true ] && [ "$STORES" != android ]; then
@@ -219,14 +241,20 @@ jobs:
             fi
             echo "$label: $path, $chars characters"
           }
-          if [ "$STORES" != android ]; then check_notes ios_notes_file "$IOS_NOTES" 4000; fi
+          if [ "$TESTFLIGHT" = true ]; then
+            if [ -n "$IOS_NOTES" ]; then check_notes ios_notes_file "$IOS_NOTES" 4000; fi
+          elif [ "$STORES" != android ]; then
+            check_notes ios_notes_file "$IOS_NOTES" 4000
+          fi
           if [ "$STORES" != ios ]; then check_notes play_notes_file "$PLAY_NOTES" 500; fi
           echo "Releasing $VERSION ($BUILD) to $STORES"
 
       # Android names the update Play offers by finding Play's version code
       # among the changelog's builds (KAP-310). If the site lists this version
       # with another build, Android says "A new version is out" with no notes.
+      # A TestFlight beta has no changelog entry: nobody outside the team sees it.
       - name: The changelog must list this version with this build
+        if: ${{ !inputs.ios_testflight_only }}
         run: |
           set -euo pipefail
           url=https://kapynotes.com/changelog.json
@@ -317,6 +345,8 @@ jobs:
         env:
           XCODE_AUTH_KEY_ID: ${{ secrets.ASC_APPSTORE_KEY_ID }}
           XCODE_AUTH_ISSUER_ID: ${{ secrets.ASC_APPSTORE_ISSUER_ID }}
+          KAPYNOTES_GOOGLE_IOS_CLIENT_ID: ${{ secrets.KAPYNOTES_GOOGLE_IOS_CLIENT_ID }}
+          KAPYNOTES_MICROSOFT_CLIENT_ID: ${{ secrets.KAPYNOTES_MICROSOFT_CLIENT_ID }}
         run: |
           set -euo pipefail
           # Absolute, because the preflight checks it with -x.
@@ -368,11 +398,27 @@ jobs:
           HOLD: ${{ inputs.ios_hold_submit }}
         run: ASC_KEY_PATH="$KEY_DIR/AuthKey_$ASC_KEY_ID.p8" "$RUNNER_TEMP/asc/bin/python" packaging/asc_submit.py build
 
+      - name: Give the build to TestFlight's internal group
+        if: inputs.ios_testflight_only
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_APPSTORE_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_APPSTORE_ISSUER_ID }}
+          VER: ${{ inputs.version }}
+          WHAT_TO_TEST: ${{ inputs.ios_notes_file }}
+        run: |
+          ASC_KEY_PATH="$KEY_DIR/AuthKey_$ASC_KEY_ID.p8" "$RUNNER_TEMP/asc/bin/python" packaging/asc_submit.py testflight
+          {
+            echo "### $VERSION ($BUILD) is on TestFlight for Kapybara team"
+            echo
+            echo "No App Store version was made or changed, and nothing was sent for review."
+          } >> "$GITHUB_STEP_SUMMARY"
+
       # Exit 3 means an earlier version is in review or later, so nothing was
       # changed and the submission waits; the steps after it are skipped. A
       # swap submits here, so the next step finds nothing left to send.
       - name: Prepare the version, with no phased release
         id: prepare
+        if: ${{ !inputs.ios_testflight_only }}
         env: *asc
         run: |
           set +e
@@ -395,12 +441,12 @@ jobs:
           exit "$code"
 
       - name: Submit for review
-        if: steps.prepare.outputs.deferred != 'true' && !inputs.ios_hold_submit
+        if: steps.prepare.outputs.deferred != 'true' && !inputs.ios_hold_submit && !inputs.ios_testflight_only
         env: *asc
         run: ASC_KEY_PATH="$KEY_DIR/AuthKey_$ASC_KEY_ID.p8" "$RUNNER_TEMP/asc/bin/python" packaging/asc_submit.py submit
 
       - name: Confirm what was submitted
-        if: steps.prepare.outputs.deferred != 'true'
+        if: steps.prepare.outputs.deferred != 'true' && !inputs.ios_testflight_only
         env: *asc
         run: ASC_KEY_PATH="$KEY_DIR/AuthKey_$ASC_KEY_ID.p8" "$RUNNER_TEMP/asc/bin/python" packaging/asc_submit.py status
 
@@ -484,6 +530,8 @@ jobs:
 
       - name: Build the app bundle
         if: ${{ !inputs.android_promote_only }}
+        env:
+          KAPYNOTES_MICROSOFT_CLIENT_ID: ${{ secrets.KAPYNOTES_MICROSOFT_CLIENT_ID }}
         run: |
           set -euo pipefail
           FLUTTER="$(command -v flutter)"

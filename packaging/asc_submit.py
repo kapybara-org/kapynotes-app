@@ -8,6 +8,9 @@
 #                                     any phased release
 #   packaging/asc_submit.py submit    send the version to App Review
 #   packaging/asc_submit.py status    print where the version stands
+#   packaging/asc_submit.py testflight
+#                                     give the processed build to TestFlight's internal group,
+#                                     with What to Test, and touch no App Store version
 #
 # With HOLD=true the version is prepared and then left in Prepare for
 # Submission, so the listing (name, subtitle, description, keywords,
@@ -27,6 +30,13 @@
 #                 an App Store Connect team API key and the path of its .p8
 #   BUILD_WAIT_MINUTES  how long "build" waits for processing; default 60
 #   HOLD          "true" to prepare the version and stop before review
+#   WHAT_TO_TEST  testflight only, optional: the file TestFlight shows as What to Test
+#
+# testflight is a beta's whole store step. It never reads or writes an App
+# Store version or a review submission: it checks the build is VALID, sets its
+# What to Test when a file is given, and adds it to BETA_GROUP, which must be
+# one internal group, so testers outside the team never get it and nothing
+# goes to Beta App Review. A group that already gets every build is left as is.
 #
 # Every release goes to all users the moment it is approved, so prepare deletes
 # any phased release and fails if one is still there afterwards.
@@ -62,6 +72,7 @@ import os
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 
 API = "https://api.appstoreconnect.apple.com"
@@ -72,6 +83,7 @@ POLL_SECONDS = 60
 WHATS_NEW_LIMIT = 4000
 CANCEL_WAIT_SECONDS = 10 * 60
 CANCEL_POLL_SECONDS = 15
+BETA_GROUP = "Kapybara team"
 DEFERRED_EXIT = 3
 ROLLBACK_FAILED_EXIT = 4
 
@@ -627,7 +639,64 @@ def status():
         raise SystemExit("the version does not match this release")
 
 
-MODES = {"build": wait_for_build, "prepare": prepare, "submit": submit, "status": status}
+def what_to_test():
+    path = os.environ.get("WHAT_TO_TEST", "").strip()
+    if not path:
+        return None
+    with open(path, encoding="utf-8") as handle:
+        text = handle.read().strip()
+    if not text:
+        raise SystemExit("WHAT_TO_TEST is empty")
+    if len(text) > WHATS_NEW_LIMIT:
+        raise SystemExit(f"What to Test is {len(text)} characters, over the limit of {WHATS_NEW_LIMIT}")
+    return text
+
+
+def beta_group():
+    found = every(f"/v1/betaGroups?filter[app]={APP}&filter[name]={urllib.parse.quote(BETA_GROUP)}")
+    found = [group for group in found if group["attributes"].get("name") == BETA_GROUP]
+    if len(found) != 1:
+        raise SystemExit(f"expected one TestFlight group named {BETA_GROUP}, found {len(found)}")
+    if not found[0]["attributes"].get("isInternalGroup"):
+        raise SystemExit(f"{BETA_GROUP} is not an internal group; a beta goes only to the team")
+    return found[0]
+
+
+def set_what_to_test(build_id, text):
+    existing = every(f"/v1/builds/{build_id}/betaBuildLocalizations")
+    english = [item for item in existing if item["attributes"].get("locale") == "en-US"]
+    if english:
+        call("PATCH", f"/v1/betaBuildLocalizations/{english[0]['id']}", {"data": {
+            "type": "betaBuildLocalizations", "id": english[0]["id"], "attributes": {"whatsNew": text}}})
+    else:
+        call("POST", "/v1/betaBuildLocalizations", {"data": {
+            "type": "betaBuildLocalizations",
+            "attributes": {"locale": "en-US", "whatsNew": text},
+            "relationships": {"build": {"data": {"type": "builds", "id": build_id}}},
+        }})
+    print("What to Test set")
+
+
+def testflight():
+    text = what_to_test()
+    build = find_build()
+    if not build or build["attributes"]["processingState"] != "VALID":
+        raise SystemExit("the build is not VALID yet; run 'build' first")
+    group = beta_group()
+    if text:
+        set_what_to_test(build["id"], text)
+    if group["attributes"].get("hasAccessToAllBuilds"):
+        print(f"{BETA_GROUP} gets every build already; nothing to add")
+    else:
+        call("POST", f"/v1/betaGroups/{group['id']}/relationships/builds",
+             {"data": [{"type": "builds", "id": build["id"]}]})
+        if group["id"] not in {item["id"] for item in every(f"/v1/builds/{build['id']}/betaGroups")}:
+            raise SystemExit(f"build {env('BUILD')} is not in {BETA_GROUP} after adding it")
+    print(f"build {env('VER')} ({env('BUILD')}) is on TestFlight for {BETA_GROUP}")
+
+
+MODES = {"build": wait_for_build, "prepare": prepare, "submit": submit, "status": status,
+         "testflight": testflight}
 
 if __name__ == "__main__":
     if len(sys.argv) != 2 or sys.argv[1] not in MODES:
