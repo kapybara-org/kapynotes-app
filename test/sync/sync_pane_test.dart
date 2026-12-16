@@ -836,8 +836,8 @@ void main() {
       expect(find.text('Sign out Sam’s iPhone?'), findsOneWidget);
       expect(
         find.text(
-          'It stops syncing and has to sign in again to sync. Notes already '
-          'on it stay there.',
+          'It stops syncing until it’s signed in again. The notes already on '
+          'it stay there.',
         ),
         findsOneWidget,
       );

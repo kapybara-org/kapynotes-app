@@ -1295,8 +1295,8 @@ class _ReadyState extends State<_Ready> {
       context,
       title: 'Sign out $name?',
       body:
-          'It stops syncing and has to sign in again to sync. Notes already '
-          'on it stay there.',
+          'It stops syncing until it’s signed in again. The notes already on '
+          'it stay there.',
       action: 'Sign out',
       actionKey: const ValueKey('device-sign-out-confirm'),
     );
