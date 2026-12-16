@@ -25,6 +25,19 @@
 #                          dsa_pub.pem, copied into lib/data/update_signature.dart.
 #                          The README has the openssl commands that make a pair.
 #
+# Optional, for the calendar's sign-in (see calendar_defines in release.sh);
+# a build without them leaves Google and Outlook off:
+#   KAPYNOTES_GOOGLE_CLIENT_ID, KAPYNOTES_GOOGLE_CLIENT_SECRET,
+#   KAPYNOTES_MICROSOFT_CLIENT_ID
+#
+# A beta: Run workflow from a branch with beta checked. It builds, signs and
+# notarises the Mac app alone and keeps the DMG as this run's artifact for 7
+# days. Nothing is uploaded, signed for Sparkle, released or put in a feed,
+# and Windows and Linux are skipped. The branch's pubspec.yaml carries the
+# beta's version and a build number above every tag's (the calendar betas take
+# 100 and up while 1.35.x stays below 100), so the Sparkle feed never offers
+# a beta tester an older public build.
+#
 # The update feeds are the only mutable objects in the bucket. Everything else
 # is uploaded immutable and never rewritten, so the appcasts and latest.json
 # are what actually move a user forward — they get a five-minute cache instead.
@@ -46,6 +59,12 @@ on:
     tags:
       - 'v*'
   workflow_dispatch:
+    inputs:
+      beta:
+        description: A beta from this branch. Build and notarise the Mac app only and keep the DMG as a run artifact, publishing nothing
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -70,11 +89,18 @@ jobs:
 
       - id: check
         name: Tag must match the version in pubspec.yaml
+        env:
+          BETA: ${{ inputs.beta }}
         run: |
           tag="${GITHUB_REF_NAME#v}"
           version="$(grep -m1 '^version:' pubspec.yaml | sed 's/version: *//' | cut -d+ -f1)"
           build="$(grep -m1 '^version:' pubspec.yaml | sed 's/version: *//' | cut -d+ -f2)"
-          if [ "$tag" != "$version" ]; then
+          if [ "$BETA" = true ]; then
+            if [ "$GITHUB_REF_TYPE" != branch ]; then
+              echo "::error::a beta runs from a branch, not $GITHUB_REF_TYPE $GITHUB_REF_NAME"
+              exit 1
+            fi
+          elif [ "$tag" != "$version" ]; then
             echo "::error::tag $GITHUB_REF_NAME implies $tag, but pubspec.yaml says $version"
             exit 1
           fi
@@ -105,6 +131,7 @@ jobs:
       # costs seconds and proves write access, which a read-only token would
       # otherwise pass right up to the last step.
       - name: R2 credentials must be able to write
+        if: ${{ !inputs.beta }}
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -125,6 +152,7 @@ jobs:
 
   windows:
     needs: verify
+    if: ${{ !inputs.beta }}
     environment: release
     runs-on: windows-latest
     outputs:
@@ -154,7 +182,11 @@ jobs:
       # passes on every other platform. See dart_size_flags. The symbols are
       # what makes a stack trace from this build readable, so they ride along
       # as an artifact and publish attaches them to the release.
-      - run: flutter build windows --release --obfuscate --split-debug-info=build/symbols/windows --dart-define=KAPYNOTES_KAPY_AI=true
+      - run: flutter build windows --release --obfuscate --split-debug-info=build/symbols/windows --dart-define=KAPYNOTES_KAPY_AI=true --dart-define=KAPYNOTES_GOOGLE_CLIENT_ID=$env:KAPYNOTES_GOOGLE_CLIENT_ID --dart-define=KAPYNOTES_GOOGLE_CLIENT_SECRET=$env:KAPYNOTES_GOOGLE_CLIENT_SECRET --dart-define=KAPYNOTES_MICROSOFT_CLIENT_ID=$env:KAPYNOTES_MICROSOFT_CLIENT_ID
+        env:
+          KAPYNOTES_GOOGLE_CLIENT_ID: ${{ secrets.KAPYNOTES_GOOGLE_CLIENT_ID }}
+          KAPYNOTES_GOOGLE_CLIENT_SECRET: ${{ secrets.KAPYNOTES_GOOGLE_CLIENT_SECRET }}
+          KAPYNOTES_MICROSOFT_CLIENT_ID: ${{ secrets.KAPYNOTES_MICROSOFT_CLIENT_ID }}
 
       # Flutter's native host uses the Visual C++ runtime. Put the matching
       # app-local DLLs beside it so the installer also works on a clean PC,
@@ -279,6 +311,9 @@ jobs:
           ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
           NOTARY_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           NOTARY_ISSUER: ${{ secrets.ASC_ISSUER_ID }}
+          KAPYNOTES_GOOGLE_CLIENT_ID: ${{ secrets.KAPYNOTES_GOOGLE_CLIENT_ID }}
+          KAPYNOTES_GOOGLE_CLIENT_SECRET: ${{ secrets.KAPYNOTES_GOOGLE_CLIENT_SECRET }}
+          KAPYNOTES_MICROSOFT_CLIENT_ID: ${{ secrets.KAPYNOTES_MICROSOFT_CLIENT_ID }}
         run: |
           printf '%s' "$ASC_KEY_P8" | base64 --decode > "$RUNNER_TEMP/asc-key.p8"
           # Presence of NOTARY_KEY_PATH is what makes release.sh use the API key
@@ -292,6 +327,7 @@ jobs:
       # signature and byte length as ready-made XML attributes.
       - id: sign
         name: Sign the DMG for Sparkle
+        if: ${{ !inputs.beta }}
         env:
           ED_PRIVATE_KEY: ${{ secrets.SPARKLE_ED_PRIVATE_KEY }}
           VERSION: ${{ needs.verify.outputs.version }}
@@ -333,11 +369,22 @@ jobs:
           zip -qr "../../KapyNotes-$VERSION-symbols-macos.zip" macos
 
       - uses: actions/upload-artifact@v4
+        if: ${{ !inputs.beta }}
         with:
           name: macos
           path: |
             build/release/KapyNotes-${{ needs.verify.outputs.version }}.dmg
             build/release/KapyNotes-${{ needs.verify.outputs.version }}-symbols-macos.zip
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v4
+        if: ${{ inputs.beta }}
+        with:
+          name: macos-beta-${{ needs.verify.outputs.version }}-${{ needs.verify.outputs.build }}
+          path: |
+            build/release/KapyNotes-${{ needs.verify.outputs.version }}.dmg
+            build/release/KapyNotes-${{ needs.verify.outputs.version }}-symbols-macos.zip
+          retention-days: 7
           if-no-files-found: error
 
   # Linux builds beside the other two and publishes on its own, after them:
@@ -346,8 +393,11 @@ jobs:
   # that released builds read never carry a Linux entry. Nothing here needs a
   # secret, so unlike those two it does not wait for an approval; the upload
   # in linux-publish does. The steps match the linux job in desktop-ci.yml.
+  # The calendar's client IDs aren't secret in that sense: every build carries
+  # them.
   linux:
     needs: verify
+    if: ${{ !inputs.beta }}
     strategy:
       fail-fast: false
       matrix:
@@ -422,6 +472,9 @@ jobs:
         env:
           FLUTTER: flutter
           SOURCE_ARCHIVE: '1'
+          KAPYNOTES_GOOGLE_CLIENT_ID: ${{ secrets.KAPYNOTES_GOOGLE_CLIENT_ID }}
+          KAPYNOTES_GOOGLE_CLIENT_SECRET: ${{ secrets.KAPYNOTES_GOOGLE_CLIENT_SECRET }}
+          KAPYNOTES_MICROSOFT_CLIENT_ID: ${{ secrets.KAPYNOTES_MICROSOFT_CLIENT_ID }}
         run: packaging/release.sh linux
 
       # release.sh leaves the Dart symbols under build/release/symbols/
@@ -448,6 +501,7 @@ jobs:
 
   publish:
     needs: [verify, windows, macos]
+    if: ${{ !inputs.beta }}
     runs-on: ubuntu-26.04
     environment: release
     permissions:
@@ -668,6 +722,7 @@ jobs:
   # Linux entry in latest.json or the appcasts, so none is ever put there.
   linux-publish:
     needs: [verify, linux, publish]
+    if: ${{ !inputs.beta }}
     runs-on: ubuntu-26.04
     environment: release
     permissions:

@@ -281,6 +281,22 @@ class SyncState {
     _rewriteSaved();
   }
 
+  /// The account's data was removed from this device: whichever account
+  /// signs in next starts from the beginning, as on a new install, though
+  /// this stays the same device.
+  void forgetAccount() {
+    _accountId = null;
+    _cursors.clear();
+    _repairOwed.clear();
+    _personalSpaceId = null;
+    _lastSyncedAt = null;
+    _keyGeneration = 1;
+    _rejoinOwed = false;
+    _savedRejoinOwed = false;
+    _welcomesTidied = false;
+    _rewriteSaved();
+  }
+
   /// Signing out. Keeps [accountId] so signing back in resumes rather than
   /// re-downloading everything.
   void clearCursor() {

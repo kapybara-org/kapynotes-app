@@ -78,10 +78,12 @@ class NoteGlance {
     required this.media,
   });
 
-  /// The first line under the title, without a checkbox or heading mark. A
-  /// table's header row and its rule are never it, and a table's rows only
-  /// when no words follow the table. A table with no words in its rows, and
-  /// none after it, gives its header, unless that is the title.
+  /// The first line under the note's [Note.name], without a checkbox or
+  /// heading mark: under the title, or under the line that names a note
+  /// still titled [Note.untitled]. A table's header row and its rule are
+  /// never it, and a table's rows only when no words follow the table. A
+  /// table with no words in its rows, and none after it, gives its header,
+  /// unless that is the title.
   final String? line;
 
   /// What [line] calculates to, when it is a calculation.
@@ -107,6 +109,7 @@ class NoteGlance {
     if (cached != null && identical(cached.$1, engine)) return cached.$2;
     final lines = note.body.split('\n');
     final tasks = taskLines(note.body);
+    final named = note.nameLine;
     var titled = false;
     int? at;
     var atStart = 0;
@@ -124,7 +127,7 @@ class NoteGlance {
         final fence = titled && _fence.hasMatch(text);
         if (!titled) {
           titled = true;
-        } else if (noteLineWords(text).isNotEmpty) {
+        } else if (i != named && noteLineWords(text).isNotEmpty) {
           // The first line with words to show: not an empty item, a table's
           // header or its rule, nor a code block's fence. A table's row
           // gives way to the first words after it, and the header is what
@@ -416,7 +419,7 @@ class NoteCardFace extends StatelessWidget {
                             right: picking == null ? 0 : PickBox.size + 6,
                           ),
                           child: HuggedText(
-                            note.title,
+                            note.name,
                             style: uiStyle(
                               AppTypeScale.row,
                               small ? 16 : 18,
@@ -550,7 +553,7 @@ class PhoneCardFace extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Text(
-            note.title,
+            note.name,
             maxLines: titleLines(context),
             overflow: TextOverflow.ellipsis,
             style: uiStyle(16, 20, FontWeight.w500, palette.textPrimary),
@@ -951,7 +954,7 @@ class NoteListRowFace extends StatelessWidget {
                       child: Padding(
                         padding: const EdgeInsets.only(right: 2),
                         child: HuggedText(
-                          note.title,
+                          note.name,
                           style: uiStyle(
                             AppTypeScale.row,
                             16,
@@ -1075,7 +1078,7 @@ class NoteListRowFace extends StatelessWidget {
                   children: [
                     Expanded(
                       child: Text(
-                        note.title,
+                        note.name,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: uiStyle(
@@ -1411,7 +1414,7 @@ class DrawingCardFace extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      note.title,
+                      note.name,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: uiStyle(
@@ -1504,7 +1507,7 @@ class PhoneDrawingRowFace extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  note.title,
+                  note.name,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: uiStyle(17, 22, FontWeight.w400, palette.textPrimary),

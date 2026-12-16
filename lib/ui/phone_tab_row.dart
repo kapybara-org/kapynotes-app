@@ -141,7 +141,7 @@ class _PhoneTabRowState extends State<PhoneTabRow>
     for (final note in widget.notes.take(
       widget.notes.indexWhere((note) => note.id == widget.open) + 1,
     ))
-      note.title,
+      note.name,
   ];
 
   @override
@@ -196,7 +196,7 @@ class _PhoneTabRowState extends State<PhoneTabRow>
   }) {
     final painter = TextPainter(
       text: TextSpan(
-        text: note.title,
+        text: note.name,
         style: _titleStyle(context, open: open),
       ),
       textDirection: TextDirection.ltr,
@@ -509,7 +509,7 @@ class _PhoneTabRowState extends State<PhoneTabRow>
         ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: _titleMax),
           child: Text(
-            note.title,
+            note.name,
             maxLines: 1,
             softWrap: false,
             overflow: TextOverflow.ellipsis,
@@ -570,7 +570,7 @@ class _PhoneTabRowState extends State<PhoneTabRow>
       button: true,
       selected: open,
       label: [
-        note.title,
+        note.name,
         ?widget.listedUnder[note.id],
         if (pinned) 'pinned',
       ].join(', '),
@@ -961,7 +961,7 @@ Future<String?> showNotesSheet(
                               const SizedBox(width: 10),
                               Expanded(
                                 child: Text(
-                                  note.title,
+                                  note.name,
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: chromeStyle(

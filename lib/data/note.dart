@@ -315,13 +315,47 @@ class Note {
       text = text.substring(0, text.length - 1).trimRight();
     }
     if (text.isEmpty) return fallback;
+    return _cutTitle(text);
+  }
 
+  static final _titleTail = RegExp(r'[\s,;:\u2013\u2014-]+$');
+
+  /// What the app calls the note wherever its name shows: in the notes list,
+  /// its tabs, the folder tree and Quick find (KAP-893). That is its [title],
+  /// except while the first line is still [untitled], as a new note starts:
+  /// then it is the first line of words under it, so that notes nobody named
+  /// don't all read "New Note". With nothing under it yet, it is [untitled].
+  ///
+  /// It is only what shows: the note's first line, its [title] and what it
+  /// syncs stay as they are.
+  String get name => switch (_named) {
+    (_, final words) => _cutTitle(words),
+    null => title,
+  };
+
+  /// The index of the line [name] is taken from, for a note whose first line
+  /// is still [untitled]: the first one under it with words on it. Null for
+  /// any other note, and one with no words under its title.
+  int? get nameLine => _named?.$1;
+
+  (int, String)? get _named {
+    if (!hasDefaultTitle) return null;
+    final lines = body.split('\n');
+    for (var i = 1; i < lines.length; i++) {
+      final words = noteLineWords(
+        lines[i].replaceAll(NoteAttachmentRef.placeholder, ''),
+      );
+      if (words.isNotEmpty) return (i, words);
+    }
+    return null;
+  }
+
+  /// [text] cut to what a title holds, as [title] cuts its line.
+  static String _cutTitle(String text) {
     final cut = titleCut(text);
     if (cut == text.length) return text;
     return '${text.substring(0, cut).replaceFirst(_titleTail, '')}…';
   }
-
-  static final _titleTail = RegExp(r'[\s,;:\u2013\u2014-]+$');
 
   /// No words, and no strokes if it is a drawing. A blank canvas is as empty
   /// as a blank page.

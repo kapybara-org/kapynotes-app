@@ -149,11 +149,10 @@ List<NoteGroup> groupNotes(
       final names = groups.keys.whereType<String>().toList()..sort();
       return [for (final name in names) groups[name]!, ?groups[null]];
     case NotesGrouping.aToZ:
-      final sorted = [
-        ...notes,
-      ]..sort((a, b) => a.title.toLowerCase().compareTo(b.title.toLowerCase()));
+      final sorted = [...notes]
+        ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
       for (final note in sorted) {
-        final first = note.title.trimLeft().runes.firstOrNull;
+        final first = note.name.trimLeft().runes.firstOrNull;
         final letter = first == null
             ? null
             : String.fromCharCode(first).toUpperCase();

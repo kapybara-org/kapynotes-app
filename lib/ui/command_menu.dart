@@ -21,7 +21,7 @@ import 'compact_icon_button.dart';
 import 'editor/editor_context_menu.dart';
 import 'floating_glass.dart';
 import 'keycap.dart';
-import 'notes_list.dart' show NotesShow;
+import 'notes_list.dart' show NoteGlance, NotesShow;
 import 'settings_dialog.dart' show SettingsIndex, SettingsSection;
 import 'settings_search.dart';
 import 'sidebar.dart' show archiveIcon, hiddenIcon, trashIcon;
@@ -404,6 +404,22 @@ class _Line {
 
   /// In the quieter ink, as the row pointing into Archive is.
   final bool muted;
+
+  /// The same row with [detail] under its title.
+  _Line under(String? detail) => _Line.row(
+    icon: icon,
+    leading: leading,
+    title: title,
+    choice: choice,
+    action: action,
+    detail: detail,
+    task: task,
+    item: item,
+    trailing: trailing,
+    keycap: keycap,
+    noteId: noteId,
+    muted: muted,
+  );
 }
 
 class _CommandMenuState extends State<CommandMenu> {
@@ -522,7 +538,7 @@ class _CommandMenuState extends State<CommandMenu> {
         : note.isDrawing
         ? KapyIcons.penRounded
         : KapyIcons.noteOutlined,
-    title: note.title,
+    title: note.name,
     detail: detail,
     trailing: _date(note),
     noteId: note.id,
@@ -568,7 +584,40 @@ class _CommandMenuState extends State<CommandMenu> {
 
   List<_Line> _build(String query) {
     final text = query.trim();
-    return text.isEmpty ? _beforeTyping() : _whileTyping(text);
+    return _apart(text.isEmpty ? _beforeTyping() : _whileTyping(text));
+  }
+
+  /// [lines] with no two notes' rows alike (KAP-893). Notes that share a
+  /// name, and whatever the row says under it and beside it, each say under
+  /// it the line the notes list shows under the name, or, where that tells
+  /// them no further apart, when each was last edited.
+  List<_Line> _apart(List<_Line> lines) {
+    String face(_Line line) =>
+        '${line.title}\n${line.detail}\n${line.trailing}';
+    final alike = <String, List<Note>>{};
+    for (final line in lines) {
+      if (widget.notes.byId(line.noteId ?? '') case final note?) {
+        (alike[face(line)] ??= []).add(note);
+      }
+    }
+    if (alike.values.every((notes) => notes.length < 2)) return lines;
+    String? under(Note note) => NoteGlance.of(note, null).line;
+    return [
+      for (final line in lines)
+        switch (alike[face(line)]) {
+          final notes? when notes.length > 1 => line.under(
+            notes.map(under).toSet().length == notes.length &&
+                    !notes.any((note) => under(note) == null)
+                ? under(widget.notes.byId(line.noteId!)!)
+                : SidebarTimestamp.edited(
+                    widget.notes.byId(line.noteId!)!.updatedAt,
+                    now: widget.notes.now(),
+                    displayTime: widget.displayTime,
+                  ),
+          ),
+          _ => line,
+        },
+    ];
   }
 
   List<_Line> _beforeTyping() {
@@ -745,7 +794,7 @@ class _CommandMenuState extends State<CommandMenu> {
         _Line.row(
           icon: KapyIcons.tagRounded,
           title: 'Tag note…',
-          trailing: tagNote.title,
+          trailing: tagNote.name,
           action: () => setState(
             () => _picker = TagPickerController(
               shelf: tags,
@@ -757,7 +806,7 @@ class _CommandMenuState extends State<CommandMenu> {
         _Line.row(
           icon: KapyIcons.folderMoveOutlined,
           title: 'Move to folder…',
-          trailing: fileNote.title,
+          trailing: fileNote.name,
           choice: MoveToFolderChoice(fileNote),
         ),
       if (timeNote != null &&
@@ -1306,7 +1355,7 @@ class _CommandMenuState extends State<CommandMenu> {
                 borderRadius: BorderRadius.circular(AppRadii.control),
               ),
               child: Text(
-                'Tag note · ${widget.tagNote!.title}',
+                'Tag note · ${widget.tagNote!.name}',
                 style: chromeStyle(
                   size: 12,
                   line: 16,

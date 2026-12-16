@@ -682,7 +682,7 @@ class NotePreviewContent {
   static NotePreviewContent _build(Note note, Map<int, LineResult> results) {
     if (note.isDrawing) {
       return NotePreviewContent._(
-        title: note.title,
+        title: note.name,
         blocks: const [],
         more: false,
         empty: note.isEmpty,
@@ -769,7 +769,7 @@ class NotePreviewContent {
         ? blocks.sublist(0, maxBlocks)
         : blocks;
     return NotePreviewContent._(
-      title: note.title,
+      title: note.name,
       blocks: List.unmodifiable(kept),
       more: more || blocks.length > maxBlocks,
       empty: note.isEmpty || kept.isEmpty,

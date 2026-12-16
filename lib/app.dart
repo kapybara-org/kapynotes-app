@@ -644,6 +644,18 @@ class _KapyNotesAppState extends State<KapyNotesApp>
     );
   }
 
+  /// The account's data was removed from this device: what the app holds
+  /// for it in memory goes as well.
+  Future<void> _forgetRemovedAccount() async {
+    _kapyAi
+      ?..newChat()
+      ..forgetMediaWords();
+    _mcp?.forgetAccount();
+    PaintingBinding.instance.imageCache
+      ..clear()
+      ..clearLiveImages();
+  }
+
   Future<void> _hydrateInBackground() async {
     // Asked before storage is read and collected once it has been. The
     // platform knows the answer before Dart starts, so overlapping the two
@@ -738,6 +750,7 @@ class _KapyNotesAppState extends State<KapyNotesApp>
       );
       widget.account?.addListener(mcp.accountChanged);
     }
+    widget.account?.onDataRemoved = _forgetRemovedAccount;
     _ready = true;
     _noise?.resumePending();
     // Behind the editor's first two frames, never in front of them: the

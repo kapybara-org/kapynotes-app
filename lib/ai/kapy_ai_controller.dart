@@ -588,6 +588,9 @@ class KapyAiController extends KapyAi {
   }
 
   @override
+  void forgetMediaWords() => _media.forget();
+
+  @override
   void newChat() {
     _currentId = null;
     _next = null;

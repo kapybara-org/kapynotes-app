@@ -1163,8 +1163,35 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     if (intent == LaunchIntent.noiseRemoved) {
       return _showNoteFromOutside(QuickCapture.takeNoiseNote());
     }
+    final uncovered = await _uncoverPage();
+    if (!mounted) return;
+    if (!uncovered) {
+      // What stays over the page keeps the person on it. Dictate and Capture
+      // would only run out of sight behind it, so they say to tap again once
+      // it is done; Write puts the note behind it, and leaves the keyboard
+      // where it is.
+      if (intent != LaunchIntent.continueWriting) {
+        final name = intent == LaunchIntent.dictate ? 'Dictate' : 'Capture';
+        Toast.show(context, 'Finish this first, then tap $name again');
+        return;
+      }
+      if (_selectedId == null) {
+        if (_noteToCarryOn() case final last?) {
+          _select(last.id, focusEditor: false);
+        }
+      }
+      _showPageFromOutside();
+      return;
+    }
     if (Onboarding.holdsOnlyWelcome(widget.notes)) {
       _createNoteNow();
+      await WidgetsBinding.instance.endOfFrame;
+      if (!mounted) return;
+    } else if (_selectedId == null) {
+      // A new day opens on its own page, with no note in front, until
+      // something is written on it. The tap carries on the last note all the
+      // same, as it does on any other day.
+      _openLastNote();
       await WidgetsBinding.instance.endOfFrame;
       if (!mounted) return;
     }
@@ -1180,6 +1207,61 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         await _takePhotoOrVideo();
       case LaunchIntent.dictate:
         await _startVoiceRecording();
+    }
+  }
+
+  /// Takes away Settings, or any sheet or dialog left open over the page when
+  /// the app went behind: a widget tap is for the note, and one left on top
+  /// would keep Write from it and record Dictate out of sight. Returns
+  /// whether the page is uncovered.
+  ///
+  /// It stops at anything the person could not close themselves, as the
+  /// first-run steps and the recovery key's dialogs are built, and at
+  /// anything they are typing in, which closing would throw away.
+  Future<bool> _uncoverPage() async {
+    final page = ModalRoute.of(context);
+    if (page == null || page.isCurrent) return true;
+    var stopped = false;
+    Navigator.of(context).popUntil((route) {
+      if (route == page) return true;
+      stopped = _staysOverPage(route);
+      return stopped;
+    });
+    await WidgetsBinding.instance.endOfFrame;
+    return !stopped;
+  }
+
+  /// Whether [route] was built not to be closed from outside, or holds the
+  /// text field being typed in, with something typed.
+  bool _staysOverPage(Route<dynamic> route) {
+    if (route.popDisposition == RoutePopDisposition.doNotPop) return true;
+    if (route is PopupRoute && !route.barrierDismissible) return true;
+    final focused = FocusManager.instance.primaryFocus?.context;
+    if (focused == null || !focused.mounted) return false;
+    if (ModalRoute.of(focused) != route) return false;
+    final field =
+        focused is StatefulElement && focused.state is EditableTextState
+        ? focused.state as EditableTextState
+        : focused.findAncestorStateOfType<EditableTextState>();
+    return field != null && field.textEditingValue.text.isNotEmpty;
+  }
+
+  /// The note a widget tap carries on, or null when it starts one.
+  Note? _noteToCarryOn() {
+    final ids = widget.notes.notes.map((note) => note.id);
+    return QuickCapture.continuing(
+      widget.notes,
+      target: widget.notes.byId(widget.prefs.resolveOpeningNoteId(ids)),
+    );
+  }
+
+  /// The note a widget tap carries on, opened, or a new one where there is
+  /// none to carry on.
+  void _openLastNote() {
+    if (_noteToCarryOn() case final last?) {
+      _select(last.id, focusEditor: false);
+    } else {
+      _createNoteNow();
     }
   }
 
@@ -2447,7 +2529,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     final tab = _workspace.tabs[index];
     final title = switch (tab.folderId) {
       final folderId? => widget.folders?.tree.byId(folderId)?.name,
-      null => widget.notes.byId(tab.noteId)?.title,
+      null => widget.notes.byId(tab.noteId)?.name,
     };
     _changeTabs(
       index == _workspace.frontTabIndex ? _workspace.openNoteIds : const {},
@@ -7192,7 +7274,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         ? await showKapyMenuSheet(
             context,
             menu,
-            title: title ?? note.title,
+            title: title ?? note.name,
             key: key,
             useRootNavigator: true,
           )
@@ -7345,7 +7427,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           ] else if (widget.notes.byId(tab.noteId) case final note?)
             NoteTab(
               id: '${tab.id}',
-              title: note.title,
+              title: note.name,
               icon: _tabIcon(note),
               pinned: tab.pinned,
               listedUnder: _listedUnder(note, pinned: tab.pinned),
@@ -7554,11 +7636,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       index: index,
       paneCount: _workspace.paneCount,
       active: active,
-      title: note?.title,
+      title: note?.name,
       shared: note?.isShared ?? false,
       dragData: note == null
           ? null
-          : NoteDragData(noteId: note.id, title: note.title),
+          : NoteDragData(noteId: note.id, title: note.name),
       onActivate: () => _activatePane(index),
       onTitlePressed: () => _focusPane(index),
       onClose: split ? () => _closePane(index) : null,

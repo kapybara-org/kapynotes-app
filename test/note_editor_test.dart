@@ -4196,17 +4196,18 @@ total to usd''';
 
   testWidgets('a variable the title sets works below it, while the title '
       'shows no answer and adds nothing to the total', (tester) async {
-    await tester.pumpWidget(harness('rent = 1200\nrent * 12'));
+    await tester.pumpWidget(harness('rent = 1200\nrent * 12\nfood = 300'));
     await tester.pumpAndSettle();
 
-    expect(find.byType(ResultChip), findsOneWidget);
+    expect(find.byType(ResultChip), findsNWidgets(2));
     expect(chipWithText('14,400'), findsOneWidget);
     expect(
       tester
           .widget<Text>(find.byKey(const ValueKey('note-total')))
           .textSpan!
           .toPlainText(),
-      'Total: 14,400',
+      'Total: 300',
+      reason: 'rent * 12 is worked out from rent, which the title gave',
     );
   });
 

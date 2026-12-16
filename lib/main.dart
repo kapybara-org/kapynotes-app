@@ -43,6 +43,7 @@ import 'notify/meeting_reminders.dart';
 import 'speech/sherpa_transcriber.dart';
 import 'speech/speech_api.dart';
 import 'sync/account.dart';
+import 'sync/account_removal.dart';
 import 'sync/auth_api.dart';
 import 'sync/config.dart';
 import 'sync/key_store.dart';
@@ -75,7 +76,10 @@ Future<void> main([List<String> args = const []]) async {
   imageCache.maximumSize = AppPlatform.isMobile ? 80 : 160;
   imageCache.maximumSizeBytes = AppPlatform.isMobile ? 24 << 20 : 48 << 20;
 
-  final store = LocalStore(fileName: 'kapy-notes.json');
+  final store = LocalStore(
+    fileName: 'kapy-notes.json',
+    afterLoad: kSyncEnabled ? AccountRemoval.finishIfOwed : null,
+  );
   final notes = NotesStore(store);
   final prefs = LayoutPrefs(store);
   final shortcuts = ShortcutPrefs(store);
@@ -140,6 +144,7 @@ Future<void> main([List<String> args = const []]) async {
             keyGeneration: () => syncState.keyGeneration,
           ),
           keys: KeyStore(defaultSecureStore()),
+          removal: AccountRemoval.forApp(store),
           notes: notes,
           state: syncState,
           store: store,

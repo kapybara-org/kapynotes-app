@@ -178,6 +178,27 @@ class QuickCapture {
     return LaunchIntent.open;
   }
 
+  /// The note a widget tap carries on: [target], the note the app opens on,
+  /// while it is still in the list, or else the one edited last. Null when
+  /// there is none to carry on and the tap starts a note of its own.
+  ///
+  /// A drawing's body is its title, and words added there would be too. A
+  /// library that is only the welcome note is the same as an empty one: it
+  /// is there to be read, so nothing is carried on in it.
+  static Note? continuing(NotesStore notes, {Note? target}) {
+    final last =
+        target != null &&
+            !target.isArchived &&
+            !target.isTrashed &&
+            !target.isHidden
+        ? target
+        : notes.lastEditedNote;
+    if (Onboarding.holdsOnlyWelcome(notes) || last == null || last.isDrawing) {
+      return null;
+    }
+    return last;
+  }
+
   /// Files [draft] — whatever was typed on the launch surface before storage
   /// finished loading — and returns the note it belongs to.
   ///
@@ -192,16 +213,10 @@ class QuickCapture {
     LaunchIntent intent, {
     Note? target,
   }) {
-    final last = target != null && !target.isArchived && !target.isTrashed
-        ? target
-        : notes.lastEditedNote;
-    // A drawing's body is its title, and words added there would be too.
-    // A library that is only the welcome note is the same as an empty one: it
-    // is there to be read, so nothing is carried on in it.
-    if (!intent.continuesLastNote ||
-        Onboarding.holdsOnlyWelcome(notes) ||
-        last == null ||
-        last.isDrawing) {
+    final last = intent.continuesLastNote
+        ? continuing(notes, target: target)
+        : null;
+    if (last == null) {
       return draft.isEmpty
           ? notes.create(body: Note.blankBody, authored: false)
           : notes.create(body: draft);

@@ -193,6 +193,17 @@ class _EvaluatedLine {
     whole: whole,
   );
 
+  /// The same outcome, worked out as [amount].
+  _EvaluatedLine valued(CalcValue amount) => _EvaluatedLine(
+    result: result._as(amount),
+    isAggregateReadout: isAggregateReadout,
+    node: node,
+    readsAggregate: readsAggregate,
+    counts: counts,
+    unread: unread,
+    whole: whole,
+  );
+
   /// The same outcome, marked as a count of what the line names.
   _EvaluatedLine counting() => _EvaluatedLine(
     result: result,
@@ -371,10 +382,9 @@ class CalcEngine {
             evaluated.result.value,
             readsAggregate: evaluated.readsAggregate,
             owner: scope.liveOwner,
-            isVariable: scope.defines,
+            valueOf: (name) => scope[name],
           ),
           counts: evaluated.counts,
-          inRupees: _inLakhs(pass.lines[i]),
         );
       }
     }
@@ -421,9 +431,8 @@ class CalcEngine {
       final result = results[line]!;
       results[line] = result._copy(count: result.count, shows: false);
     }
-    // A plain number in a total of money is in the default currency, and
-    // one in lakh or crore in rupees, so it shows as that, as the note's
-    // other amounts show theirs. A line that
+    // A plain number in a total of money is in the default currency, so it
+    // shows as that, as the note's other amounts show theirs. A line that
     // gives a name its value with `=`, works from a name, or works something
     // out with no label is in the units its own values are in: `x * 2` under
     // `x = 10` is 20, and `20% of 300` is 60.
@@ -436,11 +445,7 @@ class CalcEngine {
         }
         if (result.value case NumberValue(:final value, :final decimals)) {
           results[entry.line] = result._as(
-            QuantityValue(
-              value,
-              entry.inRupees ? scope.rupees ?? home : home,
-              decimals,
-            ),
+            QuantityValue(value, home, decimals),
           );
         }
       }
@@ -470,7 +475,7 @@ class CalcEngine {
     }
     return DocumentEvaluation(
       results: Map<int, LineResult>.unmodifiable(results),
-      total: results.values.any((result) => result.isTotal)
+      total: results.values.any((result) => result.isTotal) || scope.countsOnly
           ? null
           : scope.runningSum,
       describeTotal: describe,
@@ -479,22 +484,82 @@ class CalcEngine {
     );
   }
 
-  /// Whether [line] writes its amount in lakh or crore, which only rupees
-  /// are counted in.
-  static bool _inLakhs(String line) => Lexer(line).tokenize().any(
-    (token) =>
-        token.type == TokenType.identifier &&
-        _rupeeScales.contains(token.text.toLowerCase()),
-  );
+  /// [evaluated] in rupees where [line] gives a plain amount in lakh or
+  /// crore, as `1.5 crore` and `salary = 12 lakh` do (KAP-889): those count
+  /// only rupees, so the line's answer is rupees, and so is the name it
+  /// gives it, which makes `salary / 12` rupees too. Done while the line is
+  /// traced, so a line read again gives its name rupees again. One lakh
+  /// amount divided by another, as `2 lakh / 1 lakh` is, is a plain ratio.
+  _EvaluatedLine _inRupees(
+    _EvaluatedLine evaluated,
+    String line,
+    CalcScope scope,
+  ) {
+    final rupees = scope.rupees;
+    if (rupees == null) return evaluated;
+    if (evaluated.result.value case NumberValue(
+      :final value,
+      :final decimals,
+    ) when _inLakhs(line, scope) && !_isRatio(evaluated.node)) {
+      final amount = QuantityValue(value, rupees, decimals);
+      if (evaluated.node case AssignNode(:final name)) scope[name] = amount;
+      return evaluated.valued(amount);
+    }
+    return evaluated;
+  }
 
-  static const _rupeeScales = {
-    'lakh',
-    'lakhs',
-    'lac',
-    'lacs',
-    'crore',
-    'crores',
+  /// Whether [line] writes its amount in lakh or crore, which only rupees
+  /// are counted in, so a plain amount on it is rupees. A word the note made
+  /// a name, as `lakh = 7` does, is that name.
+  static bool _inLakhs(String line, CalcScope scope) =>
+      Lexer(line).tokenize().any(
+        (token) =>
+            token.type == TokenType.identifier &&
+            rupeeScaleNames.contains(token.text.toLowerCase()) &&
+            !scope.defines(token.text),
+      );
+
+  /// Whether [node] divides its lakh and crore amounts away, as
+  /// `2 lakh / 1 lakh` and `50000 / 1 lakh * 100` do.
+  static bool _isRatio(Node? node) => switch (_rupeePower(node)) {
+    final power? => power < 1,
+    null => false,
   };
+
+  /// How many times [node] multiplies by an amount in lakh or crore, less
+  /// the times it divides by one, or null where it has none.
+  static int? _rupeePower(Node? node) {
+    int? either(int? a, int? b) => a == null ? b : (b == null || a > b ? a : b);
+    return switch (node) {
+      RupeeScaledNode() => 1,
+      BinaryNode(op: '*', :final left, :final right) => switch ((
+        _rupeePower(left),
+        _rupeePower(right),
+      )) {
+        (null, null) => null,
+        (final a, final b) => (a ?? 0) + (b ?? 0),
+      },
+      BinaryNode(op: '/', :final left, :final right) => switch ((
+        _rupeePower(left),
+        _rupeePower(right),
+      )) {
+        (null, null) => null,
+        (final a, final b) => (a ?? 0) - (b ?? 0),
+      },
+      BinaryNode(:final left, :final right) => either(
+        _rupeePower(left),
+        _rupeePower(right),
+      ),
+      UnaryNode(:final operand) ||
+      PercentNode(:final operand) => _rupeePower(operand),
+      AssignNode(:final value) ||
+      ConvertNode(:final value) ||
+      FormatNode(:final value) => _rupeePower(value),
+      QuantityNode(:final magnitude) => _rupeePower(magnitude),
+      CallNode(:final args) => args.map(_rupeePower).fold(null, either),
+      _ => null,
+    };
+  }
 
   /// Whether [line] scales a number with a word, as `1.5 crore` and
   /// `5 lakh INR` do, or writes its amount in words, as `ten thousand
@@ -641,6 +706,9 @@ class CalcEngine {
     );
     if (evaluated != null && scope.tracedReadsAggregate) {
       evaluated = evaluated.readingAggregate();
+    }
+    if (evaluated != null) {
+      evaluated = _inRupees(evaluated, pass.lines[index], scope);
     }
     _memo.remember(pass, index, cover, scope.endTrace(), evaluated);
     return evaluated;

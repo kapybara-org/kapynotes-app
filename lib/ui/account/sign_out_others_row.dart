@@ -39,11 +39,11 @@ class SignOutOthersRow extends StatelessWidget {
     if (!confirmed || !context.mounted) return;
     final progress = Toast.showProgress(context, 'Signing out other devices…');
     switch (await account.signOutOtherDevices()) {
-      case RevokeOthers.done:
+      case SignOutElsewhere.done:
         progress.success('Other devices signed out');
-      case RevokeOthers.sessionEnded:
+      case SignOutElsewhere.sessionEnded:
         progress.error("This device's session has ended. Sign in again.");
-      case RevokeOthers.failed:
+      case SignOutElsewhere.failed:
         progress.error('Couldn’t reach Kapy cloud. Try again.');
     }
   }
