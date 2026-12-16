@@ -23,7 +23,15 @@ import 'package:kapy_notes/ui/editor/note_editor.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:kapy_notes/ui/editor/note_field.dart';
 
+import 'package:kapy_notes/ui/account/encryption_pane.dart';
+import 'package:kapy_notes/ui/account/password_row.dart';
+import 'package:kapy_notes/ui/home_page.dart';
+import 'package:kapy_notes/ui/onboarding/onboarding_flow.dart';
+import 'package:kapy_notes/ui/touch_sheet.dart';
+
 import 'app_test.dart' show MemoryStore, showNotesList;
+import 'sync/fake_server.dart' show FakeAuth;
+import 'sync/sync_pane_test.dart' as sync show signedIn;
 import 'quick_capture_test.dart' show stubLaunchIntent;
 import 'support/note_driver.dart';
 import 'test_fonts.dart';
@@ -290,6 +298,12 @@ void main() {
       shortcuts = ShortcutPrefs(store);
     }
 
+    /// The first-run steps, done before the tap. A tap while they are up
+    /// leaves them up and waits: see 'what stays over the page'.
+    void finishedSteps() {
+      if (firstLaunch) store.data[Onboarding.setupKey] = true;
+    }
+
     Note welcomeNote() =>
         notes.notes.singleWhere((note) => note.body == welcomeNoteBody);
 
@@ -340,6 +354,7 @@ void main() {
         final recording = dictation();
 
         if (warm) {
+          finishedSteps();
           await pumpLaunch(tester, recording: recording);
           await resumeWith(tester, 'dictate');
         } else {
@@ -357,6 +372,7 @@ void main() {
         welcomeOnlyLibrary();
 
         if (warm) {
+          finishedSteps();
           await pumpLaunch(tester);
           await resumeWith(tester, 'capture');
         } else {
@@ -372,6 +388,7 @@ void main() {
         welcomeOnlyLibrary();
 
         if (warm) {
+          finishedSteps();
           await pumpLaunch(tester);
           await resumeWith(tester, 'continueWriting');
         } else {
@@ -601,6 +618,140 @@ void main() {
       if (recording.isRecording) await tester.runAsync(recording.cancel);
     });
   }
+
+  // A tap closes what is over the page, but never what was built not to
+  // close or what somebody is typing in. What stays keeps them on it, and
+  // Dictate and Capture wait for another tap rather than run behind it
+  // (KAP-891).
+  group('what stays over the page', () {
+    late VoiceRecordingController recording;
+
+    setUp(() {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
+    });
+
+    VoiceRecordingController dictation(WidgetTester tester) {
+      recording = VoiceRecordingController(
+        recorder: _SilentRecorder(),
+        tempDirectory: Directory.systemTemp,
+      );
+      addTearDown(recording.dispose);
+      return recording;
+    }
+
+    Future<void> tap(WidgetTester tester, String action) async {
+      stubLaunchIntent(action);
+      for (final state in [
+        AppLifecycleState.inactive,
+        AppLifecycleState.hidden,
+        AppLifecycleState.paused,
+        AppLifecycleState.hidden,
+        AppLifecycleState.inactive,
+        AppLifecycleState.resumed,
+      ]) {
+        tester.binding.handleAppLifecycleStateChanged(state);
+      }
+      await tester.pumpAndSettle();
+    }
+
+    BuildContext home(WidgetTester tester) =>
+        tester.element(find.byType(HomePage));
+
+    for (final action in ['dictate', 'capture', 'continueWriting']) {
+      testWidgets('a $action tap leaves the first-run steps up and unfinished, '
+          'and starts nothing behind them', (tester) async {
+        store = MemoryStore();
+        notes = NotesStore(store);
+        prefs = LayoutPrefs(store);
+        rates = RatesRepository(store);
+        shortcuts = ShortcutPrefs(store);
+        await pumpLaunch(tester, recording: dictation(tester));
+        expect(find.byType(OnboardingFlow), findsOneWidget);
+
+        await tap(tester, action);
+
+        expect(find.byType(OnboardingFlow), findsOneWidget);
+        expect(Onboarding(store).setupDue, isTrue);
+        expect(recording.isRecording, isFalse);
+        expect(imageRequests, isEmpty);
+      });
+    }
+
+    for (final action in ['dictate', 'capture']) {
+      testWidgets('a $action tap leaves a recovery key dialog up, and starts '
+          'nothing behind it', (tester) async {
+        final account = await sync.signedIn(tester, FakeAuth());
+        await pumpLaunch(tester, recording: dictation(tester));
+        unawaited(showRestoreDialog(home(tester), account));
+        await tester.pumpAndSettle();
+        final dialog = find.byWidgetPredicate(
+          (widget) => widget.runtimeType.toString() == '_RestoreDialog',
+        );
+        expect(dialog, findsOneWidget);
+
+        await tap(tester, action);
+
+        expect(dialog, findsOneWidget);
+        expect(recording.isRecording, isFalse);
+        expect(imageRequests, isEmpty);
+      });
+    }
+
+    for (final action in ['dictate', 'capture', 'continueWriting']) {
+      testWidgets('a $action tap leaves a half-typed password as it is, and '
+          'starts nothing behind it', (tester) async {
+        final account = await sync.signedIn(tester, FakeAuth());
+        await pumpLaunch(tester, recording: dictation(tester));
+        unawaited(
+          showTouchSheet<void>(
+            home(tester),
+            builder: (_) => Material(child: PasswordRow(account: account)),
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('password')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.widgetWithText(FilledButton, 'Send code'));
+        await tester.pumpAndSettle();
+        final password = find.byKey(const ValueKey('new-password'));
+        await tester.enterText(password, 'a new pass');
+        await tester.pumpAndSettle();
+
+        await tap(tester, action);
+
+        final field = tester.widget<EditableText>(
+          find.descendant(of: password, matching: find.byType(EditableText)),
+        );
+        expect(field.controller.text, 'a new pass');
+        expect(
+          field.focusNode.hasFocus,
+          isTrue,
+          reason: 'Write leaves the keyboard where it is',
+        );
+        expect(recording.isRecording, isFalse);
+        expect(imageRequests, isEmpty);
+      });
+    }
+
+    testWidgets('a sheet with nothing typed in it still goes', (tester) async {
+      final account = await sync.signedIn(tester, FakeAuth());
+      await pumpLaunch(tester, recording: dictation(tester));
+      unawaited(
+        showTouchSheet<void>(
+          home(tester),
+          builder: (_) => Material(child: PasswordRow(account: account)),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(PasswordRow), findsOneWidget);
+
+      await tap(tester, 'dictate');
+
+      expect(find.byType(PasswordRow), findsNothing);
+      expect(recording.isRecording, isTrue);
+      await tester.runAsync(recording.cancel);
+    });
+  });
 
   testWidgets('an interrupted library return does not reopen Capture', (
     tester,

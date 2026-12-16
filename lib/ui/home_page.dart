@@ -1047,8 +1047,21 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     if (intent == LaunchIntent.noiseRemoved) {
       return _showNoteFromOutside(QuickCapture.takeNoiseNote());
     }
-    await _uncoverPage();
+    final uncovered = await _uncoverPage();
     if (!mounted) return;
+    if (!uncovered) {
+      // What stays over the page keeps the person on it. Dictate and Capture
+      // would only run out of sight behind it, so they wait for another tap;
+      // Write puts the note behind it, and leaves the keyboard where it is.
+      if (intent != LaunchIntent.continueWriting) return;
+      if (_selectedId == null) {
+        if (_noteToCarryOn() case final last?) {
+          _select(last.id, focusEditor: false);
+        }
+      }
+      _showPageFromOutside();
+      return;
+    }
     if (Onboarding.holdsOnlyWelcome(widget.notes)) {
       _createNoteNow();
       await WidgetsBinding.instance.endOfFrame;
@@ -1078,26 +1091,55 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 
   /// Takes away Settings, or any sheet or dialog left open over the page when
   /// the app went behind: a widget tap is for the note, and one left on top
-  /// would keep Write from it and record Dictate out of sight.
-  Future<void> _uncoverPage() async {
+  /// would keep Write from it and record Dictate out of sight. Returns
+  /// whether the page is uncovered.
+  ///
+  /// It stops at anything the person could not close themselves, as the
+  /// first-run steps and the recovery key's dialogs are built, and at
+  /// anything they are typing in, which closing would throw away.
+  Future<bool> _uncoverPage() async {
     final page = ModalRoute.of(context);
-    if (page == null || page.isCurrent) return;
-    Navigator.of(context).popUntil((route) => route == page);
+    if (page == null || page.isCurrent) return true;
+    var stopped = false;
+    Navigator.of(context).popUntil((route) {
+      if (route == page) return true;
+      stopped = _staysOverPage(route);
+      return stopped;
+    });
     await WidgetsBinding.instance.endOfFrame;
+    return !stopped;
+  }
+
+  /// Whether [route] was built not to be closed from outside, or holds the
+  /// text field being typed in, with something typed.
+  bool _staysOverPage(Route<dynamic> route) {
+    if (route is ModalRoute && !route.barrierDismissible) return true;
+    final focused = FocusManager.instance.primaryFocus?.context;
+    if (focused == null || !focused.mounted) return false;
+    if (ModalRoute.of(focused) != route) return false;
+    final field =
+        focused is StatefulElement && focused.state is EditableTextState
+        ? focused.state as EditableTextState
+        : focused.findAncestorStateOfType<EditableTextState>();
+    return field != null && field.textEditingValue.text.isNotEmpty;
+  }
+
+  /// The note a widget tap carries on, or null when it starts one.
+  Note? _noteToCarryOn() {
+    final ids = widget.notes.notes.map((note) => note.id);
+    return QuickCapture.continuing(
+      widget.notes,
+      target: widget.notes.byId(widget.prefs.resolveOpeningNoteId(ids)),
+    );
   }
 
   /// The note a widget tap carries on, opened, or a new one where there is
   /// none to carry on.
   void _openLastNote() {
-    final ids = widget.notes.notes.map((note) => note.id);
-    final last = QuickCapture.continuing(
-      widget.notes,
-      target: widget.notes.byId(widget.prefs.resolveOpeningNoteId(ids)),
-    );
-    if (last == null) {
-      _createNoteNow();
-    } else {
+    if (_noteToCarryOn() case final last?) {
       _select(last.id, focusEditor: false);
+    } else {
+      _createNoteNow();
     }
   }
 
