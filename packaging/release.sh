@@ -91,8 +91,39 @@ dart_size_flags() {
   mkdir -p "$SYMBOLS/$target"
   # Kapy AI ships on from 1.35.0. A local debug build and the tests stay off
   # unless they pass the same define, so the suite still covers the off path.
-  echo "--obfuscate --split-debug-info=$SYMBOLS/$target --dart-define=KAPYNOTES_KAPY_AI=true"
+  echo "--obfuscate --split-debug-info=$SYMBOLS/$target --dart-define=KAPYNOTES_KAPY_AI=true$(calendar_defines "$target")"
 }
+
+# The calendar's sign-in client IDs, from the environment, where CI puts the
+# repository secrets of the same names (lib/calendar/calendar_oauth.dart).
+# Each platform gets only the ones it signs in with: Android reads Google
+# calendars through the phone's own calendar. One left unset, as in a local
+# build, leaves that provider off.
+calendar_names() {
+  case "$1" in
+    ios) echo KAPYNOTES_GOOGLE_IOS_CLIENT_ID KAPYNOTES_MICROSOFT_CLIENT_ID ;;
+    android) echo KAPYNOTES_MICROSOFT_CLIENT_ID ;;
+    *) echo KAPYNOTES_GOOGLE_CLIENT_ID KAPYNOTES_GOOGLE_CLIENT_SECRET KAPYNOTES_MICROSOFT_CLIENT_ID ;;
+  esac
+}
+
+calendar_defines() {
+  local name
+  for name in $(calendar_names "$1"); do
+    if [[ -n "${!name:-}" ]]; then printf ' --dart-define=%s=%s' "$name" "${!name}"; fi
+  done
+}
+
+# The defines above are split on spaces, so a value with anything but the
+# characters client IDs use would break the build or the flag after it. Checked
+# here, outside the subshell the defines are read in, so it stops the script.
+for name in KAPYNOTES_GOOGLE_CLIENT_ID KAPYNOTES_GOOGLE_CLIENT_SECRET \
+  KAPYNOTES_GOOGLE_IOS_CLIENT_ID KAPYNOTES_MICROSOFT_CLIENT_ID; do
+  if [[ -n "${!name:-}" && ! "${!name}" =~ ^[A-Za-z0-9._-]+$ ]]; then
+    echo "error: $name holds characters a client ID never has" >&2
+    exit 1
+  fi
+done
 
 info() { printf '\n\033[1;34m==>\033[0m \033[1m%s\033[0m\n' "$1"; }
 
