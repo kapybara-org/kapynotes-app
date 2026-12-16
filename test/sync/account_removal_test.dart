@@ -1,7 +1,11 @@
+import 'dart:async';
 import 'dart:io';
-import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kapy_notes/ai/kapy_ai.dart';
+import 'package:kapy_notes/ai/kapy_chat_book.dart';
+import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/ai/open_router.dart';
 import 'package:kapy_notes/data/blob_store.dart';
 import 'package:kapy_notes/data/local_store.dart';
@@ -30,6 +34,17 @@ class _MemoryStore extends LocalStore {
   void put(String key, Object? value) => data[key] = value;
 }
 
+/// A keychain whose deletes can be held, like one the app is stopped in.
+class _StallingSecureStore extends InMemorySecureStore {
+  Completer<void>? stall;
+
+  @override
+  Future<void> delete(String key) async {
+    await stall?.future;
+    return super.delete(key);
+  }
+}
+
 /// One device with real folders for its files and two keychains, the way
 /// an iPhone keeps the Hidden Notes PIN apart from the session.
 class _Device {
@@ -38,6 +53,7 @@ class _Device {
     temporary = Directory('${root.path}/tmp')..createSync();
     blobs = BlobStore(directory: Directory('${support.path}/images'));
     notes = NotesStore(store, blobs: blobs);
+    chats = KapyChatBook(store);
     keys = KeyStore(secrets);
     removal = AccountRemoval(
       store: store,
@@ -55,12 +71,14 @@ class _Device {
   final Directory root;
   final auth = FakeAuth();
   final store = _MemoryStore();
-  final secrets = InMemorySecureStore();
+  final secrets = _StallingSecureStore();
   final hiddenSecrets = InMemorySecureStore();
   late final Directory support;
   late final Directory temporary;
   late final BlobStore blobs;
   late final NotesStore notes;
+  late final KapyChatBook chats;
+  late TaskLibrary tasks;
   late final KeyStore keys;
   late final AccountRemoval removal;
   late Account account;
@@ -68,6 +86,12 @@ class _Device {
 
   Account _open() {
     final state = SyncState(store);
+    tasks = TaskLibrary(
+      notes: notes,
+      store: store,
+      state: state,
+      storage: MemoryDocStorage(),
+    );
     return Account(
       auth: auth,
       syncApi: (_) =>
@@ -78,12 +102,8 @@ class _Device {
       state: state,
       store: store,
       tags: TagStore(store),
-      tasks: TaskLibrary(
-        notes: notes,
-        store: store,
-        state: state,
-        storage: MemoryDocStorage(),
-      ),
+      tasks: tasks,
+      chats: chats,
       removal: removal,
     )..onDataRemoved = () async => dataRemoved = true;
   }
@@ -162,6 +182,18 @@ void main() {
       'pin',
     );
     await phone.hiddenSecrets.write('kapynotes.hiddenNotesAttempts', '2');
+    phone.chats.put(
+      KapyChat(
+        id: 'c1',
+        title: 'Lisbon trip',
+        createdAt: DateTime(2026, 12, 1),
+        updatedAt: DateTime(2026, 12, 1),
+        model: KapyModel.cloud,
+        messages: const [],
+      ),
+    );
+    await phone.tasks.load();
+    phone.tasks.docs.create(phone.notes.notes.first.id, 'space');
   }
 
   /// The other device ends the phone's session, the way the server would
@@ -207,6 +239,13 @@ void main() {
 
     expect(phone.store.data['kapyAi.chats.v1'], isNull);
     expect(phone.store.data['drafts.v1'], isNull);
+    expect(phone.chats.chats, isEmpty);
+    expect(phone.tasks.docs.records, isEmpty);
+    expect(
+      SyncState(phone.store).accountId,
+      isNull,
+      reason: 'the next sign-in starts from the beginning',
+    );
     expect(phone.store.data['theme.v1'], 'dark', reason: "the device's own");
     expect(await phone.keys.readToken(), isNull);
     expect(await phone.keys.readMasterKey(), isNull);
@@ -293,6 +332,8 @@ void main() {
       'pin',
     );
     expect(phone.dataRemoved, isFalse);
+    expect(phone.chats.chats, hasLength(1));
+    expect(phone.tasks.docs.get(phone.notes.notes.first.id), isNotNull);
     expect(await phone.keys.readEndedToken(), isNull);
 
     await phone.relaunch();
@@ -313,8 +354,10 @@ void main() {
     expect(phone.notes.notes, hasLength(1));
 
     phone.auth.signedOutAnswer = SignedOutAnswer.removeNotes;
-    await until(() => phone.notes.notes.isEmpty);
-    expect(phone.account.signedOutReason, Account.notesRemovedReason);
+    await until(
+      () => phone.account.signedOutReason == Account.notesRemovedReason,
+    );
+    expect(phone.notes.notes, isEmpty);
     expect(await phone.keys.readEndedToken(), isNull);
   });
 
@@ -325,7 +368,7 @@ void main() {
 
     phone.auth.signedOutAnswer = SignedOutAnswer.removeNotes;
     await phone.relaunch();
-    await until(() => phone.notes.notes.isEmpty);
+    await until(() => phone.dataRemoved);
     expect(phone.account.signedOutReason, Account.notesRemovedReason);
   });
 
@@ -344,6 +387,134 @@ void main() {
     expect(phone.notes.notes, hasLength(1));
   });
 
+  test('the removal is owed from the moment the server says so', () async {
+    await fillPhone();
+    final stall = phone.secrets.stall = Completer<void>();
+    phone.auth
+      ..sessionValid = false
+      ..signedOutAnswer = SignedOutAnswer.removeNotes;
+    server.failNext = const SyncAuthException('session rejected');
+    await phone.account.sync!.syncNow();
+    await until(() => phone.auth.signedOutAsks.isNotEmpty);
+    await pumpEventQueue();
+
+    // The server has said so once, and will not again: an app stopped here
+    // must still finish the removal on its next launch.
+    expect(await phone.removal.owed, isTrue);
+
+    stall.complete();
+    await until(() => phone.account.state == AccountState.signedOut);
+    await pumpEventQueue();
+    expect(await phone.removal.owed, isFalse);
+    expect(phone.notes.notes, isEmpty);
+  });
+
+  test('heard later that it was only signed out, it asks no more', () async {
+    Account.endedRetryAfter = const Duration(milliseconds: 20);
+    await signedOutFromElsewhere(SignedOutAnswer.unreachable);
+    phone.auth.signedOutAnswer = SignedOutAnswer.signedOut;
+    await until(() => phone.auth.signedOutAsks.length >= 2);
+    await Future<void>.delayed(const Duration(milliseconds: 80));
+
+    expect(await phone.keys.readEndedToken(), isNull);
+    expect(phone.auth.signedOutAsks, hasLength(2));
+    expect(phone.notes.notes, hasLength(1));
+  });
+
+  test(
+    'signed in again while the answer was on its way, it keeps the notes',
+    () async {
+      Account.endedRetryAfter = const Duration(hours: 1);
+      await signedOutFromElsewhere(SignedOutAnswer.unreachable);
+      final hold = phone.auth.signedOutHold = Completer<void>();
+      phone.auth.signedOutAnswer = SignedOutAnswer.removeNotes;
+      await phone.relaunch();
+      await until(() => phone.auth.signedOutAsks.length == 2);
+
+      phone.auth.sessionValid = true;
+      await phone.account.signIn(email: 'a@b.co', password: 'x');
+      hold.complete();
+      await pumpEventQueue();
+
+      expect(phone.account.state, isNot(AccountState.signedOut));
+      expect(phone.notes.notes, hasLength(1));
+      expect(phone.dataRemoved, isFalse);
+    },
+  );
+
+  test('it tells the server once the removal is recorded here, and the '
+      'server stops asking', () async {
+    bool? owedWhenTold;
+    phone.auth.onAcknowledge = () async {
+      owedWhenTold = await phone.removal.owed;
+    };
+    await signedOutFromElsewhere(SignedOutAnswer.removeNotes);
+    await until(() => phone.auth.acknowledged.isNotEmpty);
+
+    expect(phone.auth.acknowledged, ['token-user-1']);
+    expect(owedWhenTold, isTrue, reason: 'recorded before it was told');
+    await pumpEventQueue();
+    expect(await phone.keys.readRemovalAck(), isNull);
+  });
+
+  test('an acknowledgement that fails is tried again on its own, and never '
+      'holds up the removal', () async {
+    Account.endedRetryAfter = const Duration(milliseconds: 20);
+    phone.auth.acknowledgeAnswer = false;
+    await signedOutFromElsewhere(SignedOutAnswer.removeNotes);
+
+    expect(phone.notes.notes, isEmpty);
+    expect(phone.account.signedOutReason, Account.notesRemovedReason);
+    await until(() => phone.auth.acknowledged.length > 2);
+    expect(await phone.keys.readRemovalAck(), 'token-user-1');
+
+    phone.auth.acknowledgeAnswer = true;
+    final tries = phone.auth.acknowledged.length;
+    await until(() => phone.auth.acknowledged.length > tries);
+    await pumpEventQueue();
+    expect(await phone.keys.readRemovalAck(), isNull);
+    final after = phone.auth.acknowledged.length;
+    await Future<void>.delayed(const Duration(milliseconds: 80));
+    expect(phone.auth.acknowledged, hasLength(after), reason: 'it stops');
+  });
+
+  test('an acknowledgement that throws is tried again too', () async {
+    Account.endedRetryAfter = const Duration(milliseconds: 20);
+    var calls = 0;
+    phone.auth.onAcknowledge = () async {
+      if (++calls == 1) throw const SocketException('offline');
+    };
+    await signedOutFromElsewhere(SignedOutAnswer.removeNotes);
+    expect(phone.notes.notes, isEmpty);
+    await until(() => calls >= 2);
+    await pumpEventQueue();
+    expect(await phone.keys.readRemovalAck(), isNull);
+  });
+
+  test(
+    'not heard before the app stopped, it is told on the next launch',
+    () async {
+      Account.endedRetryAfter = const Duration(hours: 1);
+      phone.auth.acknowledgeAnswer = false;
+      await signedOutFromElsewhere(SignedOutAnswer.removeNotes);
+      expect(phone.auth.acknowledged, hasLength(1));
+
+      phone.auth.acknowledgeAnswer = true;
+      await phone.relaunch();
+      await until(() => phone.auth.acknowledged.length == 2);
+      await pumpEventQueue();
+      expect(await phone.keys.readRemovalAck(), isNull);
+      expect(phone.account.signedOutReason, Account.notesRemovedReason);
+    },
+  );
+
+  test('only signed out, it acknowledges nothing', () async {
+    await signedOutFromElsewhere(SignedOutAnswer.signedOut);
+    await phone.relaunch();
+    await pumpEventQueue();
+    expect(phone.auth.acknowledged, isEmpty);
+  });
+
   test('a removal the app stopped in the middle of finishes', () async {
     await fillPhone();
     File(
@@ -357,6 +528,25 @@ void main() {
     expect(phone.store.data['kapyAi.chats.v1'], isNull);
     expect(phone.store.data['theme.v1'], 'dark');
     expect(Directory('${phone.support.path}/images').listSync(), isEmpty);
+  });
+
+  test('on each platform it removes the Hidden Notes PIN from the store '
+      'that keeps it', () {
+    addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+    for (final platform in TargetPlatform.values.where(
+      (p) => p != TargetPlatform.fuchsia,
+    )) {
+      AppPlatform.debugTargetPlatformOverride = platform;
+      final secrets = AccountRemoval.forApp(phone.store).secrets;
+      expect(
+        secrets.values,
+        containsAll([
+          AccountRemoval.defaultEntries,
+          AccountRemoval.hiddenNotesEntries,
+        ]),
+        reason: platform.name,
+      );
+    }
   });
 
   test('the keychain entries named are the ones the app writes', () {

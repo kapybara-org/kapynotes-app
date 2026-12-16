@@ -51,6 +51,10 @@ class AccountRemoval {
 
   final LocalStore _store;
   final Map<SecureStore, List<String>> _secrets;
+
+  /// Each keychain and the entries removed from it.
+  @visibleForTesting
+  Map<SecureStore, List<String>> get secrets => Map.unmodifiable(_secrets);
   final Future<Directory> Function() _support;
   final Future<Directory> Function() _temporary;
 
@@ -147,11 +151,18 @@ class AccountRemoval {
   Future<bool> get owed async =>
       File('${(await _support()).path}/$marker').exists();
 
+  /// Writes the marker, so that the removal finishes on the next load even
+  /// if the app stops before [run] does. The server says to remove once.
+  Future<void> begin() async {
+    final support = await _support();
+    await File('${support.path}/$marker').writeAsString('1', flush: true);
+  }
+
   /// Writes the marker, then removes everything, then deletes the marker.
   Future<void> run() async {
+    await begin();
     final support = await _support();
     final mark = File('${support.path}/$marker');
-    await mark.writeAsString('1', flush: true);
     for (final key in _store.data.keys.toList()) {
       if (!keptKeys.contains(key)) _store.put(key, null);
     }

@@ -226,8 +226,14 @@ abstract class AuthApi {
   Future<SignOutElsewhere> revokeOtherSessions(String token);
 
   /// Asked with a session the server has ended: whether this device should
-  /// also remove its notes. The server answers yes once.
+  /// also remove its notes. The server answers yes each time until this
+  /// device acknowledges it ([acknowledgeRemoval]).
   Future<SignedOutAnswer> signedOut(String token);
+
+  /// Tells the server, with the ended session, that this device has recorded
+  /// the removal and will finish it on its own. False when it should be
+  /// tried again later.
+  Future<bool> acknowledgeRemoval(String token);
 }
 
 class HttpAuthApi implements AuthApi {
@@ -439,6 +445,25 @@ class HttpAuthApi implements AuthApi {
     } catch (_) {
       return SignOutElsewhere.failed;
     }
+  }
+
+  @override
+  Future<bool> acknowledgeRemoval(String token) async {
+    final http.Response response;
+    try {
+      response = await _client
+          .post(
+            _baseUrl.resolve('signed-out/removed'),
+            headers: {'authorization': 'Bearer $token'},
+          )
+          .timeout(timeout);
+    } catch (_) {
+      return false;
+    }
+    final status = response.statusCode;
+    // Busy or not reached: again later. Any other answer has nothing left to
+    // acknowledge, which is all a retry could learn.
+    return status != 429 && status < 500;
   }
 
   @override

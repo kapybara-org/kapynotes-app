@@ -348,6 +348,8 @@ class Account extends ChangeNotifier {
         _tasks.index.cursor > 0) {
       _tasks.index.recordCursor(0);
     }
+    // A removal recorded on an earlier launch that the server never heard of.
+    unawaited(_acknowledgeRemoval());
     final token = await _keys.readToken();
     if (token == null) {
       // A key and an owner with no session left: the server ended it on an
@@ -1002,7 +1004,9 @@ class Account extends ChangeNotifier {
     final answer = token == null
         ? SignedOutAnswer.signedOut
         : await _auth.signedOut(token);
-    if (answer == SignedOutAnswer.removeNotes) return _removeAccountData();
+    if (answer == SignedOutAnswer.removeNotes) {
+      return _removeAccountData(token!);
+    }
     if (answer == SignedOutAnswer.unreachable) {
       await _keys.writeEndedToken(token!);
       _askAgainLater();
@@ -1035,7 +1039,7 @@ class Account extends ChangeNotifier {
     switch (await _auth.signedOut(token)) {
       case SignedOutAnswer.removeNotes:
         if (_accountState != AccountState.signedOut) return;
-        await _removeAccountData();
+        await _removeAccountData(token);
       case SignedOutAnswer.signedOut:
         await _keys.forgetEndedToken();
       case SignedOutAnswer.unreachable:
@@ -1043,17 +1047,47 @@ class Account extends ChangeNotifier {
     }
   }
 
+  Timer? _ackRetry;
+  bool _disposed = false;
+
+  /// Tells the server the removal is recorded here, so it stops asking for
+  /// it, and again later until it hears. Whatever happens to it, the removal
+  /// on this device goes ahead: it was recorded before this was sent.
+  Future<void> _acknowledgeRemoval([String? ended]) async {
+    _ackRetry?.cancel();
+    _ackRetry = null;
+    try {
+      final token = ended ?? await _keys.readRemovalAck();
+      if (token == null) return;
+      if (await _auth.acknowledgeRemoval(token)) {
+        await _keys.forgetRemovalAck();
+        return;
+      }
+    } catch (_) {
+      // Tried again below.
+    }
+    if (_disposed) return;
+    _ackRetry = Timer(endedRetryAfter, () {
+      _ackRetry = null;
+      unawaited(_acknowledgeRemoval());
+    });
+  }
+
   /// Another device signed this one out and asked for its notes to be
   /// removed: everything kept here for the account goes, deleted on this
   /// device only and never synced, so signing in again brings back all that
-  /// had reached the account. See [AccountRemoval] for what goes.
-  Future<void> _removeAccountData() async {
-    _teardownSync();
+  /// had reached the account. See [AccountRemoval] for what goes. Only ever
+  /// reached signed out, with sync already stopped and the session gone.
+  Future<void> _removeAccountData(String ended) async {
+    try {
+      await _keys.writeRemovalAck(ended);
+    } catch (_) {
+      // Told once below all the same; only a retry needs it kept.
+    }
+    await _removal?.begin();
+    unawaited(_acknowledgeRemoval(ended));
     _endedRetry?.cancel();
     _endedRetry = null;
-    _linked = null;
-    _token = null;
-    _user = null;
     _notes.forgetEverything();
     _tags
       ..clear()
@@ -1879,8 +1913,10 @@ class Account extends ChangeNotifier {
 
   @override
   void dispose() {
+    _disposed = true;
     _teardownSync();
     _endedRetry?.cancel();
+    _ackRetry?.cancel();
     noteLimit?.dispose();
     planTerms?.dispose();
     billing?.dispose();

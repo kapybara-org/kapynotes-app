@@ -220,6 +220,44 @@ void main() {
     });
   });
 
+  group('acknowledgeRemoval', () {
+    test('posts with the ended session', () async {
+      final seen = <http.Request>[];
+      expect(
+        await _answering(204, '', seen: seen).acknowledgeRemoval('ended'),
+        isTrue,
+      );
+      expect(seen.single.method, 'POST');
+      expect(seen.single.url.path, '/signed-out/removed');
+      expect(seen.single.headers['authorization'], 'Bearer ended');
+    });
+
+    test(
+      'busy or unreached is tried again; any other answer is done',
+      () async {
+        for (final status in [429, 500, 502, 503]) {
+          expect(
+            await _answering(status, '').acknowledgeRemoval('ended'),
+            isFalse,
+            reason: '$status',
+          );
+        }
+        for (final status in [200, 204, 401, 404]) {
+          expect(
+            await _answering(status, '').acknowledgeRemoval('ended'),
+            isTrue,
+            reason: '$status',
+          );
+        }
+        final offline = HttpAuthApi(
+          baseUrl: Uri.parse('https://sync.test/'),
+          client: MockClient((_) => throw http.ClientException('offline')),
+        );
+        expect(await offline.acknowledgeRemoval('ended'), isFalse);
+      },
+    );
+  });
+
   group('signedOut', () {
     test('asks with the ended session and reads whether to remove', () async {
       final seen = <http.Request>[];
