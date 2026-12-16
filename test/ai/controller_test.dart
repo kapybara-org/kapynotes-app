@@ -410,7 +410,7 @@ void main() {
       List<KapyMention> mentions, {
       String? noteId = 'trip',
     }) async {
-      store.data['kapyAi.v1'] = {'cloudMediaConsent': true};
+      store.data['kapyAi.v1'] = {'cloudLatestConsent': true};
       final ai = await build(
         billing: await billingOn(pro: true),
         notes: [
@@ -546,16 +546,18 @@ void main() {
   });
 
   group('when no note holds the question’s words', () {
+    late KapyAiController asked;
     Future<Map<String, Object?>> ask(
       String question, {
       String? onScreen,
+      bool justOne = false,
     }) async {
-      store.data['kapyAi.v1'] = {'cloudMediaConsent': true};
-      final ai = await build(
+      store.data['kapyAi.v1'] = {'cloudLatestConsent': true};
+      final ai = asked = await build(
         billing: await billingOn(pro: true),
         notes: [
           noteJson('standup', 'Standup\nShip the beta'),
-          noteJson('groceries', 'Groceries\nMilk'),
+          if (!justOne) noteJson('groceries', 'Groceries\nMilk'),
         ],
       );
       await ai.ask(question, onScreen: onScreen);
@@ -565,14 +567,62 @@ void main() {
       return body;
     }
 
-    test('it reads nothing, not even the note on screen, and says what it '
-        'looked for', () async {
-      final body = await ask('What did the Dentist say?', onScreen: 'standup');
-      expect(body['notes'], isEmpty);
+    test(
+      'it reads the latest notes instead, and says what it looked for',
+      () async {
+        final body = await ask(
+          'What did the Dentist say?',
+          onScreen: 'standup',
+        );
+        expect(
+          [
+            for (final note in body['notes']! as List)
+              (note as Map<String, Object?>)['title'],
+          ],
+          ['Standup', 'Groceries'],
+        );
+        expect(body['leftOut'], [
+          'No note mentions “Dentist”, so Kapy AI read your latest notes. Type '
+              '@ to pick others.',
+        ]);
+        expect(asked.current!.messages.last.latest, 2);
+        expect(asked.current!.messages.last.matching, 0);
+      },
+    );
+
+    test('with one latest note, it says so', () async {
+      final body = await ask('What did the Dentist say?', justOne: true);
       expect(body['leftOut'], [
-        'No note mentions “Dentist”. Type @ to pick the notes to ask about.',
+        'No note mentions “Dentist”, so Kapy AI read your latest note. Type '
+            '@ to pick others.',
       ]);
+      expect(asked.current!.messages.last.latest, 1);
     });
+
+    test(
+      'Codex and Claude Code still read only the notes that match',
+      () async {
+        final ai = await build(
+          billing: await billingOn(pro: false),
+          notes: [
+            noteJson('standup', 'Standup\nShip the beta'),
+            noteJson('groceries', 'Groceries\nMilk'),
+          ],
+        );
+        ai.accounts;
+        await settle();
+        ai.pickModel(
+          ai.accounts
+              .firstWhere((account) => account.kind == KapyAccountKind.codex)
+              .models
+              .single,
+        );
+        await ai.ask('What did the Dentist say?');
+        await ai.proceed();
+        expect(codex.asked.single.notes, isEmpty);
+        expect(ai.current!.messages.last.latest, 0);
+      },
+    );
 
     test('the note on screen ranks first when it matches', () async {
       final body = await ask('What about the beta?', onScreen: 'standup');
@@ -588,10 +638,10 @@ void main() {
 
     test('a question of a place and a topic names its own words', () async {
       final body = await ask('How much is the Lisbon trip so far?');
-      expect(body['notes'], isEmpty);
+      expect(body['notes'], hasLength(2));
       expect(body['leftOut'], [
-        'No note mentions “Lisbon” or “trip”. Type @ to pick the notes to ask '
-            'about.',
+        'No note mentions “Lisbon” or “trip”, so Kapy AI read your latest '
+            'notes. Type @ to pick others.',
       ]);
     });
   });
@@ -601,7 +651,7 @@ void main() {
 
     Future<({KapyAiController ai, Map<String, Object?> body, _Media media})>
     ask(Object? credits) async {
-      store.data['kapyAi.v1'] = {'cloudMediaConsent': true};
+      store.data['kapyAi.v1'] = {'cloudLatestConsent': true};
       server = (request) => request.url.path.endsWith('/ai/usage')
           ? http.Response(jsonEncode(_usage), 200)
           : http.Response(
@@ -672,7 +722,7 @@ void main() {
     Future<({KapyAiController ai, Map<String, Object?> body})> ask({
       String? noteId,
     }) async {
-      store.data['kapyAi.v1'] = {'cloudMediaConsent': true};
+      store.data['kapyAi.v1'] = {'cloudLatestConsent': true};
       final ai = await build(billing: await billingOn(pro: true), notes: notes);
       await ai.ask('what do you think about these', noteId: noteId);
       final call = sent.lastWhere((r) => r.url.path.endsWith('/ai/answer'));
@@ -1610,7 +1660,7 @@ void main() {
 
     test('a Hidden note never reaches what a chat would send', () async {
       const secret = 'HIDDEN-SECRET-4410';
-      store.data['kapyAi.v1'] = {'cloudMediaConsent': true};
+      store.data['kapyAi.v1'] = {'cloudLatestConsent': true};
       final book = KapyChatBook(store);
       final ai = await build(
         billing: await billingOn(pro: true),
@@ -2536,6 +2586,7 @@ class _Media implements NoteMediaReader {
     required NotesStore store,
     required RetrievalBudget budget,
     required bool pictures,
+    Set<String> wordsOnly = const {},
   }) async {
     this.pictures.add(pictures);
     final first = notes.first;

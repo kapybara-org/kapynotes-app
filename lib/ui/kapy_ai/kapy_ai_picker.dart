@@ -18,7 +18,7 @@ class KapyAiPicker extends StatelessWidget {
   final KapyAi kapyAi;
   final ValueChanged<KapyModel> onPick;
 
-  /// Settings › Voice & AI at Your accounts: where a key goes in, and where
+  /// Settings › Kapy AI at Your accounts: where a key goes in, and where
   /// every account is looked after.
   final VoidCallback onManageAccounts;
 

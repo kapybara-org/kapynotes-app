@@ -119,17 +119,22 @@ class KapyAiEmpty extends StatelessWidget {
               ),
               const SizedBox(height: 24),
               Row(
-                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  KapyIcon(
-                    KapyIcons.lockRounded,
-                    size: 13,
-                    color: palette.textTertiary,
+                  Padding(
+                    padding: const EdgeInsets.only(top: 1.5),
+                    child: KapyIcon(
+                      KapyIcons.lockRounded,
+                      size: 13,
+                      color: palette.textTertiary,
+                    ),
                   ),
                   const SizedBox(width: 6),
-                  Text(
-                    'Hidden notes are never used',
-                    style: kapyText(12, 16, palette.textTertiary),
+                  Flexible(
+                    child: Text(
+                      'Hidden notes are used only while unlocked',
+                      style: kapyText(12, 16, palette.textTertiary),
+                    ),
                   ),
                 ],
               ),
@@ -1248,7 +1253,9 @@ class _VersionsState extends State<_Versions> {
 /// In a chat about a period, it says the period too: "Read 3 of the 14 notes
 /// from 17–23 Nov" where the answer could read any of them, and "Read 12 of
 /// the 31 matching notes from November" where its words narrowed them. An
-/// answer that searched nothing read the note it was asked about.
+/// answer that searched nothing read the note it was asked about. One that
+/// also read the person's recent notes says so: "Read your 8 latest notes",
+/// "Read 2 matching notes and your 6 latest".
 class _NotesRead extends StatelessWidget {
   const _NotesRead({
     required this.message,
@@ -1278,7 +1285,16 @@ class _NotesRead extends StatelessWidget {
     final narrowed = period == null || (total != null && matching < total);
     final kind = narrowed ? 'matching note' : 'note';
     final from = period == null ? '' : ' from ${period.label}';
-    final heading = period == null && message.matching == 0
+    final latest = message.latest;
+    final found = read - latest;
+    final heading = latest > 0
+        ? (found <= 0
+              ? (read == 1
+                    ? 'Read your latest note'
+                    : 'Read your $read latest notes')
+              : 'Read ${found == 1 ? '1 matching note' : '$found matching notes'} '
+                    '${latest == 1 ? 'and your latest note' : 'and your $latest latest'}')
+        : period == null && message.matching == 0
         ? (read == 1
               ? 'Read the note you asked about'
               : 'Read the $read notes you asked about')
@@ -1787,16 +1803,20 @@ class KapyAiNotice extends StatelessWidget {
                 ?remembered,
               ]
             : [
-                'Kapy AI sends your question and only the notes that match '
-                    'it, with their pictures, videos and files, through Kapy '
-                    'cloud, where an AI service answers it. Kapy keeps '
-                    'nothing, and it is never used to train AI.',
+                'Kapy AI sends your question and the notes that match it, '
+                    'with their pictures, videos and files, through Kapy '
+                    'cloud, where an AI service answers it. If no note '
+                    'matches well, or you ask what you’ve been up to, it also '
+                    'sends the words you typed in your latest notes and a '
+                    'short list of the past week’s note titles and open '
+                    'tasks. Kapy keeps nothing, and it is never used to '
+                    'train AI.',
                 ?remembered,
                 'Questions with pictures or videos can take more than 1 '
                     'credit.',
                 'Kapy AI can change the note you’re in when you ask it to. '
                     'You can undo each change.',
-                'Hidden notes are never used, locked or unlocked.',
+                'Hidden notes are used only while Hidden Notes is open.',
               ],
         [
           goAhead,
@@ -1814,16 +1834,18 @@ class KapyAiNotice extends StatelessWidget {
           switch (account) {
             KapyAccountKind.codex =>
               'Your question and the notes it reads leave this $word through '
-                  'Codex, under your ChatGPT plan. Hidden notes never do. '
-                  'Turn this off in Settings › Voice & AI.',
+                  'Codex, under your ChatGPT plan. Hidden notes are used only '
+                  'while Hidden Notes is open. Turn this off in Settings › '
+                  'Kapy AI.',
             KapyAccountKind.claudeCode =>
               'Your question and the notes it reads leave this $word through '
-                  'Claude Code. Hidden notes never do. Turn this off in '
-                  'Settings › Voice & AI.',
+                  'Claude Code. Hidden notes are used only while Hidden Notes '
+                  'is open. Turn this off in Settings › Kapy AI.',
             KapyAccountKind.openRouter =>
               'Your question and the notes it reads, with their pictures and '
-                  'files, leave this $word through your key. Hidden notes '
-                  'never do. Turn this off in Settings › Voice & AI.',
+                  'files, leave this $word through your key. Hidden notes are '
+                  'used only while Hidden Notes is open. Turn this off in '
+                  'Settings › Kapy AI.',
           },
           ?remembered,
           'Kapy AI can change the note you’re in when you ask it to. You can '

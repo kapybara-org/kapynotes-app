@@ -1202,19 +1202,31 @@ class KapyAiController extends KapyAi {
     KapyModel using,
   ) async {
     final memories = _memoriesFor(question.text);
-    final facts = await _factsFor(question, voice: voice, chat: chat);
+    final everything = _readsEverything(using);
+    final lately = everything && asksAboutLately(question.text);
+    var facts = await _factsFor(
+      question,
+      voice: voice,
+      chat: chat,
+      lately: lately,
+    );
     final meeting = voice == null && chat.scope == null
         ? meetings?.call(question.text)
         : null;
-    var budget = memories.isEmpty
-        ? _budgetFor(using)
-        : _budgetFor(
-            using,
-          ).less(notes: 1, chars: memoriesNote(memories).length);
-    if (facts != null) budget = budget.less(notes: 1, chars: facts.length);
-    if (meeting != null) {
-      budget = budget.less(notes: 1, chars: meeting.text.length);
+    RetrievalBudget budgetBeside(String? facts) {
+      var budget = memories.isEmpty
+          ? _budgetFor(using)
+          : _budgetFor(
+              using,
+            ).less(notes: 1, chars: memoriesNote(memories).length);
+      if (facts != null) budget = budget.less(notes: 1, chars: facts.length);
+      if (meeting != null) {
+        budget = budget.less(notes: 1, chars: meeting.text.length);
+      }
+      return budget;
     }
+
+    var budget = budgetBeside(facts);
     final heard = voice == null
         ? null
         : readRecording(voice.note, voice.ref, budget);
@@ -1230,13 +1242,17 @@ class KapyAiController extends KapyAi {
         voice == null &&
         period == null &&
         asksForChange(question.text);
-    final retrieval = heard == null
+    // A question the app's own facts answer, such as how many notes there
+    // are, reads only the notes that match it.
+    final wide = everything && (lately || facts == null);
+    Retrieval search() => heard == null
         ? retrieve(
             store: _notes,
             question: question.text,
             noteId: period == null ? _heldNoteId : null,
             onScreen: period == null ? _heldOnScreen : null,
             hidden: _hiddenOpen,
+            everything: wide,
             mentioned: period == null
                 ? [
                     for (final mention in question.mentions)
@@ -1259,6 +1275,22 @@ class KapyAiController extends KapyAi {
                   ),
           )
         : Retrieval(notes: heard.parts, matching: 0);
+    var retrieval = search();
+    // Matches that were weak or none read the recent notes, and with them
+    // the last week's days and the open tasks.
+    if (retrieval.recent && !lately) {
+      final more = await _factsFor(
+        question,
+        voice: voice,
+        chat: chat,
+        lately: true,
+      );
+      if (more != facts) {
+        facts = more;
+        budget = budgetBeside(facts);
+        retrieval = search();
+      }
+    }
     // A period's tasks and its recap go as notes of no note of their own,
     // made from what the period holds this moment.
     final readable = readableNotes(
@@ -1287,6 +1319,7 @@ class KapyAiController extends KapyAi {
               store: _notes,
               budget: budget,
               pictures: _seesPictures(using),
+              wordsOnly: retrieval.latestIds,
             ),
       keepUnnamed: gathered != null,
     );
@@ -1485,6 +1518,7 @@ class KapyAiController extends KapyAi {
                   ),
               ],
               matching: retrieval.matching,
+              latest: retrieval.latest,
               model: using,
               readTo: heard?.readTo,
               leftOut: leftOut,
@@ -1674,10 +1708,14 @@ class KapyAiController extends KapyAi {
   /// What the app knows of the person's own notes and setup that [question]
   /// asks about, with nothing attached: none for a recording's or a
   /// period's chat, or for one about notes the person picked.
+  ///
+  /// A question about what the person has been doing lately ([lately]) also
+  /// gets the last week's days and the open tasks.
   Future<String?> _factsFor(
     KapyMessage question, {
     required Object? voice,
     required KapyChat chat,
+    required bool lately,
   }) async {
     final library = _library;
     if (library == null ||
@@ -1687,7 +1725,10 @@ class KapyAiController extends KapyAi {
         question.mentions.isNotEmpty) {
       return null;
     }
-    final topics = kapyFactTopics(question.text);
+    final topics = {
+      ...kapyFactTopics(question.text),
+      if (lately) ...{KapyFactTopic.day, KapyFactTopic.tasks},
+    };
     if (topics.isEmpty) return null;
     return kapyFacts(
       topics: topics,
@@ -1696,6 +1737,7 @@ class KapyAiController extends KapyAi {
       today: _now(),
       streak: _notes.streak.days,
       hiddenOpen: _hiddenOpen,
+      lately: lately,
       account: topics.contains(KapyFactTopic.account)
           ? await _host?.accountFacts() ?? const []
           : const [],
@@ -2117,6 +2159,14 @@ class KapyAiController extends KapyAi {
   /// Whether [model] is sent a question's pictures: Kapy AI Cloud, and the
   /// person's own key for a model that sees them. The device's model, Codex
   /// and Claude Code read words alone.
+  /// Whether, with nothing tagged, [model] reads from all the person's
+  /// notes: every model but the coding apps on this computer, which keep
+  /// reading only the notes that match.
+  bool _readsEverything(KapyModel model) => switch (model.kind) {
+    KapyModelKind.codex || KapyModelKind.claudeCode => false,
+    _ => true,
+  };
+
   bool _seesPictures(KapyModel model) => switch (model.kind) {
     KapyModelKind.cloud => true,
     KapyModelKind.openRouter => _openRouter.seesPictures(model),
@@ -2251,7 +2301,8 @@ class KapyAiController extends KapyAi {
 
   /// When no note held the question's words or anything they mean: what
   /// the search looked for, as the question wrote it, and @ to pick notes
-  /// instead.
+  /// instead. When the latest notes were read in their place, that they
+  /// were, or nothing when the question named nothing to look for.
   String? _lookedFor(String question, Retrieval retrieval) {
     final words = retrieval.lookedFor;
     if (words == null) return null;
@@ -2260,6 +2311,20 @@ class KapyAiController extends KapyAi {
         if (!_vagueWords.contains(word))
           '“${RegExp(RegExp.escape(word), caseSensitive: false).firstMatch(question)?[0] ?? word}”',
     ].take(3).toList();
+    if (retrieval.latest > 0) {
+      final latest = retrieval.latest == 1
+          ? 'your latest note'
+          : 'your latest notes';
+      return switch (named) {
+        [] => null,
+        [final one] =>
+          'No note mentions $one, so Kapy AI read $latest. Type @ to pick '
+              'others.',
+        [...final rest, final last] =>
+          'No note mentions ${rest.join(', ')} or $last, so Kapy AI read '
+              '$latest. Type @ to pick others.',
+      };
+    }
     final looked = switch (named) {
       [] => 'Kapy AI couldn’t tell which notes you mean',
       [final one] => 'No note mentions $one',

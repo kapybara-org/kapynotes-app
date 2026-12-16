@@ -153,6 +153,11 @@ class UnitRegistry {
     }
   }
 
+  /// The symbol and words a note can write [code] with, the symbol first
+  /// where it has one: `₹`, rupee and rupees for INR.
+  static List<String> currencyWords(String code) =>
+      code == 'USD' ? const [r'$', 'dollar', 'dollars'] : _symbolsFor(code);
+
   /// Currency symbols are only bound when the matching rate is available, so
   /// `€` never silently resolves to nothing mid-expression.
   static List<String> _symbolsFor(String code) {

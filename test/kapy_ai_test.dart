@@ -54,6 +54,7 @@ KapyMessage _answer(
   KapyModel? model = FakeKapyAi.appleIntelligence,
   List<KapyNoteRef> read = const [],
   int matching = 0,
+  int latest = 0,
   List<String> leftOut = const [],
   int? credits,
 }) => KapyMessage(
@@ -63,6 +64,7 @@ KapyMessage _answer(
   at: _now,
   read: read,
   matching: matching,
+  latest: latest,
   model: model,
   leftOut: leftOut,
   credits: credits,
@@ -1237,6 +1239,49 @@ void main() {
       expect(opened, ['n1']);
     });
 
+    testWidgets('an answer that read the recent notes says so, and each '
+        'still opens', (tester) async {
+      KapyNoteRef ref(String id) =>
+          KapyNoteRef(noteId: id, title: id, edited: DateTime(2026, 11, 16));
+      for (final (refs, matching, latest, heading) in [
+        (['n1', 'n2', 'n3'], 0, 3, 'Read your 3 latest notes'),
+        (['n1'], 0, 1, 'Read your latest note'),
+        (['n1', 'n2', 'n3'], 1, 2, 'Read 1 matching note and your 2 latest'),
+        (
+          ['n1', 'n2', 'n3'],
+          4,
+          1,
+          'Read 2 matching notes and your latest note',
+        ),
+      ]) {
+        final opened = <String>[];
+        final ai = FakeKapyAi()
+          ..set(
+            current: _chat(
+              'c1',
+              'Lately',
+              messages: [
+                _question('what am i upto?'),
+                _answer(
+                  'You shipped the beta.',
+                  read: [for (final id in refs) ref(id)],
+                  matching: matching,
+                  latest: latest,
+                ),
+              ],
+            ),
+          );
+        final controller = KapyAiPanelController()..open();
+        addTearDown(controller.dispose);
+        await tester.pumpWidget(
+          _harness(_panel(ai, controller, onOpenNote: opened.add)),
+        );
+        expect(find.text(heading), findsOneWidget, reason: heading);
+        await tester.tap(find.byKey(const ValueKey('kapy-ai-read-n1')));
+        expect(opened, ['n1']);
+      }
+    });
+
     testWidgets('an answer about the chip’s note says it read that note, and '
         'an archived note says so beside its date', (tester) async {
       final ai = FakeKapyAi();
@@ -1784,7 +1829,15 @@ void main() {
         findsOneWidget,
       );
       expect(
-        find.textContaining('Hidden notes are never used'),
+        find.textContaining(
+          'If no note matches well, or you ask what you’ve been up to, it '
+          'also sends the words you typed in your latest notes',
+        ),
+        findsOneWidget,
+      );
+      expect(find.textContaining('only the notes that match'), findsNothing);
+      expect(
+        find.text('Hidden notes are used only while Hidden Notes is open.'),
         findsOneWidget,
       );
       expect(find.textContaining('Gemini'), findsNothing);
@@ -1829,6 +1882,18 @@ void main() {
         ),
         findsOneWidget,
       );
+      expect(
+        find.textContaining('Turn this off in Settings › Kapy AI.'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('Voice & AI'), findsNothing);
+      expect(
+        find.textContaining(
+          'Hidden notes are used only while Hidden Notes is open.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.textContaining('Hidden notes never do'), findsNothing);
       await tester.tap(find.text('Go ahead'));
       expect(ai.calls, ['proceed']);
     });
@@ -1841,6 +1906,13 @@ void main() {
       expect(find.text('Leaves this Mac'), findsOneWidget);
       expect(find.textContaining('through Claude Code'), findsOneWidget);
       expect(find.textContaining('Anthropic'), findsNothing);
+      expect(
+        find.textContaining(
+          'Hidden notes are used only while Hidden Notes is open.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.textContaining('Hidden notes never do'), findsNothing);
     });
 
     testWidgets('a key’s first use does not name a provider', (tester) async {
@@ -1855,6 +1927,13 @@ void main() {
       expect(find.textContaining('through your key'), findsOneWidget);
       expect(find.textContaining('OpenRouter'), findsNothing);
       expect(find.textContaining('Google'), findsNothing);
+      expect(
+        find.textContaining(
+          'Hidden notes are used only while Hidden Notes is open.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.textContaining('Hidden notes never do'), findsNothing);
     });
 
     testWidgets('Pick another opens the picker', (tester) async {
@@ -3067,6 +3146,11 @@ void main() {
 
       await tester.tap(find.text('Two'));
       expect(asked, 'Two');
+      expect(
+        find.text('Hidden notes are used only while unlocked'),
+        findsOneWidget,
+      );
+      expect(find.text('Hidden notes are never used'), findsNothing);
     });
   });
 
@@ -3121,6 +3205,53 @@ void main() {
         matchesGoldenFile('goldens/kapy_ai_$name.png'),
       );
     }
+
+    FakeKapyAi withLatest() =>
+        FakeKapyAi(
+          pro: true,
+          usage: CloudUsage(
+            remaining: 412,
+            limit: 500,
+            resetsAt: DateTime(2026, 12),
+          ),
+        )..set(
+          model: KapyModel.cloud,
+          current: _chat(
+            'c1',
+            'Dentist',
+            messages: [
+              _question('What did the dentist say?'),
+              _answer(
+                'None of your notes this week mention the dentist. You have '
+                'a few open tasks: book the Lisbon hotel and pay the '
+                'electricity bill by 20 Nov.',
+                model: KapyModel.cloud,
+                latest: 3,
+                leftOut: const [
+                  'No note mentions “dentist”, so Kapy AI read your latest '
+                      'notes. Type @ to pick others.',
+                ],
+                read: [
+                  KapyNoteRef(
+                    noteId: 'n1',
+                    title: 'Trip budget',
+                    edited: DateTime(2026, 11, 16),
+                  ),
+                  KapyNoteRef(
+                    noteId: 'n2',
+                    title: 'Lisbon flights',
+                    edited: DateTime(2026, 11, 14),
+                  ),
+                  KapyNoteRef(
+                    noteId: 'n3',
+                    title: 'Packing list',
+                    edited: DateTime(2026, 11, 12),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        );
 
     FakeKapyAi withAnswer({bool pro = true, bool media = false}) =>
         FakeKapyAi(
@@ -3197,6 +3328,16 @@ void main() {
           tester,
           'panel_answer_$suffix',
           panelFor(withAnswer(), noteId: 'n1'),
+          brightness: brightness,
+        );
+      });
+
+      testWidgets('an answer from the latest notes, when no note matched, '
+          '$suffix', (tester) async {
+        await shoot(
+          tester,
+          'panel_latest_$suffix',
+          panelFor(withLatest()),
           brightness: brightness,
         );
       });

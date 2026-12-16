@@ -582,9 +582,7 @@ class _CodeCardState extends State<_CodeCard> with _Approving<_CodeCard> {
     } else if (waiting && !_read) {
       line = 'Waiting for ${linkPeerName(view.peer)}';
     } else {
-      line =
-          'On your new phone, tap “I already have an account”, then “With '
-          'your other device”';
+      line = 'On your new phone, tap “Sign in”, then “With your other device”';
     }
     final action = done ? 'Show a new code' : words?.action;
     final tile = SizedBox.square(

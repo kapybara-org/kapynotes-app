@@ -1180,8 +1180,8 @@ void main() {
     });
   });
 
-  // KAP-828: a plain number, lakh and crore included, is in the default
-  // currency, the device region's, and the total is shown in it.
+  // KAP-828: a plain number is in the default currency, the device region's,
+  // and the total is shown in it. KAP-889: one in lakh or crore is in rupees.
   group('a plain number in the default currency', () {
     CalcEngine inr() => CalcEngine(ratesPerUsd: _rates, defaultCurrency: 'INR');
     String? say(CalcEngine engine, String body, [int line = 0]) =>
@@ -1202,10 +1202,14 @@ void main() {
       );
     });
 
-    test('a scaled amount is in the default currency wherever that is', () {
+    test('a scaled amount converted is in rupees wherever the device is', () {
       final usd = CalcEngine(ratesPerUsd: _rates, defaultCurrency: 'USD');
-      expect(say(usd, '2 lakh in eur'), '100,000.00 EUR');
+      expect(say(usd, '2 lakh in eur'), '1,250.00 EUR');
+      expect(say(usd, '2 lakh in usd'), '2,500.00 USD');
+      expect(say(usd, '1.5 crore to usd'), '187,500.00 USD');
+      expect(say(usd, '₹100\n2 lakh in usd', 1), '2,500.00 USD');
       expect(say(usd, '500 in eur'), '250.00 EUR');
+      expect(say(usd, '2 lakh'), '200,000');
     });
 
     test('the total is in the default currency, other money converted at the '
@@ -1410,6 +1414,49 @@ void main() {
         engine.evaluateDocumentWithSummary('100 eur\n2 lakh').totalText,
         '216,000.00 INR',
       );
+      final sanjay = engine.evaluateDocumentWithSummary(
+        '5 lakh rupees\ntwo thousand rupees\n20% of 300\nx = 4\nx * 2\n'
+        '3 pm',
+      );
+      expect(sanjay.totalText, '502,068.00 INR');
+      expect(sanjay.results[3]!.count?.text, contains('used as a base'));
+      expect(sanjay.results[5]!.count, isNull);
+    });
+
+    // KAP-889: a plain amount in lakh or crore is rupees wherever a plain
+    // amount takes a currency, whatever the default.
+    test('a plain amount in lakh or crore is in rupees', () {
+      final usd = CalcEngine(ratesPerUsd: _rates, defaultCurrency: 'USD');
+      Map<int, String> shown(String body) => {
+        for (final MapEntry(key: line, value: result)
+            in usd.evaluateDocumentWithSummary(body).results.entries)
+          if (result.shows) line: result.text,
+      };
+      expect(
+        usd.evaluateDocumentWithSummary('100 eur\n2 lakh').totalText,
+        '2,700.00 USD',
+        reason: 'euros and rupees mix, so the default currency',
+      );
+      expect(shown('lunch \$12\nflat 45 lakh\ntotal'), {
+        0: '12.00 USD',
+        1: '4,500,000.00 INR',
+        2: '56,262.00 USD',
+      });
+      expect(shown('₹10\n1.5 crore\ntotal'), {
+        0: '10.00 INR',
+        1: '15,000,000.00 INR',
+        2: '15,000,010.00 INR',
+      });
+      expect(shown('50 eur\nrent 1200\ntotal'), {
+        0: '50.00 EUR',
+        1: '1,200.00 USD',
+        2: '1,300.00 USD',
+      }, reason: 'a plain number without lakh stays in the default');
+      expect(shown('flat 45 lakh\nrent 1200\ntotal'), {
+        0: '4,500,000',
+        1: '1,200',
+        2: '4,501,200',
+      }, reason: 'a note with no money keeps plain numbers');
     });
 
     test('a note of plain numbers keeps a plain total, and converts it from '

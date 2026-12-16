@@ -91,7 +91,7 @@ void main() {
         expect(tester.takeException(), isNull);
       }
 
-      await tap(find.byKey(const ValueKey('onboarding-have-account')));
+      await tap(find.byKey(const ValueKey('onboarding-sign-in')));
       await tap(find.byKey(const ValueKey('sign-in-with-device')));
       expectWhole(tester, 'Linking from a computer?');
       await tap(find.text('Linking from a computer?'));
@@ -148,7 +148,7 @@ void main() {
       expect(find.byType(LinkDevicePane), findsOneWidget);
 
       const line =
-          'On your new phone, tap “I already have an account”, then “With '
+          'On your new phone, tap “Sign in”, then “With '
           'your other device”';
       // A thin column would break words apart; the line keeps a reading
       // width, beside the code or under it.

@@ -51,7 +51,10 @@ void main() {
     expect(find.textContaining('OpenRouter'), findsNothing);
     expect(find.textContaining('MiniMax'), findsNothing);
     expect(find.textContaining('NVIDIA'), findsNothing);
-    expect(find.textContaining('Settings › Voice & AI'), findsOneWidget);
+    expect(
+      find.textContaining('Turn this off anytime in Settings › Voice notes.'),
+      findsOneWidget,
+    );
     expect(find.textContaining('Version'), findsNothing);
   });
 

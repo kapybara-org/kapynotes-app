@@ -207,14 +207,16 @@ class Phrases {
   }
 
   /// The words of a [_spelled] match of [text] that make no number it can
-  /// read: a hundred or a scale with a word in Latin letters before it, as in
-  /// 'pachpan thousand rupees', where the word may be a number it does not
-  /// know.
-  static String? _unread(String text, Match match) {
+  /// read, and the word among them it cannot: a hundred or a scale with a
+  /// word in Latin letters before it, as in 'pachpan thousand rupees', where
+  /// the word may be a number it does not know.
+  static ({String word, String words})? _unread(String text, Match match) {
     final run = match.group(1)!;
     if (!NumberWords.startsWithScale(run)) return null;
-    final word = _wordBefore.firstMatch(text.substring(0, match.start));
-    return word == null ? null : '${word.group(1)} $run';
+    final before = _wordBefore.firstMatch(text.substring(0, match.start));
+    if (before == null) return null;
+    final word = before.group(1)!;
+    return (word: word, words: '$word $run');
   }
 
   /// The number a [_spelled] match of [text] says, after any [lead] of words
@@ -285,19 +287,26 @@ class Phrases {
   );
 
   /// The words of an amount in [line] that it cannot read, as 'pachpan
-  /// thousand' in 'pachpan thousand rupees', with the currency they were
-  /// given in, or null where it has none. Such an amount is left out of the
-  /// total and marked, rather than counted as one thousand. A line of just
-  /// such words, 'blah thousand', has them with no currency.
-  static ({String words, String? currency})? unreadAmount(String line) {
+  /// thousand' in 'pachpan thousand rupees', the word among them it cannot
+  /// read, 'pachpan', and the currency they were given in, or null where it
+  /// has none. Such an amount is left out of the total and marked, rather
+  /// than counted as one thousand. A line of just such words, 'blah
+  /// thousand', has them with no currency.
+  static ({String word, String words, String? currency})? unreadAmount(
+    String line,
+  ) {
     final text = _decomposed(line);
     for (final match in _spelled.allMatches(text)) {
       if (!_isAmount(text, match)) continue;
-      final words = _unread(text, match);
-      if (words == null) continue;
+      final unread = _unread(text, match);
+      if (unread == null) continue;
       final name = match.group(2)!.toLowerCase();
       final code = _majors[name] ?? _minors[name]!.first;
-      return (words: words, currency: code.toUpperCase());
+      return (
+        word: unread.word,
+        words: unread.words,
+        currency: code.toUpperCase(),
+      );
     }
     final bare = _bareUnread.firstMatch(text);
     if (bare == null || !NumberWords.startsWithScale(bare.group(2)!)) {
@@ -307,7 +316,7 @@ class Phrases {
     return _numberRun.hasMatch(words) ||
             _headingWords.contains(bare.group(1)!.toLowerCase())
         ? null
-        : (words: words, currency: null);
+        : (word: bare.group(1)!, words: words, currency: null);
   }
 
   static final RegExp _scaledFigure = _spokenPattern('\\d\\s*(?:$_scale)$_end');
@@ -383,10 +392,10 @@ class Phrases {
   );
 
   /// [text] with its spoken amounts written as ordinary ones, '15 dollars and
-  /// 20 cents' as '15.2 usd', or null where it holds none. With
-  /// [plainCurrency], a plain number has a currency, which a scaled amount
-  /// converted as '2 lakh in usd' is left in.
-  static String? spoken(String source, {bool plainCurrency = false}) {
+  /// 20 cents' as '15.2 usd', or null where it holds none. A scaled amount
+  /// converted as '2 lakh in usd' is in rupees, the only currency counted in
+  /// lakh and crore.
+  static String? spoken(String source) {
     final text = _decomposed(source);
     var written = text.replaceAllMapped(_spelled, (m) {
       final read = _spelledValue(text, m);
@@ -416,7 +425,7 @@ class Phrases {
       }
       final scale = _scales[m.group(2)!.toLowerCase()]!;
       final amount = double.parse(m.group(1)!) * scale;
-      return plainCurrency ? '$amount in $target' : '$amount inr in $target';
+      return '$amount inr in $target';
     });
     written = written.replaceAllMapped(_compoundAmount, (m) {
       final code = _majors[m.group(2)!.toLowerCase()]!;

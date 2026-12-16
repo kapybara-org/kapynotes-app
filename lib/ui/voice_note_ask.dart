@@ -44,7 +44,7 @@ class VoiceAskActions {
   /// The note is hidden, so Kapy AI won't read it and questions are off.
   final bool hidden;
 
-  /// Settings › Voice & AI, where an account of the person's own is added.
+  /// Settings › Kapy AI, where an account of the person's own is added.
   final VoidCallback onManageAccounts;
 
   /// Settings › Account & sync. Null in a build with nobody to sign in as.

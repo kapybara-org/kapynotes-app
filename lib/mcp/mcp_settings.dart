@@ -251,6 +251,14 @@ class McpSettings {
         () => prefs.numberSystem,
         (system) => prefs.numberSystem = system,
       ),
+      McpSetting(
+        id: 'currency',
+        title: 'Currency',
+        place: 'General',
+        row: 'currency-setting',
+        read: () =>
+            prefs.currency ?? 'Match my region (${prefs.regionCurrency})',
+      ),
       if (desktop)
         _toggle(
           'keep_window_on_top',
