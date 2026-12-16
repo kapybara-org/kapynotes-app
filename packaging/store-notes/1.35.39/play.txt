@@ -1,0 +1,8 @@
+Sign out any one of your other devices.
+
+- In Settings › Account & sync › Devices, sign out another device, and choose to remove your notes from it.
+- On a new day, widgets and quick actions carry on your last note.
+- Notes without a title show their first line.
+- Lakh and crore count as rupees on their own.
+- A number worked out from a value you named, like x * 2, isn’t added to the Total again.
+- Settings confirmations are a small card, not full screen.
