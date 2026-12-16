@@ -318,6 +318,45 @@ void main() {
     source.dispose();
   });
 
+  test('a device whose notes were removed forgets its accounts, what they '
+      'showed and its choices, and reads none of them again', () async {
+    final store = MemoryLocalStore();
+    final source = fakeSource(
+      keychain: keychain,
+      store: store,
+      device: apple,
+      readers: {googleAccount().key: google, outlookAccount.key: outlook},
+      now: () => now,
+    );
+    await source.setDeviceCalendars(true);
+    source.prefs.meetingStartReminders = true;
+    source.open();
+    await source.refresh();
+    expect(source.eventsBetween(today, tomorrow), isNotEmpty);
+    final reads = (google.eventReads, outlook.eventReads, keychain.reads);
+    var told = 0;
+    source.prefs.addListener(() => told++);
+
+    store.data.remove(CalendarPrefs.storeKey);
+    keychain.entries.remove(CalendarTokenStore.entry);
+    source.forgetAccounts();
+
+    expect(told, 1, reason: 'the meeting reminders follow the switch off');
+    expect(source.accounts, isEmpty);
+    expect(source.calendarsOf(googleAccount()), isEmpty);
+    expect(source.deviceCalendars, isEmpty);
+    expect(source.eventsBetween(today, tomorrow), isEmpty);
+    expect(source.prefs.meetingStartReminders, isFalse);
+    expect(source.prefs.deviceCalendarsOn, isFalse);
+
+    await source.refresh();
+    expect(source.accounts, isEmpty);
+    expect(source.eventsBetween(today, tomorrow), isEmpty);
+    expect((google.eventReads, outlook.eventReads, keychain.reads), reads);
+    source.close();
+    source.dispose();
+  });
+
   test('Apple Calendar asks macOS the first time, and stays off when '
       'refused', () async {
     apple = FakeDeviceCalendar(grant: false);

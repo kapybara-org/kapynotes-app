@@ -161,6 +161,9 @@ class CalendarTokenStore {
     );
   }
 
+  /// Forgets the accounts read, once something else has deleted [entry].
+  void forgetRead() => _accounts = [];
+
   /// Forgets [key] and its tokens.
   Future<void> remove(String key) async {
     final accounts = [...await read()]

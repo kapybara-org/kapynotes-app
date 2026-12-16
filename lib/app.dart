@@ -651,6 +651,7 @@ class _KapyNotesAppState extends State<KapyNotesApp>
       ?..newChat()
       ..forgetMediaWords();
     _mcp?.forgetAccount();
+    _calendars.forgetAccounts();
     PaintingBinding.instance.imageCache
       ..clear()
       ..clearLiveImages();

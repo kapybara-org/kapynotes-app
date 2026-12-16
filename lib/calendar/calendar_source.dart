@@ -473,6 +473,20 @@ class CalendarSource extends ChangeNotifier {
     }
   }
 
+  /// For a device whose notes were removed, which took the accounts' tokens
+  /// from the keychain and this device's calendar choices from the store
+  /// with them: the accounts and all that was read through them go, and so
+  /// do the device's own calendars, off again as before they were turned on.
+  void forgetAccounts() {
+    _accounts = const [];
+    _tokens.forgetRead();
+    _readers.clear();
+    _problems.clear();
+    _calendars.clear();
+    _events.clear();
+    prefs.forgotten();
+  }
+
   /// Turns the device's own calendars on, asking the system the first time,
   /// or off. Turning them off only hides them here; the system keeps its
   /// answer.
