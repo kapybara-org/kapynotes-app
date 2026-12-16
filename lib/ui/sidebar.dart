@@ -959,14 +959,14 @@ extension on Sidebar {
           ? null
           : NoteDragData(
               noteId: note.id,
-              title: note.title,
+              title: note.name,
               together: [for (final each in _picked()) each.id],
               fileable: fileable,
             );
     }
     final fileable = [if (_files(note)) note.id];
     if (onOpenToSide == null && fileable.isEmpty) return null;
-    return NoteDragData(noteId: note.id, title: note.title, fileable: fileable);
+    return NoteDragData(noteId: note.id, title: note.name, fileable: fileable);
   }
 
   /// The menu a right click or long press on a row opens while notes are
@@ -4446,7 +4446,7 @@ class _NoteRowState extends State<NoteRow> {
       showKapyMenuSheet(
         context,
         menu,
-        title: widget.note.title,
+        title: widget.note.name,
         key: _actionKey,
       );
 
@@ -4654,7 +4654,6 @@ class _NoteRowState extends State<NoteRow> {
       ),
       NoteRowStyle.filed => TreeNoteFace(
         note: note,
-        line: glance.line,
         inset: widget.inset,
         selected: widget.selected,
         hovering: lit,
@@ -4662,7 +4661,6 @@ class _NoteRowState extends State<NoteRow> {
       ),
       NoteRowStyle.phoneFiled => PhoneTreeNoteFace(
         note: note,
-        line: glance.line,
         inset: widget.inset,
         date: date,
         selected: selected,

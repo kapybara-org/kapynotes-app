@@ -219,6 +219,93 @@ void main() {
     expect(find.text('Ask AI'), findsNothing);
   });
 
+  // KAP-893: a note nobody named is called by its first line, so two of them
+  // never make two rows that read alike.
+  group('notes nobody named', () {
+    var clock = DateTime(2026, 12, 16, 9, 40);
+
+    Future<void> setUpUntitled(WidgetTester tester) async {
+      await setUpNotes(tester);
+      notes = NotesStore(_MemoryStore(), now: () => clock);
+      await notes.load();
+    }
+
+    Note untitled(String below, {required DateTime at}) {
+      clock = at;
+      return notes.create(body: '${Note.untitled}\n$below');
+    }
+
+    Finder under(String title, String words) => find.descendant(
+      of: row(title),
+      matching: find.textContaining(words, findRichText: true),
+    );
+
+    testWidgets('a note is named by its first line of words, and an empty '
+        'one is New Note', (tester) async {
+      await setUpUntitled(tester);
+      final groceries = untitled(
+        '## Groceries for Sunday\nmilk',
+        at: DateTime(2026, 12, 16, 9, 1),
+      );
+      final blank = untitled('', at: DateTime(2026, 12, 16, 9, 2));
+      await pumpMenu(tester, recentIds: [groceries.id, blank.id]);
+
+      expect(row('Groceries for Sunday'), findsOneWidget);
+      expect(row(Note.untitled), findsOneWidget);
+      expect(under('Groceries for Sunday', 'milk'), findsNothing);
+    });
+
+    testWidgets('notes with one name say what is under it', (tester) async {
+      await setUpUntitled(tester);
+      final lease = untitled(
+        'Call Arjun\nabout the lease',
+        at: DateTime(2026, 12, 16, 9, 1),
+      );
+      final van = untitled(
+        'Call Arjun\nabout the van',
+        at: DateTime(2026, 12, 16, 9, 1),
+      );
+      final other = untitled('Pay rent', at: DateTime(2026, 12, 16, 9, 1));
+      await pumpMenu(tester, recentIds: [lease.id, van.id, other.id]);
+
+      expect(row('Call Arjun'), findsNWidgets(2));
+      expect(under('Call Arjun', 'about the lease'), findsOneWidget);
+      expect(under('Call Arjun', 'about the van'), findsOneWidget);
+      expect(under('Pay rent', 'Edited'), findsNothing);
+    });
+
+    testWidgets('notes alike under their name too say when each was '
+        'edited', (tester) async {
+      await setUpUntitled(tester);
+      final first = untitled('Call Arjun', at: DateTime(2026, 12, 16, 9, 1));
+      final second = untitled('Call Arjun', at: DateTime(2026, 12, 16, 9, 7));
+      final third = untitled(
+        'Call Arjun\nabout the van',
+        at: DateTime(2026, 12, 16, 9, 7),
+      );
+      clock = DateTime(2026, 12, 16, 9, 40);
+      await pumpMenu(tester, recentIds: [first.id, second.id, third.id]);
+
+      expect(row('Call Arjun'), findsNWidgets(3));
+      expect(under('Call Arjun', 'Edited today, 9:01'), findsOneWidget);
+      expect(under('Call Arjun', 'Edited today, 9:07'), findsNWidgets(2));
+    });
+
+    testWidgets('notes with one name found by typing are told apart', (
+      tester,
+    ) async {
+      await setUpUntitled(tester);
+      untitled('Call Arjun\nabout the lease', at: DateTime(2026, 12, 16, 9, 1));
+      untitled('Call Arjun\nabout the van', at: DateTime(2026, 12, 16, 9, 1));
+      await pumpMenu(tester);
+      await type(tester, 'arjun');
+
+      expect(row('Call Arjun'), findsNWidgets(2));
+      expect(under('Call Arjun', 'about the lease'), findsOneWidget);
+      expect(under('Call Arjun', 'about the van'), findsOneWidget);
+    });
+  });
+
   testWidgets('in Tasks, New note has no key, because there the key adds a '
       'task', (tester) async {
     await setUpNotes(tester);
