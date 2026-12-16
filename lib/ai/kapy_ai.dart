@@ -612,6 +612,7 @@ class KapyMessage {
     required this.at,
     this.read = const [],
     this.matching = 0,
+    this.latest = 0,
     this.model,
     this.readTo,
     this.leftOut = const [],
@@ -629,6 +630,10 @@ class KapyMessage {
   /// For an answer: the notes it read ("Read 3 of the 7 matching notes").
   final List<KapyNoteRef> read;
   final int matching;
+
+  /// For an answer: how many of [read] are the person's recent notes rather
+  /// than ones that match ("Read 2 matching notes and your 6 latest").
+  final int latest;
 
   /// For an answer: what wrote it, for its source line.
   final KapyModel? model;
@@ -665,6 +670,7 @@ class KapyMessage {
     at: at,
     read: read,
     matching: matching,
+    latest: latest,
     model: model,
     readTo: readTo,
     leftOut: leftOut,

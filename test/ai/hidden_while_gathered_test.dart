@@ -30,6 +30,7 @@ class _HiddenWhileGathered implements NoteMediaReader {
     required NotesStore store,
     required RetrievalBudget budget,
     required bool pictures,
+    Set<String> wordsOnly = const {},
   }) async {
     store.hide('open');
     return GatheredMedia(
@@ -57,7 +58,7 @@ void main() {
     AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
     addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
     final store = MemoryStore()
-      ..data['kapyAi.v1'] = {'cloudMediaConsent': true};
+      ..data['kapyAi.v1'] = {'cloudLatestConsent': true};
     final web = <http.Request>[];
     final notes = await notesWith([
       noteJson('open', 'Lisbon trip\nflights on Friday'),

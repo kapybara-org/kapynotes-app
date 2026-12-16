@@ -125,13 +125,15 @@ void main() {
             MaterialApp(
               theme: KapyTheme.light(),
               home: Scaffold(
-                body: SizedBox(
-                  width: 360,
-                  child: KapyAiNotice(
-                    kapyAi: ai,
-                    pending: pending,
-                    onPickAnother: () {},
-                    onManageAccounts: () {},
+                body: SingleChildScrollView(
+                  child: SizedBox(
+                    width: 360,
+                    child: KapyAiNotice(
+                      kapyAi: ai,
+                      pending: pending,
+                      onPickAnother: () {},
+                      onManageAccounts: () {},
+                    ),
                   ),
                 ),
               ),
