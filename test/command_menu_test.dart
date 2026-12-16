@@ -310,6 +310,19 @@ void main() {
       expect(under('Call Arjun', 'about the lease'), findsOneWidget);
       expect(under('Call Arjun', 'about the van'), findsOneWidget);
     });
+
+    testWidgets("the open note's time calls it by its name", (tester) async {
+      await setUpUntitled(tester);
+      final note = untitled(
+        'Dentist on Friday',
+        at: DateTime(2026, 12, 16, 9, 1),
+      );
+      await pumpMenu(tester, timeNote: (note: note, action: 'Remind me…'));
+      await type(tester, 'remind');
+
+      expect(under('Remind me…', 'Dentist on Friday'), findsOneWidget);
+      expect(under('Remind me…', Note.untitled), findsNothing);
+    });
   });
 
   testWidgets('in Tasks, New note has no key, because there the key adds a '

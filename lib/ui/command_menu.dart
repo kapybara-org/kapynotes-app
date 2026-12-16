@@ -815,7 +815,7 @@ class _CommandMenuState extends State<CommandMenu> {
         _Line.row(
           icon: ReminderIcons.bell,
           title: timeNote.action,
-          trailing: timeNote.note.title,
+          trailing: timeNote.note.name,
           choice: NoteTimeChoice(timeNote.note),
         ),
     ];
