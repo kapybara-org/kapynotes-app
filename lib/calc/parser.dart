@@ -112,6 +112,16 @@ const Map<String, double> numberScaleNames = {
   'crores': 1e7,
 };
 
+/// The scales only rupees are counted in.
+const Set<String> rupeeScaleNames = {
+  'lakh',
+  'lakhs',
+  'lac',
+  'lacs',
+  'crore',
+  'crores',
+};
+
 const Set<String> functionNames = {
   'sqrt',
   'root',
@@ -856,12 +866,18 @@ class Parser {
         continue;
       }
       if (_currentIsBuiltIn) {
-        final scale = numberScaleNames[_current.text.toLowerCase()];
+        final word = _current.text.toLowerCase();
+        final scale = numberScaleNames[word];
         if (scale != null) {
           _advance();
-          node = node is NumberNode
-              ? NumberNode(node.value * scale)
-              : BinaryNode('*', node, NumberNode(scale));
+          final rupees = rupeeScaleNames.contains(word);
+          node = switch (node) {
+            RupeeScaledNode() => RupeeScaledNode(node.value * scale),
+            NumberNode() when rupees => RupeeScaledNode(node.value * scale),
+            NumberNode() => NumberNode(node.value * scale),
+            _ when rupees => BinaryNode('*', node, RupeeScaledNode(scale)),
+            _ => BinaryNode('*', node, NumberNode(scale)),
+          };
           continue;
         }
       }

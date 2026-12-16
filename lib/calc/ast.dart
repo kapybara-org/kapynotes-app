@@ -13,6 +13,12 @@ class NumberNode extends Node {
   const NumberNode(this.value, [this.decimals = 0]);
 }
 
+/// A number scaled by lakh or crore, as `1.5 crore` is: only rupees are
+/// counted in them.
+class RupeeScaledNode extends NumberNode {
+  const RupeeScaledNode(super.value);
+}
+
 /// A bare name: a variable, a running aggregate, a constant, or a unit used
 /// on its own (`km` alone means one kilometre, which makes `100 / 2 km` work).
 class IdentifierNode extends Node {

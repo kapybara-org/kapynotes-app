@@ -479,7 +479,8 @@ class CalcEngine {
   /// crore, as `1.5 crore` and `salary = 12 lakh` do (KAP-889): those count
   /// only rupees, so the line's answer is rupees, and so is the name it
   /// gives it, which makes `salary / 12` rupees too. Done while the line is
-  /// traced, so a line read again gives its name rupees again.
+  /// traced, so a line read again gives its name rupees again. One lakh
+  /// amount divided by another, as `2 lakh / 1 lakh` is, is a plain ratio.
   _EvaluatedLine _inRupees(
     _EvaluatedLine evaluated,
     String line,
@@ -490,7 +491,7 @@ class CalcEngine {
     if (evaluated.result.value case NumberValue(
       :final value,
       :final decimals,
-    ) when _inLakhs(line, scope)) {
+    ) when _inLakhs(line, scope) && !_isRatio(evaluated.node)) {
       final amount = QuantityValue(value, rupees, decimals);
       if (evaluated.node case AssignNode(:final name)) scope[name] = amount;
       return evaluated.valued(amount);
@@ -505,18 +506,51 @@ class CalcEngine {
       Lexer(line).tokenize().any(
         (token) =>
             token.type == TokenType.identifier &&
-            _rupeeScales.contains(token.text.toLowerCase()) &&
+            rupeeScaleNames.contains(token.text.toLowerCase()) &&
             !scope.defines(token.text),
       );
 
-  static const _rupeeScales = {
-    'lakh',
-    'lakhs',
-    'lac',
-    'lacs',
-    'crore',
-    'crores',
+  /// Whether [node] divides its lakh and crore amounts away, as
+  /// `2 lakh / 1 lakh` and `50000 / 1 lakh * 100` do.
+  static bool _isRatio(Node? node) => switch (_rupeePower(node)) {
+    final power? => power < 1,
+    null => false,
   };
+
+  /// How many times [node] multiplies by an amount in lakh or crore, less
+  /// the times it divides by one, or null where it has none.
+  static int? _rupeePower(Node? node) {
+    int? either(int? a, int? b) => a == null ? b : (b == null || a > b ? a : b);
+    return switch (node) {
+      RupeeScaledNode() => 1,
+      BinaryNode(op: '*', :final left, :final right) => switch ((
+        _rupeePower(left),
+        _rupeePower(right),
+      )) {
+        (null, null) => null,
+        (final a, final b) => (a ?? 0) + (b ?? 0),
+      },
+      BinaryNode(op: '/', :final left, :final right) => switch ((
+        _rupeePower(left),
+        _rupeePower(right),
+      )) {
+        (null, null) => null,
+        (final a, final b) => (a ?? 0) - (b ?? 0),
+      },
+      BinaryNode(:final left, :final right) => either(
+        _rupeePower(left),
+        _rupeePower(right),
+      ),
+      UnaryNode(:final operand) ||
+      PercentNode(:final operand) => _rupeePower(operand),
+      AssignNode(:final value) ||
+      ConvertNode(:final value) ||
+      FormatNode(:final value) => _rupeePower(value),
+      QuantityNode(:final magnitude) => _rupeePower(magnitude),
+      CallNode(:final args) => args.map(_rupeePower).fold(null, either),
+      _ => null,
+    };
+  }
 
   /// Whether [line] scales a number with a word, as `1.5 crore` and
   /// `5 lakh INR` do, or writes its amount in words, as `ten thousand

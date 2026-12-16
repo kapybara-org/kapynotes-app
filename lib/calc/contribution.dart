@@ -105,12 +105,9 @@ class Contribution {
         name != null &&
         expression != null &&
         !_names(expression).contains(name);
-    final operands = switch (expression) {
-      BinaryNode(op: '*' || '/') when value is QuantityValue => _names(
-        expression,
-      ),
-      _ => const <String>[],
-    };
+    final operands = value is QuantityValue && expression != null
+        ? _products(expression)
+        : const <String>[];
 
     Contribution claim({CalcValue? amount, String? skipped}) => Contribution(
       amount: amount,
@@ -157,6 +154,17 @@ class Contribution {
     FormatNode() => _names(node.value),
     AsPercentOfNode() => [..._names(node.part), ..._names(node.whole)],
     SolvePercentNode() => [..._names(node.rate), ..._names(node.result)],
+  };
+
+  /// The names [node] multiplies or divides by, in a product or in each
+  /// product of a sum: `guests` and `kids` in `$30 * guests + $10 * kids`.
+  static List<String> _products(Node node) => switch (node) {
+    BinaryNode(op: '+' || '-') => [
+      ..._products(node.left),
+      ..._products(node.right),
+    ],
+    BinaryNode(op: '*' || '/') => _names(node),
+    _ => const [],
   };
 
   /// [names] as a reader says them: `rent`, `rent and food`, `rent, food

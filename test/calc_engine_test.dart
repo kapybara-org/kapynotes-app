@@ -1197,6 +1197,13 @@ void main() {
         '380.00 USD',
       );
       expect(
+        read(
+          'guests = 12\nkids = 3\ncost = \$30 * guests + \$10 * kids',
+        ).totalText,
+        '390.00 USD',
+        reason: 'a sum of products of money and counts is money',
+      );
+      expect(
         read('x = 4\nx * 2\n\$10').totalText,
         '14.00 USD',
         reason: 'x * 2 is no money, so x = 4 is an amount of its own',
@@ -1540,6 +1547,19 @@ void main() {
         '2,500.00 USD',
         reason: 'a conversion is in the currency it asks for',
       );
+    });
+
+    test('one lakh or crore amount divided by another is a plain ratio', () {
+      final engine = inr();
+      String? text(String line) =>
+          engine.evaluateDocumentWithSummary(line).results[0]?.text;
+      expect(text('ratio = 2 lakh / 1 lakh'), '2');
+      expect(text('1 crore / 50 lakh'), '2');
+      expect(text('50000 / 1 lakh * 100'), '50');
+      expect(text('(3 lakh + 1 lakh) / 2 lakh'), '2');
+      expect(text('2 lakh / 4'), '50,000.00 INR');
+      expect(text('2 lakh * 3'), '600,000.00 INR');
+      expect(text('2 lakh + 50000'), '250,000.00 INR');
     });
 
     // KAP-889: a plain amount in lakh or crore is rupees wherever a plain
