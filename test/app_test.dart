@@ -3921,6 +3921,102 @@ void main() {
     expect(notesToggleWithLabel('Show notes'), findsOneWidget);
   });
 
+  // KAP-889: Sanjay's note on a fresh profile set to English (US). A plain
+  // number is in the default currency, which India's time zone makes rupees
+  // on a computer that says US, and which Settings › Currency can pick.
+  group('a note of rupees on a device set to the US', () {
+    const sanjay =
+        'Rupees\n5 lakh rupees\ntwo thousand rupees\n20% of 300\nx = 4\n'
+        'x * 2\n3 pm';
+
+    String total(WidgetTester tester) => tester
+        .widget<Text>(find.byKey(const ValueKey('note-total')))
+        .textSpan!
+        .toPlainText()
+        .replaceAll('\u00A0', ' ');
+
+    Future<void> pumpAt(WidgetTester tester, Duration offset) async {
+      store.data['rates.v1'] = RateSnapshot(
+        base: 'USD',
+        date: '15 Dec 2026',
+        fetchedAt: DateTime(2026, 12, 15, 12),
+        rates: const {'INR': 92.06, 'EUR': 0.86},
+        provider: RateProvider.frankfurter,
+      ).toJson();
+      prefs = LayoutPrefs(
+        store,
+        locale: () => const Locale('en', 'US'),
+        region: () async => 'US',
+        utcOffset: () => offset,
+      );
+      await pumpApp(tester);
+      await tester.tap(emptyStateNewNote());
+      await tester.pumpAndSettle();
+      await tester.enterNote(sanjay);
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('totals in rupees in India\'s time zone', (tester) async {
+      await pumpAt(tester, const Duration(hours: 5, minutes: 30));
+      expect(prefs.defaultCurrency, 'INR');
+      expect(total(tester), 'Total: 502,068.00 INR');
+    });
+
+    testWidgets('totals in dollars elsewhere, until Currency is set to '
+        'rupees', (tester) async {
+      await pumpAt(tester, const Duration(hours: -5));
+      expect(prefs.defaultCurrency, 'USD');
+      expect(total(tester), 'Total: 5,520.97 USD');
+
+      await openSettings(tester, section: SettingsSection.general);
+      final button = find.byKey(const ValueKey('currency-button'));
+      await tester.ensureVisible(button);
+      expect(
+        find.descendant(
+          of: button,
+          matching: find.text('Match my region (USD)'),
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('currency-option-EUR')), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('currency-option-EUR')),
+          matching: find.text('EUR €'),
+        ),
+        findsOneWidget,
+      );
+      final search = find.byKey(const ValueKey('currency-search'));
+      await tester.enterText(search, 'inr');
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('currency-option-EUR')), findsNothing);
+      expect(find.byKey(const ValueKey('currency-option-INR')), findsOneWidget);
+      await tester.enterText(search, 'rupee');
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('currency-option-EUR')), findsNothing);
+      expect(find.text('INR ₹'), findsOneWidget);
+      await tester.enterText(search, 'yen');
+      await tester.pumpAndSettle();
+      expect(find.text('No matching currencies'), findsOneWidget);
+      await tester.enterText(search, 'rupee');
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('currency-option-INR')));
+      await tester.pumpAndSettle();
+      expect(prefs.currency, 'INR');
+      expect(store.data['currency.v1'], 'INR');
+      expect(
+        find.descendant(of: button, matching: find.text('INR')),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.byKey(const ValueKey('settings-done')));
+      await tester.pumpAndSettle();
+      expect(total(tester), 'Total: 502,068.00 INR');
+    });
+  });
+
   testWidgets('types into a note, calculates, and derives its title', (
     tester,
   ) async {
@@ -5236,6 +5332,57 @@ void main() {
     await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
     await tester.pumpAndSettle();
     expect(shortcuts.bindingFor(ShortcutAction.importNotes), isNotNull);
+  });
+
+  // KAP-887: Shortcuts' own search finds a shortcut by what its row shows,
+  // so Not set lists every shortcut with no keys.
+  testWidgets('Shortcuts\' search lists every shortcut that says Not set', (
+    tester,
+  ) async {
+    await pumpApp(tester, size: LayoutPrefs.defaultWindowSize);
+    await openSettings(tester, section: SettingsSection.shortcuts);
+    final unset = [
+      for (final action in ShortcutAction.values)
+        if (shortcuts.bindingFor(action) == null &&
+            find
+                .byKey(ValueKey('shortcut-row-${action.name}'))
+                .evaluate()
+                .isNotEmpty)
+          action,
+    ];
+    expect(
+      unset,
+      containsAll([ShortcutAction.importNotes, ShortcutAction.exportNote]),
+    );
+    for (final query in ['Not set', 'not set', 'set', 'Not']) {
+      await tester.enterText(
+        find.byKey(const ValueKey('shortcut-filter')),
+        query,
+      );
+      await tester.pumpAndSettle();
+      for (final action in unset) {
+        expect(
+          find.byKey(ValueKey('shortcut-row-${action.name}')),
+          findsOneWidget,
+          reason: '$query: ${action.name}',
+        );
+      }
+      expect(
+        find.textContaining('No shortcut is called'),
+        findsNothing,
+        reason: query,
+      );
+    }
+    await tester.enterText(
+      find.byKey(const ValueKey('shortcut-filter')),
+      'Not set',
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('shortcut-row-toggleResults')),
+      findsNothing,
+      reason: 'a shortcut with keys is not Not set',
+    );
   });
 
   testWidgets('a shortcut can be removed, and then answers nothing', (
@@ -21404,6 +21551,42 @@ void main() {
         },
       );
     }
+  }
+
+  // KAP-887: the mark on an amount the note can't read has nothing to copy,
+  // so a click or a tap on it names the word it couldn't read instead.
+  for (final (platform, size) in [
+    (TargetPlatform.linux, const Size(1100, 760)),
+    (TargetPlatform.iOS, const Size(393, 852)),
+  ]) {
+    testWidgets('on ${platform.name}, the ? on an amount it can\'t read copies '
+        'nothing and names the word', (tester) async {
+      AppPlatform.debugTargetPlatformOverride = platform;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      final copied = <String>[];
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'Clipboard.setData') {
+          copied.add((call.arguments as Map)['text'] as String);
+        }
+        return null;
+      });
+      addTearDown(
+        () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+      );
+      await notes.load();
+      notes.create(body: 'Costs\nblah thousand');
+      await pumpApp(tester, size: size);
+      final mark = find.widgetWithText(ResultChip, '?');
+      expect(mark, findsOneWidget);
+      await tester.tap(mark);
+      await tester.pump();
+      expect(copied, isEmpty);
+      expect(find.text('Can’t read “blah” as a number'), findsOneWidget);
+      expect(find.textContaining('Copied'), findsNothing);
+      await tester.pump(const Duration(seconds: 10));
+      await tester.pumpAndSettle();
+    });
   }
 
   for (final platform in [TargetPlatform.iOS, TargetPlatform.android]) {

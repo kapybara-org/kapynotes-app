@@ -139,6 +139,7 @@ class LayoutPrefs extends ChangeNotifier {
   static const String _autoTitlesKey = 'autoTitles.v1';
   static const String _markdownKey = 'markdownInNotes.v1';
   static const String _numberSystemKey = 'numberSystem.v1';
+  static const String _currencyKey = 'currency.v1';
   static const String _writingFontKey = 'writingFont.v1';
   static const String _editorTextScaleKey = 'editorTextScale.v1';
   static const String _transparencyKey = 'transparencyEnabled.v1';
@@ -181,6 +182,7 @@ class LayoutPrefs extends ChangeNotifier {
   /// The country the device is set to, asked of the platform once per launch.
   /// Injectable for the same reason as [_locale].
   final Future<String?> Function() _readRegion;
+  final Duration Function() _utcOffset;
 
   /// That answer, once it has arrived. Null until then, and on any platform
   /// that will not name one — both of which read as "fall back to the
@@ -211,6 +213,7 @@ class LayoutPrefs extends ChangeNotifier {
   bool _autoTitlesEnabled = autoTitlesByDefault;
   bool _markdownEnabled = true;
   NumberSystem _numberSystem = NumberSystem.auto;
+  String? _currency;
   WritingFont _writingFont = WritingFont.clean;
   double _editorTextScale = defaultEditorTextScale;
   final ValueNotifier<AppearanceMode> _appearance = ValueNotifier(
@@ -252,8 +255,16 @@ class LayoutPrefs extends ChangeNotifier {
     this._store, {
     Locale Function()? locale,
     Future<String?> Function()? region,
+    Duration Function()? utcOffset,
   }) : _locale = locale ?? (() => PlatformDispatcher.instance.locale),
-       _readRegion = region ?? SystemRegion.read;
+       _readRegion = region ?? SystemRegion.read,
+       _utcOffset =
+           utcOffset ?? debugUtcOffset ?? (() => DateTime.now().timeZoneOffset);
+
+  /// The device's offset from UTC for every [LayoutPrefs] made without one,
+  /// so that a test reads the same default currency in any time zone.
+  @visibleForTesting
+  static Duration Function()? debugUtcOffset;
 
   bool get resultsVisible => _resultsVisible;
   double get sidebarWidth => _sidebarWidth;
@@ -491,11 +502,47 @@ class LayoutPrefs extends ChangeNotifier {
   DigitGrouping get digitGrouping =>
       _numberSystem.resolve(_locale(), region: _region);
 
-  /// The currency a plain number is in, an ISO 4217 code: the device
-  /// region's, as [digitGrouping] reads it, so INR in India. US dollars,
-  /// which the rates are quoted in, where the device names no region.
-  String get defaultCurrency =>
-      currencyForRegion(_region ?? _locale().countryCode) ?? 'USD';
+  /// The currency a plain number is in, an ISO 4217 code: the one picked
+  /// in Settings, else [regionCurrency].
+  String get defaultCurrency => _currency ?? regionCurrency;
+
+  /// The currency picked in Settings, or null to match the region.
+  String? get currency => _currency;
+
+  set currency(String? value) {
+    final code = _currencyCode(value);
+    if (code == _currency) return;
+    _currency = code;
+    // As the time zone does, an empty value stands for matching the region.
+    _store.putNow(_currencyKey, code ?? '');
+    notifyListeners();
+  }
+
+  /// The device region's currency, as [digitGrouping] reads the region, so
+  /// INR in India. A computer set up as English (US), as a new Linux or
+  /// Windows profile is, says US wherever it is: in India's time zone, the
+  /// one place at +05:30 apart from Sri Lanka, that reads as rupees. US
+  /// dollars, which the rates are quoted in, where nothing names a currency.
+  String get regionCurrency {
+    final region = _region ?? _locale().countryCode;
+    final named = currencyForRegion(region);
+    if ((named == null || region?.toUpperCase() == 'US') && _inIndia) {
+      return 'INR';
+    }
+    return named ?? 'USD';
+  }
+
+  /// Whether the time zone dates are in is India's: the one picked in
+  /// Settings, else the device's offset.
+  bool get _inIndia => switch (_timeZoneId) {
+    final String id => id == 'Asia/Kolkata' || id == 'Asia/Calcutta',
+    null => _utcOffset() == const Duration(hours: 5, minutes: 30),
+  };
+
+  static String? _currencyCode(String? value) {
+    final code = value?.trim().toUpperCase();
+    return code != null && RegExp(r'^[A-Z]{3}$').hasMatch(code) ? code : null;
+  }
 
   /// The sample the settings dialog shows beside [system], resolved against
   /// the same device results are formatted for: 12,34,567 or 1,234,567.
@@ -553,6 +600,7 @@ class LayoutPrefs extends ChangeNotifier {
         _store.read<bool>(_autoTitlesKey) ?? autoTitlesByDefault;
     _markdownEnabled = _store.read<bool>(_markdownKey) ?? true;
     _numberSystem = _readNumberSystem();
+    _currency = _currencyCode(_store.read<String>(_currencyKey));
     _writingFont = _readWritingFont();
     _editorTextScale = _normalizeEditorTextScale(
       _readDouble(_editorTextScaleKey) ?? defaultEditorTextScale,

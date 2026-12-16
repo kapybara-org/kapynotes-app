@@ -12,6 +12,7 @@ import '../ai/kapy_memory.dart';
 import '../audio/live_text.dart';
 import '../audio/noise_removals.dart';
 import '../calc/format.dart';
+import '../calc/unit_registry.dart';
 import '../core/appearance.dart';
 import '../core/desktop_integration.dart';
 import '../core/device_memory.dart';
@@ -284,7 +285,7 @@ class SettingsDialog extends StatefulWidget {
   /// thing. Null starts where settings always starts.
   final SettingsSection? section;
 
-  /// Kapy AI's chats, models and accounts, for its two groups in Voice & AI.
+  /// Kapy AI's chats, models and accounts, for its two groups in Kapy AI.
   /// Null, or the feature not built in, leaves both out.
   final KapyAi? kapyAi;
 

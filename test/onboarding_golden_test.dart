@@ -26,14 +26,11 @@ void main() {
   ];
 
   Future<void> forward(WidgetTester tester) async {
-    final quiet = [
-      find.byKey(const ValueKey('onboarding-no-account')),
-      find.byKey(const ValueKey('onboarding-not-now')),
-    ].where((finder) => finder.evaluate().isNotEmpty);
+    final quiet = find.byKey(const ValueKey('onboarding-not-now'));
     await tester.tap(
-      quiet.isEmpty
+      quiet.evaluate().isEmpty
           ? find.byKey(const ValueKey('onboarding-primary'))
-          : quiet.first,
+          : quiet,
     );
     await tester.pumpAndSettle();
   }
@@ -79,7 +76,12 @@ void main() {
             ),
             kapyAi: FakeKapyAi(),
           );
-          for (var at = 0; at < index; at++) {
+          // Sign in leads to the account step; Get started goes on past it.
+          if (step == 'account') {
+            await tester.tap(find.byKey(const ValueKey('onboarding-sign-in')));
+            await tester.pumpAndSettle();
+          }
+          for (var at = 0; at < (index > 1 ? index - 1 : 0); at++) {
             await forward(tester);
           }
           await warmMarks(tester);

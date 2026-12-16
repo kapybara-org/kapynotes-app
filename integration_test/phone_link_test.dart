@@ -132,7 +132,7 @@ void main() {
         brightness,
       );
 
-      await tap(tester, find.byKey(const ValueKey('onboarding-have-account')));
+      await tap(tester, find.byKey(const ValueKey('onboarding-sign-in')));
       expect(find.text('How do you want to sign in?'), findsOneWidget);
       expect(find.text('With your other device'), findsOneWidget);
       expect(find.text('With your email'), findsOneWidget);

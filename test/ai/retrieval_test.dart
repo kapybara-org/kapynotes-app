@@ -510,4 +510,247 @@ void main() {
       expect(result.notes, isEmpty);
     });
   });
+
+  group('with nothing tagged, all the notes', () {
+    Future<NotesStore> notebook() => notesWith([
+      noteJson('today', 'Standup\nShip the beta, then the release notes'),
+      noteJson(
+        'monday',
+        'Plumber\nCall about the leak',
+        updated: testNow.subtract(const Duration(days: 2)),
+      ),
+      noteJson(
+        'secret',
+        'Diary\nNothing to see',
+        updated: testNow.subtract(const Duration(hours: 1)),
+        hidden: true,
+      ),
+      noteJson(
+        'archived',
+        'Recipes\nDal tadka',
+        updated: testNow.subtract(const Duration(days: 4)),
+        archived: true,
+      ),
+      noteJson(
+        'march',
+        'Lisbon\nTram 28',
+        updated: testNow.subtract(const Duration(days: 40)),
+      ),
+      noteJson(
+        'gone',
+        'Deleted\nGone',
+        updated: testNow.subtract(const Duration(minutes: 5)),
+        trashed: true,
+      ),
+    ]);
+
+    Retrieval ask(NotesStore store, String question, {bool hidden = false}) =>
+        retrieve(
+          store: store,
+          question: question,
+          budget: budget,
+          everything: true,
+          hidden: hidden,
+        );
+
+    test('"what am i upto?" reads the last week\'s notes, latest first, and '
+        'none from before it', () async {
+      final result = ask(await notebook(), 'what am i upto?');
+      expect(result.notes.map((note) => note.id), [
+        'today',
+        'monday',
+        'archived',
+      ]);
+      expect(result.recent, isTrue);
+      expect(result.latest, 3);
+      expect(result.matching, 0);
+    });
+
+    test('so does "kya chal raha hai?", with no Hinglish word left to look '
+        'for', () async {
+      final result = ask(await notebook(), 'kya chal raha hai?');
+      expect(result.notes.map((note) => note.id), [
+        'today',
+        'monday',
+        'archived',
+      ]);
+      expect(result.lookedFor, isEmpty);
+    });
+
+    test('a note the question names is read before the recent notes, '
+        'however long they are', () async {
+      final long = List.filled(700, 'standup notes and more words').join(' ');
+      final store = await notesWith([
+        for (var i = 0; i < 8; i++)
+          noteJson(
+            'day$i',
+            'Daily $i\n$long',
+            updated: testNow.subtract(Duration(hours: i + 1)),
+          ),
+        noteJson(
+          'board',
+          'Board meeting\nBudget, hiring, Q1 plan',
+          updated: testNow.subtract(const Duration(days: 20)),
+        ),
+      ]);
+      for (final question in [
+        'board agenda',
+        'What is the board working on?',
+      ]) {
+        final result = ask(store, question);
+        expect(result.notes.first.id, 'board', reason: question);
+        expect(result.matching, 1, reason: question);
+      }
+    });
+
+    test('so does an activity question that names a note, the one it names '
+        'first and then the recent notes', () async {
+      final result = ask(
+        await notebook(),
+        'What am I up to, and what about Lisbon?',
+      );
+      expect(result.notes.map((note) => note.id), [
+        'march',
+        'today',
+        'monday',
+        'archived',
+      ]);
+      expect(result.latest, 3);
+      expect(result.matching, 1);
+    });
+
+    test(
+      'a question whose words no note holds reads the recent notes, still '
+      'saying what it looked for, and never a hidden or deleted one',
+      () async {
+        final result = ask(await notebook(), 'What did the dentist say?');
+        expect(result.notes.map((note) => note.id), [
+          'today',
+          'monday',
+          'archived',
+        ]);
+        expect(result.recent, isTrue);
+        expect(result.lookedFor, ['dentist']);
+      },
+    );
+
+    test('with no note in the last week, the latest notes, so it is never '
+        'empty', () async {
+      final store = await notesWith([
+        noteJson(
+          'old',
+          'Lisbon\nTram 28',
+          updated: testNow.subtract(const Duration(days: 40)),
+        ),
+        noteJson(
+          'older',
+          'Berlin\nU-Bahn',
+          updated: testNow.subtract(const Duration(days: 90)),
+        ),
+      ]);
+      expect(ask(store, 'what am i upto?').notes.map((note) => note.id), [
+        'old',
+        'older',
+      ]);
+    });
+
+    test('a weak match, holding less than half the question\'s words, adds '
+        'the recent notes after it', () async {
+      final result = ask(
+        await notebook(),
+        'What did the dentist say about the leak and the bill?',
+      );
+      expect(result.notes.map((note) => note.id), [
+        'monday',
+        'today',
+        'archived',
+      ]);
+      expect(result.matching, 1);
+      expect(result.latest, 2);
+    });
+
+    test('matches that answer it are read alone', () async {
+      final result = ask(await notebook(), 'When does the plumber come?');
+      expect(result.notes.map((note) => note.id), ['monday']);
+      expect(result.recent, isFalse);
+      expect(result.latest, 0);
+      expect(result.matching, 1);
+    });
+
+    test('Hidden Notes, while open, is read too', () async {
+      final result = ask(
+        await notebook(),
+        'What did the dentist say?',
+        hidden: true,
+      );
+      expect(result.notes.map((note) => note.id).take(2), ['today', 'secret']);
+    });
+
+    test('the recent notes stop at eight, and at the budget', () async {
+      final store = await notesWith([
+        for (var i = 0; i < 12; i++)
+          noteJson(
+            'n$i',
+            'Day $i\nWork',
+            updated: testNow.subtract(Duration(hours: i)),
+          ),
+      ]);
+      expect(ask(store, 'what am i upto?').notes, hasLength(8));
+      expect(
+        retrieve(
+          store: store,
+          question: 'what am i upto?',
+          budget: const RetrievalBudget(
+            notes: 2,
+            chars: 4000,
+            charsPerNote: 2000,
+          ),
+          everything: true,
+        ).notes.map((note) => note.id),
+        ['n0', 'n1'],
+      );
+    });
+
+    test(
+      'without it, as for the coding apps, nothing matching reads nothing',
+      () async {
+        for (final question in [
+          'What did the dentist say?',
+          'what am i upto?',
+        ]) {
+          final result = retrieve(
+            store: await notebook(),
+            question: question,
+            budget: budget,
+          );
+          expect(result.notes, isEmpty, reason: question);
+          expect(result.recent, isFalse, reason: question);
+        }
+      },
+    );
+  });
+
+  test('what asks about lately, and what does not', () {
+    for (final question in [
+      'what am i upto?',
+      'What am I up to?',
+      'What have I been doing?',
+      'catch me up',
+      "What's on my plate?",
+      "what's going on",
+      'What am I working on lately?',
+      'kya chal raha hai',
+      'aajkal kya kar raha hoon',
+    ]) {
+      expect(asksAboutLately(question), isTrue, reason: question);
+    }
+    for (final question in [
+      'What did I decide about the lease?',
+      'When does the plumber come?',
+      'How much is the Lisbon trip so far?',
+      'Setup notes',
+    ]) {
+      expect(asksAboutLately(question), isFalse, reason: question);
+    }
+  });
 }

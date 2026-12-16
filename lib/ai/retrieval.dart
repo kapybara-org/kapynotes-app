@@ -25,7 +25,22 @@ class Retrieval {
     this.partly = const [],
     this.leftOver = 0,
     this.lookedFor,
+    this.recent = false,
+    this.latestIds = const {},
   });
+
+  /// Whether the question also read the person's recent notes, since it
+  /// asked what they have been doing or its matches were weak or none: it
+  /// then gets the last week's days and the open tasks too.
+  final bool recent;
+
+  /// Which of [notes] are recent notes rather than ones that match. They
+  /// go as their words alone, with none of their pictures, videos or files.
+  final Set<String> latestIds;
+
+  /// How many of [notes] are recent notes rather than ones that match:
+  /// "Read your 8 latest notes", "Read 2 matching notes and your 6 latest".
+  int get latest => latestIds.length;
 
   /// The words a search looked for when no note held them or anything they
   /// mean, empty when the question had none; null when one did.
@@ -139,6 +154,13 @@ const int _maxTitleChars = 200;
 /// same way against it, the recap first. A period is when, so the question's
 /// time words weigh nothing. When none of its words are in the period, every
 /// note of it is as good as another, and the latest are read first.
+///
+/// With [everything], nothing tagged means all the person's notes: a
+/// question about what they have been doing lately ([asksAboutLately])
+/// reads the last week's notes first, and one whose words no note holds
+/// reads their latest notes rather than nothing, still saying what it
+/// looked for. Without it, as for the person's own coding apps, only the
+/// notes that match are read.
 Retrieval retrieve({
   required NotesStore store,
   required String question,
@@ -150,8 +172,12 @@ Retrieval retrieve({
   String Function(Note note)? mediaWords,
   Map<int, String> Function(Note note)? results,
   bool hidden = false,
+  bool everything = false,
 }) {
-  final terms = questionTerms(question);
+  final lately = everything && asksAboutLately(question);
+  final terms = questionTerms(
+    lately ? question.replaceAll(_lately, ' ') : question,
+  );
   String extra(Note? note) =>
       note == null || mediaWords == null ? '' : '\n${mediaWords(note)}';
   if (scope != null) {
@@ -172,15 +198,17 @@ Retrieval retrieve({
   final meanings = [for (final term in terms) _Meaning(term)];
   final scored = <({ReadNote note, int score})>[];
   final sources = <ReadNote, Note>{};
-  var found = false;
+  var held = 0;
   final notes = [
-    ...store.notes,
-    ...store.archivedNotes,
-    if (hidden) ...store.hiddenNotes,
+    for (final note in [
+      ...store.notes,
+      ...store.archivedNotes,
+      if (hidden) ...store.hiddenNotes,
+    ])
+      if (!note.isHidden || hidden) note,
   ];
   for (final note in notes) {
-    if (note.isHidden && !hidden) continue;
-    var score = _score(
+    var (:score, :covered) = _score(
       note.title,
       note.searchText + extra(note),
       terms,
@@ -193,7 +221,7 @@ Retrieval retrieve({
       score += 2;
     }
     if (score == 0) continue;
-    found = true;
+    if (covered > held) held = covered;
     if (now.difference(note.updatedAt) < _recently) score += 1;
     if (note.id == onScreen) score += _onScreenHint;
     final read = _asRead(note);
@@ -205,16 +233,80 @@ Retrieval retrieve({
     _stemsOf.removeWhere((key, _) => !ids.contains(key.split('\t').first));
   }
   _rank(scored);
-  final ranked = [for (final entry in scored) entry.note];
+  final matched = [for (final entry in scored) entry.note];
+  final weak =
+      everything &&
+      (matched.isEmpty || (window == null && held * 2 < terms.length));
+  final recent = <ReadNote>[];
+  if (lately || weak) {
+    final ids = {for (final note in matched) note.id};
+    final newest = [
+      for (final note in notes)
+        if (!ids.contains(note.id)) note,
+    ]..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+    final days = _lastDays(now, _latelyDays);
+    final lastWeek = [
+      for (final note in newest)
+        if (!note.updatedAt.isBefore(days.from)) note,
+    ];
+    for (final note
+        in (lastWeek.isEmpty && matched.isEmpty ? newest : lastWeek).take(
+          _recentNotes,
+        )) {
+      final read = _asRead(note);
+      sources[read] = note;
+      recent.add(read);
+    }
+  }
+  final ranked = [...matched, ...recent];
+  final read = _fit(
+    results == null
+        ? ranked
+        : ranked.map((read) => _asRead(sources[read]!, results)),
+    budget,
+  );
+  final recentIds = {for (final note in recent) note.id};
   return Retrieval(
-    notes: _fit(
-      results == null
-          ? ranked
-          : ranked.map((read) => _asRead(sources[read]!, results)),
-      budget,
-    ),
-    matching: ranked.length,
-    lookedFor: found ? null : terms,
+    notes: read,
+    matching: matched.length,
+    lookedFor: matched.isEmpty ? terms : null,
+    recent: lately || weak,
+    latestIds: {
+      for (final note in read)
+        if (recentIds.contains(note.id)) note.id,
+    },
+  );
+}
+
+/// The most recent notes a question adds to what matches it: enough for
+/// a week's days, and no more, since each one goes to the model.
+const int _recentNotes = 8;
+
+/// How far back "lately" reaches: the last week, today included.
+const int _latelyDays = 7;
+
+/// Whether [question] asks what the person has been doing lately, or what
+/// is on now, in words that name no note: "what am I up to?", "catch me
+/// up", "what's going on this week?", "kya chal raha hai?".
+bool asksAboutLately(String question) => _lately.hasMatch(question);
+
+final RegExp _lately = RegExp(
+  r"(?<![\p{L}\p{N}])("
+  r"up ?to|been (doing|up|working on)|working on|busy with|going on|"
+  r"happening|on my (plate|mind|list)|catch me up|catch up|recap|agenda|"
+  r"lately|recently|these days|my (day|week)|what('s| is) on|"
+  r"what('s| is) next|focus on|priorities|"
+  r"kya (chal|kar|ho) (raha|rahi|rahe)|aaj ?kal|आजकल|क्या चल रहा"
+  r")(?![\p{L}\p{N}])",
+  caseSensitive: false,
+  unicode: true,
+);
+
+({DateTime from, DateTime to}) _lastDays(DateTime now, int days) {
+  final today = DateTime(now.year, now.month, now.day);
+  return (
+    from: today.subtract(Duration(days: days - 1)),
+    to: today.add(const Duration(days: 1)),
   );
 }
 
@@ -251,7 +343,10 @@ Retrieval _withinScope(
     for (final note in scope.notes)
       if (note.id.isEmpty ? null : _visible(store, note.id) case final held
           when note.id.isEmpty || held != null)
-        (note: note, score: _score(note.title, note.text + extra(held), terms)),
+        (
+          note: note,
+          score: _score(note.title, note.text + extra(held), terms).score,
+        ),
   ];
   final matched = [
     for (final entry in scored)
@@ -438,15 +533,16 @@ const Set<String> _timeWords = {'today', 'yesterday', 'week'};
 /// A word in the title counts three, in the text one. With [meanings], a
 /// word's other forms count the same, and a word it is linked to (a topic's,
 /// a place's, an amount for a question of money) two in the title and one in
-/// the text, once for each of the question's words.
-int _score(
+/// the text, once for each of the question's words. [covered] is how many of
+/// the words the note holds in any of these ways.
+({int score, int covered}) _score(
   String heading,
   String text,
   List<String> terms, {
   List<_Meaning> meanings = const [],
   String id = '',
 }) {
-  if (terms.isEmpty) return 0;
+  if (terms.isEmpty) return (score: 0, covered: 0);
   final title = heading.toLowerCase();
   final lines = [
     for (final line in text.split('\n'))
@@ -455,8 +551,10 @@ int _score(
   late final titleWords = _stems('$id\ttitle', title);
   late final textWords = _stems('$id\ttext', lines.join(' '));
   var score = 0;
+  var covered = 0;
   for (final (i, term) in terms.indexed) {
     final meaning = i < meanings.length ? meanings[i] : null;
+    final before = score;
     if (title.contains(term) ||
         (meaning != null && titleWords.contains(meaning.stem))) {
       score += 3;
@@ -472,8 +570,9 @@ int _score(
             moneySigns.any((sign) => lines.any((l) => l.contains(sign))))) {
       score += 1;
     }
+    if (score > before) covered++;
   }
-  return score;
+  return (score: score, covered: covered);
 }
 
 /// The stems of [text]'s words, kept for each note's title and text
@@ -496,8 +595,9 @@ final RegExp _edges = RegExp(r"^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$", unicode: true);
 final RegExp _possessive = RegExp(r"['’]s$");
 final RegExp _whitespace = RegExp(r'\s+');
 
-/// English words that say nothing about which note is meant, and the words
-/// a question to a notes app is made of ("find", "notes", "summarise").
+/// English words that say nothing about which note is meant, the words a
+/// question to a notes app is made of ("find", "notes", "summarise"), and
+/// Hinglish's own ("kya", "hai", "raha").
 final Set<String> _stopWords =
     ('about above after again all also am an and any are as at be '
             'because been before being below between both but by can could did '
@@ -510,6 +610,8 @@ final Set<String> _stopWords =
             'there these they thing things this those through to too under '
             'until up us very was we were what when where which while who whom '
             'why will with would wrote write written you your yours anything '
-            'something summarise summarize summary still yet already')
+            'something summarise summarize summary still yet already '
+            'hai hain kya ka ki ke ko mein se aur bhi toh tha thi raha rahi '
+            'rahe hoon hun kuch mera meri mere')
         .split(' ')
         .toSet();

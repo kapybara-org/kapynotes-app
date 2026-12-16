@@ -342,7 +342,7 @@ void main() {
   });
 
   // KAP-828: a plain number is in the device region's currency, read the way
-  // the number system reads the region, with no setting of its own.
+  // the number system reads the region, until Settings › Currency picks one.
   test('a plain number is in the device region\'s currency, which outranks '
       'the language', () async {
     final prefs = LayoutPrefs(
@@ -408,6 +408,105 @@ void main() {
     RegionTime.current.value = const RegionTime();
     expect(told, 2);
     expect(engines.engine.clock24, isTrue);
+  });
+
+  // KAP-889: a computer set to English (US), as a new Linux profile is, says
+  // US wherever it is, so India's time zone reads as rupees.
+  test('a device that says US, or nothing, in India\'s time zone is in '
+      'rupees', () async {
+    const india = Duration(hours: 5, minutes: 30);
+    Future<LayoutPrefs> at(
+      Duration offset, {
+      String? region,
+      Locale locale = const Locale('en', 'US'),
+      String? zone,
+    }) async {
+      final store = _MemoryStore();
+      if (zone != null) store.put('timeZone.v1', zone);
+      final prefs = LayoutPrefs(
+        store,
+        locale: () => locale,
+        region: () async => region,
+        utcOffset: () => offset,
+      )..load();
+      await pumpEventQueue();
+      return prefs;
+    }
+
+    expect((await at(india, region: 'US')).defaultCurrency, 'INR');
+    expect((await at(india)).defaultCurrency, 'INR');
+    expect(
+      (await at(india, locale: const Locale('hi'))).defaultCurrency,
+      'INR',
+      reason: 'no region at all',
+    );
+    expect((await at(india, region: 'GB')).defaultCurrency, 'GBP');
+    expect((await at(india, region: 'LK')).defaultCurrency, 'LKR');
+    expect(
+      (await at(const Duration(hours: -5), region: 'US')).defaultCurrency,
+      'USD',
+    );
+    expect(
+      (await at(
+        Duration.zero,
+        region: 'US',
+        zone: 'Asia/Kolkata',
+      )).defaultCurrency,
+      'INR',
+      reason: 'the time zone picked in Settings',
+    );
+    expect(
+      (await at(
+        Duration.zero,
+        region: 'US',
+        zone: 'Asia/Calcutta',
+      )).defaultCurrency,
+      'INR',
+      reason: 'its old name',
+    );
+    expect(
+      (await at(india, region: 'US', zone: 'America/New_York')).defaultCurrency,
+      'USD',
+    );
+
+    final prefs = await at(Duration.zero, region: 'US');
+    var told = 0;
+    prefs.addListener(() => told++);
+    prefs.timeZoneId = 'Asia/Kolkata';
+    expect(prefs.defaultCurrency, 'INR');
+    expect(told, 1);
+  });
+
+  test('Currency picks the currency a plain number is in, and keeps it', () {
+    final store = _MemoryStore();
+    LayoutPrefs open() => LayoutPrefs(
+      store,
+      locale: () => const Locale('en', 'US'),
+      region: () async => null,
+    )..load();
+
+    final prefs = open();
+    expect(prefs.currency, isNull);
+    expect(prefs.regionCurrency, 'USD');
+    var told = 0;
+    prefs.addListener(() => told++);
+    prefs.currency = 'inr';
+    expect(prefs.currency, 'INR');
+    expect(prefs.defaultCurrency, 'INR');
+    expect(prefs.regionCurrency, 'USD');
+    expect(told, 1);
+    prefs.currency = 'INR';
+    expect(told, 1);
+
+    expect(open().defaultCurrency, 'INR');
+
+    prefs.currency = null;
+    expect(store.data['currency.v1'], '');
+    expect(open().currency, isNull);
+    expect(open().defaultCurrency, 'USD');
+
+    store.put('currency.v1', 'rupees');
+    expect(open().currency, isNull, reason: 'not a currency code');
   });
 
   test('an unreadable stored number system falls back to the region', () {

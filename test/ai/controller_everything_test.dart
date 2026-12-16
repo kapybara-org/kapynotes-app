@@ -1,14 +1,22 @@
 import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:image/image.dart' as img;
 import 'package:kapy_notes/ai/kapy_actions.dart';
 import 'package:kapy_notes/ai/kapy_ai.dart';
 import 'package:kapy_notes/ai/kapy_ai_controller.dart';
+import 'package:kapy_notes/ai/media_native.dart';
+import 'package:kapy_notes/ai/note_media.dart';
 import 'package:kapy_notes/calc/engine.dart';
 import 'package:kapy_notes/core/appearance.dart';
+import 'package:kapy_notes/data/blob_store.dart';
 import 'package:kapy_notes/data/layout_prefs.dart';
+import 'package:kapy_notes/data/note.dart';
+import 'package:kapy_notes/data/note_attachment.dart';
 import 'package:kapy_notes/data/notes_store.dart';
 import 'package:kapy_notes/mcp/mcp_library.dart';
 import 'package:kapy_notes/mcp/mcp_settings.dart';
@@ -79,8 +87,12 @@ void main() {
       note as Map<String, Object?>,
   ];
 
-  Future<KapyAiController> build({bool cloud = true}) async {
+  Future<KapyAiController> build({
+    bool cloud = true,
+    NoteMediaReader? media,
+  }) async {
     final ai = KapyAiController(
+      media: media,
       store: store,
       notes: notes,
       device: device,
@@ -100,8 +112,15 @@ void main() {
             200,
           );
         }
+        final pictures = (jsonDecode(request.body) as Map).containsKey(
+          'images',
+        );
         return http.Response(
-          jsonEncode({'answer': 'cloud answer', 'usage': usage}),
+          jsonEncode({
+            'answer': 'cloud answer',
+            'usage': usage,
+            if (pictures) 'credits': 2,
+          }),
           200,
         );
       }),
@@ -184,6 +203,136 @@ void main() {
       final open = jsonEncode(sentNotes('/ai/answer'));
       expect(open, contains('Kyoto plans with Sam'));
       expect(open, contains('In Hidden Notes, which is open now: 1'));
+    });
+  });
+
+  group('with nothing tagged, all the notes', () {
+    test('"what am i upto?" reads the last week’s notes and gets the days '
+        'and open tasks, and Hidden Notes stays out', () async {
+      store = MemoryStore();
+      notes = await notesWith([
+        noteJson('kyoto', 'Kyoto in April\nSuica card\n☐ Book the ryokan'),
+        noteJson('pricing', 'Pricing\nPro is 4 a month'),
+        noteJson(
+          'march',
+          'Lisbon\nTram 28',
+          updated: testNow.subtract(const Duration(days: 40)),
+        ),
+        noteJson('diary', 'Secret diary\nKyoto plans with Sam', hidden: true),
+      ], store: store);
+      final ai = await build();
+      await ask(ai, 'what am i upto?');
+      final sent = sentNotes('/ai/answer');
+      expect(sent.map((note) => note['title']), [
+        'Kyoto in April',
+        'Pricing',
+        'Your Kapy Notes',
+      ]);
+      final facts = sent.last['text']! as String;
+      expect(facts, contains('2026-11-17 (Tuesday):'));
+      expect(facts, contains('2026-11-11 (Wednesday):'));
+      expect(facts, contains('Tasks: 1 open, 0 done. Open ones:'));
+      expect(facts, contains('Book the ryokan'));
+      expect(jsonEncode(sent), isNot(contains('Secret diary')));
+      expect(answerOf(ai).leftOut, isEmpty);
+      expect(answerOf(ai).latest, 2);
+      expect(answerOf(ai).read.map((ref) => ref.noteId), ['kyoto', 'pricing']);
+    });
+
+    test(
+      'a question whose words no note holds reads the recent notes, the '
+      'last week\'s days and the open tasks, and the answer says so',
+      () async {
+        final ai = await build();
+        await ask(ai, 'What did the dentist say?');
+        final sent = sentNotes('/ai/answer');
+        expect(sent.map((note) => note['title']), [
+          'Kyoto in April',
+          'Pricing',
+          'Your Kapy Notes',
+        ]);
+        expect(sent.last['text'], contains('2026-11-11 (Wednesday):'));
+        expect(jsonEncode(sent), isNot(contains('Secret diary')));
+        expect(answerOf(ai).latest, 2);
+        expect(answerOf(ai).leftOut, [
+          'No note mentions “dentist”, so Kapy AI read your latest notes. Type '
+              '@ to pick others.',
+        ]);
+      },
+    );
+
+    testWidgets('a latest note goes as its words alone, so its picture stays '
+        'on the device and the answer is 1 credit, while a note that '
+        'matches still sends its picture', (tester) async {
+      await tester.runAsync(() async {
+        final temp = await Directory.systemTemp.createTemp('kapy-latest-');
+        addTearDown(() => temp.delete(recursive: true));
+        final blobs = BlobStore(directory: Directory('${temp.path}/blobs'));
+        final picture = NoteImageRef(
+          offset: 11,
+          hash: await blobs.put(
+            img.encodePng(img.Image(width: 64, height: 32)),
+            extension: 'png',
+          ),
+          key: Uint8List(32),
+          mime: 'image/png',
+          width: 64,
+          height: 32,
+          bytes: 1,
+        );
+        store = MemoryStore();
+        store.data['kapyAi.v1'] = {'cloudLatestConsent': true};
+        notes = await notesWith([
+          Note(
+            id: 'board',
+            body: 'Whiteboard\n${NoteAttachmentRef.placeholder}',
+            attachments: [picture],
+            createdAt: testNow,
+            updatedAt: testNow,
+          ).toJson(),
+          noteJson('pricing', 'Pricing\nPro is 4 a month'),
+        ], store: store);
+        final ai = await build(
+          media: NoteMediaReader(
+            blobs: blobs,
+            native: const PlatformMediaNative(),
+            cache: () async => Directory('${temp.path}/cache'),
+          ),
+        );
+
+        await ask(ai, 'what am i upto?');
+        expect(sentNotes('/ai/answer').map((note) => note['title']), [
+          'Whiteboard',
+          'Pricing',
+          'Your Kapy Notes',
+        ]);
+        expect(body('/ai/answer').containsKey('images'), isFalse);
+        expect(answerOf(ai).latest, 2);
+        expect(answerOf(ai).read.every((ref) => ref.media == null), isTrue);
+        expect(answerOf(ai).credits, isNull);
+
+        await ask(ai, 'What does the whiteboard show?');
+        expect(sentNotes('/ai/answer').map((note) => note['title']), [
+          'Whiteboard',
+        ]);
+        expect(body('/ai/answer')['images'], hasLength(1));
+        expect(answerOf(ai).latest, 0);
+        expect(answerOf(ai).credits, 2);
+        expect(
+          answerOf(ai).read.single.media,
+          const KapyMediaRead(pictures: 1),
+        );
+      });
+    });
+
+    test('on this device, the same notes go, within its room', () async {
+      final ai = await build(cloud: false);
+      await ask(ai, 'what am i upto?');
+      expect(device.asked.last.notes.map((note) => note.title), [
+        'Kyoto in April',
+        'Pricing',
+        'Your Kapy Notes',
+      ]);
     });
   });
 

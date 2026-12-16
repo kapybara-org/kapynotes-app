@@ -226,7 +226,7 @@ class OnboardingFlow extends StatefulWidget {
 
 enum _SignIn { password, email, code }
 
-/// "I already have an account": the choice of how, then linking with the
+/// Sign in on the first step: the choice of how, then linking with the
 /// other device.
 enum _Way { choice, device }
 
@@ -242,7 +242,11 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
   /// out goes to the sign-in step and comes straight back after it.
   bool _proAfterSignIn = false;
 
-  /// Where "I already have an account" has led, or null on the steps.
+  /// Whether the steps go through signing in. Get started goes on without
+  /// an account; Sign in, or Pro paid on the web, leads there.
+  bool _toAccount = false;
+
+  /// Where Sign in on the first step has led, or null on the steps.
   _Way? _way;
 
   /// The email form was reached from the choice, so Back returns there.
@@ -304,7 +308,7 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
     final offerPro = billing != null && billing.canPurchase && !billing.hasPro;
     return [
       OnboardingStep.welcome,
-      if (_offerSignIn && !_linked) OnboardingStep.account,
+      if (_offerSignIn && !_linked && _toAccount) OnboardingStep.account,
       if (!_settingsCame) OnboardingStep.appearance,
       if (!_returning) OnboardingStep.import,
       if (!_returning && widget.kapyAi != null) OnboardingStep.kapyAi,
@@ -329,8 +333,8 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
     // to an account that was there before this device. Steps already
     // passed keep the list they were passed with, so a restore that lands
     // late never pulls the current step out from under the person.
-    final steps = _steps;
-    final passed = steps.indexOf(_step) > steps.indexOf(OnboardingStep.account);
+    final passed =
+        _step != OnboardingStep.welcome && _step != OnboardingStep.account;
     if (!passed) _returning = state != AccountState.needsProfile;
     if (_step != OnboardingStep.account) return _refresh();
     if (_proAfterSignIn && _steps.contains(OnboardingStep.pro)) {
@@ -366,10 +370,18 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
     if (_way != null) {
       return setState(() => _way = _way == _Way.device ? _Way.choice : null);
     }
-    if (_step == OnboardingStep.account && _emailFromChoice) {
-      _emailFromChoice = false;
-      _go(OnboardingStep.welcome, forward: false);
-      return setState(() => _way = _Way.choice);
+    if (_step == OnboardingStep.account && !_signedIn) {
+      _toAccount = false;
+      if (_proAfterSignIn) {
+        _proAfterSignIn = false;
+        return _go(OnboardingStep.pro, forward: true);
+      }
+      if (_emailFromChoice) {
+        _emailFromChoice = false;
+        _go(OnboardingStep.welcome, forward: false);
+        return setState(() => _way = _Way.choice);
+      }
+      return _go(OnboardingStep.welcome, forward: false);
     }
     final steps = _steps;
     final at = steps.indexOf(_step);
@@ -378,8 +390,8 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
 
   bool get _hasBack => _way != null || _steps.indexOf(_step) > 0;
 
-  /// Esc leaves the steps, except along "I already have an account", where
-  /// it goes back.
+  /// Esc leaves the steps, except along Sign in on the first step, where it
+  /// goes back.
   void _escape() =>
       _way != null || _emailFromChoice ? _back() : widget.onFinish();
 
@@ -387,6 +399,7 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
 
   void _haveAccount() {
     if (_canLink) return setState(() => _way = _Way.choice);
+    _toAccount = true;
     _go(OnboardingStep.account, forward: true);
   }
 
@@ -399,6 +412,7 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
     setState(() {
       _way = null;
       _emailFromChoice = true;
+      _toAccount = true;
     });
     _go(OnboardingStep.account, forward: true);
   }
@@ -1169,6 +1183,7 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
     final billing = _billing!;
     if (billing.usesWebCheckout && !billing.isSignedIn) {
       _proAfterSignIn = true;
+      _toAccount = true;
       return _go(OnboardingStep.account, forward: false);
     }
     final outcome = await billing.buy(Sku.proLifetime);
@@ -1362,34 +1377,45 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
         if (!_offerSignIn || _account == null) {
           return stack(primary('Get started', _next));
         }
-        return stack(
-          primary('Get started', _next),
-          quiet(
-            'I already have an account',
-            _haveAccount,
-            key: const ValueKey('onboarding-have-account'),
-          ),
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: phone
+              ? CrossAxisAlignment.stretch
+              : CrossAxisAlignment.center,
+          spacing: phone ? 10 : 8,
+          children: [
+            SizedBox(
+              width: phone ? null : 320,
+              child: primary('Get started', _next),
+            ),
+            SizedBox(
+              height: height,
+              width: phone ? null : 320,
+              child: FilledButton(
+                key: const ValueKey('onboarding-sign-in'),
+                onPressed: _haveAccount,
+                style: FilledButton.styleFrom(
+                  backgroundColor: p.controlBackground,
+                  foregroundColor: p.textPrimary,
+                  shape: shape,
+                  padding: const EdgeInsets.symmetric(horizontal: 22),
+                  textStyle: label.copyWith(color: p.textPrimary),
+                ),
+                child: const Text('Sign in'),
+              ),
+            ),
+          ],
         );
       case OnboardingStep.account when _signedIn:
         return stack(primary('Continue', _next));
       case OnboardingStep.account:
         return stack(
-          primary(
-            _signIn == _SignIn.email ? 'Email me a code' : 'Sign in',
-            _busy ? null : _signInPrimary,
-          ),
-          quiet(
-            'Continue without an account',
-            _busy
-                ? null
-                : () {
-                    if (_proAfterSignIn) {
-                      _proAfterSignIn = false;
-                      return _go(OnboardingStep.pro, forward: true);
-                    }
-                    _next();
-                  },
-            key: const ValueKey('onboarding-no-account'),
+          SizedBox(
+            width: phone ? null : 320,
+            child: primary(
+              _signIn == _SignIn.email ? 'Email me a code' : 'Sign in',
+              _busy ? null : _signInPrimary,
+            ),
           ),
         );
       case OnboardingStep.appearance || OnboardingStep.kapyAi:

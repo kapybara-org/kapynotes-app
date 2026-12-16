@@ -13,7 +13,7 @@ import '../test_fonts.dart';
 import 'fake_link_flows.dart';
 import 'link_harness.dart';
 
-/// Onboarding's "I already have an account": the choice, today's email form
+/// Onboarding's Sign in on step 1: the choice, today's email form
 /// behind one side of it, linking behind the other, and what follows a link.
 void main() {
   setUpAll(loadTestFonts);
@@ -56,27 +56,26 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  final haveAccount = find.byKey(const ValueKey('onboarding-have-account'));
+  final signIn = find.byKey(const ValueKey('onboarding-sign-in'));
   final withDevice = find.byKey(const ValueKey('sign-in-with-device'));
   final withEmail = find.byKey(const ValueKey('sign-in-with-email'));
 
-  testWidgets('step 1 stays as it ships, with a quiet "I already have an '
-      'account" under Get started', (tester) async {
+  testWidgets('step 1 has Sign in under Get started', (tester) async {
     await pumpFlow(tester);
     expect(find.text('Welcome to Kapy Notes'), findsWidgets);
     expect(find.text('Get started'), findsOneWidget);
-    expect(find.text('I already have an account'), findsOneWidget);
+    expect(find.text('Sign in'), findsOneWidget);
     expect(
-      tester.getTopLeft(haveAccount).dy,
+      tester.getTopLeft(signIn).dy,
       greaterThan(tester.getTopLeft(find.text('Get started')).dy),
     );
-    expect(tester.widget(haveAccount), isA<TextButton>());
+    expect(tester.widget(signIn), isA<FilledButton>());
   });
 
   testWidgets('it asks how, with two equal choices side by side on a '
       'computer, and Back returns to step 1', (tester) async {
     await pumpFlow(tester);
-    await tap(tester, haveAccount);
+    await tap(tester, signIn);
     expect(find.text('How do you want to sign in?'), findsOneWidget);
     expect(find.text('With your other device'), findsOneWidget);
     expect(
@@ -93,7 +92,7 @@ void main() {
 
   testWidgets('on a phone the two choices are stacked', (tester) async {
     await pumpFlow(tester, phone: true);
-    await tap(tester, haveAccount);
+    await tap(tester, signIn);
     expect(tester.getSize(withDevice).width, tester.getSize(withEmail).width);
     expect(
       tester.getTopLeft(withEmail).dy,
@@ -104,11 +103,11 @@ void main() {
   testWidgets('With your email opens today\'s form, and Back returns to the '
       'choice', (tester) async {
     await pumpFlow(tester);
-    await tap(tester, haveAccount);
+    await tap(tester, signIn);
     await tap(tester, withEmail);
     expect(find.byKey(const ValueKey('onboarding-email')), findsOneWidget);
     expect(find.byKey(const ValueKey('onboarding-password')), findsOneWidget);
-    expect(find.text('Continue without an account'), findsOneWidget);
+    expect(find.text('Continue without an account'), findsNothing);
     await tap(tester, find.byKey(const ValueKey('onboarding-back')));
     expect(find.text('How do you want to sign in?'), findsOneWidget);
   });
@@ -117,14 +116,14 @@ void main() {
     tester,
   ) async {
     await pumpFlow(tester, links: false);
-    await tap(tester, haveAccount);
+    await tap(tester, signIn);
     expect(find.byKey(const ValueKey('onboarding-email')), findsOneWidget);
   });
 
   testWidgets('With your other device shows this computer\'s code; Back '
       'calls the link off and returns to the choice', (tester) async {
     await pumpFlow(tester);
-    await tap(tester, haveAccount);
+    await tap(tester, signIn);
     await tap(tester, withDevice);
     expect(find.byType(JoinLinkScreen), findsOneWidget);
     expect(flows.join.calls, ['show']);
@@ -137,7 +136,7 @@ void main() {
   });
 
   Future<void> linkThrough(WidgetTester tester, List<LinkStep> steps) async {
-    await tap(tester, haveAccount);
+    await tap(tester, signIn);
     await tap(tester, withDevice);
     flows.join.value = LinkView(
       phase: LinkPhase.done,
