@@ -1,0 +1,183 @@
+{
+  "tasks.local.v1": {
+    "key": "7e3d9b94f3dd886b8d15295333fa9e316f915358c7fbf77f77208a6949b22875",
+    "replica": "94b316c261eb"
+  },
+  "tasks.v1": {
+    "cursor": 0,
+    "scanned": true,
+    "entries": [
+      {
+        "id": "local-daeecc88faa60c15db958686a4bdf215",
+        "updatedAt": 1797413773307,
+        "dirty": true,
+        "payload": {
+          "noteId": "70de245d-ffe2-4a00-b501-6efd3513cfe2",
+          "anchor": "94b316c261eb:10",
+          "words": {
+            "v": "f7161c6e1abf702a",
+            "at": 1797413773292
+          },
+          "addedAt": 1797413773296,
+          "enteredAt": 0,
+          "touchedAt": 1765900000000,
+          "dot": {
+            "v": false,
+            "at": 0
+          },
+          "doNow": {
+            "v": false,
+            "at": 0
+          },
+          "doneAt": {
+            "v": null,
+            "at": 0
+          },
+          "dismissed": {
+            "v": false,
+            "at": 0
+          },
+          "time": {
+            "at": 1765900000000,
+            "v": {
+              "day": "2026-12-18",
+              "minute": 600,
+              "alert": true
+            }
+          },
+          "repeat": {
+            "at": 1765900000000,
+            "v": {
+              "every": "week",
+              "interval": 1,
+              "days": [
+                1,
+                2,
+                3,
+                4,
+                5
+              ],
+              "start": "2026-12-18",
+              "weekStart": 1
+            }
+          }
+        }
+      },
+      {
+        "id": "local-c04291bffb38e3cd1a88b9a5c1ea48ac",
+        "updatedAt": 1797413773296,
+        "dirty": true,
+        "payload": {
+          "noteId": "70de245d-ffe2-4a00-b501-6efd3513cfe2",
+          "anchor": "94b316c261eb:23",
+          "words": {
+            "v": "df3db8a9ea05f22c",
+            "at": 1797413773292
+          },
+          "addedAt": 1797413773297,
+          "enteredAt": 0,
+          "touchedAt": 0,
+          "dot": {
+            "v": false,
+            "at": 0
+          },
+          "doNow": {
+            "v": false,
+            "at": 0
+          },
+          "doneAt": {
+            "v": null,
+            "at": 0
+          },
+          "dismissed": {
+            "v": false,
+            "at": 0
+          }
+        }
+      }
+    ],
+    "stones": {}
+  },
+  "writingDays.v1": [
+    20803
+  ],
+  "notes.v2": {
+    "notes": [
+      {
+        "id": "78f71e83-4c14-43da-80fe-15228055229b",
+        "body": "Standup notes\nShip the boards",
+        "createdAt": 1797413773283,
+        "updatedAt": 1797413773283
+      },
+      {
+        "id": "70de245d-ffe2-4a00-b501-6efd3513cfe2",
+        "body": "Errands\n☐ Call Arjun\n☐ Buy milk",
+        "createdAt": 1797413773279,
+        "updatedAt": 1797413773279
+      }
+    ],
+    "tombstones": []
+  },
+  "nameHereNoteIds.v1": [
+    "70de245d-ffe2-4a00-b501-6efd3513cfe2",
+    "78f71e83-4c14-43da-80fe-15228055229b"
+  ],
+  "noteDays.v1": {
+    "days": [
+      {
+        "key": "78f71e83-4c14-43da-80fe-15228055229b",
+        "updatedAt": 1797413773310,
+        "dirty": true,
+        "payload": {
+          "kind": "noteDay",
+          "noteId": "78f71e83-4c14-43da-80fe-15228055229b",
+          "day": {
+            "v": "2026-12-17",
+            "at": 1797413773308
+          },
+          "time": {
+            "at": 1797413773310,
+            "v": {
+              "minute": 570,
+              "alert": true
+            }
+          }
+        }
+      }
+    ]
+  },
+  "noteMeetings.v1": [
+    {
+      "key": "78f71e83-4c14-43da-80fe-15228055229b",
+      "updatedAt": 1797413773312,
+      "dirty": true,
+      "payload": {
+        "kind": "noteMeeting",
+        "noteId": "78f71e83-4c14-43da-80fe-15228055229b",
+        "meeting": {
+          "at": 1797413773312,
+          "v": {
+            "source": "google",
+            "calendar": "cal-1",
+            "event": "evt-1",
+            "occurrence": null,
+            "title": "Standup",
+            "start": 1765944000000,
+            "end": 1765945800000,
+            "allDay": false,
+            "people": [
+              {
+                "name": "Asha",
+                "email": "asha@example.com"
+              }
+            ]
+          }
+        }
+      }
+    }
+  ],
+  "calendars.v1": {
+    "meetingStart": true,
+    "panelIntroSeen": true
+  }
+}
