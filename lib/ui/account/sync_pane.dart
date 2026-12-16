@@ -1307,7 +1307,10 @@ class _ReadyState extends State<_Ready> {
         progress.success('$name signed out');
         if (!mounted) return;
         setState(() => _devices = [...?_devices]..remove(device));
-        await _loadDevices();
+        // Read again for what else changed; a list that can't be read now
+        // keeps the one shown, less the device just signed out.
+        final fresh = await account.devices();
+        if (mounted && fresh != null) setState(() => _devices = fresh);
       case SignOutElsewhere.sessionEnded:
         progress.error("This device's session has ended. Sign in again.");
       case SignOutElsewhere.failed:

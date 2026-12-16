@@ -861,6 +861,27 @@ void main() {
       app.account.dispose();
     }, timeout: const Timeout(Duration(minutes: 2)));
 
+    testWidgets('the row goes even when the list cannot be read again', (
+      tester,
+    ) async {
+      final app = await ready(tester);
+      await tester.tap(find.byKey(const ValueKey('device-sign-out-1')));
+      await tester.pumpAndSettle();
+      // Signing out answers; the read after it does not.
+      app.server
+        ..failAfter = 1
+        ..failNext = const SyncTransientException('down', offline: true);
+      await confirm(tester);
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      await tester.pumpAndSettle();
+      expect(app.server.calls, contains('signOutDevice:phone'));
+      expect(find.text('Sam’s iPhone'), findsNothing);
+      expect(find.text('Desk'), findsOneWidget);
+      app.account.dispose();
+    }, timeout: const Timeout(Duration(minutes: 2)));
+
     testWidgets('offline, it says so and the device stays listed', (
       tester,
     ) async {

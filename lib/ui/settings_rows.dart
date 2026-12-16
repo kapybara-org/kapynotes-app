@@ -1523,7 +1523,12 @@ Future<bool> showSettingsConfirm(
         )
       : await showDialog<bool>(
           context: context,
-          builder: (_) => Center(child: sheet),
+          builder: (context) => AnimatedPadding(
+            duration: const Duration(milliseconds: 100),
+            curve: Curves.decelerate,
+            padding: MediaQuery.viewInsetsOf(context),
+            child: Center(child: SingleChildScrollView(child: sheet)),
+          ),
         );
   return result ?? false;
 }
