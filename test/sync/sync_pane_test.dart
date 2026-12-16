@@ -16,6 +16,7 @@ import 'package:kapy_notes/data/task_library.dart';
 import 'package:kapy_notes/sync/account.dart';
 import 'package:kapy_notes/sync/auth_api.dart';
 import 'package:kapy_notes/sync/doc_store.dart';
+import 'package:kapy_notes/sync/key_bundle.dart';
 import 'package:kapy_notes/sync/key_store.dart';
 import 'package:kapy_notes/sync/sync_api.dart';
 import 'package:kapy_notes/sync/sync_state.dart';
@@ -779,6 +780,137 @@ void main() {
     await tester.pumpAndSettle();
     app.account.dispose();
   }, timeout: const Timeout(Duration(minutes: 2)));
+
+  group('signing out one other device', () {
+    final now = DateTime.now();
+    Future<({Account account, FakeServer server})> ready(
+      WidgetTester tester, {
+      bool ids = true,
+    }) async {
+      final app = build();
+      await tester.runAsync(() async {
+        await app.notes.load();
+        await app.account.restore();
+        await app.account.signIn(email: 'a@b.co', password: 'x');
+        await app.account.createPassphrase('a good passphrase');
+      });
+      app.server.deviceLists[app.account.user!.id] = [
+        SyncDevice(
+          id: ids ? 'mine' : null,
+          name: 'Desk',
+          lastSeenAt: now,
+          current: true,
+        ),
+        SyncDevice(
+          id: ids ? 'phone' : null,
+          name: 'Sam’s iPhone',
+          platform: 'ios',
+          lastSeenAt: now.subtract(const Duration(hours: 2)),
+        ),
+      ];
+      await tester.pumpWidget(harness(app.account));
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      await tester.pumpAndSettle();
+      return (account: app.account, server: app.server);
+    }
+
+    Future<void> confirm(WidgetTester tester) async {
+      await tester.runAsync(() async {
+        await tester.tap(find.byKey(const ValueKey('device-sign-out-confirm')));
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      });
+      await tester.pump();
+    }
+
+    testWidgets('asks, naming the device and what happens, then it is gone', (
+      tester,
+    ) async {
+      final app = await ready(tester);
+      expect(find.byKey(const ValueKey('device-sign-out-0')), findsNothing);
+      final button = find.byKey(const ValueKey('device-sign-out-1'));
+      await tester.ensureVisible(button);
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+      expect(find.text('Sign out Sam’s iPhone?'), findsOneWidget);
+      expect(
+        find.text(
+          'It stops syncing until it’s signed in again. The notes already on '
+          'it stay there.',
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(app.server.calls, isNot(contains('signOutDevice:phone')));
+      expect(find.text('Sam’s iPhone'), findsOneWidget);
+
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+      await confirm(tester);
+      expect(find.text('Sam’s iPhone signed out'), findsOneWidget);
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      await tester.pumpAndSettle();
+      expect(app.server.calls, contains('signOutDevice:phone'));
+      expect(find.text('Sam’s iPhone'), findsNothing);
+      expect(find.text('Desk'), findsOneWidget);
+      expect(app.account.state, AccountState.ready);
+      app.account.dispose();
+    }, timeout: const Timeout(Duration(minutes: 2)));
+
+    testWidgets('the row goes even when the list cannot be read again', (
+      tester,
+    ) async {
+      final app = await ready(tester);
+      await tester.tap(find.byKey(const ValueKey('device-sign-out-1')));
+      await tester.pumpAndSettle();
+      // Signing out answers; the read after it does not.
+      app.server
+        ..failAfter = 1
+        ..failNext = const SyncTransientException('down', offline: true);
+      await confirm(tester);
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      await tester.pumpAndSettle();
+      expect(app.server.calls, contains('signOutDevice:phone'));
+      expect(find.text('Sam’s iPhone'), findsNothing);
+      expect(find.text('Desk'), findsOneWidget);
+      app.account.dispose();
+    }, timeout: const Timeout(Duration(minutes: 2)));
+
+    testWidgets('offline, it says so and the device stays listed', (
+      tester,
+    ) async {
+      final app = await ready(tester);
+      app.server.failNext = const SyncTransientException('down', offline: true);
+      await tester.tap(find.byKey(const ValueKey('device-sign-out-1')));
+      await tester.pumpAndSettle();
+      await confirm(tester);
+      expect(
+        find.text('Couldn’t reach Kapy cloud. Try again.'),
+        findsOneWidget,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Sam’s iPhone'), findsOneWidget);
+      expect(app.server.deviceLists[app.account.user!.id], hasLength(2));
+      app.account.dispose();
+    }, timeout: const Timeout(Duration(minutes: 2)));
+
+    testWidgets('a server that cannot sign out one device offers no button '
+        'and shows no error', (tester) async {
+      final app = await ready(tester, ids: false);
+      expect(find.text('Sam’s iPhone'), findsOneWidget);
+      expect(find.text('2 hr ago'), findsOneWidget);
+      expect(find.text('Sign out…'), findsOneWidget);
+      expect(find.byKey(const ValueKey('device-sign-out-1')), findsNothing);
+      expect(find.byKey(const ValueKey('sign-out-others')), findsOneWidget);
+      app.account.dispose();
+    }, timeout: const Timeout(Duration(minutes: 2)));
+  });
 
   testWidgets('a session the server ended says why on the sign-in form', (
     tester,

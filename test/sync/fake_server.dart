@@ -2454,6 +2454,20 @@ class FakeApi implements SyncApi {
   }
 
   @override
+  Future<void> signOutDevice(String id) async {
+    _gate(keys: true);
+    _record('signOutDevice:$id');
+    final listed = server.deviceLists[userId];
+    if (listed == null || !listed.any((d) => d.id == id && !d.current)) {
+      throw const SyncRefusedException(404, 'no-such-device', {});
+    }
+    server.deviceLists[userId] = [
+      for (final d in listed)
+        if (d.id != id) d,
+    ];
+  }
+
+  @override
   Future<ResetPreview> fetchResetPreview() async {
     _gate(keys: true);
     _record('fetchResetPreview');
@@ -3021,11 +3035,11 @@ class FakeAuth implements AuthApi {
   int revokeOthersCalls = 0;
 
   @override
-  Future<RevokeOthers> revokeOtherSessions(String token) async {
-    if (!reachable) return RevokeOthers.failed;
-    if (!sessionValid) return RevokeOthers.sessionEnded;
+  Future<SignOutElsewhere> revokeOtherSessions(String token) async {
+    if (!reachable) return SignOutElsewhere.failed;
+    if (!sessionValid) return SignOutElsewhere.sessionEnded;
     revokeOthersCalls++;
-    return RevokeOthers.done;
+    return SignOutElsewhere.done;
   }
 }
 

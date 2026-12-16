@@ -12,6 +12,7 @@ import '../../core/toast.dart';
 import '../../images/image_ingest.dart';
 import '../../images/image_picker.dart';
 import '../../sync/account.dart';
+import '../../sync/auth_api.dart' show SignOutElsewhere;
 import '../../sync/device_name.dart';
 import '../../sync/key_bundle.dart';
 import '../../sync/link_api.dart' show cleanLinkName;
@@ -1286,6 +1287,37 @@ class _ReadyState extends State<_Ready> {
     if (mounted) setState(() => _devices = devices);
   }
 
+  /// Asks, then ends [device]'s session; once it has ended, its row goes
+  /// and the list is read again.
+  Future<void> _signOutDevice(SyncDevice device) async {
+    final name = DevicesGroup.nameOf(device);
+    final sure = await showSettingsConfirm(
+      context,
+      title: 'Sign out $name?',
+      body:
+          'It stops syncing until it’s signed in again. The notes already on '
+          'it stay there.',
+      action: 'Sign out',
+      actionKey: const ValueKey('device-sign-out-confirm'),
+    );
+    if (!sure || !mounted) return;
+    final progress = Toast.showProgress(context, 'Signing out $name…');
+    switch (await account.signOutDevice(device)) {
+      case SignOutElsewhere.done:
+        progress.success('$name signed out');
+        if (!mounted) return;
+        setState(() => _devices = [...?_devices]..remove(device));
+        // Read again for what else changed; a list that can't be read now
+        // keeps the one shown, less the device just signed out.
+        final fresh = await account.devices();
+        if (mounted && fresh != null) setState(() => _devices = fresh);
+      case SignOutElsewhere.sessionEnded:
+        progress.error("This device's session has ended. Sign in again.");
+      case SignOutElsewhere.failed:
+        progress.error('Couldn’t reach Kapy cloud. Try again.');
+    }
+  }
+
   bool get _paused => account.sync?.personalNeedsPro ?? false;
 
   /// Where sync stands, said after "Sync": Just now, Syncing…, Offline.
@@ -1439,6 +1471,7 @@ class _ReadyState extends State<_Ready> {
             key: const ValueKey('devices'),
             devices: devices ?? const [],
             onLink: widget.onLinkDevice,
+            onSignOut: (device) => unawaited(_signOutDevice(device)),
           ),
         ],
         if (widget.onSecurity case final open?) ...[
@@ -1601,14 +1634,31 @@ class _Chip extends StatelessWidget {
 }
 
 /// The account's signed-in devices: each one's mark, its name, and when it
-/// was last seen, or that it is this one.
+/// was last seen, or that it is this one. Every other device has Sign out,
+/// where the server can sign out one device.
 class DevicesGroup extends StatelessWidget {
-  const DevicesGroup({super.key, required this.devices, this.now, this.onLink});
+  const DevicesGroup({
+    super.key,
+    required this.devices,
+    this.now,
+    this.onLink,
+    this.onSignOut,
+  });
 
   final List<SyncDevice> devices;
 
   /// Link a device, the group's first row. Null leaves it out.
   final VoidCallback? onLink;
+
+  /// Signs out another device, after asking. Null leaves Sign out off.
+  final ValueChanged<SyncDevice>? onSignOut;
+
+  /// What the list calls [device]: its own name, else what it is.
+  static String nameOf(SyncDevice device) =>
+      switch (cleanLinkName(device.name ?? '')) {
+        '' => _unnamed(device.platform),
+        final name => name,
+      };
 
   /// For a test; the clock otherwise.
   final DateTime? now;
@@ -1629,24 +1679,48 @@ class DevicesGroup extends StatelessWidget {
               onTap: link,
             ),
           for (final (index, device) in devices.indexed)
-            SettingsRow(
-              key: ValueKey('device-$index'),
-              leading: RowMark(_markFor(device.platform)),
-              title: switch (cleanLinkName(device.name ?? '')) {
-                '' => _unnamed(device.platform),
-                final name => name,
-              },
-              trailing: SettingsValue(
-                device.current
-                    ? 'This ${AppPlatform.isWindows ? 'PC' : thisDeviceKind}'
-                    : seenAgo(device.lastSeenAt, now: now),
-                chevron: false,
-              ),
-            ),
+            _row(context, index, device),
         ],
       ),
     ],
   );
+
+  Widget _row(BuildContext context, int index, SyncDevice device) {
+    final seen = SettingsValue(
+      device.current
+          ? 'This ${AppPlatform.isWindows ? 'PC' : thisDeviceKind}'
+          : seenAgo(device.lastSeenAt, now: now),
+      chevron: false,
+    );
+    final signOut = onSignOut;
+    final offered = signOut != null && !device.current && device.id != null;
+    // On a phone, and at large text, when a device was last seen goes under
+    // its name, as Android writes any row's value, so the name keeps its line
+    // and the button has the end of the row to itself.
+    final touch = !AppPlatform.hasPointer;
+    final under =
+        offered && (touch || MediaQuery.textScalerOf(context).scale(10) > 15);
+    return SettingsRow(
+      key: ValueKey('device-$index'),
+      leading: RowMark(_markFor(device.platform)),
+      title: nameOf(device),
+      subtitle: under ? seen.label : null,
+      trailing: !offered
+          ? seen
+          : Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (!under) ...[seen, const SizedBox(width: 10)],
+                SettingsRowButton(
+                  key: ValueKey('device-sign-out-$index'),
+                  label: 'Sign out…',
+                  padded: touch,
+                  onPressed: () => signOut(device),
+                ),
+              ],
+            ),
+    );
+  }
 
   static KapyIconData _markFor(String? platform) => switch (platform) {
     'macos' => KapyIcons.laptopOutlined,
