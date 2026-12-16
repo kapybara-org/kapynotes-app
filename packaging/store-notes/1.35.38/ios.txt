@@ -2,8 +2,8 @@ Kapy Notes 1.35.38
 
 - When you ask Kapy AI something without tagging any notes and no note matches well, or you ask what you’ve been up to, it now also reads your latest notes: the typed words of up to 8 notes from the past week, and a short summary of each day. It shows which notes it read.
 - Pictures, videos and files still go only with the notes that match your question.
-- If you use Kapy AI Cloud, it asks you once more before it sends your latest notes.
-- Hidden notes are used only while Hidden Notes is open.
+- If you use Kapy AI Cloud, it shows its notice once more, with the new wording, before your next question.
+- The notices now say that hidden notes are used only while Hidden Notes is open, as they always were.
 - Settings › General › Currency lets you choose the currency plain numbers are in.
 - Amounts in lakh and crore always count as rupees, so “2 lakh in usd” converts from rupees.
-- A device set to the US region but in India’s time zone now uses rupees.
+- A device set to the US region but in India’s time zone now uses rupees by default.
