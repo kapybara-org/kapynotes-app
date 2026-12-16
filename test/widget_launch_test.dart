@@ -560,6 +560,44 @@ void main() {
       }
     }
 
+    // Setup left unfinished yesterday comes back today, over the day's own
+    // page: Write still gets the last note ready behind it, and Dictate
+    // waits for another tap.
+    for (final action in ['continueWriting', 'dictate']) {
+      testWidgets('$action over the first-run steps gets the last note ready '
+          'behind them only for Write', (tester) async {
+        AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
+        store.data[Onboarding.setupKey] = false;
+        final recording = VoiceRecordingController(
+          recorder: _SilentRecorder(),
+          tempDirectory: Directory.systemTemp,
+        );
+        addTearDown(recording.dispose);
+        await usedYesterday(tester);
+        now = DateTime(2026, 12, 16, 9);
+        await pumpLaunch(tester, recording: recording);
+        expect(find.byType(OnboardingFlow), findsOneWidget);
+        expect(noteField, findsNothing, reason: "today's own page");
+
+        await resumeToday(tester, action);
+
+        expect(find.byType(OnboardingFlow), findsOneWidget);
+        expect(recording.isRecording, isFalse);
+        if (action == 'continueWriting') {
+          expect(
+            tester.widget<NoteField>(noteField).controller.text,
+            startsWith('Milk'),
+          );
+        } else {
+          expect(noteField, findsNothing);
+          expect(
+            find.text('Finish this first, then tap Dictate again'),
+            findsOneWidget,
+          );
+        }
+      });
+    }
+
     testWidgets('with nothing left to carry on, the tap starts a note', (
       tester,
     ) async {
@@ -578,6 +616,89 @@ void main() {
       expect(recording.session!.noteId, notes.notes.single.id);
       await tester.runAsync(recording.cancel);
     });
+  });
+
+  // Android's search is a page of its own over the note, as the camera is:
+  // a page the person leaves with Back, so a tap takes it away like a sheet.
+  for (final action in ['continueWriting', 'dictate', 'capture']) {
+    testWidgets('a $action tap takes away a full-screen page over the note', (
+      tester,
+    ) async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.android;
+      final recording = VoiceRecordingController(
+        recorder: _SilentRecorder(),
+        tempDirectory: Directory.systemTemp,
+      );
+      addTearDown(recording.dispose);
+      await pumpLaunch(tester, recording: recording);
+      unawaited(
+        Navigator.of(tester.element(noteField), rootNavigator: true).push(
+          MaterialPageRoute<void>(
+            fullscreenDialog: true,
+            builder: (_) => const Scaffold(body: Text('Search page')),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Search page'), findsOneWidget);
+
+      stubLaunchIntent(action);
+      for (final state in [
+        AppLifecycleState.inactive,
+        AppLifecycleState.hidden,
+        AppLifecycleState.paused,
+        AppLifecycleState.hidden,
+        AppLifecycleState.inactive,
+        AppLifecycleState.resumed,
+      ]) {
+        tester.binding.handleAppLifecycleStateChanged(state);
+      }
+      await tester.pumpAndSettle();
+
+      expect(find.text('Search page'), findsNothing);
+      expect(noteField.hitTestable(), findsOneWidget);
+      expect(recording.isRecording, action == 'dictate');
+      expect(imageRequests, action == 'capture' ? ['camera'] : isEmpty);
+      if (recording.isRecording) await tester.runAsync(recording.cancel);
+    });
+  }
+
+  // A dialog busy with something, such as a passphrase being changed, holds
+  // Back off while it works: a tap leaves it to finish.
+  testWidgets('a dictate tap leaves a dialog that is busy', (tester) async {
+    AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
+    final recording = VoiceRecordingController(
+      recorder: _SilentRecorder(),
+      tempDirectory: Directory.systemTemp,
+    );
+    addTearDown(recording.dispose);
+    await pumpLaunch(tester, recording: recording);
+    unawaited(
+      showDialog<void>(
+        context: tester.element(noteField),
+        builder: (_) => const PopScope(
+          canPop: false,
+          child: AlertDialog(title: Text('Changing your passphrase')),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    stubLaunchIntent('dictate');
+    for (final state in [
+      AppLifecycleState.inactive,
+      AppLifecycleState.hidden,
+      AppLifecycleState.paused,
+      AppLifecycleState.hidden,
+      AppLifecycleState.inactive,
+      AppLifecycleState.resumed,
+    ]) {
+      tester.binding.handleAppLifecycleStateChanged(state);
+    }
+    await tester.pumpAndSettle();
+
+    expect(find.text('Changing your passphrase'), findsOneWidget);
+    expect(recording.isRecording, isFalse);
   });
 
   // Settings left open on a phone stayed over the note after a tap: Write

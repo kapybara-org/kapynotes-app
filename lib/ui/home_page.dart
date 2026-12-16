@@ -1118,7 +1118,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// Whether [route] was built not to be closed from outside, or holds the
   /// text field being typed in, with something typed.
   bool _staysOverPage(Route<dynamic> route) {
-    if (route is ModalRoute && !route.barrierDismissible) return true;
+    if (route.popDisposition == RoutePopDisposition.doNotPop) return true;
+    if (route is PopupRoute && !route.barrierDismissible) return true;
     final focused = FocusManager.instance.primaryFocus?.context;
     if (focused == null || !focused.mounted) return false;
     if (ModalRoute.of(focused) != route) return false;
