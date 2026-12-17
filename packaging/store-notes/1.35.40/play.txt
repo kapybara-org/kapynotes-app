@@ -1,8 +1,8 @@
 Untitled notes show their first line.
 
-- A note without a title shows its first line in grey at the top, or New Note when empty.
+- An untitled note shows its first line in grey at the top, or New Note when empty.
 - Quick find and search find untitled notes by what they show.
-- Tasks, Delete and the Drawings and Shared tiles name them by their first line too.
-- Lines the Total counts show what they add, like 100 → 100.00 INR. Totals don’t change.
+- Tasks, the Delete question and the Drawings and Shared tiles name them by their first line too.
+- In a money note, lines the Total counts show what they add, like 100.00 INR by 100. Totals don’t change.
 - A table row joins the table once you type its closing |.
 - Screen readers hear the name a note shows.
