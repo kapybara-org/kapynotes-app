@@ -105,6 +105,17 @@ class HighlightingController extends TextEditingController {
     notifyListeners();
   }
 
+  /// The stretch of the title the editor paints itself, as it paints an
+  /// untitled note's name over its "New Note": none of its letters show.
+  TextRange? get veiledTitle => _veiledTitle;
+  TextRange? _veiledTitle;
+
+  set veiledTitle(TextRange? value) {
+    if (_veiledTitle == value) return;
+    _veiledTitle = value;
+    notifyListeners();
+  }
+
   List<NoteFormatRange> get formats => _formats;
 
   set formats(List<NoteFormatRange> value) {
@@ -455,6 +466,7 @@ class HighlightingController extends TextEditingController {
       _palette,
       _writingFont,
       _imageSpans,
+      _veiledTitle,
       colors.primary,
       colors.error,
     );
@@ -487,10 +499,11 @@ class HighlightingController extends TextEditingController {
       links: _Sorted(links, (link) => (link.start, link.end)),
       markdown: _Sorted(analysis.spans, (span) => (span.start, span.end)),
       hidden: _Sorted(hiddenIn(source), (range) => (range.start, range.end)),
-      transparent: _Sorted(
-        concealment.transparent,
-        (range) => (range.start, range.end),
-      ),
+      transparent: _Sorted([
+        if (_veiledTitle case final veiled? when veiled.end <= source.length)
+          veiled,
+        ...concealment.transparent,
+      ], (range) => (range.start, range.end)),
       stretches: _Sorted(stretches, (stretch) => (stretch.start, stretch.end)),
       formulas: _Sorted(
         concealment.formulas,

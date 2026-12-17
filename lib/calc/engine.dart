@@ -424,21 +424,26 @@ class CalcEngine {
       results[line] = result._copy(count: result.count, shows: false);
     }
     // A plain number in a total of money is in the default currency, so it
-    // shows as that, as the note's other amounts show theirs. A line that
-    // gives a name its value with `=`, works from a name, or works something
-    // out with no label is in the units its own values are in: `x * 2` under
+    // shows as that, as the note's other amounts show theirs. One that only
+    // states its number, as `100` beside `1.5 crore` does, shows it too, as
+    // what it adds to the note's own total (KAP-894). A line that gives a
+    // name its value with `=`, works from a name, or works something out
+    // with no label is in the units its own values are in: `x * 2` under
     // `x = 10` is 20, and `20% of 300` is 60.
     final home = scope.plainCurrency;
     if (home != null && scope.totalsMoney) {
       for (final entry in scope.counted) {
         final result = results[entry.line];
-        if (result == null || !result.shows || ownUnits.contains(entry.line)) {
+        final adds = lastTotal < 0 && quiet.contains(entry.line);
+        if (result == null ||
+            !(result.shows || adds) ||
+            ownUnits.contains(entry.line)) {
           continue;
         }
         if (result.value case NumberValue(:final value, :final decimals)) {
-          results[entry.line] = result._as(
-            QuantityValue(value, home, decimals),
-          );
+          results[entry.line] = result
+              ._as(QuantityValue(value, home, decimals))
+              ._copy(count: result.count, shows: true);
         }
       }
     }

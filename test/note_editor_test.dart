@@ -5789,4 +5789,93 @@ total to usd''';
       expect(find.text('1 of 3 done'), findsOneWidget);
     });
   });
+
+  // KAP-894: an untitled note's header shows its name, as its tab does.
+  group('an untitled note', () {
+    final name = find.byKey(const ValueKey('untitled-name'));
+
+    testWidgets('shows its first line of words where its title is', (
+      tester,
+    ) async {
+      const body = 'New Note\n100\n250';
+      await tester.pumpWidget(harness(body));
+      await tester.pumpAndSettle();
+      expect(tester.widget<Text>(name).data, '100');
+      final driver = NoteDriver(tester);
+      expect(driver.value.text, body, reason: 'only what shows changes');
+      expect(
+        driver.controller.veiledTitle,
+        const TextRange(start: 0, end: 8),
+        reason: 'its own New Note is left unpainted under the name',
+      );
+      final title = lineRect(tester, body, 0);
+      expect(tester.getTopLeft(name).dx, closeTo(title.left, 0.5));
+      expect(
+        tester.getBottomLeft(name).dy,
+        closeTo(title.bottom, 1),
+        reason: 'on the title line',
+      );
+    });
+
+    testWidgets('reads as untitled with nothing under its title', (
+      tester,
+    ) async {
+      await tester.pumpWidget(harness('New Note'));
+      await tester.pumpAndSettle();
+      expect(tester.widget<Text>(name).data, 'New Note');
+      expect(
+        tester.widget<Text>(name).style!.color,
+        KapyTheme.dark().extension<CalcPalette>()!.textTertiary,
+        reason: 'drawn as a placeholder',
+      );
+    });
+
+    testWidgets('shows New Note as written once the title is entered, and '
+        'takes a title typed there', (tester) async {
+      const body = 'New Note\n100';
+      String? saved;
+      await tester.pumpWidget(
+        harness(body, onBodyChanged: (text) => saved = text),
+      );
+      await tester.pumpAndSettle();
+      await tester.tapAt(_centerOf(tester, body, 'New Note'));
+      await tester.pumpAndSettle();
+      expect(name, findsNothing);
+      expect(NoteDriver(tester).controller.veiledTitle, isNull);
+      expect(
+        NoteDriver(tester).value.selection,
+        const TextSelection(baseOffset: 0, extentOffset: 8),
+      );
+      tester.testTextInput.enterText('Budget\n100');
+      await tester.pumpAndSettle();
+      expect(saved, 'Budget\n100');
+      expect(name, findsNothing, reason: 'a note with a title of its own');
+    });
+
+    testWidgets('follows what is typed under it, and steps aside for the '
+        'title', (tester) async {
+      const body = 'New Note\n100';
+      await tester.pumpWidget(harness(body));
+      await tester.pumpAndSettle();
+      await tester.tapAt(_centerOf(tester, body, '100'));
+      await tester.pumpAndSettle();
+      tester.testTextInput.enterText('New Note\n100 rupees');
+      await tester.pumpAndSettle();
+      expect(tester.widget<Text>(name).data, '100 rupees');
+      NoteDriver(tester).controller.selection = const TextSelection.collapsed(
+        offset: 3,
+      );
+      await tester.pumpAndSettle();
+      expect(name, findsNothing, reason: 'the caret is in the title');
+    });
+
+    testWidgets('a note with a title of its own shows it as written', (
+      tester,
+    ) async {
+      await tester.pumpWidget(harness('Budget\n100'));
+      await tester.pumpAndSettle();
+      expect(name, findsNothing);
+      expect(NoteDriver(tester).controller.veiledTitle, isNull);
+    });
+  });
 }

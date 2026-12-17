@@ -1331,8 +1331,9 @@ void main() {
       expect(mixed.results[3]!.text, '15,000,000.00 INR');
       expect(mixed.results[3]!.copyText, contains('INR'));
       expect(shown('rent: 500\nbooks ₹1000\nlunch \$10\n1.5 crore'), {
+        0: '500.00 INR',
         3: '15,000,000.00 INR',
-      }, reason: 'a bare 500 stays clean');
+      }, reason: 'a plain 500 shows what it adds to the total, KAP-894');
       expect(shown('₹10\n1.5 crore\ntotal'), {
         0: '10.00 INR',
         1: '15,000,000.00 INR',
@@ -1506,6 +1507,43 @@ void main() {
       expect(sanjay.results[5]!.count, isNull);
     });
 
+    // KAP-894: a plain number the note's own total counts as money says how
+    // much it adds, so the total can be read off the lines.
+    test('a plain number the total counts as money shows what it adds', () {
+      final engine = inr();
+      Map<int, String> shown(String body) => {
+        for (final MapEntry(key: line, value: result)
+            in engine.evaluateDocumentWithSummary(body).results.entries)
+          if (result.shows) line: result.text,
+      };
+      expect(shown('100\n250\n1.5 crore'), {
+        0: '100.00 INR',
+        1: '250.00 INR',
+        2: '15,000,000.00 INR',
+      });
+      expect(
+        engine.evaluateDocumentWithSummary('100\n250\n1.5 crore').totalText,
+        '15,000,350.00 INR',
+        reason: 'the total is as it was',
+      );
+      expect(shown('1,200\nrent: 300\n\$5'), {
+        0: '1,200.00 INR',
+        1: '300.00 INR',
+      }, reason: r'$5 says its own currency');
+      expect(shown('100\n250'), isEmpty, reason: 'no money, so clean, KAP-604');
+      expect(shown('7 nights\n\$5'), isEmpty, reason: 'a count adds nothing');
+      expect(shown('x = 4\nx * 2\n20% of 300\n\$5'), {
+        0: '4',
+        1: '8',
+        2: '60',
+      }, reason: 'a name and a working keep their own units');
+      expect(shown('100\n\$5\ntotal'), {
+        0: '100.00 INR',
+        1: '5.00 USD',
+        2: '500.00 INR',
+      }, reason: 'under a total line, as before');
+    });
+
     // KAP-893: a lakh or crore is rupees with no other money in the note, so
     // the note totals in money and its bare numbers count as KAP-422 has
     // them, exactly as beside `1.5 crore INR`.
@@ -1515,7 +1553,14 @@ void main() {
       expect(crore.results[2]!.text, '15,000,000.00 INR');
       expect(crore.results[2]!.copyText, contains('INR'));
       expect(crore.totalText, '15,000,350.00 INR');
-      expect(crore.results[0]!.shows, isFalse, reason: 'a bare 100 is clean');
+      expect(
+        [
+          for (final line in [0, 1]) crore.results[line]!.text,
+        ],
+        ['100.00 INR', '250.00 INR'],
+        reason: 'what each adds to the total, KAP-894',
+      );
+      expect(crore.results[0]!.shows, isTrue);
       final written = engine.evaluateDocumentWithSummary(
         '100\n250\n1.5 crore INR',
       );

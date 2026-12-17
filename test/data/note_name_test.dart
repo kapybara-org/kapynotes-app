@@ -77,4 +77,35 @@ void main() {
       expect(NoteGlance.of(_note('Pricing ideas\nTiers'), null).line, 'Tiers');
     });
   });
+
+  // KAP-894: the header shows the name, and Quick find never shows New Note.
+  group("an untitled note's header and search line", () {
+    test('the header shows its name, or New Note with nothing under it', () {
+      expect(Note.untitledName('${Note.untitled}\n100\n250'), '100');
+      expect(Note.untitledName(Note.untitled), Note.untitled);
+      expect(Note.untitledName(Note.blankBody), Note.untitled);
+      expect(Note.untitledName('Budget\n100'), isNull);
+      expect(Note.untitledName('${Note.untitled} for Friday\nAgenda'), isNull);
+    });
+
+    test('the header name is cut as the name is', () {
+      final long = 'word ' * 40;
+      final note = _note('${Note.untitled}\n$long');
+      expect(Note.untitledName(note.body), note.name);
+    });
+
+    test('a search line is never New Note', () {
+      final note = _note('${Note.untitled}\n100\n250\n1.5 crore');
+      expect(note.matches('note'), isTrue, reason: 'found by its hidden title');
+      expect(note.matchSnippet('note'), '250', reason: 'the line under 100');
+      expect(note.matchSnippet('crore'), '1.5 crore');
+      expect(note.matchSnippet('new note'), '250');
+      expect(_note('${Note.untitled}\n100').matchSnippet('note'), isNull);
+      expect(_note(Note.blankBody).matchSnippet('note'), isNull);
+    });
+
+    test('a named note still shows its title when that is what matched', () {
+      expect(_note('Note to self\nmilk').matchSnippet('note'), 'Note to self');
+    });
+  });
 }

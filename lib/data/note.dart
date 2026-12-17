@@ -338,9 +338,23 @@ class Note {
   /// any other note, and one with no words under its title.
   int? get nameLine => _named?.$1;
 
-  (int, String)? get _named {
-    if (!hasDefaultTitle) return null;
+  (int, String)? get _named => _nameIn(body);
+
+  /// The [name] a note whose text is [body] goes by while its first line is
+  /// still [untitled], as its header shows it: null for a note with a title
+  /// of its own, and [untitled] for one with no words under it yet.
+  static String? untitledName(String body) {
+    final end = body.indexOf('\n');
+    if ((end < 0 ? body : body.substring(0, end)) != untitled) return null;
+    return switch (_nameIn(body)) {
+      (_, final words) => _cutTitle(words),
+      null => untitled,
+    };
+  }
+
+  static (int, String)? _nameIn(String body) {
     final lines = body.split('\n');
+    if (lines.first != untitled) return null;
     for (var i = 1; i < lines.length; i++) {
       final words = noteLineWords(
         lines[i].replaceAll(NoteAttachmentRef.placeholder, ''),
@@ -405,6 +419,9 @@ class Note {
   /// line wins a tie. A summary wins over raw transcript speech, and generated
   /// takes are included too: all of them are content the user can see inside
   /// the note even though they are stored on its attachment.
+  ///
+  /// An untitled note's "New Note" is not what it shows, so it is never the
+  /// line (KAP-894): a note found only by it shows the line under its name.
   String? matchSnippet(String query) {
     final terms = noteSearchTerms(query);
     if (terms.isEmpty) return null;
@@ -420,6 +437,7 @@ class Note {
     String? best;
     var bestScore = -1;
     for (final candidate in candidates) {
+      if (candidate.defaultTitle) continue;
       // A line is shown as its words, so it is chosen for them too: never
       // for a list's marker, a table's pipes or a <br> that is not shown.
       final words = candidate.written
@@ -437,7 +455,22 @@ class Note {
         bestScore = score;
       }
     }
-    return best;
+    return best ?? _lineUnderName;
+  }
+
+  /// The first line of words under an untitled note's [name], or null for a
+  /// note with a title of its own, or nothing more to show.
+  String? get _lineUnderName {
+    final named = nameLine;
+    if (named == null) return null;
+    final lines = body.split('\n');
+    for (var i = named + 1; i < lines.length; i++) {
+      final words = noteLineWords(
+        lines[i].replaceAll(NoteAttachmentRef.placeholder, ''),
+      );
+      if (words.isNotEmpty) return words;
+    }
+    return null;
   }
 
   /// Everything [matches] searches, one line each, as the note shows it: its
@@ -468,6 +501,7 @@ class Note {
         // A detail line explains a result the visible title cannot.
         priority: isTitle ? 10 : 60,
         written: true,
+        defaultTitle: i == 0 && line == untitled,
       );
     }
 
@@ -725,6 +759,7 @@ class _NoteSearchCandidate {
     required this.display,
     required this.priority,
     this.written = false,
+    this.defaultTitle = false,
   }) : normalized = _normalizeNoteSearch(text);
 
   final String normalized;
@@ -733,4 +768,8 @@ class _NoteSearchCandidate {
 
   /// One of the note's own lines, rather than something heard in it.
   final bool written;
+
+  /// The "New Note" an untitled note still opens with, which it doesn't
+  /// show as its name.
+  final bool defaultTitle;
 }
