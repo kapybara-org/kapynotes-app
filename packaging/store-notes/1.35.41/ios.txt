@@ -1,0 +1,4 @@
+Kapy Notes 1.35.41
+
+- A note that starts with a table now has a name at the top, made from the table’s header row, the same name it has in your notes list.
+- Quick find no longer repeats a note’s name under it when the name is what you searched for. When what you searched for is further down the note, Quick find still shows that line.

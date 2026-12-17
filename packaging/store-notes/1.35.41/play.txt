@@ -1,0 +1,4 @@
+A note that starts with a table has a name.
+
+- A note that starts with a table shows its table’s header words at the top, as in your notes list.
+- Quick find no longer repeats a note’s name under it when you searched for the name. A match further down the note still shows its line.
