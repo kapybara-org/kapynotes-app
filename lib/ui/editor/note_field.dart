@@ -1476,9 +1476,11 @@ class NoteFieldState extends State<NoteField>
         }
         if (writable) {
           config.onSetText = (shownText) {
-            final named = shown.substring(0, from + name.length);
+            final named = veiled
+                ? shown.substring(0, from + name.length)
+                : null;
             final text =
-                veiled &&
+                named != null &&
                     (shownText == named || shownText.startsWith('$named\n'))
                 ? shownText.replaceRange(
                     from,
