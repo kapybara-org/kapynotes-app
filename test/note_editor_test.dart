@@ -19,6 +19,8 @@ import 'package:kapy_notes/data/note_format.dart';
 import 'package:kapy_notes/data/shortcut_prefs.dart';
 import 'package:kapy_notes/data/time_zones.dart';
 import 'package:kapy_notes/ui/editor/editor_formatting.dart';
+import 'package:kapy_notes/ui/editor/highlighting_controller.dart'
+    show TitleVeil;
 import 'package:kapy_notes/ui/editor/note_sliver.dart'
     show RenderNoteLine, lineTrailingGap;
 import 'package:kapy_notes/ui/celebrate.dart';
@@ -5787,6 +5789,204 @@ total to usd''';
       await tester.pumpAndSettle();
 
       expect(find.text('1 of 3 done'), findsOneWidget);
+    });
+  });
+
+  // KAP-894: an untitled note's header shows its name, as its tab does.
+  group('an untitled note', () {
+    final name = find.byKey(const ValueKey('untitled-name'));
+
+    testWidgets('shows its first line of words where its title is', (
+      tester,
+    ) async {
+      const body = 'New Note\n100\n250';
+      await tester.pumpWidget(harness(body));
+      await tester.pumpAndSettle();
+      expect(tester.widget<Text>(name).data, '100');
+      final driver = NoteDriver(tester);
+      expect(driver.value.text, body, reason: 'only what shows changes');
+      expect(
+        driver.controller.veiledTitle,
+        const TitleVeil(TextRange(start: 0, end: 8), '100'),
+        reason: 'its own New Note is left unpainted under the name',
+      );
+      var at = 0;
+      driver.span.visitChildren((span) {
+        if (span case TextSpan(:final text?) when text.isNotEmpty) {
+          if (at < 8) {
+            expect(span.style?.color?.a, 0, reason: 'New Note at $at');
+          } else if (at > 8) {
+            expect(span.style?.color?.a, isNot(0), reason: 'line at $at');
+          }
+          at += text.length;
+        }
+        return true;
+      });
+      final semantics = tester.ensureSemantics();
+      await tester.pump();
+      expect(
+        find.semantics.byValue('100\n100\n250'),
+        findsOneWidget,
+        reason: 'a screen reader hears the name shown, not New Note',
+      );
+      expect(find.semantics.byValue(RegExp('New Note')), findsNothing);
+      expect(
+        find.bySemanticsLabel('100'),
+        findsNothing,
+        reason: 'and hears it once, from the field',
+      );
+      semantics.dispose();
+      final title = lineRect(tester, body, 0);
+      expect(tester.getTopLeft(name).dx, closeTo(title.left, 0.5));
+      expect(
+        tester.getBottomLeft(name).dy,
+        closeTo(title.bottom, 1),
+        reason: 'on the title line',
+      );
+    });
+
+    testWidgets('a screen reader that writes more onto the name it hears '
+        'writes a title', (tester) async {
+      const body = 'New Note\n100\n250';
+      await tester.pumpWidget(harness(body));
+      await tester.pumpAndSettle();
+      final semantics = tester.ensureSemantics();
+      await tester.pump();
+      SemanticsNode field() =>
+          find.semantics.byValue(RegExp('^100\n')).evaluate().single;
+      field().owner!.performAction(
+        field().id,
+        SemanticsAction.setText,
+        '100 rupees\n100\n250',
+      );
+      await tester.pumpAndSettle();
+      expect(NoteDriver(tester).value.text, '100 rupees\n100\n250');
+      semantics.dispose();
+    });
+
+    testWidgets('a screen reader edits it as it hears it', (tester) async {
+      const body = 'New Note\n100\n250';
+      await tester.pumpWidget(harness(body));
+      await tester.pumpAndSettle();
+      final semantics = tester.ensureSemantics();
+      await tester.pump();
+      SemanticsNode field() =>
+          find.semantics.byValue(RegExp('^100\n')).evaluate().single;
+      field().owner!.performAction(field().id, SemanticsAction.setSelection, {
+        'base': 4,
+        'extent': 7,
+      });
+      await tester.pumpAndSettle();
+      final driver = NoteDriver(tester);
+      expect(
+        driver.value.selection,
+        const TextSelection(baseOffset: 9, extentOffset: 12),
+        reason: 'the 100 under the name',
+      );
+      field().owner!.performAction(
+        field().id,
+        SemanticsAction.setText,
+        '100\n100\n250\n5',
+      );
+      await tester.pumpAndSettle();
+      expect(
+        driver.value.text,
+        'New Note\n100\n250\n5',
+        reason: 'the title stays as written under the name',
+      );
+      driver.controller.selection = const TextSelection.collapsed(offset: 12);
+      await tester.pumpAndSettle();
+      expect(
+        field().getSemanticsData().textSelection,
+        const TextSelection.collapsed(offset: 7),
+        reason: 'the caret after the 100 under the name, as it hears it',
+      );
+      field().owner!.performAction(field().id, SemanticsAction.setSelection, {
+        'base': 1,
+        'extent': 1,
+      });
+      await tester.pumpAndSettle();
+      expect(
+        driver.value.selection,
+        const TextSelection(baseOffset: 0, extentOffset: 8),
+        reason:
+            'a caret in the name is in the title, and selects it to type '
+            'over, as a click there does',
+      );
+      semantics.dispose();
+    });
+
+    testWidgets('reads as untitled with nothing under its title', (
+      tester,
+    ) async {
+      await tester.pumpWidget(harness('New Note'));
+      await tester.pumpAndSettle();
+      expect(tester.widget<Text>(name).data, 'New Note');
+      expect(
+        tester.widget<Text>(name).style!.color,
+        KapyTheme.dark().extension<CalcPalette>()!.textTertiary,
+        reason: 'drawn as a placeholder',
+      );
+      final semantics = tester.ensureSemantics();
+      await tester.pump();
+      expect(find.semantics.byValue('New Note'), findsOneWidget);
+      expect(find.bySemanticsLabel('New Note'), findsNothing);
+      semantics.dispose();
+    });
+
+    testWidgets('shows New Note as written once the title is entered, and '
+        'takes a title typed there', (tester) async {
+      const body = 'New Note\n100';
+      String? saved;
+      await tester.pumpWidget(
+        harness(body, onBodyChanged: (text) => saved = text),
+      );
+      await tester.pumpAndSettle();
+      final semantics = tester.ensureSemantics();
+      await tester.tapAt(_centerOf(tester, body, 'New Note'));
+      await tester.pumpAndSettle();
+      expect(name, findsNothing);
+      expect(NoteDriver(tester).controller.veiledTitle, isNull);
+      expect(
+        find.semantics.byValue(body),
+        findsOneWidget,
+        reason: 'in the title, it hears what it edits',
+      );
+      semantics.dispose();
+      expect(
+        NoteDriver(tester).value.selection,
+        const TextSelection(baseOffset: 0, extentOffset: 8),
+      );
+      tester.testTextInput.enterText('Budget\n100');
+      await tester.pumpAndSettle();
+      expect(saved, 'Budget\n100');
+      expect(name, findsNothing, reason: 'a note with a title of its own');
+    });
+
+    testWidgets('follows what is typed under it, and steps aside for the '
+        'title', (tester) async {
+      const body = 'New Note\n100';
+      await tester.pumpWidget(harness(body));
+      await tester.pumpAndSettle();
+      await tester.tapAt(_centerOf(tester, body, '100'));
+      await tester.pumpAndSettle();
+      tester.testTextInput.enterText('New Note\n100 rupees');
+      await tester.pumpAndSettle();
+      expect(tester.widget<Text>(name).data, '100 rupees');
+      NoteDriver(tester).controller.selection = const TextSelection.collapsed(
+        offset: 3,
+      );
+      await tester.pumpAndSettle();
+      expect(name, findsNothing, reason: 'the caret is in the title');
+    });
+
+    testWidgets('a note with a title of its own shows it as written', (
+      tester,
+    ) async {
+      await tester.pumpWidget(harness('Budget\n100'));
+      await tester.pumpAndSettle();
+      expect(name, findsNothing);
+      expect(NoteDriver(tester).controller.veiledTitle, isNull);
     });
   });
 }

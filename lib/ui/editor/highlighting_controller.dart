@@ -105,6 +105,18 @@ class HighlightingController extends TextEditingController {
     notifyListeners();
   }
 
+  /// The stretch of the title the editor paints itself, as it paints an
+  /// untitled note's name over its "New Note": none of its letters show, and
+  /// a screen reader hears the [TitleVeil.name] shown there instead.
+  TitleVeil? get veiledTitle => _veiledTitle;
+  TitleVeil? _veiledTitle;
+
+  set veiledTitle(TitleVeil? value) {
+    if (_veiledTitle == value) return;
+    _veiledTitle = value;
+    notifyListeners();
+  }
+
   List<NoteFormatRange> get formats => _formats;
 
   set formats(List<NoteFormatRange> value) {
@@ -487,6 +499,7 @@ class HighlightingController extends TextEditingController {
       _palette,
       _writingFont,
       _imageSpans,
+      _veiledTitle,
       colors.primary,
       colors.error,
     );
@@ -519,10 +532,12 @@ class HighlightingController extends TextEditingController {
       links: _Sorted(links, (link) => (link.start, link.end)),
       markdown: _Sorted(analysis.spans, (span) => (span.start, span.end)),
       hidden: _Sorted(hiddenIn(source), (range) => (range.start, range.end)),
-      transparent: _Sorted(
-        concealment.transparent,
-        (range) => (range.start, range.end),
-      ),
+      transparent: _Sorted([
+        if (_veiledTitle?.range case final veiled?
+            when veiled.end <= source.length)
+          veiled,
+        ...concealment.transparent,
+      ], (range) => (range.start, range.end)),
       stretches: _Sorted(stretches, (stretch) => (stretch.start, stretch.end)),
       formulas: _Sorted(
         concealment.formulas,
@@ -1712,6 +1727,23 @@ typedef _Styling = ({
 
 /// Ranges in the order they start, with those that overlap a stretch of the
 /// note found by a binary search rather than a walk from the top.
+/// An untitled note's "New Note", left unpainted at [range] for the [name]
+/// drawn over it, which is what a screen reader hears there.
+@immutable
+class TitleVeil {
+  const TitleVeil(this.range, this.name);
+
+  final TextRange range;
+  final String name;
+
+  @override
+  bool operator ==(Object other) =>
+      other is TitleVeil && other.range == range && other.name == name;
+
+  @override
+  int get hashCode => Object.hash(range, name);
+}
+
 class _Sorted<T> {
   _Sorted(this.items, this._extent) {
     var reach = 0;

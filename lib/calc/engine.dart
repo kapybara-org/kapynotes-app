@@ -157,10 +157,6 @@ class _EvaluatedLine {
   /// `pachpan thousand`: the line is marked and left out of the total.
   final String? unread;
 
-  /// Whether the line was read whole, with no label: `20% of 300`, against
-  /// `tip 20% of 300` and `rent 1200`.
-  final bool whole;
-
   const _EvaluatedLine({
     required this.result,
     required this.isAggregateReadout,
@@ -168,19 +164,7 @@ class _EvaluatedLine {
     this.readsAggregate = false,
     this.counts = false,
     this.unread,
-    this.whole = false,
   });
-
-  /// The same outcome, marked as read whole.
-  _EvaluatedLine readWhole() => _EvaluatedLine(
-    result: result,
-    isAggregateReadout: isAggregateReadout,
-    node: node,
-    readsAggregate: readsAggregate,
-    counts: counts,
-    unread: unread,
-    whole: true,
-  );
 
   /// The same outcome, marked as worked out from the total.
   _EvaluatedLine readingAggregate() => _EvaluatedLine(
@@ -190,7 +174,6 @@ class _EvaluatedLine {
     readsAggregate: true,
     counts: counts,
     unread: unread,
-    whole: whole,
   );
 
   /// The same outcome, worked out as [amount].
@@ -201,7 +184,6 @@ class _EvaluatedLine {
     readsAggregate: readsAggregate,
     counts: counts,
     unread: unread,
-    whole: whole,
   );
 
   /// The same outcome, marked as a count of what the line names.
@@ -212,7 +194,6 @@ class _EvaluatedLine {
     readsAggregate: readsAggregate,
     counts: true,
     unread: unread,
-    whole: whole,
   );
 
   /// The same outcome on line [line].
@@ -232,7 +213,6 @@ class _EvaluatedLine {
     readsAggregate: readsAggregate,
     counts: counts,
     unread: unread,
-    whole: whole,
   );
 }
 
@@ -340,7 +320,6 @@ class CalcEngine {
     final results = <int, LineResult>{};
     final dates = <int>{};
     final unread = <int, String>{};
-    final ownUnits = <int>{};
     final pass = _memo.begin(body);
     final cover = _coverByTotal(pass.lines, titled: titled);
 
@@ -351,13 +330,6 @@ class CalcEngine {
       if (evaluated.unread case final words?) {
         unread[i] = words;
         continue;
-      }
-      if (_givesAName(pass.lines[i]) ||
-          _usesNames(evaluated.node, scope) ||
-          (evaluated.whole &&
-              evaluated.result.calculates &&
-              evaluated.node is! AssignNode)) {
-        ownUnits.add(i);
       }
       if (evaluated.result.value is DateTimeValue &&
           evaluated.node is! AssignNode) {
@@ -423,22 +395,21 @@ class CalcEngine {
       final result = results[line]!;
       results[line] = result._copy(count: result.count, shows: false);
     }
-    // A plain number in a total of money is in the default currency, so it
-    // shows as that, as the note's other amounts show theirs. A line that
-    // gives a name its value with `=`, works from a name, or works something
-    // out with no label is in the units its own values are in: `x * 2` under
-    // `x = 10` is 20, and `20% of 300` is 60.
+    // A plain number in a total of money is in the default currency, so
+    // every line the total counts shows what it adds as that: `100` beside
+    // `1.5 crore`, `x = 4` and `20% of 300` alike (KAP-894). A line the
+    // total leaves out, as `x * 2` under `x = 10` is, keeps its plain
+    // result.
     final home = scope.plainCurrency;
     if (home != null && scope.totalsMoney) {
       for (final entry in scope.counted) {
         final result = results[entry.line];
-        if (result == null || !result.shows || ownUnits.contains(entry.line)) {
-          continue;
-        }
+        final adds = lastTotal < 0 && quiet.contains(entry.line);
+        if (result == null || !(result.shows || adds)) continue;
         if (result.value case NumberValue(:final value, :final decimals)) {
-          results[entry.line] = result._as(
-            QuantityValue(value, home, decimals),
-          );
+          results[entry.line] = result
+              ._as(QuantityValue(value, home, decimals))
+              ._copy(count: result.count, shows: true);
         }
       }
     }
@@ -573,25 +544,6 @@ class CalcEngine {
     return false;
   }
 
-  /// Whether [node] reads a name the note gave a value.
-  static bool _usesNames(Node? node, CalcScope scope) => switch (node) {
-    null || NumberNode() => false,
-    AssignNode(:final value) => _usesNames(value, scope),
-    IdentifierNode(:final name) => scope.defines(name),
-    QuantityNode(:final magnitude) => _usesNames(magnitude, scope),
-    PercentNode(:final operand) ||
-    UnaryNode(:final operand) => _usesNames(operand, scope),
-    BinaryNode(:final left, :final right) =>
-      _usesNames(left, scope) || _usesNames(right, scope),
-    CallNode(:final args) => args.any((arg) => _usesNames(arg, scope)),
-    ConvertNode(:final value) ||
-    FormatNode(:final value) => _usesNames(value, scope),
-    AsPercentOfNode(:final part, :final whole) =>
-      _usesNames(part, scope) || _usesNames(whole, scope),
-    SolvePercentNode(:final rate, :final result) =>
-      _usesNames(rate, scope) || _usesNames(result, scope),
-  };
-
   /// Whether [line] gives a name its value with `=`, as `flights = 412` does.
   static bool _givesAName(String line) => Lexer(line).tokenize().any(
     (token) => token.type == TokenType.operator && token.text == '=',
@@ -720,7 +672,7 @@ class CalcEngine {
     final whole = _evaluateExpression(source, index, evaluator, scope);
     if (whole != null) {
       _keepColonNameALabel(source, scope);
-      return whole.readWhole();
+      return whole;
     }
     final assigned = _labelledAssignment(source, index, evaluator, scope);
     if (assigned != null) return assigned;

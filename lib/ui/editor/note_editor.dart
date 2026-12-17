@@ -564,6 +564,12 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
   /// The empty line under the pointer, which shows its "+".
   final _hoverLine = ValueNotifier<int?>(null);
 
+  /// The name an untitled note's header shows over its "New Note" while the
+  /// person isn't in the title (KAP-894): its first line of words, as its
+  /// tab shows, or "New Note" itself with nothing under it, drawn as a
+  /// placeholder. Null while the title shows as it is written.
+  final _titleVeil = ValueNotifier<String?>(null);
+
   /// Ticks once the field has laid out a frame the editor built, for what is
   /// placed over its lines.
   final _fieldLaidOut = ValueNotifier<int>(0);
@@ -854,6 +860,9 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     ChangeWash.latest.addListener(_onChangeWash);
     ChangeWash.sheetCover.addListener(_onSheetCover);
     _focusNode.addListener(_handleFocusChanged);
+    _controller.addListener(_syncTitleVeil);
+    _focusNode.addListener(_syncTitleVeil);
+    _syncTitleVeil();
     // Anchored to a rect that scrolling invalidates, so it goes rather than
     // drifts away from the link it points at.
     _scrollController.addListener(_handleEditorScroll);
@@ -983,6 +992,9 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     _lineMarkSources.removeListener(_scheduleLineMarks);
     _lineMarks.dispose();
     _hoverLine.dispose();
+    _controller.removeListener(_syncTitleVeil);
+    _focusNode.removeListener(_syncTitleVeil);
+    _titleVeil.dispose();
     _fieldLaidOut.dispose();
     _pasteCaret.dispose();
     LinkPopover.hide();
@@ -1564,6 +1576,16 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     final text = _controller.text;
     final newline = text.indexOf('\n');
     return selection.start <= (newline < 0 ? text.length : newline);
+  }
+
+  /// Veils an untitled note's "New Note" with its name, or unveils it once
+  /// the person is in the title, where what is written is what they edit.
+  void _syncTitleVeil() {
+    final name = selectionInTitle ? null : Note.untitledName(_controller.text);
+    _titleVeil.value = name;
+    _controller.veiledTitle = name == null
+        ? null
+        : TitleVeil(const TextRange(start: 0, end: Note.untitled.length), name);
   }
 
   void _reportDefaultTitleEntered() {
@@ -9475,6 +9497,49 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
 
   /// The meta row, [top] below the top of the writing: under the title, or
   /// above a table the note opens with. Scrolled with the text it belongs to.
+  /// An untitled note's name where its title is, over the "New Note" the
+  /// field leaves unpainted, as a placeholder that reads as one: the name
+  /// its tab shows, or "New Note" with nothing under it. A screen reader
+  /// hears the name from the field itself (see [TitleVeil]), so not twice.
+  Widget _untitledName(
+    Rect row,
+    EdgeInsets padding,
+    double column,
+    TextStyle style,
+    StrutStyle strut,
+  ) => ValueListenableBuilder(
+    valueListenable: _titleVeil,
+    builder: (context, name, _) => name == null
+        ? const SizedBox.shrink()
+        : ListenableBuilder(
+            listenable: _scrollController,
+            builder: (context, _) => Stack(
+              children: [
+                Positioned(
+                  left: padding.left + row.left,
+                  top:
+                      padding.top +
+                      row.top -
+                      (_scrollController.hasClients
+                          ? _scrollController.offset
+                          : 0),
+                  width: math.max(0, column - row.left),
+                  child: ExcludeSemantics(
+                    child: Text(
+                      name,
+                      key: const ValueKey('untitled-name'),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: style,
+                      strutStyle: strut,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+  );
+
   Widget _metaRow(double top, EdgeInsets padding, double column) {
     final checklist = _checklist();
     final now = (widget.now ?? DateTime.now)();
@@ -10460,6 +10525,21 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
                         ),
                       if (!widget.readOnly)
                         Positioned.fill(child: _emptyLineMarks(padding)),
+                      if (title != null)
+                        Positioned.fill(
+                          child: IgnorePointer(
+                            child: _untitledName(
+                              title.row,
+                              padding,
+                              textPaneWidth - padding.horizontal,
+                              noteTitleStyle(
+                                textStyle,
+                                writingFont: widget.writingFont,
+                              ).copyWith(color: palette.textTertiary),
+                              strut,
+                            ),
+                          ),
+                        ),
                       if (_titleOverCards)
                         Positioned.fill(
                           child: IgnorePointer(

@@ -77,4 +77,64 @@ void main() {
       expect(NoteGlance.of(_note('Pricing ideas\nTiers'), null).line, 'Tiers');
     });
   });
+
+  // KAP-894: the header shows the name, and Quick find never shows New Note.
+  group("an untitled note's header and search line", () {
+    test('the header shows its name, or New Note with nothing under it', () {
+      expect(Note.untitledName('${Note.untitled}\n100\n250'), '100');
+      expect(Note.untitledName(Note.untitled), Note.untitled);
+      expect(Note.untitledName(Note.blankBody), Note.untitled);
+      expect(Note.untitledName('Budget\n100'), isNull);
+      expect(Note.untitledName('${Note.untitled} for Friday\nAgenda'), isNull);
+    });
+
+    test('the header name is cut as the name is', () {
+      final long = 'word ' * 40;
+      final note = _note('${Note.untitled}\n$long');
+      expect(Note.untitledName(note.body), note.name);
+    });
+
+    test('a search line is never New Note', () {
+      final note = _note('${Note.untitled}\n100\n250\n1.5 crore');
+      expect(note.matchSnippet('crore'), '1.5 crore');
+      expect(note.matchSnippet('100'), '100');
+      expect(_note(Note.blankBody).matchSnippet('new note'), isNull);
+    });
+
+    test('is found by what it shows, not its hidden New Note', () {
+      final crore = _note('${Note.untitled}\n100\n250\n1.5 crore');
+      final lakh = _note(
+        '${Note.untitled}\n5 lakh rupees\ntwo thousand rupees\nx = 4',
+      );
+      for (final note in [crore, lakh]) {
+        expect(note.matches('note'), isFalse);
+        expect(note.matches('new note'), isFalse);
+        expect(note.matchSnippet('note'), isNull);
+        expect(note.searchTexts, isNot(contains('new note')));
+      }
+      expect(crore.matches('crore'), isTrue);
+      expect(lakh.matches('lakh'), isTrue);
+      expect(lakh.matches('rupees 4'), isTrue);
+      expect(
+        _note('${Note.untitled}\nnote to self').matches('note'),
+        isTrue,
+        reason: 'a word it shows still finds it',
+      );
+    });
+
+    test('an empty untitled note is still found by its New Note', () {
+      for (final body in [
+        Note.untitled,
+        Note.blankBody,
+        '${Note.untitled}\n\n',
+      ]) {
+        expect(_note(body).matches('new note'), isTrue, reason: body);
+        expect(_note(body).matches('note'), isTrue, reason: body);
+      }
+    });
+
+    test('a named note still shows its title when that is what matched', () {
+      expect(_note('Note to self\nmilk').matchSnippet('note'), 'Note to self');
+    });
+  });
 }
