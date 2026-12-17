@@ -79,7 +79,7 @@ void main() {
 
   group('the snippet says why a note matched', () {
     test('text in the note wins, and loses its placeholder', () {
-      final note = noteWith('$anchor\nbuy the lease paperwork', [
+      final note = noteWith('Errands\n$anchor\nbuy the lease paperwork', [
         recording(transcript: spoken(['something else entirely'])),
       ]);
       expect(note.matchSnippet('lease'), 'buy the lease paperwork');

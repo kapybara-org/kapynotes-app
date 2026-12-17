@@ -5989,4 +5989,202 @@ total to usd''';
       expect(NoteDriver(tester).controller.veiledTitle, isNull);
     });
   });
+
+  // KAP-897: Sanjay's pass at 400 px cut a 1.5 crore chip to
+  // "15,000,000.00 IN…" and dropped the Total from the header.
+  group('a narrow note', () {
+    void onDesktop() {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+    }
+
+    testWidgets('shows each result whole, beside its writing or on a row '
+        'under it, never over it', (tester) async {
+      onDesktop();
+      const body =
+          'Flat move\n1.5 crore\nthe deposit for the new flat: 1.5 crore\n'
+          'rent: 1200 eur * 12';
+      var under = 0;
+      for (var width = 240.0; width <= 420; width += 20) {
+        await tester.pumpWidget(harness(body, width: width));
+        await tester.pumpAndSettle();
+        for (final line in [1, 2, 3]) {
+          final text = body.split('\n')[line];
+          final chip = find.byKey(ValueKey('result-leader-$line'));
+          expect(chip, findsOneWidget, reason: '$text at $width');
+          final pill = find.byType(ResultChip).at(line - 1);
+          final words = tester.renderObject<RenderParagraph>(
+            find.descendant(of: pill, matching: find.byType(RichText)),
+          );
+          expect(words.didExceedMaxLines, isFalse, reason: '$text at $width');
+          final rect = tester.getRect(pill);
+          final row = lastRowRect(tester, body, line);
+          final beside = rect.left >= row.right + lineTrailingGap - 0.5;
+          final below = rect.top >= row.bottom - 1;
+          expect(beside || below, isTrue, reason: '$text at $width');
+          if (!beside) under++;
+          expect(
+            rect.right,
+            lessThanOrEqualTo(tester.getRect(find.byType(NoteEditor)).right),
+            reason: '$text at $width',
+          );
+        }
+      }
+      expect(under, greaterThan(0), reason: 'some widths leave no room');
+      expect(tester.takeException(), isNull);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
+
+    testWidgets('on a phone, shows each result whole and the writing gives '
+        'way to it', (tester) async {
+      const body =
+          'Flat move\n1.5 crore\nthe deposit for the new flat: 1.5 crore\n'
+          'rent: 1200 eur * 12';
+      for (final scale in [1.0, 2.0]) {
+        tester.platformDispatcher.textScaleFactorTestValue = scale;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        for (var width = 280.0; width <= 420; width += 20) {
+          await tester.pumpWidget(
+            harness(
+              body,
+              width: width,
+              keepResultRoom: true,
+              phone: true,
+              platform: TargetPlatform.iOS,
+            ),
+          );
+          await tester.pumpAndSettle();
+          final chips = find.byType(ResultChip);
+          expect(chips, findsNWidgets(3), reason: 'at $width, $scale×');
+          for (final line in [1, 2, 3]) {
+            final text = body.split('\n')[line];
+            final chip = chips.at(line - 1);
+            final words = tester.renderObject<RenderParagraph>(
+              find.descendant(of: chip, matching: find.byType(RichText)),
+            );
+            expect(
+              words.didExceedMaxLines,
+              isFalse,
+              reason: '$text at $width, $scale×',
+            );
+            final rect = tester.getRect(
+              find.descendant(
+                of: chip,
+                matching: find.byType(AnimatedContainer),
+              ),
+            );
+            final start = startOfLine(body, line);
+            final editable = NoteDriver(tester);
+            for (final box in editable.boxesFor(
+              TextSelection(
+                baseOffset: start,
+                extentOffset: start + text.length,
+              ),
+            )) {
+              final top = editable.toGlobal(Offset(box.left, box.top)).dy;
+              final bottom = editable.toGlobal(Offset(box.right, box.bottom));
+              if (bottom.dy > rect.top + 1 && top < rect.bottom - 1) {
+                expect(
+                  bottom.dx,
+                  lessThanOrEqualTo(rect.left),
+                  reason: 'the pill covers $text at $width, $scale×',
+                );
+              }
+            }
+            expect(
+              rect.right,
+              lessThanOrEqualTo(tester.getRect(find.byType(NoteEditor)).right),
+              reason: '$text at $width, $scale×',
+            );
+          }
+        }
+      }
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('keeps its Total in view, on a line under the date where the '
+        'date line has no room for it', (tester) async {
+      onDesktop();
+      const body =
+          'Flat move budget\n- [ ] pay the deposit\nrent: 1200 eur\n'
+          'deposit: 15000000 eur';
+      Future<(Rect, Rect, Rect)> header(double width) async {
+        await tester.pumpWidget(harness(body, width: width, markdown: true));
+        await tester.pumpAndSettle();
+        final total = find.byKey(const ValueKey('note-total'));
+        expect(total.hitTestable(), findsOneWidget, reason: 'at $width');
+        return (
+          tester.getRect(find.byKey(const ValueKey('note-edited'))),
+          tester.getRect(total),
+          lineRect(tester, body, 1),
+        );
+      }
+
+      final (wideDate, wideTotal, wideBody) = await header(900);
+      expect(wideTotal.center.dy, closeTo(wideDate.center.dy, 1));
+      expect(wideTotal.left, greaterThan(wideDate.right));
+
+      final (date, total, first) = await header(300);
+      expect(total.top, greaterThanOrEqualTo(date.bottom - 0.5));
+      expect(total.left, closeTo(date.left, 0.5), reason: 'no dot before it');
+      expect(
+        total.right,
+        lessThanOrEqualTo(tester.getRect(find.byType(NoteEditor)).right),
+      );
+      expect(
+        first.top,
+        greaterThanOrEqualTo(total.bottom),
+        reason: 'the note moves down to make room for it',
+      );
+      expect(
+        first.top - total.bottom,
+        closeTo(wideBody.top - wideTotal.bottom, 1),
+        reason: 'as far under it as under the one line',
+      );
+      expect(tester.takeException(), isNull);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
+  });
+
+  // KAP-897: a note whose first line is a table showed only the date in its
+  // header, while its tab and list row named it by the table's header.
+  group('a note that opens with a table', () {
+    const body = '| a | b |\n|---|---|\n| 1 | 2 |';
+    final name = find.byKey(const ValueKey('table-name'));
+
+    testWidgets('is named over it as its tab names it', (tester) async {
+      await tester.pumpWidget(harness(body, markdown: true));
+      await tester.pumpAndSettle();
+      expect(tester.widget<Text>(name).data, 'a · b');
+      expect(
+        tester.widget<Text>(name).style!.color,
+        KapyTheme.dark().extension<CalcPalette>()!.textTertiary,
+        reason: 'a name the note does not write as a title',
+      );
+      final date = tester.getRect(find.byKey(const ValueKey('note-edited')));
+      final named = tester.getRect(name);
+      final table = lineRect(tester, body, 0);
+      expect(named.bottom, lessThanOrEqualTo(date.top));
+      expect(date.bottom, lessThanOrEqualTo(table.top));
+      expect(named.left, closeTo(date.left, 0.5));
+      expect(NoteDriver(tester).value.text, body, reason: 'only what shows');
+    });
+
+    testWidgets('with no words in its header, keeps only the date', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        harness('| | |\n|---|---|\n| 1 | 2 |', markdown: true),
+      );
+      await tester.pumpAndSettle();
+      expect(name, findsNothing);
+      expect(find.byKey(const ValueKey('note-edited')), findsOneWidget);
+    });
+
+    testWidgets('a note with a title of its own has no such name', (
+      tester,
+    ) async {
+      await tester.pumpWidget(harness('Plan\n$body', markdown: true));
+      await tester.pumpAndSettle();
+      expect(name, findsNothing);
+    });
+  });
 }
