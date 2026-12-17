@@ -5845,6 +5845,25 @@ total to usd''';
       );
     });
 
+    testWidgets('a screen reader that writes more onto the name it hears '
+        'writes a title', (tester) async {
+      const body = 'New Note\n100\n250';
+      await tester.pumpWidget(harness(body));
+      await tester.pumpAndSettle();
+      final semantics = tester.ensureSemantics();
+      await tester.pump();
+      SemanticsNode field() =>
+          find.semantics.byValue(RegExp('^100\n')).evaluate().single;
+      field().owner!.performAction(
+        field().id,
+        SemanticsAction.setText,
+        '100 rupees\n100\n250',
+      );
+      await tester.pumpAndSettle();
+      expect(NoteDriver(tester).value.text, '100 rupees\n100\n250');
+      semantics.dispose();
+    });
+
     testWidgets('a screen reader edits it as it hears it', (tester) async {
       const body = 'New Note\n100\n250';
       await tester.pumpWidget(harness(body));
@@ -5874,6 +5893,25 @@ total to usd''';
         driver.value.text,
         'New Note\n100\n250\n5',
         reason: 'the title stays as written under the name',
+      );
+      driver.controller.selection = const TextSelection.collapsed(offset: 12);
+      await tester.pumpAndSettle();
+      expect(
+        field().getSemanticsData().textSelection,
+        const TextSelection.collapsed(offset: 7),
+        reason: 'the caret after the 100 under the name, as it hears it',
+      );
+      field().owner!.performAction(field().id, SemanticsAction.setSelection, {
+        'base': 1,
+        'extent': 1,
+      });
+      await tester.pumpAndSettle();
+      expect(
+        driver.value.selection,
+        const TextSelection(baseOffset: 0, extentOffset: 8),
+        reason:
+            'a caret in the name is in the title, and selects it to type '
+            'over, as a click there does',
       );
       semantics.dispose();
     });

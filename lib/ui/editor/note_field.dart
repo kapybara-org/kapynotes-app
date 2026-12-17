@@ -1441,7 +1441,7 @@ class NoteFieldState extends State<NoteField>
     int toShown(int offset) =>
         !veiled || offset <= from ? offset : math.max(offset + shift, from);
     int fromShown(int offset) =>
-        !veiled || offset <= from ? offset : math.max(offset - shift, to);
+        !veiled || offset <= from ? offset : offset - shift;
     final selection = _value.selection;
     final focused = widget.focusNode.hasFocus;
     final selected = selection.isValid && !selection.isCollapsed;
@@ -1476,9 +1476,10 @@ class NoteFieldState extends State<NoteField>
         }
         if (writable) {
           config.onSetText = (shownText) {
+            final named = shown.substring(0, from + name.length);
             final text =
                 veiled &&
-                    shownText.startsWith(shown.substring(0, from + name.length))
+                    (shownText == named || shownText.startsWith('$named\n'))
                 ? shownText.replaceRange(
                     from,
                     from + name.length,
