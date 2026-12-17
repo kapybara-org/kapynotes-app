@@ -1734,15 +1734,14 @@ void main() {
       // A row typed under it joins the table once it is finished too.
       int rows() =>
           controller.markdownFor(controller.text).tables.single.rows.length;
-      for (final character in '| Tea | 2 |'.split('')) {
+      for (final character in '| Tea | 2'.split('')) {
         await type(character);
         expect(rows(), 1, reason: 'after typing "$character"');
       }
+      await type(' |');
+      expect(rows(), 2);
       await type('\n| Jam | 1 |');
       expect(latest, '$header| --- | --- |\n| Tea | 2 |\n| Jam | 1 |');
-      expect(rows(), 2);
-      controller.selection = const TextSelection.collapsed(offset: 0);
-      await tester.pump();
       expect(rows(), 3);
 
       // Moving the caret off the line finishes it too.
@@ -1760,6 +1759,96 @@ void main() {
       controller.selection = const TextSelection.collapsed(offset: 0);
       await tester.pump();
       expect(tablesIn(controller), 1);
+    }, variant: handTyped);
+
+    testWidgets(
+      'a data row typed under a new table joins it once it is whole',
+      (tester) async {
+        const intro = 'Title\n';
+        String? latest;
+        final controller = await openAtEnd(
+          tester,
+          intro,
+          onBodyChanged: (value) => latest = value,
+        );
+        Future<void> type(String characters) =>
+            typeByHand(tester, controller, characters);
+        int rows() =>
+            controller.markdownFor(controller.text).tables.single.rows.length;
+
+        await type('| a | b |\n');
+        for (final character in '|---|---|'.split('')) {
+          await type(character);
+          expect(tablesIn(controller), 0, reason: 'after typing "$character"');
+        }
+        await type('\n');
+        expect(rows(), 1);
+        for (final character in '| 1 | 2'.split('')) {
+          await type(character);
+          expect(rows(), 1, reason: 'after typing "$character"');
+        }
+        // Its closing `|`, with the caret still at the end of the line.
+        await type(' |');
+        expect(rows(), 2);
+        expect(
+          controller
+              .markdownFor(controller.text)
+              .tables
+              .single
+              .rows
+              .last
+              .cells
+              .map((cell) => cell.text),
+          ['1', '2'],
+        );
+        expect(controller.selection.baseOffset, controller.text.length);
+        expect(latest, '$intro| a | b |\n|---|---|\n| 1 | 2 |');
+
+        await type('\n| 3 | 4 |');
+        expect(rows(), 3);
+        await type('\nTea');
+        expect(rows(), 3);
+        expect(
+          latest,
+          '$intro| a | b |\n|---|---|\n| 1 | 2 |\n| 3 | 4 |\n\nTea',
+        );
+      },
+      variant: handTyped,
+    );
+
+    testWidgets('a row typed short of a cell, or still open, stays text', (
+      tester,
+    ) async {
+      const table = 'Title\n| a | b |\n|---|---|\n';
+      final controller = await openAtEnd(tester, table);
+      int rows() =>
+          controller.markdownFor(controller.text).tables.single.rows.length;
+
+      await typeByHand(tester, controller, '| 1 |');
+      expect(rows(), 1);
+      await typeByHand(tester, controller, r' 2 \|');
+      expect(rows(), 1);
+      await typeByHand(tester, controller, ' |');
+      expect(rows(), 2);
+      expect(controller.text, '$table| 1 | 2 \\| |');
+    }, variant: handTyped);
+
+    testWidgets('a whole row pasted under a table joins it at once', (
+      tester,
+    ) async {
+      const table = 'Title\n| a | b |\n|---|---|\n';
+      final controller = await openAtEnd(tester, table);
+      tester.testTextInput.updateEditingValue(
+        const TextEditingValue(
+          text: '$table| 1 | 2 |',
+          selection: TextSelection.collapsed(offset: table.length + 9),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        controller.markdownFor(controller.text).tables.single.rows.length,
+        2,
+      );
     }, variant: handTyped);
 
     testWidgets('a selection on a half-typed separator row keeps it text', (
