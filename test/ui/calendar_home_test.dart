@@ -164,11 +164,21 @@ void main() {
       return key is ValueKey<String> && key.value.startsWith(prefix);
     });
 
-    Future<void> narrow(WidgetTester tester) async {
+    Future<void> narrow(WidgetTester tester, {bool update = false}) async {
       final wasAvailable = kapyAiAvailable;
       kapyAiAvailable = true;
       addTearDown(() => kapyAiAvailable = wasAvailable);
-      await app(tester, size: const Size(1440, 760), kapyAi: FakeKapyAi());
+      await pumpForGolden(
+        tester,
+        size: const Size(1440, 760),
+        brightness: Brightness.dark,
+        platform: TargetPlatform.macOS,
+        calendars: await boardSource(tester),
+        kapyAi: FakeKapyAi(),
+        withUpdates: update,
+        updateReady: update,
+      );
+      await tester.pumpAndSettle();
       tester.view.physicalSize = const Size(400, 760);
       await tester.pumpAndSettle();
     }
@@ -276,6 +286,29 @@ void main() {
       await openMore(tester);
       expect(key('page-more-kapy-ai'), findsOneWidget);
       expect(key('page-more-show-calendar'), findsNothing);
+    }, variant: onMac);
+
+    testWidgets('an update ready stays in More as the row gives way past '
+        'it, and comes back to the row with room', (tester) async {
+      await narrow(tester, update: true);
+      final restart = key('toolbar-update-restart');
+      final dot = key('page-more-update-dot');
+      for (final (width, toolsShown) in [(400.0, false), (740.0, true)]) {
+        tester.view.physicalSize = Size(width, 760);
+        await tester.pumpAndSettle();
+        expect(key('page-kapy-ai'), findsNothing, reason: '$width');
+        expect(key('page-calendar'), toolsShown ? findsOne : findsNothing);
+        expect(restart, findsNothing, reason: '$width');
+        expect(dot, findsOneWidget, reason: '$width');
+        await openMore(tester);
+        expect(key('page-more-update'), findsOneWidget, reason: '$width');
+        await tester.tapAt(Offset.zero);
+        await tester.pumpAndSettle();
+      }
+      tester.view.physicalSize = const Size(1440, 760);
+      await tester.pumpAndSettle();
+      expect(restart, findsOneWidget);
+      expect(dot, findsNothing);
     }, variant: onMac);
 
     testWidgets('each control in More does what its button did', (
