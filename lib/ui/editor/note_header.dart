@@ -434,8 +434,10 @@ class NoteMetaRow extends StatelessWidget {
               ? _MetaSlot(wraps: true, child: item)
               : item,
         ],
-        if (when case final time?)
-          Padding(padding: const EdgeInsets.only(left: 8), child: time),
+        if (when case final time?) ...[
+          const _MetaSlot(dot: true, child: SizedBox(width: 8)),
+          _MetaSlot(wraps: true, child: time),
+        ],
         if (tags case final tags?)
           Padding(padding: const EdgeInsets.only(left: 6), child: tags),
         ?addTag,
@@ -452,9 +454,10 @@ class NoteMetaRow extends StatelessWidget {
 /// than run into the pane's edge. Only the date, first, shortens to fit a
 /// column too narrow even for it.
 ///
-/// The Total never steps aside (KAP-897): where the line has no room left for
-/// it, it starts a second line under the date, without its dot, and what
-/// comes after it follows it there.
+/// The Total never steps aside (KAP-897), and nor does the note's time
+/// (KAP-900): where the line has no room left for one, it starts a second
+/// line under the date, without its dot, and what comes after it follows it
+/// there.
 ///
 /// With [reserveLast] the last child keeps its room first, so the others give
 /// way to it: a problem with saving stays on screen until it clears.

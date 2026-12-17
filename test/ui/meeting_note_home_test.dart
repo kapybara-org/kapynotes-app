@@ -11,6 +11,8 @@ import 'package:kapy_notes/notify/reminder_scheduler.dart';
 import 'package:kapy_notes/ui/calendar/calendar_page.dart';
 import 'package:kapy_notes/ui/calendar/calendar_panel.dart';
 import 'package:kapy_notes/ui/calendar/meeting_line.dart' show meetingMention;
+import 'package:kapy_notes/ui/editor/note_field.dart';
+import 'package:kapy_notes/ui/editor/note_header.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../golden_test.dart'
@@ -540,6 +542,126 @@ void main() {
           if (entry.time.v != null) entry,
       ], isEmpty);
     }, variant: onIPhone);
+  });
+
+  // KAP-900: the meeting line and the body sit under the header however its
+  // details wrap, beside a reminder time and a Total, on a computer and on a
+  // tablet alike.
+  group('a meeting note with a time and a Total', () {
+    const title = 'Pricing prep notes for the quarterly review';
+
+    /// Opens the note in a [size] window on [platform].
+    Future<void> open(
+      WidgetTester tester,
+      Size size,
+      TargetPlatform platform,
+    ) async {
+      await app(tester, size: size, platform: platform);
+      final note = goldenNotes.notes.firstWhere((n) => !n.isDrawing);
+      goldenNotes.updateBody(
+        note.id,
+        '$title\n- [ ] pay the deposit\nrent: 1200 eur\n'
+        'deposit: 15000000 eur',
+      );
+      expect(
+        goldenDays.setTime(note.id, day, 17 * 60 + 30, alert: true),
+        isTrue,
+      );
+      expect(goldenDays.setMeeting(note.id, meetingCopyOf(pricing())), isTrue);
+      await tester.pumpAndSettle();
+    }
+
+    /// In a [size] window: where the note's date, Total, time and meeting
+    /// line are, and where its body starts.
+    Future<({Rect edited, Rect total, Rect time, Rect meeting, double body})>
+    header(WidgetTester tester, Size size) async {
+      tester.view.physicalSize = size;
+      await tester.pumpAndSettle();
+      final field = tester.state<NoteFieldState>(find.byType(NoteField).first);
+      for (final name in ['note-total', 'note-time']) {
+        expect(
+          key(name).hitTestable(),
+          findsOneWidget,
+          reason: '$name at $size',
+        );
+      }
+      expect(
+        tester.getRect(key('note-meeting-line')).right,
+        lessThanOrEqualTo(
+          tester.getRect(find.byType(NoteMetaRow)).left +
+              tester.widget<NoteMetaRow>(find.byType(NoteMetaRow)).width +
+              0.5,
+        ),
+        reason: 'the meeting line inside the column at $size',
+      );
+      expect(tester.takeException(), isNull);
+      return (
+        edited: tester.getRect(key('note-edited')),
+        total: tester.getRect(key('note-total')),
+        time: tester.getRect(key('note-time')),
+        meeting: tester.getRect(key('note-meeting-line')),
+        body: field.box!.localToGlobal(Offset(0, field.lineTop(1)!)).dy,
+      );
+    }
+
+    void under(
+      ({Rect edited, Rect total, Rect time, Rect meeting, double body}) wrapped,
+      ({Rect edited, Rect total, Rect time, Rect meeting, double body}) wide,
+    ) {
+      expect(
+        wrapped.time.top,
+        greaterThanOrEqualTo(wrapped.edited.bottom - 0.5),
+        reason: 'the details wrap',
+      );
+      expect(
+        wrapped.meeting.top,
+        greaterThanOrEqualTo(
+          [
+            wrapped.total.bottom,
+            wrapped.time.bottom,
+          ].reduce((a, b) => a > b ? a : b),
+        ),
+        reason: 'the meeting line under the wrapped details',
+      );
+      expect(
+        wide.body,
+        greaterThanOrEqualTo(wide.meeting.bottom),
+        reason: 'the body under the meeting line with the details on one line',
+      );
+      expect(
+        wrapped.body - wrapped.meeting.bottom,
+        closeTo(wide.body - wide.meeting.bottom, 1),
+        reason: 'the body as far under it as with the details on one line',
+      );
+    }
+
+    testWidgets('in a narrow window, the meeting line and the body sit under '
+        'the details where the Total and the time wrap', (tester) async {
+      await open(tester, const Size(1440, 900), TargetPlatform.macOS);
+      final wide = await header(tester, const Size(1440, 900));
+      expect(wide.time.center.dy, closeTo(wide.edited.center.dy, 1));
+      under(await header(tester, const Size(760, 900)), wide);
+    }, variant: onMac);
+
+    testWidgets('as the window narrows, the time never steps aside: it '
+        'follows the Total onto the line under the date', (tester) async {
+      await open(tester, const Size(1200, 900), TargetPlatform.macOS);
+      for (var width = 1200.0; width >= 600; width -= 10) {
+        final at = await header(tester, Size(width, 900));
+        expect(
+          at.time.left,
+          greaterThanOrEqualTo(at.edited.left - 0.5),
+          reason: 'at $width',
+        );
+      }
+    }, variant: onMac);
+
+    testWidgets('on an iPad in portrait, the meeting line and the body sit '
+        'under the details where they wrap', (tester) async {
+      await open(tester, const Size(1180, 820), TargetPlatform.iOS);
+      final wide = await header(tester, const Size(1180, 820));
+      under(await header(tester, const Size(820, 1180)), wide);
+    }, variant: const TargetPlatformVariant({TargetPlatform.iOS}));
   });
 
   group('goldens', () {
