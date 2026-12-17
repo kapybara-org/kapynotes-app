@@ -154,7 +154,8 @@ class HighlightingController extends TextEditingController {
   /// the table above it, so read as written the grid would take the line
   /// under the writer's hands and the rest of it would land outside. A line
   /// that typing makes part of a table stays text until the caret leaves it,
-  /// by Return or by moving off it.
+  /// by Return or by moving off it, or until it is a whole row: closed by a
+  /// `|` with a cell for every column.
   int? _held;
   MarkdownAnalysis? _holdingFor;
   int? _holdingAt;
@@ -194,14 +195,45 @@ class HighlightingController extends TextEditingController {
                 text.substring(shifted) == old.text.substring(previous)
           ? shifted
           : null;
-      if (lineStart == held) return held;
+      if (lineStart == held) {
+        return _wholeRow(_markdownAnalyzer.analyze(text), lineStart, line)
+            ? null
+            : held;
+      }
     }
     if (!typed || !selection.isCollapsed) return null;
     bool inTable(MarkdownAnalysis analysis) => analysis.tables.any(
       (table) => lineStart > table.start && lineStart <= table.end,
     );
-    if (!inTable(_markdownAnalyzer.analyze(now.text))) return null;
-    return inTable(_markdownAnalyzer.analyze(old.text)) ? null : lineStart;
+    final analysis = _markdownAnalyzer.analyze(text);
+    if (!inTable(analysis)) return null;
+    if (inTable(_markdownAnalyzer.analyze(old.text))) return null;
+    return _wholeRow(analysis, lineStart, line) ? null : lineStart;
+  }
+
+  /// Whether [line], starting at [lineStart], is a body row of its table
+  /// closed by a `|` with a cell for every column, so nothing more of it is
+  /// on its way.
+  static bool _wholeRow(MarkdownAnalysis analysis, int lineStart, String line) {
+    MarkdownTable? table;
+    for (final candidate in analysis.tables) {
+      if (lineStart > candidate.start && lineStart <= candidate.end) {
+        table = candidate;
+      }
+    }
+    if (table == null || lineStart < table.delimiterEnd) return false;
+    final row = line.trim();
+    var pipes = 0;
+    var escaped = false;
+    var closed = false;
+    for (final unit in row.codeUnits) {
+      closed = unit == 0x7C && !escaped;
+      if (closed) pipes++;
+      escaped = unit == 0x5C && !escaped;
+    }
+    if (!closed) return false;
+    final cells = pipes - (row.startsWith('|') ? 1 : 0);
+    return cells >= table.aligns.length;
   }
 
   /// When hidden markdown is shown as written: blocks while the note is being
