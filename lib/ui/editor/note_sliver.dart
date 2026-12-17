@@ -90,6 +90,10 @@ typedef NoteFound = ({
 /// rows than the writing, and the child is then centred on the whole line.
 /// The line also keeps [below] of room under its writing, such as a title's
 /// for the row under it, whatever else it shows.
+///
+/// With no [room], [fit] is how wide the child is: where the writing's last
+/// row leaves less than that beside it, the child takes a row of its own
+/// under the writing rather than cover it or be cut (KAP-897).
 typedef LineTrailing = ({
   Widget child,
   Widget? leader,
@@ -97,6 +101,7 @@ typedef LineTrailing = ({
   double room,
   double height,
   double below,
+  double fit,
 });
 
 /// The space a line keeps between its writing, the leader of what it shows
@@ -301,6 +306,10 @@ class NoteLayout {
   final Set<int> _under = {};
 
   double? _width;
+
+  /// How far a line reaches across: past [width] by the margin a pill may
+  /// step out into.
+  double? _extent;
   LineHeights? _heights;
   RenderNoteSliver? _sliver;
 
@@ -614,9 +623,10 @@ class NoteLayout {
   /// without telling its listeners.
   VoidCallback? onEndKept;
 
-  void _setWidth(double width) {
-    if (width == _width) return;
+  void _setWidth(double width, double extent) {
+    if (width == _width && extent == _extent) return;
     _width = width;
+    _extent = extent;
     _kept.clear();
     _paragraphs.clear();
     _under.clear();
@@ -633,9 +643,19 @@ class NoteLayout {
 
   TextPainter _paragraphFor(int line) {
     _under.remove(line);
-    final room = trailingOf?.call(line)?.room ?? 0;
+    final trailing = trailingOf?.call(line);
+    final room = trailing?.room ?? 0;
     final beside = _laidOut(line, math.max(0.0, _width! - room));
-    if (room == 0 || beside.computeLineMetrics().length < 2) return beside;
+    if (room == 0) {
+      final fit = trailing?.fit ?? 0;
+      if (fit > 0 &&
+          _lastRowOf(beside, lines[line].length).right + lineTrailingGap + fit >
+              math.max(_width!, _extent!)) {
+        _under.add(line);
+      }
+      return beside;
+    }
+    if (beside.computeLineMetrics().length < 2) return beside;
     _under.add(line);
     return _laidOut(line, _width!);
   }
@@ -1128,6 +1148,7 @@ class RenderNoteSliver extends RenderSliverMultiBoxAdaptor {
       .._setWidth(
         _noteLayout.columnWidth ??
             math.max(0.0, constraints.crossAxisExtent - _noteLayout.caretRoom),
+        constraints.crossAxisExtent,
       );
     final heights = layout._heights!;
     final count = heights.length;
@@ -1419,9 +1440,12 @@ class RenderNoteLine extends RenderBox
         math.max(0.0, trailing.right - width),
         top + (size.height - top - child.size.height) / 2,
       );
+      // Under the writing there is nothing for a leader to lead from.
+      _leaderChild?.layout(BoxConstraints.tight(Size.zero));
+      _leaderAt = Offset.zero;
       return;
     }
-    final row = _lastRow(paragraph);
+    final row = _lastRowOf(paragraph, _noteLayout.lines[_line].length);
     final start = row.right + lineTrailingGap;
     var left = trailing.right - width;
     if (left < start) left = math.min(start, size.width - width);
@@ -1438,29 +1462,6 @@ class RenderNoteLine extends RenderBox
       ),
     );
     _leaderAt = Offset(start, row.top);
-  }
-
-  /// The line's last row: as tall as the row, and as wide as the writing on
-  /// it.
-  Rect _lastRow(TextPainter paragraph) {
-    final length = _noteLayout.lines[_line].length;
-    final boxes = length == 0
-        ? const <TextBox>[]
-        : paragraph.getBoxesForSelection(
-            TextSelection(baseOffset: 0, extentOffset: length),
-            boxHeightStyle: BoxHeightStyle.max,
-          );
-    if (boxes.isEmpty) {
-      return Rect.fromLTWH(0, 0, 0, paragraph.preferredLineHeight);
-    }
-    final top = boxes.map((box) => box.top).reduce(math.max);
-    final row = boxes.where((box) => (box.top - top).abs() < 0.5);
-    return Rect.fromLTRB(
-      row.map((box) => box.left).reduce(math.min),
-      top,
-      row.map((box) => box.right).reduce(math.max),
-      row.map((box) => box.bottom).reduce(math.max),
-    );
   }
 
   /// Under a code block's last line, while the pointer is over a block that
@@ -1946,4 +1947,26 @@ class RenderNoteLine extends RenderBox
     if (at == null) return defaultApplyPaintTransform(child, transform);
     transform.translateByDouble(at.dx, at.dy, 0, 1);
   }
+}
+
+/// The last row of a line [length] long laid out as [paragraph]: as tall as
+/// the row, and as wide as the writing on it.
+Rect _lastRowOf(TextPainter paragraph, int length) {
+  final boxes = length == 0
+      ? const <TextBox>[]
+      : paragraph.getBoxesForSelection(
+          TextSelection(baseOffset: 0, extentOffset: length),
+          boxHeightStyle: BoxHeightStyle.max,
+        );
+  if (boxes.isEmpty) {
+    return Rect.fromLTWH(0, 0, 0, paragraph.preferredLineHeight);
+  }
+  final top = boxes.map((box) => box.top).reduce(math.max);
+  final row = boxes.where((box) => (box.top - top).abs() < 0.5);
+  return Rect.fromLTRB(
+    row.map((box) => box.left).reduce(math.min),
+    top,
+    row.map((box) => box.right).reduce(math.max),
+    row.map((box) => box.bottom).reduce(math.max),
+  );
 }

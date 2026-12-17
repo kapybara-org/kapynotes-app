@@ -224,6 +224,7 @@ class NoteMetaRow extends StatelessWidget {
       painter.dispose();
     }
     final dot = Text('·', style: quiet.copyWith(color: palette.textDivider));
+    Widget? totalItem;
     final typingText = typingStatusText([for (final p in typing) p.name]);
     final progress = '$done of $tasks done';
     final notice = save == null || SaveStatusLabel.noticeOf(save) == null
@@ -284,7 +285,7 @@ class NoteMetaRow extends StatelessWidget {
       if (tasks > 0 && !phone)
         Text(progress, key: const ValueKey('note-progress'), style: quiet),
       if (totalWords case final totalWords?)
-        _TotalHover(
+        totalItem = _TotalHover(
           describe: describeTotal,
           child: DecoratedBox(
             position: DecorationPosition.foreground,
@@ -408,73 +409,106 @@ class NoteMetaRow extends StatelessWidget {
         ),
       );
     }
-    return SizedBox(
-      height: EditorMetrics.metaRow,
-      child: _MetaLine(
-        width: width,
-        reserveLast:
-            save != null &&
-            (save.problem != null || save.status.phase == SavePhase.failed),
-        children: [
-          for (final (index, item) in items.indexed)
-            index == 0
-                ? item
-                : Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 4),
-                        child: Text('·', style: quiet),
-                      ),
-                      item,
-                    ],
-                  ),
-          if (tags case final tags?)
-            Padding(padding: const EdgeInsets.only(left: 6), child: tags),
-          ?addTag,
-          if (notice != null)
-            Padding(padding: const EdgeInsets.only(left: 12), child: notice),
+    return _MetaLine(
+      width: width,
+      row: EditorMetrics.metaRow,
+      reserveLast:
+          save != null &&
+          (save.problem != null || save.status.phase == SavePhase.failed),
+      children: [
+        for (final (index, item) in items.indexed) ...[
+          if (index > 0)
+            _MetaSlot(
+              dot: true,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 4),
+                child: Text('·', style: quiet),
+              ),
+            ),
+          identical(item, totalItem)
+              ? _MetaSlot(wraps: true, child: item)
+              : item,
         ],
-      ),
+        if (tags case final tags?)
+          Padding(padding: const EdgeInsets.only(left: 6), child: tags),
+        ?addTag,
+        if (notice != null)
+          Padding(padding: const EdgeInsets.only(left: 12), child: notice),
+      ],
     );
   }
 }
 
 /// A desktop's meta line: the facts in order, then the tags, then + Tag, each
-/// whole. Where the column ends before one does, it and everything after it
-/// step aside, as the bar's items do, rather than run into the pane's edge.
-/// Only the date, first, shortens to fit a column too narrow even for it.
+/// whole and a dot after the one before. Where the column ends before one
+/// does, it and everything after it step aside, as the bar's items do, rather
+/// than run into the pane's edge. Only the date, first, shortens to fit a
+/// column too narrow even for it.
+///
+/// The Total never steps aside (KAP-897): where the line has no room left for
+/// it, it starts a second line under the date, without its dot, and what
+/// comes after it follows it there.
 ///
 /// With [reserveLast] the last child keeps its room first, so the others give
 /// way to it: a problem with saving stays on screen until it clears.
 class _MetaLine extends MultiChildRenderObjectWidget {
   const _MetaLine({
     required this.width,
+    required this.row,
     required this.reserveLast,
     required super.children,
   });
 
   final double width;
+
+  /// How tall each of its lines is.
+  final double row;
   final bool reserveLast;
 
   @override
   RenderObject createRenderObject(BuildContext context) =>
-      _RenderMetaLine(width, reserveLast);
+      _RenderMetaLine(width, row, reserveLast);
 
   @override
   void updateRenderObject(BuildContext context, _RenderMetaLine renderObject) =>
       renderObject
         ..width = width
+        ..row = row
         ..reserveLast = reserveLast;
+}
+
+/// Marks a child of a [_MetaLine]: the dot before a fact, which shows only
+/// with the fact after it, or the fact that starts a line of its own rather
+/// than step aside.
+class _MetaSlot extends ParentDataWidget<_MetaLineData> {
+  const _MetaSlot({this.dot = false, this.wraps = false, required super.child});
+
+  final bool dot;
+  final bool wraps;
+
+  @override
+  void applyParentData(RenderObject renderObject) {
+    final data = renderObject.parentData! as _MetaLineData;
+    if (data.dot == dot && data.wraps == wraps) return;
+    data
+      ..dot = dot
+      ..wraps = wraps;
+    renderObject.parent?.markNeedsLayout();
+  }
+
+  @override
+  Type get debugTypicalAncestorWidgetClass => _MetaLine;
 }
 
 class _MetaLineData extends ContainerBoxParentData<RenderBox> {
   bool shown = false;
+  bool dot = false;
+  bool wraps = false;
 }
 
 class _RenderMetaLine extends RenderBox
     with ContainerRenderObjectMixin<RenderBox, _MetaLineData> {
-  _RenderMetaLine(this._width, this._reserveLast);
+  _RenderMetaLine(this._width, this._row, this._reserveLast);
 
   /// How far one already showing may reach past a column that holds still
   /// before it steps aside: a tag's × as the pointer rests on its chip, so the
@@ -489,6 +523,14 @@ class _RenderMetaLine extends RenderBox
   set width(double value) {
     if (value == _width) return;
     _width = value;
+    markNeedsLayout();
+  }
+
+  double get row => _row;
+  double _row;
+  set row(double value) {
+    if (value == _row) return;
+    _row = value;
     markNeedsLayout();
   }
 
@@ -514,37 +556,72 @@ class _RenderMetaLine extends RenderBox
   @override
   void performLayout() {
     final column = math.min(width, constraints.maxWidth);
-    final height = constraints.maxHeight;
     final reserved = _reserveLast ? lastChild : null;
-    reserved?.layout(BoxConstraints(maxHeight: height), parentUsesSize: true);
+    reserved?.layout(BoxConstraints(maxHeight: row), parentUsesSize: true);
     final room = math.max(0.0, column - (reserved?.size.width ?? 0));
     final grace = room == _room ? _grace : 0.0;
     _room = room;
     var x = 0.0;
+    var top = 0.0;
+    var height = row;
+    var firstEnd = 0.0;
     var fits = true;
+    RenderBox? dot;
+    void place(RenderBox child, double at, {required bool shown}) {
+      child.parentData! as _MetaLineData
+        ..shown = shown
+        ..offset = Offset(at, top + (height - child.size.height) / 2);
+    }
+
     for (var child = firstChild; child != reserved; child = childAfter(child)) {
-      child!.layout(
+      final data = child!.parentData! as _MetaLineData;
+      if (data.dot) {
+        child.layout(BoxConstraints(maxHeight: row), parentUsesSize: true);
+        data.shown = false;
+        dot = child;
+        continue;
+      }
+      child.layout(
         BoxConstraints(
           maxWidth: child == firstChild ? room : double.infinity,
-          maxHeight: height,
+          maxHeight: row,
         ),
         parentUsesSize: true,
       );
-      final data = child.parentData! as _MetaLineData;
-      final reach = x + child.size.width - room;
-      fits = fits && reach <= (data.shown ? grace : 0);
-      data
-        ..shown = fits
-        ..offset = Offset(x, (height - child.size.height) / 2);
-      if (fits) x += child.size.width;
+      final lead = dot?.size.width ?? 0;
+      final before = dot;
+      dot = null;
+      if (data.wraps &&
+          top == 0 &&
+          (!fits || x + lead + child.size.width > room)) {
+        firstEnd = x;
+        x = 0;
+        top = row;
+        fits = true;
+        child.layout(
+          BoxConstraints(maxWidth: room, maxHeight: double.infinity),
+          parentUsesSize: true,
+        );
+        height = math.max(row, child.size.height);
+        if (before != null) place(before, 0, shown: false);
+        place(child, 0, shown: true);
+        x = child.size.width;
+        continue;
+      }
+      final reach = x + lead + child.size.width - room;
+      fits = data.wraps || (fits && reach <= (data.shown ? grace : 0));
+      if (before != null) place(before, x, shown: fits);
+      place(child, x + lead, shown: fits);
+      if (fits) x += lead + child.size.width;
     }
+    if (top == 0) firstEnd = x;
     if (reserved != null) {
       reserved.parentData! as _MetaLineData
         ..shown = true
-        ..offset = Offset(x, (height - reserved.size.height) / 2);
-      x += reserved.size.width;
+        ..offset = Offset(firstEnd, (row - reserved.size.height) / 2);
+      firstEnd += reserved.size.width;
     }
-    size = constraints.constrain(Size(x, height));
+    size = constraints.constrain(Size(math.max(firstEnd, x), top + height));
   }
 
   @override

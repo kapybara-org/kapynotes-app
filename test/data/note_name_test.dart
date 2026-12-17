@@ -97,7 +97,12 @@ void main() {
     test('a search line is never New Note', () {
       final note = _note('${Note.untitled}\n100\n250\n1.5 crore');
       expect(note.matchSnippet('crore'), '1.5 crore');
-      expect(note.matchSnippet('100'), '100');
+      expect(
+        note.matchSnippet('100'),
+        isNull,
+        reason: 'its name already says 100 (KAP-897)',
+      );
+      expect(note.matchSnippet('250'), '250');
       expect(_note(Note.blankBody).matchSnippet('new note'), isNull);
     });
 
@@ -133,8 +138,21 @@ void main() {
       }
     });
 
-    test('a named note still shows its title when that is what matched', () {
-      expect(_note('Note to self\nmilk').matchSnippet('note'), 'Note to self');
+    test('a line that reads as the name is not said again under it', () {
+      expect(_note('Note to self\nmilk').matchSnippet('note'), isNull);
+      expect(_note('5 lakh rupees').matchSnippet('lakh'), isNull);
+      expect(_note('# Plans:\nfriday').matchSnippet('plans'), isNull);
+      expect(
+        _note('Rent\nrent is due friday').matchSnippet('rent'),
+        'rent is due friday',
+        reason: 'a line that says more still shows',
+      );
+      final long = 'word ' * 40;
+      expect(
+        _note('$long\nmilk').matchSnippet('word'),
+        long.trim(),
+        reason: 'a name cut short is not the whole line',
+      );
     });
   });
 }

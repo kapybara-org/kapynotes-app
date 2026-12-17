@@ -286,6 +286,49 @@ void main() {
     expect(notice.hitTestable(), findsNothing);
     expect(total.hitTestable(), findsOneWidget);
   });
+
+  testWidgets('a Total with no room on the date line starts the line under '
+      'it, with no dot before it, and a problem stays on the date line', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(900, 240);
+    addTearDown(tester.view.reset);
+    final date = find.byKey(const ValueKey('note-edited'));
+    final progress = find.text('1 of 3 done');
+    final total = find.byKey(const ValueKey('note-total'));
+    final notice = find.byKey(const ValueKey('note-saved'));
+    final dots = find.text('·');
+
+    await tester.pumpWidget(_dateLine(SavePhase.rest, null, 640));
+    final room = tester.getRect(total).left - 1;
+    await tester.pumpWidget(_dateLine(SavePhase.failed, null, room + 80));
+    final noticeWidth = tester.getRect(notice).width;
+
+    await tester.pumpWidget(
+      _dateLine(SavePhase.failed, null, room + noticeWidth + 12),
+    );
+    final row = tester.getRect(date);
+    expect(progress.hitTestable(), findsOneWidget);
+    expect(tester.getRect(total).top, greaterThanOrEqualTo(row.bottom - 0.5));
+    expect(tester.getRect(total).left, closeTo(row.left, 0.5));
+    expect(
+      tester.getRect(notice).center.dy,
+      closeTo(row.center.dy, 1),
+      reason: 'a problem keeps its place on the date line',
+    );
+    expect(
+      tester.getRect(notice).left,
+      greaterThan(tester.getRect(progress).right),
+    );
+    for (final dot in tester.widgetList(dots.hitTestable())) {
+      expect(
+        tester.getRect(find.byWidget(dot)).center.dy,
+        closeTo(row.center.dy, 1),
+        reason: 'no dot before the Total on its own line',
+      );
+    }
+  });
 }
 
 Widget _bar(

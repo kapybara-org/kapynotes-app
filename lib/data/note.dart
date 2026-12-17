@@ -352,6 +352,15 @@ class Note {
     };
   }
 
+  /// The [name] a note whose text is [body] goes by while it opens with a
+  /// table, as its header shows it over the table: the header's words, as
+  /// [title] reads them. Null for any other note.
+  static String? tableName(String body) {
+    final end = body.indexOf('\n');
+    final words = tableRowWords(end < 0 ? body : body.substring(0, end));
+    return words == null || words.isEmpty ? null : _cutTitle(words);
+  }
+
   static (int, String)? _nameIn(String body) {
     final lines = body.split('\n');
     if (lines.first != untitled) return null;
@@ -425,7 +434,9 @@ class Note {
   /// the note even though they are stored on its attachment.
   ///
   /// An untitled note's "New Note" is not what it shows as its name, so it is
-  /// never the line (KAP-894).
+  /// never the line (KAP-894), and neither is a line that reads as the
+  /// [name] the row already shows (KAP-897): a one-line note says its name
+  /// once.
   String? matchSnippet(String query) {
     final terms = noteSearchTerms(query);
     if (terms.isEmpty) return null;
@@ -438,6 +449,7 @@ class Note {
     }
 
     final phrase = terms.join(' ');
+    final shown = _normalizeNoteSearch(name);
     String? best;
     var bestScore = -1;
     for (final candidate in candidates) {
@@ -448,6 +460,10 @@ class Note {
           ? noteLineWords(candidate.display)
           : candidate.display;
       final normalized = _normalizeNoteSearch(words);
+      if (candidate.written &&
+          normalized.replaceFirst(_titleTail, '') == shown) {
+        continue;
+      }
       final matched = terms.where(normalized.contains).length;
       if (matched == 0) continue;
       final score =
@@ -459,22 +475,7 @@ class Note {
         bestScore = score;
       }
     }
-    return best ?? _lineUnderName;
-  }
-
-  /// The first line of words under an untitled note's [name], or null for a
-  /// note with a title of its own, or nothing more to show.
-  String? get _lineUnderName {
-    final named = nameLine;
-    if (named == null) return null;
-    final lines = body.split('\n');
-    for (var i = named + 1; i < lines.length; i++) {
-      final words = noteLineWords(
-        lines[i].replaceAll(NoteAttachmentRef.placeholder, ''),
-      );
-      if (words.isNotEmpty) return words;
-    }
-    return null;
+    return best;
   }
 
   /// Everything [matches] searches, one line each, as the note shows it: its

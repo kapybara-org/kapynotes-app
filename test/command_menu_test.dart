@@ -306,6 +306,38 @@ void main() {
     });
   });
 
+  // KAP-897: a one-line note said its name twice, as the row's name and
+  // again under it.
+  testWidgets('a found note never says its name again under it', (
+    tester,
+  ) async {
+    await setUpNotes(tester);
+    notes.create(body: '5 lakh rupees');
+    notes.create(body: 'Rent\nrent is due friday');
+    await pumpMenu(tester);
+    await type(tester, 'lakh');
+
+    final lakh = row('5 lakh rupees');
+    expect(lakh, findsOneWidget);
+    expect(
+      find.descendant(
+        of: lakh,
+        matching: find.textContaining('lakh', findRichText: true),
+      ),
+      findsOneWidget,
+      reason: 'the name, and nothing under it',
+    );
+
+    await type(tester, 'rent');
+    expect(
+      find.descendant(
+        of: row('Rent'),
+        matching: find.textContaining('rent is due', findRichText: true),
+      ),
+      findsOneWidget,
+    );
+  });
+
   testWidgets('in Tasks, New note has no key, because there the key adds a '
       'task', (tester) async {
     await setUpNotes(tester);
