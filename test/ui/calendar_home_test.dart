@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart' show kSecondaryButton;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/ai/kapy_ai.dart';
@@ -6,7 +7,10 @@ import 'package:kapy_notes/ui/calendar/calendar_memory.dart';
 import 'package:kapy_notes/ui/calendar/calendar_page.dart';
 import 'package:kapy_notes/ui/calendar/calendar_panel.dart';
 import 'package:kapy_notes/ui/calendar/phone_calendar.dart';
+import 'package:kapy_notes/ui/chrome_capsule.dart'
+    show ChromeCapsule, FirstFit, RenderFirstFit;
 import 'package:kapy_notes/ui/kapy_ai/kapy_ai_panel.dart';
+import 'package:kapy_notes/ui/note_tabs.dart' show NoteTabRow;
 import 'package:kapy_notes/ui/spaces_rail.dart' show PhoneSpaces, PhoneTab;
 import 'package:material_ui/material_ui.dart';
 
@@ -153,6 +157,173 @@ void main() {
     expect(find.byType(CalendarPanel), findsOneWidget);
     expect(find.byType(KapyAiPanel), findsNothing);
   }, variant: onMac);
+
+  group('in the narrowest window', () {
+    Finder keyStarting(String prefix) => find.byWidgetPredicate((widget) {
+      final key = widget.key;
+      return key is ValueKey<String> && key.value.startsWith(prefix);
+    });
+
+    Future<void> narrow(WidgetTester tester) async {
+      final wasAvailable = kapyAiAvailable;
+      kapyAiAvailable = true;
+      addTearDown(() => kapyAiAvailable = wasAvailable);
+      await app(tester, size: const Size(1440, 760), kapyAi: FakeKapyAi());
+      tester.view.physicalSize = const Size(400, 760);
+      await tester.pumpAndSettle();
+    }
+
+    final closeTab = keyStarting('close-tab-');
+
+    Future<void> openMore(WidgetTester tester) async {
+      await tester.tap(key('page-more'));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('the row fits at every width a window takes: the date and '
+        'the actions\' capsule are never cut, nor the open tab', (
+      tester,
+    ) async {
+      await narrow(tester);
+      for (var width = 1000.0; width >= 400; width -= 10) {
+        tester.view.physicalSize = Size(width, 760);
+        await tester.pumpAndSettle();
+        final fit = tester.renderObject<RenderFirstFit>(
+          find.byType(FirstFit).first,
+        );
+        expect(
+          fit.child!.size.width,
+          lessThanOrEqualTo(fit.size.width + 0.5),
+          reason: 'the capsule is cut at $width',
+        );
+        final room = fit.localToGlobal(Offset.zero).dx;
+        expect(
+          tester.getRect(key('day-strip-date')).left,
+          greaterThanOrEqualTo(room - 0.5),
+          reason: 'the date is cut at $width',
+        );
+        final tabs = tester.getRect(find.byType(NoteTabRow));
+        final capsule = tester.getRect(
+          find
+              .descendant(
+                of: find.byType(NoteTabRow),
+                matching: find.byType(ChromeCapsule),
+              )
+              .first,
+        );
+        expect(
+          capsule.right,
+          lessThanOrEqualTo(tabs.right + 0.5),
+          reason: 'the open tab is cut at $width',
+        );
+        expect(tabs.right, lessThanOrEqualTo(room + 0.5));
+      }
+    }, variant: onMac);
+
+    testWidgets('calculations, the calendar and Kapy AI wait in More, and '
+        'the open tab gives up its ×, which only that width does', (
+      tester,
+    ) async {
+      await narrow(tester);
+      for (final gone in [
+        'note-calculations',
+        'page-calendar',
+        'page-kapy-ai',
+      ]) {
+        expect(key(gone), findsNothing, reason: gone);
+      }
+      expect(closeTab, findsNothing);
+      expect(key('day-strip-date'), findsOneWidget);
+      await openMore(tester);
+      for (final line in [
+        'page-more-calculations',
+        'page-more-show-calendar',
+        'page-more-kapy-ai',
+      ]) {
+        expect(key(line), findsOneWidget, reason: line);
+      }
+      await tester.tapAt(Offset.zero);
+      await tester.pumpAndSettle();
+
+      // Where the row stood whole before, it keeps it all.
+      tester.view.physicalSize = const Size(560, 760);
+      await tester.pumpAndSettle();
+      for (final shown in [
+        'note-calculations',
+        'page-calendar',
+        'page-kapy-ai',
+      ]) {
+        expect(key(shown), findsOneWidget, reason: shown);
+      }
+      expect(closeTab, findsOneWidget);
+      await openMore(tester);
+      expect(key('page-more-show-calendar'), findsNothing);
+      expect(key('page-more-kapy-ai'), findsNothing);
+    }, variant: onMac);
+
+    testWidgets('a little short of room, only Kapy AI moves into More: at '
+        '740 px with the list shown, calculations and the calendar stay', (
+      tester,
+    ) async {
+      await narrow(tester);
+      tester.view.physicalSize = const Size(740, 760);
+      await tester.pumpAndSettle();
+      expect(find.text('My notes'), findsOneWidget, reason: 'the list shows');
+      expect(key('note-calculations'), findsOneWidget);
+      expect(key('page-calendar'), findsOneWidget);
+      expect(key('page-kapy-ai'), findsNothing);
+      expect(closeTab, findsOneWidget);
+      await openMore(tester);
+      expect(key('page-more-kapy-ai'), findsOneWidget);
+      expect(key('page-more-show-calendar'), findsNothing);
+    }, variant: onMac);
+
+    testWidgets('each control in More does what its button did', (
+      tester,
+    ) async {
+      await narrow(tester);
+      await openMore(tester);
+      expect(find.text('Hide calculations'), findsOneWidget);
+      await tester.tap(key('page-more-calculations'));
+      await tester.pumpAndSettle();
+      await openMore(tester);
+      expect(find.text('Show calculations'), findsOneWidget);
+      await tester.tap(key('page-more-show-calendar'));
+      await tester.pumpAndSettle();
+      expect(find.byType(CalendarPanel), findsOneWidget);
+    }, variant: onMac);
+
+    testWidgets('Kapy AI opens from More', (tester) async {
+      await narrow(tester);
+      await openMore(tester);
+      expect(find.text('Ask Kapy AI'), findsOneWidget);
+      await tester.tap(key('page-more-kapy-ai'));
+      await tester.pumpAndSettle();
+      expect(find.byType(KapyAiPanel), findsOneWidget);
+    }, variant: onMac);
+
+    testWidgets('the open tab without its × still closes from its menu and '
+        'the keyboard', (tester) async {
+      await narrow(tester);
+      final tab = find.byWidgetPredicate((widget) {
+        final key = widget.key;
+        return key is ValueKey<String> &&
+            key.value.startsWith('note-tab-') &&
+            key.value != 'note-tab-lens';
+      });
+      expect(tab, findsOneWidget);
+      await tester.tap(tab, buttons: kSecondaryButton);
+      await tester.pumpAndSettle();
+      expect(key('tab-menu-close'), findsOneWidget);
+      await tester.tapAt(Offset.zero);
+      await tester.pumpAndSettle();
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyW);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
+      await tester.pumpAndSettle();
+      expect(tab, findsNothing);
+    }, variant: onMac);
+  });
 
   testWidgets('Open in Calendar takes the panel\'s day to the page', (
     tester,

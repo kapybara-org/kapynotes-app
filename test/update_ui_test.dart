@@ -512,22 +512,6 @@ void main() {
     ),
   );
 
-  testWidgets("in the narrowest window, what the row's right end clips "
-      'away takes no clicks', (tester) async {
-    final store = _MemoryStore();
-    final (checker, _) = await _readyChecker(store);
-    await _pump(tester, store, checker: checker);
-    tester.view.physicalSize = const Size(400, 700);
-    await tester.pumpAndSettle();
-    final actions = tester.getRect(find.byKey(const ValueKey('page-actions')));
-    final shown = rightEnd(tester);
-    expect(actions.left, lessThan(shown.left - 20), reason: 'clipped here');
-
-    await tester.tapAt(Offset(shown.left - 20, shown.center.dy));
-    await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('day-navigator')), findsNothing);
-  });
-
   testWidgets('with room to spare the open day navigator hangs past the '
       "row's right end, and its month still takes the click", (tester) async {
     final store = _MemoryStore();

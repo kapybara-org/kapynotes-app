@@ -122,13 +122,17 @@ class NoteTabRow extends StatefulWidget {
 
   /// The room the row keeps for its tabs as the right end gives way:
   /// folded, the open note with its count and ⌄; else the open tab with a
-  /// [title] that wide, and +.
+  /// [title] that wide, its × unless [close] is false, and +.
   static double leastWidth({
     required bool folded,
     double title = minLabelWidth,
+    bool close = true,
   }) => folded
       ? foldedMinWidth
-      : 2 * _inset + _TabChip.widthFor(title) + _newGap + CapsuleButton.width;
+      : 2 * _inset +
+            _TabChip.widthFor(title, close: close) +
+            _newGap +
+            CapsuleButton.width;
 
   /// The narrowest the other tabs' titles shorten to before they fold into
   /// "+N", as "Launch…".
@@ -398,10 +402,16 @@ class _NoteTabRowState extends State<NoteTabRow> {
                     ),
                   );
         final over = used(shown) + moreWidth() - room;
+        // Short even of a tab with no title, the open tab gives up its ×,
+        // closing still on its menu and the keyboard.
+        var closes = true;
         if (over > 0 && shown.length == 1) {
           openCap = math.max(0, label(shown.single) - over);
           if (used(shown) + moreWidth() > room) folded = const [];
+          closes = used(shown) <= room;
         }
+        double chip(NoteTab tab) =>
+            _TabChip.widthFor(label(tab), close: closes);
 
         // Pinned tabs come first, and a tab stays among its own.
         int rank(NoteTab tab) => tab.pinned == true ? 0 : 1;
@@ -456,7 +466,7 @@ class _NoteTabRowState extends State<NoteTabRow> {
           var left = NoteTabRow._inset;
           for (final other in shown) {
             if (other == tab) break;
-            left += _TabChip.widthFor(label(other)) + NoteTabRow._gap;
+            left += chip(other) + NoteTabRow._gap;
           }
           return left;
         }
@@ -479,15 +489,9 @@ class _NoteTabRowState extends State<NoteTabRow> {
           final (:others, :at, :low, :high) = placeOf(tab);
           final box = this.context.findRenderObject() as RenderBox;
           final middle =
-              box.globalToLocal(details.offset).dx -
-              _grab.dx +
-              _TabChip.widthFor(label(tab)) / 2;
+              box.globalToLocal(details.offset).dx - _grab.dx + chip(tab) / 2;
           final place = others
-              .where(
-                (other) =>
-                    leftOf(other) + _TabChip.widthFor(label(other)) / 2 <
-                    middle,
-              )
+              .where((other) => leftOf(other) + chip(other) / 2 < middle)
               .length
               .clamp(low, high);
           return place == at ? null : place;
@@ -503,7 +507,7 @@ class _NoteTabRowState extends State<NoteTabRow> {
           return place < others.length
               ? leftOf(others[place]) - NoteTabRow._gap / 2
               : leftOf(others.last) +
-                    _TabChip.widthFor(label(others.last)) +
+                    chip(others.last) +
                     (folded.isNotEmpty || onNew == null
                             ? NoteTabRow._gap
                             : NoteTabRow._newGap) /
@@ -566,10 +570,9 @@ class _NoteTabRowState extends State<NoteTabRow> {
                                     NoteTabRow._inset +
                                     [
                                       for (final tab in shown.take(at))
-                                        _TabChip.widthFor(label(tab)) +
-                                            NoteTabRow._gap,
+                                        chip(tab) + NoteTabRow._gap,
                                     ].fold(0.0, (sum, width) => sum + width),
-                                width: _TabChip.widthFor(label(shown[at])),
+                                width: chip(shown[at]),
                               ),
                             ),
                           Padding(
@@ -585,14 +588,13 @@ class _NoteTabRowState extends State<NoteTabRow> {
                                     const SizedBox(width: NoteTabRow._gap),
                                   _Magnified(
                                     lens: _lens,
-                                    centre:
-                                        leftOf(tab) +
-                                        _TabChip.widthFor(label(tab)) / 2,
-                                    width: _TabChip.widthFor(label(tab)),
+                                    centre: leftOf(tab) + chip(tab) / 2,
+                                    width: chip(tab),
                                     child: _TabChip(
                                       key: ValueKey('note-tab-${tab.id}'),
                                       tab: tab,
                                       labelWidth: label(tab),
+                                      closes: closes,
                                       short: short,
                                       cut:
                                           titles[tab.id]! >
@@ -721,6 +723,7 @@ class _TabChip extends StatefulWidget {
     super.key,
     required this.tab,
     required this.labelWidth,
+    this.closes = true,
     required this.short,
     required this.cut,
     required this.active,
@@ -743,6 +746,10 @@ class _TabChip extends StatefulWidget {
 
   final NoteTab tab;
   final double labelWidth;
+
+  /// Whether it shows its ×: a row short even of a tab with no title has
+  /// the open tab's icon alone.
+  final bool closes;
 
   /// Whether the row is short of room, so "· Pinned" is a pin.
   final bool short;
@@ -786,8 +793,10 @@ class _TabChip extends StatefulWidget {
   final VoidCallback? onMoveRight;
 
   /// 10 · icon 14 · 6 · the label · the × in its 24 · 4, so the × sits 6
-  /// after the label and 10 in from the edge, as 1Q0K-0 draws a tab.
-  static double widthFor(double labelWidth) => labelWidth + 58;
+  /// after the label and 10 in from the edge, as 1Q0K-0 draws a tab. With
+  /// no × and no label, 10 · icon 14 · 10.
+  static double widthFor(double labelWidth, {bool close = true}) =>
+      close ? labelWidth + 58 : labelWidth + 34;
 
   /// How tall the active tab's chip is, in the middle of the row.
   static double get chipHeight => ChromeCapsule.inner;
@@ -913,7 +922,10 @@ class _TabChipState extends State<_TabChip> {
             return NoteDragFeedback(title: widget.tab.title);
           }
           final palette = context.palette;
-          final width = _TabChip.widthFor(widget.labelWidth);
+          final width = _TabChip.widthFor(
+            widget.labelWidth,
+            close: widget.closes,
+          );
           final left = (pointer.dx - _grab.dx).clamp(
             bounds.left,
             math.max(bounds.left, bounds.right - width),
@@ -1090,7 +1102,10 @@ class _TabChipState extends State<_TabChip> {
               onExit: (_) => setState(() => _hovered = false),
               child: _lifted(
                 ({required held}) => SizedBox(
-                  width: _TabChip.widthFor(widget.labelWidth),
+                  width: _TabChip.widthFor(
+                    widget.labelWidth,
+                    close: widget.closes,
+                  ),
                   child: Stack(
                     fit: StackFit.expand,
                     children: [
@@ -1109,7 +1124,10 @@ class _TabChipState extends State<_TabChip> {
                           ),
                         ),
                       Padding(
-                        padding: const EdgeInsets.only(left: 10, right: 4),
+                        padding: EdgeInsets.only(
+                          left: 10,
+                          right: widget.closes ? 4 : 10,
+                        ),
                         child: Row(
                           children: [
                             KapyIcon(
@@ -1123,60 +1141,63 @@ class _TabChipState extends State<_TabChip> {
                                   ? palette.textSecondary
                                   : palette.textTertiary,
                             ),
-                            const SizedBox(width: 6),
-                            SizedBox(
-                              width: widget.labelWidth,
-                              child: _withDay(
-                                widget.cut
-                                    ? Tooltip(
-                                        message: widget.tab.title,
-                                        child: title,
-                                      )
-                                    : title,
-                                palette,
+                            if (widget.closes) ...[
+                              const SizedBox(width: 6),
+                              SizedBox(
+                                width: widget.labelWidth,
+                                child: _withDay(
+                                  widget.cut
+                                      ? Tooltip(
+                                          message: widget.tab.title,
+                                          child: title,
+                                        )
+                                      : title,
+                                  palette,
+                                ),
                               ),
-                            ),
-                            Tooltip(
-                              message: [
-                                'Close tab',
-                                ?widget.closeShortcut,
-                              ].join('  '),
-                              child: MouseRegion(
-                                onEnter: (_) =>
-                                    setState(() => _closeHovered = true),
-                                onExit: (_) =>
-                                    setState(() => _closeHovered = false),
-                                child: GestureDetector(
-                                  key: ValueKey('close-tab-${widget.tab.id}'),
-                                  behavior: HitTestBehavior.opaque,
-                                  onTap: widget.onClose,
-                                  child: SizedBox.square(
-                                    dimension: 24,
-                                    child: Center(
-                                      child: Container(
-                                        width: 20,
-                                        height: 20,
-                                        alignment: Alignment.center,
-                                        decoration: BoxDecoration(
-                                          color:
-                                              _closeHovered && !widget.dragging
-                                              ? palette.hoverWash
-                                              : null,
-                                          shape: BoxShape.circle,
-                                        ),
-                                        child: KapyIcon(
-                                          KapyIcons.closeRounded,
-                                          size: 12,
-                                          color: active
-                                              ? palette.textSecondary
-                                              : palette.textTertiary,
+                              Tooltip(
+                                message: [
+                                  'Close tab',
+                                  ?widget.closeShortcut,
+                                ].join('  '),
+                                child: MouseRegion(
+                                  onEnter: (_) =>
+                                      setState(() => _closeHovered = true),
+                                  onExit: (_) =>
+                                      setState(() => _closeHovered = false),
+                                  child: GestureDetector(
+                                    key: ValueKey('close-tab-${widget.tab.id}'),
+                                    behavior: HitTestBehavior.opaque,
+                                    onTap: widget.onClose,
+                                    child: SizedBox.square(
+                                      dimension: 24,
+                                      child: Center(
+                                        child: Container(
+                                          width: 20,
+                                          height: 20,
+                                          alignment: Alignment.center,
+                                          decoration: BoxDecoration(
+                                            color:
+                                                _closeHovered &&
+                                                    !widget.dragging
+                                                ? palette.hoverWash
+                                                : null,
+                                            shape: BoxShape.circle,
+                                          ),
+                                          child: KapyIcon(
+                                            KapyIcons.closeRounded,
+                                            size: 12,
+                                            color: active
+                                                ? palette.textSecondary
+                                                : palette.textTertiary,
+                                          ),
                                         ),
                                       ),
                                     ),
                                   ),
                                 ),
                               ),
-                            ),
+                            ],
                           ],
                         ),
                       ),

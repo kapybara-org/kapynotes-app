@@ -99,6 +99,39 @@ void main() {
   Finder capsuleOf(Finder child) =>
       find.ancestor(of: child, matching: find.byType(ChromeCapsule)).first;
 
+  testWidgets("where even its last stage doesn't fit, what the row's right "
+      'end clips away takes no clicks', (tester) async {
+    var taps = 0;
+    await tester.pumpWidget(
+      harness(
+        toolbar(
+          assistant: const SizedBox(key: ai, width: 32, height: 28),
+          date: GestureDetector(
+            key: date,
+            behavior: HitTestBehavior.opaque,
+            onTap: () => taps++,
+            child: const SizedBox(width: 200, height: 28),
+          ),
+        ),
+        width: 280,
+      ),
+    );
+    await tester.pumpAndSettle();
+    final shown = tester.getRect(
+      find.ancestor(of: more, matching: find.byType(FirstFit)),
+    );
+    final day = tester.getRect(find.byKey(date));
+    expect(day.left, lessThan(shown.left - 20), reason: 'clipped here');
+    expect(day.right, greaterThan(shown.left + 20));
+
+    await tester.tapAt(Offset(shown.left - 10, day.center.dy));
+    await tester.pumpAndSettle();
+    expect(taps, 0);
+    await tester.tapAt(Offset(shown.left + 10, day.center.dy));
+    await tester.pumpAndSettle();
+    expect(taps, 1);
+  });
+
   testWidgets(
     'is a 64 row from the page\'s top, every control on its middle line: the '
     'path 16 in, the date, then 8 later the capsule of actions with More '
