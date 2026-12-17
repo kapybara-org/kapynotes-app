@@ -8666,6 +8666,33 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     );
   }
 
+  /// Where the note's caret stands at a table's end, which has no writing to
+  /// stand after, in the coordinates of the line holding [offset]: just past
+  /// the grid, level with its last row, where the next key goes.
+  Offset? _tableCaretAt(int offset) {
+    final field = _field;
+    final box = field?.box;
+    if (field == null || box == null) return null;
+    final table = _controller
+        .markdownFor(_controller.text)
+        .tables
+        .where((table) => table.end == offset)
+        .firstOrNull;
+    final geometry = table == null ? null : _tableGrids[table];
+    final top = field.lineTop(field.lines.lineAt(offset));
+    if (table == null || geometry == null || top == null) return null;
+    final band = _tableRowBand(field, table, table.rows.length - 1);
+    if (band == null) return null;
+    final origin = box.localToGlobal(Offset.zero).dy + top;
+    return Offset(
+      math.min(
+        geometry.frameLeft + geometry.frameWidth + EditorMetrics.cursorWidth,
+        box.size.width - EditorMetrics.cursorWidth,
+      ),
+      (band.top + band.bottom) / 2 - origin,
+    );
+  }
+
   /// Where a selection handle points at a table's edge, which has no writing
   /// to stand under, in the coordinates of the line holding [offset]: the end
   /// handle hangs from the grid's bottom right, as it hangs under a last line,
@@ -10863,6 +10890,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
                 selectionOf: _tableSelectionOf,
                 selectionClipOf: _tableOutlineOf,
                 handleAt: _tableHandleAt,
+                caretAt: _tableCaretAt,
                 adjustSpan: _adjustTaskFold,
                 found: _found(),
                 wash: _wash(),

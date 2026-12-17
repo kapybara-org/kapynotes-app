@@ -62,6 +62,7 @@ class NoteField extends StatefulWidget {
     this.selectionOf,
     this.selectionClipOf,
     this.handleAt,
+    this.caretAt,
     this.adjustSpan,
     this.found,
     this.wash,
@@ -158,6 +159,10 @@ class NoteField extends StatefulWidget {
 
   /// Where a selection handle points: see [NoteLayout.handleAt].
   final Offset? Function(int offset, {required bool start})? handleAt;
+
+  /// Where the caret stands where the writing doesn't show: see
+  /// [NoteLayout.caretAt].
+  final Offset? Function(int offset)? caretAt;
 
   /// What a find in the note found, filled under the writing.
   final NoteFound? found;
@@ -2129,12 +2134,16 @@ class NoteFieldState extends State<NoteField>
     final caret = _caret;
     if (top == null || width == null || caret == null) return null;
     layout.measure(line);
-    return caretRectIn(
-      layout.paragraphOf(line),
-      _local(position, line),
-      caret,
-      width,
-    ).translate(0, top);
+    final local = _local(position, line);
+    return layout
+        .caretRectOn(
+          layout.paragraphOf(line),
+          position.offset,
+          local.offset,
+          local.affinity,
+          caret,
+        )
+        .translate(0, top);
   }
 
   /// Around what is being composed, in the line it starts in, in the field's
@@ -3007,6 +3016,7 @@ class NoteFieldState extends State<NoteField>
       ..selectionOf = widget.selectionOf
       ..selectionClipOf = widget.selectionClipOf
       ..handleAt = widget.handleAt
+      ..caretAt = widget.caretAt
       ..restyled();
     final theme = Theme.of(context);
     final selectionStyle = DefaultSelectionStyle.of(context);

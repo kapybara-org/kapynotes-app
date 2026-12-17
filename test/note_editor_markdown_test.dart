@@ -1803,6 +1803,21 @@ void main() {
         );
         expect(controller.selection.baseOffset, controller.text.length);
         expect(latest, '$intro| a | b |\n|---|---|\n| 1 | 2 |');
+        // It stands just past the grid, level with the row it closed, rather
+        // than among the row's hidden pipes at its start.
+        final field = tester.state<NoteFieldState>(find.byType(NoteField));
+        final caret = field.caretRectAt(controller.selection.extent)!;
+        final row = controller
+            .markdownFor(controller.text)
+            .tables
+            .single
+            .rows
+            .last;
+        expect(caret.left, greaterThan(field.box!.size.width / 2));
+        expect(
+          caret.center.dy,
+          greaterThan(field.lineTop(field.lines.lineAt(row.start))!),
+        );
 
         await type('\n| 3 | 4 |');
         expect(rows(), 3);

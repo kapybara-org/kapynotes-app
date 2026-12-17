@@ -255,6 +255,37 @@ class NoteLayout {
   /// writing as usual.
   Offset? Function(int offset, {required bool start})? handleAt;
 
+  /// Where the caret at [offset] stands, as the middle of its left side in
+  /// the coordinates of the line holding it, when that is somewhere the
+  /// writing doesn't show, such as a table's end. Null, or null for an
+  /// offset, to draw it in the writing as usual.
+  Offset? Function(int offset)? caretAt;
+
+  /// Where the caret at [offset], [local] in its line's [paragraph], is
+  /// drawn, in the line's coordinates: see [caretAt].
+  Rect caretRectOn(
+    TextPainter paragraph,
+    int offset,
+    int local,
+    TextAffinity affinity,
+    NoteCaret caret,
+  ) {
+    final drawn = caretRectIn(
+      paragraph,
+      TextPosition(offset: local, affinity: affinity),
+      caret,
+      width!,
+    );
+    final at = caretAt?.call(offset);
+    if (at == null) return drawn;
+    return Rect.fromLTWH(
+      at.dx,
+      at.dy - drawn.height / 2,
+      drawn.width,
+      drawn.height,
+    );
+  }
+
   /// Paragraphs of lines shown before, by what they draw, so that a line
   /// scrolled back into view, or moved by an edit above it, isn't laid out
   /// again. The least recently used go first.
@@ -1538,11 +1569,12 @@ class RenderNoteLine extends RenderBox
             selection.isCollapsed &&
             extent >= start &&
             extent <= end
-        ? caretRectIn(
+        ? layout.caretRectOn(
             paragraph,
-            TextPosition(offset: extent - start, affinity: selection.affinity),
+            extent,
+            extent - start,
+            selection.affinity,
             marks.caret,
-            layout.width!,
           )
         : null;
     if (caret != null && !marks.caret.aboveText && !sideways) {
