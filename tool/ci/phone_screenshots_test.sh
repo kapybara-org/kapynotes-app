@@ -14,6 +14,9 @@
 #   slow       takes a second to connect and goes quiet for one, then passes
 #   pass       connects and passes
 #   fail       connects and fails a test
+#   vm-lost    says the app's VM Service refused it and waits for a stop, then
+#              exits 0 as the flutter tool does when it's stopped
+#   vm-late    the same, after printing that every test passed
 # On the fake emulator, where flutter drive builds the app, each run first
 # prints a build and an install. The case checks the script's exit code, how
 # many runs it made, how long it took, what it said and what it wrote to the
@@ -58,6 +61,12 @@ case $mode in
   slow) sleep 1; connect; sleep 1; echo "flutter: 00:02 +1: All tests passed!" ;;
   pass) connect; echo "flutter: 00:01 +1: All tests passed!" ;;
   fail) connect; echo "flutter: 00:01 +0 -1: Some tests failed."; exit 1 ;;
+  vm-lost | vm-late)
+    trap 'exit 0' TERM
+    if [[ $mode == vm-late ]]; then connect; echo "flutter: 00:01 +1: All tests passed!"; fi
+    echo "Exception attempting to connect to the VM Service: SocketException: Connection refused"
+    sleep 1000 &
+    wait ;;
 esac
 EOF
 cat > "$root/bin/xcrun" <<'EOF'
@@ -92,8 +101,9 @@ chmod +x "$root/slow/tee"
 # check <name> <device> <plan> <exit code> <runs> <most seconds> <text>...:
 # runs phone_about_test.dart under plan, one entry per run, and checks the
 # result. Each text must
-# be in the script's output, or in the progress file after progress:; one
-# that starts with ! must not be in the output. LAUNCH, when set, replaces the
+# be in the script's output, in the progress file after progress:, or in the
+# job summary after summary:; one that starts with ! must not be in the output,
+# and one after noprogress: must not be in the progress file. LAUNCH, when set, replaces the
 # launch limit.
 check() {
   local name=$1 device=$2 plan=$3 want=$4 runs=$5 most=$6
@@ -117,7 +127,7 @@ check() {
       PATH=$path FAKE_DIR=$dir FAKE_PLAN=$plan FAKE_DEVICE=$device FAKE_EMULATOR=${EMULATOR:-} \
         ANDROID_HOME=$dir/sdk ANDROID_SDK_ROOT= PHONE_SHUTDOWN_SECONDS=2 \
         PHONE_TESTS=${TESTS:-phone_about} PHONE_APP=$app PHONE_TEST_FILE=$dir/test-file \
-        PHONE_LAUNCH_SECONDS=${LAUNCH:-3} PHONE_STALL_SECONDS=3 PHONE_RETRY_MINUTES=5 \
+        PHONE_LAUNCH_SECONDS=${LAUNCH:-3} PHONE_STALL_SECONDS=3 PHONE_RETRY_MINUTES=${RETRY:-5} \
         PHONE_FIRST_FILE_MINUTES=1 GITHUB_STEP_SUMMARY=$dir/summary \
         bash "$script" "$device" > "$dir/out" 2>&1
   )
@@ -140,6 +150,14 @@ check() {
     if [[ $text == progress:* ]]; then
       if ! grep -qF -- "${text#progress:}" "$dir/build/screenshots/phone-progress.txt"; then
         problems+=("didn't write \"${text#progress:}\" to the progress file")
+      fi
+    elif [[ $text == noprogress:* ]]; then
+      if grep -qF -- "${text#noprogress:}" "$dir/build/screenshots/phone-progress.txt"; then
+        problems+=("wrote \"${text#noprogress:}\" to the progress file")
+      fi
+    elif [[ $text == summary:* ]]; then
+      if ! grep -qF -- "${text#summary:}" "$dir/summary" 2>/dev/null; then
+        problems+=("didn't write \"${text#summary:}\" to the summary")
       fi
     elif [[ $text == '!'* ]]; then
       if grep -qF -- "${text#!}" "$dir/out"; then problems+=("said \"${text#!}\""); fi
@@ -235,6 +253,33 @@ ios=FAKE-UDID
   LAUNCH=0 check android-stopped-before-connecting-then-pass emulator-5554 'never-term pass' 0 2 80 \
     '::error::phone_about_test.dart was still running after 1 minutes and was stopped' \
     '::warning::phone_about_test.dart hung: the app never connected. Running it again' &
+  # A file stopped because its app's VM Service can't be reached never counts
+  # as passed, though flutter drive exits 0 as it's stopped (KAP-896): it runs
+  # once more, as an emulator-spoiled file does, and fails the run when that
+  # run is stopped too, naming the file in the output, the summary and the
+  # progress file.
+  check android-vm-lost-then-pass emulator-5554 'vm-lost pass' 0 2 40 \
+    "::warning::phone_about_test.dart could not reach the app's VM Service and was stopped" \
+    '::warning::the emulator spoiled phone_about_test.dart' '!FAIL' \
+    'progress:phone_about_test.dart failed after' 'progress:, stopped' \
+    'progress:phone_about_test.dart run 2 started' 'progress:phone_about_test.dart passed after' \
+    'summary:phone_about_test.dart' '!stopped files' &
+  check android-vm-lost-twice emulator-5554 'vm-lost vm-lost' 1 2 60 \
+    '::error::FAIL phone_about_test.dart was stopped, so it never finished' \
+    '::error::the run failed with files the script had to stop: phone_about_test.dart' \
+    "progress:the app's VM Service could not be reached" \
+    'progress:stopped files: phone_about_test.dart' \
+    'summary:- phone_about_test.dart (the app'"'"'s VM Service could not be reached)' \
+    'progress:done, exit 1' 'noprogress:passed after' &
+  check android-vm-lost-after-passing-is-no-pass emulator-5554 'vm-late vm-late' 1 2 60 \
+    '::error::FAIL phone_about_test.dart was stopped, so it never finished' \
+    'noprogress:passed after' &
+  RETRY=0 check android-vm-lost-without-retry-time emulator-5554 'vm-lost pass' 1 1 40 \
+    '::error::FAIL phone_about_test.dart was stopped, so it never finished' \
+    'noprogress:passed after' &
+  check wall-clock-limit-names-the-stopped-file $ios 'chatty' 1 1 80 \
+    'summary:- phone_about_test.dart (still running after 1 minutes)' \
+    'progress:stopped files: phone_about_test.dart (still running after 1 minutes)' &
   wait
 } > "$root/results"
 cat "$root/results"
