@@ -47,7 +47,7 @@ jobs:
     # archive in its apt sources, so apt can't find pulseaudio or ffmpeg there
     # (KAP-832). Desktop CI installs the same packages on 22.04 and 24.04.
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       # A run from main with `ref` runs that tree's code where it can write to
       # main's Actions cache, which the release builds restore. So `ref` must

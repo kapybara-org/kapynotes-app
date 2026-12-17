@@ -338,9 +338,32 @@ class Note {
   /// any other note, and one with no words under its title.
   int? get nameLine => _named?.$1;
 
-  (int, String)? get _named {
-    if (!hasDefaultTitle) return null;
+  (int, String)? get _named => _nameIn(body);
+
+  /// The [name] a note whose text is [body] goes by while its first line is
+  /// still [untitled], as its header shows it: null for a note with a title
+  /// of its own, and [untitled] for one with no words under it yet.
+  static String? untitledName(String body) {
+    final end = body.indexOf('\n');
+    if ((end < 0 ? body : body.substring(0, end)) != untitled) return null;
+    return switch (_nameIn(body)) {
+      (_, final words) => _cutTitle(words),
+      null => untitled,
+    };
+  }
+
+  /// The [name] a note whose text is [body] goes by while it opens with a
+  /// table, as its header shows it over the table: the header's words, as
+  /// [title] reads them. Null for any other note.
+  static String? tableName(String body) {
+    final end = body.indexOf('\n');
+    final words = tableRowWords(end < 0 ? body : body.substring(0, end));
+    return words == null || words.isEmpty ? null : _cutTitle(words);
+  }
+
+  static (int, String)? _nameIn(String body) {
     final lines = body.split('\n');
+    if (lines.first != untitled) return null;
     for (var i = 1; i < lines.length; i++) {
       final words = noteLineWords(
         lines[i].replaceAll(NoteAttachmentRef.placeholder, ''),
@@ -383,10 +406,14 @@ class Note {
   /// for outline-shaped notes: searching for a project name from the heading
   /// and a task from a deeply nested line should still find the note. Quoted
   /// text stays one phrase.
+  ///
+  /// An untitled note is found by what it shows, its [name] and the lines
+  /// under it, never by the "New Note" it still opens with (KAP-894). One
+  /// with nothing under it shows "New Note", so it is found by that.
   bool matches(String query) {
     final terms = noteSearchTerms(query);
     if (terms.isEmpty) return true;
-    final candidates = _searchCandidates().toList(growable: false);
+    final candidates = _findable().toList(growable: false);
     return terms.every(
       (term) =>
           candidates.any((candidate) => candidate.normalized.contains(term)),
@@ -396,7 +423,7 @@ class Note {
   /// What [matches] looks through, each piece lower-cased with its runs of
   /// space as one: what an assistant's read copy of this note searches.
   List<String> get searchTexts => [
-    for (final candidate in _searchCandidates()) candidate.normalized,
+    for (final candidate in _findable()) candidate.normalized,
   ];
 
   /// The line that best explains why this note matched [query].
@@ -405,10 +432,15 @@ class Note {
   /// line wins a tie. A summary wins over raw transcript speech, and generated
   /// takes are included too: all of them are content the user can see inside
   /// the note even though they are stored on its attachment.
+  ///
+  /// An untitled note's "New Note" is not what it shows as its name, so it is
+  /// never the line (KAP-894), and neither is a line that reads as the
+  /// [name] the row already shows (KAP-897): a one-line note says its name
+  /// once.
   String? matchSnippet(String query) {
     final terms = noteSearchTerms(query);
     if (terms.isEmpty) return null;
-    final candidates = _searchCandidates().toList(growable: false);
+    final candidates = _findable().toList(growable: false);
     if (!terms.every(
       (term) =>
           candidates.any((candidate) => candidate.normalized.contains(term)),
@@ -417,15 +449,21 @@ class Note {
     }
 
     final phrase = terms.join(' ');
+    final shown = _normalizeNoteSearch(name);
     String? best;
     var bestScore = -1;
     for (final candidate in candidates) {
+      if (candidate.defaultTitle) continue;
       // A line is shown as its words, so it is chosen for them too: never
       // for a list's marker, a table's pipes or a <br> that is not shown.
       final words = candidate.written
           ? noteLineWords(candidate.display)
           : candidate.display;
       final normalized = _normalizeNoteSearch(words);
+      if (candidate.written &&
+          normalized.replaceFirst(_titleTail, '') == shown) {
+        continue;
+      }
       final matched = terms.where(normalized.contains).length;
       if (matched == 0) continue;
       final score =
@@ -443,6 +481,15 @@ class Note {
   /// Everything [matches] searches, one line each, as the note shows it: its
   /// own lines, then what its recordings were heard to say.
   String get searchText => readText(const {});
+
+  /// What [matches] looks through: [_searchCandidates] without an untitled
+  /// note's hidden "New Note".
+  Iterable<_NoteSearchCandidate> _findable() {
+    final named = nameLine != null;
+    return _searchCandidates().where(
+      (candidate) => !(named && candidate.defaultTitle),
+    );
+  }
 
   /// What Kapy AI reads of a note: [searchText], so a note found for a word
   /// always carries that word to the model, with what the calculator shows
@@ -468,6 +515,7 @@ class Note {
         // A detail line explains a result the visible title cannot.
         priority: isTitle ? 10 : 60,
         written: true,
+        defaultTitle: i == 0 && line == untitled,
       );
     }
 
@@ -725,6 +773,7 @@ class _NoteSearchCandidate {
     required this.display,
     required this.priority,
     this.written = false,
+    this.defaultTitle = false,
   }) : normalized = _normalizeNoteSearch(text);
 
   final String normalized;
@@ -733,4 +782,8 @@ class _NoteSearchCandidate {
 
   /// One of the note's own lines, rather than something heard in it.
   final bool written;
+
+  /// The "New Note" an untitled note still opens with, which it doesn't
+  /// show as its name.
+  final bool defaultTitle;
 }

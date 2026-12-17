@@ -74,11 +74,21 @@ class ResultChip extends StatefulWidget {
 
   final ResultChipLook look;
 
-  /// How wide a [ResultChipLook.rail] chip shows [result] whole in
-  /// [context], for a line to keep that much room for it. Measured once per
-  /// result text, weight and text size: every layout asks again for each
+  /// How wide a chip shows [result] whole in [context], for a line to keep
+  /// that much room for it: a [ResultChipLook.rail] chip at least a finger's
+  /// target, and a [ResultChipLook.pill] its words and padding. Measured once
+  /// per result text, weight and text size: every layout asks again for each
   /// line in view, and a result rarely changes as the writing around it does.
-  static double widthOf(BuildContext context, LineResult result) {
+  static double widthOf(
+    BuildContext context,
+    LineResult result, {
+    ResultChipLook look = ResultChipLook.rail,
+  }) {
+    final words = _wordsWidth(context, result) + _railPadding.horizontal;
+    return look == ResultChipLook.pill ? words : math.max(_railTarget, words);
+  }
+
+  static double _wordsWidth(BuildContext context, LineResult result) {
     final scaler = MediaQuery.textScalerOf(context);
     final key = (
       result.text,
@@ -98,10 +108,7 @@ class ResultChip extends StatefulWidget {
     final width = painter.width;
     painter.dispose();
     if (_railWidths.length >= 512) _railWidths.clear();
-    return _railWidths[key] = math.max(
-      _railTarget,
-      width.ceilToDouble() + _railPadding.horizontal,
-    );
+    return _railWidths[key] = width.ceilToDouble();
   }
 
   static final _railWidths = <(String, bool, double), double>{};
