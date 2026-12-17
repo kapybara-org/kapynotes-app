@@ -1,0 +1,8 @@
+Kapy Notes 1.35.40
+
+- A note without a title now shows its first line in grey at the top, or New Note when it’s empty. Tap it and type to give the note a title.
+- Quick find shows a line of each untitled note, and search finds untitled notes by what they show.
+- Tasks, the question before you delete a note, and the Drawings and Shared tiles now name untitled notes by their first line too.
+- Every line the Total counts now shows the amount it adds, in the Total’s currency. With rupees as your currency, 100 shows 100.00 INR and x = 4 shows 4.00 INR. Totals don’t change.
+- A table row you type joins the table as soon as it’s complete, when you type the closing | and it has a cell for every column. The cursor then waits just past the table.
+- Screen readers hear the name a note shows.
