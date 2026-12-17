@@ -3549,7 +3549,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     final owner = _sharedBy(note);
     if (note.isTrashed && owner == null) return _deleteNow([id]);
     if (widget.prefs.askBeforeDeleting) {
-      final title = note.title.trim();
+      final title = note.name.trim();
       final name = title.isEmpty ? 'this note' : '"$title"';
       final confirmed = await _confirmDelete(
         title: owner == null ? 'Delete note?' : 'Remove from your notes?',
@@ -8713,7 +8713,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     final today = dayShown(widget.notes.now(), displayTime);
     String? newest(List<Note> notes) => switch (notes.firstOrNull) {
       final note? =>
-        '${note.title} · '
+        '${note.name} · '
             '${SidebarTimestamp.briefDay(noteDay(note, displayTime), today: today)}',
       null => null,
     };

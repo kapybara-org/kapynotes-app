@@ -599,6 +599,12 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
   /// The empty line under the pointer, which shows its "+".
   final _hoverLine = ValueNotifier<int?>(null);
 
+  /// The name an untitled note's header shows over its "New Note" while the
+  /// person isn't in the title (KAP-894): its first line of words, as its
+  /// tab shows, or "New Note" itself with nothing under it, drawn as a
+  /// placeholder. Null while the title shows as it is written.
+  final _titleVeil = ValueNotifier<String?>(null);
+
   /// Ticks once the field has laid out a frame the editor built, for what is
   /// placed over its lines.
   final _fieldLaidOut = ValueNotifier<int>(0);
@@ -905,6 +911,9 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     ChangeWash.latest.addListener(_onChangeWash);
     ChangeWash.sheetCover.addListener(_onSheetCover);
     _focusNode.addListener(_handleFocusChanged);
+    _controller.addListener(_syncTitleVeil);
+    _focusNode.addListener(_syncTitleVeil);
+    _syncTitleVeil();
     // Anchored to a rect that scrolling invalidates, so it goes rather than
     // drifts away from the link it points at.
     _scrollController.addListener(_handleEditorScroll);
@@ -1044,6 +1053,9 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     _lineMarkSources.removeListener(_scheduleLineMarks);
     _lineMarks.dispose();
     _hoverLine.dispose();
+    _controller.removeListener(_syncTitleVeil);
+    _focusNode.removeListener(_syncTitleVeil);
+    _titleVeil.dispose();
     _fieldLaidOut.dispose();
     _pasteCaret.dispose();
     LinkPopover.hide();
@@ -1625,6 +1637,16 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     final text = _controller.text;
     final newline = text.indexOf('\n');
     return selection.start <= (newline < 0 ? text.length : newline);
+  }
+
+  /// Veils an untitled note's "New Note" with its name, or unveils it once
+  /// the person is in the title, where what is written is what they edit.
+  void _syncTitleVeil() {
+    final name = selectionInTitle ? null : Note.untitledName(_controller.text);
+    _titleVeil.value = name;
+    _controller.veiledTitle = name == null
+        ? null
+        : TitleVeil(const TextRange(start: 0, end: Note.untitled.length), name);
   }
 
   void _reportDefaultTitleEntered() {
@@ -7921,6 +7943,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
       room: width.ceilToDouble() + lineTrailingGap,
       height: 0.0,
       below: 0.0,
+      fit: 0.0,
     );
   }
 
@@ -8893,6 +8916,33 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     );
   }
 
+  /// Where the note's caret stands at a table's end, which has no writing to
+  /// stand after, in the coordinates of the line holding [offset]: just past
+  /// the grid, level with its last row, where the next key goes.
+  Offset? _tableCaretAt(int offset) {
+    final field = _field;
+    final box = field?.box;
+    if (field == null || box == null) return null;
+    final table = _controller
+        .markdownFor(_controller.text)
+        .tables
+        .where((table) => table.end == offset)
+        .firstOrNull;
+    final geometry = table == null ? null : _tableGrids[table];
+    final top = field.lineTop(field.lines.lineAt(offset));
+    if (table == null || geometry == null || top == null) return null;
+    final band = _tableRowBand(field, table, table.rows.length - 1);
+    if (band == null) return null;
+    final origin = box.localToGlobal(Offset.zero).dy + top;
+    return Offset(
+      math.min(
+        geometry.frameLeft + geometry.frameWidth + EditorMetrics.cursorWidth,
+        box.size.width - EditorMetrics.cursorWidth,
+      ),
+      (band.top + band.bottom) / 2 - origin,
+    );
+  }
+
   /// Where a selection handle points at a table's edge, which has no writing
   /// to stand under, in the coordinates of the line holding [offset]: the end
   /// handle hangs from the grid's bottom right, as it hangs under a last line,
@@ -9673,8 +9723,85 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     ),
   );
 
+  /// The [name] of a note that opens with a table, where a title would be,
+  /// [above] the table: the name its tab shows, in the quiet ink of a title
+  /// not written yet, since the table's header is what the note says.
+  Widget _tableName(
+    String name,
+    double above,
+    EdgeInsets padding,
+    double column,
+    TextStyle style,
+    StrutStyle strut,
+  ) => ListenableBuilder(
+    listenable: _scrollController,
+    builder: (context, _) => Stack(
+      children: [
+        Positioned(
+          left: padding.left,
+          top:
+              padding.top -
+              above -
+              (_scrollController.hasClients ? _scrollController.offset : 0),
+          width: column,
+          child: Text(
+            name,
+            key: const ValueKey('table-name'),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: style,
+            strutStyle: strut,
+          ),
+        ),
+      ],
+    ),
+  );
+
   /// The meta row, [top] below the top of the writing: under the title, or
   /// above a table the note opens with. Scrolled with the text it belongs to.
+  /// An untitled note's name where its title is, over the "New Note" the
+  /// field leaves unpainted, as a placeholder that reads as one: the name
+  /// its tab shows, or "New Note" with nothing under it. A screen reader
+  /// hears the name from the field itself (see [TitleVeil]), so not twice.
+  Widget _untitledName(
+    Rect row,
+    EdgeInsets padding,
+    double column,
+    TextStyle style,
+    StrutStyle strut,
+  ) => ValueListenableBuilder(
+    valueListenable: _titleVeil,
+    builder: (context, name, _) => name == null
+        ? const SizedBox.shrink()
+        : ListenableBuilder(
+            listenable: _scrollController,
+            builder: (context, _) => Stack(
+              children: [
+                Positioned(
+                  left: padding.left + row.left,
+                  top:
+                      padding.top +
+                      row.top -
+                      (_scrollController.hasClients
+                          ? _scrollController.offset
+                          : 0),
+                  width: math.max(0, column - row.left),
+                  child: ExcludeSemantics(
+                    child: Text(
+                      name,
+                      key: const ValueKey('untitled-name'),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: style,
+                      strutStyle: strut,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+  );
+
   Widget _metaRow(double top, EdgeInsets padding, double column) {
     final checklist = _checklist();
     final now = (widget.now ?? DateTime.now)();
@@ -9699,7 +9826,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
           );
         },
         child: _ReportsHeight(
-          onHeight: widget.phone ? _onPhoneMetaHeight : null,
+          onHeight: _onMetaHeight,
           child: _withMeetingLine(
             NoteMetaRow(
               day: NoteDayScope.maybeOf(context)?.shownDayOf(widget.noteId),
@@ -9770,31 +9897,33 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
           null;
 
   /// The room between the title and the body, for the meta row. On a phone
-  /// that is its one line, or as many lines as it wraps onto.
+  /// that is its one line, or as many lines as it wraps onto; on a desktop
+  /// its row, and the line under it its Total moves to when the row has no
+  /// room left for it (KAP-897).
   double _titleRoom(TextScaler textScaler) {
     final scale = widget.editorTextScale;
     if (!widget.phone) {
-      return textScaler.scale(
-        (EditorMetrics.titleReserve +
-                (_hasMeetingLine ? EditorMetrics.meetingRoom : 0)) *
-            scale,
-      );
+      final meeting = _hasMeetingLine ? EditorMetrics.meetingRoom : 0.0;
+      return textScaler.scale((EditorMetrics.titleReserve + meeting) * scale) +
+          (AppPlatform.isMobile
+              ? 0.0
+              : math.max(0.0, _metaHeight - EditorMetrics.metaRow - meeting));
     }
     return textScaler.scale(
           (EditorMetrics.metaGap + EditorMetrics.metaBottom) * scale,
         ) +
         math.max(
-          _phoneMetaHeight,
+          _metaHeight,
           textScaler.scale(EditorMetrics.phoneMetaRow * scale),
         );
   }
 
-  /// How tall a phone's meta row came out, once its facts and tags wrapped.
-  double _phoneMetaHeight = 0;
+  /// How tall the meta row came out, once its facts and tags wrapped.
+  double _metaHeight = 0;
 
-  void _onPhoneMetaHeight(double height) {
-    if (!mounted || height == _phoneMetaHeight) return;
-    setState(() => _phoneMetaHeight = height);
+  void _onMetaHeight(double height) {
+    if (!mounted || height == _metaHeight) return;
+    setState(() => _metaHeight = height);
   }
 
   /// The faint "+" beside an empty line, the caret's or the pointer's, that
@@ -10254,10 +10383,19 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     );
     final textScaler = MediaQuery.textScalerOf(context);
     // A note that opens with a table has no title line for the meta row to
-    // sit under, so it gets a room of its own above the table.
+    // sit under, so it gets a room of its own above the table, under the
+    // name its tab shows: its header row's words (KAP-897).
+    final tableName = _opensWithTable ? Note.tableName(_controller.text) : null;
+    final tableNameRow = tableName == null
+        ? 0.0
+        : textScaler.scale(EditorMetrics.titleRow * widget.editorTextScale);
+    final metaGap = textScaler.scale(
+      EditorMetrics.metaGap * widget.editorTextScale,
+    );
     final metaAbove = _opensWithTable
-        ? _titleRoom(textScaler) -
-              textScaler.scale(EditorMetrics.metaGap * widget.editorTextScale)
+        ? tableNameRow +
+              _titleRoom(textScaler) -
+              (tableName == null ? metaGap : 0)
         : 0.0;
     basePadding = basePadding.copyWith(top: basePadding.top + metaAbove);
     final writingSize = textStyle.fontSize ?? kDefaultFontSize;
@@ -10629,6 +10767,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
                                     room: 0.0,
                                     height: 0.0,
                                     below: titleRoom,
+                                    fit: 0.0,
                                   ),
                                   _ when !resultsVisible => _timeAfter(
                                     line,
@@ -10658,11 +10797,15 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
                                       contentWidth,
                                     ),
                                     below: 0.0,
+                                    fit: 0.0,
                                   ),
                                   final result => (
+                                    // Whole at every width: a pill the
+                                    // writing leaves no room for takes a row
+                                    // under it rather than being cut.
                                     child: ResultChip(
                                       result: result,
-                                      collapsedWidth: contentWidth / 2,
+                                      collapsedWidth: contentWidth,
                                       look: ResultChipLook.pill,
                                     ),
                                     leader: ResultLeader(
@@ -10673,6 +10816,11 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
                                     room: 0.0,
                                     height: 0.0,
                                     below: 0.0,
+                                    fit: ResultChip.widthOf(
+                                      context,
+                                      result,
+                                      look: ResultChipLook.pill,
+                                    ),
                                   ),
                                 },
                         ),
@@ -10713,11 +10861,30 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
                             metaAbove,
                           ),
                         ),
+                      if (tableName != null)
+                        Positioned.fill(
+                          child: IgnorePointer(
+                            child: _tableName(
+                              tableName,
+                              metaAbove,
+                              padding,
+                              textPaneWidth - padding.horizontal,
+                              noteTitleStyle(
+                                textStyle,
+                                writingFont: widget.writingFont,
+                              ).copyWith(color: palette.textTertiary),
+                              strut,
+                            ),
+                          ),
+                        ),
                       if (title != null || metaAbove > 0)
                         Positioned.fill(
                           child: _metaRow(
                             title == null
-                                ? -metaAbove
+                                ? -metaAbove +
+                                      (tableName == null
+                                          ? 0
+                                          : tableNameRow + metaGap)
                                 : title.row.bottom +
                                       EditorMetrics.metaGap *
                                           title.row.height /
@@ -10728,6 +10895,21 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
                         ),
                       if (!widget.readOnly)
                         Positioned.fill(child: _emptyLineMarks(padding)),
+                      if (title != null)
+                        Positioned.fill(
+                          child: IgnorePointer(
+                            child: _untitledName(
+                              title.row,
+                              padding,
+                              textPaneWidth - padding.horizontal,
+                              noteTitleStyle(
+                                textStyle,
+                                writingFont: widget.writingFont,
+                              ).copyWith(color: palette.textTertiary),
+                              strut,
+                            ),
+                          ),
+                        ),
                       if (_titleOverCards)
                         Positioned.fill(
                           child: IgnorePointer(
@@ -11159,6 +11341,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
                 selectionOf: _tableSelectionOf,
                 selectionClipOf: _tableOutlineOf,
                 handleAt: _tableHandleAt,
+                caretAt: _tableCaretAt,
                 adjustSpan: _adjustTaskFold,
                 found: _found(),
                 wash: _wash(),

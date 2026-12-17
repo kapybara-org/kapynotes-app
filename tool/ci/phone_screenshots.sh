@@ -41,6 +41,12 @@
 # this script never drives, can't run nothing and pass.
 # Every file run again is listed in the job summary; a test that ran and
 # failed is never run again.
+# A file the script stops, whatever the reason (the app never connected, went
+# quiet, could not be reached through its VM Service, or ran past its limit),
+# never counts as passed, even when flutter drive exits 0 as it's stopped: it
+# counts as failed, and the one run again that a hang or an emulator-spoiled
+# file gets is its only one. A file whose last run was stopped is named in a
+# FAIL line, in the job summary and in the progress file, with why.
 # PHONE_APP, when set, names an app already built from
 # integration_test/phones.dart, as Phones' iOS and Android jobs build it: each
 # file then runs on that build instead of building one of its own, after the
@@ -53,9 +59,11 @@
 # emulator went offline mid-test) gets adb restarted and runs once more, as
 # long as fewer than PHONE_RETRY_MINUTES (0 by default) have gone by. A VM
 # Service that isn't answering is given up on within about a minute and a half
-# instead of after the file's whole limit. A file whose app logged "All tests
+# instead of after the file's whole limit, and a file stopped for that counts
+# as failed unless its run again passes. A file whose app logged "All tests
 # passed!" and then lost only the results, with the emulator gone, counts as
-# passed, with a warning that its Flutter screenshots are missing. A file with
+# passed, with a warning that its Flutter screenshots are missing, unless the
+# script had stopped it. A file with
 # a failing test is never run again. An emulator still offline 4 minutes after
 # adb restarts ends the run there, since no file after it can run.
 #
@@ -80,6 +88,7 @@ progress=build/screenshots/phone-progress.txt
 limit=$(( ${PHONE_FIRST_FILE_MINUTES:-35} * 60 ))
 launch=${PHONE_LAUNCH_SECONDS:-150}
 stall=${PHONE_STALL_SECONDS:-240}
+stopped_files=
 
 wanted() {
   [[ -z ${PHONE_TESTS:-} || " $PHONE_TESTS " == *" $1 "* ]]
@@ -160,6 +169,14 @@ finish() {
     echo "::warning::something the tests started still held their log open after they ended, so its tee was stopped"
     kill "$tee_pid" 2>/dev/null
   fi
+  if [[ -n $stopped_files ]]; then
+    echo "::error::the run failed with files the script had to stop: ${stopped_files//$'\n'/; }"
+    note "stopped files: ${stopped_files//$'\n'/; }"
+    {
+      echo "### Files the run stopped, which count as failed"
+      sed 's/^/- /' <<< "$stopped_files"
+    } >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
+  fi
   note "done, exit $1"
   exit "$1"
 }
@@ -183,6 +200,12 @@ stop() {
     sleep 1
   done
   kill -KILL -- "-$2" "-$shot" 2>/dev/null
+}
+
+# Records that file $1's last run was stopped for reason $2, and so counts as
+# failed, for the line that finishes the run.
+stopped_fail() {
+  stopped_files+="${stopped_files:+$'\n'}$1_test.dart ($2)"
 }
 
 # What a hang of kind $1 was, for the warning and FAIL lines.
@@ -250,7 +273,7 @@ drive() {
         echo "$1" > "$PHONE_TEST_FILE"
       fi
     fi
-    local stopped=false hang= connected=false size=0 now launched=
+    local stopped=false hang= connected=false size=0 now launched= why=
     note "$1_test.dart run $(( tries + 1 )) started"
     set -m
     flutter "${args[@]}" >&3 2>&1 &
@@ -273,16 +296,18 @@ drive() {
       if ! $connected && [[ -n $launched ]] && (( launch && SECONDS - launched >= launch )); then
         echo "$1_test.dart's app hadn't connected $launch seconds after its launch, so it was stopped"
         hang=launch
+        why=$(hang_said launch)
       elif $connected && (( stall && SECONDS - quiet >= stall )); then
         echo "$1_test.dart's app connected, then nothing new reached the log for $stall seconds, so it was stopped"
         hang=stall
+        why=$(hang_said stall)
       elif (( SECONDS - started >= limit )); then
         echo "::error::$1_test.dart was still running after $(( limit / 60 )) minutes and was stopped"
+        why="still running after $(( limit / 60 )) minutes"
       elif $android && { grep -q 'Exception attempting to connect to the VM Service' "$log" ||
         (( $(grep -c 'unusually long time to connect' "$log") >= 30 )); }; then
         echo "::warning::$1_test.dart could not reach the app's VM Service and was stopped"
-        stop "$1" "$pid"
-        break
+        why="the app's VM Service could not be reached"
       else
         sleep 5
         continue
@@ -312,6 +337,7 @@ drive() {
         echo "- $1_test.dart hung: $(hang_said "$hang"). It ran again" >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
         continue
       fi
+      if $stopped; then stopped_fail "$1" "$why"; fi
       if [[ -n $first_hang ]]; then
         echo "::error::FAIL $1_test.dart hung twice. First run: $(hang_said "$first_hang"). Second run: $(hang_said "$hang")"
       else
@@ -320,17 +346,22 @@ drive() {
       status=1
       return
     fi
-    if $android && spoiled && grep -q 'All tests passed!' "$log"; then
+    if $android && ! $stopped && spoiled && grep -q 'All tests passed!' "$log"; then
       echo "::warning::$1_test.dart passed, but the emulator dropped before its results came back, so its Flutter screenshots are missing; restarting adb"
       reconnect "$1"
       return 0
     fi
     if ! $android || (( tries > 0 || SECONDS >= retry_until )) || ! spoiled; then
+      if $stopped; then
+        echo "::error::FAIL $1_test.dart was stopped, so it never finished: $why"
+        stopped_fail "$1" "$why"
+      fi
       status=1
       return
     fi
     tries=1
     echo "::warning::the emulator spoiled $1_test.dart's run, not a test; restarting adb and running it again"
+    echo "- $1_test.dart's run was spoiled by the emulator${why:+ ($why)}. It ran again" >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
     reconnect "$1"
   done
 }

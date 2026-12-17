@@ -19,6 +19,8 @@ import 'package:kapy_notes/data/note_format.dart';
 import 'package:kapy_notes/data/shortcut_prefs.dart';
 import 'package:kapy_notes/data/time_zones.dart';
 import 'package:kapy_notes/ui/editor/editor_formatting.dart';
+import 'package:kapy_notes/ui/editor/highlighting_controller.dart'
+    show TitleVeil;
 import 'package:kapy_notes/ui/editor/note_sliver.dart'
     show RenderNoteLine, lineTrailingGap;
 import 'package:kapy_notes/ui/celebrate.dart';
@@ -5787,6 +5789,402 @@ total to usd''';
       await tester.pumpAndSettle();
 
       expect(find.text('1 of 3 done'), findsOneWidget);
+    });
+  });
+
+  // KAP-894: an untitled note's header shows its name, as its tab does.
+  group('an untitled note', () {
+    final name = find.byKey(const ValueKey('untitled-name'));
+
+    testWidgets('shows its first line of words where its title is', (
+      tester,
+    ) async {
+      const body = 'New Note\n100\n250';
+      await tester.pumpWidget(harness(body));
+      await tester.pumpAndSettle();
+      expect(tester.widget<Text>(name).data, '100');
+      final driver = NoteDriver(tester);
+      expect(driver.value.text, body, reason: 'only what shows changes');
+      expect(
+        driver.controller.veiledTitle,
+        const TitleVeil(TextRange(start: 0, end: 8), '100'),
+        reason: 'its own New Note is left unpainted under the name',
+      );
+      var at = 0;
+      driver.span.visitChildren((span) {
+        if (span case TextSpan(:final text?) when text.isNotEmpty) {
+          if (at < 8) {
+            expect(span.style?.color?.a, 0, reason: 'New Note at $at');
+          } else if (at > 8) {
+            expect(span.style?.color?.a, isNot(0), reason: 'line at $at');
+          }
+          at += text.length;
+        }
+        return true;
+      });
+      final semantics = tester.ensureSemantics();
+      await tester.pump();
+      expect(
+        find.semantics.byValue('100\n100\n250'),
+        findsOneWidget,
+        reason: 'a screen reader hears the name shown, not New Note',
+      );
+      expect(find.semantics.byValue(RegExp('New Note')), findsNothing);
+      expect(
+        find.bySemanticsLabel('100'),
+        findsNothing,
+        reason: 'and hears it once, from the field',
+      );
+      semantics.dispose();
+      final title = lineRect(tester, body, 0);
+      expect(tester.getTopLeft(name).dx, closeTo(title.left, 0.5));
+      expect(
+        tester.getBottomLeft(name).dy,
+        closeTo(title.bottom, 1),
+        reason: 'on the title line',
+      );
+    });
+
+    testWidgets('a screen reader that writes more onto the name it hears '
+        'writes a title', (tester) async {
+      const body = 'New Note\n100\n250';
+      await tester.pumpWidget(harness(body));
+      await tester.pumpAndSettle();
+      final semantics = tester.ensureSemantics();
+      await tester.pump();
+      SemanticsNode field() =>
+          find.semantics.byValue(RegExp('^100\n')).evaluate().single;
+      field().owner!.performAction(
+        field().id,
+        SemanticsAction.setText,
+        '100 rupees\n100\n250',
+      );
+      await tester.pumpAndSettle();
+      expect(NoteDriver(tester).value.text, '100 rupees\n100\n250');
+      semantics.dispose();
+    });
+
+    testWidgets('a screen reader edits it as it hears it', (tester) async {
+      const body = 'New Note\n100\n250';
+      await tester.pumpWidget(harness(body));
+      await tester.pumpAndSettle();
+      final semantics = tester.ensureSemantics();
+      await tester.pump();
+      SemanticsNode field() =>
+          find.semantics.byValue(RegExp('^100\n')).evaluate().single;
+      field().owner!.performAction(field().id, SemanticsAction.setSelection, {
+        'base': 4,
+        'extent': 7,
+      });
+      await tester.pumpAndSettle();
+      final driver = NoteDriver(tester);
+      expect(
+        driver.value.selection,
+        const TextSelection(baseOffset: 9, extentOffset: 12),
+        reason: 'the 100 under the name',
+      );
+      field().owner!.performAction(
+        field().id,
+        SemanticsAction.setText,
+        '100\n100\n250\n5',
+      );
+      await tester.pumpAndSettle();
+      expect(
+        driver.value.text,
+        'New Note\n100\n250\n5',
+        reason: 'the title stays as written under the name',
+      );
+      driver.controller.selection = const TextSelection.collapsed(offset: 12);
+      await tester.pumpAndSettle();
+      expect(
+        field().getSemanticsData().textSelection,
+        const TextSelection.collapsed(offset: 7),
+        reason: 'the caret after the 100 under the name, as it hears it',
+      );
+      field().owner!.performAction(field().id, SemanticsAction.setSelection, {
+        'base': 1,
+        'extent': 1,
+      });
+      await tester.pumpAndSettle();
+      expect(
+        driver.value.selection,
+        const TextSelection(baseOffset: 0, extentOffset: 8),
+        reason:
+            'a caret in the name is in the title, and selects it to type '
+            'over, as a click there does',
+      );
+      semantics.dispose();
+    });
+
+    testWidgets('reads as untitled with nothing under its title', (
+      tester,
+    ) async {
+      await tester.pumpWidget(harness('New Note'));
+      await tester.pumpAndSettle();
+      expect(tester.widget<Text>(name).data, 'New Note');
+      expect(
+        tester.widget<Text>(name).style!.color,
+        KapyTheme.dark().extension<CalcPalette>()!.textTertiary,
+        reason: 'drawn as a placeholder',
+      );
+      final semantics = tester.ensureSemantics();
+      await tester.pump();
+      expect(find.semantics.byValue('New Note'), findsOneWidget);
+      expect(find.bySemanticsLabel('New Note'), findsNothing);
+      semantics.dispose();
+    });
+
+    testWidgets('shows New Note as written once the title is entered, and '
+        'takes a title typed there', (tester) async {
+      const body = 'New Note\n100';
+      String? saved;
+      await tester.pumpWidget(
+        harness(body, onBodyChanged: (text) => saved = text),
+      );
+      await tester.pumpAndSettle();
+      final semantics = tester.ensureSemantics();
+      await tester.tapAt(_centerOf(tester, body, 'New Note'));
+      await tester.pumpAndSettle();
+      expect(name, findsNothing);
+      expect(NoteDriver(tester).controller.veiledTitle, isNull);
+      expect(
+        find.semantics.byValue(body),
+        findsOneWidget,
+        reason: 'in the title, it hears what it edits',
+      );
+      semantics.dispose();
+      expect(
+        NoteDriver(tester).value.selection,
+        const TextSelection(baseOffset: 0, extentOffset: 8),
+      );
+      tester.testTextInput.enterText('Budget\n100');
+      await tester.pumpAndSettle();
+      expect(saved, 'Budget\n100');
+      expect(name, findsNothing, reason: 'a note with a title of its own');
+    });
+
+    testWidgets('follows what is typed under it, and steps aside for the '
+        'title', (tester) async {
+      const body = 'New Note\n100';
+      await tester.pumpWidget(harness(body));
+      await tester.pumpAndSettle();
+      await tester.tapAt(_centerOf(tester, body, '100'));
+      await tester.pumpAndSettle();
+      tester.testTextInput.enterText('New Note\n100 rupees');
+      await tester.pumpAndSettle();
+      expect(tester.widget<Text>(name).data, '100 rupees');
+      NoteDriver(tester).controller.selection = const TextSelection.collapsed(
+        offset: 3,
+      );
+      await tester.pumpAndSettle();
+      expect(name, findsNothing, reason: 'the caret is in the title');
+    });
+
+    testWidgets('a note with a title of its own shows it as written', (
+      tester,
+    ) async {
+      await tester.pumpWidget(harness('Budget\n100'));
+      await tester.pumpAndSettle();
+      expect(name, findsNothing);
+      expect(NoteDriver(tester).controller.veiledTitle, isNull);
+    });
+  });
+
+  // KAP-897: Sanjay's pass at 400 px cut a 1.5 crore chip to
+  // "15,000,000.00 IN…" and dropped the Total from the header.
+  group('a narrow note', () {
+    void onDesktop() {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+    }
+
+    testWidgets('shows each result whole, beside its writing or on a row '
+        'under it, never over it', (tester) async {
+      onDesktop();
+      const body =
+          'Flat move\n1.5 crore\nthe deposit for the new flat: 1.5 crore\n'
+          'rent: 1200 eur * 12';
+      var under = 0;
+      for (var width = 240.0; width <= 420; width += 20) {
+        await tester.pumpWidget(harness(body, width: width));
+        await tester.pumpAndSettle();
+        for (final line in [1, 2, 3]) {
+          final text = body.split('\n')[line];
+          final chip = find.byKey(ValueKey('result-leader-$line'));
+          expect(chip, findsOneWidget, reason: '$text at $width');
+          final pill = find.byType(ResultChip).at(line - 1);
+          final words = tester.renderObject<RenderParagraph>(
+            find.descendant(of: pill, matching: find.byType(RichText)),
+          );
+          expect(words.didExceedMaxLines, isFalse, reason: '$text at $width');
+          final rect = tester.getRect(pill);
+          final row = lastRowRect(tester, body, line);
+          final beside = rect.left >= row.right + lineTrailingGap - 0.5;
+          final below = rect.top >= row.bottom - 1;
+          expect(beside || below, isTrue, reason: '$text at $width');
+          if (!beside) under++;
+          expect(
+            rect.right,
+            lessThanOrEqualTo(tester.getRect(find.byType(NoteEditor)).right),
+            reason: '$text at $width',
+          );
+        }
+      }
+      expect(under, greaterThan(0), reason: 'some widths leave no room');
+      expect(tester.takeException(), isNull);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
+
+    testWidgets('on a phone, shows each result whole and the writing gives '
+        'way to it', (tester) async {
+      const body =
+          'Flat move\n1.5 crore\nthe deposit for the new flat: 1.5 crore\n'
+          'rent: 1200 eur * 12';
+      for (final scale in [1.0, 2.0]) {
+        tester.platformDispatcher.textScaleFactorTestValue = scale;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        for (var width = 280.0; width <= 420; width += 20) {
+          await tester.pumpWidget(
+            harness(
+              body,
+              width: width,
+              keepResultRoom: true,
+              phone: true,
+              platform: TargetPlatform.iOS,
+            ),
+          );
+          await tester.pumpAndSettle();
+          final chips = find.byType(ResultChip);
+          expect(chips, findsNWidgets(3), reason: 'at $width, $scale×');
+          for (final line in [1, 2, 3]) {
+            final text = body.split('\n')[line];
+            final chip = chips.at(line - 1);
+            final words = tester.renderObject<RenderParagraph>(
+              find.descendant(of: chip, matching: find.byType(RichText)),
+            );
+            expect(
+              words.didExceedMaxLines,
+              isFalse,
+              reason: '$text at $width, $scale×',
+            );
+            final rect = tester.getRect(
+              find.descendant(
+                of: chip,
+                matching: find.byType(AnimatedContainer),
+              ),
+            );
+            final start = startOfLine(body, line);
+            final editable = NoteDriver(tester);
+            for (final box in editable.boxesFor(
+              TextSelection(
+                baseOffset: start,
+                extentOffset: start + text.length,
+              ),
+            )) {
+              final top = editable.toGlobal(Offset(box.left, box.top)).dy;
+              final bottom = editable.toGlobal(Offset(box.right, box.bottom));
+              if (bottom.dy > rect.top + 1 && top < rect.bottom - 1) {
+                expect(
+                  bottom.dx,
+                  lessThanOrEqualTo(rect.left),
+                  reason: 'the pill covers $text at $width, $scale×',
+                );
+              }
+            }
+            expect(
+              rect.right,
+              lessThanOrEqualTo(tester.getRect(find.byType(NoteEditor)).right),
+              reason: '$text at $width, $scale×',
+            );
+          }
+        }
+      }
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('keeps its Total in view, on a line under the date where the '
+        'date line has no room for it', (tester) async {
+      onDesktop();
+      const body =
+          'Flat move budget\n- [ ] pay the deposit\nrent: 1200 eur\n'
+          'deposit: 15000000 eur';
+      Future<(Rect, Rect, Rect)> header(double width) async {
+        await tester.pumpWidget(harness(body, width: width, markdown: true));
+        await tester.pumpAndSettle();
+        final total = find.byKey(const ValueKey('note-total'));
+        expect(total.hitTestable(), findsOneWidget, reason: 'at $width');
+        return (
+          tester.getRect(find.byKey(const ValueKey('note-edited'))),
+          tester.getRect(total),
+          lineRect(tester, body, 1),
+        );
+      }
+
+      final (wideDate, wideTotal, wideBody) = await header(900);
+      expect(wideTotal.center.dy, closeTo(wideDate.center.dy, 1));
+      expect(wideTotal.left, greaterThan(wideDate.right));
+
+      final (date, total, first) = await header(300);
+      expect(total.top, greaterThanOrEqualTo(date.bottom - 0.5));
+      expect(total.left, closeTo(date.left, 0.5), reason: 'no dot before it');
+      expect(
+        total.right,
+        lessThanOrEqualTo(tester.getRect(find.byType(NoteEditor)).right),
+      );
+      expect(
+        first.top,
+        greaterThanOrEqualTo(total.bottom),
+        reason: 'the note moves down to make room for it',
+      );
+      expect(
+        first.top - total.bottom,
+        closeTo(wideBody.top - wideTotal.bottom, 1),
+        reason: 'as far under it as under the one line',
+      );
+      expect(tester.takeException(), isNull);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
+  });
+
+  // KAP-897: a note whose first line is a table showed only the date in its
+  // header, while its tab and list row named it by the table's header.
+  group('a note that opens with a table', () {
+    const body = '| a | b |\n|---|---|\n| 1 | 2 |';
+    final name = find.byKey(const ValueKey('table-name'));
+
+    testWidgets('is named over it as its tab names it', (tester) async {
+      await tester.pumpWidget(harness(body, markdown: true));
+      await tester.pumpAndSettle();
+      expect(tester.widget<Text>(name).data, 'a · b');
+      expect(
+        tester.widget<Text>(name).style!.color,
+        KapyTheme.dark().extension<CalcPalette>()!.textTertiary,
+        reason: 'a name the note does not write as a title',
+      );
+      final date = tester.getRect(find.byKey(const ValueKey('note-edited')));
+      final named = tester.getRect(name);
+      final table = lineRect(tester, body, 0);
+      expect(named.bottom, lessThanOrEqualTo(date.top));
+      expect(date.bottom, lessThanOrEqualTo(table.top));
+      expect(named.left, closeTo(date.left, 0.5));
+      expect(NoteDriver(tester).value.text, body, reason: 'only what shows');
+    });
+
+    testWidgets('with no words in its header, keeps only the date', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        harness('| | |\n|---|---|\n| 1 | 2 |', markdown: true),
+      );
+      await tester.pumpAndSettle();
+      expect(name, findsNothing);
+      expect(find.byKey(const ValueKey('note-edited')), findsOneWidget);
+    });
+
+    testWidgets('a note with a title of its own has no such name', (
+      tester,
+    ) async {
+      await tester.pumpWidget(harness('Plan\n$body', markdown: true));
+      await tester.pumpAndSettle();
+      expect(name, findsNothing);
     });
   });
 }
