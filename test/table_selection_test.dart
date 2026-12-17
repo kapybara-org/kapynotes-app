@@ -119,6 +119,7 @@ void main() {
       final desk = Desk(tester);
       await desk.open(
         _body,
+        phone: true,
         window: const Size(390, 900),
         now: () => DateTime(2026, 12, 5, 11, 56),
       );
