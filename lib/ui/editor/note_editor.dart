@@ -1585,7 +1585,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     _titleVeil.value = name;
     _controller.veiledTitle = name == null
         ? null
-        : const TextRange(start: 0, end: Note.untitled.length);
+        : TitleVeil(const TextRange(start: 0, end: Note.untitled.length), name);
   }
 
   void _reportDefaultTitleEntered() {
@@ -9472,7 +9472,8 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
   /// above a table the note opens with. Scrolled with the text it belongs to.
   /// An untitled note's name where its title is, over the "New Note" the
   /// field leaves unpainted, as a placeholder that reads as one: the name
-  /// its tab shows, or "New Note" with nothing under it.
+  /// its tab shows, or "New Note" with nothing under it. A screen reader
+  /// hears the name from the field itself (see [TitleVeil]), so not twice.
   Widget _untitledName(
     Rect row,
     EdgeInsets padding,
@@ -9496,13 +9497,15 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
                           ? _scrollController.offset
                           : 0),
                   width: math.max(0, column - row.left),
-                  child: Text(
-                    name,
-                    key: const ValueKey('untitled-name'),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: style,
-                    strutStyle: strut,
+                  child: ExcludeSemantics(
+                    child: Text(
+                      name,
+                      key: const ValueKey('untitled-name'),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: style,
+                      strutStyle: strut,
+                    ),
                   ),
                 ),
               ],

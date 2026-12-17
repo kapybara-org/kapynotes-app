@@ -96,12 +96,41 @@ void main() {
 
     test('a search line is never New Note', () {
       final note = _note('${Note.untitled}\n100\n250\n1.5 crore');
-      expect(note.matches('note'), isTrue, reason: 'found by its hidden title');
-      expect(note.matchSnippet('note'), '250', reason: 'the line under 100');
       expect(note.matchSnippet('crore'), '1.5 crore');
-      expect(note.matchSnippet('new note'), '250');
-      expect(_note('${Note.untitled}\n100').matchSnippet('note'), isNull);
-      expect(_note(Note.blankBody).matchSnippet('note'), isNull);
+      expect(note.matchSnippet('100'), '100');
+      expect(_note(Note.blankBody).matchSnippet('new note'), isNull);
+    });
+
+    test('is found by what it shows, not its hidden New Note', () {
+      final crore = _note('${Note.untitled}\n100\n250\n1.5 crore');
+      final lakh = _note(
+        '${Note.untitled}\n5 lakh rupees\ntwo thousand rupees\nx = 4',
+      );
+      for (final note in [crore, lakh]) {
+        expect(note.matches('note'), isFalse);
+        expect(note.matches('new note'), isFalse);
+        expect(note.matchSnippet('note'), isNull);
+        expect(note.searchTexts, isNot(contains('new note')));
+      }
+      expect(crore.matches('crore'), isTrue);
+      expect(lakh.matches('lakh'), isTrue);
+      expect(lakh.matches('rupees 4'), isTrue);
+      expect(
+        _note('${Note.untitled}\nnote to self').matches('note'),
+        isTrue,
+        reason: 'a word it shows still finds it',
+      );
+    });
+
+    test('an empty untitled note is still found by its New Note', () {
+      for (final body in [
+        Note.untitled,
+        Note.blankBody,
+        '${Note.untitled}\n\n',
+      ]) {
+        expect(_note(body).matches('new note'), isTrue, reason: body);
+        expect(_note(body).matches('note'), isTrue, reason: body);
+      }
     });
 
     test('a named note still shows its title when that is what matched', () {

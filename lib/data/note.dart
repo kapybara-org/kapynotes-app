@@ -397,10 +397,14 @@ class Note {
   /// for outline-shaped notes: searching for a project name from the heading
   /// and a task from a deeply nested line should still find the note. Quoted
   /// text stays one phrase.
+  ///
+  /// An untitled note is found by what it shows, its [name] and the lines
+  /// under it, never by the "New Note" it still opens with (KAP-894). One
+  /// with nothing under it shows "New Note", so it is found by that.
   bool matches(String query) {
     final terms = noteSearchTerms(query);
     if (terms.isEmpty) return true;
-    final candidates = _searchCandidates().toList(growable: false);
+    final candidates = _findable().toList(growable: false);
     return terms.every(
       (term) =>
           candidates.any((candidate) => candidate.normalized.contains(term)),
@@ -410,7 +414,7 @@ class Note {
   /// What [matches] looks through, each piece lower-cased with its runs of
   /// space as one: what an assistant's read copy of this note searches.
   List<String> get searchTexts => [
-    for (final candidate in _searchCandidates()) candidate.normalized,
+    for (final candidate in _findable()) candidate.normalized,
   ];
 
   /// The line that best explains why this note matched [query].
@@ -420,12 +424,12 @@ class Note {
   /// takes are included too: all of them are content the user can see inside
   /// the note even though they are stored on its attachment.
   ///
-  /// An untitled note's "New Note" is not what it shows, so it is never the
-  /// line (KAP-894): a note found only by it shows the line under its name.
+  /// An untitled note's "New Note" is not what it shows as its name, so it is
+  /// never the line (KAP-894).
   String? matchSnippet(String query) {
     final terms = noteSearchTerms(query);
     if (terms.isEmpty) return null;
-    final candidates = _searchCandidates().toList(growable: false);
+    final candidates = _findable().toList(growable: false);
     if (!terms.every(
       (term) =>
           candidates.any((candidate) => candidate.normalized.contains(term)),
@@ -476,6 +480,15 @@ class Note {
   /// Everything [matches] searches, one line each, as the note shows it: its
   /// own lines, then what its recordings were heard to say.
   String get searchText => readText(const {});
+
+  /// What [matches] looks through: [_searchCandidates] without an untitled
+  /// note's hidden "New Note".
+  Iterable<_NoteSearchCandidate> _findable() {
+    final named = nameLine != null;
+    return _searchCandidates().where(
+      (candidate) => !(named && candidate.defaultTitle),
+    );
+  }
 
   /// What Kapy AI reads of a note: [searchText], so a note found for a word
   /// always carries that word to the model, with what the calculator shows

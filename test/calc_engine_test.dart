@@ -1342,8 +1342,8 @@ void main() {
       expect(shown('food: 300 + 50\n\$10'), {0: '350.00 INR'});
       expect(shown('1.5 crore\n500 + 2'), {
         0: '15,000,000.00 INR',
-        1: '502',
-      }, reason: 'a crore is rupees, and a sum keeps its own units');
+        1: '502.00 INR',
+      }, reason: 'a crore is rupees, and a sum it counts shows what it adds');
       expect(shown('Hotel: 7 nights\nnightly = 128 eur'), {
         1: '128.00 EUR',
       }, reason: 'a count of something is not money');
@@ -1356,10 +1356,10 @@ void main() {
       );
     });
 
-    // KAP-885: a line takes a currency only from what is written on it or
-    // the names it reads, never from the note's other lines.
-    test('a line that names a value, or works from one, shows it in its own '
-        'units', () {
+    // KAP-885: a line takes a currency from what is written on it or the
+    // names it reads. KAP-894: one the total counts shows what it adds.
+    test('a line that names a value shows what it adds, and one that works '
+        'from a name keeps its own units', () {
       final engine = CalcEngine(ratesPerUsd: _rates, defaultCurrency: 'USD');
       Map<int, String> shown(String body) => {
         for (final MapEntry(key: line, value: result)
@@ -1368,17 +1368,17 @@ void main() {
       };
       expect(shown('lunch \$12\nx = 10\nx * 2\n• y = 5\ny * 3\ntotal'), {
         0: '12.00 USD',
-        1: '10',
+        1: '10.00 USD',
         2: '20',
-        3: '5',
+        3: '5.00 USD',
         4: '15',
         5: '27.00 USD',
-      }, reason: 'x * 2 and y * 3 are worked out from a name');
+      }, reason: 'x * 2 and y * 3 are worked out from a name, and left out');
       expect(shown('rent = 1200\nlunch \$12\ntotal'), {
-        0: '1,200',
+        0: '1,200.00 USD',
         1: '12.00 USD',
         2: '1,212.00 USD',
-      }, reason: 'a name given a plain number keeps it plain, and counts');
+      }, reason: 'a name given a plain number counts, and shows what it adds');
       expect(shown('price = \$4\nprice * 3\nlunch \$12'), {
         0: '4.00 USD',
         1: '12.00 USD',
@@ -1392,8 +1392,9 @@ void main() {
     });
 
     // KAP-886: a calculation with no label, no currency written on it and
-    // no input that carries one shows a plain number.
-    test('a calculation with no currency of its own shows a plain number', () {
+    // no input that carries one is a plain number. KAP-894: in a total of
+    // money it shows what it adds.
+    test('a calculation with no currency of its own shows what it adds', () {
       final engine = CalcEngine(ratesPerUsd: _rates, defaultCurrency: 'USD');
       Map<int, String> shown(String body) => {
         for (final MapEntry(key: line, value: result)
@@ -1402,7 +1403,7 @@ void main() {
       };
       expect(shown('5 lakh rupees\n20% of 300\ntotal'), {
         0: '500,000.00 INR',
-        1: '60',
+        1: '60.00 USD',
         2: '6,310.00 USD',
       });
       expect(
@@ -1413,10 +1414,10 @@ void main() {
         ),
         {
           0: '12.00 USD',
-          1: '6',
-          2: '350',
-          3: '180',
-          4: '4',
+          1: '6.00 USD',
+          2: '350.00 USD',
+          3: '180.00 USD',
+          4: '4.00 USD',
           5: '1,200.00 USD',
           6: '350.00 USD',
           7: '350.00 USD',
@@ -1424,7 +1425,7 @@ void main() {
           9: '1,200.00 USD',
           10: '3,712.00 USD',
         },
-        reason: 'a labelled amount, and a bare one, stay as KAP-859 has them',
+        reason: 'every line the total counts shows what it adds',
       );
       expect(shown('lunch \$12\n\$5 * 3'), {
         1: '15.00 USD',
@@ -1453,7 +1454,7 @@ void main() {
       });
       expect(shown('lunch \$12\n20% of 300\ntotal / 2\ntotal'), {
         0: '12.00 USD',
-        1: '60',
+        1: '60.00 USD',
         2: '36.00 USD',
         3: '72.00 USD',
       });
@@ -1533,15 +1534,29 @@ void main() {
       expect(shown('100\n250'), isEmpty, reason: 'no money, so clean, KAP-604');
       expect(shown('7 nights\n\$5'), isEmpty, reason: 'a count adds nothing');
       expect(shown('x = 4\nx * 2\n20% of 300\n\$5'), {
-        0: '4',
+        0: '4.00 INR',
         1: '8',
-        2: '60',
-      }, reason: 'a name and a working keep their own units');
+        2: '60.00 INR',
+      }, reason: 'x = 4 and 20% of 300 count; x * 2 is left out and stays');
+      expect(shown('a = 12\n\$5'), {
+        0: '12.00 INR',
+      }, reason: r'in the currency the total adds it in, beside $5');
+      expect(
+        engine
+            .evaluateDocumentWithSummary('x = 4\nx * 2\n20% of 300\n\$5')
+            .totalText,
+        engine.evaluateDocumentWithSummary('4\n60\n\$5').totalText,
+        reason: 'the total is the sum of what the lines show',
+      );
       expect(shown('100\n\$5\ntotal'), {
         0: '100.00 INR',
         1: '5.00 USD',
         2: '500.00 INR',
       }, reason: 'under a total line, as before');
+      expect(shown('\$5\ntotal\n100'), {
+        0: '5.00 USD',
+        1: '5.00 USD',
+      }, reason: 'a number after the total line adds nothing to it');
     });
 
     // KAP-893: a lakh or crore is rupees with no other money in the note, so

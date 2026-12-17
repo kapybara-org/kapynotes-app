@@ -1423,11 +1423,25 @@ class NoteFieldState extends State<NoteField>
   /// The field as assistive tools see it: a text field holding the window
   /// the platform's input has, not the note, so that what VoiceOver and
   /// dictation tools read and write is what typing goes through. Offsets
-  /// they hand back are the window's.
+  /// they hand back are the window's. An untitled note's veiled "New Note"
+  /// reads as the name drawn over it, as it shows (KAP-894).
   Widget _semantics(Widget child) {
     final window = _windowValue;
     final start = _window.start;
     final end = _window.end;
+    final veil = _controller.veiledTitle;
+    final from = (veil?.range.start ?? -1) - start;
+    final to = (veil?.range.end ?? -1) - start;
+    final veiled = veil != null && from >= 0 && to <= window.text.length;
+    final name = veiled ? veil.name : '';
+    final shift = veiled ? name.length - (to - from) : 0;
+    final shown = veiled
+        ? window.text.replaceRange(from, to, name)
+        : window.text;
+    int toShown(int offset) =>
+        !veiled || offset <= from ? offset : math.max(offset + shift, from);
+    int fromShown(int offset) =>
+        !veiled || offset <= from ? offset : math.max(offset - shift, to);
     final selection = _value.selection;
     final focused = widget.focusNode.hasFocus;
     final selected = selection.isValid && !selection.isCollapsed;
@@ -1444,19 +1458,33 @@ class NoteFieldState extends State<NoteField>
           ..isMultiline = true
           ..isReadOnly = widget.readOnly
           ..isFocused = focused
-          ..value = window.text
+          ..value = shown
           ..textDirection = direction
           ..onTap = requestKeyboard
           ..onSetSelection = (selection) => _setSelection(
             TextSelection(
-              baseOffset: inNote(selection.baseOffset),
-              extentOffset: inNote(selection.extentOffset),
+              baseOffset: inNote(fromShown(selection.baseOffset)),
+              extentOffset: inNote(fromShown(selection.extentOffset)),
             ),
             SelectionChangedCause.keyboard,
           );
-        if (window.selection.isValid) config.textSelection = window.selection;
+        if (window.selection case final selection when selection.isValid) {
+          config.textSelection = selection.copyWith(
+            baseOffset: toShown(selection.baseOffset),
+            extentOffset: toShown(selection.extentOffset),
+          );
+        }
         if (writable) {
-          config.onSetText = (text) {
+          config.onSetText = (shownText) {
+            final text =
+                veiled &&
+                    shownText.startsWith(shown.substring(0, from + name.length))
+                ? shownText.replaceRange(
+                    from,
+                    from + name.length,
+                    window.text.substring(from, to),
+                  )
+                : shownText;
             if (end > _text.length ||
                 _text.substring(start, end) != window.text) {
               return;
