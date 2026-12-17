@@ -1846,6 +1846,29 @@ void main() {
       await typeByHand(tester, controller, ' |');
       expect(rows(), 2);
       expect(controller.text, '$table| 1 | 2 \\| |');
+
+      // Pasted with a cell to spare and no closing pipe, it is still open.
+      final open = '${controller.text}\n| 3 | 4 | 5';
+      tester.testTextInput.updateEditingValue(
+        TextEditingValue(
+          text: open,
+          selection: TextSelection.collapsed(offset: open.length),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(rows(), 2);
+      await typeByHand(tester, controller, ' |');
+      expect(rows(), 3);
+
+      // An escaped backslash leaves the pipe after it a pipe.
+      await typeByHand(tester, controller, '\n| 6 \\\\|');
+      expect(rows(), 3);
+      await typeByHand(tester, controller, ' 7 |');
+      expect(rows(), 4);
+      expect(
+        controller.text,
+        '$table| 1 | 2 \\| |\n| 3 | 4 | 5 |\n| 6 \\\\| 7 |',
+      );
     }, variant: handTyped);
 
     testWidgets('a whole row pasted under a table joins it at once', (
