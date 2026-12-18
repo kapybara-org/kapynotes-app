@@ -1,0 +1,7 @@
+Swipe between tabs more easily.
+
+- Swiping between the bottom tabs works with slanted swipes and quick flicks.
+- Swipe along the tab bar to change tabs. The highlight follows your finger.
+- A swipe that starts on the Tasks search or Kapy AI box changes tabs, unless you’re typing in it.
+- Kapy AI names untitled notes by their first line, in the @ list too.
+- Note previews no longer show formatting marks like **. Calculation lines keep their signs.

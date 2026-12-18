@@ -1,0 +1,7 @@
+Kapy Notes 1.35.42
+
+- Swiping between the tabs at the bottom now works with slanted swipes and quick flicks, not only straight ones.
+- You can also swipe along the tab bar itself to change tabs, and the highlight follows your finger.
+- A swipe that starts on the Tasks search box or the Kapy AI box changes tabs too, unless you’re typing in it.
+- Kapy AI names a note without a title by its first line, as the rest of the app does, including in the @ list.
+- Note previews no longer show formatting marks like **. Calculation lines keep their * and other signs.
