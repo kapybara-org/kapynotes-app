@@ -456,6 +456,13 @@ class Note {
     var bestScore = -1;
     for (final candidate in candidates) {
       if (candidate.defaultTitle) continue;
+      // Its words can match no more than it does as written, so a line
+      // that could not beat the best yet is never worked out.
+      final written = terms.where(candidate.normalized.contains).length;
+      if (written == 0 ||
+          written * 1000 + 100 + candidate.priority <= bestScore) {
+        continue;
+      }
       // A line is shown as its words, so it is chosen for them too: never
       // for a list's marker, a table's pipes or a <br> that is not shown.
       final words = candidate.written
@@ -786,7 +793,7 @@ String withoutInlineMarks(String text) {
   return shown.toString().trim();
 }
 
-final RegExp _inlineMark = RegExp(r'[*_~`\[\\]');
+final RegExp _inlineMark = RegExp(r'[*_~`\[\\<]');
 
 /// [line]'s cells, when it is a table's row, as one line of words: what a
 /// note's snippet shows of it. Empty for a row with no words, as the rule

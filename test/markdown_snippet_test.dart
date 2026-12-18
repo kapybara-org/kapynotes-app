@@ -42,6 +42,12 @@ void main() {
           'see the plan first',
         ),
         ('- [ ] call **Gunjan** back', 'call Gunjan back'),
+        (
+          'docs at <https://example.com/docs>',
+          'docs at https://example.com/docs',
+        ),
+        ('write to <sam@example.com>', 'write to sam@example.com'),
+        ('an <u>underlined</u> word', 'an underlined word'),
       ]) {
         expect(_line('Note\n$written'), shown, reason: written);
       }
