@@ -216,7 +216,7 @@ void main() {
         await slanted(
           tester,
           tester.getCenter(tabOf(PhoneTab.notes)),
-          -150,
+          150,
           0,
           240,
         );
