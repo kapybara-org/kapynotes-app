@@ -161,8 +161,10 @@ int _fit(String text, String wanted) {
   return lower.contains(wanted) ? 150 : 0;
 }
 
+/// [note] as the rest of the app names it: its [Note.name], so an untitled
+/// note is offered by its first line of words, not "New Note" (KAP-902).
 String _title(Note note) {
-  final title = note.title.trim();
+  final title = note.name.trim();
   return title.isEmpty ? 'Untitled' : title;
 }
 
