@@ -3,6 +3,8 @@ import 'dart:typed_data';
 
 import 'package:flutter/widgets.dart' show StringCharacters;
 
+import '../ui/editor/markdown_syntax.dart';
+
 import 'note_attachment.dart';
 import 'note_drawing.dart';
 import 'note_format.dart';
@@ -449,7 +451,7 @@ class Note {
     }
 
     final phrase = terms.join(' ');
-    final shown = _normalizeNoteSearch(name);
+    final shown = _normalizeNoteSearch(withoutInlineMarks(name));
     String? best;
     var bestScore = -1;
     for (final candidate in candidates) {
@@ -457,7 +459,7 @@ class Note {
       // A line is shown as its words, so it is chosen for them too: never
       // for a list's marker, a table's pipes or a <br> that is not shown.
       final words = candidate.written
-          ? noteLineWords(candidate.display)
+          ? noteSnippetWords(candidate.display)
           : candidate.display;
       final normalized = _normalizeNoteSearch(words);
       if (candidate.written &&
@@ -757,6 +759,34 @@ String noteLineWords(String line) {
   if (_codeFence.hasMatch(text) || _thematicBreak.hasMatch(text)) return '';
   return tableRowWords(text) ?? text.replaceFirst(_lineMarks, '');
 }
+
+/// [line] as a snippet under a note's name shows it: [noteLineWords], with
+/// the inline markdown the editor draws rather than shows left out, so
+/// "**Bold** item" reads "Bold item" (KAP-902). Only paired markup goes:
+/// bold, italic, struck-through, code and a link's brackets and address.
+/// A sum's operators, as in "x * 2" or "3*4", pair with nothing and stay.
+String noteSnippetWords(String line) => withoutInlineMarks(noteLineWords(line));
+
+/// [text] without the inline markdown the editor hides in it, as
+/// [noteSnippetWords] reads a line.
+String withoutInlineMarks(String text) {
+  if (!_inlineMark.hasMatch(text)) return text;
+  final hidden = [
+    for (final conceal in MarkdownAnalyzer().analyze(text).conceals)
+      if (conceal.reveal == MarkdownReveal.edges) (conceal.start, conceal.end),
+  ]..sort((a, b) => a.$1.compareTo(b.$1));
+  if (hidden.isEmpty) return text;
+  final shown = StringBuffer();
+  var at = 0;
+  for (final (start, end) in hidden) {
+    if (start > at) shown.write(text.substring(at, start));
+    if (end > at) at = end;
+  }
+  shown.write(text.substring(at));
+  return shown.toString().trim();
+}
+
+final RegExp _inlineMark = RegExp(r'[*_~`\[\\]');
 
 /// [line]'s cells, when it is a table's row, as one line of words: what a
 /// note's snippet shows of it. Empty for a row with no words, as the rule

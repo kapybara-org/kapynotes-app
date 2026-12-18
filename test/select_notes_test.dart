@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/gestures.dart'
     show PointerDeviceKind, kMiddleMouseButton, kSecondaryButton;
 import 'package:flutter/rendering.dart' show RenderParagraph;
@@ -244,6 +245,41 @@ void main() {
     expect(_picked(tester), isEmpty);
     expect(find.textContaining('selected'), findsNothing);
   }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
+
+  // KAP-902: picking could only start from a click with a key held, which
+  // nothing in the row's menu said.
+  testWidgets("Select in a row's menu picks that note alone and shows the "
+      'bar, as a click with Cmd or Ctrl starts picking', (tester) async {
+    await _pump(tester, platform: defaultTargetPlatform);
+    await _click(tester, 'Second');
+    final tabs = _tabs(tester);
+
+    await _rightClick(tester, 'Fourth');
+    expect(_menu(tester).first, 'Select');
+    final select = find.byKey(ValueKey('select-note-${_note('Fourth').id}'));
+    expect(
+      tester
+          .widget<KapyMenuActionRow>(
+            find.descendant(
+              of: select,
+              matching: find.byType(KapyMenuActionRow),
+            ),
+          )
+          .action
+          .hint,
+      defaultTargetPlatform == TargetPlatform.macOS ? '⌘ click' : 'Ctrl+Click',
+    );
+    await tester.tap(select);
+    await tester.pumpAndSettle();
+
+    expect(_picked(tester), ['Fourth']);
+    expect(find.text('1 selected'), findsOneWidget);
+    expect(_tabs(tester), tabs);
+    expect(_open(tester, 'Second'), isTrue);
+
+    await _click(tester, 'Third');
+    expect(_picked(tester), ['Fourth', 'Third']);
+  }, variant: TargetPlatformVariant.desktop());
 
   testWidgets('a middle click still opens a note in a tab behind and picks '
       'nothing', (tester) async {

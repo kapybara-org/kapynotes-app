@@ -27,6 +27,8 @@
 //   what narrows the list, the checklist pie, and the list at 400 px.
 // - The sidebar's hover preview (#540, KAP-715): a note's card beside its
 //   row while the pointer rests on it.
+// - KAP-902: snippets without their markdown in the list and a folder, Select
+//   on a row's menu, and Kapy AI's chip on an untitled note.
 // Each state is taken light and dark, as screenshots in build/screenshots;
 // the boards' states dark only, as the boards draw them, with d1 and d3
 // light too.
@@ -729,7 +731,8 @@ void main() {
       ))
         item.action.label,
     ];
-    expect(menu.take(2), ['Open in new tab', 'Open to the side']);
+    // Select leads since KAP-902, then the ways to open the note.
+    expect(menu.take(3), ['Select', 'Open in new tab', 'Open to the side']);
     expect(menu, containsAll(['Pin note', 'Delete note…']));
     expect(
       tester
@@ -1436,6 +1439,49 @@ void main() {
       expect(menu, findsNothing, reason: name);
     }
   }
+
+  testWidgets("KAP-902: snippets leave their markdown out, a row's menu "
+      "offers Select, and Kapy AI's chip names an untitled note as the list "
+      'does', (tester) async {
+    await launch(
+      tester,
+      bodies: [
+        'Trip\n120 * 7',
+        '## Sprint notes\n- **Bold bullet** item',
+        'New Note\n5 lakh rupees',
+      ],
+      file: (folders) =>
+          folders.file([id('Sprint notes')], folders.create('Work')!.id),
+    );
+    expect(find.textContaining('**'), findsNothing);
+    expect(find.textContaining('Bold bullet item'), findsOneWidget);
+    expect(find.textContaining('120 * 7'), findsOneWidget);
+    await shot(tester, 'kap902-previews');
+
+    await tester.tap(
+      row('Sprint notes'),
+      buttons: kSecondaryButton,
+      kind: mouse,
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Select'), findsOneWidget);
+    await shot(tester, 'kap902-select-menu');
+    await click(tester, find.text('Select'));
+    expect(find.text('1 selected'), findsOneWidget);
+    await shot(tester, 'kap902-selected');
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+
+    await showFolder(tester, folderNamed('Work'));
+    expect(find.textContaining('**'), findsNothing);
+    await shot(tester, 'kap902-folder');
+
+    await click(tester, find.byKey(const ValueKey('notes-switch-notes')));
+    await click(tester, row('5 lakh rupees'));
+    await click(tester, find.byKey(const ValueKey('sidebar-ask-kapy')));
+    expect(find.text('This note · 5 lakh rupees'), findsOneWidget);
+    await shot(tester, 'kap902-chip');
+  });
 
   testWidgets("KAP-377: Move to folder… on a row's menu opens its list "
       'beside the menu, which stays open (KAP-727)', (tester) async {

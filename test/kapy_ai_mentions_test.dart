@@ -118,6 +118,33 @@ void main() {
       );
     });
 
+    // KAP-902: an untitled note was offered as "New Note" while the rest of
+    // the app named it by its first line of words.
+    test('names an untitled note as the list does, and finds it by that '
+        'name', () {
+      final place = KapyMentionPlace(
+        notes: [
+          _note('lakh', 'New Note\n5 lakh rupees', _today),
+          _note('empty', 'New Note', _today),
+        ],
+        today: _today,
+        notesOnDay: (_) => const [],
+        onScreen: null,
+        open: const ['lakh', 'empty'],
+        recent: const [],
+      );
+      expect(_labels(kapyMentionOffers('', place)), [
+        '5 lakh rupees',
+        'New Note',
+        'Today',
+        'Yesterday',
+      ]);
+      expect(
+        _labels(kapyMentionOffers('5 lakh', place)).first,
+        '5 lakh rupees',
+      );
+    });
+
     test('narrows by title first, then by the words in a note', () {
       expect(_labels(kapyMentionOffers('est', _place())), [
         'Estimates',
