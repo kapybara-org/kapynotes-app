@@ -56,6 +56,7 @@ import 'phone_reminders_refused_test.dart' as phone_reminders_refused;
 import 'phone_reminders_test.dart' as phone_reminders;
 import 'phone_remove_noise_test.dart' as phone_remove_noise;
 import 'phone_sharing_test.dart' as phone_sharing;
+import 'phone_tab_swipe_test.dart' as phone_tab_swipe;
 import 'phone_tasks_test.dart' as phone_tasks;
 import 'phone_time_line_test.dart' as phone_time_line;
 import 'phone_trash_test.dart' as phone_trash;
@@ -93,6 +94,7 @@ const _tests = <String, void Function()>{
   'phone_reminders_refused': phone_reminders_refused.main,
   'phone_remove_noise': phone_remove_noise.main,
   'phone_sharing': phone_sharing.main,
+  'phone_tab_swipe': phone_tab_swipe.main,
   'phone_tasks': phone_tasks.main,
   'phone_time_line': phone_time_line.main,
   'phone_trash': phone_trash.main,
