@@ -65,7 +65,7 @@ void main() {
 
   testWidgets('a sideways swipe on a tab turns to the tab beside it, '
       'slanted as a thumb swipes, from anywhere a row keeps no drag of its '
-      'own', (tester) async {
+      'own, or along the bar', (tester) async {
     kapyAiAvailable = true;
     final store = _MemoryStore();
     store.data[Onboarding.storeKey] = Onboarding.welcomeRevision;
@@ -187,6 +187,14 @@ void main() {
     await tester.tapAt(Offset(size.width / 2, search.dy + 60));
     await tester.pumpAndSettle();
     expect(pin.hitTestable(), findsNothing);
+    // Along the bar, from Notes' tab: on to Tasks, as on the page.
+    await swipe(
+      tester.getCenter(find.byKey(const ValueKey('bar-notes'))),
+      -size.width * 0.4,
+      0,
+      250,
+    );
+    expect(tab(), PhoneTab.tasks);
     await deviceAction('record-stop');
   });
 }

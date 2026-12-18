@@ -1,18 +1,26 @@
 import 'dart:math' as math;
 import 'dart:ui' show GestureSettings;
 
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/ui/page_turn.dart';
 import 'package:material_ui/material_ui.dart';
 
 void main() {
-  /// Two tabs, each a list with a sideways scroller at its top.
+  /// Two tabs, each a list with a sideways scroller at its top, under a
+  /// text field with [field], on a phone with its own touch slop.
   Future<(List<int>, ScrollController, ScrollController)> pump(
-    WidgetTester tester,
-  ) async {
+    WidgetTester tester, {
+    bool field = false,
+  }) async {
     tester.view.physicalSize = const Size(400, 800);
     tester.view.devicePixelRatio = 1;
-    tester.view.gestureSettings = const GestureSettings(physicalTouchSlop: 8);
+    // Android tells the phone's own touch slop, 8 on most; an iPhone keeps
+    // Flutter's 18.
+    if (defaultTargetPlatform == TargetPlatform.android) {
+      tester.view.gestureSettings = const GestureSettings(physicalTouchSlop: 8);
+    }
     addTearDown(tester.view.reset);
     final turned = <int>[];
     final strip = ScrollController();
@@ -29,6 +37,8 @@ void main() {
           builder: (context, tab) => ListView(
             controller: tab == 0 ? list : null,
             children: [
+              if (field && tab == 0)
+                const Material(child: TextField(key: ValueKey('field'))),
               SizedBox(
                 height: 100,
                 child: ListView(
@@ -93,5 +103,57 @@ void main() {
       expect(turned, isEmpty);
       expect(list.offset, greaterThan(0));
     });
+  });
+
+  group('a text field on the page (KAP-903)', () {
+    final field = find.byKey(const ValueKey('field'));
+
+    /// A slow swipe along [field], a move each 8 ms.
+    Future<void> along(WidgetTester tester) async {
+      final from = tester.getCenter(field) + const Offset(100, 0);
+      final finger = await tester.startGesture(from);
+      for (var i = 0; i < 25; i++) {
+        await finger.moveBy(const Offset(-8, 0));
+        await tester.pump(const Duration(milliseconds: 8));
+      }
+      await finger.up();
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets(
+      "without the keyboard, lets a swipe along it turn the tabs, as it "
+      'does nothing with the drag',
+      (tester) async {
+        final (turned, _, _) = await pump(tester, field: true);
+        await along(tester);
+        expect(turned, [1]);
+      },
+      variant: const TargetPlatformVariant({
+        TargetPlatform.iOS,
+        TargetPlatform.android,
+      }),
+    );
+
+    testWidgets(
+      'with the keyboard, keeps the drag, for its cursor and selection',
+      (tester) async {
+        final (turned, _, _) = await pump(tester, field: true);
+        await tester.tap(field);
+        await tester.pump();
+        expect(
+          tester
+              .widget<EditableText>(find.byType(EditableText))
+              .focusNode
+              .hasFocus,
+          isTrue,
+        );
+        await along(tester);
+        expect(turned, isEmpty);
+      },
+      variant: const TargetPlatformVariant({
+        TargetPlatform.iOS,
+        TargetPlatform.android,
+      }),
+    );
   });
 }

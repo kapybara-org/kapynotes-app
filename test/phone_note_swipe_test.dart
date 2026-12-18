@@ -827,6 +827,24 @@ void main() {
       expect(tasksPage, findsNothing);
     });
 
+    testWidgets("on an iPhone, a swipe along Tasks' search field, which "
+        "hasn't the keyboard, turns back to Notes (KAP-903)", (tester) async {
+      await pump(tester);
+      await tester.tap(find.byKey(const ValueKey('bar-tasks')));
+      await tester.pumpAndSettle();
+      expect(tasksPage, findsOneWidget);
+      final field = find.byType(EditableText).hitTestable();
+      expect(field, findsOneWidget);
+      final finger = await tester.startGesture(tester.getCenter(field));
+      for (var i = 0; i < 25; i++) {
+        await finger.moveBy(const Offset(8, 0));
+        await tester.pump(const Duration(milliseconds: 8));
+      }
+      await finger.up();
+      await tester.pumpAndSettle();
+      expect(tasksPage, findsNothing);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+
     testWidgets('a drag on the header turns to Tasks', (tester) async {
       await pump(tester);
       await _drag(tester, find.byKey(const ValueKey('home-title-notes')), -200);

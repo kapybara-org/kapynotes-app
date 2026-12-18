@@ -1,11 +1,17 @@
 import 'dart:async';
 import 'dart:math' as math;
 
-import 'package:flutter/foundation.dart' show defaultTargetPlatform, listEquals;
+import 'package:flutter/foundation.dart'
+    show listEquals, precisionErrorTolerance;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/physics.dart' show SpringDescription, SpringSimulation;
 import 'package:flutter/rendering.dart'
-    show RenderEditable, RenderMetaData, RenderViewportBase;
+    show
+        RenderAbstractViewport,
+        RenderEditable,
+        RenderMetaData,
+        RenderObjectWithChildMixin,
+        RenderViewportBase;
 import 'package:material_ui/material_ui.dart';
 
 /// A phone's sideways page turn that follows the finger: the page on screen
@@ -494,10 +500,11 @@ double _give(double pulled) {
 /// across, at no steeper than [steepest], and only where [canStart] allows
 /// it; with none, the tabs never turn. That is before a scroll under the
 /// finger can take a drag that slants, even one whose first move is already
-/// past the slop both ways. A row's own swipe, a sideways scroller and, on
-/// an iPhone, a text field keep the drags they take: see
-/// [SidewaysDragOwner]. [travel] follows the drag, in tabs from [open],
-/// positive towards the next.
+/// past the slop both ways, and before anything else under it. A row's own
+/// swipe, a sideways scroller and a text field with the keyboard keep their
+/// drags: see [SidewaysDragOwner]. A [TabSwipeArea] given [swipe], such as
+/// the bar over the tabs, turns them too. [travel] follows the drag, in tabs
+/// from [open], positive towards the next.
 ///
 /// A tab is built while it shows, and [kept] stays built out of sight. Each
 /// is told apart by its tab, so the one turned to keeps the state it slid in
@@ -513,6 +520,7 @@ class TabPages<T extends Object> extends StatefulWidget {
     this.kept,
     this.canStart,
     this.travel,
+    this.swipe,
   });
 
   final List<T> tabs;
@@ -528,6 +536,9 @@ class TabPages<T extends Object> extends StatefulWidget {
   final bool Function(Offset position)? canStart;
 
   final ValueNotifier<double>? travel;
+
+  /// Lets a part outside the tabs, in a [TabSwipeArea], turn them too.
+  final TabSwipe? swipe;
 
   /// How steep a drag across may run and still turn the tabs (rise over
   /// run): a thumb's swipe slants up to about 30°.
@@ -585,8 +596,20 @@ class _TabPagesState<T extends Object> extends State<TabPages<T>>
   void _tell() => widget.travel?.value = -_shift.value.clamp(-1.0, 1.0);
 
   @override
+  void initState() {
+    super.initState();
+    widget.swipe?._pages = this;
+  }
+
+  @override
   void didUpdateWidget(TabPages<T> oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.swipe != widget.swipe) {
+      if (identical(oldWidget.swipe?._pages, this)) {
+        oldWidget.swipe?._pages = null;
+      }
+      widget.swipe?._pages = this;
+    }
     _built.clear();
     if (widget.open == oldWidget.open &&
         listEquals(widget.tabs, oldWidget.tabs)) {
@@ -603,17 +626,25 @@ class _TabPagesState<T extends Object> extends State<TabPages<T>>
 
   @override
   void dispose() {
+    if (identical(widget.swipe?._pages, this)) widget.swipe?._pages = null;
     _shift.dispose();
     _fade.dispose();
     super.dispose();
   }
 
   bool _allowed(PointerDownEvent event) {
-    final canStart = widget.canStart;
-    if (canStart == null || _fadingTo != null) return false;
     final box = context.findRenderObject();
     if (box is! RenderBox || !box.hasSize) return false;
     if (!box.size.contains(box.globalToLocal(event.position))) return false;
+    return _mayStart(event);
+  }
+
+  /// Whether a drag from [event], on the tabs or in a [TabSwipeArea], may
+  /// turn them.
+  bool _mayStart(PointerDownEvent event) {
+    final canStart = widget.canStart;
+    if (!mounted || widget.tabs.length < 2) return false;
+    if (canStart == null || _fadingTo != null) return false;
     if (Theme.of(context).platform == TargetPlatform.android) {
       final media = MediaQuery.of(context);
       final edges = media.systemGestureInsets;
@@ -783,7 +814,7 @@ class _TabPagesState<T extends Object> extends State<TabPages<T>>
                     ..atSlop = true
                     ..steepest = TabPages.steepest
                     ..allowed = _allowed
-                    ..owners = _owners
+                    ..owners = ((event) => _ownersUnder(context, event))
                     ..dragStartBehavior = DragStartBehavior.down
                     ..onStart = _begin
                     ..onUpdate = _drag
@@ -795,37 +826,98 @@ class _TabPagesState<T extends Object> extends State<TabPages<T>>
       ),
     );
   }
+}
 
-  /// What under the finger, between it and the tabs, takes a drag across of
-  /// its own: a row's swipe, a sideways scroller or a text field.
-  List<SidewaysDragOwner> _owners(PointerDownEvent event) {
-    final tabs = context.findRenderObject();
-    final hits = HitTestResult();
-    WidgetsBinding.instance.hitTestInView(
-      hits,
-      event.position,
-      View.of(context).viewId,
-    );
-    final owners = <SidewaysDragOwner>[];
-    for (final entry in hits.path) {
-      switch (entry.target) {
-        case final target when identical(target, tabs):
-          return owners;
-        case RenderMetaData(metaData: final SidewaysDragOwner owner):
-          owners.add(owner);
-        case RenderViewportBase(axis: Axis.horizontal, :final offset)
-            when offset is! ScrollPosition ||
-                offset.physics.shouldAcceptUserOffset(offset):
-          owners.add(SidewaysDragOwner.always);
-        // On an iPhone a text field takes a drag across from the touch slop,
-        // as Flutter's own does; on Android the tabs, at the phone's slop,
-        // are sooner.
-        case RenderEditable() when defaultTargetPlatform == TargetPlatform.iOS:
-          owners.add(SidewaysDragOwner.always);
-        case _:
-      }
+/// What under the finger, between it and [context]'s widget, takes a drag
+/// across of its own: a row's swipe, a sideways scroller, or a text field
+/// while it has the keyboard.
+List<SidewaysDragOwner> _ownersUnder(
+  BuildContext context,
+  PointerDownEvent event,
+) {
+  final top = context.findRenderObject();
+  final hits = HitTestResult();
+  WidgetsBinding.instance.hitTestInView(
+    hits,
+    event.position,
+    View.of(context).viewId,
+  );
+  final owners = <SidewaysDragOwner>[];
+  for (final entry in hits.path) {
+    switch (entry.target) {
+      case final target when identical(target, top):
+        return owners;
+      case RenderMetaData(metaData: final SidewaysDragOwner owner):
+        owners.add(owner);
+      case RenderViewportBase(axis: Axis.horizontal, :final offset)
+          when offset is! ScrollPosition ||
+              offset.physics.shouldAcceptUserOffset(offset):
+        owners.add(SidewaysDragOwner.always);
+      // A SingleChildScrollView's, whose content runs wider than it.
+      case RenderAbstractViewport() &&
+              RenderObjectWithChildMixin<RenderBox>(
+                child: RenderBox(size: Size(width: final content)),
+              ) &&
+              RenderBox(size: Size(:final width))
+          when content > width + precisionErrorTolerance:
+        owners.add(SidewaysDragOwner.always);
+      case RenderEditable(hasFocus: true):
+        owners.add(SidewaysDragOwner.always);
+      case _:
     }
-    return owners;
+  }
+  return owners;
+}
+
+/// Lets a part outside [TabPages], such as the bar a phone floats over its
+/// tabs, turn them with the same swipe as a tab's page: give the [TabPages]
+/// and a [TabSwipeArea] round the part the same one.
+class TabSwipe {
+  _TabPagesState<Object>? _pages;
+}
+
+/// A part outside [TabPages] where a sideways swipe turns the tabs as it
+/// does on a tab's page, by the same marks: see [TabSwipe].
+class TabSwipeArea extends StatefulWidget {
+  const TabSwipeArea({super.key, required this.swipe, required this.child});
+
+  final TabSwipe swipe;
+  final Widget child;
+
+  @override
+  State<TabSwipeArea> createState() => _TabSwipeAreaState();
+}
+
+class _TabSwipeAreaState extends State<TabSwipeArea> {
+  _SidewaysDragRecognizer? _turn;
+
+  @override
+  Widget build(BuildContext context) {
+    final swipe = widget.swipe;
+    return Listener(
+      onPointerMove: (event) => _turn?.preview(event),
+      child: RawGestureDetector(
+        gestures: {
+          _SidewaysDragRecognizer:
+              GestureRecognizerFactoryWithHandlers<_SidewaysDragRecognizer>(
+                () => _turn = _SidewaysDragRecognizer(debugOwner: this),
+                (drag) => drag
+                  ..gestureSettings = MediaQuery.maybeGestureSettingsOf(context)
+                  ..atSlop = true
+                  ..steepest = TabPages.steepest
+                  ..allowed = ((event) =>
+                      swipe._pages?._mayStart(event) ?? false)
+                  ..owners = ((event) => _ownersUnder(context, event))
+                  ..dragStartBehavior = DragStartBehavior.down
+                  ..onStart = ((details) => swipe._pages?._begin(details))
+                  ..onUpdate = ((details) => swipe._pages?._drag(details))
+                  ..onEnd = ((details) => swipe._pages?._end(details))
+                  ..onCancel = (() => swipe._pages?._cancel()),
+              ),
+        },
+        child: widget.child,
+      ),
+    );
   }
 }
 
@@ -911,27 +1003,29 @@ class _SidewaysDragRecognizer extends HorizontalDragGestureRecognizer {
     super.addAllowedPointer(event);
   }
 
-  /// Sees a move before anything under the finger does. A thumb's quick
-  /// first move can go past the slop both across and up or down at once, and
-  /// a scroll under the finger, being nearer it, would take that before the
-  /// tabs: here it turns them instead, unless something under the finger
-  /// that wants the drag keeps it.
+  /// Sees a move before anything under the finger does, so the tabs turn
+  /// ahead of whatever else would take the drag, unless one of [owners]
+  /// keeps it. A scroll under the finger, being nearer it, would else take a
+  /// thumb's quick first move that goes past the slop both across and up at
+  /// once, and a text field on an iPhone a drag it does nothing with.
   void preview(PointerMoveEvent event) {
     final down = _downs[event.pointer];
-    final owners = _owners;
-    if (down == null || owners == null || _sideways) return;
+    if (down == null || _owners == null || _sideways) return;
     final moved = event.position - down;
-    final slop = computeHitSlop(event.kind, gestureSettings);
-    if (moved.dy.abs() <= slop ||
-        moved.dx.abs() <= slop ||
-        moved.dy.abs() > moved.dx.abs() * steepest ||
-        owners.any((owner) => owner.keeps(moved.dx))) {
+    final across = moved.dx.abs();
+    if (across <= computeHitSlop(event.kind, gestureSettings) ||
+        moved.dy.abs() > across * steepest ||
+        _kept(moved.dx)) {
       return;
     }
     _moved = moved;
     _sideways = true;
     resolve(GestureDisposition.accepted);
   }
+
+  /// Whether something under the finger keeps a drag [across].
+  bool _kept(double across) =>
+      _owners?.any((owner) => owner.keeps(across)) ?? false;
 
   @override
   void handleEvent(PointerEvent event) {
@@ -961,7 +1055,9 @@ class _SidewaysDragRecognizer extends HorizontalDragGestureRecognizer {
         across >= math.min(PageTurn.slop, deviceTouchSlop ?? PageTurn.slop),
       // Past the slop, as a row's own swipe goes, which is nearer the finger
       // and so takes the drag first.
-      (_, true) => across > computeHitSlop(pointerDeviceKind, gestureSettings),
+      (_, true) =>
+        across > computeHitSlop(pointerDeviceKind, gestureSettings) &&
+            !_kept(_moved.dx),
       _ => across >= PageTurn.start,
     };
     return _sideways =

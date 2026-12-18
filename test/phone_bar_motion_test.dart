@@ -172,6 +172,32 @@ void main() {
         expect(state.chosen, [PhoneTab.tasks]);
       });
 
+      testWidgets('on $phone, a swipe along the bar turns one tab, as on '
+          'the page (KAP-903)', (tester) async {
+        final state = await pump(tester, slop: slop);
+        await slanted(
+          tester,
+          tester.getCenter(tabOf(PhoneTab.notes)),
+          -150,
+          0,
+          240,
+        );
+        expect(state.chosen, [PhoneTab.tasks]);
+      });
+
+      testWidgets('on $phone, a swipe along the bar turns nothing where the '
+          'page may not turn (KAP-903)', (tester) async {
+        final state = await pump(tester, slop: slop, canSwipe: false);
+        await slanted(
+          tester,
+          tester.getCenter(tabOf(PhoneTab.notes)),
+          -150,
+          0,
+          240,
+        );
+        expect(state.chosen, isEmpty);
+      });
+
       testWidgets('on $phone, a flick of 30 pt turns (KAP-903)', (
         tester,
       ) async {
