@@ -753,6 +753,20 @@ void main() {
       expect(page, findsNothing);
     });
 
+    testWidgets('a drag right closes an open row, and on a shut row, which '
+        "slides only left, goes on to the page: a folder's goes back "
+        '(KAP-903)', (tester) async {
+      final page = find.byKey(ValueKey(await openFolder(tester)));
+      await _open(tester, 'Budget');
+      await _drag(tester, _row('Budget'), 200);
+      expect(_button('pin', 'budget').hitTestable(), findsNothing);
+      expect(page, findsOneWidget);
+
+      await _drag(tester, _row('Budget'), 200);
+      expect(_button('pin', 'budget'), findsNothing);
+      expect(page, findsNothing);
+    });
+
     testWidgets("on an iPhone, the left edge's swipe over a row still goes "
         'back, and a left drag from it opens nothing', (tester) async {
       final page = find.byKey(ValueKey(await openFolder(tester)));
@@ -791,6 +805,24 @@ void main() {
     ) async {
       await pump(tester);
       await _drag(tester, _row('Budget'), -200);
+      expect(_button('pin', 'budget').hitTestable(), findsOneWidget);
+      expect(tasksPage, findsNothing);
+    });
+
+    testWidgets("a quick thumb's swipe on a row, whose first move is past "
+        'the slop both across and up, still opens the row (KAP-903)', (
+      tester,
+    ) async {
+      await pump(tester);
+      final finger = await tester.startGesture(
+        tester.getCenter(_row('Budget')),
+      );
+      await finger.moveBy(const Offset(-60, -24));
+      await tester.pump(const Duration(milliseconds: 16));
+      await finger.moveBy(const Offset(-80, -4));
+      await tester.pump(const Duration(milliseconds: 16));
+      await finger.up();
+      await tester.pumpAndSettle();
       expect(_button('pin', 'budget').hitTestable(), findsOneWidget);
       expect(tasksPage, findsNothing);
     });

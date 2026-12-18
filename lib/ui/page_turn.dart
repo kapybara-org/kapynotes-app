@@ -1,9 +1,11 @@
 import 'dart:async';
 import 'dart:math' as math;
 
-import 'package:flutter/foundation.dart' show listEquals;
+import 'package:flutter/foundation.dart' show defaultTargetPlatform, listEquals;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/physics.dart' show SpringDescription, SpringSimulation;
+import 'package:flutter/rendering.dart'
+    show RenderEditable, RenderMetaData, RenderViewportBase;
 import 'package:material_ui/material_ui.dart';
 
 /// A phone's sideways page turn that follows the finger: the page on screen
@@ -488,10 +490,14 @@ double _give(double pulled) {
 /// less springs back. Past the first and the last tab the drag meets
 /// resistance.
 ///
-/// A drag starts as a [PageTurn]'s does, so a scroll, a row's own swipe and
-/// a sideways scroller under the finger keep theirs, and only where
-/// [canStart] allows it; with none, the tabs never turn. [travel] follows
-/// the drag, in tabs from [open], positive towards the next.
+/// A drag turns the tabs once it has gone the phone's own touch slop
+/// across, at no steeper than [steepest], and only where [canStart] allows
+/// it; with none, the tabs never turn. That is before a scroll under the
+/// finger can take a drag that slants, even one whose first move is already
+/// past the slop both ways. A row's own swipe, a sideways scroller and, on
+/// an iPhone, a text field keep the drags they take: see
+/// [SidewaysDragOwner]. [travel] follows the drag, in tabs from [open],
+/// positive towards the next.
 ///
 /// A tab is built while it shows, and [kept] stays built out of sight. Each
 /// is told apart by its tab, so the one turned to keeps the state it slid in
@@ -522,6 +528,10 @@ class TabPages<T extends Object> extends StatefulWidget {
   final bool Function(Offset position)? canStart;
 
   final ValueNotifier<double>? travel;
+
+  /// How steep a drag across may run and still turn the tabs (rise over
+  /// run): a thumb's swipe slants up to about 30°.
+  static const double steepest = 0.58;
 
   /// The settle: a spring that carries the flick it was let go with and
   /// comes to rest on the tab without passing it.
@@ -555,6 +565,7 @@ class _TabPagesState<T extends Object> extends State<TabPages<T>>
   double _width = 1;
   double _pulled = 0;
   bool _dragging = false;
+  _SidewaysDragRecognizer? _turn;
 
   /// The tabs as built, until the pages are built again.
   final Map<T, Widget> _built = {};
@@ -757,25 +768,77 @@ class _TabPagesState<T extends Object> extends State<TabPages<T>>
         );
       },
     );
-    return RawGestureDetector(
-      gestures: {
-        if (widget.tabs.length > 1 && widget.canStart != null)
-          _SidewaysDragRecognizer:
-              GestureRecognizerFactoryWithHandlers<_SidewaysDragRecognizer>(
-                () => _SidewaysDragRecognizer(debugOwner: this),
-                (drag) => drag
-                  ..gestureSettings = MediaQuery.maybeGestureSettingsOf(context)
-                  ..allowed = _allowed
-                  ..dragStartBehavior = DragStartBehavior.down
-                  ..onStart = _begin
-                  ..onUpdate = _drag
-                  ..onEnd = _end
-                  ..onCancel = _cancel,
-              ),
-      },
-      child: pages,
+    return Listener(
+      onPointerMove: (event) => _turn?.preview(event),
+      child: RawGestureDetector(
+        gestures: {
+          if (widget.tabs.length > 1 && widget.canStart != null)
+            _SidewaysDragRecognizer:
+                GestureRecognizerFactoryWithHandlers<_SidewaysDragRecognizer>(
+                  () => _turn = _SidewaysDragRecognizer(debugOwner: this),
+                  (drag) => drag
+                    ..gestureSettings = MediaQuery.maybeGestureSettingsOf(
+                      context,
+                    )
+                    ..atSlop = true
+                    ..steepest = TabPages.steepest
+                    ..allowed = _allowed
+                    ..owners = _owners
+                    ..dragStartBehavior = DragStartBehavior.down
+                    ..onStart = _begin
+                    ..onUpdate = _drag
+                    ..onEnd = _end
+                    ..onCancel = _cancel,
+                ),
+        },
+        child: pages,
+      ),
     );
   }
+
+  /// What under the finger, between it and the tabs, takes a drag across of
+  /// its own: a row's swipe, a sideways scroller or a text field.
+  List<SidewaysDragOwner> _owners(PointerDownEvent event) {
+    final tabs = context.findRenderObject();
+    final hits = HitTestResult();
+    WidgetsBinding.instance.hitTestInView(
+      hits,
+      event.position,
+      View.of(context).viewId,
+    );
+    final owners = <SidewaysDragOwner>[];
+    for (final entry in hits.path) {
+      switch (entry.target) {
+        case final target when identical(target, tabs):
+          return owners;
+        case RenderMetaData(metaData: final SidewaysDragOwner owner):
+          owners.add(owner);
+        case RenderViewportBase(axis: Axis.horizontal, :final offset)
+            when offset is! ScrollPosition ||
+                offset.physics.shouldAcceptUserOffset(offset):
+          owners.add(SidewaysDragOwner.always);
+        // On an iPhone a text field takes a drag across from the touch slop,
+        // as Flutter's own does; on Android the tabs, at the phone's slop,
+        // are sooner.
+        case RenderEditable() when defaultTargetPlatform == TargetPlatform.iOS:
+          owners.add(SidewaysDragOwner.always);
+        case _:
+      }
+    }
+    return owners;
+  }
+}
+
+/// Set as a [MetaData]'s data on a widget that takes a drag across of its
+/// own, such as a row's swipe, so [TabPages] leaves it the drags it [keeps]:
+/// told how far across the drag has gone, negative to the left.
+class SidewaysDragOwner {
+  const SidewaysDragOwner(this.keeps);
+
+  final bool Function(double across) keeps;
+
+  static const always = SidewaysDragOwner(_always);
+  static bool _always(double _) => true;
 }
 
 /// How far the [PageTurn] has moved the page under it across the screen, so
@@ -801,8 +864,9 @@ class _Moving extends InheritedWidget {
 
 /// A horizontal drag that wins only once it is plainly sideways:
 /// [PageTurn.start] across before [PageTurn.slop] up or down, at no steeper
-/// than [PageTurn.steepest]. A drag that goes up or down first is let go, so
-/// the scroll under it keeps it.
+/// than [steepest], or with [atSlop] the touch slop across before as much up
+/// or down. A drag that goes up or down first is let go, so the scroll under
+/// it keeps it.
 class _SidewaysDragRecognizer extends HorizontalDragGestureRecognizer {
   _SidewaysDragRecognizer({super.debugOwner}) {
     // Won by default, as where nothing else wants the drag, it still waits
@@ -814,7 +878,17 @@ class _SidewaysDragRecognizer extends HorizontalDragGestureRecognizer {
   /// the phone's own touch slop across, so ahead of a row's swipe.
   bool edge = false;
 
+  /// Whether the drag wins from the touch slop across, as [TabPages]' does,
+  /// rather than twice it.
+  bool atSlop = false;
+  double steepest = PageTurn.steepest;
+
   bool Function(PointerDownEvent event) allowed = _always;
+
+  /// With [atSlop], what under the finger takes a drag across of its own,
+  /// found as it goes down.
+  List<SidewaysDragOwner> Function(PointerDownEvent event)? owners;
+  List<SidewaysDragOwner>? _owners;
   static bool _always(PointerDownEvent _) => true;
 
   final Map<int, Offset> _downs = {};
@@ -831,9 +905,32 @@ class _SidewaysDragRecognizer extends HorizontalDragGestureRecognizer {
     if (_downs.isEmpty) {
       _moved = Offset.zero;
       _sideways = false;
+      _owners = owners?.call(event);
     }
     _downs[event.pointer] = event.position;
     super.addAllowedPointer(event);
+  }
+
+  /// Sees a move before anything under the finger does. A thumb's quick
+  /// first move can go past the slop both across and up or down at once, and
+  /// a scroll under the finger, being nearer it, would take that before the
+  /// tabs: here it turns them instead, unless something under the finger
+  /// that wants the drag keeps it.
+  void preview(PointerMoveEvent event) {
+    final down = _downs[event.pointer];
+    final owners = _owners;
+    if (down == null || owners == null || _sideways) return;
+    final moved = event.position - down;
+    final slop = computeHitSlop(event.kind, gestureSettings);
+    if (moved.dy.abs() <= slop ||
+        moved.dx.abs() <= slop ||
+        moved.dy.abs() > moved.dx.abs() * steepest ||
+        owners.any((owner) => owner.keeps(moved.dx))) {
+      return;
+    }
+    _moved = moved;
+    _sideways = true;
+    resolve(GestureDisposition.accepted);
   }
 
   @override
@@ -841,7 +938,10 @@ class _SidewaysDragRecognizer extends HorizontalDragGestureRecognizer {
     final down = _downs[event.pointer];
     if (down != null && event is PointerMoveEvent && !_sideways) {
       _moved = event.position - down;
-      if (_moved.dy.abs() > PageTurn.slop) {
+      final slop = atSlop
+          ? computeHitSlop(event.kind, gestureSettings)
+          : PageTurn.slop;
+      if (_moved.dy.abs() > slop) {
         resolve(GestureDisposition.rejected);
         stopTrackingPointer(event.pointer);
         return;
@@ -855,13 +955,17 @@ class _SidewaysDragRecognizer extends HorizontalDragGestureRecognizer {
     PointerDeviceKind pointerDeviceKind,
     double? deviceTouchSlop,
   ) {
-    final start = edge
-        ? math.min(PageTurn.slop, deviceTouchSlop ?? PageTurn.slop)
-        : PageTurn.start;
+    final across = _moved.dx.abs();
+    final far = switch ((edge, atSlop)) {
+      (true, _) =>
+        across >= math.min(PageTurn.slop, deviceTouchSlop ?? PageTurn.slop),
+      // Past the slop, as a row's own swipe goes, which is nearer the finger
+      // and so takes the drag first.
+      (_, true) => across > computeHitSlop(pointerDeviceKind, gestureSettings),
+      _ => across >= PageTurn.start,
+    };
     return _sideways =
-        _sideways ||
-        (_moved.dx.abs() >= start &&
-            _moved.dy.abs() <= _moved.dx.abs() * PageTurn.steepest);
+        _sideways || (far && _moved.dy.abs() <= across * steepest);
   }
 
   @override
