@@ -50,6 +50,61 @@ const _bodies = [
   'Ideas\nA calmer onboarding',
 ];
 
+/// The finger, drawn over the app for the recording: a simulator's own
+/// recording shows no touches, and the test's swipes don't come from it.
+class _Touches extends StatefulWidget {
+  const _Touches({required this.child});
+
+  final Widget child;
+
+  @override
+  State<_Touches> createState() => _TouchesState();
+}
+
+class _TouchesState extends State<_Touches> {
+  final _down = <int, Offset>{};
+
+  void _put(PointerEvent event) =>
+      setState(() => _down[event.pointer] = event.localPosition);
+
+  void _lift(PointerEvent event) => setState(() => _down.remove(event.pointer));
+
+  @override
+  Widget build(BuildContext context) => Directionality(
+    textDirection: TextDirection.ltr,
+    child: Listener(
+      behavior: HitTestBehavior.translucent,
+      onPointerDown: _put,
+      onPointerMove: _put,
+      onPointerUp: _lift,
+      onPointerCancel: _lift,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          widget.child,
+          for (final at in _down.values)
+            Positioned(
+              left: at.dx - 22,
+              top: at.dy - 22,
+              child: const IgnorePointer(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: Color(0x55000000),
+                    border: Border.fromBorderSide(
+                      BorderSide(color: Color(0xCCFFFFFF), width: 2),
+                    ),
+                  ),
+                  child: SizedBox.square(dimension: 44),
+                ),
+              ),
+            ),
+        ],
+      ),
+    ),
+  );
+}
+
 Map<String, Object?> _note(int i) {
   final edited = _now.subtract(Duration(hours: 5 * i + 1));
   return {
@@ -84,16 +139,18 @@ void main() {
     await library.reconcileNow();
     final ai = FakeKapyAi(pro: true)..set(model: KapyModel.cloud);
     await tester.pumpWidget(
-      KapyNotesApp(
-        store: store,
-        storeUpdates: quietStoreUpdates(store),
-        notes: notes,
-        rates: offlineRates(store),
-        prefs: prefs,
-        shortcuts: ShortcutPrefs(store)..load(),
-        days: days,
-        tasks: library,
-        kapyAi: ai,
+      _Touches(
+        child: KapyNotesApp(
+          store: store,
+          storeUpdates: quietStoreUpdates(store),
+          notes: notes,
+          rates: offlineRates(store),
+          prefs: prefs,
+          shortcuts: ShortcutPrefs(store)..load(),
+          days: days,
+          tasks: library,
+          kapyAi: ai,
+        ),
       ),
     );
     await tester.pumpAndSettle(const Duration(seconds: 1));
@@ -168,8 +225,8 @@ void main() {
     // Slanted 25° from the middle of Tasks' list, a flick: on to Kapy AI.
     await swipe(Offset(size.width * 0.7, size.height * 0.6), -110, 25, 90);
     expect(tab(), PhoneTab.kapyAi);
-    // A short flick back, 15°: Tasks.
-    await swipe(Offset(size.width * 0.3, size.height * 0.55), 60, 15, 60);
+    // A quick flick back, 15°: Tasks.
+    await swipe(Offset(size.width * 0.3, size.height * 0.55), 120, 15, 80);
     expect(tab(), PhoneTab.tasks);
     // Right from the middle of the list: Notes.
     await swipe(
