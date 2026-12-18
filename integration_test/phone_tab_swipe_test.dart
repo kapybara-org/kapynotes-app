@@ -171,7 +171,6 @@ void main() {
     // The emulator's own finger, through adb, where the host can; else the
     // test's, moved as a 60 Hz screen reports a finger, a step each 16 ms.
     binding.shouldPropagateDevicePointerEvents = true;
-    addTearDown(() => binding.shouldPropagateDevicePointerEvents = false);
     Future<void> swipe(
       Offset from,
       double across,
@@ -261,5 +260,6 @@ void main() {
     await swipe(tester.getCenter(field.last), size.width * 0.4, 0, 250);
     expect(tab(), PhoneTab.tasks);
     await deviceAction('record-stop');
+    binding.shouldPropagateDevicePointerEvents = false;
   });
 }
