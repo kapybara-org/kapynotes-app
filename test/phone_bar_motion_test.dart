@@ -172,17 +172,42 @@ void main() {
         expect(state.chosen, [PhoneTab.tasks]);
       });
 
-      testWidgets('on $phone, a swipe along the bar turns one tab, as on '
-          'the page (KAP-903)', (tester) async {
+      testWidgets('on $phone, a drag right along the bar carries the '
+          'selection with the finger to the next tab, and the pages turn to '
+          'match (KAP-903)', (tester) async {
         final state = await pump(tester, slop: slop);
+        final from = tester.getCenter(selection).dx;
+        final finger = await tester.startGesture(
+          tester.getCenter(tabOf(PhoneTab.notes)),
+        );
+        for (var i = 0; i < 10; i++) {
+          await finger.moveBy(const Offset(5, 0));
+          await tester.pump(const Duration(milliseconds: 16));
+        }
+        expect(tester.getCenter(selection).dx, greaterThan(from + 20));
+        expect(
+          tester.getTopLeft(page(PhoneTab.notes)).dx,
+          lessThan(-20),
+          reason: 'the pages turn towards the next tab',
+        );
+        await finger.up();
+        await tester.pumpAndSettle();
+        expect(state.chosen, [PhoneTab.tasks]);
+      });
+
+      testWidgets('on $phone, a drag left along the bar goes back a tab '
+          '(KAP-903)', (tester) async {
+        final state = await pump(tester, slop: slop);
+        await tester.tap(tabOf(PhoneTab.tasks));
+        await tester.pumpAndSettle();
         await slanted(
           tester,
-          tester.getCenter(tabOf(PhoneTab.notes)),
-          -150,
+          tester.getCenter(tabOf(PhoneTab.tasks)),
+          -50,
           0,
           240,
         );
-        expect(state.chosen, [PhoneTab.tasks]);
+        expect(state.chosen, [PhoneTab.tasks, PhoneTab.notes]);
       });
 
       testWidgets('on $phone, a swipe along the bar turns nothing where the '

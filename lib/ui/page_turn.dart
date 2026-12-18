@@ -870,18 +870,30 @@ List<SidewaysDragOwner> _ownersUnder(
 }
 
 /// Lets a part outside [TabPages], such as the bar a phone floats over its
-/// tabs, turn them with the same swipe as a tab's page: give the [TabPages]
-/// and a [TabSwipeArea] round the part the same one.
+/// tabs, turn them too: give the [TabPages] and a [TabSwipeArea] round the
+/// part the same one.
 class TabSwipe {
   _TabPagesState<Object>? _pages;
 }
 
-/// A part outside [TabPages] where a sideways swipe turns the tabs as it
-/// does on a tab's page, by the same marks: see [TabSwipe].
+/// A part outside [TabPages], such as the bar's row of tabs, where a
+/// sideways drag turns the tabs by the page's own marks, the way the finger
+/// goes along it: a drag of one [stride] to the right brings the next tab,
+/// so what the part shows of the open tab follows the finger, and the pages
+/// turn to match. See [TabSwipe].
 class TabSwipeArea extends StatefulWidget {
-  const TabSwipeArea({super.key, required this.swipe, required this.child});
+  const TabSwipeArea({
+    super.key,
+    required this.swipe,
+    required this.stride,
+    required this.child,
+  });
 
   final TabSwipe swipe;
+
+  /// How far along the part one tab lies from the next.
+  final double Function() stride;
+
   final Widget child;
 
   @override
@@ -890,6 +902,40 @@ class TabSwipeArea extends StatefulWidget {
 
 class _TabSwipeAreaState extends State<TabSwipeArea> {
   _SidewaysDragRecognizer? _turn;
+
+  /// A drag along the part, in the pages' own terms: a stride the other way
+  /// across the page's width.
+  double get _scale {
+    final pages = widget.swipe._pages;
+    return pages == null ? 0 : -pages._width / math.max(widget.stride(), 1);
+  }
+
+  void _update(DragUpdateDetails details) {
+    final scale = _scale;
+    widget.swipe._pages?._drag(
+      DragUpdateDetails(
+        sourceTimeStamp: details.sourceTimeStamp,
+        delta: details.delta * scale,
+        primaryDelta: (details.primaryDelta ?? 0) * scale,
+        globalPosition: details.globalPosition,
+        localPosition: details.localPosition,
+      ),
+    );
+  }
+
+  void _end(DragEndDetails details) {
+    final scale = _scale;
+    widget.swipe._pages?._end(
+      DragEndDetails(
+        velocity: Velocity(
+          pixelsPerSecond: details.velocity.pixelsPerSecond * scale,
+        ),
+        primaryVelocity: (details.primaryVelocity ?? 0) * scale,
+        globalPosition: details.globalPosition,
+        localPosition: details.localPosition,
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -910,8 +956,8 @@ class _TabSwipeAreaState extends State<TabSwipeArea> {
                   ..owners = ((event) => _ownersUnder(context, event))
                   ..dragStartBehavior = DragStartBehavior.down
                   ..onStart = ((details) => swipe._pages?._begin(details))
-                  ..onUpdate = ((details) => swipe._pages?._drag(details))
-                  ..onEnd = ((details) => swipe._pages?._end(details))
+                  ..onUpdate = _update
+                  ..onEnd = _end
                   ..onCancel = (() => swipe._pages?._cancel()),
               ),
         },

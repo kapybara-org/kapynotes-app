@@ -187,13 +187,21 @@ void main() {
     await tester.tapAt(Offset(size.width / 2, search.dy + 60));
     await tester.pumpAndSettle();
     expect(pin.hitTestable(), findsNothing);
-    // Along the bar, from Notes' tab: on to Tasks, as on the page.
+    // Right along the bar, from Notes' tab, the selection under the finger:
+    // on to Tasks.
     await swipe(
       tester.getCenter(find.byKey(const ValueKey('bar-notes'))),
-      -size.width * 0.4,
+      size.width * 0.2,
       0,
       250,
     );
+    expect(tab(), PhoneTab.tasks);
+    // From Tasks' search field, which hasn't the keyboard: on to Kapy AI.
+    final field = find.byType(EditableText).hitTestable();
+    await swipe(tester.getCenter(field.first), -size.width * 0.4, 0, 250);
+    expect(tab(), PhoneTab.kapyAi);
+    // From Kapy AI's own field: back to Tasks.
+    await swipe(tester.getCenter(field.last), size.width * 0.4, 0, 250);
     expect(tab(), PhoneTab.tasks);
     await deviceAction('record-stop');
   });
