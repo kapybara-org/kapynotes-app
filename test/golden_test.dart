@@ -1345,6 +1345,37 @@ void main() {
     }
   }
 
+  // KAP-900: calculations and the calendar go into More only where the row
+  // has no other way to fit. A day's page beside the list narrows its day
+  // strip first and keeps the calendar in reach.
+  testWidgets('a day page beside the list keeps the calendar in the row as '
+      'the window narrows', (tester) async {
+    await pumpForGolden(
+      tester,
+      size: const Size(1280, 800),
+      brightness: Brightness.dark,
+      withWeek: true,
+      withDays: true,
+    );
+    await pickDay(tester, DateTime(2026, 8, 30));
+    await tester.pumpAndSettle();
+    for (var width = 1280.0; width >= 720; width -= 20) {
+      tester.view.physicalSize = Size(width, 800);
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('page-calendar')).hitTestable(),
+        findsOneWidget,
+        reason: 'at $width',
+      );
+      expect(
+        tester.getRect(find.byKey(const ValueKey('page-more'))).right,
+        lessThanOrEqualTo(width),
+        reason: 'at $width',
+      );
+    }
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('desktop dark compact header hover', (tester) async {
     await pumpForGolden(
       tester,

@@ -985,10 +985,16 @@ class FirstFit extends RenderObjectWidget {
     this.reserve,
     this.group,
     this.content,
+    this.stagesWhileGrown,
   });
 
   final double maxWidth;
   final int stages;
+
+  /// How many of the stages it steps through while what it holds is grown
+  /// open: past them it hangs out over the row as it is, rather than give
+  /// up more for what is only open for now. All of them without it.
+  final int? stagesWhileGrown;
   final Widget Function(BuildContext context, int stage) builder;
 
   /// The room to leave beside the child at [stage]; none without it.
@@ -1098,6 +1104,7 @@ class RenderFirstFit extends RenderBox
   int _stages = 1;
   double Function(int stage)? _reserve;
   int Function(int stage)? _group;
+  int? _stagesWhileGrown;
   void Function(int stage)? _build;
 
   /// The stage shown, and whether the next layout looks again.
@@ -1116,7 +1123,9 @@ class RenderFirstFit extends RenderBox
     markNeedsPaint();
   }
 
-  bool get _clips => _clipped && _grown?.call()?.attached != true;
+  bool get _isGrown => _grown?.call()?.attached == true;
+
+  bool get _clips => _clipped && !_isGrown;
 
   /// The stage to take at the next frame, in another group.
   int? _next;
@@ -1142,6 +1151,7 @@ class RenderFirstFit extends RenderBox
     _stages = widget.stages;
     _reserve = widget.reserve;
     _group = widget.group;
+    _stagesWhileGrown = widget.stagesWhileGrown;
     _build = build;
     if (again) _again = true;
     if (!measured) _widths.clear();
@@ -1180,6 +1190,12 @@ class RenderFirstFit extends RenderBox
     var dirty = _dirty || at != stage || this.child == null;
     _again = false;
     _dirty = false;
+    final last =
+        switch (_stagesWhileGrown) {
+          final grown? when _isGrown => math.min(_stages, grown),
+          _ => _stages,
+        } -
+        1;
     while (true) {
       if (build != null && dirty) {
         invokeLayoutCallback<BoxConstraints>((_) => build(at));
@@ -1198,7 +1214,7 @@ class RenderFirstFit extends RenderBox
         }
         break;
       }
-      if (at == _stages - 1) break;
+      if (at >= last) break;
       if (_groupOf(at + 1) != _groupOf(at)) {
         _takeNextFrame(at + 1);
         break;

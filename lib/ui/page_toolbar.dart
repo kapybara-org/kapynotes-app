@@ -319,6 +319,10 @@ class PageToolbar extends StatelessWidget {
                           builder: (context, _) => FirstFit(
                             maxWidth: trailingRoom,
                             stages: _TrailingStage.values.length,
+                            // The open day navigator hangs over the row
+                            // rather than send buttons into More.
+                            stagesWhileGrown:
+                                _TrailingStage.updateInMore.index + 1,
                             // The open tab keeps a whole title at first,
                             // shortens before the date folds, and only then
                             // gives up the rest of it.
