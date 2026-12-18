@@ -9857,6 +9857,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
               phone: widget.phone,
               width: column,
             ),
+            column,
           ),
         ),
       ),
@@ -9864,8 +9865,9 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
   }
 
   /// [meta] with the note's meeting line under it, for a note made from a
-  /// meeting.
-  Widget _withMeetingLine(Widget meta) {
+  /// meeting: no wider than the note's [column], its words ending in "…"
+  /// where they run longer (KAP-900).
+  Widget _withMeetingLine(Widget meta, double column) {
     final text = _controller.text;
     final end = text.indexOf('\n');
     final line = noteMeetingLine(
@@ -9881,7 +9883,10 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
       children: [
         meta,
         SizedBox(height: EditorMetrics.meetingGap),
-        line,
+        ConstrainedBox(
+          constraints: BoxConstraints(maxWidth: column),
+          child: line,
+        ),
       ],
     );
   }
@@ -9896,18 +9901,26 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
               ?.meetingOf(widget.noteId) !=
           null;
 
-  /// The room between the title and the body, for the meta row. On a phone
-  /// that is its one line, or as many lines as it wraps onto; on a desktop
-  /// its row, and the line under it its Total moves to when the row has no
-  /// room left for it (KAP-897).
+  /// The room between the title and the body, for the meta row and a
+  /// meeting note's line under it. On a phone that is its one line, or as
+  /// many lines as it wraps onto; on a desktop its row, and the line under it
+  /// its Total moves to when the row has no room left for it (KAP-897); on a
+  /// tablet its column of details and tags, as tall as it grows (KAP-900).
   double _titleRoom(TextScaler textScaler) {
     final scale = widget.editorTextScale;
     if (!widget.phone) {
       final meeting = _hasMeetingLine ? EditorMetrics.meetingRoom : 0.0;
+      if (AppPlatform.isMobile) {
+        return textScaler.scale(
+              (EditorMetrics.metaGap + EditorMetrics.metaBottom) * scale,
+            ) +
+            math.max(
+              textScaler.scale((EditorMetrics.metaRow + meeting) * scale),
+              _metaHeight,
+            );
+      }
       return textScaler.scale((EditorMetrics.titleReserve + meeting) * scale) +
-          (AppPlatform.isMobile
-              ? 0.0
-              : math.max(0.0, _metaHeight - EditorMetrics.metaRow - meeting));
+          math.max(0.0, _metaHeight - EditorMetrics.metaRow - meeting);
     }
     return textScaler.scale(
           (EditorMetrics.metaGap + EditorMetrics.metaBottom) * scale,

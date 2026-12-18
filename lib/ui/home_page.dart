@@ -6711,6 +6711,37 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                                                           ? null
                                                           : const [],
                                                       moreActions: moreActions,
+                                                      assistantInMore: () =>
+                                                          KapyMenuAction(
+                                                            value: 'kapy-ai',
+                                                            label:
+                                                                _kapyPanel
+                                                                    .isOpen
+                                                                ? 'Close Kapy AI'
+                                                                : 'Ask Kapy AI',
+                                                            icon: KapyIcons
+                                                                .sparklesOutlined,
+                                                            hint: widget
+                                                                .shortcuts
+                                                                .hintFor(
+                                                                  ShortcutAction
+                                                                      .toggleKapyAi,
+                                                                )
+                                                                ?.keycapLabel,
+                                                          ),
+                                                      calendarInMore: () =>
+                                                          KapyMenuAction(
+                                                            value:
+                                                                'show-calendar',
+                                                            label:
+                                                                _calendarMemory
+                                                                    .panelOpen
+                                                                ? 'Close calendar'
+                                                                : 'Show calendar',
+                                                            icon: KapyIcons
+                                                                .calendarDateOutlined,
+                                                          ),
+                                                      calculationsInMore: true,
                                                       onMore:
                                                           moreActions.isEmpty
                                                           ? null
@@ -7122,6 +7153,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         _splitEditor();
       case 'on-top':
         _pinToggle?.call();
+      case 'show-calendar':
+        _calendarMemory.togglePanel();
+      case 'kapy-ai':
+        _toggleKapyAi();
     }
     if (_folderInFront case final folderId?) {
       if (widget.folders!.tree.byId(folderId) case final folder?) {

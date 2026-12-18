@@ -98,6 +98,7 @@ void main() {
     final desk = Desk(tester);
     await desk.open(
       _body,
+      phone: phone(),
       results: true,
       window: phone() ? const Size(390, 1560) : const Size(760, 1320),
       images: store,

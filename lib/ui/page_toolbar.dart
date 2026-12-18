@@ -83,6 +83,9 @@ class PageToolbar extends StatelessWidget {
     this.calendar,
     this.assistant,
     this.moreActions = const [],
+    this.assistantInMore,
+    this.calendarInMore,
+    this.calculationsInMore = false,
     this.onMore,
     this.onSubmenu,
     this.updates,
@@ -146,6 +149,19 @@ class PageToolbar extends StatelessWidget {
   /// page with no onMore has nothing to put there and shows no More at all.
   final List<KapyMenuAction> moreActions;
   final void Function(String value, MenuSpot at)? onMore;
+
+  /// Kapy AI's button as a line of More, read as More opens: a row short
+  /// of room even with Update in More moves the button into it. Without
+  /// it the button stays.
+  final KapyMenuAction Function()? assistantInMore;
+
+  /// The calendar's button as a line of More likewise, for a row short of
+  /// room even then. Without it the button stays.
+  final KapyMenuAction Function()? calendarInMore;
+
+  /// Whether [moreActions] holds the calculations switch, so its button
+  /// gives way to it as the calendar's does.
+  final bool calculationsInMore;
 
   /// Opens the list of a More line that has one, such as Move to…, beside
   /// More's menu while it stays open, and says whether the menu closes.
@@ -303,6 +319,10 @@ class PageToolbar extends StatelessWidget {
                           builder: (context, _) => FirstFit(
                             maxWidth: trailingRoom,
                             stages: _TrailingStage.values.length,
+                            // The open day navigator hangs over the row
+                            // rather than send buttons into More.
+                            stagesWhileGrown:
+                                _TrailingStage.updateInMore.index + 1,
                             // The open tab keeps a whole title at first,
                             // shortens before the date folds, and only then
                             // gives up the rest of it.
@@ -315,6 +335,8 @@ class PageToolbar extends StatelessWidget {
                                   NoteTabRow.minLabelWidth,
                                 _ => 0,
                               },
+                              // Last of all, the open tab gives up its ×.
+                              close: stage < _TrailingStage.toolsInMore.index,
                             ),
                             // The date moves into the capsule at dayInCapsule.
                             group: (stage) =>
@@ -379,16 +401,26 @@ class PageToolbar extends StatelessWidget {
     final updateInMore =
         updates != null &&
         onMore != null &&
-        stage == _TrailingStage.updateInMore;
+        stage.index >= _TrailingStage.updateInMore.index;
+    final assistantInMore = onMore == null || assistant == null
+        ? null
+        : stage.index >= _TrailingStage.assistantInMore.index
+        ? this.assistantInMore
+        : null;
+    final toolsInMore = onMore != null && stage == _TrailingStage.toolsInMore;
+    final calendarInMore = toolsInMore && calendar != null
+        ? this.calendarInMore
+        : null;
     final buttons = [
       if (updates != null &&
           !updateInMore &&
           UpdateRestartButton.ready(updates))
         UpdateRestartButton(updates: updates),
-      ?calculations,
-      ?calendar,
-      ?assistant,
+      if (!toolsInMore || !calculationsInMore) ?calculations,
+      if (calendarInMore == null) ?calendar,
+      if (assistantInMore == null) ?assistant,
     ];
+    final tools = [?calendarInMore, ?assistantInMore];
     return [
       if (unloadedPictures > 0)
         FadesUnder(
@@ -450,10 +482,11 @@ class PageToolbar extends StatelessWidget {
                         update: UpdateRestartButton.ready(updates)
                             ? updates
                             : null,
+                        tools: tools,
                       ),
                     )
                   else
-                    _more(onMore),
+                    _more(onMore, tools: tools),
                 ],
               ],
             ),
@@ -463,10 +496,12 @@ class PageToolbar extends StatelessWidget {
     ];
   }
 
-  /// More, with a dot while [update] waits at the top of its menu.
+  /// More, with a dot while [update] waits at the top of its menu, and
+  /// the capsule's buttons moved into it as [tools], its next lines.
   Widget _more(
     void Function(String value, MenuSpot at) onMore, {
     UpdateChecker? update,
+    List<KapyMenuAction Function()> tools = const [],
   }) => Builder(
     builder: (buttonContext) {
       final button = CapsuleButton(
@@ -474,9 +509,14 @@ class PageToolbar extends StatelessWidget {
         tooltip: 'More',
         semanticLabel: update == null ? null : 'More, update ready',
         icon: KapyIcons.moreVerticalRounded,
-        onPressed: moreActions.isEmpty && update == null
+        onPressed: moreActions.isEmpty && update == null && tools.isEmpty
             ? null
-            : () => _showMore(buttonContext, onMore, update: update),
+            : () => _showMore(
+                buttonContext,
+                onMore,
+                update: update,
+                tools: [for (final tool in tools) tool()],
+              ),
       );
       if (update == null) return button;
       return Stack(
@@ -505,11 +545,12 @@ class PageToolbar extends StatelessWidget {
 
   /// Opens under More, its right edge on the button's. A choice that opens
   /// a list of its own opens it there too. With [update], "Update and
-  /// restart" leads it.
+  /// restart" leads it, then any of the capsule's buttons in [tools].
   void _showMore(
     BuildContext context,
     void Function(String value, MenuSpot at) onMore, {
     UpdateChecker? update,
+    List<KapyMenuAction> tools = const [],
   }) {
     final box = context.findRenderObject() as RenderBox?;
     if (box == null) return;
@@ -537,7 +578,7 @@ class PageToolbar extends StatelessWidget {
                 touch: false,
               ),
             ),
-          for (final action in moreActions)
+          for (final action in [...tools, ...moreActions])
             PopupMenuItem(
               key: ValueKey('page-more-${action.value}'),
               value: action.value,
@@ -1030,5 +1071,14 @@ class RowEdge extends StatelessWidget {
 
 /// How far the right end of the row has given way, in the order it does:
 /// the open tab shortens (the room [FirstFit] keeps for it), the date folds
-/// into the actions' capsule, and Update moves into More.
-enum _TrailingStage { whole, tabShort, dayInCapsule, updateInMore }
+/// into the actions' capsule, Update moves into More, then Kapy AI, and
+/// last the calculations switch and the calendar, as the open tab gives up
+/// its ×.
+enum _TrailingStage {
+  whole,
+  tabShort,
+  dayInCapsule,
+  updateInMore,
+  assistantInMore,
+  toolsInMore,
+}
