@@ -213,6 +213,9 @@ bool _hasLeadingBoundary(String source, int start) {
       previous != 0x2d; // -
 }
 
+/// Whether [character], one character as a reader sees it, is an emoji.
+bool isEmoji(String character) => _emoji.hasMatch(character);
+
 /// [initialEnd] less what ends the sentence around an address rather than
 /// the address: punctuation, an unbalanced closing bracket and, when
 /// [trimEmoji], an emoji, in any order.
@@ -239,7 +242,7 @@ int _trimCandidateEnd(
     }
     if (trimEmoji) {
       final character = source.substring(start, end).characters.last;
-      if (_emoji.hasMatch(character)) {
+      if (isEmoji(character)) {
         end -= character.length;
         continue;
       }

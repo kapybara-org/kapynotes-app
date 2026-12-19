@@ -10,6 +10,10 @@ import 'markdown_syntax.dart';
 import 'note_field.dart';
 import 'table_geometry.dart';
 
+/// A web address the page sets as a chip, from [start] to [end], and the
+/// room at the end of its last character that its pill leaves bare.
+typedef LinkChip = ({int start, int end, double clear});
+
 /// The colours [MarkdownBackdrop] draws with, taken from the theme once per
 /// build rather than looked up while painting.
 @immutable
@@ -118,7 +122,7 @@ class MarkdownBackdrop extends LeafRenderObjectWidget {
   final List<MarkdownOrnament> checkboxes;
 
   /// The web addresses the page sets as chips.
-  final List<TextRange> chips;
+  final List<LinkChip> chips;
   final MarkdownConcealment concealment;
 
   /// The grid each table is drawn as, measured by the editor, which is the only
@@ -194,7 +198,7 @@ class RenderMarkdownBackdrop extends RenderBox {
   MarkdownBackdropColors colors;
   double markerRoom;
   List<MarkdownOrnament> checkboxes;
-  List<TextRange> chips;
+  List<LinkChip> chips;
 
   ScrollController _scroll;
   set scroll(ScrollController value) {
@@ -325,10 +329,10 @@ class RenderMarkdownBackdrop extends RenderBox {
           RRect.fromLTRBR(
             left,
             rect.center.dy - _chipHeight / 2,
-            // The field already spaced the last character out by the trail;
-            // see `HighlightingController`.
+            // The field already spaced the last character out by the trail,
+            // and by the bare room after it; see `HighlightingController`.
             identical(rect, lineRects.last)
-                ? rect.right
+                ? rect.right - chip.clear
                 : rect.right + EditorMetrics.linkChipTrail,
             rect.center.dy + _chipHeight / 2,
             const Radius.circular(_chipHeight / 2),
