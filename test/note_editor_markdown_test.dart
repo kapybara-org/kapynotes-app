@@ -2028,6 +2028,41 @@ void main() {
         );
       }
     });
+
+    testWidgets('a bullet or a box before a bare address stays where it is '
+        'before words (KAP-907)', (tester) async {
+      const body =
+          'Links\n'
+          '- words in a bullet\n'
+          '- example.com in a bullet\n'
+          '- https://example.com in a bullet\n'
+          '\u2610 words by a box\n'
+          '\u2610 example.com by a box';
+      await tester.pumpWidget(harness(body, writingFont: WritingFont.clean));
+      await tester.pumpAndSettle();
+      final backdrop = find.byType(MarkdownBackdrop);
+      final chip = tester.widget<MarkdownBackdrop>(backdrop).colors.chip;
+      final bullets = <double>[];
+      final boxes = <double>[];
+      expect(
+        tester.renderObject<RenderBox>(backdrop),
+        paints..everything((method, arguments) {
+          if (method == #drawCircle) {
+            bullets.add((arguments[0] as Offset).dx);
+          } else if (method == #drawRRect &&
+              (arguments[1] as Paint).color.toARGB32() != chip.toARGB32()) {
+            final box = (arguments[0] as RRect).outerRect;
+            if ((box.width - box.height).abs() < 0.5) boxes.add(box.left);
+          }
+          return true;
+        }),
+      );
+      expect(bullets, hasLength(3));
+      expect(bullets[1], closeTo(bullets[0], 0.5), reason: 'bare');
+      expect(bullets[2], closeTo(bullets[0], 0.5), reason: 'written out');
+      expect(boxes.toSet().length, 1, reason: 'boxes at $boxes');
+      expect(boxes, isNotEmpty);
+    });
   });
 
   group('live preview', () {
