@@ -1025,6 +1025,15 @@ class HighlightingController extends TextEditingController {
     return end < 0 ? source.length : end;
   }
 
+  /// Where the character whose last code unit is at [offset] starts: an
+  /// emoji's two units stay in one run, since half of one is not text.
+  static int _characterAt(String source, int offset) =>
+      offset > 0 &&
+          source.codeUnitAt(offset) & 0xFC00 == 0xDC00 &&
+          source.codeUnitAt(offset - 1) & 0xFC00 == 0xD800
+      ? offset - 1
+      : offset;
+
   /// Whether [link] is a web address written out, which the page sets as a
   /// chip. A markdown link's words stay words.
   bool _chipLink(NoteLink link) =>
@@ -1146,8 +1155,16 @@ class HighlightingController extends TextEditingController {
       for (final link in links)
         if (_chipLink(link) && link.start > titleEnd) ...[
           if (source[link.start - 1] != '\n')
-            (start: link.start - 1, end: link.start, spacing: reach),
-          (start: link.end - 1, end: link.end, spacing: trail),
+            (
+              start: _characterAt(source, link.start - 1),
+              end: link.start,
+              spacing: reach,
+            ),
+          (
+            start: _characterAt(source, link.end - 1),
+            end: link.end,
+            spacing: trail,
+          ),
         ],
     ];
   }
@@ -1167,8 +1184,16 @@ class HighlightingController extends TextEditingController {
         if (chip.kind == MarkdownOrnamentKind.codeSpan &&
             chip.end > chip.start) ...[
           if (chip.start >= 2 && source[chip.start - 2] != '\n')
-            (start: chip.start - 2, end: chip.start - 1, spacing: reach),
-          (start: chip.end - 1, end: chip.end, spacing: reach),
+            (
+              start: _characterAt(source, chip.start - 2),
+              end: chip.start - 1,
+              spacing: reach,
+            ),
+          (
+            start: _characterAt(source, chip.end - 1),
+            end: chip.end,
+            spacing: reach,
+          ),
         ],
     ];
   }

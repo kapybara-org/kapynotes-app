@@ -1535,6 +1535,58 @@ void main() {
       expect(paintedPills(tester), isEmpty);
     });
 
+    testWidgets('an address beside an emoji keeps the emoji whole '
+        '(KAP-905)', (tester) async {
+      const body =
+          'Links\n'
+          '\u{1F600}https://example.com x\n'
+          'See https://example.com/\u{1F600} y';
+      await tester.pumpWidget(harness(body, writingFont: WritingFont.clean));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+
+      bool wellFormed(String text) {
+        for (var i = 0; i < text.length; i++) {
+          final unit = text.codeUnitAt(i);
+          if (unit & 0xFC00 == 0xD800) {
+            if (i + 1 == text.length ||
+                text.codeUnitAt(i + 1) & 0xFC00 != 0xDC00) {
+              return false;
+            }
+            i++;
+          } else if (unit & 0xFC00 == 0xDC00) {
+            return false;
+          }
+        }
+        return true;
+      }
+
+      final runs = NoteDriver(tester).span.children!.whereType<TextSpan>();
+      expect(runs.where((run) => !wellFormed(run.text ?? '')), isEmpty);
+      // The room is still there, spaced out after the whole emoji.
+      final before = body.indexOf('\u{1F600}');
+      expect(styleAt(tester, before).letterSpacing, EditorMetrics.linkChipLead);
+      final last = body.lastIndexOf('\u{1F600}');
+      expect(styleAt(tester, last).letterSpacing, EditorMetrics.linkChipTrail);
+    });
+
+    testWidgets('inline code beside an emoji keeps the emoji whole '
+        '(KAP-905)', (tester) async {
+      const body =
+          'Code\n'
+          'Run \u{1F600}`make` now\n'
+          'Then `ship\u{1F600}` later';
+      await tester.pumpWidget(harness(body, writingFont: WritingFont.clean));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      final reach = EditorMetrics.codeChipReach;
+      expect(styleAt(tester, body.indexOf('\u{1F600}')).letterSpacing, reach);
+      expect(
+        styleAt(tester, body.lastIndexOf('\u{1F600}')).letterSpacing,
+        reach,
+      );
+    });
+
     testWidgets('one in angle brackets being edited sets its pill after its '
         'shown bracket (KAP-905)', (tester) async {
       await tester.pumpWidget(
