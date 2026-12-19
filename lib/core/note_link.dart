@@ -1,6 +1,7 @@
 import 'changed_lines.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart' show StringCharacters;
 
 /// A web address found in the note's plain text.
 ///
@@ -43,6 +44,13 @@ final RegExp _webLinkCandidate = RegExp(
 );
 
 const _alwaysTrimFromEnd = '.,;:!?\u2026';
+final RegExp _emoji = RegExp(
+  // The analyzer's check knows no emoji properties. The Dart VM does, in
+  // debug and release builds alike, which note_link_test relies on.
+  // ignore: valid_regexps
+  r'[\p{Extended_Pictographic}\p{Regional_Indicator}\u20E3]',
+  unicode: true,
+);
 const _balancedClosers = <String, String>{')': '(', ']': '[', '}': '{'};
 const _familiarTopLevelDomains = {
   'app',
@@ -84,14 +92,23 @@ const _familiarTopLevelDomains = {
 };
 
 /// Finds safe, launchable HTTP(S) links without rewriting the source text.
-List<NoteLink> findNoteLinks(String source) {
+///
+/// An address written into the text gives up an emoji it runs into, as it
+/// does a full stop. [keepTrailingEmoji] is for an address already marked
+/// out, such as one written in angle brackets, where all of it is the address.
+List<NoteLink> findNoteLinks(String source, {bool keepTrailingEmoji = false}) {
   if (source.isEmpty) return const [];
 
   final links = <NoteLink>[];
   for (final match in _webLinkCandidate.allMatches(source)) {
     if (!_hasLeadingBoundary(source, match.start)) continue;
 
-    final end = _trimCandidateEnd(source, match.start, match.end);
+    final end = _trimCandidateEnd(
+      source,
+      match.start,
+      match.end,
+      trimEmoji: !keepTrailingEmoji,
+    );
     if (end <= match.start) continue;
     final text = source.substring(match.start, end);
     final lowerText = text.toLowerCase();
@@ -196,23 +213,41 @@ bool _hasLeadingBoundary(String source, int start) {
       previous != 0x2d; // -
 }
 
-int _trimCandidateEnd(String source, int start, int initialEnd) {
-  var end = initialEnd;
-  while (end > start && _alwaysTrimFromEnd.contains(source[end - 1])) {
-    end--;
-  }
+/// Whether [character], one character as a reader sees it, is an emoji.
+bool isEmoji(String character) => _emoji.hasMatch(character);
 
-  var changed = true;
-  while (changed && end > start) {
-    changed = false;
-    final closer = source[end - 1];
-    final opener = _balancedClosers[closer];
-    if (opener == null) continue;
-    final candidate = source.substring(start, end);
-    if (_occurrences(candidate, closer) > _occurrences(candidate, opener)) {
+/// [initialEnd] less what ends the sentence around an address rather than
+/// the address: punctuation, an unbalanced closing bracket and, when
+/// [trimEmoji], an emoji, in any order.
+int _trimCandidateEnd(
+  String source,
+  int start,
+  int initialEnd, {
+  required bool trimEmoji,
+}) {
+  var end = initialEnd;
+  while (end > start) {
+    final last = source[end - 1];
+    if (_alwaysTrimFromEnd.contains(last)) {
       end--;
-      changed = true;
+      continue;
     }
+    final opener = _balancedClosers[last];
+    if (opener != null) {
+      final candidate = source.substring(start, end);
+      if (_occurrences(candidate, last) > _occurrences(candidate, opener)) {
+        end--;
+        continue;
+      }
+    }
+    if (trimEmoji) {
+      final character = source.substring(start, end).characters.last;
+      if (isEmoji(character)) {
+        end -= character.length;
+        continue;
+      }
+    }
+    break;
   }
   return end;
 }

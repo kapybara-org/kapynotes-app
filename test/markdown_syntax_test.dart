@@ -481,6 +481,17 @@ void main() {
       expect(links.last.start, note.indexOf('https://b.example'));
     });
 
+    test('a destination keeps an emoji at its end (KAP-906)', () {
+      const note =
+          '<https://a.example/\u{1F389}> and [b](https://b.example/\u{1F525})';
+      final links = read(note).linksWith(findNoteLinks(note));
+      expect(links.map((link) => link.uri), [
+        Uri.parse('https://a.example/\u{1F389}'),
+        Uri.parse('https://b.example/\u{1F525}'),
+      ]);
+      expect(links.first.end, note.indexOf('>'));
+    });
+
     test('an address in code is not a link', () {
       const note = '`https://a.example`';
       expect(read(note).linksWith(findNoteLinks(note)), isEmpty);
@@ -856,8 +867,7 @@ void main() {
       'a\n\n~~~~ ts extra\nlet x\n~~~~\n\nb\n\n```\nopen',
     );
     final fences = [
-      for (final block in analysis.blocks)
-        ?analysis.fencesOf(block),
+      for (final block in analysis.blocks) ?analysis.fencesOf(block),
     ];
     expect(fences, hasLength(2));
     expect(fences.first.language, 'ts');

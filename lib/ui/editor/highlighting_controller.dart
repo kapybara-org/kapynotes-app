@@ -12,6 +12,7 @@ import '../../data/note.dart' show Note;
 import '../../data/note_format.dart';
 import 'code_highlighting.dart';
 import 'editor_formatting.dart';
+import 'markdown_backdrop.dart' show LinkChip;
 import 'markdown_editing.dart';
 import 'markdown_syntax.dart';
 import 'note_math.dart';
@@ -361,10 +362,21 @@ class HighlightingController extends TextEditingController {
     // are calculations, and a bullet or a line of code is not one.
     final view = markdown.calculatorText;
     _cachedWebLinks = _linkFinder.find(view);
+    _cachedLinks = markdown.linksWith(_cachedWebLinks);
     _cachedWebSpans = {
       for (final link in _cachedWebLinks) (link.start, link.end),
+      // An address written out in angle brackets keeps an emoji at its end,
+      // which a bare one leaves out (KAP-906). It is a chip all the same.
+      for (final link in _cachedLinks)
+        if (link.uri.isScheme('http') || link.uri.isScheme('https'))
+          if (findNoteLinks(
+                view.substring(link.start, link.end),
+                keepTrailingEmoji: true,
+              )
+              case [final whole]
+              when whole.start == 0 && whole.end == link.end - link.start)
+            (link.start, link.end),
     };
-    _cachedLinks = markdown.linksWith(_cachedWebLinks);
     final spans = <HighlightSpan>[];
     var line = 0;
     var lineEnd = view.indexOf('\n');
@@ -1084,13 +1096,48 @@ class HighlightingController extends TextEditingController {
 
   /// The web addresses in [source] the page sets as chips: all but those in
   /// the title, which stay in the title's face.
-  List<TextRange> linkChips(String source) {
+  List<LinkChip> linkChips(String source) {
     final titleEnd = _lineEndAt(source, 0);
     return [
       for (final link in linksFor(source))
         if (link.start >= titleEnd && _chipLink(link))
-          TextRange(start: link.start, end: link.end),
+          (
+            start: link.start,
+            end: link.end,
+            clear: _emojiAfter(source, link)
+                ? EditorMetrics.linkChipEmojiGap
+                : 0,
+          ),
     ];
+  }
+
+  /// Whether an emoji is written straight before [link], or before the `<`
+  /// it is written in. Its pill keeps a bare gap from one, which a letter or
+  /// bracket keeps of its own.
+  static bool _emojiBefore(String source, NoteLink link) {
+    var at = link.start;
+    if (at > 0 &&
+        source[at - 1] == '<' &&
+        link.end < source.length &&
+        source[link.end] == '>') {
+      at--;
+    }
+    final before = CharacterRange.at(source, at);
+    return before.moveBack() && isEmoji(before.current);
+  }
+
+  /// Whether an emoji is written straight after [link], or after the `>`
+  /// it is written in.
+  static bool _emojiAfter(String source, NoteLink link) {
+    var at = link.end;
+    if (at < source.length &&
+        source[at] == '>' &&
+        link.start > 0 &&
+        source[link.start - 1] == '<') {
+      at++;
+    }
+    final after = CharacterRange.at(source, at);
+    return after.moveNext() && isEmoji(after.current);
   }
 
   String? _boxesFor;
@@ -1129,7 +1176,8 @@ class HighlightingController extends TextEditingController {
   /// after it take a box and its gap, unpainted for the box drawn there, and
   /// a link chip's room: the character before it spaced out by the pill's
   /// reach, hidden or not, and its last character by the pill's trail, so
-  /// the pill covers neither what comes before it nor what comes after.
+  /// the pill covers neither what comes before it nor what comes after. An
+  /// emoji against the pill gets a bare gap on top, past the reach or trail.
   List<_Stretch> _pageStretches(
     String source,
     List<MarkdownOrnament> boxes,
@@ -1158,12 +1206,20 @@ class HighlightingController extends TextEditingController {
             (
               start: _characterAt(source, link.start - 1),
               end: link.start,
-              spacing: reach,
+              spacing:
+                  reach +
+                  (_emojiBefore(source, link)
+                      ? EditorMetrics.linkChipEmojiGap
+                      : 0),
             ),
           (
             start: _characterAt(source, link.end - 1),
             end: link.end,
-            spacing: trail,
+            spacing:
+                trail +
+                (_emojiAfter(source, link)
+                    ? EditorMetrics.linkChipEmojiGap
+                    : 0),
           ),
         ],
     ];

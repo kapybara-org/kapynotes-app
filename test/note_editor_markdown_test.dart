@@ -1293,6 +1293,17 @@ void main() {
       return box.shift(driver.toGlobal(Offset.zero));
     }
 
+    /// The box the emoji whose two units start at [offset] is set in, on
+    /// screen.
+    Rect emojiBoxAt(WidgetTester tester, int offset) {
+      final driver = NoteDriver(tester);
+      return driver
+          .boxesFor(TextSelection(baseOffset: offset, extentOffset: offset + 2))
+          .single
+          .toRect()
+          .shift(driver.toGlobal(Offset.zero));
+    }
+
     /// The style the field draws the character at [offset] in.
     TextStyle styleAt(WidgetTester tester, int offset) {
       TextStyle? style;
@@ -1537,10 +1548,12 @@ void main() {
 
     testWidgets('an address beside an emoji keeps the emoji whole '
         '(KAP-905)', (tester) async {
+      // An emoji at an address's end is left out of it (KAP-906), so the
+      // last character here is another one written as two units.
       const body =
           'Links\n'
           '\u{1F600}https://example.com x\n'
-          'See https://example.com/\u{1F600} y';
+          'See https://example.com/\u{20BB7} y';
       await tester.pumpWidget(harness(body, writingFont: WritingFont.clean));
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
@@ -1563,12 +1576,193 @@ void main() {
 
       final runs = NoteDriver(tester).span.children!.whereType<TextSpan>();
       expect(runs.where((run) => !wellFormed(run.text ?? '')), isEmpty);
-      // The room is still there, spaced out after the whole emoji.
+      // The room is still there, spaced out after the whole emoji, with the
+      // gap an emoji keeps from a pill (KAP-906).
       final before = body.indexOf('\u{1F600}');
-      expect(styleAt(tester, before).letterSpacing, EditorMetrics.linkChipLead);
-      final last = body.lastIndexOf('\u{1F600}');
+      expect(
+        styleAt(tester, before).letterSpacing,
+        EditorMetrics.linkChipLead + EditorMetrics.linkChipEmojiGap,
+      );
+      final last = body.lastIndexOf('\u{20BB7}');
       expect(styleAt(tester, last).letterSpacing, EditorMetrics.linkChipTrail);
     });
+
+    testWidgets('an address in angle brackets ending in an emoji keeps its '
+        'pill, emoji and all (KAP-906)', (tester) async {
+      const body = 'Links\nSee <https://a.example/\u{1F389}> here';
+      await tester.pumpWidget(harness(body, writingFont: WritingFont.clean));
+      await tester.pumpAndSettle();
+      final start = body.indexOf('https://');
+      final emoji = body.indexOf('\u{1F389}');
+      final pill = pillAt(tester, start);
+      expect(styleAt(tester, start + 10).fontFamily, AppFonts.ui);
+      expect(styleAt(tester, start + 10).fontSize, 15 * 12.5 / 16);
+      final driver = NoteDriver(tester);
+      final box = driver
+          .boxesFor(TextSelection(baseOffset: emoji, extentOffset: emoji + 2))
+          .single
+          .toRect()
+          .shift(driver.toGlobal(Offset.zero));
+      expect(box.right, lessThanOrEqualTo(pill.right + 0.5));
+    });
+
+    testWidgets('an emoji written straight after an address stays out of '
+        'its pill (KAP-906)', (tester) async {
+      // Sanjay's line from KAP-906, and an emoji inside an address.
+      const body =
+          'Links\n'
+          'Emoji tight \u{1F389}https://example.com\u{1F389} and '
+          '<https://example.com>\u{1F525} done\n'
+          'Inside https://example.com/\u{1F389}/x here';
+      await tester.pumpWidget(harness(body, writingFont: WritingFont.clean));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+
+      Rect emojiAt(int offset) => emojiBoxAt(tester, offset);
+
+      final plain = body.indexOf('https://');
+      final after = body.indexOf('\u{1F389}', plain);
+      final pill = pillAt(tester, plain);
+      expect(
+        emojiAt(after).left,
+        greaterThanOrEqualTo(pill.right - 0.5),
+        reason: 'the emoji after the plain address is clear of its pill',
+      );
+      // The box of the emoji before it holds the pill's reach as well.
+      final room = styleAt(tester, plain - 2).letterSpacing!;
+      expect(
+        pill.left,
+        greaterThanOrEqualTo(emojiAt(plain - 2).right - room - 0.5),
+        reason: 'the emoji before it stays clear too',
+      );
+      // The pill's trail, and the emoji's gap, sit on the address's own
+      // last letter.
+      expect(
+        styleAt(tester, after - 1).letterSpacing,
+        EditorMetrics.linkChipTrail + EditorMetrics.linkChipEmojiGap,
+      );
+      expect(
+        styleAt(tester, after).letterSpacing,
+        isNot(EditorMetrics.linkChipTrail),
+      );
+
+      final angled = body.indexOf('https://', after);
+      final fire = body.indexOf('\u{1F525}');
+      expect(
+        emojiAt(fire).left,
+        greaterThanOrEqualTo(pillAt(tester, angled).right - 0.5),
+        reason:
+            'the emoji after the angle-bracket address is clear of its '
+            'pill',
+      );
+
+      final inside = body.indexOf('https://', fire);
+      final controller = controllerOf(tester) as HighlightingController;
+      final open = controller
+          .linksFor(body)
+          .singleWhere((link) => link.start == inside);
+      expect(open.text, 'https://example.com/\u{1F389}/x');
+      expect(
+        emojiAt(body.indexOf('\u{1F389}', inside)).right,
+        lessThanOrEqualTo(pillAt(tester, inside).right + 0.5),
+        reason: 'an emoji inside the address is in its pill',
+      );
+      // One pill on the line, though the emoji is set in a face of its own.
+      final row = boxAt(tester, inside + 'https://example'.length);
+      expect(
+        paintedPills(tester).where(
+          (pill) => row.top < pill.center.dy && pill.center.dy < row.bottom,
+        ),
+        hasLength(1),
+      );
+      expect(NoteDriver(tester).span.toPlainText(), body);
+    });
+
+    for (final (view, phone) in [('desktop', false), ('phone', true)]) {
+      testWidgets(
+        'an emoji against a pill is as clear of it as a bracket, with a gap '
+        'of its own, $view (KAP-906)',
+        (tester) async {
+          AppPlatform.debugTargetPlatformOverride = defaultTargetPlatform;
+          addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+          tester.view.physicalSize = phone
+              ? const Size(430, 800)
+              : const Size(900, 600);
+          tester.view.devicePixelRatio = 1;
+          addTearDown(tester.view.reset);
+          // Sanjay's line from KAP-906, and brackets for comparison.
+          const body =
+              'Links\n'
+              'Emoji tight \u{1F389}https://example.com\u{1F389} and '
+              '<https://example.com>\u{1F525} done\n'
+              'See (https://example.com) too';
+          await tester.pumpWidget(
+            harness(body, writingFont: WritingFont.clean),
+          );
+          await tester.pumpAndSettle();
+          const gap = EditorMetrics.linkChipEmojiGap;
+
+          // Where an emoji's glyph ends: its box less the room spaced out
+          // after it.
+          double emojiEnd(int offset) =>
+              emojiBoxAt(tester, offset).right -
+              styleAt(tester, offset).letterSpacing!;
+
+          final plain = body.indexOf('https://');
+          final pill = pillAt(tester, plain);
+          expect(
+            pill.left - emojiEnd(plain - 2),
+            closeTo(gap, 0.5),
+            reason: 'the emoji before the plain address',
+          );
+          final after = body.indexOf('\u{1F389}', plain);
+          expect(
+            emojiBoxAt(tester, after).left - pill.right,
+            closeTo(gap, 0.5),
+            reason: 'the emoji after the plain address',
+          );
+          final angled = body.indexOf('https://', after);
+          final close = body.indexOf('>', angled);
+          final fire = body.indexOf('\u{1F525}');
+          expect(hiddenAt(tester, close), isTrue);
+          expect(
+            emojiBoxAt(tester, fire).left - pillAt(tester, angled).right,
+            closeTo(gap + boxAt(tester, close).width, 0.5),
+            reason: 'the emoji after the angle-bracket address',
+          );
+
+          // A bracket keeps only the room its own glyph has.
+          final bare = body.indexOf('https://', fire);
+          final bracketed = pillAt(tester, bare);
+          expect(bracketed.left - inkRight(tester, bare - 1), closeTo(0, 0.5));
+          expect(
+            boxAt(tester, body.indexOf(')', bare)).left - bracketed.right,
+            closeTo(0, 0.5),
+          );
+
+          // Each pill keeps its own shape: its reach before the address and
+          // its trail after it.
+          for (final (start, end) in [
+            (plain, after),
+            (angled, close),
+            (bare, body.indexOf(')', bare)),
+          ]) {
+            final each = pillAt(tester, start);
+            expect(
+              boxAt(tester, start + 'https://'.length).left - each.left,
+              closeTo(EditorMetrics.linkChipLead, 0.5),
+            );
+            expect(
+              each.right - inkRight(tester, end - 1),
+              closeTo(EditorMetrics.linkChipTrail, 0.5),
+            );
+          }
+        },
+        variant: TargetPlatformVariant.only(
+          phone ? TargetPlatform.iOS : TargetPlatform.linux,
+        ),
+      );
+    }
 
     testWidgets('inline code beside an emoji keeps the emoji whole '
         '(KAP-905)', (tester) async {

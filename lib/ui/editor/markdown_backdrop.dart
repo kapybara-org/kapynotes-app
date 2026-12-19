@@ -10,6 +10,10 @@ import 'markdown_syntax.dart';
 import 'note_field.dart';
 import 'table_geometry.dart';
 
+/// A web address the page sets as a chip, from [start] to [end], and the
+/// room at the end of its last character that its pill leaves bare.
+typedef LinkChip = ({int start, int end, double clear});
+
 /// The colours [MarkdownBackdrop] draws with, taken from the theme once per
 /// build rather than looked up while painting.
 @immutable
@@ -118,7 +122,7 @@ class MarkdownBackdrop extends LeafRenderObjectWidget {
   final List<MarkdownOrnament> checkboxes;
 
   /// The web addresses the page sets as chips.
-  final List<TextRange> chips;
+  final List<LinkChip> chips;
   final MarkdownConcealment concealment;
 
   /// The grid each table is drawn as, measured by the editor, which is the only
@@ -194,7 +198,7 @@ class RenderMarkdownBackdrop extends RenderBox {
   MarkdownBackdropColors colors;
   double markerRoom;
   List<MarkdownOrnament> checkboxes;
-  List<TextRange> chips;
+  List<LinkChip> chips;
 
   ScrollController _scroll;
   set scroll(ScrollController value) {
@@ -313,20 +317,22 @@ class RenderMarkdownBackdrop extends RenderBox {
 
     for (final chip in chips) {
       if (!onScreen(chip.start, chip.end)) continue;
-      final boxes = field.boxesFor(
-        TextSelection(baseOffset: chip.start, extentOffset: chip.end),
+      final lineRects = _lineRects(
+        field.boxesFor(
+          TextSelection(baseOffset: chip.start, extentOffset: chip.end),
+        ),
+        origin,
       );
-      for (final box in boxes) {
-        final rect = box.toRect().shift(origin);
+      for (final rect in lineRects) {
         final left = rect.left - EditorMetrics.linkChipLead;
         canvas.drawRRect(
           RRect.fromLTRBR(
             left,
             rect.center.dy - _chipHeight / 2,
-            // The field already spaced the last character out by the trail;
-            // see `HighlightingController`.
-            identical(box, boxes.last)
-                ? rect.right
+            // The field already spaced the last character out by the trail,
+            // and by the bare room after it; see `HighlightingController`.
+            identical(rect, lineRects.last)
+                ? rect.right - chip.clear
                 : rect.right + EditorMetrics.linkChipTrail,
             rect.center.dy + _chipHeight / 2,
             const Radius.circular(_chipHeight / 2),
@@ -491,6 +497,28 @@ class RenderMarkdownBackdrop extends RenderBox {
   /// icon, whose paths are all absolute moves, lines and curves in a 24px
   /// box.
   static final _pathToken = RegExp(r'[MLC]|-?\d+\.?\d*');
+
+  /// [boxes], shifted by [origin], joined into one per line: a run set in
+  /// another face, such as an emoji's, is a box of its own on the same line,
+  /// and a link's pill and icon go on the line, not on each run.
+  static List<Rect> _lineRects(List<TextBox> boxes, Offset origin) {
+    final rows = <Rect>[];
+    for (final box in boxes) {
+      final rect = box.toRect().shift(origin);
+      final row = rows.isEmpty ? null : rows.last;
+      if (row != null && rect.top < row.bottom && rect.bottom > row.top) {
+        rows.last = Rect.fromLTRB(
+          math.min(row.left, rect.left),
+          row.top,
+          math.max(row.right, rect.right),
+          row.bottom,
+        );
+      } else {
+        rows.add(rect);
+      }
+    }
+    return rows;
+  }
 
   void _paintLink(Canvas canvas, Offset at) {
     const side = EditorMetrics.linkChipIcon;
