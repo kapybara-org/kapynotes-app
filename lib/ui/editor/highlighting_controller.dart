@@ -1118,7 +1118,9 @@ class HighlightingController extends TextEditingController {
 
   /// The page's room: a checkbox's glyph spaced out so that it and the space
   /// after it take a box and its gap, unpainted for the box drawn there, and
-  /// the room before a link chip widened by the chip's reach.
+  /// a link chip's room: the character before it spaced out by the pill's
+  /// reach, hidden or not, and its last character by the pill's trail, so
+  /// the pill covers neither what comes before it nor what comes after.
   List<_Stretch> _pageStretches(
     String source,
     List<MarkdownOrnament> boxes,
@@ -1128,6 +1130,8 @@ class HighlightingController extends TextEditingController {
   ) {
     final room = markdownMarkerRoom(base, scaler);
     final reach = scaler.scale(EditorMetrics.linkChipLead);
+    final trail = scaler.scale(EditorMetrics.linkChipTrail);
+    final titleEnd = _lineEndAt(source, 0);
     double advance(int start, int end) =>
         _advance(source.substring(start, end), base, scaler);
     return [
@@ -1140,25 +1144,12 @@ class HighlightingController extends TextEditingController {
               (box.start == 0 || source[box.start - 1] == '\n' ? 1.5 : 1),
         ),
       for (final link in links)
-        if (_chipLink(link))
-          if (_chipRoom(source, link) case final at?)
-            (start: at, end: at + 1, spacing: reach),
+        if (_chipLink(link) && link.start > titleEnd) ...[
+          if (source[link.start - 1] != '\n')
+            (start: link.start - 1, end: link.start, spacing: reach),
+          (start: link.end - 1, end: link.end, spacing: trail),
+        ],
     ];
-  }
-
-  /// The character a link chip's reach goes after: the space before its
-  /// address, or the `<` of an address in angle brackets with a space before
-  /// it. The bracket takes the reach hidden or shown, so the pill starts where
-  /// a plain address's would, and after the bracket while it shows.
-  static int? _chipRoom(String source, NoteLink link) {
-    final bracketed =
-        link.start > 0 &&
-        link.end < source.length &&
-        source[link.start - 1] == '<' &&
-        source[link.end] == '>';
-    final opening = bracketed ? link.start - 1 : link.start;
-    if (opening == 0 || source[opening - 1] != ' ') return null;
-    return bracketed ? opening : opening - 1;
   }
 
   /// Room for the pill under inline code, which reaches

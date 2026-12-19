@@ -313,16 +313,21 @@ class RenderMarkdownBackdrop extends RenderBox {
 
     for (final chip in chips) {
       if (!onScreen(chip.start, chip.end)) continue;
-      for (final box in field.boxesFor(
+      final boxes = field.boxesFor(
         TextSelection(baseOffset: chip.start, extentOffset: chip.end),
-      )) {
+      );
+      for (final box in boxes) {
         final rect = box.toRect().shift(origin);
         final left = rect.left - EditorMetrics.linkChipLead;
         canvas.drawRRect(
           RRect.fromLTRBR(
             left,
             rect.center.dy - _chipHeight / 2,
-            rect.right + EditorMetrics.linkChipTrail,
+            // The field already spaced the last character out by the trail;
+            // see `HighlightingController`.
+            identical(box, boxes.last)
+                ? rect.right
+                : rect.right + EditorMetrics.linkChipTrail,
             rect.center.dy + _chipHeight / 2,
             const Radius.circular(_chipHeight / 2),
           ),
