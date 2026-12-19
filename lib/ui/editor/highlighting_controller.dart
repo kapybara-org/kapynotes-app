@@ -1118,7 +1118,7 @@ class HighlightingController extends TextEditingController {
 
   /// The page's room: a checkbox's glyph spaced out so that it and the space
   /// after it take a box and its gap, unpainted for the box drawn there, and
-  /// the space before a link chip widened by the chip's reach.
+  /// the room before a link chip widened by the chip's reach.
   List<_Stretch> _pageStretches(
     String source,
     List<MarkdownOrnament> boxes,
@@ -1140,9 +1140,25 @@ class HighlightingController extends TextEditingController {
               (box.start == 0 || source[box.start - 1] == '\n' ? 1.5 : 1),
         ),
       for (final link in links)
-        if (_chipLink(link) && link.start > 0 && source[link.start - 1] == ' ')
-          (start: link.start - 1, end: link.start, spacing: reach),
+        if (_chipLink(link))
+          if (_chipRoom(source, link) case final at?)
+            (start: at, end: at + 1, spacing: reach),
     ];
+  }
+
+  /// The character a link chip's reach goes after: the space before its
+  /// address, or the `<` of an address in angle brackets with a space before
+  /// it. The bracket takes the reach hidden or shown, so the pill starts where
+  /// a plain address's would, and after the bracket while it shows.
+  static int? _chipRoom(String source, NoteLink link) {
+    final bracketed =
+        link.start > 0 &&
+        link.end < source.length &&
+        source[link.start - 1] == '<' &&
+        source[link.end] == '>';
+    final opening = bracketed ? link.start - 1 : link.start;
+    if (opening == 0 || source[opening - 1] != ' ') return null;
+    return bracketed ? opening : opening - 1;
   }
 
   /// Room for the pill under inline code, which reaches

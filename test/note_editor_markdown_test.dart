@@ -1249,6 +1249,145 @@ void main() {
 
       expect(find.text('https://docs.example/guide'), findsOneWidget);
     });
+
+    // Sanjay's lines from KAP-905: an address in angle brackets beside
+    // literal HTML and in a bullet with bold words, and a plain one.
+    const angled =
+        'Links\n'
+        '<b>Bold HTML</b> and <https://example.com> plain\n'
+        '- **Bold bullet** item with <https://example.com> and <b>HTML</b>\n'
+        'Plain link https://example.com here';
+
+    /// Where the pill for the address at [at] starts, as the backdrop
+    /// draws it: [EditorMetrics.linkChipLead] before the address's box.
+    double pillLeft(WidgetTester tester, int at) {
+      final driver = NoteDriver(tester);
+      final chip = driver.controller
+          .linkChips(driver.controller.text)
+          .singleWhere((chip) => chip.start == at);
+      return driver
+              .boxesFor(
+                TextSelection(baseOffset: chip.start, extentOffset: chip.end),
+              )
+              .first
+              .left -
+          EditorMetrics.linkChipLead;
+    }
+
+    /// The right edge of [word], the first one at or after [from].
+    double rightOf(WidgetTester tester, String word, int from) {
+      final start = angled.indexOf(word, from);
+      return NoteDriver(tester)
+          .boxesFor(
+            TextSelection(baseOffset: start, extentOffset: start + word.length),
+          )
+          .last
+          .right;
+    }
+
+    for (final (view, phone) in [('desktop', false), ('phone', true)]) {
+      for (final light in [false, true]) {
+        final theme = light ? 'light' : 'dark';
+        testWidgets(
+          'one in angle brackets has the room before its pill that '
+          'a plain one has, $view, $theme (KAP-905)',
+          (tester) async {
+            AppPlatform.debugTargetPlatformOverride = defaultTargetPlatform;
+            addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+            tester.view.physicalSize = phone
+                ? const Size(390, 700)
+                : const Size(900, 600);
+            tester.view.devicePixelRatio = 1;
+            addTearDown(tester.view.reset);
+            await tester.pumpWidget(
+              harness(angled, light: light, writingFont: WritingFont.clean),
+            );
+            await tester.pumpAndSettle();
+
+            final plainAt = angled.lastIndexOf('https://example.com');
+            final plainGap =
+                pillLeft(tester, plainAt) - rightOf(tester, 'link', 0);
+            expect(plainGap, greaterThan(0), reason: 'the plain address');
+
+            final lines = angled.split('\n');
+            for (final (line, before) in [(1, ' and '), (2, ' with ')]) {
+              final lineStart = angled.indexOf(lines[line]);
+              final at = angled.indexOf('<https://', lineStart) + 1;
+              final word = before.trim();
+              expect(isHidden(tester, angled.substring(at - 1)), isTrue);
+              final gap =
+                  pillLeft(tester, at) -
+                  rightOf(tester, word, angled.lastIndexOf(before, at));
+              expect(
+                gap,
+                closeTo(plainGap, 0.5),
+                reason: 'the pill after "$word" sits where a plain one would',
+              );
+            }
+
+            // The words keep the note's text, brackets and all.
+            expect(NoteDriver(tester).span.toPlainText(), angled);
+          },
+          variant: TargetPlatformVariant.only(
+            phone ? TargetPlatform.iOS : TargetPlatform.linux,
+          ),
+        );
+      }
+    }
+
+    testWidgets('one in angle brackets being edited sets its pill after its '
+        'shown bracket (KAP-905)', (tester) async {
+      await tester.pumpWidget(
+        harness(angled, autofocus: true, writingFont: WritingFont.clean),
+      );
+      await tester.pumpAndSettle();
+      final bracket = angled.indexOf('<https://');
+      final at = bracket + 1;
+
+      // Each caret place from the space before the bracket into the address
+      // moves on from the last and stays clear of "and", with the bracket
+      // hidden (the caret on another line) and shown (the caret beside it).
+      final driver = NoteDriver(tester);
+      for (final caret in [angled.length, at]) {
+        driver.controller.selection = TextSelection.collapsed(offset: caret);
+        await tester.pump();
+        final andEnd = rightOf(tester, 'and', angled.indexOf(' and '));
+        var lastX = andEnd;
+        for (var offset = bracket; offset <= at + 3; offset++) {
+          final x = driver.caretRect(TextPosition(offset: offset)).left;
+          expect(
+            x,
+            greaterThanOrEqualTo(lastX),
+            reason: 'the caret at $offset, with the caret at $caret',
+          );
+          lastX = x;
+        }
+      }
+
+      // Beside the bracket, it shows, and the pill starts after it.
+      driver.controller.selection = TextSelection.collapsed(offset: at);
+      await tester.pump();
+      expect(isHidden(tester, angled.substring(bracket)), isFalse);
+      final shown = driver
+          .boxesFor(
+            TextSelection(baseOffset: bracket, extentOffset: bracket + 1),
+          )
+          .single;
+      // Its box is the "<" and the pill's reach after it.
+      expect(
+        pillLeft(tester, at),
+        closeTo(shown.right - EditorMetrics.linkChipLead, 0.5),
+      );
+      expect(
+        pillLeft(tester, at),
+        greaterThan(shown.left + 4),
+        reason: 'the shown "<" stays out of the pill',
+      );
+      expect(
+        shown.left,
+        greaterThan(rightOf(tester, 'and', angled.indexOf(' and '))),
+      );
+    });
   });
 
   group('live preview', () {
