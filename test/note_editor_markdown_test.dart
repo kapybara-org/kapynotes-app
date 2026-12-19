@@ -1537,10 +1537,12 @@ void main() {
 
     testWidgets('an address beside an emoji keeps the emoji whole '
         '(KAP-905)', (tester) async {
+      // An emoji at an address's end is left out of it (KAP-906), so the
+      // last character here is another one written as two units.
       const body =
           'Links\n'
           '\u{1F600}https://example.com x\n'
-          'See https://example.com/\u{1F600} y';
+          'See https://example.com/\u{20BB7} y';
       await tester.pumpWidget(harness(body, writingFont: WritingFont.clean));
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
@@ -1566,8 +1568,88 @@ void main() {
       // The room is still there, spaced out after the whole emoji.
       final before = body.indexOf('\u{1F600}');
       expect(styleAt(tester, before).letterSpacing, EditorMetrics.linkChipLead);
-      final last = body.lastIndexOf('\u{1F600}');
+      final last = body.lastIndexOf('\u{20BB7}');
       expect(styleAt(tester, last).letterSpacing, EditorMetrics.linkChipTrail);
+    });
+
+    testWidgets('an emoji written straight after an address stays out of '
+        'its pill (KAP-906)', (tester) async {
+      // Sanjay's line from KAP-906, and an emoji inside an address.
+      const body =
+          'Links\n'
+          'Emoji tight \u{1F389}https://example.com\u{1F389} and '
+          '<https://example.com>\u{1F525} done\n'
+          'Inside https://example.com/\u{1F389}/x here';
+      await tester.pumpWidget(harness(body, writingFont: WritingFont.clean));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+
+      Rect emojiAt(int offset) {
+        final driver = NoteDriver(tester);
+        return driver
+            .boxesFor(
+              TextSelection(baseOffset: offset, extentOffset: offset + 2),
+            )
+            .single
+            .toRect()
+            .shift(driver.toGlobal(Offset.zero));
+      }
+
+      final plain = body.indexOf('https://');
+      final after = body.indexOf('\u{1F389}', plain);
+      final pill = pillAt(tester, plain);
+      expect(
+        emojiAt(after).left,
+        greaterThanOrEqualTo(pill.right - 0.5),
+        reason: 'the emoji after the plain address is clear of its pill',
+      );
+      // The box of the emoji before it holds the pill's reach as well.
+      final room = styleAt(tester, plain - 2).letterSpacing!;
+      expect(
+        pill.left,
+        greaterThanOrEqualTo(emojiAt(plain - 2).right - room - 0.5),
+        reason: 'the emoji before it stays clear too',
+      );
+      // The pill's trail sits on the address's own last letter.
+      expect(
+        styleAt(tester, after - 1).letterSpacing,
+        EditorMetrics.linkChipTrail,
+      );
+      expect(
+        styleAt(tester, after).letterSpacing,
+        isNot(EditorMetrics.linkChipTrail),
+      );
+
+      final angled = body.indexOf('https://', after);
+      final fire = body.indexOf('\u{1F525}');
+      expect(
+        emojiAt(fire).left,
+        greaterThanOrEqualTo(pillAt(tester, angled).right - 0.5),
+        reason:
+            'the emoji after the angle-bracket address is clear of its '
+            'pill',
+      );
+
+      final inside = body.indexOf('https://', fire);
+      final controller = controllerOf(tester) as HighlightingController;
+      final open = controller
+          .linksFor(body)
+          .singleWhere((link) => link.start == inside);
+      expect(open.text, 'https://example.com/\u{1F389}/x');
+      expect(
+        emojiAt(body.indexOf('\u{1F389}', inside)).right,
+        lessThanOrEqualTo(pillAt(tester, inside).right + 0.5),
+        reason: 'an emoji inside the address is in its pill',
+      );
+      // One pill on the line, though the emoji is set in a face of its own.
+      final row = boxAt(tester, inside + 'https://example'.length);
+      expect(
+        paintedPills(tester).where(
+          (pill) => row.top < pill.center.dy && pill.center.dy < row.bottom,
+        ),
+        hasLength(1),
+      );
+      expect(NoteDriver(tester).span.toPlainText(), body);
     });
 
     testWidgets('inline code beside an emoji keeps the emoji whole '

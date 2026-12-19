@@ -1153,7 +1153,8 @@ class MarkdownAnalysis {
   }
 
   /// A destination this app is willing to open: the same web addresses it
-  /// finds in plain text, by the same rules, and mail links.
+  /// finds in plain text, by the same rules, and mail links. The destination
+  /// is all address, so an emoji at its end stays in it.
   static Uri? _launchable(String destination) {
     final trimmed = destination.trim();
     if (trimmed.isEmpty) return null;
@@ -1161,7 +1162,7 @@ class MarkdownAnalysis {
       final uri = Uri.tryParse(trimmed);
       return uri != null && uri.path.contains('@') ? uri : null;
     }
-    final found = findNoteLinks(trimmed);
+    final found = findNoteLinks(trimmed, keepTrailingEmoji: true);
     if (found.length == 1 &&
         found.first.start == 0 &&
         found.first.end == trimmed.length) {

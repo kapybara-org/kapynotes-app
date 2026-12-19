@@ -313,11 +313,13 @@ class RenderMarkdownBackdrop extends RenderBox {
 
     for (final chip in chips) {
       if (!onScreen(chip.start, chip.end)) continue;
-      final boxes = field.boxesFor(
-        TextSelection(baseOffset: chip.start, extentOffset: chip.end),
+      final lineRects = _lineRects(
+        field.boxesFor(
+          TextSelection(baseOffset: chip.start, extentOffset: chip.end),
+        ),
+        origin,
       );
-      for (final box in boxes) {
-        final rect = box.toRect().shift(origin);
+      for (final rect in lineRects) {
         final left = rect.left - EditorMetrics.linkChipLead;
         canvas.drawRRect(
           RRect.fromLTRBR(
@@ -325,7 +327,7 @@ class RenderMarkdownBackdrop extends RenderBox {
             rect.center.dy - _chipHeight / 2,
             // The field already spaced the last character out by the trail;
             // see `HighlightingController`.
-            identical(box, boxes.last)
+            identical(rect, lineRects.last)
                 ? rect.right
                 : rect.right + EditorMetrics.linkChipTrail,
             rect.center.dy + _chipHeight / 2,
@@ -491,6 +493,28 @@ class RenderMarkdownBackdrop extends RenderBox {
   /// icon, whose paths are all absolute moves, lines and curves in a 24px
   /// box.
   static final _pathToken = RegExp(r'[MLC]|-?\d+\.?\d*');
+
+  /// [boxes], shifted by [origin], joined into one per line: a run set in
+  /// another face, such as an emoji's, is a box of its own on the same line,
+  /// and a link's pill and icon go on the line, not on each run.
+  static List<Rect> _lineRects(List<TextBox> boxes, Offset origin) {
+    final rows = <Rect>[];
+    for (final box in boxes) {
+      final rect = box.toRect().shift(origin);
+      final row = rows.isEmpty ? null : rows.last;
+      if (row != null && rect.top < row.bottom && rect.bottom > row.top) {
+        rows.last = Rect.fromLTRB(
+          math.min(row.left, rect.left),
+          row.top,
+          math.max(row.right, rect.right),
+          row.bottom,
+        );
+      } else {
+        rows.add(rect);
+      }
+    }
+    return rows;
+  }
 
   void _paintLink(Canvas canvas, Offset at) {
     const side = EditorMetrics.linkChipIcon;
