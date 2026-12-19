@@ -1,5 +1,5 @@
 Web addresses in notes sit neatly.
 
 - A web address’s pill keeps an even gap on both sides and no longer overlaps the words or brackets next to it.
-- An emoji next to a web address or a piece of code no longer breaks the line.
+- An emoji next to a piece of code no longer breaks the line.
 - A web address in a note’s title no longer leaves a stray gap.
