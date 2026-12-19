@@ -362,10 +362,21 @@ class HighlightingController extends TextEditingController {
     // are calculations, and a bullet or a line of code is not one.
     final view = markdown.calculatorText;
     _cachedWebLinks = _linkFinder.find(view);
+    _cachedLinks = markdown.linksWith(_cachedWebLinks);
     _cachedWebSpans = {
       for (final link in _cachedWebLinks) (link.start, link.end),
+      // An address written out in angle brackets keeps an emoji at its end,
+      // which a bare one leaves out (KAP-906). It is a chip all the same.
+      for (final link in _cachedLinks)
+        if (link.uri.isScheme('http') || link.uri.isScheme('https'))
+          if (findNoteLinks(
+                view.substring(link.start, link.end),
+                keepTrailingEmoji: true,
+              )
+              case [final whole]
+              when whole.start == 0 && whole.end == link.end - link.start)
+            (link.start, link.end),
     };
-    _cachedLinks = markdown.linksWith(_cachedWebLinks);
     final spans = <HighlightSpan>[];
     var line = 0;
     var lineEnd = view.indexOf('\n');

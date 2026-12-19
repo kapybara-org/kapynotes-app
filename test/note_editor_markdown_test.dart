@@ -1587,6 +1587,25 @@ void main() {
       expect(styleAt(tester, last).letterSpacing, EditorMetrics.linkChipTrail);
     });
 
+    testWidgets('an address in angle brackets ending in an emoji keeps its '
+        'pill, emoji and all (KAP-906)', (tester) async {
+      const body = 'Links\nSee <https://a.example/\u{1F389}> here';
+      await tester.pumpWidget(harness(body, writingFont: WritingFont.clean));
+      await tester.pumpAndSettle();
+      final start = body.indexOf('https://');
+      final emoji = body.indexOf('\u{1F389}');
+      final pill = pillAt(tester, start);
+      expect(styleAt(tester, start + 10).fontFamily, AppFonts.ui);
+      expect(styleAt(tester, start + 10).fontSize, 15 * 12.5 / 16);
+      final driver = NoteDriver(tester);
+      final box = driver
+          .boxesFor(TextSelection(baseOffset: emoji, extentOffset: emoji + 2))
+          .single
+          .toRect()
+          .shift(driver.toGlobal(Offset.zero));
+      expect(box.right, lessThanOrEqualTo(pill.right + 0.5));
+    });
+
     testWidgets('an emoji written straight after an address stays out of '
         'its pill (KAP-906)', (tester) async {
       // Sanjay's line from KAP-906, and an emoji inside an address.

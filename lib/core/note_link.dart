@@ -95,7 +95,7 @@ const _familiarTopLevelDomains = {
 ///
 /// An address written into the text gives up an emoji it runs into, as it
 /// does a full stop. [keepTrailingEmoji] is for an address already marked
-/// out, such as a markdown link's destination, where all of it is the address.
+/// out, such as one written in angle brackets, where all of it is the address.
 List<NoteLink> findNoteLinks(String source, {bool keepTrailingEmoji = false}) {
   if (source.isEmpty) return const [];
 
