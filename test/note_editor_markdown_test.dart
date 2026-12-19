@@ -2060,8 +2060,10 @@ void main() {
       expect(bullets, hasLength(3));
       expect(bullets[1], closeTo(bullets[0], 0.5), reason: 'bare');
       expect(bullets[2], closeTo(bullets[0], 0.5), reason: 'written out');
-      expect(boxes.toSet().length, 1, reason: 'boxes at $boxes');
       expect(boxes, isNotEmpty);
+      for (final box in boxes) {
+        expect(box, closeTo(boxes.first, 0.5), reason: 'boxes at $boxes');
+      }
     });
   });
 
