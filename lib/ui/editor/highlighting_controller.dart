@@ -1025,6 +1025,15 @@ class HighlightingController extends TextEditingController {
     return end < 0 ? source.length : end;
   }
 
+  /// Where the character whose last code unit is at [offset] starts: an
+  /// emoji's two units stay in one run, since half of one is not text.
+  static int _characterAt(String source, int offset) =>
+      offset > 0 &&
+          source.codeUnitAt(offset) & 0xFC00 == 0xDC00 &&
+          source.codeUnitAt(offset - 1) & 0xFC00 == 0xD800
+      ? offset - 1
+      : offset;
+
   /// Whether [link] is a web address written out, which the page sets as a
   /// chip. A markdown link's words stay words.
   bool _chipLink(NoteLink link) =>
@@ -1118,7 +1127,9 @@ class HighlightingController extends TextEditingController {
 
   /// The page's room: a checkbox's glyph spaced out so that it and the space
   /// after it take a box and its gap, unpainted for the box drawn there, and
-  /// the space before a link chip widened by the chip's reach.
+  /// a link chip's room: the character before it spaced out by the pill's
+  /// reach, hidden or not, and its last character by the pill's trail, so
+  /// the pill covers neither what comes before it nor what comes after.
   List<_Stretch> _pageStretches(
     String source,
     List<MarkdownOrnament> boxes,
@@ -1128,6 +1139,8 @@ class HighlightingController extends TextEditingController {
   ) {
     final room = markdownMarkerRoom(base, scaler);
     final reach = scaler.scale(EditorMetrics.linkChipLead);
+    final trail = scaler.scale(EditorMetrics.linkChipTrail);
+    final titleEnd = _lineEndAt(source, 0);
     double advance(int start, int end) =>
         _advance(source.substring(start, end), base, scaler);
     return [
@@ -1140,8 +1153,19 @@ class HighlightingController extends TextEditingController {
               (box.start == 0 || source[box.start - 1] == '\n' ? 1.5 : 1),
         ),
       for (final link in links)
-        if (_chipLink(link) && link.start > 0 && source[link.start - 1] == ' ')
-          (start: link.start - 1, end: link.start, spacing: reach),
+        if (_chipLink(link) && link.start > titleEnd) ...[
+          if (source[link.start - 1] != '\n')
+            (
+              start: _characterAt(source, link.start - 1),
+              end: link.start,
+              spacing: reach,
+            ),
+          (
+            start: _characterAt(source, link.end - 1),
+            end: link.end,
+            spacing: trail,
+          ),
+        ],
     ];
   }
 
@@ -1160,8 +1184,16 @@ class HighlightingController extends TextEditingController {
         if (chip.kind == MarkdownOrnamentKind.codeSpan &&
             chip.end > chip.start) ...[
           if (chip.start >= 2 && source[chip.start - 2] != '\n')
-            (start: chip.start - 2, end: chip.start - 1, spacing: reach),
-          (start: chip.end - 1, end: chip.end, spacing: reach),
+            (
+              start: _characterAt(source, chip.start - 2),
+              end: chip.start - 1,
+              spacing: reach,
+            ),
+          (
+            start: _characterAt(source, chip.end - 1),
+            end: chip.end,
+            spacing: reach,
+          ),
         ],
     ];
   }
