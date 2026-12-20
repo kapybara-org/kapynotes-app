@@ -1846,10 +1846,10 @@ class _AddRow extends StatelessWidget {
 }
 
 /// Which note a new task goes into. Opens in one click, and once the menu is
-/// closed, by a pick or not, the keys are back in the title with the cursor
-/// where it was (a desktop field would select all it holds as it takes focus,
+/// closed, by a pick or not, the keys are back in the title if it had them,
+/// with the cursor where it was (a desktop field would select all it holds as it takes focus,
 /// and the next key would replace it), so Enter adds and typing goes on.
-class _NotePicker extends StatelessWidget {
+class _NotePicker extends StatefulWidget {
   const _NotePicker({
     required this.focus,
     required this.controller,
@@ -1877,60 +1877,76 @@ class _NotePicker extends StatelessWidget {
   final double maxWidth;
 
   @override
+  State<_NotePicker> createState() => _NotePickerState();
+}
+
+class _NotePickerState extends State<_NotePicker> {
+  /// Whether the title held focus as the pointer went down on the chip, which
+  /// on a desktop already took it away by the time the menu opens.
+  bool? _hadFocus;
+
+  @override
   Widget build(BuildContext context) {
     final ink = TaskInk.of(context);
-    final target = this.target;
-    final radius = phone ? 7.0 : 6.0;
+    final target = widget.target;
+    final radius = widget.phone ? 7.0 : 6.0;
     return Tooltip(
       message: 'Add to a note',
-      child: InkWell(
-        key: const ValueKey('tasks-note-picker'),
-        canRequestFocus: false,
-        borderRadius: BorderRadius.circular(radius),
-        onTap: () => _open(context),
-        child: ConstrainedBox(
-          constraints: BoxConstraints(minHeight: phone ? 44 : 28),
-          child: Center(
-            widthFactor: 1,
-            heightFactor: 1,
-            child: Container(
-              constraints: BoxConstraints(
-                minHeight: phone ? 30 : 28,
-                maxWidth: maxWidth,
-              ),
-              padding: EdgeInsets.only(
-                left: phone ? 10 : 9,
-                right: phone ? 10 : 8,
-              ),
-              decoration: BoxDecoration(
-                color: ink.fill,
-                borderRadius: BorderRadius.circular(radius),
-              ),
-              foregroundDecoration: taskContrastEdge(context, radius),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  NoteSwatch(note: target, size: phone ? 16 : 8, round: phone),
-                  const SizedBox(width: 6),
-                  Flexible(
-                    child: Text(
-                      target == null ? 'No note' : labelOf(target),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: phone
-                          ? taskText(13, 18, ink.secondary)
-                          : taskText(12, 16, ink.secondary),
+      child: Listener(
+        onPointerDown: (_) => _hadFocus = widget.focus.hasFocus,
+        child: InkWell(
+          key: const ValueKey('tasks-note-picker'),
+          canRequestFocus: false,
+          borderRadius: BorderRadius.circular(radius),
+          onTap: () => _open(context),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(minHeight: widget.phone ? 44 : 28),
+            child: Center(
+              widthFactor: 1,
+              heightFactor: 1,
+              child: Container(
+                constraints: BoxConstraints(
+                  minHeight: widget.phone ? 30 : 28,
+                  maxWidth: widget.maxWidth,
+                ),
+                padding: EdgeInsets.only(
+                  left: widget.phone ? 10 : 9,
+                  right: widget.phone ? 10 : 8,
+                ),
+                decoration: BoxDecoration(
+                  color: ink.fill,
+                  borderRadius: BorderRadius.circular(radius),
+                ),
+                foregroundDecoration: taskContrastEdge(context, radius),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    NoteSwatch(
+                      note: target,
+                      size: widget.phone ? 16 : 8,
+                      round: widget.phone,
                     ),
-                  ),
-                  if (chevron) ...[
                     const SizedBox(width: 6),
-                    KapyIcon(
-                      KapyIcons.chevronDownRounded,
-                      size: 12,
-                      color: ink.quiet,
+                    Flexible(
+                      child: Text(
+                        target == null ? 'No note' : widget.labelOf(target),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: widget.phone
+                            ? taskText(13, 18, ink.secondary)
+                            : taskText(12, 16, ink.secondary),
+                      ),
                     ),
+                    if (widget.chevron) ...[
+                      const SizedBox(width: 6),
+                      KapyIcon(
+                        KapyIcons.chevronDownRounded,
+                        size: 12,
+                        color: ink.quiet,
+                      ),
+                    ],
                   ],
-                ],
+                ),
               ),
             ),
           ),
@@ -1942,16 +1958,18 @@ class _NotePicker extends StatelessWidget {
   void _open(BuildContext context) {
     final box = context.findRenderObject() as RenderBox?;
     if (box == null) return;
-    final cursor = controller.selection.isValid
-        ? controller.selection
-        : TextSelection.collapsed(offset: controller.text.length);
+    final hadFocus = _hadFocus ?? widget.focus.hasFocus;
+    _hadFocus = null;
+    final cursor = widget.controller.selection.isValid
+        ? widget.controller.selection
+        : TextSelection.collapsed(offset: widget.controller.text.length);
     Widget row(Note? note) => Row(
       children: [
         NoteSwatch(note: note),
         const SizedBox(width: 10),
         Expanded(
           child: Text(
-            note == null ? 'No note' : labelOf(note),
+            note == null ? 'No note' : widget.labelOf(note),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
           ),
@@ -1966,16 +1984,16 @@ class _NotePicker extends StatelessWidget {
         globalPosition: box.localToGlobal(Offset(0, box.size.height + 4)),
         items: [
           PopupMenuItem(value: '', height: 36, child: row(null)),
-          for (final note in choices)
+          for (final note in widget.choices)
             PopupMenuItem(value: note.id, height: 36, child: row(note)),
         ],
       ).then((choice) {
-        if (choice != null) onChoose(choice.isEmpty ? null : choice);
-        if (!context.mounted) return;
-        focus.requestFocus();
+        if (choice != null) widget.onChoose(choice.isEmpty ? null : choice);
+        if (!mounted || !hadFocus) return;
+        widget.focus.requestFocus();
         scheduleMicrotask(() {
-          if (cursor.end <= controller.text.length) {
-            controller.selection = cursor;
+          if (cursor.end <= widget.controller.text.length) {
+            widget.controller.selection = cursor;
           }
         });
       }),

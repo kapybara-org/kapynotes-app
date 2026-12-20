@@ -1591,6 +1591,42 @@ void main() {
       });
     }
 
+    for (final platform in [
+      TargetPlatform.linux,
+      TargetPlatform.macOS,
+      TargetPlatform.windows,
+    ]) {
+      for (final pick in [true, false]) {
+        testWidgets('on ${platform.name}, ${pick ? 'picking' : 'closing'} the '
+            'menu from an add row that was not focused leaves the keys where '
+            'they were', (tester) async {
+          debugDefaultTargetPlatformOverride = platform;
+          AppPlatform.debugTargetPlatformOverride = platform;
+          try {
+            await setUpTasks(tester, '$errands\n');
+            notes.create(body: 'Sprint notes\n☐ Plan the sprint');
+            await tasks.reconcileNow();
+            await pumpScreen(tester);
+            expect(addFocus.hasFocus, isFalse);
+            await tester.tap(find.byKey(const ValueKey('tasks-note-picker')));
+            await tester.pumpAndSettle();
+            if (pick) {
+              await tester.tap(find.text('Sprint notes').last);
+            } else {
+              await tester.tapAt(const Offset(8, 8));
+            }
+            await tester.pumpAndSettle();
+
+            expect(find.byType(PopupMenuItem<String>), findsNothing);
+            expect(addFocus.hasFocus, isFalse);
+            await settle(tester);
+          } finally {
+            debugDefaultTargetPlatformOverride = null;
+          }
+        });
+      }
+    }
+
     testWidgets('closing the menu without a pick also sends focus back to the '
         'title, and an empty title adds nothing', (tester) async {
       debugDefaultTargetPlatformOverride = TargetPlatform.linux;
