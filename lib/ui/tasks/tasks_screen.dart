@@ -1847,7 +1847,8 @@ class _AddRow extends StatelessWidget {
 
 /// Which note a new task goes into. Opens in one click, and once the menu is
 /// closed, by a pick or not, the keys are back in the title with the cursor
-/// where it was, so Enter adds and typing goes on.
+/// where it was (a desktop field would select all it holds as it takes focus,
+/// and the next key would replace it), so Enter adds and typing goes on.
 class _NotePicker extends StatelessWidget {
   const _NotePicker({
     required this.focus,
@@ -1972,8 +1973,6 @@ class _NotePicker extends StatelessWidget {
         if (choice != null) onChoose(choice.isEmpty ? null : choice);
         if (!context.mounted) return;
         focus.requestFocus();
-        // A desktop field selects all it holds as it takes focus, which
-        // the next key would replace.
         scheduleMicrotask(() {
           if (cursor.end <= controller.text.length) {
             controller.selection = cursor;
