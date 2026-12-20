@@ -8,8 +8,9 @@
 //
 // A plain address leaves an emoji written straight after it out of its pill,
 // an emoji inside one stays in it, and an emoji against a pill keeps a bare
-// gap from it, as a bracket keeps its own. Each theme is a screenshot in
-// build/screenshots.
+// gap from it, as a bracket keeps its own. A pill that wraps keeps its
+// start and icon on the row its address starts, inside the margins
+// (KAP-907). Each theme is a screenshot in build/screenshots.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/calc/engine.dart';
 import 'package:kapy_notes/calc/highlight.dart';
@@ -42,7 +43,10 @@ const _body =
     'Emoji tight \u{1F389}https://example.com\u{1F389} and '
     '<https://example.com>\u{1F525} done\n'
     'Inside https://example.com/\u{1F389}/x stays\n'
-    'See (https://example.com) and x (https://example.com) y';
+    'See (https://example.com) and x (https://example.com) y\n'
+    // Wrapped at a phone's width (KAP-907): bare at a line's start, and long.
+    'example.com on a line of its own\n'
+    'A long one https://example.com/a/very/long/path/that/wraps/on/a/phone end';
 
 void main() {
   offlineBinding();

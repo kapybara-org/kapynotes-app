@@ -50,6 +50,7 @@ NoteLayout _layout(NoteLines lines) => NoteLayout(
       row: null,
       inset: 0,
       hang: 0,
+      leads: const [],
       scrolls: null,
     );
   },
@@ -331,4 +332,111 @@ total''';
       expect(heights.total, moreOrLessEquals(whole.height, epsilon: 0.01));
     });
   }
+
+  group('a row set in for a pill (KAP-907)', () {
+    const style = TextStyle(fontFamily: 'FlutterTest', fontSize: 10);
+    const lead = 28.0;
+
+    InsetTextPainter painter(String text, List<int> leads, double width) =>
+        InsetTextPainter(
+          leads: leads,
+          lead: lead,
+          text: TextSpan(text: text, style: style),
+          textDirection: TextDirection.ltr,
+        )..layout(maxWidth: width);
+
+    List<Rect> boxes(TextPainter painter, String text) => [
+      for (var at = 0; at < text.length; at++)
+        for (final box in painter.getBoxesForSelection(
+          TextSelection(baseOffset: at, extentOffset: at + 1),
+        ))
+          box.toRect(),
+    ];
+
+    test('a row that starts at a lead is set in by it, and every row wraps '
+        'that much shorter', () {
+      const text = 'aaaa bbbb cccc dd';
+      final set = painter(text, [10], 100);
+      addTearDown(set.dispose);
+      // 72 wide, less the lead: "aaaa", "bbbb", then "cccc dd" set in.
+      final rows = set.computeLineMetrics();
+      expect(rows, hasLength(3));
+      expect(rows[2].left, lead);
+      expect(rows[0].left, 0);
+      final caret = set.getOffsetForCaret(
+        const TextPosition(offset: 10),
+        Rect.zero,
+      );
+      expect(caret.dx, lead);
+      expect(caret.dy, rows[2].baseline - rows[2].ascent);
+      final c = set.getBoxesForSelection(
+        const TextSelection(baseOffset: 10, extentOffset: 14),
+      );
+      expect(c.single.left, lead);
+      expect(c.single.right, lead + 40);
+      // Finding a place on the row set in is the caret's own way back.
+      expect(
+        set.getPositionForOffset(Offset(lead + 12, caret.dy + 5)).offset,
+        11,
+      );
+      for (final box in boxes(set, text)) {
+        expect(box.right, lessThanOrEqualTo(100));
+      }
+      expect(set.width, 100);
+    });
+
+    test('a lead the line starts at sets its first row in', () {
+      const text = 'cccc dd ee';
+      final set = painter(text, [0], 100);
+      addTearDown(set.dispose);
+      expect(set.computeLineMetrics().first.left, lead);
+      expect(
+        set.getOffsetForCaret(const TextPosition(offset: 0), Rect.zero).dx,
+        lead,
+      );
+    });
+
+    test('leads that start no row lay the line out as it is without them', () {
+      const text = 'aaaa cccc dd';
+      final plain = TextPainter(
+        text: const TextSpan(text: text, style: style),
+        textDirection: TextDirection.ltr,
+      )..layout(maxWidth: 200);
+      final set = painter(text, [5], 200);
+      addTearDown(plain.dispose);
+      addTearDown(set.dispose);
+      expect(boxes(set, text), boxes(plain, text));
+      expect(set.width, plain.width);
+      expect(set.height, plain.height);
+      expect(
+        set.computeLineMetrics().map((row) => (row.left, row.baseline)),
+        plain.computeLineMetrics().map((row) => (row.left, row.baseline)),
+      );
+    });
+
+    test('where setting a row in moves the lead off the start of its row, '
+        'the rows are settled once and stay in the column', () {
+      // 100 wide, "aaaaaaa bb" fills the first row and "cccc" starts the
+      // next. Set in, the rows are 72 wide: "aaaaaaa", then "bb cccc", where
+      // the address no longer starts a row and needs no room.
+      const text = 'aaaaaaa bb cccc';
+      final set = painter(text, [11], 100);
+      addTearDown(set.dispose);
+      final rows = set.computeLineMetrics();
+      expect(rows, hasLength(2));
+      expect(rows.map((row) => row.left), [0, 0]);
+      expect(
+        set.getOffsetForCaret(const TextPosition(offset: 11), Rect.zero).dx,
+        30,
+      );
+      final before = boxes(set, text);
+      for (final box in before) {
+        expect(box.right, lessThanOrEqualTo(100));
+      }
+      // The same again, however often it is laid out.
+      set.layout(maxWidth: 100);
+      expect(boxes(set, text), before);
+      expect(set.width, 100);
+    });
+  });
 }

@@ -10,9 +10,10 @@ import 'markdown_syntax.dart';
 import 'note_field.dart';
 import 'table_geometry.dart';
 
-/// A web address the page sets as a chip, from [start] to [end], and the
-/// room at the end of its last character that its pill leaves bare.
-typedef LinkChip = ({int start, int end, double clear});
+/// A web address the page sets as a chip, from [start] to [end], shown from
+/// [shown], past an `https://` it hides; and the room at the end of its last
+/// character that its pill leaves bare.
+typedef LinkChip = ({int start, int shown, int end, double clear});
 
 /// The colours [MarkdownBackdrop] draws with, taken from the theme once per
 /// build rather than looked up while painting.
@@ -319,34 +320,50 @@ class RenderMarkdownBackdrop extends RenderBox {
       if (!onScreen(chip.start, chip.end)) continue;
       final lineRects = _lineRects(
         field.boxesFor(
-          TextSelection(baseOffset: chip.start, extentOffset: chip.end),
+          TextSelection(baseOffset: chip.shown, extentOffset: chip.end),
         ),
         origin,
       );
+      // The pill starts, round and with its icon, in the room the field
+      // keeps before its address on the row the address starts. A row the
+      // address goes on to is cut square at its words, and so is a row it
+      // goes on from: nothing reaches past the margins.
       for (final rect in lineRects) {
-        final left = rect.left - EditorMetrics.linkChipLead;
+        final opens = identical(rect, lineRects.first);
+        final closes = identical(rect, lineRects.last);
+        const round = Radius.circular(_chipHeight / 2);
+        final left = opens ? rect.left - EditorMetrics.linkChipLead : rect.left;
         canvas.drawRRect(
-          RRect.fromLTRBR(
+          RRect.fromLTRBAndCorners(
             left,
             rect.center.dy - _chipHeight / 2,
             // The field already spaced the last character out by the trail,
             // and by the bare room after it; see `HighlightingController`.
-            identical(rect, lineRects.last)
-                ? rect.right - chip.clear
-                : rect.right + EditorMetrics.linkChipTrail,
+            closes ? rect.right - chip.clear : rect.right,
             rect.center.dy + _chipHeight / 2,
-            const Radius.circular(_chipHeight / 2),
+            topLeft: opens ? round : Radius.zero,
+            bottomLeft: opens ? round : Radius.zero,
+            topRight: closes ? round : Radius.zero,
+            bottomRight: closes ? round : Radius.zero,
           ),
           Paint()..color = colors.chip,
         );
-        _paintLink(
-          canvas,
-          Offset(left + 8, rect.center.dy - EditorMetrics.linkChipIcon / 2),
-        );
+        if (opens) {
+          _paintLink(
+            canvas,
+            Offset(left + 8, rect.center.dy - EditorMetrics.linkChipIcon / 2),
+          );
+        }
       }
     }
 
     final room = markerRoom;
+    // A web address first in an item has its pill's room spaced out after
+    // the marker too, past the words' place.
+    final lead = field.layout.scaler.scale(EditorMetrics.linkChipLead);
+    double wordsAt(int offset, List<TextBox> boxes) =>
+        boxes.last.toRect().shift(origin).right -
+        (chips.any((chip) => chip.shown == offset) ? lead : 0);
     // The app's own boxes stand in a room before the words the way a task's
     // does: their glyph and the space after it are spaced out to fill it.
     for (final checkbox in checkboxes) {
@@ -359,7 +376,7 @@ class RenderMarkdownBackdrop extends RenderBox {
       );
       if (boxes.isEmpty) continue;
       final row = boxes.first.toRect().shift(origin);
-      final words = boxes.last.toRect().shift(origin).right;
+      final words = wordsAt(checkbox.end + 1, boxes);
       _paintCheckbox(
         canvas,
         Rect.fromLTRB(words - room, row.top, words, row.bottom),
@@ -376,7 +393,7 @@ class RenderMarkdownBackdrop extends RenderBox {
         case MarkdownOrnamentKind.bullet:
           // In the column a task's box is drawn in: a room before the words,
           // which is where the bullet's own characters end.
-          final words = boxes.last.toRect().shift(origin).right;
+          final words = wordsAt(ornament.end, boxes);
           final row = boxes.first.toRect().shift(origin);
           _paintBullet(
             canvas,

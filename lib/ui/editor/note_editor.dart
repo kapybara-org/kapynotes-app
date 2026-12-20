@@ -5284,6 +5284,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
         row: span.row,
         inset: span.inset,
         hang: span.hang,
+        leads: span.leads,
         scrolls: span.scrolls,
       );
     }
@@ -5294,6 +5295,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
       row: EditorMetrics.page ? 22 : 44,
       inset: span.inset,
       hang: 0,
+      leads: const <int>[],
       scrolls: null,
     );
   }
