@@ -70,6 +70,8 @@
 # Either way the emulator is shut down and a fresh one booted, wiped, with
 # PHONE_EMULATOR_OPTIONS, as the step first booted it, at most
 # PHONE_EMULATOR_RESTARTS (2) times, and each restart goes in the job summary.
+# Before the first file, and each time it judges the emulator bad, the script
+# logs what holds the emulator's focus, its last ANRs and the runner's load.
 # A file whose app the run lost touch with while the emulator stayed online
 # (its VM Service refused, never answered or disappeared) gets adb restarted
 # instead. A VM Service that isn't answering is given up on within about a
@@ -315,12 +317,12 @@ emulator_bad() {
   local said most=${PHONE_EMULATOR_RESTARTS:-2} s=s
   said=$(emulator_said "$1")
   emulator_state
-  if (( status )); then
-    emulator_fail "$1" "$3 at $2_test.dart, after the run had already failed"
-  fi
   if (( restarts >= most )); then
     (( restarts == 1 )) && s=
     emulator_fail "$1" "$3 at $2_test.dart, after $restarts restart$s"
+  fi
+  if (( status )); then
+    emulator_fail "$1" "$3 at $2_test.dart, after the run had already failed"
   fi
   echo "::warning::$said at $2_test.dart: $3. Booting a fresh emulator (restart $(( restarts + 1 )) of $most)"
   echo "- $said at $2_test.dart: $3. A fresh emulator replaced it" >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
@@ -506,6 +508,7 @@ navbar() {
   sleep 3
 }
 
+if $android; then emulator_state; fi
 for test in "${tests[@]}"; do
   drive "$test"
 done
