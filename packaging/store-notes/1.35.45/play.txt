@@ -1,0 +1,5 @@
+Easier-to-read Tasks, and tidier long links.
+
+- The Tasks list stops above the tab bar and fades out there, so the bar is easier to read.
+- On the first day of a week, the day before today still says Yesterday.
+- A long web address that wraps keeps a small gap at each edge of its pill where it splits, and selecting it fills that gap.

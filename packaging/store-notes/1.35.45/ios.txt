@@ -1,0 +1,5 @@
+Kapy Notes 1.35.45
+
+- The Tasks list now stops above the tab bar and fades out there, as Notes does, so the bar is easier to read.
+- On the first day of a week, the day before today is still labelled Yesterday.
+- When a long web address wraps onto the next line, its pill keeps a small gap at each edge where it splits, and selecting it fills that gap.
