@@ -4526,13 +4526,14 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// Where Kapy AI's actions reach this page.
   late final KapyHost _kapyHost = _HomeKapyHost(this);
 
-  /// A note's title for the panel, or null for one it may not name: gone,
-  /// or hidden, since Hidden notes never reach Kapy AI.
+  /// A note's name for the panel, as its header and tab say it (KAP-902), or
+  /// null for one it may not name: gone, or hidden, since Hidden notes never
+  /// reach Kapy AI.
   ({String title, bool archived})? _kapyNoteOf(String id) {
     final note = widget.notes.byId(id);
     return note == null || note.isHidden || note.isTrashed
         ? null
-        : (title: note.title, archived: note.isArchived);
+        : (title: note.name, archived: note.isArchived);
   }
 
   /// The note on screen, which "This note" follows: none on the Tasks list,

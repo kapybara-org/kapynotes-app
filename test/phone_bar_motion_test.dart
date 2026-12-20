@@ -1,3 +1,6 @@
+import 'dart:math' as math;
+import 'dart:ui' show GestureSettings;
+
 import 'package:flutter/rendering.dart' show RenderBackdropFilter;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/core/platform.dart';
@@ -71,6 +74,9 @@ void main() {
     bool reduceMotion = false,
     bool canSwipe = true,
     Brightness brightness = Brightness.light,
+
+    /// The phone's own touch slop, as Android tells it: 8 on most phones.
+    double? slop,
   }) async {
     AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
     AppPlatform.debugAppleVersionOverride = iOS;
@@ -87,6 +93,9 @@ void main() {
     }
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
+    if (slop != null) {
+      tester.view.gestureSettings = GestureSettings(physicalTouchSlop: slop);
+    }
     addTearDown(tester.view.reset);
     final transparency = SystemTransparency();
     addTearDown(transparency.dispose);
@@ -115,7 +124,128 @@ void main() {
       )
       .transform;
 
+  /// A finger from [from], [across] sideways and up at [degrees] over [ms],
+  /// moving a step each [frame] ms, as a phone reports it.
+  Future<void> slanted(
+    WidgetTester tester,
+    Offset from,
+    double across,
+    double degrees,
+    int ms, {
+    int frame = 8,
+  }) async {
+    final by = Offset(
+      across,
+      -across.abs() * math.tan(degrees * math.pi / 180),
+    );
+    final steps = ms ~/ frame;
+    final step = Duration(milliseconds: frame);
+    var at = const Duration(seconds: 1);
+    final finger = await tester.createGesture();
+    await finger.down(from, timeStamp: at);
+    for (var i = 0; i < steps; i++) {
+      at += step;
+      await finger.moveBy(by / steps.toDouble(), timeStamp: at);
+      await tester.pump(step);
+    }
+    await finger.up(timeStamp: at);
+    await tester.pumpAndSettle();
+  }
+
   group('a swipe between the tabs', () {
+    for (final (phone, slop) in const [
+      ('an Android phone', 8.0),
+      ('an iPhone', null),
+    ]) {
+      testWidgets("on $phone, a thumb's swipe slanted 25° turns, ahead of "
+          "the list's scroll (KAP-903)", (tester) async {
+        final state = await pump(tester, slop: slop);
+        await slanted(tester, const Offset(300, 400), -160, 25, 240);
+        expect(state.chosen, [PhoneTab.tasks]);
+      });
+
+      testWidgets("on $phone, a quick thumb's swipe slanted 22°, whose first "
+          'move a frame on is past the slop both across and up, turns ahead '
+          "of the list's scroll (KAP-903)", (tester) async {
+        final state = await pump(tester, slop: slop);
+        await slanted(tester, const Offset(300, 400), -240, 22, 64, frame: 16);
+        expect(state.chosen, [PhoneTab.tasks]);
+      });
+
+      testWidgets('on $phone, a drag right along the bar carries the '
+          'selection with the finger to the next tab, and the pages turn to '
+          'match (KAP-903)', (tester) async {
+        final state = await pump(tester, slop: slop);
+        final from = tester.getCenter(selection).dx;
+        final finger = await tester.startGesture(
+          tester.getCenter(tabOf(PhoneTab.notes)),
+        );
+        for (var i = 0; i < 10; i++) {
+          await finger.moveBy(const Offset(5, 0));
+          await tester.pump(const Duration(milliseconds: 16));
+        }
+        expect(tester.getCenter(selection).dx, greaterThan(from + 20));
+        expect(
+          tester.getTopLeft(page(PhoneTab.notes)).dx,
+          lessThan(-20),
+          reason: 'the pages turn towards the next tab',
+        );
+        await finger.up();
+        await tester.pumpAndSettle();
+        expect(state.chosen, [PhoneTab.tasks]);
+      });
+
+      testWidgets('on $phone, a drag left along the bar goes back a tab '
+          '(KAP-903)', (tester) async {
+        final state = await pump(tester, slop: slop);
+        await tester.tap(tabOf(PhoneTab.tasks));
+        await tester.pumpAndSettle();
+        await slanted(
+          tester,
+          tester.getCenter(tabOf(PhoneTab.tasks)),
+          -50,
+          0,
+          240,
+        );
+        expect(state.chosen, [PhoneTab.tasks, PhoneTab.notes]);
+      });
+
+      testWidgets('on $phone, a swipe along the bar turns nothing where the '
+          'page may not turn (KAP-903)', (tester) async {
+        final state = await pump(tester, slop: slop, canSwipe: false);
+        await slanted(
+          tester,
+          tester.getCenter(tabOf(PhoneTab.notes)),
+          150,
+          0,
+          240,
+        );
+        expect(state.chosen, isEmpty);
+      });
+
+      testWidgets('on $phone, a flick of 30 pt turns (KAP-903)', (
+        tester,
+      ) async {
+        final state = await pump(tester, slop: slop);
+        await slanted(tester, const Offset(300, 400), -30, 0, 32);
+        expect(state.chosen, [PhoneTab.tasks]);
+      });
+
+      testWidgets('on $phone, a swipe steeper than 30° scrolls the list and '
+          'never turns', (tester) async {
+        final state = await pump(tester, slop: slop);
+        await slanted(tester, const Offset(300, 600), -160, 40, 240);
+        expect(state.chosen, isEmpty);
+        final list = tester.state<ScrollableState>(
+          find.descendant(
+            of: page(PhoneTab.notes),
+            matching: find.byType(Scrollable),
+          ),
+        );
+        expect(list.position.pixels, greaterThan(0));
+      });
+    }
+
     testWidgets('follows the finger, the selection with it, and turns once '
         'let go past a quarter', (tester) async {
       final phone = await pump(tester);
@@ -203,6 +333,43 @@ void main() {
       await tester.dragFrom(const Offset(300, 300), const Offset(-250, 0));
       await tester.pumpAndSettle();
       expect(phone.chosen, [PhoneTab.kapyAi]);
+    });
+
+    testWidgets('a long drag flicked back the way it came calls the turn '
+        'off', (tester) async {
+      final phone = await pump(tester);
+      final drag = await tester.startGesture(const Offset(300, 300));
+      var at = Duration.zero;
+      for (var i = 0; i < 20; i++) {
+        at += const Duration(milliseconds: 16);
+        await drag.moveBy(const Offset(-10, 0), timeStamp: at);
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      for (var i = 0; i < 3; i++) {
+        at += const Duration(milliseconds: 8);
+        await drag.moveBy(const Offset(30, 0), timeStamp: at);
+        await tester.pump(const Duration(milliseconds: 8));
+      }
+      await drag.up(timeStamp: at);
+      await tester.pumpAndSettle();
+      expect(phone.chosen, isEmpty);
+      expect(tester.getTopLeft(page(PhoneTab.notes)).dx, 0);
+    });
+
+    testWidgets('a tap on the bar while a turn settles takes over, and the '
+        "swipe's tab never comes after it", (tester) async {
+      final phone = await pump(tester);
+      final drag = await tester.startGesture(const Offset(300, 300));
+      await drag.moveBy(const Offset(-40, 0));
+      await drag.moveBy(const Offset(-110, 0));
+      await tester.pump();
+      await drag.up();
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(phone.chosen, isEmpty, reason: 'still settling');
+      await tester.tap(tabOf(PhoneTab.kapyAi));
+      await tester.pumpAndSettle();
+      expect(phone.chosen, [PhoneTab.kapyAi]);
+      expect(tester.getTopLeft(page(PhoneTab.kapyAi)).dx, 0);
     });
 
     testWidgets('a scroll up or down never turns, however it drifts', (

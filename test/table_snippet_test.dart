@@ -193,7 +193,8 @@ void main() {
       );
       expect(
         _listed(_fixture('excel/budget-range-mac')),
-        '**Item** · **Qty** · **Unit price** · **Total**',
+        // Its bold header cells read as their words (KAP-902).
+        'Item · Qty · Unit price · Total',
       );
       expect(
         _listed(_fixture('numbers/table-cells')),
@@ -208,7 +209,7 @@ void main() {
       );
       expect(
         _listed(_fixture('wikipedia/einstein-infobox-lead')),
-        '**Personal**',
+        'Personal',
         reason: 'the first words after the infobox, not the rule before them',
       );
     });

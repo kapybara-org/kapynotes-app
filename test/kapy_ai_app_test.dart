@@ -342,6 +342,27 @@ void main() {
       await tester.pump(const Duration(seconds: 5));
     });
 
+    // KAP-902: an untitled note's chip said "This note · New Note" while its
+    // header, tab and the list named it by its first line of words.
+    testWidgets("This note's chip names an untitled note as its header "
+        'does', (tester) async {
+      notes.create(body: 'New Note\n5 lakh rupees');
+      await _pump(tester);
+      await tester.tap(_button);
+      await tester.pumpAndSettle();
+      expect(find.text('This note · 5 lakh rupees'), findsOneWidget);
+      expect(find.text('This note · New Note'), findsNothing);
+    });
+
+    testWidgets("an empty untitled note's chip says New Note, as its header "
+        'does', (tester) async {
+      notes.create(body: 'New Note');
+      await _pump(tester);
+      await tester.tap(_button);
+      await tester.pumpAndSettle();
+      expect(find.text('This note · New Note'), findsOneWidget);
+    });
+
     testWidgets('the button opens and closes the panel beside the page, '
         'with no line under the composer about its keys', (tester) async {
       notes.create(body: 'Trip budget\n900 flights');

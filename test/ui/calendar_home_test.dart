@@ -416,6 +416,29 @@ void main() {
       expect(source.isOpen, isFalse);
     }, variant: onIPhone);
 
+    testWidgets('a swipe on the week strip turns the week, never the tab', (
+      tester,
+    ) async {
+      await phone(tester);
+      await tester.tap(key('bar-calendar'));
+      await tester.pumpAndSettle();
+      final week = key('phone-calendar-week');
+      expect(key('phone-calendar-day-2026-9-1'), findsOneWidget);
+
+      // Towards Tasks, the tab before Calendar.
+      await tester.fling(week, const Offset(240, 0), 1500);
+      await tester.pumpAndSettle();
+      expect(lit(tester), PhoneTab.calendar);
+      expect(key('phone-calendar-day-2026-8-25'), findsOneWidget);
+
+      await tester.fling(week, const Offset(-240, 0), 1500);
+      await tester.pumpAndSettle();
+      await tester.fling(week, const Offset(-240, 0), 1500);
+      await tester.pumpAndSettle();
+      expect(lit(tester), PhoneTab.calendar);
+      expect(key('phone-calendar-day-2026-9-8'), findsOneWidget);
+    }, variant: onIPhone);
+
     testWidgets('Calendar again goes back to today', (tester) async {
       await phone(tester);
       await tester.tap(key('bar-calendar'));

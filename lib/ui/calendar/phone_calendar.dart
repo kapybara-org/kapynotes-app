@@ -9,6 +9,7 @@ import '../../calendar/calendar_region.dart';
 import '../../calendar/calendar_source.dart';
 import '../../core/theme.dart';
 import '../notes_list.dart' show listCardEdge;
+import '../page_turn.dart' show SidewaysDragOwner;
 import '../sheet_grabber.dart';
 import '../sidebar.dart' show PhoneListTitle;
 import '../touch_sheet.dart';
@@ -582,7 +583,8 @@ class _DayCell extends StatelessWidget {
 }
 
 /// The week the shown day is in (P01): each day's short name and number,
-/// with dots for what's on it. A swipe goes a week back or on.
+/// with dots for what's on it. A swipe goes a week back or on, and keeps
+/// the phone's tabs from turning under it.
 class _WeekStrip extends StatelessWidget {
   const _WeekStrip({
     required this.week,
@@ -603,31 +605,34 @@ class _WeekStrip extends StatelessWidget {
   final ValueChanged<int> onSwipe;
 
   @override
-  Widget build(BuildContext context) => GestureDetector(
-    key: const ValueKey('phone-calendar-week'),
-    onHorizontalDragEnd: (drag) {
-      final speed = drag.primaryVelocity ?? 0;
-      if (speed.abs() < 200) return;
-      unawaited(HapticFeedback.selectionClick());
-      onSwipe(speed < 0 ? 1 : -1);
-    },
-    child: Padding(
-      padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
-      child: Row(
-        children: [
-          for (var i = 0; i < 7; i++)
-            if (DateTime(week.year, week.month, week.day + i) case final day)
-              Expanded(
-                child: _DayCell(
-                  day: day,
-                  weekday: shortWeekday(day),
-                  today: sameDay(day, today),
-                  picked: sameDay(day, picked),
-                  dots: List.filled(marks(day), null),
-                  onTap: () => onPick(day),
+  Widget build(BuildContext context) => MetaData(
+    metaData: SidewaysDragOwner.always,
+    child: GestureDetector(
+      key: const ValueKey('phone-calendar-week'),
+      onHorizontalDragEnd: (drag) {
+        final speed = drag.primaryVelocity ?? 0;
+        if (speed.abs() < 200) return;
+        unawaited(HapticFeedback.selectionClick());
+        onSwipe(speed < 0 ? 1 : -1);
+      },
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
+        child: Row(
+          children: [
+            for (var i = 0; i < 7; i++)
+              if (DateTime(week.year, week.month, week.day + i) case final day)
+                Expanded(
+                  child: _DayCell(
+                    day: day,
+                    weekday: shortWeekday(day),
+                    today: sameDay(day, today),
+                    picked: sameDay(day, picked),
+                    dots: List.filled(marks(day), null),
+                    onTap: () => onPick(day),
+                  ),
                 ),
-              ),
-        ],
+          ],
+        ),
       ),
     ),
   );

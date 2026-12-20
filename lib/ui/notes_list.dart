@@ -78,8 +78,8 @@ class NoteGlance {
     required this.media,
   });
 
-  /// The first line under the note's [Note.name], without a checkbox or
-  /// heading mark: under the title, or under the line that names a note
+  /// The first line under the note's [Note.name], without a checkbox,
+  /// heading mark or inline markdown ([noteSnippetWords]): under the title, or under the line that names a note
   /// still titled [Note.untitled]. A table's header row and its rule are
   /// never it, and a table's rows only when no words follow the table. A
   /// table with no words in its rows, and none after it, gives its header,
@@ -161,13 +161,15 @@ class NoteGlance {
     if (at != null) {
       final task = tasks.where((task) => task.start == atStart).firstOrNull;
       line = task == null
-          ? noteLineWords(
+          ? noteSnippetWords(
               lines[at].replaceAll(NoteAttachmentRef.placeholder, ''),
             )
-          : note.body
-                .substring(task.textStart, task.end)
-                .replaceAll(NoteAttachmentRef.placeholder, '')
-                .trim();
+          : withoutInlineMarks(
+              note.body
+                  .substring(task.textStart, task.end)
+                  .replaceAll(NoteAttachmentRef.placeholder, '')
+                  .trim(),
+            );
     }
     // Code is shown as written, and works nothing out in the note either.
     final answer = at == null || engine == null || row || code

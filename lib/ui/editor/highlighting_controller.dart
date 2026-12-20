@@ -12,6 +12,7 @@ import '../../data/note.dart' show Note;
 import '../../data/note_format.dart';
 import 'code_highlighting.dart';
 import 'editor_formatting.dart';
+import 'markdown_backdrop.dart' show LinkChip;
 import 'markdown_editing.dart';
 import 'markdown_syntax.dart';
 import 'note_math.dart';
@@ -361,10 +362,21 @@ class HighlightingController extends TextEditingController {
     // are calculations, and a bullet or a line of code is not one.
     final view = markdown.calculatorText;
     _cachedWebLinks = _linkFinder.find(view);
+    _cachedLinks = markdown.linksWith(_cachedWebLinks);
     _cachedWebSpans = {
       for (final link in _cachedWebLinks) (link.start, link.end),
+      // An address written out in angle brackets keeps an emoji at its end,
+      // which a bare one leaves out (KAP-906). It is a chip all the same.
+      for (final link in _cachedLinks)
+        if (link.uri.isScheme('http') || link.uri.isScheme('https'))
+          if (findNoteLinks(
+                view.substring(link.start, link.end),
+                keepTrailingEmoji: true,
+              )
+              case [final whole]
+              when whole.start == 0 && whole.end == link.end - link.start)
+            (link.start, link.end),
     };
-    _cachedLinks = markdown.linksWith(_cachedWebLinks);
     final spans = <HighlightSpan>[];
     var line = 0;
     var lineEnd = view.indexOf('\n');
@@ -465,6 +477,12 @@ class HighlightingController extends TextEditingController {
         hang: forced == null
             ? markdownLinePrefix(text, start).contentStart - start
             : 0,
+        leads: forced?.block != null
+            ? const <int>[]
+            : [
+                for (final at in styling.leads)
+                  if (at >= start && at < end) at - start,
+              ],
         scrolls: forced?.block,
       );
     };
@@ -512,9 +530,31 @@ class HighlightingController extends TextEditingController {
       ..._pageStretches(source, boxes, links, base, scaler),
       ..._codeChipStretches(source, analysis, scaler),
     ]..sort((a, b) => a.start.compareTo(b.start));
-    // A pill straight after a list's number reaches into room it has.
+    // A pill's room straight after a list's number or a quote's marker is
+    // spaced out past the room the marker has, so that it covers neither.
+    final bare = _shownWhole(source, links).toList();
+    final leads = {
+      for (final link in bare)
+        if (source[link.start - 1] != '\n')
+          _characterAt(source, link.start - 1),
+    };
     for (var i = stretches.length - 1; i > 0; i--) {
-      if (stretches[i].start < stretches[i - 1].end) stretches.removeAt(i);
+      final stretch = stretches[i];
+      final under = stretches[i - 1];
+      if (stretch.start >= under.end) continue;
+      stretches.removeAt(i);
+      if (!leads.contains(stretch.start) || stretch.end > under.end) continue;
+      stretches.replaceRange(i - 1, i, [
+        if (under.start < stretch.start)
+          (start: under.start, end: stretch.start, spacing: under.spacing),
+        (
+          start: stretch.start,
+          end: stretch.end,
+          spacing: under.spacing + stretch.spacing,
+        ),
+        if (stretch.end < under.end)
+          (start: stretch.end, end: under.end, spacing: under.spacing),
+      ]);
     }
     final copies = <String, int>{};
     return _styled = (
@@ -528,6 +568,8 @@ class HighlightingController extends TextEditingController {
       composing: composing,
       checked: _checkedTextRanges(source),
       boxGlyphs: {for (final box in boxes) box.start},
+      joins: _schemeJoins(source),
+      leads: [for (final link in bare) link.start],
       spans: _Sorted(spansFor(source), (span) => (span.start, span.end)),
       links: _Sorted(links, (link) => (link.start, link.end)),
       markdown: _Sorted(analysis.spans, (span) => (span.start, span.end)),
@@ -1008,7 +1050,11 @@ class HighlightingController extends TextEditingController {
       final words = source.substring(start, end);
       children.add(
         TextSpan(
-          text: formula == null ? words : words.replaceAll(_lineEnd, ' '),
+          text: styling.joins.contains(start)
+              ? '\u2060'
+              : formula == null
+              ? words
+              : words.replaceAll(_lineEnd, ' '),
           style: segmentStyle,
         ),
       );
@@ -1024,6 +1070,15 @@ class HighlightingController extends TextEditingController {
     final end = source.indexOf('\n', from);
     return end < 0 ? source.length : end;
   }
+
+  /// Where the character whose last code unit is at [offset] starts: an
+  /// emoji's two units stay in one run, since half of one is not text.
+  static int _characterAt(String source, int offset) =>
+      offset > 0 &&
+          source.codeUnitAt(offset) & 0xFC00 == 0xDC00 &&
+          source.codeUnitAt(offset - 1) & 0xFC00 == 0xD800
+      ? offset - 1
+      : offset;
 
   /// Whether [link] is a web address written out, which the page sets as a
   /// chip. A markdown link's words stay words.
@@ -1064,24 +1119,93 @@ class HighlightingController extends TextEditingController {
     final titleEnd = _lineEndAt(source, 0);
     return [
       for (final link in linksFor(source))
-        if (link.start >= titleEnd &&
-            _chipLink(link) &&
-            (selection.end < link.start || selection.start > link.end))
-          if (_scheme.firstMatch(source.substring(link.start, link.end))
-              case final scheme?)
-            TextRange(start: link.start, end: link.start + scheme.end),
+        if (link.start >= titleEnd && _chipLink(link))
+          ?_hiddenScheme(source, link),
     ];
+  }
+
+  /// The `https://` of the chip [link] while the caret is not in it.
+  TextRange? _hiddenScheme(String source, NoteLink link) {
+    if (selection.end >= link.start && selection.start <= link.end) {
+      return null;
+    }
+    final scheme = _scheme.firstMatch(source.substring(link.start, link.end));
+    return scheme == null
+        ? null
+        : TextRange(start: link.start, end: link.start + scheme.end);
+  }
+
+  /// The chips among [links] shown from their first letter: written bare,
+  /// or with the caret in them. Their pill's room is spaced out after the
+  /// character before them, so a row that starts with one is set in for it
+  /// (KAP-907).
+  Iterable<NoteLink> _shownWhole(String source, List<NoteLink> links) {
+    final titleEnd = _lineEndAt(source, 0);
+    return links.where(
+      (link) =>
+          link.start > titleEnd &&
+          _chipLink(link) &&
+          _hiddenScheme(source, link) == null,
+    );
+  }
+
+  /// The last slash of each hidden `https://`, which the field draws as a
+  /// word joiner: a row may break after a slash, and one there would leave
+  /// the pill's start, spaced out after it, on the row before its address.
+  Set<int> _schemeJoins(String source) {
+    final titleEnd = _lineEndAt(source, 0);
+    return {
+      for (final link in linksFor(source))
+        if (link.start > titleEnd && _chipLink(link))
+          if (_hiddenScheme(source, link) case final scheme?) scheme.end - 1,
+    };
   }
 
   /// The web addresses in [source] the page sets as chips: all but those in
   /// the title, which stay in the title's face.
-  List<TextRange> linkChips(String source) {
+  List<LinkChip> linkChips(String source) {
     final titleEnd = _lineEndAt(source, 0);
     return [
       for (final link in linksFor(source))
         if (link.start >= titleEnd && _chipLink(link))
-          TextRange(start: link.start, end: link.end),
+          (
+            start: link.start,
+            shown: _hiddenScheme(source, link)?.end ?? link.start,
+            end: link.end,
+            clear: _emojiAfter(source, link)
+                ? EditorMetrics.linkChipEmojiGap
+                : 0,
+          ),
     ];
+  }
+
+  /// Whether an emoji is written straight before [link], or before the `<`
+  /// it is written in. Its pill keeps a bare gap from one, which a letter or
+  /// bracket keeps of its own.
+  static bool _emojiBefore(String source, NoteLink link) {
+    var at = link.start;
+    if (at > 0 &&
+        source[at - 1] == '<' &&
+        link.end < source.length &&
+        source[link.end] == '>') {
+      at--;
+    }
+    final before = CharacterRange.at(source, at);
+    return before.moveBack() && isEmoji(before.current);
+  }
+
+  /// Whether an emoji is written straight after [link], or after the `>`
+  /// it is written in.
+  static bool _emojiAfter(String source, NoteLink link) {
+    var at = link.end;
+    if (at < source.length &&
+        source[at] == '>' &&
+        link.start > 0 &&
+        source[link.start - 1] == '<') {
+      at++;
+    }
+    final after = CharacterRange.at(source, at);
+    return after.moveNext() && isEmoji(after.current);
   }
 
   String? _boxesFor;
@@ -1118,7 +1242,12 @@ class HighlightingController extends TextEditingController {
 
   /// The page's room: a checkbox's glyph spaced out so that it and the space
   /// after it take a box and its gap, unpainted for the box drawn there, and
-  /// the space before a link chip widened by the chip's reach.
+  /// a link chip's room: the last slash of its hidden `https://`, or else
+  /// the character before it, spaced out by the pill's reach, and its last
+  /// character by the pill's trail, so the pill covers neither what comes
+  /// before it nor what comes after. The slash keeps the reach on the row
+  /// its address starts (KAP-907). An emoji against the pill gets a bare
+  /// gap on top, past the reach or trail.
   List<_Stretch> _pageStretches(
     String source,
     List<MarkdownOrnament> boxes,
@@ -1128,6 +1257,8 @@ class HighlightingController extends TextEditingController {
   ) {
     final room = markdownMarkerRoom(base, scaler);
     final reach = scaler.scale(EditorMetrics.linkChipLead);
+    final trail = scaler.scale(EditorMetrics.linkChipTrail);
+    final titleEnd = _lineEndAt(source, 0);
     double advance(int start, int end) =>
         _advance(source.substring(start, end), base, scaler);
     return [
@@ -1140,8 +1271,37 @@ class HighlightingController extends TextEditingController {
               (box.start == 0 || source[box.start - 1] == '\n' ? 1.5 : 1),
         ),
       for (final link in links)
-        if (_chipLink(link) && link.start > 0 && source[link.start - 1] == ' ')
-          (start: link.start - 1, end: link.start, spacing: reach),
+        if (_chipLink(link) && link.start > titleEnd) ...[
+          if (_hiddenScheme(source, link) case final scheme?)
+            (
+              start: scheme.end - 1,
+              end: scheme.end,
+              spacing:
+                  reach +
+                  (_emojiBefore(source, link)
+                      ? EditorMetrics.linkChipEmojiGap
+                      : 0),
+            )
+          else if (source[link.start - 1] != '\n')
+            (
+              start: _characterAt(source, link.start - 1),
+              end: link.start,
+              spacing:
+                  reach +
+                  (_emojiBefore(source, link)
+                      ? EditorMetrics.linkChipEmojiGap
+                      : 0),
+            ),
+          (
+            start: _characterAt(source, link.end - 1),
+            end: link.end,
+            spacing:
+                trail +
+                (_emojiAfter(source, link)
+                    ? EditorMetrics.linkChipEmojiGap
+                    : 0),
+          ),
+        ],
     ];
   }
 
@@ -1160,8 +1320,16 @@ class HighlightingController extends TextEditingController {
         if (chip.kind == MarkdownOrnamentKind.codeSpan &&
             chip.end > chip.start) ...[
           if (chip.start >= 2 && source[chip.start - 2] != '\n')
-            (start: chip.start - 2, end: chip.start - 1, spacing: reach),
-          (start: chip.end - 1, end: chip.end, spacing: reach),
+            (
+              start: _characterAt(source, chip.start - 2),
+              end: chip.start - 1,
+              spacing: reach,
+            ),
+          (
+            start: _characterAt(source, chip.end - 1),
+            end: chip.end,
+            spacing: reach,
+          ),
         ],
     ];
   }
@@ -1713,6 +1881,14 @@ typedef _Styling = ({
   TextRange? composing,
   List<TextRange> checked,
   Set<int> boxGlyphs,
+
+  /// Hidden characters drawn as a word joiner: see
+  /// [HighlightingController._schemeJoins].
+  Set<int> joins,
+
+  /// Where each address set as a chip and shown from its first letter
+  /// starts, in order: see [LineSpan.leads].
+  List<int> leads,
   _Sorted<HighlightSpan> spans,
   _Sorted<NoteLink> links,
   _Sorted<MarkdownSpan> markdown,

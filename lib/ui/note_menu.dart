@@ -41,7 +41,9 @@ class NoteMenuActions {
     this.deleteCannotUndo = false,
   });
 
-  /// Select, on a phone's list: starts picking with this note.
+  /// Select: starts picking with this note alone, the toolbar for picked
+  /// notes over the list, as a ⌘- or Ctrl-click on a row starts it on a
+  /// desktop (KAP-902).
   final VoidCallback? onSelect;
   final VoidCallback? onOpenInNewTab;
   final VoidCallback? onOpenToSide;
@@ -83,11 +85,16 @@ List<List<KapyMenuAction>> noteMenuGroups(
       : null;
   return [
     [
-      if (AppPlatform.isMobile && actions.onSelect != null)
-        const KapyMenuAction(
+      if (actions.onSelect != null)
+        KapyMenuAction(
           value: 'select',
           label: 'Select',
           icon: KapyIcons.checklistRounded,
+          hint: AppPlatform.hasPointer
+              ? AppPlatform.isMacOS
+                    ? '⌘ click'
+                    : 'Ctrl+Click'
+              : null,
         ),
       if (actions.onOpenInNewTab != null)
         KapyMenuAction(
