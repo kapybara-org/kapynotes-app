@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart'
+    show debugDefaultTargetPlatformOverride;
 import 'package:flutter/gestures.dart' show kSecondaryButton;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -10,7 +12,9 @@ import 'package:kapy_notes/ui/calendar/phone_calendar.dart';
 import 'package:kapy_notes/ui/chrome_capsule.dart'
     show ChromeCapsule, FirstFit, RenderFirstFit;
 import 'package:kapy_notes/ui/kapy_ai/kapy_ai_panel.dart';
+import 'package:kapy_notes/ui/calendar/calendar_day.dart' show CalendarDay;
 import 'package:kapy_notes/ui/note_tabs.dart' show NoteTabRow;
+import 'package:kapy_notes/ui/sidebar.dart' show FadingFoot;
 import 'package:kapy_notes/ui/spaces_rail.dart' show PhoneSpaces, PhoneTab;
 import 'package:material_ui/material_ui.dart';
 
@@ -371,13 +375,16 @@ void main() {
   }, variant: onMac);
 
   group('on a phone', () {
-    Future<CalendarSource> phone(WidgetTester tester) async {
+    Future<CalendarSource> phone(
+      WidgetTester tester, {
+      TargetPlatform platform = TargetPlatform.iOS,
+    }) async {
       final source = await boardSource(tester);
       await pumpForGolden(
         tester,
         size: const Size(393, 852),
         brightness: Brightness.dark,
-        platform: TargetPlatform.iOS,
+        platform: platform,
         withNote: false,
         withTasks: true,
         calendars: source,
@@ -438,6 +445,29 @@ void main() {
       expect(lit(tester), PhoneTab.calendar);
       expect(key('phone-calendar-day-2026-9-8'), findsOneWidget);
     }, variant: onIPhone);
+
+    // KAP-913: the day ran on under the bar and showed through its glass,
+    // as Tasks' list did before KAP-904.
+    testWidgets(
+      "Calendar's day stops at the bar's top and fades out there, "
+      "as Notes' and Tasks' lists do",
+      (tester) async {
+        await phone(tester, platform: debugDefaultTargetPlatformOverride!);
+        await tester.tap(key('bar-calendar'));
+        await tester.pumpAndSettle();
+        final barTop = tester.getTopLeft(key('phone-bar')).dy;
+        final day = find.byType(CalendarDay);
+        expect(tester.getBottomLeft(day).dy, barTop);
+        expect(
+          find.ancestor(of: day, matching: find.byType(FadingFoot)),
+          findsOneWidget,
+        );
+      },
+      variant: const TargetPlatformVariant({
+        TargetPlatform.iOS,
+        TargetPlatform.android,
+      }),
+    );
 
     testWidgets('Calendar again goes back to today', (tester) async {
       await phone(tester);
