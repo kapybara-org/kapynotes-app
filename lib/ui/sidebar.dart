@@ -2527,12 +2527,26 @@ extension on Sidebar {
   }
 
   /// [list] fading out at the foot of the list beside the rail.
-  Widget _fading(BuildContext context, Widget list) {
-    final palette = context.palette;
-    final ground = palette.sidebarColor;
+  Widget _fading(BuildContext context, Widget list) => FadingFoot(
+    child: phone ? _PullToFind(onPulled: onSearch, child: list) : list,
+  );
+}
+
+/// [child], a list, fading into the page's colour over its last 64 points,
+/// so its rows run out softly where it ends: beside the rail, and on a
+/// phone just over the bar, which then floats over the page alone.
+class FadingFoot extends StatelessWidget {
+  const FadingFoot({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final ground = context.palette.sidebarColor;
     return Stack(
+      fit: StackFit.passthrough,
       children: [
-        if (phone) _PullToFind(onPulled: onSearch, child: list) else list,
+        child,
         Positioned(
           left: 0,
           right: 0,

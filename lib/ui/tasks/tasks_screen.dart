@@ -18,7 +18,8 @@ import '../context_menu.dart';
 import '../editor/editor_context_menu.dart';
 import '../editor/note_editor.dart' show NoteEditorState;
 import '../kapy_ai/kapy_ai_panel.dart' show KapyAiDock;
-import '../sidebar.dart' show PhoneFiltersButton, SidebarSearchField;
+import '../sidebar.dart'
+    show FadingFoot, PhoneFiltersButton, SidebarSearchField;
 import '../note_day_scope.dart';
 import '../notes_grouping.dart' show dayShown;
 import '../page_turn.dart';
@@ -681,7 +682,7 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
                 ? constraints.maxWidth - 42
                 : math.min(680.0, constraints.maxWidth - 48),
           );
-          final scroll = SingleChildScrollView(
+          final list = SingleChildScrollView(
             controller: widget.scrollController,
             padding: EdgeInsets.only(
               top: phone ? 0 : 20,
@@ -714,6 +715,16 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
               ],
             ),
           );
+          // A phone's list stops at the bar's top and fades out there, as
+          // Notes' does, so the bar floats over the page alone.
+          final scroll = phone && !widget.sheet
+              ? SafeArea(
+                  top: false,
+                  left: false,
+                  right: false,
+                  child: FadingFoot(child: list),
+                )
+              : list;
           if (!_blank(board)) return scroll;
           return Stack(
             fit: StackFit.expand,
