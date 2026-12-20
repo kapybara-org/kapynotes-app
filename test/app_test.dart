@@ -10339,10 +10339,10 @@ void main() {
           "and fades out there, as Notes' does, so no row runs under the "
           'bar', (tester) async {
         AppPlatform.debugTargetPlatformOverride = platform;
-        AppPlatform.debugIOSVersionOverride = ios;
+        AppPlatform.debugAppleVersionOverride = ios;
         addTearDown(() {
           AppPlatform.debugTargetPlatformOverride = null;
-          AppPlatform.debugIOSVersionOverride = null;
+          AppPlatform.debugAppleVersionOverride = null;
         });
         await pumpWithWaiting(tester, size: const Size(393, 852));
         await showNotesList(tester);
