@@ -1790,6 +1790,7 @@ class _AddRow extends StatelessWidget {
             ),
           ];
           final picker = _NotePicker(
+            focus: focus,
             target: target,
             labelOf: labelOf,
             choices: choices,
@@ -1843,10 +1844,11 @@ class _AddRow extends StatelessWidget {
   }
 }
 
-/// Which note a new task goes into. Opens in one click and leaves the field
-/// as it was.
+/// Which note a new task goes into. Opens in one click, and once the menu is
+/// closed, by a pick or not, the keys are back in the title so Enter adds.
 class _NotePicker extends StatelessWidget {
   const _NotePicker({
+    required this.focus,
     required this.target,
     required this.labelOf,
     required this.choices,
@@ -1857,6 +1859,7 @@ class _NotePicker extends StatelessWidget {
   });
 
   final Note? target;
+  final FocusNode focus;
   final String Function(Note note) labelOf;
   final List<Note> choices;
   final ValueChanged<String?> onChoose;
@@ -1960,6 +1963,7 @@ class _NotePicker extends StatelessWidget {
         ],
       ).then((choice) {
         if (choice != null) onChoose(choice.isEmpty ? null : choice);
+        if (context.mounted) focus.requestFocus();
       }),
     );
   }

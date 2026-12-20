@@ -1526,6 +1526,91 @@ void main() {
     });
   });
 
+  group('picking a note in the add row (KAP-912)', () {
+    Future<void> openPicker(WidgetTester tester, {required bool phone}) async {
+      await setUpTasks(tester, '$errands\n');
+      notes.create(body: 'Sprint notes\n☐ Plan the sprint');
+      await tasks.reconcileNow();
+      await pumpScreen(tester, phone: phone);
+      addFocus.requestFocus();
+      await tester.pump();
+      await tester.pump();
+      if (tester.any(find.byKey(const ValueKey('tasks-add-field')))) {
+        await tester.enterText(
+          find.byKey(const ValueKey('tasks-add-field')),
+          'Task from test',
+        );
+      }
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('tasks-note-picker')));
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> submit(WidgetTester tester) async {
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+      await tester.pumpAndSettle();
+    }
+
+    for (final platform in [
+      TargetPlatform.linux,
+      TargetPlatform.macOS,
+      TargetPlatform.windows,
+      TargetPlatform.iOS,
+      TargetPlatform.android,
+    ]) {
+      final phone =
+          platform == TargetPlatform.iOS || platform == TargetPlatform.android;
+      testWidgets('on ${platform.name}${phone ? ' (phone)' : ''}, a picked '
+          'note sends focus back to the title, and Enter adds the task to '
+          'it', (tester) async {
+        debugDefaultTargetPlatformOverride = platform;
+        AppPlatform.debugTargetPlatformOverride = platform;
+        try {
+          await openPicker(tester, phone: phone);
+          await tester.tap(find.text('Sprint notes').last);
+          await tester.pumpAndSettle();
+
+          expect(find.byType(PopupMenuItem<String>), findsNothing);
+          expect(addFocus.hasPrimaryFocus, isTrue);
+          await submit(tester);
+          final added = tasks.read().open.where(
+            (item) => item.words == 'Task from test',
+          );
+          expect(added.length, 1);
+          expect(added.single.note.title, 'Sprint notes');
+          await settle(tester);
+        } finally {
+          debugDefaultTargetPlatformOverride = null;
+        }
+      });
+    }
+
+    testWidgets('closing the menu without a pick also sends focus back to the '
+        'title, and an empty title adds nothing', (tester) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.linux;
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.linux;
+      try {
+        await openPicker(tester, phone: false);
+        final before = tasks.read().open.length;
+        await tester.enterText(
+          find.byKey(const ValueKey('tasks-add-field')),
+          '',
+        );
+        await tester.tapAt(const Offset(8, 8));
+        await tester.pumpAndSettle();
+
+        expect(find.byType(PopupMenuItem<String>), findsNothing);
+        expect(addFocus.hasPrimaryFocus, isTrue);
+        await submit(tester);
+        expect(tasks.read().open.length, before);
+        await settle(tester);
+      } finally {
+        debugDefaultTargetPlatformOverride = null;
+      }
+    });
+  });
+
   testWidgets('the add row adds at the end and keeps the field for the next '
       'one; a new row in sight shows where it went by its wash alone, so '
       'nothing moves; Escape leaves it', (tester) async {
