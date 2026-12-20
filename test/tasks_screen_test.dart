@@ -1745,6 +1745,62 @@ void main() {
       TargetPlatform.linux,
       TargetPlatform.macOS,
       TargetPlatform.windows,
+      TargetPlatform.iOS,
+      TargetPlatform.android,
+    ]) {
+      final phone =
+          platform == TargetPlatform.iOS || platform == TargetPlatform.android;
+      testWidgets('on ${platform.name}${phone ? ' (phone)' : ''}, a note '
+          'picked while the description has the keys gives them back to the '
+          'description, its cursor where it was (KAP-914)', (tester) async {
+        debugDefaultTargetPlatformOverride = platform;
+        AppPlatform.debugTargetPlatformOverride = platform;
+        try {
+          await setUpTasks(tester, '$errands\n');
+          notes.create(body: 'Sprint notes\n☐ Plan the sprint');
+          await tasks.reconcileNow();
+          await pumpScreen(tester, phone: phone);
+          addFocus.requestFocus();
+          await tester.pump();
+          await tester.pump();
+          await tester.enterText(
+            find.byKey(const ValueKey('tasks-add-field')),
+            'Task from test',
+          );
+          final described = find.byKey(const ValueKey('tasks-add-description'));
+          await tester.tap(described);
+          await tester.pump();
+          await tester.enterText(described, 'Bring the slides');
+          final field = tester.widget<TextField>(described);
+          field.controller!.selection = const TextSelection.collapsed(
+            offset: 5,
+          );
+          await tester.pump();
+          expect(field.focusNode!.hasPrimaryFocus, isTrue);
+
+          await tester.tap(find.byKey(const ValueKey('tasks-note-picker')));
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('Sprint notes').last);
+          await tester.pumpAndSettle();
+
+          expect(find.byType(PopupMenuItem<String>), findsNothing);
+          expect(field.focusNode!.hasPrimaryFocus, isTrue);
+          expect(addFocus.hasFocus, isFalse);
+          expect(
+            field.controller!.selection,
+            const TextSelection.collapsed(offset: 5),
+          );
+          await settle(tester);
+        } finally {
+          debugDefaultTargetPlatformOverride = null;
+        }
+      });
+    }
+
+    for (final platform in [
+      TargetPlatform.linux,
+      TargetPlatform.macOS,
+      TargetPlatform.windows,
     ]) {
       for (final pick in [true, false]) {
         testWidgets('on ${platform.name}, ${pick ? 'picking' : 'closing'} the '

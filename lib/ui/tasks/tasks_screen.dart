@@ -2132,8 +2132,7 @@ class _Composer extends StatelessWidget {
       ),
     );
     Widget picker(double maxWidth) => _NotePicker(
-      focus: focus,
-      controller: controller,
+      fields: [(focus, controller), (descriptionFocus, description)],
       target: target,
       labelOf: labelOf,
       choices: choices,
@@ -2507,13 +2506,13 @@ Future<String?> pickTaskNote(
 }
 
 /// Which note a new task goes into. Opens in one click, and once the menu is
-/// closed, by a pick or not, the keys are back in the title if it had them,
-/// with the cursor where it was (a desktop field would select all it holds as it takes focus,
-/// and the next key would replace it), so Enter adds and typing goes on.
+/// closed, by a pick or not, the keys are back in whichever of [fields] had
+/// them, with the cursor where it was (a desktop field would select all it
+/// holds as it takes focus, and the next key would replace it), so Enter
+/// adds and typing goes on.
 class _NotePicker extends StatefulWidget {
   const _NotePicker({
-    required this.focus,
-    required this.controller,
+    required this.fields,
     required this.target,
     required this.labelOf,
     required this.choices,
@@ -2528,8 +2527,9 @@ class _NotePicker extends StatefulWidget {
   final ValueChanged<bool>? onPicking;
 
   final Note? target;
-  final FocusNode focus;
-  final TextEditingController controller;
+
+  /// The add row's fields, the title first and then the description.
+  final List<(FocusNode, TextEditingController)> fields;
   final String Function(Note note) labelOf;
   final List<Note> choices;
   final ValueChanged<String?> onChoose;
@@ -2546,9 +2546,17 @@ class _NotePicker extends StatefulWidget {
 }
 
 class _NotePickerState extends State<_NotePicker> {
-  /// Whether the title held focus as the pointer went down on the chip, which
+  /// The field that held focus as the pointer went down on the chip, which
   /// on a desktop already took it away by the time the menu opens.
-  bool? _hadFocus;
+  (FocusNode, TextEditingController)? _held;
+  bool _pressed = false;
+
+  (FocusNode, TextEditingController)? _focused() {
+    for (final field in widget.fields) {
+      if (field.$1.hasFocus) return field;
+    }
+    return null;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -2558,7 +2566,10 @@ class _NotePickerState extends State<_NotePicker> {
     return Tooltip(
       message: 'Add to a note',
       child: Listener(
-        onPointerDown: (_) => _hadFocus = widget.focus.hasFocus,
+        onPointerDown: (_) {
+          _pressed = true;
+          _held = _focused();
+        },
         child: InkWell(
           key: const ValueKey('tasks-note-picker'),
           canRequestFocus: false,
@@ -2621,11 +2632,14 @@ class _NotePickerState extends State<_NotePicker> {
   }
 
   void _open(BuildContext context) {
-    final hadFocus = _hadFocus ?? widget.focus.hasFocus;
-    _hadFocus = null;
-    final cursor = widget.controller.selection.isValid
-        ? widget.controller.selection
-        : TextSelection.collapsed(offset: widget.controller.text.length);
+    final held = _pressed ? _held : _focused();
+    _pressed = false;
+    _held = null;
+    final cursor = held == null
+        ? null
+        : held.$2.selection.isValid
+        ? held.$2.selection
+        : TextSelection.collapsed(offset: held.$2.text.length);
     widget.onPicking?.call(true);
     unawaited(
       pickTaskNote(
@@ -2635,11 +2649,12 @@ class _NotePickerState extends State<_NotePicker> {
       ).then((choice) {
         widget.onPicking?.call(false);
         if (choice != null) widget.onChoose(choice.isEmpty ? null : choice);
-        if (!mounted || !hadFocus) return;
-        widget.focus.requestFocus();
+        if (!mounted || held == null || cursor == null) return;
+        final (focus, controller) = held;
+        focus.requestFocus();
         scheduleMicrotask(() {
-          if (cursor.end <= widget.controller.text.length) {
-            widget.controller.selection = cursor;
+          if (cursor.end <= controller.text.length) {
+            controller.selection = cursor;
           }
         });
       }),
