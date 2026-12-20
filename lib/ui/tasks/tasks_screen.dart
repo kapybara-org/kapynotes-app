@@ -203,12 +203,12 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
     widget.controller.sheetRequest.addListener(_takeSheetRequest);
     _search.addListener(_focusChanged);
     FocusManager.instance.addListener(_typingChanged);
-    _typing = _typingNow();
     _followFilter();
     // An ask made before this screen existed — a menu bar click while the app
     // was showing Notes — is waiting for its first listener.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
+      _typingChanged();
       _takeSheetRequest();
       // Once the frame's own focus moves have landed (the page it replaced
       // letting go, New task's add row), the pair's keys work at once.
