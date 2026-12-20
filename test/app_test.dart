@@ -14348,19 +14348,15 @@ void main() {
               ),
             );
             expect(pinned.didExceedMaxLines, isFalse, reason: 'Pinned');
-            // Today's and Yesterday's headings are the rail's, as every day
-            // of this week is. The week starts on Sunday, so on a Sunday
-            // Yesterday is last week's and only Today has a lead.
+            // Today's and Yesterday's headings are the rail's, on every
+            // weekday, a Sunday included.
             final list = find
                 .ancestor(
                   of: find.byType(RecapDayTitle).first,
                   matching: find.byType(Scrollable),
                 )
                 .first;
-            for (final label in [
-              'Today',
-              if (today.weekday != DateTime.sunday) 'Yesterday',
-            ]) {
+            for (final label in ['Today', 'Yesterday']) {
               final title = find.ancestor(
                 of: find.text(label),
                 matching: find.byType(RecapDayTitle),
@@ -17472,16 +17468,8 @@ void main() {
         final yesterday = inDays(-1);
         days.setDay(standup.id, yesterday);
         await tester.pumpAndSettle();
-        // On the first day of a week, yesterday is in last week's card,
-        // which names its days by date.
         await openEarlierCards(tester);
-        expect(dayHeadings(tester), [
-          startsWith(
-            inDays(0).weekday == DateTime.sunday
-                ? 'Sat ${yesterday.day}'
-                : 'Yesterday',
-          ),
-        ]);
+        expect(dayHeadings(tester), [startsWith('Yesterday')]);
       });
 
       testWidgets("a note given today's own day stays on Home, under Today", (
