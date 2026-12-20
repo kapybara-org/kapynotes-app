@@ -589,7 +589,12 @@ class _PairOptionState extends State<_PairOption> {
           'Pick',
           style: taskText(12, 16, lit ? ink.text : ink.secondary, 500),
         ),
-        if (!phone && key != null) ...[const SizedBox(width: 6), TaskKey(key)],
+        if (!phone)
+          if (key != null) ...[
+            const SizedBox(width: 6),
+            TaskKey(key),
+          ] else
+            const SizedBox(height: 20),
       ],
     );
     return Semantics(

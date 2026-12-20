@@ -1543,10 +1543,18 @@ void main() {
     expect(addEnter, findsNothing);
     expect(find.text('←'), findsOneWidget);
     expect(find.text('→'), findsOneWidget);
+    Size size(String key) => tester.getSize(find.byKey(ValueKey(key)));
+    final keyed = [
+      for (final k in ['tasks-pair', 'tasks-pair-left', 'tasks-pair-right'])
+        (k, size(k)),
+    ];
 
     addFocus.requestFocus();
     await tester.pump();
     await tester.pump();
+    for (final (k, before) in keyed) {
+      expect(size(k), before, reason: '$k keeps its size without its key');
+    }
     expect(find.byKey(const ValueKey('tasks-pair')), findsOneWidget);
     expect(stopEnter, findsNothing);
     expect(addEnter, findsOneWidget);
@@ -1562,6 +1570,9 @@ void main() {
     expect(addEnter, findsNothing);
     expect(find.text('←'), findsOneWidget);
     expect(find.text('→'), findsOneWidget);
+    for (final (k, before) in keyed) {
+      expect(size(k), before);
+    }
     await settle(tester);
   });
 
