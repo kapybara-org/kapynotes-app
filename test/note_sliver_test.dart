@@ -539,6 +539,31 @@ total''';
       expect(fills(6, 8).single.right, 30);
     });
 
+    test('each run of rows is painted clipped inside a box round the line, '
+        'not out to the plane\'s far edges', () {
+      final set = painter(text, [pill], 100);
+      addTearDown(set.dispose);
+      const at = Offset(20, 30);
+      final canvas = TestRecordingCanvas();
+      set.paint(canvas, at);
+      final clips = [
+        for (final call in canvas.invocations)
+          if (call.invocation.memberName == #clipRect)
+            call.invocation.positionalArguments.first as Rect,
+      ];
+      final paragraphs = canvas.invocations.where(
+        (call) => call.invocation.memberName == #drawParagraph,
+      );
+      // Rows set in by the cut and rows not: two runs, each its own clip.
+      expect(clips, hasLength(2));
+      expect(paragraphs, hasLength(2));
+      final around = (at & set.size).inflate(set.size.longestSide);
+      for (final clip in clips) {
+        expect(around.expandToInclude(clip), around, reason: '$clip');
+      }
+      expect(clips.first.bottom, clips.last.top);
+    });
+
     test('a pill that does not break lays the line out as it is', () {
       const short = 'aaaa bb/bb cc';
       final plain = TextPainter(

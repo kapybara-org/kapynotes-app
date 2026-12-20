@@ -1032,7 +1032,11 @@ class InsetTextPainter extends TextPainter {
                   _shiftOf(row),
                 ),
           ];
-    final far = Rect.largest;
+    // Each band is clipped inside a box round the line, as far again as the
+    // line on every side for ink past its rows, not to the far edges of
+    // the plane: on Android a clip out there drew none of the line's text
+    // (KAP-911).
+    final far = (offset & size).inflate(size.longestSide);
     var top = far.top;
     for (final (bottom, shift) in bands) {
       final end = bottom == double.infinity ? far.bottom : offset.dy + bottom;
