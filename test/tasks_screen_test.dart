@@ -1526,6 +1526,38 @@ void main() {
     });
   });
 
+  testWidgets('Stop choosing shows ↵ only while ↵ would start the pick: with '
+      'the add field focused ↵ adds a task, and only the add row shows it '
+      '(KAP-912)', (tester) async {
+    await setUpTasks(tester, errands);
+    await pumpScreen(tester);
+    final stopEnter = find.descendant(
+      of: find.byKey(const ValueKey('tasks-start')),
+      matching: find.text('↵'),
+    );
+    final addEnter = find.descendant(
+      of: find.byKey(const ValueKey('tasks-add-row')),
+      matching: find.text('↵'),
+    );
+    expect(stopEnter, findsOneWidget);
+    expect(addEnter, findsNothing);
+
+    addFocus.requestFocus();
+    await tester.pump();
+    await tester.pump();
+    expect(find.byKey(const ValueKey('tasks-pair')), findsOneWidget);
+    expect(stopEnter, findsNothing);
+    expect(addEnter, findsOneWidget);
+    expect(find.text('Stop choosing'), findsOneWidget);
+
+    addFocus.unfocus();
+    await tester.pump();
+    await tester.pump();
+    expect(stopEnter, findsOneWidget);
+    expect(addEnter, findsNothing);
+    await settle(tester);
+  });
+
   group('picking a note in the add row (KAP-912)', () {
     Future<void> openPicker(WidgetTester tester, {required bool phone}) async {
       await setUpTasks(tester, '$errands\n');

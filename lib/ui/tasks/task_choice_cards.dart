@@ -269,6 +269,7 @@ class TaskPairCard extends StatefulWidget {
     this.onMenu,
     this.justDone,
     this.phone = false,
+    this.enterStarts = true,
   });
 
   final PairStage pair;
@@ -286,6 +287,10 @@ class TaskPairCard extends StatefulWidget {
   final TaskItem? justDone;
 
   final bool phone;
+
+  /// Whether ↵ starts the pick, which it does not while the add field has
+  /// the keys and ↵ adds a task there.
+  final bool enterStarts;
 
   @override
   State<TaskPairCard> createState() => _TaskPairCardState();
@@ -440,6 +445,7 @@ class _TaskPairCardState extends State<TaskPairCard> {
         if (lit != _startLit) setState(() => _startLit = lit);
       },
       phone: phone,
+      showEnter: widget.enterStarts,
     );
     final done = widget.justDone;
     return Container(
@@ -793,12 +799,14 @@ class _StopButton extends StatefulWidget {
     required this.onPressed,
     required this.onLit,
     required this.phone,
+    required this.showEnter,
   });
 
   final String task;
   final VoidCallback onPressed;
   final ValueChanged<bool> onLit;
   final bool phone;
+  final bool showEnter;
 
   @override
   State<_StopButton> createState() => _StopButtonState();
@@ -878,7 +886,9 @@ class _StopButtonState extends State<_StopButton> {
                                   : taskText(12, 16, color),
                             ),
                           ),
-                          if (!phone && AppPlatform.hasPointer) ...[
+                          if (!phone &&
+                              AppPlatform.hasPointer &&
+                              widget.showEnter) ...[
                             const SizedBox(width: 8),
                             const TaskKey('↵'),
                           ],
