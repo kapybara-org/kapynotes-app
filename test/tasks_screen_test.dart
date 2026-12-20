@@ -1545,9 +1545,10 @@ void main() {
       of: find.byKey(const ValueKey('tasks-start')),
       matching: find.text('↵'),
     );
+    // Focused, the add row opens with its own ↵ Add.
     final addEnter = find.descendant(
       of: find.byKey(const ValueKey('tasks-add-row')),
-      matching: find.text('↵'),
+      matching: find.textContaining('↵'),
     );
     expect(stopEnter, findsOneWidget);
     expect(addEnter, findsNothing);
