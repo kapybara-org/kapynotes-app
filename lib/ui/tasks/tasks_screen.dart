@@ -24,7 +24,8 @@ import '../context_menu.dart';
 import '../editor/editor_context_menu.dart';
 import '../editor/note_editor.dart' show NoteEditorState;
 import '../kapy_ai/kapy_ai_panel.dart' show KapyAiDock;
-import '../sidebar.dart' show PhoneFiltersButton, SidebarSearchField;
+import '../sidebar.dart'
+    show FadingFoot, PhoneFiltersButton, SidebarSearchField;
 import '../note_day_scope.dart';
 import '../notes_grouping.dart' show dayShown;
 import '../reminders/reminder_notices.dart';
@@ -237,11 +238,13 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
     _descriptionFocus.addListener(_focusChanged);
     widget.controller.sheetRequest.addListener(_takeSheetRequest);
     _search.addListener(_focusChanged);
+    FocusManager.instance.addListener(_typingChanged);
     _followFilter();
     // An ask made before this screen existed — a menu bar click while the app
     // was showing Notes — is waiting for its first listener.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
+      _typingChanged();
       _takeSheetRequest();
       // Once the frame's own focus moves have landed (the page it replaced
       // letting go, New task's add row), the pair's keys work at once.
@@ -361,6 +364,7 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    FocusManager.instance.removeListener(_typingChanged);
     widget.controller.sheetRequest.removeListener(_takeSheetRequest);
     _listFocus.dispose();
     widget.addFocus.removeListener(_focusChanged);
@@ -374,6 +378,22 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
   }
 
   void _focusChanged() => setState(() {});
+
+  /// Whether a text field has the keys, where ← → and ↵ are the field's own
+  /// and the pair's hints would promise what they do not do.
+  bool _typing = false;
+
+  static bool _typingNow() {
+    final focused = FocusManager.instance.primaryFocus?.context;
+    return focused != null &&
+        (focused.widget is EditableText ||
+            focused.findAncestorWidgetOfExactType<EditableText>() != null);
+  }
+
+  void _typingChanged() {
+    final typing = _typingNow();
+    if (typing != _typing && mounted) setState(() => _typing = typing);
+  }
 
   TasksController get _tasks => widget.controller;
   String? get _noteId => widget.filter.noteId;
@@ -802,7 +822,7 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
                 ? constraints.maxWidth - 42
                 : math.min(680.0, constraints.maxWidth - 48),
           );
-          final scroll = SingleChildScrollView(
+          final list = SingleChildScrollView(
             controller: widget.scrollController,
             padding: EdgeInsets.only(
               top: phone ? 0 : 20,
@@ -835,6 +855,16 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
               ],
             ),
           );
+          // A phone's list stops at the bar's top and fades out there, as
+          // Notes' does, so the bar floats over the page alone.
+          final scroll = phone && !widget.sheet
+              ? SafeArea(
+                  top: false,
+                  left: false,
+                  right: false,
+                  child: FadingFoot(child: list),
+                )
+              : list;
           if (!_blank(board)) return scroll;
           return Stack(
             fit: StackFit.expand,
@@ -1301,6 +1331,7 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
               labelOf: labelOf,
               justDone: _tasks.justDone,
               phone: phone,
+              keysWork: !_typing,
               onKeep: () => _tasks.keepChoice(stage),
               onTake: () => _tasks.takeNext(stage),
               onStart: () => _tasks.startWith(stage.left),
@@ -2101,6 +2132,7 @@ class _Composer extends StatelessWidget {
       ),
     );
     Widget picker(double maxWidth) => _NotePicker(
+      fields: [(focus, controller), (descriptionFocus, description)],
       target: target,
       labelOf: labelOf,
       choices: choices,
@@ -2473,10 +2505,14 @@ Future<String?> pickTaskNote(
   );
 }
 
-/// Which note a new task goes into. Opens in one click and leaves the field
-/// as it was.
-class _NotePicker extends StatelessWidget {
+/// Which note a new task goes into. Opens in one click, and once the menu is
+/// closed, by a pick or not, the keys are back in whichever of [fields] had
+/// them, with the cursor where it was (a desktop field would select all it
+/// holds as it takes focus, and the next key would replace it), so Enter
+/// adds and typing goes on.
+class _NotePicker extends StatefulWidget {
   const _NotePicker({
+    required this.fields,
     required this.target,
     required this.labelOf,
     required this.choices,
@@ -2491,6 +2527,9 @@ class _NotePicker extends StatelessWidget {
   final ValueChanged<bool>? onPicking;
 
   final Note? target;
+
+  /// The add row's fields, the title first and then the description.
+  final List<(FocusNode, TextEditingController)> fields;
   final String Function(Note note) labelOf;
   final List<Note> choices;
   final ValueChanged<String?> onChoose;
@@ -2503,60 +2542,87 @@ class _NotePicker extends StatelessWidget {
   final double maxWidth;
 
   @override
+  State<_NotePicker> createState() => _NotePickerState();
+}
+
+class _NotePickerState extends State<_NotePicker> {
+  /// The field that held focus as the pointer went down on the chip, which
+  /// on a desktop already took it away by the time the menu opens.
+  (FocusNode, TextEditingController)? _held;
+  bool _pressed = false;
+
+  (FocusNode, TextEditingController)? _focused() {
+    for (final field in widget.fields) {
+      if (field.$1.hasFocus) return field;
+    }
+    return null;
+  }
+
+  @override
   Widget build(BuildContext context) {
     final ink = TaskInk.of(context);
-    final target = this.target;
-    final radius = phone ? 7.0 : 6.0;
+    final target = widget.target;
+    final radius = widget.phone ? 7.0 : 6.0;
     return Tooltip(
       message: 'Add to a note',
-      child: InkWell(
-        key: const ValueKey('tasks-note-picker'),
-        canRequestFocus: false,
-        borderRadius: BorderRadius.circular(radius),
-        onTap: () => _open(context),
-        child: ConstrainedBox(
-          constraints: BoxConstraints(minHeight: phone ? 44 : 28),
-          child: Center(
-            widthFactor: 1,
-            heightFactor: 1,
-            child: Container(
-              constraints: BoxConstraints(
-                minHeight: phone ? 30 : 28,
-                maxWidth: maxWidth,
-              ),
-              padding: EdgeInsets.only(
-                left: phone ? 10 : 9,
-                right: phone ? 10 : 8,
-              ),
-              decoration: BoxDecoration(
-                color: ink.fill,
-                borderRadius: BorderRadius.circular(radius),
-              ),
-              foregroundDecoration: taskContrastEdge(context, radius),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  NoteSwatch(note: target, size: phone ? 16 : 8, round: phone),
-                  const SizedBox(width: 6),
-                  Flexible(
-                    child: Text(
-                      target == null ? 'No note' : labelOf(target),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: phone
-                          ? taskText(13, 18, ink.secondary)
-                          : taskText(12, 16, ink.secondary),
+      child: Listener(
+        onPointerDown: (_) {
+          _pressed = true;
+          _held = _focused();
+        },
+        child: InkWell(
+          key: const ValueKey('tasks-note-picker'),
+          canRequestFocus: false,
+          borderRadius: BorderRadius.circular(radius),
+          onTap: () => _open(context),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(minHeight: widget.phone ? 44 : 28),
+            child: Center(
+              widthFactor: 1,
+              heightFactor: 1,
+              child: Container(
+                constraints: BoxConstraints(
+                  minHeight: widget.phone ? 30 : 28,
+                  maxWidth: widget.maxWidth,
+                ),
+                padding: EdgeInsets.only(
+                  left: widget.phone ? 10 : 9,
+                  right: widget.phone ? 10 : 8,
+                ),
+                decoration: BoxDecoration(
+                  color: ink.fill,
+                  borderRadius: BorderRadius.circular(radius),
+                ),
+                foregroundDecoration: taskContrastEdge(context, radius),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    NoteSwatch(
+                      note: target,
+                      size: widget.phone ? 16 : 8,
+                      round: widget.phone,
                     ),
-                  ),
-                  if (chevron) ...[
                     const SizedBox(width: 6),
-                    KapyIcon(
-                      KapyIcons.chevronDownRounded,
-                      size: 12,
-                      color: ink.quiet,
+                    Flexible(
+                      child: Text(
+                        target == null ? 'No note' : widget.labelOf(target),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: widget.phone
+                            ? taskText(13, 18, ink.secondary)
+                            : taskText(12, 16, ink.secondary),
+                      ),
                     ),
+                    if (widget.chevron) ...[
+                      const SizedBox(width: 6),
+                      KapyIcon(
+                        KapyIcons.chevronDownRounded,
+                        size: 12,
+                        color: ink.quiet,
+                      ),
+                    ],
                   ],
-                ],
+                ),
               ),
             ),
           ),
@@ -2566,11 +2632,31 @@ class _NotePicker extends StatelessWidget {
   }
 
   void _open(BuildContext context) {
-    onPicking?.call(true);
+    final held = _pressed ? _held : _focused();
+    _pressed = false;
+    _held = null;
+    final cursor = held == null
+        ? null
+        : held.$2.selection.isValid
+        ? held.$2.selection
+        : TextSelection.collapsed(offset: held.$2.text.length);
+    widget.onPicking?.call(true);
     unawaited(
-      pickTaskNote(context, choices: choices, labelOf: labelOf).then((choice) {
-        onPicking?.call(false);
-        if (choice != null) onChoose(choice.isEmpty ? null : choice);
+      pickTaskNote(
+        context,
+        choices: widget.choices,
+        labelOf: widget.labelOf,
+      ).then((choice) {
+        widget.onPicking?.call(false);
+        if (choice != null) widget.onChoose(choice.isEmpty ? null : choice);
+        if (!mounted || held == null || cursor == null) return;
+        final (focus, controller) = held;
+        focus.requestFocus();
+        scheduleMicrotask(() {
+          if (cursor.end <= controller.text.length) {
+            controller.selection = cursor;
+          }
+        });
       }),
     );
   }

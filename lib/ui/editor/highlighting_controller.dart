@@ -483,6 +483,16 @@ class HighlightingController extends TextEditingController {
                 for (final at in styling.leads)
                   if (at >= start && at < end) at - start,
               ],
+        pills: forced?.block != null
+            ? const <TextRange>[]
+            : [
+                for (final pill in styling.pills)
+                  if (pill.start < end && pill.end > start)
+                    TextRange(
+                      start: math.max(pill.start, start) - start,
+                      end: math.min(pill.end, end) - start,
+                    ),
+              ],
         scrolls: forced?.block,
       );
     };
@@ -570,6 +580,10 @@ class HighlightingController extends TextEditingController {
       boxGlyphs: {for (final box in boxes) box.start},
       joins: _schemeJoins(source),
       leads: [for (final link in bare) link.start],
+      pills: [
+        for (final chip in linkChips(source))
+          TextRange(start: chip.shown, end: chip.end),
+      ],
       spans: _Sorted(spansFor(source), (span) => (span.start, span.end)),
       links: _Sorted(links, (link) => (link.start, link.end)),
       markdown: _Sorted(analysis.spans, (span) => (span.start, span.end)),
@@ -1889,6 +1903,10 @@ typedef _Styling = ({
   /// Where each address set as a chip and shown from its first letter
   /// starts, in order: see [LineSpan.leads].
   List<int> leads,
+
+  /// Each address set as a chip, from where it is shown to its end, in
+  /// order: see [LineSpan.pills].
+  List<TextRange> pills,
   _Sorted<HighlightSpan> spans,
   _Sorted<NoteLink> links,
   _Sorted<MarkdownSpan> markdown,

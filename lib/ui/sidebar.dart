@@ -2124,14 +2124,9 @@ extension on Sidebar {
         if (child is RevealAtTop) revealAt = rows.length - 1;
       }
 
-      Widget dayTitle(DateTime day, {required bool thisWeek}) {
-        final short = SidebarTimestamp.weekdayAndDay(day);
-        final lead = thisWeek
-            ? SidebarTimestamp.phoneDay(day, now: rail.today).lead
-            : null;
-        return lead == null
-            ? RecapDayTitle(label: short)
-            : RecapDayTitle(label: lead, date: short);
+      Widget dayTitle(DateTime day) {
+        final (:label, :date) = recapDayWords(day, today: rail.today);
+        return RecapDayTitle(label: label, date: date);
       }
 
       gap(12);
@@ -2154,10 +2149,7 @@ extension on Sidebar {
                   axis: axis,
                   title: PickDayHeading(
                     onTap: _pickDayOf(day, notes),
-                    child: dayTitle(
-                      day,
-                      thisWeek: !day.isBefore(rail.week.first),
-                    ),
+                    child: dayTitle(day),
                   ),
                 ),
                 notes,
@@ -2540,12 +2532,26 @@ extension on Sidebar {
   }
 
   /// [list] fading out at the foot of the list beside the rail.
-  Widget _fading(BuildContext context, Widget list) {
-    final palette = context.palette;
-    final ground = palette.sidebarColor;
+  Widget _fading(BuildContext context, Widget list) => FadingFoot(
+    child: phone ? _PullToFind(onPulled: onSearch, child: list) : list,
+  );
+}
+
+/// [child], a list, fading into the page's colour over its last 64 points,
+/// so its rows run out softly where it ends: beside the rail, and on a
+/// phone just over the bar, which then floats over the page alone.
+class FadingFoot extends StatelessWidget {
+  const FadingFoot({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final ground = context.palette.sidebarColor;
     return Stack(
+      fit: StackFit.passthrough,
       children: [
-        if (phone) _PullToFind(onPulled: onSearch, child: list) else list,
+        child,
         Positioned(
           left: 0,
           right: 0,

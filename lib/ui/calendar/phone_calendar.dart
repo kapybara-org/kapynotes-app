@@ -11,7 +11,7 @@ import '../../core/theme.dart';
 import '../notes_list.dart' show listCardEdge;
 import '../page_turn.dart' show SidewaysDragOwner;
 import '../sheet_grabber.dart';
-import '../sidebar.dart' show PhoneListTitle;
+import '../sidebar.dart' show FadingFoot, PhoneListTitle;
 import '../touch_sheet.dart';
 import 'calendar_day.dart';
 import 'calendar_details.dart';
@@ -153,32 +153,43 @@ class _PhoneCalendarState extends State<PhoneCalendar> {
                 height: AppHairline.of(context),
                 color: context.palette.separator,
               ),
+              // The day stops at the bar's top and fades out there, as
+              // Notes' and Tasks' lists do, so the bar floats over the
+              // page alone.
               Expanded(
-                child: CalendarDay(
-                  key: ValueKey('phone-calendar-day-${day.toIso8601String()}'),
-                  day: day,
-                  now: now,
-                  events: dayEvents,
-                  source: source,
-                  agenda: widget.agenda,
-                  actions: widget.actions,
-                  style: CalendarDayStyle.phone,
-                  intro: intro
-                      ? CalendarIntro(
-                          source: source,
-                          style: CalendarDayStyle.phone,
-                        )
-                      : null,
-                  onPick: (pick) {
-                    if (pick != null) unawaited(_details(pick, dayEvents));
-                  },
-                  after: toPlan.isEmpty
-                      ? null
-                      : _ToPlanRow(
-                          count: toPlan.length,
-                          onTap: () => unawaited(_showToPlan(today)),
-                        ),
-                  bottom: MediaQuery.paddingOf(context).bottom + 16,
+                child: SafeArea(
+                  top: false,
+                  left: false,
+                  right: false,
+                  child: FadingFoot(
+                    child: CalendarDay(
+                      key: ValueKey(
+                        'phone-calendar-day-${day.toIso8601String()}',
+                      ),
+                      day: day,
+                      now: now,
+                      events: dayEvents,
+                      source: source,
+                      agenda: widget.agenda,
+                      actions: widget.actions,
+                      style: CalendarDayStyle.phone,
+                      intro: intro
+                          ? CalendarIntro(
+                              source: source,
+                              style: CalendarDayStyle.phone,
+                            )
+                          : null,
+                      onPick: (pick) {
+                        if (pick != null) unawaited(_details(pick, dayEvents));
+                      },
+                      after: toPlan.isEmpty
+                          ? null
+                          : _ToPlanRow(
+                              count: toPlan.length,
+                              onTap: () => unawaited(_showToPlan(today)),
+                            ),
+                    ),
+                  ),
                 ),
               ),
             ],

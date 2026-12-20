@@ -82,6 +82,11 @@ jobs:
     # save the log and upload what it took, its progress file included, even
     # when one of them is stopped.
     timeout-minutes: 90
+    env:
+      # The emulator's options, for the step that boots it and for
+      # phone_screenshots.sh, which boots a fresh one with them when the first
+      # goes bad (KAP-908).
+      PHONE_EMULATOR_OPTIONS: -no-window -no-snapshot -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
     steps:
       - uses: actions/checkout@v4
         with:
@@ -131,7 +136,11 @@ jobs:
         # A green run takes 33 to 40 minutes (KAP-131), so 55 leaves room for
         # a runner 35% slower than the slowest of them. A file that hangs gives up after 12
         # minutes. A file the emulator spoils before its tests finish runs
-        # once more within the first 35.
+        # once more within the first 35. An emulator that goes unhealthy or
+        # offline is replaced by a fresh one up to twice, each in about a
+        # minute and a half, and the run ends with "Unhealthy emulator" or
+        # "Lost emulator" when that can't save it, so a rerun gets another
+        # runner instead of the step running out its time (KAP-908).
         timeout-minutes: 55
         env:
           PHONE_APP: build/app/outputs/flutter-apk/app-debug.apk
@@ -144,7 +153,7 @@ jobs:
           target: google_apis
           arch: x86_64
           profile: pixel_6
-          emulator-options: -no-window -no-snapshot -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          emulator-options: ${{ env.PHONE_EMULATOR_OPTIONS }}
           disable-animations: false
           script: bash tool/ci/phone_screenshots.sh emulator-5554
 

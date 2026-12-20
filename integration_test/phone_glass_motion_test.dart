@@ -5,7 +5,8 @@
 // is recorded off the device's own screen as
 // build/screenshots/glass-<motion>-<appearance>.mp4 when the run's host
 // reads screens. The frames each motion takes are counted from the engine's
-// own frame timings and printed, as GLASS-MOTION-FRAMES.
+// own frame timings and printed, as GLASS-MOTION-FRAMES. Stills of Notes and
+// of Tasks, at its top and at its end, follow as glass-<page>-<appearance>.
 //
 //   flutter drive --driver test_driver/integration_test.dart \
 //     --target integration_test/phone_glass_motion_test.dart -d <device> \
@@ -30,6 +31,7 @@ import 'package:kapy_notes/data/shortcut_prefs.dart';
 import 'package:kapy_notes/data/task_library.dart';
 import 'package:kapy_notes/sync/doc_store.dart';
 import 'package:kapy_notes/ui/spaces_rail.dart';
+import 'package:kapy_notes/ui/tasks/tasks_screen.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../test/fake_kapy_ai.dart';
@@ -286,6 +288,44 @@ void main() {
         await tester.tap(find.byKey(const ValueKey('bar-notes')));
       });
       expect(lists, findsWidgets);
+
+      // KAP-904: the page under the bar at rest, for KAPY-35 and Sanjay:
+      // Notes, then Tasks at its top, scrolled to its end under the shrunk
+      // bar, and with the full bar back there. Its list stops at the bar's
+      // top and fades out over it, as Notes' does.
+      await rest();
+      await screenshot('glass-notes-$name', device: true);
+      await tester.tap(find.byKey(const ValueKey('bar-tasks')));
+      await rest();
+      await screenshot('glass-tasks-$name', device: true);
+      final tasks = find
+          .descendant(
+            of: find.byType(TasksScreen),
+            matching: find.byType(Scrollable),
+          )
+          .hitTestable()
+          .first;
+      final position = tester.state<ScrollableState>(tasks).position;
+      for (var i = 0; i < 6 && position.extentAfter > 0; i++) {
+        await tester.timedDragFrom(
+          middle,
+          const Offset(0, -400),
+          const Duration(milliseconds: 500),
+        );
+        await rest(400);
+      }
+      expect(position.extentAfter, 0);
+      await screenshot('glass-tasks-end-$name', device: true);
+      await tester.timedDragFrom(
+        middle,
+        const Offset(0, 120),
+        const Duration(milliseconds: 500),
+      );
+      await rest();
+      expect(find.byKey(const ValueKey('phone-bar-shrunk')), findsNothing);
+      await screenshot('glass-tasks-end-full-$name', device: true);
+      await tester.tap(find.byKey(const ValueKey('bar-notes')));
+      await rest();
     });
   }
 }

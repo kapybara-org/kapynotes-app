@@ -10329,6 +10329,55 @@ void main() {
       );
     });
 
+    // KAP-904: rows that ran on under the bar showed through its glass,
+    // between its labels and round the open tab.
+    for (final (platform, ios) in const [
+      (TargetPlatform.iOS, 26),
+      (TargetPlatform.android, null),
+    ]) {
+      testWidgets("on ${platform.name} Tasks' list stops at the bar's top "
+          "and fades out there, as Notes' does, so no row runs under the "
+          'bar', (tester) async {
+        AppPlatform.debugTargetPlatformOverride = platform;
+        AppPlatform.debugAppleVersionOverride = ios;
+        addTearDown(() {
+          AppPlatform.debugTargetPlatformOverride = null;
+          AppPlatform.debugAppleVersionOverride = null;
+        });
+        await pumpWithWaiting(tester, size: const Size(393, 852));
+        await showNotesList(tester);
+        final barTop = tester
+            .getTopLeft(find.byKey(const ValueKey('phone-bar')))
+            .dy;
+        Finder listIn(Type page) => find
+            .descendant(
+              of: find.byType(page),
+              matching: find.byType(Scrollable),
+            )
+            .hitTestable()
+            .first;
+        double footOf(Finder list) => tester.getBottomLeft(list).dy;
+        bool fades(Finder list) => find
+            .ancestor(of: list, matching: find.byType(FadingFoot))
+            .evaluate()
+            .isNotEmpty;
+
+        final notes = listIn(Sidebar);
+        expect(footOf(notes), barTop);
+        expect(fades(notes), isTrue);
+
+        await tester.tap(find.byKey(const ValueKey('bar-tasks')));
+        await tester.pumpAndSettle();
+        final tasks = listIn(TasksScreen);
+        expect(
+          tester.widget<Scrollable>(tasks).axisDirection,
+          AxisDirection.down,
+        );
+        expect(footOf(tasks), barTop);
+        expect(fades(tasks), isTrue);
+      });
+    }
+
     testWidgets("Tasks' header has no More, as D09a draws it, and Keep on "
         'top still answers its keys there', (tester) async {
       AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
@@ -14354,19 +14403,15 @@ void main() {
               ),
             );
             expect(pinned.didExceedMaxLines, isFalse, reason: 'Pinned');
-            // Today's and Yesterday's headings are the rail's, as every day
-            // of this week is. The week starts on Sunday, so on a Sunday
-            // Yesterday is last week's and only Today has a lead.
+            // Today's and Yesterday's headings are the rail's, on every
+            // weekday, a Sunday included.
             final list = find
                 .ancestor(
                   of: find.byType(RecapDayTitle).first,
                   matching: find.byType(Scrollable),
                 )
                 .first;
-            for (final label in [
-              'Today',
-              if (today.weekday != DateTime.sunday) 'Yesterday',
-            ]) {
+            for (final label in ['Today', 'Yesterday']) {
               final title = find.ancestor(
                 of: find.text(label),
                 matching: find.byType(RecapDayTitle),
@@ -17507,16 +17552,8 @@ void main() {
         final yesterday = inDays(-1);
         days.setDay(standup.id, yesterday);
         await tester.pumpAndSettle();
-        // On the first day of a week, yesterday is in last week's card,
-        // which names its days by date.
         await openEarlierCards(tester);
-        expect(dayHeadings(tester), [
-          startsWith(
-            inDays(0).weekday == DateTime.sunday
-                ? 'Sat ${yesterday.day}'
-                : 'Yesterday',
-          ),
-        ]);
+        expect(dayHeadings(tester), [startsWith('Yesterday')]);
       });
 
       testWidgets("a note given today's own day stays on Home, under Today", (
