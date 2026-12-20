@@ -51,6 +51,7 @@ NoteLayout _layout(NoteLines lines) => NoteLayout(
       inset: 0,
       hang: 0,
       leads: const [],
+      pills: const [],
       scrolls: null,
     );
   },
@@ -437,6 +438,170 @@ total''';
       set.layout(maxWidth: 100);
       expect(boxes(set, text), before);
       expect(set.width, 100);
+    });
+  });
+
+  group('a pill cut where its row breaks (KAP-911)', () {
+    const style = TextStyle(fontFamily: 'FlutterTest', fontSize: 10);
+    const lead = 28.0;
+    const cut = 12.0;
+    // An address with a place to break after each slash, from 5 to 19.
+    const text = 'aaaa bb/bb/bb/bb/bb cc';
+    const pill = TextRange(start: 5, end: 19);
+
+    InsetTextPainter painter(
+      String text,
+      List<TextRange> pills,
+      double width, {
+      List<int> leads = const [],
+    }) => InsetTextPainter(
+      leads: leads,
+      lead: lead,
+      pills: pills,
+      cut: cut,
+      text: TextSpan(text: text, style: style),
+      textDirection: TextDirection.ltr,
+    )..layout(maxWidth: width);
+
+    /// Where each row starts, by its first character's offset.
+    List<int> rowStarts(TextPainter painter, String text) => [
+      for (final row in painter.computeLineMetrics())
+        painter
+            .getPositionForOffset(
+              Offset(row.left + 1, row.baseline - row.ascent + 1),
+            )
+            .offset,
+    ];
+
+    test('the row a pill goes on to is set in by the cut, and the row it '
+        'leaves ends that far short of the column', () {
+      final set = painter(text, [pill], 100);
+      addTearDown(set.dispose);
+      final rows = set.computeLineMetrics();
+      final starts = rowStarts(set, text);
+      // 100 wide, a row in the middle of the address would need the room
+      // at both its ends, so every row wraps 24 shorter: "aaaa ",
+      // "bb/bb/", "bb/bb/" set in, then "bb cc" set in.
+      expect(starts, [0, 5, 11, 17]);
+      expect(rows.map((row) => row.left), [0, 0, cut, cut]);
+      for (final (index, row) in rows.indexed) {
+        final ends = index + 1 < starts.length && starts[index + 1] < pill.end;
+        expect(
+          row.left + row.width + (ends ? cut : 0),
+          lessThanOrEqualTo(100),
+          reason: 'row $index',
+        );
+      }
+      // The caret before a carried-on row's first letter stands at it.
+      expect(
+        set.getOffsetForCaret(const TextPosition(offset: 11), Rect.zero).dx,
+        cut,
+      );
+      expect(
+        set
+            .getBoxesForSelection(
+              const TextSelection(baseOffset: 11, extentOffset: 12),
+            )
+            .single
+            .left,
+        cut,
+      );
+      // And a place on the row finds the letter drawn there.
+      expect(
+        set.getPositionForOffset(Offset(cut + 12, rows[2].baseline)).offset,
+        12,
+      );
+      expect(set.width, 100);
+    });
+
+    test('a selection fills the room at each cut beside a selected '
+        'character, and not past one it leaves out', () {
+      final set = painter(text, [pill], 100);
+      addTearDown(set.dispose);
+      List<Rect> fills(int from, int to) => [
+        for (final box in set.getFillsForSelection(
+          TextSelection(baseOffset: from, extentOffset: to),
+        ))
+          box.toRect(),
+      ];
+      final whole = fills(pill.start, pill.end);
+      expect(whole.map((box) => (box.left, box.right)), [
+        (0, 60 + cut),
+        (0, cut + 60 + cut),
+        (0, cut + 20),
+      ]);
+      // From the middle of a row to its cut, and from the next row's first
+      // letter on.
+      expect(fills(8, 11).single.right, 60 + cut);
+      expect(fills(11, 13).single.left, 0);
+      // Not beside the cut: as the boxes are.
+      expect(fills(12, 14).single.left, cut + 10);
+      expect(fills(6, 8).single.right, 30);
+    });
+
+    test('a pill that does not break lays the line out as it is', () {
+      const short = 'aaaa bb/bb cc';
+      final plain = TextPainter(
+        text: const TextSpan(text: short, style: style),
+        textDirection: TextDirection.ltr,
+      )..layout(maxWidth: 100);
+      final set = painter(short, [const TextRange(start: 5, end: 10)], 100);
+      addTearDown(plain.dispose);
+      addTearDown(set.dispose);
+      expect(
+        set.computeLineMetrics().map((row) => (row.left, row.width)),
+        plain.computeLineMetrics().map((row) => (row.left, row.width)),
+      );
+      expect(set.width, plain.width);
+      expect(set.height, plain.height);
+    });
+
+    test('a bare address that starts a row and breaks keeps its lead and '
+        'the room at its cut, inside the column', () {
+      const bare = 'aaaa bb/bb/bb/bb/bb';
+      const address = TextRange(start: 5, end: 19);
+      final set = painter(bare, [address], 100, leads: [5]);
+      addTearDown(set.dispose);
+      final rows = set.computeLineMetrics();
+      final starts = rowStarts(set, bare);
+      // The address starts the second row, set in by its lead, and the
+      // rows it goes on to by the cut.
+      expect(starts[1], address.start);
+      expect(rows.length, greaterThan(2));
+      expect(rows[1].left, lead);
+      for (final (index, row) in rows.indexed) {
+        if (index > 1) expect(row.left, cut, reason: 'row $index');
+        final ends = index > 0 && index + 1 < rows.length;
+        expect(
+          row.left + row.width + (ends ? cut : 0),
+          lessThanOrEqualTo(100),
+          reason: 'row $index',
+        );
+      }
+    });
+
+    test('the rows are settled once, however often the line is laid out, '
+        'at every width round where the address breaks', () {
+      for (var width = 60.0; width <= 240; width += 2.5) {
+        final set = painter(text, [pill], width);
+        addTearDown(set.dispose);
+        final rows = set.computeLineMetrics().map(
+          (row) => (row.left, row.width),
+        );
+        final starts = rowStarts(set, text);
+        for (final row in rows) {
+          expect(row.$1 + row.$2, lessThanOrEqualTo(width + 0.01));
+        }
+        for (var again = 0; again < 2; again++) {
+          set.layout(maxWidth: width);
+          expect(
+            set.computeLineMetrics().map((row) => (row.left, row.width)),
+            rows,
+            reason: '$width wide',
+          );
+          expect(rowStarts(set, text), starts);
+        }
+      }
     });
   });
 }
