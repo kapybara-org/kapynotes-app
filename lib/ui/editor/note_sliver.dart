@@ -20,6 +20,11 @@ import 'note_lines.dart';
 /// A row that starts at one of [leads], where a web address set as a chip
 /// begins with no room before it on that row, is set in by the chip's
 /// lead, so that its pill and icon start inside the column (KAP-907).
+/// Where a row breaks inside one of [pills], the addresses set as chips
+/// from where each is shown to its end, the pill is cut square on both
+/// rows with the room of its round end between the cut and the address:
+/// the row it goes on to is set in by that room, and the row it leaves ends
+/// that far short of the column (KAP-911).
 /// A line with [scrolls] is a code block's, whose opening fence's line
 /// starts at that offset: it runs on without wrapping, and the block's lines
 /// scroll sideways together when they run past the column (KAP-739).
@@ -31,6 +36,7 @@ typedef LineSpan = ({
   double inset,
   int hang,
   List<int> leads,
+  List<TextRange> pills,
   int? scrolls,
 });
 
@@ -675,6 +681,7 @@ class NoteLayout {
       drawn.inset,
       drawn.hang,
       drawn.leads,
+      drawn.pills,
       width,
       block,
     );
@@ -702,7 +709,10 @@ class NoteLayout {
                   strutStyle: strutStyle,
                   textScaler: scaler,
                 )
-              : drawn.inset == 0 && drawn.hang == 0 && drawn.leads.isEmpty
+              : drawn.inset == 0 &&
+                    drawn.hang == 0 &&
+                    drawn.leads.isEmpty &&
+                    drawn.pills.isEmpty
               ? TextPainter(
                   text: text,
                   textDirection: TextDirection.ltr,
@@ -721,6 +731,8 @@ class NoteLayout {
                   hang: drawn.hang,
                   leads: drawn.leads,
                   lead: scaler.scale(EditorMetrics.linkChipLead),
+                  pills: drawn.pills,
+                  cut: scaler.scale(EditorMetrics.linkChipTrail),
                   text: text,
                   textDirection: TextDirection.ltr,
                   strutStyle: strutStyle,
@@ -783,6 +795,7 @@ class _Drawn {
     this.inset,
     this.hang,
     this.leads,
+    this.pills,
     this.width,
     this.block,
   );
@@ -793,6 +806,7 @@ class _Drawn {
   final double inset;
   final int hang;
   final List<int> leads;
+  final List<TextRange> pills;
   final double width;
 
   /// The code block whose sideways scroll the line follows, by its first
@@ -807,6 +821,7 @@ class _Drawn {
       other.inset == inset &&
       other.hang == hang &&
       listEquals(other.leads, leads) &&
+      listEquals(other.pills, pills) &&
       other.width == width &&
       other.block == block &&
       listEquals(other.placeholders, placeholders);
@@ -818,6 +833,7 @@ class _Drawn {
     inset,
     hang,
     Object.hashAll(leads),
+    Object.hashAll(pills),
     width,
     block,
     Object.hashAll(placeholders),
@@ -832,16 +848,21 @@ class _Drawn {
 /// When the line wraps, its rows after the first also start under its
 /// character at [hang], and wrap that much shorter, as a list item's do.
 ///
-/// A row that starts at one of [leads] is set [lead] further in, and when
-/// one does, every row wraps that much shorter so that it still ends in
-/// the column. Whether one does is settled once, laid out without the lead,
-/// so that setting a row in never makes it start somewhere else and back.
+/// A row that starts at one of [leads] is set [lead] further in. Where a
+/// row breaks inside one of [pills], the row it goes on to is set [cut]
+/// further in, and the row it leaves keeps [cut] clear at its end. When a
+/// row needs either, every row wraps as much shorter as the row that needs
+/// the most, so that each still ends in the column. That only grows while
+/// the line is laid out, starting from the line laid out without it, so
+/// that setting a row in never makes it start somewhere else and back.
 class InsetTextPainter extends TextPainter {
   InsetTextPainter({
     this.inset = 0,
     this.hang = 0,
     this.leads = const [],
     this.lead = 0,
+    this.pills = const [],
+    this.cut = 0,
     super.text,
     super.textDirection,
     super.strutStyle,
@@ -852,31 +873,41 @@ class InsetTextPainter extends TextPainter {
   final int hang;
   final List<int> leads;
   final double lead;
+  final List<TextRange> pills;
+  final double cut;
 
   /// How far right the rows after the first are moved, and where the first
   /// row ends, once laid out.
   double _hanging = 0;
   double _firstRowBottom = double.infinity;
 
-  /// How much shorter every row wraps for [leads], where each row ends, and
-  /// which rows are set in by [lead], once laid out.
-  double _leading = 0;
+  /// How much shorter every row wraps for [leads] and [pills], where each
+  /// row ends, which rows are set in by [lead], by the lead each starts at,
+  /// and which by [cut], by the offset each starts at inside a pill, once
+  /// laid out.
+  double _narrowed = 0;
   List<double> _rowBottoms = const [];
-  Set<int> _led = const {};
+  Map<int, int> _led = const {};
+  Map<int, int> _cuts = const {};
 
   Offset get _in => Offset(inset, 0);
 
-  int _rowAt(double y) {
-    for (var row = 0; row < _rowBottoms.length - 1; row++) {
-      if (y < _rowBottoms[row]) return row;
+  int _rowAt(double y) => _rowIn(_rowBottoms, y);
+
+  static int _rowIn(List<double> bottoms, double y) {
+    for (var row = 0; row < bottoms.length - 1; row++) {
+      if (y < bottoms[row]) return row;
     }
-    return _rowBottoms.length - 1;
+    return bottoms.length - 1;
   }
 
   double _shiftOf(int row) =>
-      inset + (row > 0 ? _hanging : 0) + (_led.contains(row) ? lead : 0);
+      inset +
+      (row > 0 ? _hanging : 0) +
+      (_led.containsKey(row) ? lead : 0) +
+      (_cuts.containsKey(row) ? cut : 0);
 
-  double _shiftAt(double y) => _led.isEmpty
+  double _shiftAt(double y) => _rowBottoms.isEmpty
       ? inset + (y >= _firstRowBottom ? _hanging : 0)
       : _shiftOf(_rowAt(y));
 
@@ -895,24 +926,57 @@ class InsetTextPainter extends TextPainter {
   void layout({double minWidth = 0.0, double maxWidth = double.infinity}) {
     final min = math.max(0.0, minWidth - 2 * inset);
     final max = math.max(0.0, maxWidth - 2 * inset);
-    _leading = 0;
+    _narrowed = 0;
     _rowBottoms = const [];
     _led = const {};
+    _cuts = const {};
     _hangOut(min, max);
-    if (lead <= 0 || !leads.any(_startsRow)) return;
-    _leading = lead;
-    _hangOut(math.max(0.0, min - lead), math.max(0.0, max - lead));
-    _rowBottoms = [
+    if (leads.isEmpty && pills.isEmpty) return;
+    var rows = _rows();
+    while (rows.needed > _narrowed) {
+      _narrowed = rows.needed;
+      _hangOut(math.max(0.0, min - _narrowed), math.max(0.0, max - _narrowed));
+      rows = _rows();
+    }
+    if (_narrowed == 0) return;
+    _rowBottoms = rows.bottoms;
+    _led = rows.led;
+    _cuts = rows.cuts;
+  }
+
+  /// The paragraph's rows as laid out: where each ends, which start at a
+  /// lead, and which inside a pill, by the offset each starts at, and how
+  /// much shorter they must all wrap for the row that needs the most.
+  ({List<double> bottoms, Map<int, int> led, Map<int, int> cuts, double needed})
+  _rows() {
+    final bottoms = [
       for (final row in super.computeLineMetrics()) row.baseline + row.descent,
     ];
-    _led = {
-      for (final at in leads)
-        if (_startsRow(at))
-          _rowAt(
-            super.getOffsetForCaret(TextPosition(offset: at), Rect.zero).dy +
-                0.5,
-          ),
+    int rowOf(int at) => _rowIn(
+      bottoms,
+      super.getOffsetForCaret(TextPosition(offset: at), Rect.zero).dy + 0.5,
+    );
+    final led = <int, int>{
+      if (lead > 0)
+        for (final at in leads)
+          if (_startsRow(at)) rowOf(at): at,
     };
+    final cuts = <int, int>{
+      if (cut > 0 && bottoms.length > 1)
+        for (final pill in pills)
+          for (var at = pill.start + 1; at < pill.end; at++)
+            if (_startsRow(at)) rowOf(at): at,
+    };
+    var needed = 0.0;
+    for (var row = 0; row < bottoms.length; row++) {
+      needed = math.max(
+        needed,
+        (led.containsKey(row) ? lead : 0) +
+            (cuts.containsKey(row) ? cut : 0) +
+            (cuts.containsKey(row + 1) ? cut : 0),
+      );
+    }
+    return (bottoms: bottoms, led: led, cuts: cuts, needed: needed);
   }
 
   /// Whether a row of the paragraph as laid out starts at [at].
@@ -940,7 +1004,7 @@ class InsetTextPainter extends TextPainter {
   }
 
   @override
-  double get width => super.width + 2 * inset + _hanging + _leading;
+  double get width => super.width + 2 * inset + _hanging + _narrowed;
 
   @override
   Size get size => Size(width, height);
@@ -951,9 +1015,11 @@ class InsetTextPainter extends TextPainter {
 
   @override
   void paint(Canvas canvas, Offset offset) {
-    if (_hanging == 0 && _led.isEmpty) return super.paint(canvas, offset + _in);
+    if (_hanging == 0 && _led.isEmpty && _cuts.isEmpty) {
+      return super.paint(canvas, offset + _in);
+    }
     // Each run of rows moved by the same amount, painted on its own.
-    final bands = _led.isEmpty
+    final bands = _rowBottoms.isEmpty
         ? [(_firstRowBottom, inset), (double.infinity, inset + _hanging)]
         : [
             for (var row = 0; row < _rowBottoms.length; row++)
@@ -966,7 +1032,11 @@ class InsetTextPainter extends TextPainter {
                   _shiftOf(row),
                 ),
           ];
-    final far = Rect.largest;
+    // Each band is clipped inside a box round the line, as far again as the
+    // line on every side for ink past its rows, not to the far edges of
+    // the plane: on Android a clip out there drew none of the line's text
+    // (KAP-911).
+    final far = (offset & size).inflate(size.longestSide);
     var top = far.top;
     for (final (bottom, shift) in bands) {
       final end = bottom == double.infinity ? far.bottom : offset.dy + bottom;
@@ -1002,6 +1072,58 @@ class InsetTextPainter extends TextPainter {
     ))
       _shifted(box),
   ];
+
+  /// The boxes a selection is filled in: [getBoxesForSelection]'s, widened
+  /// over the room at a pill's cut beside a selected character, and over
+  /// the room a row is set in by for a pill's lead before its selected
+  /// first character, as the selection fills the room spaced out before
+  /// and after a pill on its row.
+  List<TextBox> getFillsForSelection(
+    TextSelection selection, {
+    BoxHeightStyle boxHeightStyle = BoxHeightStyle.tight,
+  }) {
+    final boxes = getBoxesForSelection(
+      selection,
+      boxHeightStyle: boxHeightStyle,
+    );
+    if ((_cuts.isEmpty && _led.isEmpty) || boxes.isEmpty) return boxes;
+    void widen(int row, double room, {required bool before}) {
+      int? edge;
+      for (var i = 0; i < boxes.length; i++) {
+        if (_rowAt((boxes[i].top + boxes[i].bottom) / 2) != row) continue;
+        if (edge == null ||
+            (before
+                ? boxes[i].left < boxes[edge].left
+                : boxes[i].right > boxes[edge].right)) {
+          edge = i;
+        }
+      }
+      if (edge == null) return;
+      final box = boxes[edge];
+      boxes[edge] = TextBox.fromLTRBD(
+        before ? box.left - room : box.left,
+        box.top,
+        before ? box.right : box.right + room,
+        box.bottom,
+        box.direction,
+      );
+    }
+
+    for (final MapEntry(key: row, value: at) in _led.entries) {
+      if (selection.start <= at && selection.end > at) {
+        widen(row, lead, before: true);
+      }
+    }
+    for (final MapEntry(key: row, value: at) in _cuts.entries) {
+      if (selection.start < at && selection.end >= at) {
+        widen(row - 1, cut, before: false);
+      }
+      if (selection.start <= at && selection.end > at) {
+        widen(row, cut, before: true);
+      }
+    }
+    return boxes;
+  }
 
   @override
   List<LineMetrics> computeLineMetrics() => [
@@ -1925,10 +2047,17 @@ class RenderNoteLine extends RenderBox
     var at = from;
     void fillWriting(int until) {
       if (at >= until) return;
-      for (final box in paragraph.getBoxesForSelection(
-        TextSelection(baseOffset: at, extentOffset: until),
-        boxHeightStyle: BoxHeightStyle.strut,
-      )) {
+      final selected = TextSelection(baseOffset: at, extentOffset: until);
+      for (final box
+          in paragraph is InsetTextPainter
+              ? paragraph.getFillsForSelection(
+                  selected,
+                  boxHeightStyle: BoxHeightStyle.strut,
+                )
+              : paragraph.getBoxesForSelection(
+                  selected,
+                  boxHeightStyle: BoxHeightStyle.strut,
+                )) {
         final rect = box.toRect();
         shown |= rect.width >= 1;
         fillRect(rect.shift(offset));

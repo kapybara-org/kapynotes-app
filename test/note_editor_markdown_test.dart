@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart'
     show PointerDeviceKind, PointerScrollEvent;
@@ -2028,6 +2030,178 @@ void main() {
         );
       }
     });
+
+    for (final width in [300.0, 360.0]) {
+      testWidgets('an address that wraps inside itself keeps the pill\'s end '
+          'room at each cut, inside the margins, ${width.toInt()} wide '
+          '(KAP-911)', (tester) async {
+        // Sanjay's long addresses at a narrow width: written out, bare at
+        // the start of a line, after words, and first in a bullet and in a
+        // numbered item, whose carried-on rows are cut at the hang.
+        const body =
+            'Links\n'
+            'Long https://example.com/a/very/long/path/that/wraps/twice end\n'
+            'example.com/a/very/long/bare/path/that/wraps/on/its/own\n'
+            'Words then example.com/another/long/bare/path/to/wrap here\n'
+            '- a bullet https://example.com/with/a/long/path/that/wraps\n'
+            '1. https://example.com/numbered/with/a/long/path/that/wraps';
+        await tester.pumpWidget(
+          harness(
+            body,
+            width: width,
+            autofocus: true,
+            writingFont: WritingFont.clean,
+          ),
+        );
+        await tester.pumpAndSettle();
+        final driver = NoteDriver(tester);
+        final left = driver.toGlobal(Offset.zero).dx;
+        final right = left + driver.columnWidth;
+        const gap = EditorMetrics.linkChipTrail;
+
+        // Where each address is shown from: past its hidden `https://`, or
+        // from its first letter where it is written bare.
+        final starts = [
+          for (final match in 'https://'.allMatches(body)) match.end,
+          body.indexOf('example.com/a/very/long/bare'),
+          body.indexOf('example.com/another'),
+        ];
+        int endOf(int start) {
+          var at = start;
+          while (at < body.length && !' \n'.contains(body[at])) {
+            at++;
+          }
+          return at;
+        }
+
+        /// The address at [start]'s characters, row by row, as their
+        /// offsets and boxes on screen.
+        List<List<(int, Rect)>> rowsOf(int start) {
+          final rows = <List<(int, Rect)>>[];
+          for (var at = start; at < endOf(start); at++) {
+            final box = boxAt(tester, at);
+            if (rows.isNotEmpty &&
+                (rows.last.last.$2.center.dy - box.center.dy).abs() < 1) {
+              rows.last.add((at, box));
+            } else {
+              rows.add([(at, box)]);
+            }
+          }
+          return rows;
+        }
+
+        final pills = paintedPills(tester);
+        for (final pill in pills) {
+          expect(pill.left, greaterThanOrEqualTo(left - 0.5));
+          expect(pill.right, lessThanOrEqualTo(right + 0.5));
+        }
+        var cuts = 0;
+        for (final start in starts) {
+          final rows = rowsOf(start);
+          expect(
+            rows.length,
+            greaterThan(1),
+            reason: 'the address at $start wraps at this width',
+          );
+          for (final (index, row) in rows.indexed) {
+            final first = row.first.$2;
+            final last = row.last.$2;
+            final pill = pills.singleWhere(
+              (pill) => pill.contains(first.center),
+              orElse: () => fail('no pill under the row at ${row.first.$1}'),
+            );
+            expect(pill.contains(last.center), isTrue);
+            if (index > 0) {
+              cuts++;
+              expect(
+                first.left - pill.left,
+                closeTo(gap, 0.5),
+                reason: 'the cut before ${row.first.$1} keeps the room',
+              );
+              // The caret before the row's first letter stands at the
+              // letter, not at the cut.
+              final caret = driver.caretRect(
+                TextPosition(offset: row.first.$1),
+              );
+              expect(
+                driver.toGlobal(caret.topLeft).dx,
+                closeTo(first.left, 0.5),
+              );
+            }
+            if (index < rows.length - 1) {
+              expect(
+                pill.right - last.right,
+                closeTo(gap, 0.5),
+                reason: 'the cut after ${row.last.$1} keeps the room',
+              );
+            }
+          }
+        }
+        expect(cuts, greaterThanOrEqualTo(starts.length));
+
+        // A bullet's and a numbered item's carried-on rows are cut where
+        // their words hang, past the marker.
+        for (final marker in ['- a bullet', '1. https']) {
+          final words = body.indexOf(marker) + marker.indexOf(' ') + 1;
+          final start = starts.firstWhere((start) => start > words);
+          final hang = boxAt(tester, words).left;
+          for (final row in rowsOf(start).skip(1)) {
+            final pill = pills.singleWhere(
+              (pill) => pill.contains(row.first.$2.center),
+            );
+            expect(pill.left, closeTo(hang, 0.5));
+          }
+        }
+
+        // A selection over the cut covers its room, as it covers the trail.
+        // Selected, the address shows its scheme and may wrap anew, so its
+        // rows are read after.
+        final long = starts.first;
+        driver.controller.selection = TextSelection(
+          baseOffset: long,
+          extentOffset: endOf(long),
+        );
+        await tester.pump();
+        final rows = rowsOf(long);
+        final tint = driver.selectionColor!;
+        final selected = <Rect>[];
+        for (final line
+            in tester.allRenderObjects.whereType<RenderNoteLine>()) {
+          final origin = line.localToGlobal(Offset.zero);
+          expect(
+            line,
+            paints..everything((method, arguments) {
+              if (method == #drawRect &&
+                  (arguments[1] as Paint).color.toARGB32() == tint.toARGB32()) {
+                selected.add((arguments[0] as Rect).shift(origin));
+              }
+              return true;
+            }),
+          );
+        }
+        for (final (index, row) in rows.indexed) {
+          final pill = paintedPills(
+            tester,
+          ).singleWhere((pill) => pill.contains(row.first.$2.center));
+          final over = selected.where(
+            (rect) => (rect.center.dy - row.first.$2.center.dy).abs() < 1,
+          );
+          expect(over, isNotEmpty);
+          if (index > 0) {
+            expect(
+              over.map((rect) => rect.left).reduce(math.min),
+              closeTo(pill.left, 0.5),
+            );
+          }
+          if (index < rows.length - 1) {
+            expect(
+              over.map((rect) => rect.right).reduce(math.max),
+              closeTo(pill.right, 0.5),
+            );
+          }
+        }
+      });
+    }
 
     testWidgets('a bullet or a box before a bare address stays where it is '
         'before words (KAP-907)', (tester) async {
