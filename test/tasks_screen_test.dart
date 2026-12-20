@@ -1573,6 +1573,11 @@ void main() {
 
           expect(find.byType(PopupMenuItem<String>), findsNothing);
           expect(addFocus.hasPrimaryFocus, isTrue);
+          final cursor = tester
+              .widget<TextField>(find.byKey(const ValueKey('tasks-add-field')))
+              .controller!
+              .selection;
+          expect(cursor, const TextSelection.collapsed(offset: 14));
           await submit(tester);
           final added = tasks.read().open.where(
             (item) => item.words == 'Task from test',

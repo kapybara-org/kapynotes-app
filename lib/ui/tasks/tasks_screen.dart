@@ -1791,6 +1791,7 @@ class _AddRow extends StatelessWidget {
           ];
           final picker = _NotePicker(
             focus: focus,
+            controller: controller,
             target: target,
             labelOf: labelOf,
             choices: choices,
@@ -1845,10 +1846,12 @@ class _AddRow extends StatelessWidget {
 }
 
 /// Which note a new task goes into. Opens in one click, and once the menu is
-/// closed, by a pick or not, the keys are back in the title so Enter adds.
+/// closed, by a pick or not, the keys are back in the title with the cursor
+/// where it was, so Enter adds and typing goes on.
 class _NotePicker extends StatelessWidget {
   const _NotePicker({
     required this.focus,
+    required this.controller,
     required this.target,
     required this.labelOf,
     required this.choices,
@@ -1860,6 +1863,7 @@ class _NotePicker extends StatelessWidget {
 
   final Note? target;
   final FocusNode focus;
+  final TextEditingController controller;
   final String Function(Note note) labelOf;
   final List<Note> choices;
   final ValueChanged<String?> onChoose;
@@ -1937,6 +1941,9 @@ class _NotePicker extends StatelessWidget {
   void _open(BuildContext context) {
     final box = context.findRenderObject() as RenderBox?;
     if (box == null) return;
+    final cursor = controller.selection.isValid
+        ? controller.selection
+        : TextSelection.collapsed(offset: controller.text.length);
     Widget row(Note? note) => Row(
       children: [
         NoteSwatch(note: note),
@@ -1963,7 +1970,15 @@ class _NotePicker extends StatelessWidget {
         ],
       ).then((choice) {
         if (choice != null) onChoose(choice.isEmpty ? null : choice);
-        if (context.mounted) focus.requestFocus();
+        if (!context.mounted) return;
+        focus.requestFocus();
+        // A desktop field selects all it holds as it takes focus, which
+        // the next key would replace.
+        scheduleMicrotask(() {
+          if (cursor.end <= controller.text.length) {
+            controller.selection = cursor;
+          }
+        });
       }),
     );
   }
