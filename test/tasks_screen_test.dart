@@ -1622,6 +1622,58 @@ void main() {
     await settle(tester);
   });
 
+  testWidgets('the pair opens without ← → and ↵ when a text field already '
+      'has the keys (KAP-912)', (tester) async {
+    await setUpTasks(tester, errands);
+    await tester.binding.setSurfaceSize(const Size(900, 1000));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final shown = ValueNotifier(false);
+    addTearDown(shown.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: KapyTheme.dark(),
+        home: Scaffold(
+          body: Column(
+            children: [
+              const SizedBox(
+                height: 40,
+                child: TextField(key: ValueKey('beside')),
+              ),
+              Expanded(
+                child: ValueListenableBuilder<bool>(
+                  valueListenable: shown,
+                  builder: (context, on, _) => on
+                      ? TasksScreen(
+                          controller: tasks,
+                          filter: const TaskFilter.all(),
+                          addFocus: addFocus,
+                          labelOf: (note) => note.title,
+                          onOpenNote: (_) {},
+                          onOpenDone: () {},
+                          newTaskShortcut: '⌘N',
+                        )
+                      : const SizedBox(),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.byKey(const ValueKey('beside')));
+    await tester.pump();
+    shown.value = true;
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('tasks-pair')), findsOneWidget);
+    expect(find.text('←'), findsNothing);
+    expect(find.text('→'), findsNothing);
+
+    FocusManager.instance.primaryFocus?.unfocus();
+    await tester.pumpAndSettle();
+    expect(find.text('←'), findsOneWidget);
+    await settle(tester);
+  });
+
   group('picking a note in the add row (KAP-912)', () {
     Future<void> openPicker(WidgetTester tester, {required bool phone}) async {
       await setUpTasks(tester, '$errands\n');

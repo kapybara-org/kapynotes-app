@@ -203,6 +203,7 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
     widget.controller.sheetRequest.addListener(_takeSheetRequest);
     _search.addListener(_focusChanged);
     FocusManager.instance.addListener(_typingChanged);
+    _typing = _typingNow();
     _followFilter();
     // An ask made before this screen existed — a menu bar click while the app
     // was showing Notes — is waiting for its first listener.
@@ -339,12 +340,15 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
   /// and the pair's hints would promise what they do not do.
   bool _typing = false;
 
-  void _typingChanged() {
+  static bool _typingNow() {
     final focused = FocusManager.instance.primaryFocus?.context;
-    final typing =
-        focused != null &&
+    return focused != null &&
         (focused.widget is EditableText ||
             focused.findAncestorWidgetOfExactType<EditableText>() != null);
+  }
+
+  void _typingChanged() {
+    final typing = _typingNow();
     if (typing != _typing && mounted) setState(() => _typing = typing);
   }
 
