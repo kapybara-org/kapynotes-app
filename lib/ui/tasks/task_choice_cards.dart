@@ -269,6 +269,7 @@ class TaskPairCard extends StatefulWidget {
     this.onMenu,
     this.justDone,
     this.phone = false,
+    this.keysWork = true,
   });
 
   final PairStage pair;
@@ -286,6 +287,10 @@ class TaskPairCard extends StatefulWidget {
   final TaskItem? justDone;
 
   final bool phone;
+
+  /// Whether ← → and ↵ choose, which they do not while the add field has the
+  /// keys: the arrows move its cursor and ↵ adds a task there.
+  final bool keysWork;
 
   @override
   State<TaskPairCard> createState() => _TaskPairCardState();
@@ -326,7 +331,7 @@ class _TaskPairCardState extends State<TaskPairCard> {
         added: _added(pair.left, joined: false),
         phone: phone,
       ),
-      keyLabel: '←',
+      keyLabel: widget.keysWork ? '←' : null,
       marked: _startLit,
       onPressed: widget.onKeep,
       onMenu: _menu(pair.left),
@@ -342,7 +347,7 @@ class _TaskPairCardState extends State<TaskPairCard> {
         added: _added(pair.right, joined: pair.joined),
         phone: phone,
       ),
-      keyLabel: '→',
+      keyLabel: widget.keysWork ? '→' : null,
       marked: false,
       onPressed: widget.onTake,
       onMenu: _menu(pair.right),
@@ -440,6 +445,7 @@ class _TaskPairCardState extends State<TaskPairCard> {
         if (lit != _startLit) setState(() => _startLit = lit);
       },
       phone: phone,
+      showEnter: widget.keysWork,
     );
     final done = widget.justDone;
     return Container(
@@ -554,7 +560,7 @@ class _PairOption extends StatefulWidget {
   final String heading;
   final TaskItem item;
   final Widget meta;
-  final String keyLabel;
+  final String? keyLabel;
 
   /// Outlined as the task Stop choosing starts.
   final bool marked;
@@ -575,6 +581,7 @@ class _PairOptionState extends State<_PairOption> {
     final ink = TaskInk.of(context);
     final phone = widget.phone;
     final lit = (_hovered && !phone) || _focused || widget.marked;
+    final key = widget.keyLabel;
     final pick = Row(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -582,7 +589,12 @@ class _PairOptionState extends State<_PairOption> {
           'Pick',
           style: taskText(12, 16, lit ? ink.text : ink.secondary, 500),
         ),
-        if (!phone) ...[const SizedBox(width: 6), TaskKey(widget.keyLabel)],
+        if (!phone)
+          if (key != null) ...[
+            const SizedBox(width: 6),
+            TaskKey(key),
+          ] else
+            const SizedBox(height: 20),
       ],
     );
     return Semantics(
@@ -793,12 +805,14 @@ class _StopButton extends StatefulWidget {
     required this.onPressed,
     required this.onLit,
     required this.phone,
+    required this.showEnter,
   });
 
   final String task;
   final VoidCallback onPressed;
   final ValueChanged<bool> onLit;
   final bool phone;
+  final bool showEnter;
 
   @override
   State<_StopButton> createState() => _StopButtonState();
@@ -878,7 +892,9 @@ class _StopButtonState extends State<_StopButton> {
                                   : taskText(12, 16, color),
                             ),
                           ),
-                          if (!phone && AppPlatform.hasPointer) ...[
+                          if (!phone &&
+                              AppPlatform.hasPointer &&
+                              widget.showEnter) ...[
                             const SizedBox(width: 8),
                             const TaskKey('↵'),
                           ],
