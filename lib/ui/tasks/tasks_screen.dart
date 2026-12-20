@@ -1122,7 +1122,7 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
               labelOf: labelOf,
               justDone: _tasks.justDone,
               phone: phone,
-              enterStarts: !widget.addFocus.hasFocus,
+              keysWork: !widget.addFocus.hasFocus,
               onKeep: () => _tasks.keepChoice(stage),
               onTake: () => _tasks.takeNext(stage),
               onStart: () => _tasks.startWith(stage.left),

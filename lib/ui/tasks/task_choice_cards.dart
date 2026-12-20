@@ -269,7 +269,7 @@ class TaskPairCard extends StatefulWidget {
     this.onMenu,
     this.justDone,
     this.phone = false,
-    this.enterStarts = true,
+    this.keysWork = true,
   });
 
   final PairStage pair;
@@ -288,9 +288,9 @@ class TaskPairCard extends StatefulWidget {
 
   final bool phone;
 
-  /// Whether ↵ starts the pick, which it does not while the add field has
-  /// the keys and ↵ adds a task there.
-  final bool enterStarts;
+  /// Whether ← → and ↵ choose, which they do not while the add field has the
+  /// keys: the arrows move its cursor and ↵ adds a task there.
+  final bool keysWork;
 
   @override
   State<TaskPairCard> createState() => _TaskPairCardState();
@@ -331,7 +331,7 @@ class _TaskPairCardState extends State<TaskPairCard> {
         added: _added(pair.left, joined: false),
         phone: phone,
       ),
-      keyLabel: '←',
+      keyLabel: widget.keysWork ? '←' : null,
       marked: _startLit,
       onPressed: widget.onKeep,
       onMenu: _menu(pair.left),
@@ -347,7 +347,7 @@ class _TaskPairCardState extends State<TaskPairCard> {
         added: _added(pair.right, joined: pair.joined),
         phone: phone,
       ),
-      keyLabel: '→',
+      keyLabel: widget.keysWork ? '→' : null,
       marked: false,
       onPressed: widget.onTake,
       onMenu: _menu(pair.right),
@@ -445,7 +445,7 @@ class _TaskPairCardState extends State<TaskPairCard> {
         if (lit != _startLit) setState(() => _startLit = lit);
       },
       phone: phone,
-      showEnter: widget.enterStarts,
+      showEnter: widget.keysWork,
     );
     final done = widget.justDone;
     return Container(
@@ -560,7 +560,7 @@ class _PairOption extends StatefulWidget {
   final String heading;
   final TaskItem item;
   final Widget meta;
-  final String keyLabel;
+  final String? keyLabel;
 
   /// Outlined as the task Stop choosing starts.
   final bool marked;
@@ -581,6 +581,7 @@ class _PairOptionState extends State<_PairOption> {
     final ink = TaskInk.of(context);
     final phone = widget.phone;
     final lit = (_hovered && !phone) || _focused || widget.marked;
+    final key = widget.keyLabel;
     final pick = Row(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -588,7 +589,7 @@ class _PairOptionState extends State<_PairOption> {
           'Pick',
           style: taskText(12, 16, lit ? ink.text : ink.secondary, 500),
         ),
-        if (!phone) ...[const SizedBox(width: 6), TaskKey(widget.keyLabel)],
+        if (!phone && key != null) ...[const SizedBox(width: 6), TaskKey(key)],
       ],
     );
     return Semantics(

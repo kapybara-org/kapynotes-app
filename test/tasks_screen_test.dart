@@ -1526,9 +1526,9 @@ void main() {
     });
   });
 
-  testWidgets('Stop choosing shows ↵ only while ↵ would start the pick: with '
-      'the add field focused ↵ adds a task, and only the add row shows it '
-      '(KAP-912)', (tester) async {
+  testWidgets('the pair shows ← → and ↵ only while they choose: with the add '
+      'field focused the arrows move its cursor and ↵ adds a task, so only the '
+      'add row shows ↵ (KAP-912)', (tester) async {
     await setUpTasks(tester, errands);
     await pumpScreen(tester);
     final stopEnter = find.descendant(
@@ -1541,6 +1541,8 @@ void main() {
     );
     expect(stopEnter, findsOneWidget);
     expect(addEnter, findsNothing);
+    expect(find.text('←'), findsOneWidget);
+    expect(find.text('→'), findsOneWidget);
 
     addFocus.requestFocus();
     await tester.pump();
@@ -1548,6 +1550,9 @@ void main() {
     expect(find.byKey(const ValueKey('tasks-pair')), findsOneWidget);
     expect(stopEnter, findsNothing);
     expect(addEnter, findsOneWidget);
+    expect(find.text('←'), findsNothing);
+    expect(find.text('→'), findsNothing);
+    expect(find.text('Pick'), findsNWidgets(2));
     expect(find.text('Stop choosing'), findsOneWidget);
 
     addFocus.unfocus();
@@ -1555,6 +1560,8 @@ void main() {
     await tester.pump();
     expect(stopEnter, findsOneWidget);
     expect(addEnter, findsNothing);
+    expect(find.text('←'), findsOneWidget);
+    expect(find.text('→'), findsOneWidget);
     await settle(tester);
   });
 
