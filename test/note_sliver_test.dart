@@ -589,8 +589,17 @@ total''';
           (row) => (row.left, row.width),
         );
         final starts = rowStarts(set, text);
-        for (final row in rows) {
-          expect(row.$1 + row.$2, lessThanOrEqualTo(width + 0.01));
+        for (final (index, row) in rows.indexed) {
+          // A row the address goes on from ends a cut short of the column.
+          final ends =
+              index + 1 < starts.length &&
+              starts[index + 1] > pill.start &&
+              starts[index + 1] < pill.end;
+          expect(
+            row.$1 + row.$2 + (ends ? cut : 0),
+            lessThanOrEqualTo(width + 0.01),
+            reason: 'row $index, $width wide',
+          );
         }
         for (var again = 0; again < 2; again++) {
           set.layout(maxWidth: width);

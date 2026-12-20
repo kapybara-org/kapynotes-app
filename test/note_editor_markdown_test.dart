@@ -2154,13 +2154,15 @@ void main() {
         }
 
         // A selection over the cut covers its room, as it covers the trail.
+        // Selected, the address shows its scheme and may wrap anew, so its
+        // rows are read after.
         final long = starts.first;
-        final rows = rowsOf(long);
         driver.controller.selection = TextSelection(
           baseOffset: long,
           extentOffset: endOf(long),
         );
         await tester.pump();
+        final rows = rowsOf(long);
         final tint = driver.selectionColor!;
         final selected = <Rect>[];
         for (final line
