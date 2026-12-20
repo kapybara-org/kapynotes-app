@@ -275,6 +275,19 @@ class RecapHeading extends StatelessWidget {
   }
 }
 
+/// The words over [day] on a phone's rail, as [SidebarTimestamp.phoneDay]
+/// has them on [today]: "Today" or "Yesterday" leading "Wed 19", then
+/// "Tue 17" alone. Yesterday keeps its word even where it falls before the
+/// week's first day, or in an earlier month's or year's card.
+({String label, String? date}) recapDayWords(
+  DateTime day, {
+  required DateTime today,
+}) {
+  final short = SidebarTimestamp.weekdayAndDay(day);
+  final lead = SidebarTimestamp.phoneDay(day, now: today).lead;
+  return lead == null ? (label: short, date: null) : (label: lead, date: short);
+}
+
 /// A day's words on a phone's rail, sized to themselves so the heading's
 /// line takes the rest: "Today" at 17/600 with "Thu 19" quieter at 15 6
 /// after it.

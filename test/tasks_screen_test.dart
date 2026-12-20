@@ -63,11 +63,26 @@ void main() {
     NoteDayStore? days,
     double textScale = 1,
     Size? size,
+    Widget? above,
   }) async {
     await tester.binding.setSurfaceSize(
       size ?? (phone ? const Size(393, 852) : const Size(900, 1000)),
     );
     addTearDown(() => tester.binding.setSurfaceSize(null));
+    final screen = withNoteDays(
+      days,
+      TasksScreen(
+        controller: tasks,
+        filter: filter,
+        addFocus: addFocus,
+        labelOf: (note) => note.title,
+        onOpenNote: onOpenNote ?? (_) {},
+        onOpenDone: onOpenDone ?? () {},
+        onFilter: onFilter,
+        newTaskShortcut: '⌘N',
+        phone: phone,
+      ),
+    );
     await tester.pumpWidget(
       MaterialApp(
         theme: theme ?? KapyTheme.dark(),
@@ -78,20 +93,14 @@ void main() {
           child: child!,
         ),
         home: Scaffold(
-          body: withNoteDays(
-            days,
-            TasksScreen(
-              controller: tasks,
-              filter: filter,
-              addFocus: addFocus,
-              labelOf: (note) => note.title,
-              onOpenNote: onOpenNote ?? (_) {},
-              onOpenDone: onOpenDone ?? () {},
-              onFilter: onFilter,
-              newTaskShortcut: '⌘N',
-              phone: phone,
-            ),
-          ),
+          body: above == null
+              ? screen
+              : Column(
+                  children: [
+                    above,
+                    Expanded(child: screen),
+                  ],
+                ),
         ),
       ),
     );
@@ -1524,6 +1533,271 @@ void main() {
       await settle(tester);
       expect(tasks.read().open.last.words, 'Pay the rent');
       await settle(tester);
+    });
+  });
+
+  testWidgets('the pair shows ← → and ↵ only while they choose: with the add '
+      'field focused the arrows move its cursor and ↵ adds a task, so only the '
+      'add row shows ↵ (KAP-912)', (tester) async {
+    await setUpTasks(tester, errands);
+    await pumpScreen(tester);
+    final stopEnter = find.descendant(
+      of: find.byKey(const ValueKey('tasks-start')),
+      matching: find.text('↵'),
+    );
+    final addEnter = find.descendant(
+      of: find.byKey(const ValueKey('tasks-add-row')),
+      matching: find.text('↵'),
+    );
+    expect(stopEnter, findsOneWidget);
+    expect(addEnter, findsNothing);
+    expect(find.text('←'), findsOneWidget);
+    expect(find.text('→'), findsOneWidget);
+    Size size(String key) => tester.getSize(find.byKey(ValueKey(key)));
+    final keyed = [
+      for (final k in ['tasks-pair', 'tasks-pair-left', 'tasks-pair-right'])
+        (k, size(k)),
+    ];
+
+    addFocus.requestFocus();
+    await tester.pump();
+    await tester.pump();
+    for (final (k, before) in keyed) {
+      expect(size(k), before, reason: '$k keeps its size without its key');
+    }
+    expect(find.byKey(const ValueKey('tasks-pair')), findsOneWidget);
+    expect(stopEnter, findsNothing);
+    expect(addEnter, findsOneWidget);
+    expect(find.text('←'), findsNothing);
+    expect(find.text('→'), findsNothing);
+    expect(find.text('Pick'), findsNWidgets(2));
+    expect(find.text('Stop choosing'), findsOneWidget);
+
+    addFocus.unfocus();
+    await tester.pump();
+    await tester.pump();
+    expect(stopEnter, findsOneWidget);
+    expect(addEnter, findsNothing);
+    expect(find.text('←'), findsOneWidget);
+    expect(find.text('→'), findsOneWidget);
+    for (final (k, before) in keyed) {
+      expect(size(k), before);
+    }
+    await settle(tester);
+  });
+
+  testWidgets('the pair hides ← → and ↵ while any text field has the keys, the '
+      'sidebar search included, with its cards keeping their size '
+      '(KAP-912)', (tester) async {
+    await setUpTasks(tester, errands);
+    await pumpScreen(
+      tester,
+      above: const SizedBox(
+        height: 40,
+        child: TextField(key: ValueKey('beside')),
+      ),
+    );
+    final pair = tester.getSize(find.byKey(const ValueKey('tasks-pair')));
+    expect(find.text('←'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('beside')));
+    await tester.pump();
+    await tester.pump();
+    expect(find.byKey(const ValueKey('tasks-pair')), findsOneWidget);
+    expect(find.text('←'), findsNothing);
+    expect(find.text('→'), findsNothing);
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('tasks-start')),
+        matching: find.text('↵'),
+      ),
+      findsNothing,
+    );
+    expect(tester.getSize(find.byKey(const ValueKey('tasks-pair'))), pair);
+
+    FocusManager.instance.primaryFocus?.unfocus();
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('←'), findsOneWidget);
+    expect(find.text('→'), findsOneWidget);
+    await settle(tester);
+  });
+
+  testWidgets('the pair opens without ← → and ↵ when a text field already '
+      'has the keys (KAP-912)', (tester) async {
+    await setUpTasks(tester, errands);
+    await tester.binding.setSurfaceSize(const Size(900, 1000));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final shown = ValueNotifier(false);
+    addTearDown(shown.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: KapyTheme.dark(),
+        home: Scaffold(
+          body: Column(
+            children: [
+              const SizedBox(
+                height: 40,
+                child: TextField(key: ValueKey('beside')),
+              ),
+              Expanded(
+                child: ValueListenableBuilder<bool>(
+                  valueListenable: shown,
+                  builder: (context, on, _) => on
+                      ? TasksScreen(
+                          controller: tasks,
+                          filter: const TaskFilter.all(),
+                          addFocus: addFocus,
+                          labelOf: (note) => note.title,
+                          onOpenNote: (_) {},
+                          onOpenDone: () {},
+                          newTaskShortcut: '⌘N',
+                        )
+                      : const SizedBox(),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.byKey(const ValueKey('beside')));
+    await tester.pump();
+    shown.value = true;
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('tasks-pair')), findsOneWidget);
+    expect(find.text('←'), findsNothing);
+    expect(find.text('→'), findsNothing);
+
+    FocusManager.instance.primaryFocus?.unfocus();
+    await tester.pumpAndSettle();
+    expect(find.text('←'), findsOneWidget);
+    await settle(tester);
+  });
+
+  group('picking a note in the add row (KAP-912)', () {
+    Future<void> openPicker(WidgetTester tester, {required bool phone}) async {
+      await setUpTasks(tester, '$errands\n');
+      notes.create(body: 'Sprint notes\n☐ Plan the sprint');
+      await tasks.reconcileNow();
+      await pumpScreen(tester, phone: phone);
+      addFocus.requestFocus();
+      await tester.pump();
+      await tester.pump();
+      if (tester.any(find.byKey(const ValueKey('tasks-add-field')))) {
+        await tester.enterText(
+          find.byKey(const ValueKey('tasks-add-field')),
+          'Task from test',
+        );
+      }
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('tasks-note-picker')));
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> submit(WidgetTester tester) async {
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+      await tester.pumpAndSettle();
+    }
+
+    for (final platform in [
+      TargetPlatform.linux,
+      TargetPlatform.macOS,
+      TargetPlatform.windows,
+      TargetPlatform.iOS,
+      TargetPlatform.android,
+    ]) {
+      final phone =
+          platform == TargetPlatform.iOS || platform == TargetPlatform.android;
+      testWidgets('on ${platform.name}${phone ? ' (phone)' : ''}, a picked '
+          'note sends focus back to the title, and Enter adds the task to '
+          'it', (tester) async {
+        debugDefaultTargetPlatformOverride = platform;
+        AppPlatform.debugTargetPlatformOverride = platform;
+        try {
+          await openPicker(tester, phone: phone);
+          await tester.tap(find.text('Sprint notes').last);
+          await tester.pumpAndSettle();
+
+          expect(find.byType(PopupMenuItem<String>), findsNothing);
+          expect(addFocus.hasPrimaryFocus, isTrue);
+          final cursor = tester
+              .widget<TextField>(find.byKey(const ValueKey('tasks-add-field')))
+              .controller!
+              .selection;
+          expect(cursor, const TextSelection.collapsed(offset: 14));
+          await submit(tester);
+          final added = tasks.read().open.where(
+            (item) => item.words == 'Task from test',
+          );
+          expect(added.length, 1);
+          expect(added.single.note.title, 'Sprint notes');
+          await settle(tester);
+        } finally {
+          debugDefaultTargetPlatformOverride = null;
+        }
+      });
+    }
+
+    for (final platform in [
+      TargetPlatform.linux,
+      TargetPlatform.macOS,
+      TargetPlatform.windows,
+    ]) {
+      for (final pick in [true, false]) {
+        testWidgets('on ${platform.name}, ${pick ? 'picking' : 'closing'} the '
+            'menu from an add row that was not focused leaves the keys where '
+            'they were', (tester) async {
+          debugDefaultTargetPlatformOverride = platform;
+          AppPlatform.debugTargetPlatformOverride = platform;
+          try {
+            await setUpTasks(tester, '$errands\n');
+            notes.create(body: 'Sprint notes\n☐ Plan the sprint');
+            await tasks.reconcileNow();
+            await pumpScreen(tester);
+            expect(addFocus.hasFocus, isFalse);
+            await tester.tap(find.byKey(const ValueKey('tasks-note-picker')));
+            await tester.pumpAndSettle();
+            if (pick) {
+              await tester.tap(find.text('Sprint notes').last);
+            } else {
+              await tester.tapAt(const Offset(8, 8));
+            }
+            await tester.pumpAndSettle();
+
+            expect(find.byType(PopupMenuItem<String>), findsNothing);
+            expect(addFocus.hasFocus, isFalse);
+            await settle(tester);
+          } finally {
+            debugDefaultTargetPlatformOverride = null;
+          }
+        });
+      }
+    }
+
+    testWidgets('closing the menu without a pick also sends focus back to the '
+        'title, and an empty title adds nothing', (tester) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.linux;
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.linux;
+      try {
+        await openPicker(tester, phone: false);
+        final before = tasks.read().open.length;
+        await tester.enterText(
+          find.byKey(const ValueKey('tasks-add-field')),
+          '',
+        );
+        await tester.tapAt(const Offset(8, 8));
+        await tester.pumpAndSettle();
+
+        expect(find.byType(PopupMenuItem<String>), findsNothing);
+        expect(addFocus.hasPrimaryFocus, isTrue);
+        await submit(tester);
+        expect(tasks.read().open.length, before);
+        await settle(tester);
+      } finally {
+        debugDefaultTargetPlatformOverride = null;
+      }
     });
   });
 

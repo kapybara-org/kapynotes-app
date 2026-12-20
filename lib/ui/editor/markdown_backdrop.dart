@@ -316,6 +316,7 @@ class RenderMarkdownBackdrop extends RenderBox {
       }
     }
 
+    final cut = field.layout.scaler.scale(EditorMetrics.linkChipTrail);
     for (final chip in chips) {
       if (!onScreen(chip.start, chip.end)) continue;
       final lineRects = _lineRects(
@@ -326,20 +327,24 @@ class RenderMarkdownBackdrop extends RenderBox {
       );
       // The pill starts, round and with its icon, in the room the field
       // keeps before its address on the row the address starts. A row the
-      // address goes on to is cut square at its words, and so is a row it
-      // goes on from: nothing reaches past the margins.
+      // address goes on to is cut square, and so is a row it goes on from,
+      // each with the room of the pill's round end between the cut and the
+      // words, which the field keeps there: nothing reaches past the
+      // margins (KAP-911).
       for (final rect in lineRects) {
         final opens = identical(rect, lineRects.first);
         final closes = identical(rect, lineRects.last);
         const round = Radius.circular(_chipHeight / 2);
-        final left = opens ? rect.left - EditorMetrics.linkChipLead : rect.left;
+        final left = opens
+            ? rect.left - EditorMetrics.linkChipLead
+            : rect.left - cut;
         canvas.drawRRect(
           RRect.fromLTRBAndCorners(
             left,
             rect.center.dy - _chipHeight / 2,
             // The field already spaced the last character out by the trail,
             // and by the bare room after it; see `HighlightingController`.
-            closes ? rect.right - chip.clear : rect.right,
+            closes ? rect.right - chip.clear : rect.right + cut,
             rect.center.dy + _chipHeight / 2,
             topLeft: opens ? round : Radius.zero,
             bottomLeft: opens ? round : Radius.zero,

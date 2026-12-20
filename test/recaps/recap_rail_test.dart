@@ -7,7 +7,9 @@ import 'package:kapy_notes/data/folders.dart';
 import 'package:kapy_notes/data/shortcut_prefs.dart';
 import 'package:kapy_notes/data/tags.dart';
 import 'package:kapy_notes/data/task_board.dart';
+import 'package:kapy_notes/data/time_zones.dart';
 import 'package:kapy_notes/recaps/recap_period.dart';
+import 'package:kapy_notes/recaps/recap_timeline.dart';
 import 'package:kapy_notes/ui/day_strip.dart';
 import 'package:kapy_notes/ui/notes_list.dart'
     show NoteCardFace, NoteListRowFace, PickDayHeading;
@@ -17,6 +19,7 @@ import 'package:kapy_notes/ui/sidebar_days.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../test_fonts.dart';
+import 'recap_fixtures.dart' show RecapWorld;
 import 'recap_maker_fixtures.dart' show GatedEngine;
 import 'timeline_app_fixtures.dart';
 
@@ -538,6 +541,231 @@ void main() {
         matching: find.byType(CustomPaint),
       );
       expect(painted, findsWidgets);
+    });
+  });
+
+  group("a day's words on a phone's rail", () {
+    /// Every day with a note, as the rail words it with every card open,
+    /// keyed "Y-M-D", in a week that starts on [firstWeekday].
+    Map<String, String> wordsOn(
+      DateTime now,
+      int firstWeekday,
+      Iterable<DateTime> days,
+    ) {
+      final world = RecapWorld();
+      for (final day in days) {
+        world.note(
+          '${day.year}-${day.month}-${day.day}',
+          DateTime.utc(day.year, day.month, day.day, 12).toIso8601String(),
+        );
+      }
+      final rail = RecapTimeline(
+        notes: world.notes,
+        tasks: TaskBoard.read(
+          entries: world.index.entries,
+          notes: world.notes,
+          docOf: (id) => world.docs[id],
+        ),
+        displayTime: (instant) => AppTimeZones.convert(instant, 'UTC'),
+        firstWeekday: firstWeekday,
+        now: now,
+      );
+      final folds = RecapFolds();
+      while (true) {
+        final shut = [
+          for (final row in rail.rows(folds))
+            if (row is RecapGroupRow && !row.open) row.period,
+        ];
+        if (shut.isEmpty) break;
+        folds.open(shut);
+      }
+      return {
+        for (final row in rail.rows(folds))
+          if (row is RecapDayRow)
+            '${row.day.year}-${row.day.month}-${row.day.day}': () {
+              final (:label, :date) = recapDayWords(row.day, today: rail.today);
+              return [label, ?date].join(' | ');
+            }(),
+      };
+    }
+
+    List<DateTime> back(DateTime from, int count) => [
+      for (var i = 0; i < count; i++)
+        DateTime(from.year, from.month, from.day - i),
+    ];
+
+    test('say Yesterday on the first day of a Sunday week, and give every '
+        'earlier day only its weekday and number', () {
+      final today = DateTime(2026, 12, 20);
+      expect(
+        wordsOn(DateTime.utc(2026, 12, 20, 6), DateTime.sunday, back(today, 9)),
+        {
+          '2026-12-20': 'Today | Sun 20',
+          '2026-12-19': 'Yesterday | Sat 19',
+          '2026-12-18': 'Fri 18',
+          '2026-12-17': 'Thu 17',
+          '2026-12-16': 'Wed 16',
+          '2026-12-15': 'Tue 15',
+          '2026-12-14': 'Mon 14',
+          '2026-12-13': 'Sun 13',
+          '2026-12-12': 'Sat 12',
+        },
+      );
+    });
+
+    test('say Yesterday on the first day of a Monday week, and give every '
+        'earlier day only its weekday and number', () {
+      final today = DateTime(2026, 12, 21);
+      expect(
+        wordsOn(DateTime.utc(2026, 12, 21, 6), DateTime.monday, back(today, 9)),
+        {
+          '2026-12-21': 'Today | Mon 21',
+          '2026-12-20': 'Yesterday | Sun 20',
+          '2026-12-19': 'Sat 19',
+          '2026-12-18': 'Fri 18',
+          '2026-12-17': 'Thu 17',
+          '2026-12-16': 'Wed 16',
+          '2026-12-15': 'Tue 15',
+          '2026-12-14': 'Mon 14',
+          '2026-12-13': 'Sun 13',
+        },
+      );
+    });
+
+    test('say Yesterday mid-week as they always did', () {
+      final today = DateTime(2026, 12, 23);
+      for (final start in [DateTime.sunday, DateTime.monday]) {
+        final words = wordsOn(
+          DateTime.utc(2026, 12, 23, 6),
+          start,
+          back(today, 6),
+        );
+        expect(words['2026-12-23'], 'Today | Wed 23', reason: '$start');
+        expect(words['2026-12-22'], 'Yesterday | Tue 22', reason: '$start');
+        expect(words['2026-12-21'], isNot(contains('|')), reason: '$start');
+        expect(words['2026-12-20'], isNot(contains('|')), reason: '$start');
+        expect(words['2026-12-18'], 'Fri 18', reason: '$start');
+      }
+    });
+
+    test('say Yesterday on the 1st of a month that starts a Monday week, from '
+        "last month's card", () {
+      final words = wordsOn(
+        DateTime.utc(2027, 2, 1, 6),
+        DateTime.monday,
+        back(DateTime(2027, 2, 1), 4),
+      );
+      expect(words, {
+        '2027-2-1': 'Today | Mon 1',
+        '2027-1-31': 'Yesterday | Sun 31',
+        '2027-1-30': 'Sat 30',
+        '2027-1-29': 'Fri 29',
+      });
+    });
+
+    test('say Yesterday on the 1st of a month that starts a Sunday week, from '
+        "last month's card", () {
+      final words = wordsOn(
+        DateTime.utc(2026, 11, 1, 6),
+        DateTime.sunday,
+        back(DateTime(2026, 11, 1), 3),
+      );
+      expect(words, {
+        '2026-11-1': 'Today | Sun 1',
+        '2026-10-31': 'Yesterday | Sat 31',
+        '2026-10-30': 'Fri 30',
+      });
+    });
+
+    test('say Yesterday on 1 January that starts a Monday week, from last '
+        "year's card", () {
+      final words = wordsOn(
+        DateTime.utc(2029, 1, 1, 6),
+        DateTime.monday,
+        back(DateTime(2029, 1, 1), 3),
+      );
+      expect(words, {
+        '2029-1-1': 'Today | Mon 1',
+        '2028-12-31': 'Yesterday | Sun 31',
+        '2028-12-30': 'Sat 30',
+      });
+    });
+
+    test('say Yesterday on 1 January mid-week', () {
+      for (final start in [DateTime.sunday, DateTime.monday]) {
+        final words = wordsOn(
+          DateTime.utc(2027, 1, 1, 6),
+          start,
+          back(DateTime(2027, 1, 1), 5),
+        );
+        expect(words['2027-1-1'], 'Today | Fri 1', reason: '$start');
+        expect(words['2026-12-31'], 'Yesterday | Thu 31', reason: '$start');
+        expect(words['2026-12-30'], 'Wed 30', reason: '$start');
+        expect(words['2026-12-28'], 'Mon 28', reason: '$start');
+      }
+    });
+  });
+
+  group("yesterday's heading on the phone's list", () {
+    ({String label, String? date}) title(WidgetTester tester, String day) {
+      final widget = tester.widget<RecapDayTitle>(
+        find.descendant(
+          of: _key('recap-heading-day-$day'),
+          matching: find.byType(RecapDayTitle),
+        ),
+      );
+      return (label: widget.label, date: widget.date);
+    }
+
+    TimelineApp appAt(DateTime now, Iterable<int> daysBack) {
+      final app = TimelineApp(now: now);
+      for (final back in daysBack) {
+        final day = DateTime(now.year, now.month, now.day - back, 12);
+        app.note('n$back', day, 'Note $back\nWords');
+      }
+      return app;
+    }
+
+    testWidgets('on Sun 20 Dec, where this week is only today, says Yesterday '
+        'over Sat 19 and keeps the month under it', (tester) async {
+      final app = appAt(DateTime(2026, 12, 20, 9, 41), [0, 1, 2, 3, 6, 7, 8]);
+      await app.pump(tester, phone: true);
+      await _tall(tester, 3000);
+
+      expect(title(tester, '2026-12-20'), (label: 'Today', date: 'Sun 20'));
+      expect(title(tester, '2026-12-19'), (label: 'Yesterday', date: 'Sat 19'));
+      expect(title(tester, '2026-12-18'), (label: 'Fri 18', date: null));
+      expect(title(tester, '2026-12-17'), (label: 'Thu 17', date: null));
+      expect(title(tester, '2026-12-14'), (label: 'Mon 14', date: null));
+      expect(find.text('December 2026'), findsOneWidget);
+      expect(
+        _top(tester, 'recap-heading-month-2026-12-1'),
+        lessThan(_top(tester, 'recap-heading-day-2026-12-19')),
+      );
+    });
+
+    testWidgets('on Fri 1 Jan, says Yesterday over Thu 31 Dec', (tester) async {
+      final app = appAt(DateTime(2027, 1, 1, 9, 41), [0, 1, 2, 4]);
+      await app.pump(tester, phone: true);
+      await _tall(tester, 3000);
+
+      expect(title(tester, '2027-1-1'), (label: 'Today', date: 'Fri 1'));
+      expect(title(tester, '2026-12-31'), (label: 'Yesterday', date: 'Thu 31'));
+      expect(title(tester, '2026-12-30'), (label: 'Wed 30', date: null));
+      expect(title(tester, '2026-12-28'), (label: 'Mon 28', date: null));
+    });
+
+    testWidgets("on Sun 1 Nov, says Yesterday over Sat 31 Oct in October's "
+        'card once it is open', (tester) async {
+      final app = appAt(DateTime(2026, 11, 1, 9, 41), [0, 1, 2]);
+      await app.pump(tester, phone: true);
+      await _tall(tester, 3000);
+
+      expect(title(tester, '2026-11-1'), (label: 'Today', date: 'Sun 1'));
+      await tester.tap(_key('recap-card-month-2026-10-1'));
+      await tester.pumpAndSettle();
+      expect(title(tester, '2026-10-31'), (label: 'Yesterday', date: 'Sat 31'));
+      expect(title(tester, '2026-10-30'), (label: 'Fri 30', date: null));
     });
   });
 
