@@ -2119,14 +2119,9 @@ extension on Sidebar {
         if (child is RevealAtTop) revealAt = rows.length - 1;
       }
 
-      Widget dayTitle(DateTime day, {required bool thisWeek}) {
-        final short = SidebarTimestamp.weekdayAndDay(day);
-        final lead = thisWeek
-            ? SidebarTimestamp.phoneDay(day, now: rail.today).lead
-            : null;
-        return lead == null
-            ? RecapDayTitle(label: short)
-            : RecapDayTitle(label: lead, date: short);
+      Widget dayTitle(DateTime day) {
+        final (:label, :date) = recapDayWords(day, today: rail.today);
+        return RecapDayTitle(label: label, date: date);
       }
 
       gap(12);
@@ -2149,10 +2144,7 @@ extension on Sidebar {
                   axis: axis,
                   title: PickDayHeading(
                     onTap: _pickDayOf(day, notes),
-                    child: dayTitle(
-                      day,
-                      thisWeek: !day.isBefore(rail.week.first),
-                    ),
+                    child: dayTitle(day),
                   ),
                 ),
                 notes,

@@ -42,11 +42,12 @@ class TimelineStore extends LocalStore {
 /// and two earlier years, for the timeline's rail. Weeks start on Sunday,
 /// as the test locale's do: this week is 15–21 Nov.
 class TimelineApp {
-  TimelineApp() {
+  TimelineApp({DateTime? now}) : now = now ?? DateTime(2026, 11, 19, 9, 41) {
     store.data[Onboarding.storeKey] = Onboarding.welcomeRevision;
   }
 
-  static final DateTime now = DateTime(2026, 11, 19, 9, 41);
+  /// The clock the app and its notes read.
+  final DateTime now;
 
   final store = TimelineStore();
   late final tags = TagStore(store);
