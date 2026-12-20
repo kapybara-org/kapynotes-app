@@ -54,18 +54,36 @@
 # the name to PHONE_TEST_FILE, the file that build reads; on an emulator it sets
 # the system property debug.kapynotes.phone_test, which the build reads.
 #
-# On an Android emulator, a file whose run the emulator spoiled before its
-# tests finished (the app's VM Service refused or never answered, or the
-# emulator went offline mid-test) gets adb restarted and runs once more, as
-# long as fewer than PHONE_RETRY_MINUTES (0 by default) have gone by. A VM
-# Service that isn't answering is given up on within about a minute and a half
-# instead of after the file's whole limit, and a file stopped for that counts
-# as failed unless its run again passes. A file whose app logged "All tests
-# passed!" and then lost only the results, with the emulator gone, counts as
-# passed, with a warning that its Flutter screenshots are missing, unless the
-# script had stopped it. A file with
-# a failing test is never run again. An emulator still offline 4 minutes after
-# adb restarts ends the run there, since no file after it can run.
+# On an Android emulator, the script also watches for an emulator gone bad,
+# rather than a test, and replaces it (KAP-908). It judges the emulator:
+# - unhealthy when the app's log says "Ignoring showSoftInput() … is not
+#   served" PHONE_NOT_SERVED_LIMIT (10) times in one file, which stops the
+#   file there: a healthy emulator says it at most 4 times in a file and never
+#   in the first, while one that booted unhealthy said it 23 to 29 times in
+#   the first file, and its keyboard never came up after that. Also when,
+#   before a file starts, a dialog of Android's saying something isn't
+#   responding or has stopped holds the focus; one of the app's own is the
+#   app hanging, so it's left to the tests;
+# - lost when it was offline before a file or went offline mid-file
+#   ("device offline"): an emulator that drops once drops again, and adb
+#   coming back doesn't stop it (1.35.44, KAP-908).
+# Either way the emulator is shut down and a fresh one booted, wiped, with
+# PHONE_EMULATOR_OPTIONS, as the step first booted it, at most
+# PHONE_EMULATOR_RESTARTS (2) times, and each restart goes in the job summary.
+# A file whose app the run lost touch with while the emulator stayed online
+# (its VM Service refused, never answered or disappeared) gets adb restarted
+# instead. A VM Service that isn't answering is given up on within about a
+# minute and a half instead of after the file's whole limit.
+# A file the emulator spoiled runs once more if none of its tests failed and
+# fewer than PHONE_RETRY_MINUTES (0 by default) have gone by, and counts as
+# failed unless that run passes. A file whose app logged "All tests passed!"
+# and then lost only the results counts as passed, with a warning that its
+# Flutter screenshots are missing, unless the script had stopped it. A file
+# with a failing test is never run again, whatever the emulator did.
+# The run ends at once with an "Unhealthy emulator" or "Lost emulator" error,
+# so a rerun can get another runner, when the emulator goes bad after its last
+# restart, goes bad once any file has failed, or a fresh one hasn't booted
+# PHONE_BOOT_SECONDS (300) after a restart.
 #
 # Once the tests are over, the script shuts the emulator down itself and
 # exits with the tests' result. An emulator whose processes are still running
@@ -83,6 +101,8 @@ export KAPYNOTES_DEVICE_SHOTS=$device
 android=false
 if [[ $device == emulator-* ]]; then android=true; fi
 retry_until=$(( SECONDS + ${PHONE_RETRY_MINUTES:-0} * 60 ))
+served_limit=${PHONE_NOT_SERVED_LIMIT:-10}
+restarts=0
 log=$(mktemp)
 progress=build/screenshots/phone-progress.txt
 limit=$(( ${PHONE_FIRST_FILE_MINUTES:-35} * 60 ))
@@ -144,21 +164,30 @@ emulator_pids() {
   find /proc -mindepth 2 -maxdepth 2 -name exe -lname "$sdk/emulator/*" 2>/dev/null | cut -d/ -f3
 }
 
-# Shuts the emulator down, killing whatever of it still runs after the limit,
-# then ends the run with code $1.
-finish() {
+# Shuts the emulator down, killing whatever of it still runs
+# PHONE_SHUTDOWN_SECONDS (60) after it was told to, and fails if it had to.
+stop_emulator() {
   local pids= waited=0
-  if $android && [[ -n $(emulator_pids) ]]; then
-    timeout 20 adb -s "$device" emu kill >/dev/null 2>&1
-    while pids=$(emulator_pids); [[ -n $pids ]] && (( waited < ${PHONE_SHUTDOWN_SECONDS:-60} )); do
-      sleep 1
-      waited=$(( waited + 1 ))
-    done
-    if [[ -n $pids ]]; then
-      echo "::warning::the emulator was still running ${PHONE_SHUTDOWN_SECONDS:-60} seconds after the tests, so it was killed"
-      note "the emulator didn't shut down, so it was killed"
-      kill -KILL $pids 2>/dev/null
-    fi
+  [[ -n $(emulator_pids) ]] || return 0
+  timeout 20 adb -s "$device" emu kill >/dev/null 2>&1
+  while pids=$(emulator_pids); [[ -n $pids ]] && (( waited < ${PHONE_SHUTDOWN_SECONDS:-60} )); do
+    sleep 1
+    waited=$(( waited + 1 ))
+  done
+  [[ -z $pids ]] && return 0
+  kill -KILL $pids 2>/dev/null
+  for (( waited = 0; waited < 10; waited++ )); do
+    [[ -z $(emulator_pids) ]] && break
+    sleep 1
+  done
+  return 1
+}
+
+# Shuts the emulator down, then ends the run with code $1.
+finish() {
+  if $android && ! stop_emulator; then
+    echo "::warning::the emulator was still running ${PHONE_SHUTDOWN_SECONDS:-60} seconds after the tests, so it was killed"
+    note "the emulator didn't shut down, so it was killed"
   fi
   exec 3>&-
   for (( waited = 0; waited < 10; waited++ )); do
@@ -216,26 +245,106 @@ hang_said() {
   esac
 }
 
-# Restarts adb and waits up to 4 minutes for the emulator to be booted again,
-# or ends the run.
-reconnect() {
-  adb kill-server >/dev/null 2>&1
-  adb start-server >/dev/null 2>&1 3>&-
-  local waited=0
-  until [[ $(adb -s "$device" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r') == 1 ]]; do
-    if (( waited >= 240 )); then
-      echo "::error::the emulator was still offline 4 minutes after adb restarted at $1_test.dart, so the run stops there"
-      finish 1
-    fi
-    sleep 5
-    waited=$(( waited + 5 ))
-  done
+# What a bad emulator of kind $1 is called in the lines about it.
+emulator_said() {
+  case $1 in
+    unhealthy) echo "Unhealthy emulator" ;;
+    lost) echo "Lost emulator" ;;
+  esac
 }
 
-# Whether the run in $log was spoiled by the emulator rather than by a test.
-spoiled() {
-  ! grep -qE '\[E\]|Some tests failed' "$log" &&
-    grep -qE 'Exception attempting to connect to the VM Service|unusually long time to connect|Service has disappeared|device offline' "$log"
+# A dialog of Android's own, not the app's, saying something isn't responding
+# or has stopped, when one holds the emulator's focus.
+system_dialog() {
+  timeout 15 adb -s "$device" shell dumpsys window 2>/dev/null | tr -d '\r' |
+    grep -m1 'mCurrentFocus=' |
+    grep -oE '(Application Not Responding|Application Error): [A-Za-z0-9_.:]+' |
+    grep -v 'com\.kapybara\.kapynotes'
+}
+
+# What the emulator and the runner looked like, for the log.
+emulator_state() {
+  local focus anrs
+  focus=$(timeout 10 adb -s "$device" shell dumpsys window 2>/dev/null | tr -d '\r' | grep -m1 -oE 'mCurrentFocus=.*')
+  anrs=$(timeout 10 adb -s "$device" logcat -d -b events 2>/dev/null | grep -oE 'am_anr *: *\[[^]]*\]' | tail -3 | tr '\n' ' ')
+  echo "The emulator's focus: ${focus:-unknown}. Its last ANRs: ${anrs:-none}. The runner's load: $(cut -d' ' -f1-3 /proc/loadavg 2>/dev/null || echo unknown)"
+}
+
+# Ends the run on a bad emulator of kind $1, unhealthy or lost, for reason $2.
+emulator_fail() {
+  local said
+  said=$(emulator_said "$1")
+  echo "::error::$said: $2. The run ends here, so rerun the android job to get another runner"
+  echo "- $said: $2. The run ended there" >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
+  note "$said: $2"
+  status=1
+  finish 1
+}
+
+# Shuts the emulator down and boots a fresh one, wiped, as the step first
+# booted it, or ends the run if it can't.
+restart_emulator() {
+  local sdk=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}} began=$SECONDS
+  restarts=$(( restarts + 1 ))
+  if [[ -z $sdk || ! -x $sdk/emulator/emulator ]]; then
+    emulator_fail lost "there is no emulator at \$ANDROID_HOME/emulator to restart"
+  fi
+  stop_emulator || echo "the emulator didn't shut down, so it was killed"
+  adb kill-server >/dev/null 2>&1
+  adb start-server >/dev/null 2>&1 3>&-
+  note "emulator restart $restarts"
+  # Its output goes to a file of its own: the step waits for its own output
+  # to close, which an emulator left running would keep open.
+  "$sdk/emulator/emulator" -port "${device#emulator-}" -avd "${PHONE_AVD:-test}" ${PHONE_EMULATOR_OPTIONS:-} -wipe-data \
+    > "build/screenshots/emulator-restart-$restarts.log" 2>&1 < /dev/null 3>&- &
+  until [[ $(timeout 10 adb -s "$device" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r') == 1 ]]; do
+    if (( SECONDS - began >= ${PHONE_BOOT_SECONDS:-300} )); then
+      emulator_fail lost "a fresh emulator hadn't booted ${PHONE_BOOT_SECONDS:-300} seconds after restart $restarts"
+    fi
+    sleep 2
+  done
+  timeout 30 adb -s "$device" shell input keyevent 82 >/dev/null 2>&1
+  echo "A fresh emulator booted in $(( SECONDS - began )) seconds"
+  note "a fresh emulator booted in $(( SECONDS - began )) s"
+}
+
+# The emulator went bad, as kind $1 (unhealthy or lost), at file $2, for
+# reason $3. A fresh one replaces it, unless the run has already failed or
+# used its restarts, which ends the run.
+emulator_bad() {
+  local said most=${PHONE_EMULATOR_RESTARTS:-2} s=s
+  said=$(emulator_said "$1")
+  emulator_state
+  if (( status )); then
+    emulator_fail "$1" "$3 at $2_test.dart, after the run had already failed"
+  fi
+  if (( restarts >= most )); then
+    (( restarts == 1 )) && s=
+    emulator_fail "$1" "$3 at $2_test.dart, after $restarts restart$s"
+  fi
+  echo "::warning::$said at $2_test.dart: $3. Booting a fresh emulator (restart $(( restarts + 1 )) of $most)"
+  echo "- $said at $2_test.dart: $3. A fresh emulator replaced it" >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
+  restart_emulator
+}
+
+# Whether a test failed in the run in $log.
+failed_test() {
+  grep -qE '\[E\]|Some tests failed' "$log"
+}
+
+# Whether the run in $log lost touch with the app without the emulator going
+# offline: its VM Service refused, never answered or disappeared.
+app_lost() {
+  grep -qE 'Exception attempting to connect to the VM Service|unusually long time to connect|Service has disappeared' "$log"
+}
+
+# Restarts the adb server and gives it a minute to find the emulator again.
+# The server it starts must not hold the step's output open, so it gets no
+# descriptor 3 (KAP-557).
+restart_adb() {
+  adb kill-server >/dev/null 2>&1
+  adb start-server >/dev/null 2>&1 3>&-
+  timeout 60 adb -s "$device" wait-for-device >/dev/null 2>&1
 }
 
 drive() {
@@ -246,10 +355,16 @@ drive() {
     built=(--use-application-binary "$PHONE_APP")
   fi
   while :; do
-    if $android && [[ $(adb -s "$device" get-state 2>/dev/null) != device ]]; then
-      echo "::warning::the emulator was offline before $1_test.dart; restarting adb"
-      reconnect "$1"
-    fi
+    local dialog
+    while $android; do
+      if [[ $(timeout 15 adb -s "$device" get-state 2>/dev/null) != device ]]; then
+        emulator_bad lost "$1" "it was offline before the file started"
+      elif dialog=$(system_dialog); [[ -n $dialog ]]; then
+        emulator_bad unhealthy "$1" "Android's \"$dialog\" dialog held the focus before the file started"
+      else
+        break
+      fi
+    done
     local args=(drive --no-pub -d "$device"
       --driver test_driver/integration_test.dart
       --target "$target" ${built[@]+"${built[@]}"}
@@ -273,7 +388,7 @@ drive() {
         echo "$1" > "$PHONE_TEST_FILE"
       fi
     fi
-    local stopped=false hang= connected=false size=0 now launched= why=
+    local stopped=false hang= connected=false size=0 now launched= why= served
     note "$1_test.dart run $(( tries + 1 )) started"
     set -m
     flutter "${args[@]}" >&3 2>&1 &
@@ -308,6 +423,9 @@ drive() {
         (( $(grep -c 'unusually long time to connect' "$log") >= 30 )); }; then
         echo "::warning::$1_test.dart could not reach the app's VM Service and was stopped"
         why="the app's VM Service could not be reached"
+      elif $android && served=$(grep -c 'is not served' "$log") && (( served >= served_limit )); then
+        echo "::warning::$1_test.dart was stopped: the emulator's keyboard ignored the app $served times, which a healthy emulator never does"
+        why="the emulator's keyboard stopped serving the app"
       else
         sleep 5
         continue
@@ -320,8 +438,20 @@ drive() {
     code=$?
     if $stopped && (( code == 0 )); then code=1; fi
     limit=$(( ${PHONE_FILE_MINUTES:-20} * 60 ))
+    local bad= what=
+    if $android; then
+      served=$(grep -c 'is not served' "$log")
+      if (( served >= served_limit )); then
+        bad=unhealthy
+        what="its keyboard ignored the app $served times (\"Ignoring showSoftInput() … is not served\")"
+      elif grep -q 'device offline' "$log"; then
+        bad=lost
+        what="it went offline mid-file (\"device offline\")"
+      fi
+    fi
     if (( code == 0 )); then
       note "$1_test.dart passed after $(( SECONDS - started )) s"
+      if [[ -n $bad ]]; then emulator_bad "$bad" "$1" "$what"; fi
       return 0
     fi
     sleep 1
@@ -346,23 +476,27 @@ drive() {
       status=1
       return
     fi
-    if $android && ! $stopped && spoiled && grep -q 'All tests passed!' "$log"; then
-      echo "::warning::$1_test.dart passed, but the emulator dropped before its results came back, so its Flutter screenshots are missing; restarting adb"
-      reconnect "$1"
+    local lost_app=false
+    if $android && [[ -z $bad ]] && app_lost; then lost_app=true; fi
+    if { [[ $bad == lost ]] || $lost_app; } && ! $stopped && ! failed_test && grep -q 'All tests passed!' "$log"; then
+      echo "::warning::$1_test.dart passed, but the emulator dropped before its results came back, so its Flutter screenshots are missing"
+      note "$1_test.dart passed after $(( SECONDS - started )) s, then the emulator dropped"
+      if [[ -n $bad ]]; then emulator_bad "$bad" "$1" "$what"; else restart_adb; fi
       return 0
     fi
-    if ! $android || (( tries > 0 || SECONDS >= retry_until )) || ! spoiled; then
+    if { [[ -z $bad ]] && ! $lost_app; } || (( tries > 0 || SECONDS >= retry_until )) || failed_test; then
       if $stopped; then
         echo "::error::FAIL $1_test.dart was stopped, so it never finished: $why"
         stopped_fail "$1" "$why"
       fi
       status=1
+      if [[ -n $bad ]]; then emulator_bad "$bad" "$1" "$what"; fi
       return
     fi
     tries=1
-    echo "::warning::the emulator spoiled $1_test.dart's run, not a test; restarting adb and running it again"
+    echo "::warning::the emulator spoiled $1_test.dart's run, not a test; running it again"
     echo "- $1_test.dart's run was spoiled by the emulator${why:+ ($why)}. It ran again" >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
-    reconnect "$1"
+    if [[ -n $bad ]]; then emulator_bad "$bad" "$1" "$what"; else restart_adb; fi
   done
 }
 
@@ -395,13 +529,13 @@ fi
 # drive uninstalls the app when a file ends, and its permissions go with it.
 # An emulator's is granted by the test's host.
 for test in phone_remove_noise phone_recording_away; do
-  if ! adb -s "$device" get-state >/dev/null 2>&1; then
+  if ! $android && ! adb -s "$device" get-state >/dev/null 2>&1; then
     xcrun simctl privacy "$device" grant microphone com.kapybara.kapynotes || status=1
   fi
   drive "$test"
 done
 
-if adb -s "$device" get-state >/dev/null 2>&1 && wanted phone_bar_android; then
+if { $android || adb -s "$device" get-state >/dev/null 2>&1; } && wanted phone_bar_android; then
   mode=$(timeout 30 adb -s "$device" shell settings get secure navigation_mode | tr -d '\r')
   navbar threebutton
   drive phone_bar_android

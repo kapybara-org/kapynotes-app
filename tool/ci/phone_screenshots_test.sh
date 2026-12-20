@@ -17,6 +17,11 @@
 #   vm-lost    says the app's VM Service refused it and waits for a stop, then
 #              exits 0 as the flutter tool does when it's stopped
 #   vm-late    the same, after printing that every test passed
+#   flood      connects, says 12 times that the keyboard ignored it ("is not
+#              served"), as an unhealthy emulator does, and waits for a stop
+#   flood-fail the same, then fails a test
+#   drop-pass  passes, then the emulator goes offline
+#   drop-fail  fails a test, then the emulator goes offline
 # On the fake emulator, where flutter drive builds the app, each run first
 # prints a build and an install. The case checks the script's exit code, how
 # many runs it made, how long it took, what it said and what it wrote to the
@@ -27,6 +32,11 @@
 # folder: "graceful" ends when adb tells it to, "stuck" never does. After the
 # script, the case tells it to shut down again, as the step that started it
 # does, and fails if it's still running, since that step would then hang.
+# On the fake emulator, the fake SDK's emulator command stands in for a
+# restart: it notes its arguments and runs until adb tells it to stop.
+# BEFORE, when set, runs in the case's folder before the script, to leave
+# the fake emulator offline, showing a dialog, never booting again, or with
+# a fault that survives a restart (sticky).
 #
 #   bash tool/ci/phone_screenshots_test.sh
 set -u
@@ -67,6 +77,30 @@ case $mode in
     echo "Exception attempting to connect to the VM Service: SocketException: Connection refused"
     sleep 1000 &
     wait ;;
+  flood | flood-fail)
+    trap 'exit 0' TERM
+    connect
+    for _ in {1..12}; do
+      echo "W/InputMethodManager( 4242): Ignoring showSoftInput() as view=io.flutter.embedding.android.FlutterView{1} is not served."
+    done
+    if [[ $mode == flood-fail ]]; then
+      echo "flutter: 00:01 +0 -1: a test [E]"
+      echo "flutter: 00:01 +0 -1: Some tests failed."
+      exit 1
+    fi
+    sleep 1000 &
+    wait ;;
+  drop-pass)
+    connect
+    echo "flutter: 00:01 +1: All tests passed!"
+    echo "Original error: ext.flutter.driver: (112) Service has disappeared"
+    echo "adb: device offline"
+    exit 1 ;;
+  drop-fail)
+    connect
+    echo "flutter: 00:01 +0 -1: a test [E]"
+    echo "adb: device offline"
+    exit 1 ;;
 esac
 EOF
 cat > "$root/bin/xcrun" <<'EOF'
@@ -78,15 +112,29 @@ cat > "$root/bin/adb" <<'EOF'
 if [[ $FAKE_DEVICE != emulator-* ]]; then exit 1; fi
 case $* in
   *setprop*) echo "fake adb: $*" ;;
-  *get-state*) echo device ;;
-  *boot_completed*) echo 1 ;;
+  *get-state*)
+    if [[ -f $FAKE_DIR/offline ]]; then echo "error: device offline" >&2; exit 1; fi
+    echo device ;;
+  *boot_completed*)
+    if [[ -f $FAKE_DIR/noboot ]]; then exit 1; fi
+    echo 1 ;;
+  *dumpsys\ window*)
+    if [[ -f $FAKE_DIR/dialog ]]; then cat "$FAKE_DIR/dialog"; fi ;;
   *emu\ kill*)
-    if [[ $FAKE_EMULATOR == graceful && -f $FAKE_DIR/emulator.pid ]]; then
+    if [[ $FAKE_EMULATOR != stuck && -f $FAKE_DIR/emulator.pid ]]; then
       kill "$(cat "$FAKE_DIR/emulator.pid")" 2>/dev/null
     fi ;;
 esac
 EOF
-chmod +x "$root/bin/"*
+mkdir "$root/sdk"
+cat > "$root/sdk/emulator" <<'EOF'
+#!/bin/bash
+echo "$*" >> "$FAKE_DIR/emulator-starts"
+if [[ ! -f $FAKE_DIR/sticky ]]; then rm -f "$FAKE_DIR/offline" "$FAKE_DIR/dialog"; fi
+echo $$ > "$FAKE_DIR/emulator.pid"
+exec "$(dirname "$0")/sleep" 1000
+EOF
+chmod +x "$root/bin/"* "$root/sdk/emulator"
 mkdir "$root/slow"
 cat > "$root/slow/tee" <<'EOF'
 #!/bin/bash
@@ -104,7 +152,9 @@ chmod +x "$root/slow/tee"
 # be in the script's output, in the progress file after progress:, or in the
 # job summary after summary:; one that starts with ! must not be in the output,
 # and one after noprogress: must not be in the progress file. LAUNCH, when set, replaces the
-# launch limit.
+# launch limit. restarts:N says how many fresh emulators the script booted,
+# and starts: a text that must be in the arguments of one. RESTARTS and BOOT,
+# when set, replace the emulator's restart cap and boot limit.
 check() {
   local name=$1 device=$2 plan=$3 want=$4 runs=$5 most=$6
   shift 6
@@ -114,9 +164,11 @@ check() {
   if [[ $device != emulator-* ]]; then app=build/ios/Runner.app; fi
   app=${APP:-$app}
   local emulator=
+  mkdir -p "$dir/sdk/emulator"
+  cp "$(command -v sleep)" "$dir/sdk/emulator/sleep"
+  cp "$root/sdk/emulator" "$dir/sdk/emulator/emulator"
+  if [[ -n ${BEFORE:-} ]]; then (cd "$dir" && eval "$BEFORE"); fi
   if [[ -n ${EMULATOR:-} ]]; then
-    mkdir -p "$dir/sdk/emulator"
-    cp "$(command -v sleep)" "$dir/sdk/emulator/sleep"
     "$dir/sdk/emulator/sleep" 1000 > /dev/null 2>&1 &
     emulator=$!
     echo "$emulator" > "$dir/emulator.pid"
@@ -129,13 +181,15 @@ check() {
         PHONE_TESTS=${TESTS:-phone_about} PHONE_APP=$app PHONE_TEST_FILE=$dir/test-file \
         PHONE_LAUNCH_SECONDS=${LAUNCH:-3} PHONE_STALL_SECONDS=3 PHONE_RETRY_MINUTES=${RETRY:-5} \
         PHONE_FIRST_FILE_MINUTES=1 GITHUB_STEP_SUMMARY=$dir/summary \
+        PHONE_EMULATOR_RESTARTS=${RESTARTS:-2} PHONE_BOOT_SECONDS=${BOOT:-300} \
+        PHONE_EMULATOR_OPTIONS='-no-window -no-snapshot' \
         bash "$script" "$device" > "$dir/out" 2>&1
   )
   local code=$? took=$(( SECONDS - began )) problems=()
   if (( code != want )); then problems+=("exited $code, not $want"); fi
-  if [[ $(cat "$dir/runs" 2>/dev/null) != "$runs" ]]; then
-    problems+=("ran $(cat "$dir/runs" 2>/dev/null || echo 0) times, not $runs")
-  fi
+  local ran
+  ran=$(cat "$dir/runs" 2>/dev/null || echo 0)
+  if [[ $ran != "$runs" ]]; then problems+=("ran $ran times, not $runs"); fi
   if (( took > most )); then problems+=("took $took seconds, more than $most"); fi
   if [[ -n $emulator ]]; then
     PATH=$path FAKE_DIR=$dir FAKE_DEVICE=$device FAKE_EMULATOR=$EMULATOR adb -s "$device" emu kill
@@ -145,9 +199,23 @@ check() {
       kill -KILL "$emulator"
     fi
   fi
+  if [[ -f $dir/emulator-starts ]] && kill -0 "$(cat "$dir/emulator.pid")" 2>/dev/null; then
+    problems+=("a fresh emulator was still running after the script, so the step would hang")
+    kill -KILL "$(cat "$dir/emulator.pid")"
+  fi
   local text
   for text in "$@"; do
-    if [[ $text == progress:* ]]; then
+    if [[ $text == restarts:* ]]; then
+      local booted
+      booted=$(wc -l 2>/dev/null < "$dir/emulator-starts" || echo 0)
+      if (( booted != ${text#restarts:} )); then
+        problems+=("booted $booted fresh emulators, not ${text#restarts:}")
+      fi
+    elif [[ $text == starts:* ]]; then
+      if ! grep -qF -- "${text#starts:}" "$dir/emulator-starts" 2>/dev/null; then
+        problems+=("booted no fresh emulator with \"${text#starts:}\"")
+      fi
+    elif [[ $text == progress:* ]]; then
       if ! grep -qF -- "${text#progress:}" "$dir/build/screenshots/phone-progress.txt"; then
         problems+=("didn't write \"${text#progress:}\" to the progress file")
       fi
@@ -249,6 +317,66 @@ ios=FAKE-UDID
       "progress:the emulator didn't shut down, so it was killed" 'progress:done, exit 0' &
     EMULATOR=stuck check android-stuck-emulator-keeps-the-tests-result emulator-5554 'fail' 1 1 20 \
       'so it was killed' 'progress:done, exit 1' &
+    # KAP-908: an emulator whose keyboard ignores the app is unhealthy. The
+    # file is stopped at once, a fresh emulator booted, wiped, with the
+    # step's options, and the file runs again on it.
+    check android-unhealthy-keyboard-then-pass emulator-5554 'flood pass' 0 2 30 \
+      "::warning::phone_about_test.dart was stopped: the emulator's keyboard ignored the app 12 times" \
+      '::warning::Unhealthy emulator at phone_about_test.dart: its keyboard ignored the app 12 times' \
+      'Booting a fresh emulator (restart 1 of 2)' '!FAIL' '!::error::' \
+      'restarts:1' 'starts:-port 5554 -avd test -no-window -no-snapshot -wipe-data' \
+      'progress:emulator restart 1' 'progress:a fresh emulator booted' \
+      'progress:phone_about_test.dart passed after' 'progress:done, exit 0' \
+      'summary:- Unhealthy emulator at phone_about_test.dart' &
+    # A file stopped on a fresh emulator too fails, and the run ends there.
+    check android-unhealthy-keyboard-twice-ends-the-run emulator-5554 'flood flood' 1 2 40 \
+      '::error::FAIL phone_about_test.dart was stopped, so it never finished' \
+      '::error::Unhealthy emulator: its keyboard ignored the app 12 times' \
+      'at phone_about_test.dart, after the run had already failed. The run ends here' \
+      'restarts:1' 'progress:done, exit 1' 'noprogress:passed after' &
+    # An emulator that goes bad after its last restart ends the run.
+    RESTARTS=1 TESTS='phone_v2 phone_about' check android-restarts-are-capped emulator-5554 'flood pass flood' 1 3 45 \
+      '::error::Unhealthy emulator: its keyboard ignored the app 12 times' \
+      'at phone_about_test.dart, after 1 restart. The run ends here' 'restarts:1' 'progress:done, exit 1' &
+    # A test that fails is never run again, even on an emulator gone bad: the
+    # run fails there, and ends, since the rest can't be trusted.
+    TESTS='phone_v2 phone_about' check android-failed-test-on-unhealthy-emulator-ends-the-run emulator-5554 'flood-fail pass' 1 1 20 \
+      '::error::Unhealthy emulator: its keyboard ignored the app 12 times' \
+      'at phone_v2_test.dart, after the run had already failed' \
+      'restarts:0' '!running it again' 'noprogress:passed after' &
+    TESTS='phone_v2 phone_about' check android-failed-test-on-lost-emulator-ends-the-run emulator-5554 'drop-fail pass' 1 1 20 \
+      '::error::Lost emulator: it went offline mid-file ("device offline") at phone_v2_test.dart, after the run had already failed' \
+      'restarts:0' 'noprogress:passed after' &
+    # A test that fails on a healthy emulator fails the run as before, with
+    # no restart.
+    check android-test-fails emulator-5554 'fail' 1 1 15 \
+      '!Unhealthy emulator' '!Lost emulator' '!running it again' 'restarts:0' &
+    check android-pass emulator-5554 'pass' 0 1 15 '!Unhealthy emulator' '!Lost emulator' 'restarts:0' &
+    # A file that passed before the emulator went offline counts as passed,
+    # and a fresh emulator replaces the lost one.
+    check android-passed-then-lost emulator-5554 'drop-pass' 0 1 20 \
+      '::warning::phone_about_test.dart passed, but the emulator dropped before its results came back' \
+      '::warning::Lost emulator at phone_about_test.dart: it went offline mid-file ("device offline")' \
+      'restarts:1' 'progress:phone_about_test.dart passed after' 'progress:done, exit 0' &
+    # Before each file: an offline emulator, or a dialog of Android's holding
+    # the focus, gets a fresh emulator before the file starts.
+    BEFORE='touch offline' check android-offline-before-a-file emulator-5554 'pass' 0 1 20 \
+      '::warning::Lost emulator at phone_about_test.dart: it was offline before the file started' 'restarts:1' &
+    BEFORE='echo "  mCurrentFocus=Window{4a1f u0 Application Not Responding: com.android.systemui}" > dialog' \
+      check android-system-dialog-before-a-file emulator-5554 'pass' 0 1 20 \
+      "::warning::Unhealthy emulator at phone_about_test.dart: Android's \"Application Not Responding: com.android.systemui\" dialog held the focus" \
+      'restarts:1' 'progress:done, exit 0' &
+    # The app's own dialog is the app hanging, which its tests report.
+    BEFORE='echo "  mCurrentFocus=Window{4a1f u0 Application Not Responding: com.kapybara.kapynotes}" > dialog' \
+      check android-apps-own-dialog-is-left-to-its-tests emulator-5554 'pass' 0 1 20 '!Unhealthy emulator' 'restarts:0' &
+    # A fault that every fresh emulator has ends the run after the last
+    # restart, before any file runs.
+    BEFORE='echo "  mCurrentFocus=Window{4a1f u0 Application Not Responding: com.android.systemui}" > dialog; touch sticky' \
+      check android-unhealthy-after-every-restart emulator-5554 'pass' 1 0 30 \
+      "::error::Unhealthy emulator: Android's \"Application Not Responding: com.android.systemui\" dialog held the focus before the file started at phone_about_test.dart, after 2 restarts" \
+      'restarts:2' 'progress:done, exit 1' &
+    BEFORE='touch noboot' BOOT=3 check android-fresh-emulator-never-boots emulator-5554 'flood' 1 1 30 \
+      "::error::Lost emulator: a fresh emulator hadn't booted 3 seconds after restart 1" 'restarts:1' 'progress:done, exit 1' &
   fi
   LAUNCH=0 check android-stopped-before-connecting-then-pass emulator-5554 'never-term pass' 0 2 80 \
     '::error::phone_about_test.dart was still running after 1 minutes and was stopped' \
@@ -263,7 +391,7 @@ ios=FAKE-UDID
     '::warning::the emulator spoiled phone_about_test.dart' '!FAIL' \
     'progress:phone_about_test.dart failed after' 'progress:, stopped' \
     'progress:phone_about_test.dart run 2 started' 'progress:phone_about_test.dart passed after' \
-    'summary:phone_about_test.dart' '!stopped files' &
+    'summary:phone_about_test.dart' '!stopped files' 'restarts:0' &
   check android-vm-lost-twice emulator-5554 'vm-lost vm-lost' 1 2 60 \
     '::error::FAIL phone_about_test.dart was stopped, so it never finished' \
     '::error::the run failed with files the script had to stop: phone_about_test.dart' \
