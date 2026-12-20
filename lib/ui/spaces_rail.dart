@@ -23,7 +23,7 @@ import 'context_menu.dart';
 import 'floating_glass.dart';
 import 'focus_ring.dart';
 import 'installed_version.dart';
-import 'page_turn.dart' show TabPages;
+import 'page_turn.dart' show TabPages, TabSwipe, TabSwipeArea;
 import 'phone_home_header.dart' show PhoneTitleBar;
 import 'pro_crown.dart';
 import 'profile_avatar.dart';
@@ -1286,7 +1286,9 @@ enum PhoneTab { notes, tasks, calendar, kapyAi }
 ///
 /// A sideways swipe on a tab's own page, where [canSwipe] lets it start,
 /// turns to the tab beside it in the bar's order: the pages follow the
-/// finger, and the bar's selection follows the pages.
+/// finger, and the bar's selection follows the pages. Along the bar, the
+/// selection follows the finger instead, as iOS 26's does, and the pages
+/// turn to match.
 ///
 /// The bar moves as liquid glass does, on every phone. The selection
 /// springs from tab to tab, stretching the way it goes and magnifying the
@@ -1430,6 +1432,11 @@ class _PhoneSpacesState extends State<PhoneSpaces>
   /// How far a swipe has taken the pages from the open tab, in tabs,
   /// positive towards the next.
   final _travel = ValueNotifier<double>(0);
+
+  /// A sideways drag along the bar turns the tabs, the selection following
+  /// the finger a tab's [_stride] at a time.
+  final _swipe = TabSwipe();
+  double _stride = 1;
 
   /// The open tab's place along the bar: [PhoneSpaces.tab]'s, or once a
   /// swipe or a tap has chosen another, that one's, ahead of it.
@@ -1710,6 +1717,7 @@ class _PhoneSpacesState extends State<PhoneSpaces>
                     onTurn: _turned,
                     canStart: widget.canSwipe,
                     travel: _travel,
+                    swipe: _swipe,
                   ),
                 ),
               ),
@@ -1797,6 +1805,7 @@ class _PhoneSpacesState extends State<PhoneSpaces>
     // Each tab's room, and how much of the way to the next tab it fills.
     final tabWidth = (full - 8 - 2 * (items.length - 1)) / items.length;
     final step = tabWidth + 2;
+    _stride = step;
     if (tabWidth / step != _share) {
       _share = tabWidth / step;
       if (!_ticker.isActive) _to.jump(_from.value + _share);
@@ -1934,26 +1943,30 @@ class _PhoneSpacesState extends State<PhoneSpaces>
           bottom: PhoneSpaces._shrunkRise * t,
           width: width,
           height: height,
-          child: Transform(
-            // A press swells it round the finger; a fast fling draws it up a
-            // little from its foot.
-            alignment: Alignment(
-              width > 0 ? (_pressAt.dx / width * 2 - 1).clamp(-1, 1) : 0,
-              1,
-            ),
-            transform: Matrix4.diagonal3Values(
-              1 + swell - 0.015 * stretch,
-              1 + swell + 0.05 * stretch,
-              1,
-            ),
-            child: Listener(
-              onPointerDown: (event) {
-                _pressAt = event.localPosition;
-                _pressed(_press, true);
-              },
-              onPointerUp: (_) => _pressed(_press, false),
-              onPointerCancel: (_) => _pressed(_press, false),
-              child: RepaintBoundary(child: bar),
+          child: TabSwipeArea(
+            swipe: _swipe,
+            stride: () => _stride,
+            child: Transform(
+              // A press swells it round the finger; a fast fling draws it up a
+              // little from its foot.
+              alignment: Alignment(
+                width > 0 ? (_pressAt.dx / width * 2 - 1).clamp(-1, 1) : 0,
+                1,
+              ),
+              transform: Matrix4.diagonal3Values(
+                1 + swell - 0.015 * stretch,
+                1 + swell + 0.05 * stretch,
+                1,
+              ),
+              child: Listener(
+                onPointerDown: (event) {
+                  _pressAt = event.localPosition;
+                  _pressed(_press, true);
+                },
+                onPointerUp: (_) => _pressed(_press, false),
+                onPointerCancel: (_) => _pressed(_press, false),
+                child: RepaintBoundary(child: bar),
+              ),
             ),
           ),
         ),

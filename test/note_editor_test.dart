@@ -1359,12 +1359,19 @@ void main() {
 
     final runs = NoteDriver(tester).span.children!.whereType<TextSpan>();
     // The page's link chip, which keeps its scheme out of sight.
+    // Its last character is a run of its own, spaced out by the pill's
+    // trail (KAP-905).
     final address = runs.firstWhere(
-      (span) => span.text == 'example.com/docs?q=notes',
+      (span) => span.text == 'example.com/docs?q=note',
     );
-    expect(address.style!.fontFamily, AppFonts.ui);
-    expect(address.style!.fontSize, 15 * 12.5 / 16);
-    expect(address.style!.decoration, TextDecoration.none);
+    final last = runs.elementAt(runs.toList().indexOf(address) + 1);
+    expect(last.text, 's');
+    for (final run in [address, last]) {
+      expect(run.style!.fontFamily, AppFonts.ui);
+      expect(run.style!.fontSize, 15 * 12.5 / 16);
+      expect(run.style!.decoration, TextDecoration.none);
+    }
+    expect(last.style!.letterSpacing, EditorMetrics.linkChipTrail);
     // The full stop after it is the sentence's, not the address's.
     final period = runs.firstWhere((span) => span.text == '.');
     expect(period.style?.fontSize, isNot(12.5));

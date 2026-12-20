@@ -15,6 +15,7 @@ import 'package:kapy_notes/data/note_format.dart';
 import 'package:kapy_notes/data/shortcut_prefs.dart';
 import 'package:kapy_notes/ui/celebrate.dart';
 import 'package:kapy_notes/ui/editor/highlighting_controller.dart';
+import 'package:kapy_notes/ui/editor/markdown_backdrop.dart';
 import 'package:kapy_notes/ui/editor/markdown_syntax.dart';
 import 'package:kapy_notes/ui/editor/note_editor.dart';
 import 'package:kapy_notes/ui/editor/note_field.dart';
@@ -1250,6 +1251,821 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('https://docs.example/guide'), findsOneWidget);
+    });
+
+    // Sanjay's lines from KAP-905: an address in angle brackets beside
+    // literal HTML and in a bullet with bold words, and a plain one; then
+    // addresses against a bracket, written in angle brackets inside one, and
+    // left unclosed.
+    const pilled =
+        'Links\n'
+        '<b>Bold HTML</b> and <https://example.com> plain\n'
+        '- **Bold bullet** item with <https://example.com> and <b>HTML</b>\n'
+        'Plain link https://example.com here\n'
+        'See (https://example.com) or (<https://example.com>) too\n'
+        'Unclosed <https://example.com';
+
+    /// [text] as the field draws it with every address's `https://` hidden:
+    /// the scheme's last slash is a word joiner, so that no row breaks
+    /// between the pill's start and its address (KAP-907).
+    String drawn(String text) => text.replaceAll('https://', 'https:/\u2060');
+
+    /// The link pills the page paints, on screen.
+    List<Rect> paintedPills(WidgetTester tester) {
+      final backdrop = find.byType(MarkdownBackdrop);
+      final chip = tester.widget<MarkdownBackdrop>(backdrop).colors.chip;
+      final box = tester.renderObject<RenderBox>(backdrop);
+      final origin = box.localToGlobal(Offset.zero);
+      final pills = <Rect>[];
+      expect(
+        box,
+        paints..everything((method, arguments) {
+          if (method == #drawRRect &&
+              (arguments[1] as Paint).color.toARGB32() == chip.toARGB32()) {
+            pills.add((arguments[0] as RRect).outerRect.shift(origin));
+          }
+          return true;
+        }),
+      );
+      return pills;
+    }
+
+    /// The box the character at [offset] is set in, on screen.
+    Rect boxAt(WidgetTester tester, int offset) {
+      final driver = NoteDriver(tester);
+      final box = driver
+          .boxesFor(TextSelection(baseOffset: offset, extentOffset: offset + 1))
+          .single
+          .toRect();
+      return box.shift(driver.toGlobal(Offset.zero));
+    }
+
+    /// The box the emoji whose two units start at [offset] is set in, on
+    /// screen.
+    Rect emojiBoxAt(WidgetTester tester, int offset) {
+      final driver = NoteDriver(tester);
+      return driver
+          .boxesFor(TextSelection(baseOffset: offset, extentOffset: offset + 2))
+          .single
+          .toRect()
+          .shift(driver.toGlobal(Offset.zero));
+    }
+
+    /// The style the field draws the character at [offset] in.
+    TextStyle styleAt(WidgetTester tester, int offset) {
+      TextStyle? style;
+      var at = 0;
+      void visit(InlineSpan span, TextStyle parent) {
+        final merged = span.style == null ? parent : parent.merge(span.style);
+        if (style != null) return;
+        if (span is TextSpan) {
+          final length = span.text?.length ?? 0;
+          if (offset >= at && offset < at + length) style = merged;
+          at += length;
+          for (final child in span.children ?? const <InlineSpan>[]) {
+            visit(child, merged);
+          }
+        } else {
+          at += 1;
+        }
+      }
+
+      visit(NoteDriver(tester).span, const TextStyle());
+      return style!;
+    }
+
+    bool hiddenAt(WidgetTester tester, int offset) {
+      final style = styleAt(tester, offset);
+      return style.fontSize! < 1 && style.color!.a == 0;
+    }
+
+    /// Where the glyph at [offset] ends on screen: its box less any room
+    /// the page spaced out after it.
+    double inkRight(WidgetTester tester, int offset) {
+      final glyph = TextPainter(
+        text: TextSpan(
+          text: controllerOf(tester).text[offset],
+          style: styleAt(tester, offset).copyWith(letterSpacing: 0),
+        ),
+        textDirection: TextDirection.ltr,
+      )..layout();
+      addTearDown(glyph.dispose);
+      return boxAt(tester, offset).left + glyph.width;
+    }
+
+    /// The pill painted under the address at [start].
+    Rect pillAt(WidgetTester tester, int start) {
+      final words = boxAt(tester, start + 'https://example'.length).center;
+      return paintedPills(tester).singleWhere((pill) => pill.contains(words));
+    }
+
+    /// How far the pill for the address at [start] stands clear of the
+    /// glyph before it, at [before], and of the one after it, at [after].
+    (double, double) gaps(
+      WidgetTester tester,
+      int start,
+      int before,
+      int after,
+    ) {
+      final pill = pillAt(tester, start);
+      return (
+        pill.left - inkRight(tester, before),
+        boxAt(tester, after).left - pill.right,
+      );
+    }
+
+    /// The note of [pilled] on a desktop or a phone, in [light] or dark.
+    Future<void> pumpPilled(
+      WidgetTester tester, {
+      required bool phone,
+      required bool light,
+    }) async {
+      AppPlatform.debugTargetPlatformOverride = defaultTargetPlatform;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      tester.view.physicalSize = phone
+          ? const Size(430, 800)
+          : const Size(900, 600);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        harness(pilled, light: light, writingFont: WritingFont.clean),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    int address(String line) =>
+        pilled.indexOf('https://', pilled.indexOf(line));
+
+    /// How far the plain address's pill stands clear of "link" and "here".
+    (double, double) plainGaps(WidgetTester tester) {
+      final plain = address('Plain link');
+      return gaps(tester, plain, plain - 2, pilled.indexOf('here', plain));
+    }
+
+    for (final (view, phone) in [('desktop', false), ('phone', true)]) {
+      for (final light in [false, true]) {
+        final theme = light ? 'light' : 'dark';
+        final variant = TargetPlatformVariant.only(
+          phone ? TargetPlatform.iOS : TargetPlatform.linux,
+        );
+
+        testWidgets(
+          'one in angle brackets has the room before its pill that a plain '
+          'one has, $view, $theme (KAP-905)',
+          (tester) async {
+            await pumpPilled(tester, phone: phone, light: light);
+            final (plainBefore, _) = plainGaps(tester);
+            expect(plainBefore, greaterThan(2), reason: 'the plain one');
+            for (final (line, word) in [
+              ('<b>Bold HTML', 'and'),
+              ('- **Bold bullet', 'with'),
+            ]) {
+              final start = address(line);
+              expect(hiddenAt(tester, start - 1), isTrue);
+              final pill = pillAt(tester, start);
+              final end = pilled.lastIndexOf(word, start) + word.length - 1;
+              expect(
+                pill.left - inkRight(tester, end),
+                closeTo(plainBefore, 0.5),
+                reason: 'the pill after "$word" sits where a plain one would',
+              );
+            }
+            // The words keep the note's text, brackets and all.
+            expect(NoteDriver(tester).span.toPlainText(), drawn(pilled));
+          },
+          variant: variant,
+        );
+
+        testWidgets(
+          'the space after a pill shows as the one before does, $view, '
+          '$theme (KAP-905)',
+          (tester) async {
+            await pumpPilled(tester, phone: phone, light: light);
+            final (plainBefore, plainAfter) = plainGaps(tester);
+            expect(
+              plainAfter,
+              closeTo(plainBefore, 0.5),
+              reason: 'before "here"',
+            );
+            for (final (line, next) in [
+              ('<b>Bold HTML', 'plain'),
+              ('- **Bold bullet', 'and'),
+            ]) {
+              final start = address(line);
+              final pill = pillAt(tester, start);
+              expect(
+                boxAt(tester, pilled.indexOf(next, start)).left - pill.right,
+                closeTo(plainBefore, 0.5),
+                reason: 'the pill before "$next" ends where a plain one would',
+              );
+            }
+            // Each pill keeps its own shape: its reach before the address
+            // and its trail after it.
+            for (final line in ['Plain link', '<b>Bold HTML', '- **Bold']) {
+              final start = address(line);
+              final end = start + 'https://example.com'.length;
+              final pill = pillAt(tester, start);
+              expect(
+                boxAt(tester, start + 'https://'.length).left - pill.left,
+                closeTo(EditorMetrics.linkChipLead, 0.5),
+                reason: 'the reach before the address on "$line"',
+              );
+              expect(
+                pill.right - inkRight(tester, end - 1),
+                closeTo(EditorMetrics.linkChipTrail, 0.5),
+                reason: 'the trail after the address on "$line"',
+              );
+            }
+          },
+          variant: variant,
+        );
+      }
+
+      testWidgets(
+        'a pill keeps clear of the brackets around it, $view '
+        '(KAP-905)',
+        (tester) async {
+          await pumpPilled(tester, phone: phone, light: false);
+          final bare = address('See (');
+          final angled = pilled.indexOf('https://', bare + 1);
+          for (final (start, open, close) in [
+            (bare, bare - 1, pilled.indexOf(')', bare)),
+            (angled, angled - 2, pilled.indexOf(')', angled)),
+          ]) {
+            final pill = pillAt(tester, start);
+            expect(
+              pill.left,
+              greaterThanOrEqualTo(inkRight(tester, open) - 0.5),
+              reason: 'the pill at $start is clear of its "("',
+            );
+            expect(
+              boxAt(tester, close).left,
+              greaterThanOrEqualTo(pill.right - 0.5),
+              reason: 'the pill at $start is clear of its ")"',
+            );
+          }
+        },
+        variant: TargetPlatformVariant.only(
+          phone ? TargetPlatform.iOS : TargetPlatform.linux,
+        ),
+      );
+
+      testWidgets(
+        'a pill keeps clear of a "<" left unclosed, $view '
+        '(KAP-905)',
+        (tester) async {
+          await pumpPilled(tester, phone: phone, light: false);
+          final start = address('Unclosed');
+          expect(hiddenAt(tester, start - 1), isFalse);
+          expect(
+            pillAt(tester, start).left,
+            greaterThanOrEqualTo(inkRight(tester, start - 1) - 0.5),
+          );
+        },
+        variant: TargetPlatformVariant.only(
+          phone ? TargetPlatform.iOS : TargetPlatform.linux,
+        ),
+      );
+    }
+
+    testWidgets('an address in the note\'s name has no pill and no room '
+        'for one (KAP-905)', (tester) async {
+      const body = 'See https://example.com now\nLinks';
+      await tester.pumpWidget(harness(body));
+      await tester.pumpAndSettle();
+      expect(paintedPills(tester), isEmpty);
+      final caret = NoteDriver(tester).caretRect;
+      // Only the space's own width between "See" and the address.
+      expect(
+        caret(const TextPosition(offset: 4)).left -
+            caret(const TextPosition(offset: 3)).left,
+        lessThan(EditorMetrics.linkChipLead / 2),
+      );
+    });
+
+    testWidgets('a markdown link stays words, with no pill (KAP-905)', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        harness('Links\nRead [the docs](https://example.com) today'),
+      );
+      await tester.pumpAndSettle();
+      expect(paintedPills(tester), isEmpty);
+    });
+
+    testWidgets('an address beside an emoji keeps the emoji whole '
+        '(KAP-905)', (tester) async {
+      // An emoji at an address's end is left out of it (KAP-906), so the
+      // last character here is another one written as two units.
+      const body =
+          'Links\n'
+          '\u{1F600}https://example.com x\n'
+          'See https://example.com/\u{20BB7} y';
+      await tester.pumpWidget(harness(body, writingFont: WritingFont.clean));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+
+      bool wellFormed(String text) {
+        for (var i = 0; i < text.length; i++) {
+          final unit = text.codeUnitAt(i);
+          if (unit & 0xFC00 == 0xD800) {
+            if (i + 1 == text.length ||
+                text.codeUnitAt(i + 1) & 0xFC00 != 0xDC00) {
+              return false;
+            }
+            i++;
+          } else if (unit & 0xFC00 == 0xDC00) {
+            return false;
+          }
+        }
+        return true;
+      }
+
+      final runs = NoteDriver(tester).span.children!.whereType<TextSpan>();
+      expect(runs.where((run) => !wellFormed(run.text ?? '')), isEmpty);
+      // The room is still there, with the gap an emoji keeps from a pill
+      // (KAP-906), spaced out after the hidden `https://` so that it stays
+      // with the address (KAP-907).
+      final before = body.indexOf('https://') + 'https://'.length - 1;
+      expect(
+        styleAt(tester, before).letterSpacing,
+        EditorMetrics.linkChipLead + EditorMetrics.linkChipEmojiGap,
+      );
+      final last = body.lastIndexOf('\u{20BB7}');
+      expect(styleAt(tester, last).letterSpacing, EditorMetrics.linkChipTrail);
+    });
+
+    testWidgets('an address in angle brackets ending in an emoji keeps its '
+        'pill, emoji and all (KAP-906)', (tester) async {
+      const body = 'Links\nSee <https://a.example/\u{1F389}> here';
+      await tester.pumpWidget(harness(body, writingFont: WritingFont.clean));
+      await tester.pumpAndSettle();
+      final start = body.indexOf('https://');
+      final emoji = body.indexOf('\u{1F389}');
+      final pill = pillAt(tester, start);
+      expect(styleAt(tester, start + 10).fontFamily, AppFonts.ui);
+      expect(styleAt(tester, start + 10).fontSize, 15 * 12.5 / 16);
+      final driver = NoteDriver(tester);
+      final box = driver
+          .boxesFor(TextSelection(baseOffset: emoji, extentOffset: emoji + 2))
+          .single
+          .toRect()
+          .shift(driver.toGlobal(Offset.zero));
+      expect(box.right, lessThanOrEqualTo(pill.right + 0.5));
+    });
+
+    testWidgets('an emoji written straight after an address stays out of '
+        'its pill (KAP-906)', (tester) async {
+      // Sanjay's line from KAP-906, and an emoji inside an address.
+      const body =
+          'Links\n'
+          'Emoji tight \u{1F389}https://example.com\u{1F389} and '
+          '<https://example.com>\u{1F525} done\n'
+          'Inside https://example.com/\u{1F389}/x here';
+      await tester.pumpWidget(harness(body, writingFont: WritingFont.clean));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+
+      Rect emojiAt(int offset) => emojiBoxAt(tester, offset);
+
+      final plain = body.indexOf('https://');
+      final after = body.indexOf('\u{1F389}', plain);
+      final pill = pillAt(tester, plain);
+      expect(
+        emojiAt(after).left,
+        greaterThanOrEqualTo(pill.right - 0.5),
+        reason: 'the emoji after the plain address is clear of its pill',
+      );
+      // The box of the emoji before it holds the pill's reach as well.
+      final room = styleAt(tester, plain - 2).letterSpacing!;
+      expect(
+        pill.left,
+        greaterThanOrEqualTo(emojiAt(plain - 2).right - room - 0.5),
+        reason: 'the emoji before it stays clear too',
+      );
+      // The pill's trail, and the emoji's gap, sit on the address's own
+      // last letter.
+      expect(
+        styleAt(tester, after - 1).letterSpacing,
+        EditorMetrics.linkChipTrail + EditorMetrics.linkChipEmojiGap,
+      );
+      expect(
+        styleAt(tester, after).letterSpacing,
+        isNot(EditorMetrics.linkChipTrail),
+      );
+
+      final angled = body.indexOf('https://', after);
+      final fire = body.indexOf('\u{1F525}');
+      expect(
+        emojiAt(fire).left,
+        greaterThanOrEqualTo(pillAt(tester, angled).right - 0.5),
+        reason:
+            'the emoji after the angle-bracket address is clear of its '
+            'pill',
+      );
+
+      final inside = body.indexOf('https://', fire);
+      final controller = controllerOf(tester) as HighlightingController;
+      final open = controller
+          .linksFor(body)
+          .singleWhere((link) => link.start == inside);
+      expect(open.text, 'https://example.com/\u{1F389}/x');
+      expect(
+        emojiAt(body.indexOf('\u{1F389}', inside)).right,
+        lessThanOrEqualTo(pillAt(tester, inside).right + 0.5),
+        reason: 'an emoji inside the address is in its pill',
+      );
+      // One pill on the line, though the emoji is set in a face of its own.
+      final row = boxAt(tester, inside + 'https://example'.length);
+      expect(
+        paintedPills(tester).where(
+          (pill) => row.top < pill.center.dy && pill.center.dy < row.bottom,
+        ),
+        hasLength(1),
+      );
+      expect(NoteDriver(tester).span.toPlainText(), drawn(body));
+    });
+
+    for (final (view, phone) in [('desktop', false), ('phone', true)]) {
+      testWidgets(
+        'an emoji against a pill is as clear of it as a bracket, with a gap '
+        'of its own, $view (KAP-906)',
+        (tester) async {
+          AppPlatform.debugTargetPlatformOverride = defaultTargetPlatform;
+          addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+          tester.view.physicalSize = phone
+              ? const Size(430, 800)
+              : const Size(900, 600);
+          tester.view.devicePixelRatio = 1;
+          addTearDown(tester.view.reset);
+          // Sanjay's line from KAP-906, and brackets for comparison.
+          const body =
+              'Links\n'
+              'Emoji tight \u{1F389}https://example.com\u{1F389} and '
+              '<https://example.com>\u{1F525} done\n'
+              'See (https://example.com) too';
+          await tester.pumpWidget(
+            harness(body, writingFont: WritingFont.clean),
+          );
+          await tester.pumpAndSettle();
+          const gap = EditorMetrics.linkChipEmojiGap;
+
+          // Where an emoji's glyph ends: its box less the room spaced out
+          // after it.
+          double emojiEnd(int offset) =>
+              emojiBoxAt(tester, offset).right -
+              styleAt(tester, offset).letterSpacing!;
+
+          final plain = body.indexOf('https://');
+          final pill = pillAt(tester, plain);
+          expect(
+            pill.left - emojiEnd(plain - 2),
+            closeTo(gap, 0.5),
+            reason: 'the emoji before the plain address',
+          );
+          final after = body.indexOf('\u{1F389}', plain);
+          expect(
+            emojiBoxAt(tester, after).left - pill.right,
+            closeTo(gap, 0.5),
+            reason: 'the emoji after the plain address',
+          );
+          final angled = body.indexOf('https://', after);
+          final close = body.indexOf('>', angled);
+          final fire = body.indexOf('\u{1F525}');
+          expect(hiddenAt(tester, close), isTrue);
+          expect(
+            emojiBoxAt(tester, fire).left - pillAt(tester, angled).right,
+            closeTo(gap + boxAt(tester, close).width, 0.5),
+            reason: 'the emoji after the angle-bracket address',
+          );
+
+          // A bracket keeps only the room its own glyph has.
+          final bare = body.indexOf('https://', fire);
+          final bracketed = pillAt(tester, bare);
+          expect(bracketed.left - inkRight(tester, bare - 1), closeTo(0, 0.5));
+          expect(
+            boxAt(tester, body.indexOf(')', bare)).left - bracketed.right,
+            closeTo(0, 0.5),
+          );
+
+          // Each pill keeps its own shape: its reach before the address and
+          // its trail after it.
+          for (final (start, end) in [
+            (plain, after),
+            (angled, close),
+            (bare, body.indexOf(')', bare)),
+          ]) {
+            final each = pillAt(tester, start);
+            expect(
+              boxAt(tester, start + 'https://'.length).left - each.left,
+              closeTo(EditorMetrics.linkChipLead, 0.5),
+            );
+            expect(
+              each.right - inkRight(tester, end - 1),
+              closeTo(EditorMetrics.linkChipTrail, 0.5),
+            );
+          }
+        },
+        variant: TargetPlatformVariant.only(
+          phone ? TargetPlatform.iOS : TargetPlatform.linux,
+        ),
+      );
+    }
+
+    testWidgets('inline code beside an emoji keeps the emoji whole '
+        '(KAP-905)', (tester) async {
+      const body =
+          'Code\n'
+          'Run \u{1F600}`make` now\n'
+          'Then `ship\u{1F600}` later';
+      await tester.pumpWidget(harness(body, writingFont: WritingFont.clean));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      final reach = EditorMetrics.codeChipReach;
+      expect(styleAt(tester, body.indexOf('\u{1F600}')).letterSpacing, reach);
+      expect(
+        styleAt(tester, body.lastIndexOf('\u{1F600}')).letterSpacing,
+        reach,
+      );
+    });
+
+    testWidgets('one in angle brackets being edited sets its pill after its '
+        'shown bracket (KAP-905)', (tester) async {
+      await tester.pumpWidget(
+        harness(pilled, autofocus: true, writingFont: WritingFont.clean),
+      );
+      await tester.pumpAndSettle();
+      final bracket = pilled.indexOf('<https://');
+      final at = bracket + 1;
+      final andEnd = inkRight(tester, pilled.indexOf(' and ') + 3);
+
+      // Each caret place from the space before the bracket into the address
+      // moves on from the last and stays clear of "and", with the bracket
+      // hidden (the caret on another line) and shown (the caret beside it).
+      final driver = NoteDriver(tester);
+      for (final caret in [pilled.length, at]) {
+        driver.controller.selection = TextSelection.collapsed(offset: caret);
+        await tester.pump();
+        var lastX = andEnd;
+        for (var offset = bracket; offset <= at + 3; offset++) {
+          final x = driver
+              .toGlobal(driver.caretRect(TextPosition(offset: offset)).topLeft)
+              .dx;
+          expect(
+            x,
+            greaterThanOrEqualTo(lastX),
+            reason: 'the caret at $offset, with the caret at $caret',
+          );
+          lastX = x;
+        }
+      }
+
+      // Beside the bracket, it shows, and the pill starts after it.
+      driver.controller.selection = TextSelection.collapsed(offset: at);
+      await tester.pump();
+      expect(hiddenAt(tester, bracket), isFalse);
+      expect(boxAt(tester, bracket).left, greaterThan(andEnd));
+      expect(
+        pillAt(tester, at).left,
+        greaterThanOrEqualTo(inkRight(tester, bracket) - 0.5),
+        reason: 'the shown "<" stays out of the pill',
+      );
+      // And the shown ">" after it.
+      final close = pilled.indexOf('>', at);
+      expect(hiddenAt(tester, close), isFalse);
+      expect(
+        boxAt(tester, close).left,
+        greaterThanOrEqualTo(pillAt(tester, at).right - 0.5),
+        reason: 'the shown ">" stays out of the pill',
+      );
+    });
+
+    /// How many link icons the page paints, on screen.
+    int paintedIcons(WidgetTester tester) {
+      final backdrop = find.byType(MarkdownBackdrop);
+      final ink = tester.widget<MarkdownBackdrop>(backdrop).colors.chipInk;
+      var paths = 0;
+      expect(
+        tester.renderObject<RenderBox>(backdrop),
+        paints..everything((method, arguments) {
+          if (method == #drawPath &&
+              (arguments[1] as Paint).color.toARGB32() == ink.toARGB32()) {
+            paths++;
+          }
+          return true;
+        }),
+      );
+      return paths ~/ KapyIcons.linkRounded.paths.length;
+    }
+
+    for (final width in [300.0, 340.0, 380.0]) {
+      testWidgets('a pill that wraps starts on its address\'s row and stays '
+          'inside the margins, ${width.toInt()} wide (KAP-907)', (
+        tester,
+      ) async {
+        // Sanjay's line from KAP-906, and addresses that wrap at a phone's
+        // width: whole, from the start of a line, inside themselves, in a
+        // bullet, and bare.
+        const body =
+            'Links\n'
+            'Emoji tight \u{1F389}https://example.com\u{1F389} and '
+            '<https://example.com>\u{1F525} done\n'
+            'Plain link near the row end https://example.com here\n'
+            'Words in brackets go <https://example.com/docs> after\n'
+            'https://example.com at the start of a line\n'
+            'Long https://example.com/a/very/long/path/that/wraps/twice end\n'
+            '- a bullet whose link <https://example.com> wraps\n'
+            'A bare one near the row end example.com here';
+        await tester.pumpWidget(
+          harness(body, width: width, writingFont: WritingFont.clean),
+        );
+        await tester.pumpAndSettle();
+        final driver = NoteDriver(tester);
+        final left = driver.toGlobal(Offset.zero).dx;
+        final right = left + driver.columnWidth;
+        final pills = paintedPills(tester);
+
+        // Where each address is shown from: past its hidden `https://`, or
+        // from its first letter when it is written bare.
+        final schemed = [
+          for (final match in 'https://'.allMatches(body)) match.end,
+        ];
+        final bare = body.indexOf('example.com', body.indexOf('A bare'));
+        expect(schemed, hasLength(7));
+
+        // The boxes of the address shown from [start], on screen.
+        List<Rect> shown(int start) => [
+          for (
+            var at = start;
+            at < body.length && !' >\u{D83C}'.contains(body[at]);
+            at++
+          )
+            boxAt(tester, at),
+        ];
+        final addresses = [...schemed, bare].expand(shown).toList();
+
+        for (final pill in pills) {
+          expect(pill.left, greaterThanOrEqualTo(left - 0.5));
+          expect(pill.right, lessThanOrEqualTo(right + 0.5));
+          expect(
+            addresses.where((box) => pill.contains(box.center)),
+            isNotEmpty,
+            reason: 'the pill at $pill holds some of its address',
+          );
+        }
+        // Each address written out with its `https://` starts its pill, and
+        // its one icon, in the room before it, on the row it starts.
+        for (final start in schemed) {
+          final first = boxAt(tester, start);
+          expect(
+            pills.where(
+              (pill) =>
+                  pill.contains(first.center) &&
+                  (pill.left - (first.left - EditorMetrics.linkChipLead))
+                          .abs() <
+                      0.5,
+            ),
+            hasLength(1),
+            reason: 'the pill of the address at $start',
+          );
+        }
+        expect(paintedIcons(tester), inInclusiveRange(7, 8));
+      });
+    }
+
+    testWidgets('a bare address that starts a row or a line is set in for '
+        'its pill, and the caret and a selection follow it (KAP-907)', (
+      tester,
+    ) async {
+      const body =
+          'Links\n'
+          'example.com on a line of its own\n'
+          'A bare one near the row end example.com here';
+      await tester.pumpWidget(
+        harness(body, width: 300, writingFont: WritingFont.clean),
+      );
+      await tester.pumpAndSettle();
+      final driver = NoteDriver(tester);
+      final left = driver.toGlobal(Offset.zero).dx;
+      final atStart = body.indexOf('example.com');
+      final wrapped = body.indexOf('example.com', atStart + 1);
+      // It does start the second row of its line at this width.
+      expect(
+        boxAt(tester, wrapped).top,
+        greaterThan(boxAt(tester, body.indexOf('A bare')).bottom - 1),
+      );
+      for (final start in [atStart, wrapped]) {
+        final first = boxAt(tester, start);
+        expect(
+          first.left - left,
+          closeTo(EditorMetrics.linkChipLead, 0.5),
+          reason: 'the address at $start is set in by the lead',
+        );
+        final pill = pillAt(tester, start - 'https://'.length);
+        expect(pill.left, closeTo(left, 0.5));
+        expect(pill.right, lessThanOrEqualTo(left + driver.columnWidth));
+
+        // The caret before its first letter stands where that letter does,
+        // and a place on the row finds the letter drawn there.
+        final caret = driver.caretRect(TextPosition(offset: start));
+        expect(driver.toGlobal(caret.topLeft).dx, closeTo(first.left, 0.5));
+        expect(
+          driver.state.positionAt(boxAt(tester, start + 1).centerRight).offset,
+          start + 2,
+        );
+        // A selection over it is drawn over its words.
+        final selected = driver.boxesFor(
+          TextSelection(baseOffset: start, extentOffset: start + 7),
+        );
+        expect(
+          selected.single.toRect().shift(driver.toGlobal(Offset.zero)).left,
+          closeTo(first.left, 0.5),
+        );
+      }
+      expect(paintedIcons(tester), 2);
+    });
+
+    testWidgets('a pill first in a list item, a quote or a task leaves its '
+        'marker clear, written out or bare (KAP-907)', (tester) async {
+      const body =
+          'Links\n'
+          '- https://example.com in a bullet\n'
+          '1. https://example.com in a list\n'
+          '> https://example.com in a quote\n'
+          '- [ ] https://example.com in a task\n'
+          '- example.com in a bullet\n'
+          '1. example.com in a list\n'
+          '> example.com in a quote\n'
+          '- [ ] example.com in a task';
+      await tester.pumpWidget(harness(body, writingFont: WritingFont.clean));
+      await tester.pumpAndSettle();
+      final written = [
+        for (final match in 'https://'.allMatches(body)) match.start,
+      ];
+      final bare = [
+        for (final match in 'example.com'.allMatches(body))
+          if (body[match.start - 1] == ' ') match.start,
+      ];
+      expect(written, hasLength(4));
+      expect(bare, hasLength(4));
+      for (var i = 0; i < 4; i++) {
+        final start = written[i];
+        final pill = pillAt(tester, start);
+        expect(
+          pill.left,
+          greaterThanOrEqualTo(boxAt(tester, start - 1).right - 0.5),
+          reason: 'the pill at $start starts past its marker\'s room',
+        );
+        expect(
+          boxAt(tester, start + 'https://'.length).left - pill.left,
+          closeTo(EditorMetrics.linkChipLead, 0.5),
+          reason: 'the pill at $start keeps its own room',
+        );
+        // A bare address in the same place has the same pill.
+        final plain = pillAt(tester, bare[i] - 'https://'.length);
+        expect(plain.left, closeTo(pill.left, 0.5), reason: 'at ${bare[i]}');
+        expect(
+          boxAt(tester, bare[i]).left - plain.left,
+          closeTo(EditorMetrics.linkChipLead, 0.5),
+        );
+      }
+    });
+
+    testWidgets('a bullet or a box before a bare address stays where it is '
+        'before words (KAP-907)', (tester) async {
+      const body =
+          'Links\n'
+          '- words in a bullet\n'
+          '- example.com in a bullet\n'
+          '- https://example.com in a bullet\n'
+          '\u2610 words by a box\n'
+          '\u2610 example.com by a box';
+      await tester.pumpWidget(harness(body, writingFont: WritingFont.clean));
+      await tester.pumpAndSettle();
+      final backdrop = find.byType(MarkdownBackdrop);
+      final chip = tester.widget<MarkdownBackdrop>(backdrop).colors.chip;
+      final bullets = <double>[];
+      final boxes = <double>[];
+      expect(
+        tester.renderObject<RenderBox>(backdrop),
+        paints..everything((method, arguments) {
+          if (method == #drawCircle) {
+            bullets.add((arguments[0] as Offset).dx);
+          } else if (method == #drawRRect &&
+              (arguments[1] as Paint).color.toARGB32() != chip.toARGB32()) {
+            final box = (arguments[0] as RRect).outerRect;
+            if ((box.width - box.height).abs() < 0.5) boxes.add(box.left);
+          }
+          return true;
+        }),
+      );
+      expect(bullets, hasLength(3));
+      expect(bullets[1], closeTo(bullets[0], 0.5), reason: 'bare');
+      expect(bullets[2], closeTo(bullets[0], 0.5), reason: 'written out');
+      expect(boxes, isNotEmpty);
+      for (final box in boxes) {
+        expect(box, closeTo(boxes.first, 0.5), reason: 'boxes at $boxes');
+      }
     });
   });
 

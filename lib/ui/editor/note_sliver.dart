@@ -17,6 +17,9 @@ import 'note_lines.dart';
 /// line with an [inset] starts that far in from the column, and ends as far
 /// short of it. A line that wraps starts its later rows under its character
 /// at [hang], where its words begin after a list's marker or an indent.
+/// A row that starts at one of [leads], where a web address set as a chip
+/// begins with no room before it on that row, is set in by the chip's
+/// lead, so that its pill and icon start inside the column (KAP-907).
 /// A line with [scrolls] is a code block's, whose opening fence's line
 /// starts at that offset: it runs on without wrapping, and the block's lines
 /// scroll sideways together when they run past the column (KAP-739).
@@ -27,6 +30,7 @@ typedef LineSpan = ({
   double? row,
   double inset,
   int hang,
+  List<int> leads,
   int? scrolls,
 });
 
@@ -680,6 +684,7 @@ class NoteLayout {
       drawn.row,
       drawn.inset,
       drawn.hang,
+      drawn.leads,
       width,
       block,
     );
@@ -707,7 +712,7 @@ class NoteLayout {
                   strutStyle: strutStyle,
                   textScaler: scaler,
                 )
-              : drawn.inset == 0 && drawn.hang == 0
+              : drawn.inset == 0 && drawn.hang == 0 && drawn.leads.isEmpty
               ? TextPainter(
                   text: text,
                   textDirection: TextDirection.ltr,
@@ -724,6 +729,8 @@ class NoteLayout {
                         EditorMetrics.lineHeight,
                   ),
                   hang: drawn.hang,
+                  leads: drawn.leads,
+                  lead: scaler.scale(EditorMetrics.linkChipLead),
                   text: text,
                   textDirection: TextDirection.ltr,
                   strutStyle: strutStyle,
@@ -785,6 +792,7 @@ class _Drawn {
     this.row,
     this.inset,
     this.hang,
+    this.leads,
     this.width,
     this.block,
   );
@@ -794,6 +802,7 @@ class _Drawn {
   final double? row;
   final double inset;
   final int hang;
+  final List<int> leads;
   final double width;
 
   /// The code block whose sideways scroll the line follows, by its first
@@ -807,6 +816,7 @@ class _Drawn {
       other.row == row &&
       other.inset == inset &&
       other.hang == hang &&
+      listEquals(other.leads, leads) &&
       other.width == width &&
       other.block == block &&
       listEquals(other.placeholders, placeholders);
@@ -817,6 +827,7 @@ class _Drawn {
     row,
     inset,
     hang,
+    Object.hashAll(leads),
     width,
     block,
     Object.hashAll(placeholders),
@@ -830,10 +841,17 @@ class _Drawn {
 ///
 /// When the line wraps, its rows after the first also start under its
 /// character at [hang], and wrap that much shorter, as a list item's do.
+///
+/// A row that starts at one of [leads] is set [lead] further in, and when
+/// one does, every row wraps that much shorter so that it still ends in
+/// the column. Whether one does is settled once, laid out without the lead,
+/// so that setting a row in never makes it start somewhere else and back.
 class InsetTextPainter extends TextPainter {
   InsetTextPainter({
     this.inset = 0,
     this.hang = 0,
+    this.leads = const [],
+    this.lead = 0,
     super.text,
     super.textDirection,
     super.strutStyle,
@@ -842,15 +860,35 @@ class InsetTextPainter extends TextPainter {
 
   final double inset;
   final int hang;
+  final List<int> leads;
+  final double lead;
 
   /// How far right the rows after the first are moved, and where the first
   /// row ends, once laid out.
   double _hanging = 0;
   double _firstRowBottom = double.infinity;
 
+  /// How much shorter every row wraps for [leads], where each row ends, and
+  /// which rows are set in by [lead], once laid out.
+  double _leading = 0;
+  List<double> _rowBottoms = const [];
+  Set<int> _led = const {};
+
   Offset get _in => Offset(inset, 0);
 
-  double _shiftAt(double y) => inset + (y >= _firstRowBottom ? _hanging : 0);
+  int _rowAt(double y) {
+    for (var row = 0; row < _rowBottoms.length - 1; row++) {
+      if (y < _rowBottoms[row]) return row;
+    }
+    return _rowBottoms.length - 1;
+  }
+
+  double _shiftOf(int row) =>
+      inset + (row > 0 ? _hanging : 0) + (_led.contains(row) ? lead : 0);
+
+  double _shiftAt(double y) => _led.isEmpty
+      ? inset + (y >= _firstRowBottom ? _hanging : 0)
+      : _shiftOf(_rowAt(y));
 
   TextBox _shifted(TextBox box) {
     final dx = _shiftAt((box.top + box.bottom) / 2);
@@ -867,6 +905,33 @@ class InsetTextPainter extends TextPainter {
   void layout({double minWidth = 0.0, double maxWidth = double.infinity}) {
     final min = math.max(0.0, minWidth - 2 * inset);
     final max = math.max(0.0, maxWidth - 2 * inset);
+    _leading = 0;
+    _rowBottoms = const [];
+    _led = const {};
+    _hangOut(min, max);
+    if (lead <= 0 || !leads.any(_startsRow)) return;
+    _leading = lead;
+    _hangOut(math.max(0.0, min - lead), math.max(0.0, max - lead));
+    _rowBottoms = [
+      for (final row in super.computeLineMetrics()) row.baseline + row.descent,
+    ];
+    _led = {
+      for (final at in leads)
+        if (_startsRow(at))
+          _rowAt(
+            super.getOffsetForCaret(TextPosition(offset: at), Rect.zero).dy +
+                0.5,
+          ),
+    };
+  }
+
+  /// Whether a row of the paragraph as laid out starts at [at].
+  bool _startsRow(int at) =>
+      at == 0 || super.getLineBoundary(TextPosition(offset: at)).start == at;
+
+  /// Lays the paragraph out [max] wide, with its rows after the first
+  /// [hang]ing if it wraps.
+  void _hangOut(double min, double max) {
     _hanging = 0;
     _firstRowBottom = double.infinity;
     super.layout(minWidth: min, maxWidth: max);
@@ -885,7 +950,7 @@ class InsetTextPainter extends TextPainter {
   }
 
   @override
-  double get width => super.width + 2 * inset + _hanging;
+  double get width => super.width + 2 * inset + _hanging + _leading;
 
   @override
   Size get size => Size(width, height);
@@ -896,19 +961,32 @@ class InsetTextPainter extends TextPainter {
 
   @override
   void paint(Canvas canvas, Offset offset) {
-    if (_hanging == 0) return super.paint(canvas, offset + _in);
-    final split = offset.dy + _firstRowBottom;
+    if (_hanging == 0 && _led.isEmpty) return super.paint(canvas, offset + _in);
+    // Each run of rows moved by the same amount, painted on its own.
+    final bands = _led.isEmpty
+        ? [(_firstRowBottom, inset), (double.infinity, inset + _hanging)]
+        : [
+            for (var row = 0; row < _rowBottoms.length; row++)
+              if (row == _rowBottoms.length - 1 ||
+                  _shiftOf(row + 1) != _shiftOf(row))
+                (
+                  row == _rowBottoms.length - 1
+                      ? double.infinity
+                      : _rowBottoms[row],
+                  _shiftOf(row),
+                ),
+          ];
     final far = Rect.largest;
-    canvas
-      ..save()
-      ..clipRect(Rect.fromLTRB(far.left, far.top, far.right, split));
-    super.paint(canvas, offset + _in);
-    canvas
-      ..restore()
-      ..save()
-      ..clipRect(Rect.fromLTRB(far.left, split, far.right, far.bottom));
-    super.paint(canvas, offset + _in + Offset(_hanging, 0));
-    canvas.restore();
+    var top = far.top;
+    for (final (bottom, shift) in bands) {
+      final end = bottom == double.infinity ? far.bottom : offset.dy + bottom;
+      canvas
+        ..save()
+        ..clipRect(Rect.fromLTRB(far.left, top, far.right, end));
+      super.paint(canvas, offset + Offset(shift, 0));
+      canvas.restore();
+      top = end;
+    }
   }
 
   @override
@@ -945,7 +1023,7 @@ class InsetTextPainter extends TextPainter {
         unscaledAscent: line.unscaledAscent,
         height: line.height,
         width: line.width,
-        left: line.left + inset + (line.lineNumber > 0 ? _hanging : 0),
+        left: line.left + _shiftOf(line.lineNumber),
         baseline: line.baseline,
         lineNumber: line.lineNumber,
       ),

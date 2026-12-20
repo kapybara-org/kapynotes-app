@@ -884,6 +884,10 @@ class EditorMetrics {
   static const double linkChipLead = 28;
   static const double linkChipTrail = 12;
   static const double linkChipIcon = 14;
+
+  /// The bare room kept between a link chip and an emoji against it, which
+  /// draws to its edges where a letter or bracket keeps a little of its own.
+  static const double linkChipEmojiGap = 2;
   static const double codeChipReach = 6;
 
   /// Round the writing column: a filed note's folders start 48 under the

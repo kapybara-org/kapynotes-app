@@ -34,6 +34,7 @@ import 'ai_media_native_test.dart' as ai_media_native;
 import 'kapy_ai_notice_test.dart' as kapy_ai_notice;
 import 'kapy_ai_page_test.dart' as kapy_ai_page;
 import 'kapy_ai_sheet_test.dart' as kapy_ai_sheet;
+import 'link_pill_emoji_test.dart' as link_pill_emoji;
 import 'phone_about_test.dart' as phone_about;
 import 'phone_back_test.dart' as phone_back;
 import 'phone_bar_android_test.dart' as phone_bar_android;
@@ -57,6 +58,7 @@ import 'phone_reminders_refused_test.dart' as phone_reminders_refused;
 import 'phone_reminders_test.dart' as phone_reminders;
 import 'phone_remove_noise_test.dart' as phone_remove_noise;
 import 'phone_sharing_test.dart' as phone_sharing;
+import 'phone_tab_swipe_test.dart' as phone_tab_swipe;
 import 'phone_tasks_test.dart' as phone_tasks;
 import 'phone_time_line_test.dart' as phone_time_line;
 import 'phone_trash_test.dart' as phone_trash;
@@ -73,6 +75,7 @@ const _tests = <String, void Function()>{
   'kapy_ai_notice': kapy_ai_notice.main,
   'kapy_ai_page': kapy_ai_page.main,
   'kapy_ai_sheet': kapy_ai_sheet.main,
+  'link_pill_emoji': link_pill_emoji.main,
   'phone_about': phone_about.main,
   'phone_back': phone_back.main,
   'phone_bar_android': phone_bar_android.main,
@@ -96,6 +99,7 @@ const _tests = <String, void Function()>{
   'phone_reminders_refused': phone_reminders_refused.main,
   'phone_remove_noise': phone_remove_noise.main,
   'phone_sharing': phone_sharing.main,
+  'phone_tab_swipe': phone_tab_swipe.main,
   'phone_tasks': phone_tasks.main,
   'phone_time_line': phone_time_line.main,
   'phone_trash': phone_trash.main,

@@ -5801,7 +5801,14 @@ void main() {
 
       await rightClick(tester, tab('Second note'));
       final shown = menuLines(tester);
-      expect(shown, [...row, 'Pin tab', 'Close tab', 'Close other tabs']);
+      // Select picks notes in the list (KAP-902), which a tab is not in.
+      expect(row.first, 'Select');
+      expect(shown, [
+        ...row.skip(1),
+        'Pin tab',
+        'Close tab',
+        'Close other tabs',
+      ]);
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pumpAndSettle();
 

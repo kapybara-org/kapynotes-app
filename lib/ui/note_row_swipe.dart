@@ -1,12 +1,14 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/platform.dart';
 import '../core/theme.dart';
 import 'back_entry.dart';
+import 'page_turn.dart';
 
 /// One thing a phone row's swipe does: a button behind the row's trailing
 /// edge, or what a swipe all the way across does.
@@ -24,7 +26,9 @@ typedef NoteRowSwipeAction = ({
 /// row does [full], such as Archive, with a tick on iOS as it passes, and the
 /// row slides out. A swipe back, a tap anywhere but on the row's buttons, or
 /// a scroll of its list closes it, so only one row stays open. So does Back:
-/// an open row is a [BackEntry], which closes before the page goes.
+/// an open row is a [BackEntry], which closes before the page goes. A shut
+/// row takes no drag to the right, which has nothing behind it, so that
+/// drag goes on to what holds the row, such as the phone's tabs.
 ///
 /// The buttons stand in for the row's menu, whose choices VoiceOver and
 /// TalkBack already offer as actions on the row, so they keep out of the
@@ -76,6 +80,9 @@ class _NoteRowSwipeState extends State<NoteRowSwipe>
 
   /// Whether the row is sliding out to do [NoteRowSwipe.full].
   bool _leaving = false;
+
+  /// Whether the row is shut, and so slides only left.
+  bool get _shut => _offset.value == 0 && !_leaving;
 
   ScrollPosition? _scroll;
 
@@ -205,42 +212,56 @@ class _NoteRowSwipeState extends State<NoteRowSwipe>
     final paper = context.palette.paperColor;
     return TapRegion(
       onTapOutside: (_) => _close(),
-      child: GestureDetector(
-        excludeFromSemantics: true,
-        onHorizontalDragStart: _start,
-        onHorizontalDragUpdate: _update,
-        onHorizontalDragEnd: _end,
-        child: AnimatedBuilder(
-          animation: _offset,
-          builder: (context, child) {
-            final dx = _offset.value;
-            final open = dx > 0;
-            return ClipRect(
-              clipBehavior: open ? Clip.hardEdge : Clip.none,
-              child: Stack(
-                children: [
-                  Positioned.fill(
-                    child: open ? _behind(dx) : const SizedBox.shrink(),
-                  ),
-                  Transform.translate(
-                    offset: Offset(-dx, 0),
-                    child: GestureDetector(
-                      onTap: open ? _close : null,
-                      behavior: HitTestBehavior.opaque,
-                      child: AbsorbPointer(
-                        absorbing: open,
-                        child: ColoredBox(
-                          color: open ? paper : const Color(0x00000000),
-                          child: child,
+      child: MetaData(
+        metaData: SidewaysDragOwner((across) => across < 0 || !_shut),
+        child: RawGestureDetector(
+          excludeFromSemantics: true,
+          gestures: {
+            _RowSwipeRecognizer:
+                GestureRecognizerFactoryWithHandlers<_RowSwipeRecognizer>(
+                  () => _RowSwipeRecognizer(debugOwner: this),
+                  (drag) => drag
+                    ..gestureSettings = MediaQuery.maybeGestureSettingsOf(
+                      context,
+                    )
+                    ..shut = (() => _shut)
+                    ..onStart = _start
+                    ..onUpdate = _update
+                    ..onEnd = _end,
+                ),
+          },
+          child: AnimatedBuilder(
+            animation: _offset,
+            builder: (context, child) {
+              final dx = _offset.value;
+              final open = dx > 0;
+              return ClipRect(
+                clipBehavior: open ? Clip.hardEdge : Clip.none,
+                child: Stack(
+                  children: [
+                    Positioned.fill(
+                      child: open ? _behind(dx) : const SizedBox.shrink(),
+                    ),
+                    Transform.translate(
+                      offset: Offset(-dx, 0),
+                      child: GestureDetector(
+                        onTap: open ? _close : null,
+                        behavior: HitTestBehavior.opaque,
+                        child: AbsorbPointer(
+                          absorbing: open,
+                          child: ColoredBox(
+                            color: open ? paper : const Color(0x00000000),
+                            child: child,
+                          ),
                         ),
                       ),
                     ),
-                  ),
-                ],
-              ),
-            );
-          },
-          child: widget.child,
+                  ],
+                ),
+              );
+            },
+            child: widget.child,
+          ),
         ),
       ),
     );
@@ -282,6 +303,51 @@ class _NoteRowSwipeState extends State<NoteRowSwipe>
           ),
       ],
     );
+  }
+}
+
+/// A row's sideways drag, which while [shut] gives up a drag that goes
+/// right before it has gone left.
+class _RowSwipeRecognizer extends HorizontalDragGestureRecognizer {
+  _RowSwipeRecognizer({super.debugOwner});
+
+  bool Function() shut = _open;
+  static bool _open() => false;
+
+  /// Where each pointer this drag hasn't won yet went down.
+  final Map<int, Offset> _downs = {};
+
+  @override
+  void addAllowedPointer(PointerDownEvent event) {
+    _downs[event.pointer] = event.position;
+    super.addAllowedPointer(event);
+  }
+
+  @override
+  void handleEvent(PointerEvent event) {
+    final down = _downs[event.pointer];
+    if (down != null &&
+        event is PointerMoveEvent &&
+        shut() &&
+        event.position.dx - down.dx >
+            computeHitSlop(event.kind, gestureSettings)) {
+      resolve(GestureDisposition.rejected);
+      stopTrackingPointer(event.pointer);
+      return;
+    }
+    super.handleEvent(event);
+  }
+
+  @override
+  void acceptGesture(int pointer) {
+    _downs.remove(pointer);
+    super.acceptGesture(pointer);
+  }
+
+  @override
+  void didStopTrackingLastPointer(int pointer) {
+    _downs.clear();
+    super.didStopTrackingLastPointer(pointer);
   }
 }
 

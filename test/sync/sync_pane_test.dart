@@ -782,7 +782,6 @@ void main() {
   }, timeout: const Timeout(Duration(minutes: 2)));
 
   group('signing out one other device', () {
-    final now = DateTime.now();
     Future<({Account account, FakeServer server})> ready(
       WidgetTester tester, {
       bool ids = true,
@@ -794,6 +793,7 @@ void main() {
         await app.account.signIn(email: 'a@b.co', password: 'x');
         await app.account.createPassphrase('a good passphrase');
       });
+      final now = DateTime.now();
       app.server.deviceLists[app.account.user!.id] = [
         SyncDevice(
           id: ids ? 'mine' : null,
@@ -805,7 +805,7 @@ void main() {
           id: ids ? 'phone' : null,
           name: 'Sam’s iPhone',
           platform: 'ios',
-          lastSeenAt: now.subtract(const Duration(hours: 2)),
+          lastSeenAt: now.subtract(const Duration(minutes: 20)),
         ),
       ];
       await tester.pumpWidget(harness(app.account));
@@ -998,7 +998,7 @@ void main() {
         'and shows no error', (tester) async {
       final app = await ready(tester, ids: false);
       expect(find.text('Sam’s iPhone'), findsOneWidget);
-      expect(find.text('2 hr ago'), findsOneWidget);
+      expect(find.text('20 min ago'), findsOneWidget);
       expect(find.text('Sign out…'), findsOneWidget);
       expect(find.byKey(const ValueKey('device-sign-out-1')), findsNothing);
       expect(find.byKey(const ValueKey('sign-out-others')), findsOneWidget);
