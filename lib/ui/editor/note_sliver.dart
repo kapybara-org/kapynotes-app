@@ -882,11 +882,12 @@ class InsetTextPainter extends TextPainter {
   double _firstRowBottom = double.infinity;
 
   /// How much shorter every row wraps for [leads] and [pills], where each
-  /// row ends, which rows are set in by [lead], and which by [cut], by the
-  /// offset each starts at inside a pill, once laid out.
+  /// row ends, which rows are set in by [lead], by the lead each starts at,
+  /// and which by [cut], by the offset each starts at inside a pill, once
+  /// laid out.
   double _narrowed = 0;
   List<double> _rowBottoms = const [];
-  Set<int> _led = const {};
+  Map<int, int> _led = const {};
   Map<int, int> _cuts = const {};
 
   Offset get _in => Offset(inset, 0);
@@ -903,7 +904,7 @@ class InsetTextPainter extends TextPainter {
   double _shiftOf(int row) =>
       inset +
       (row > 0 ? _hanging : 0) +
-      (_led.contains(row) ? lead : 0) +
+      (_led.containsKey(row) ? lead : 0) +
       (_cuts.containsKey(row) ? cut : 0);
 
   double _shiftAt(double y) => _rowBottoms.isEmpty
@@ -944,9 +945,9 @@ class InsetTextPainter extends TextPainter {
   }
 
   /// The paragraph's rows as laid out: where each ends, which start at a
-  /// lead, which start inside a pill, by the offset each starts at, and how
+  /// lead, and which inside a pill, by the offset each starts at, and how
   /// much shorter they must all wrap for the row that needs the most.
-  ({List<double> bottoms, Set<int> led, Map<int, int> cuts, double needed})
+  ({List<double> bottoms, Map<int, int> led, Map<int, int> cuts, double needed})
   _rows() {
     final bottoms = [
       for (final row in super.computeLineMetrics()) row.baseline + row.descent,
@@ -955,10 +956,10 @@ class InsetTextPainter extends TextPainter {
       bottoms,
       super.getOffsetForCaret(TextPosition(offset: at), Rect.zero).dy + 0.5,
     );
-    final led = {
+    final led = <int, int>{
       if (lead > 0)
         for (final at in leads)
-          if (_startsRow(at)) rowOf(at),
+          if (_startsRow(at)) rowOf(at): at,
     };
     final cuts = <int, int>{
       if (cut > 0 && bottoms.length > 1)
@@ -970,7 +971,7 @@ class InsetTextPainter extends TextPainter {
     for (var row = 0; row < bottoms.length; row++) {
       needed = math.max(
         needed,
-        (led.contains(row) ? lead : 0) +
+        (led.containsKey(row) ? lead : 0) +
             (cuts.containsKey(row) ? cut : 0) +
             (cuts.containsKey(row + 1) ? cut : 0),
       );
@@ -1069,8 +1070,10 @@ class InsetTextPainter extends TextPainter {
   ];
 
   /// The boxes a selection is filled in: [getBoxesForSelection]'s, widened
-  /// over the room at a pill's cut beside a selected character, as the
-  /// selection fills the room past a pill's last character.
+  /// over the room at a pill's cut beside a selected character, and over
+  /// the room a row is set in by for a pill's lead before its selected
+  /// first character, as the selection fills the room spaced out before
+  /// and after a pill on its row.
   List<TextBox> getFillsForSelection(
     TextSelection selection, {
     BoxHeightStyle boxHeightStyle = BoxHeightStyle.tight,
@@ -1079,8 +1082,8 @@ class InsetTextPainter extends TextPainter {
       selection,
       boxHeightStyle: boxHeightStyle,
     );
-    if (_cuts.isEmpty || boxes.isEmpty) return boxes;
-    void widen(int row, {required bool before}) {
+    if ((_cuts.isEmpty && _led.isEmpty) || boxes.isEmpty) return boxes;
+    void widen(int row, double room, {required bool before}) {
       int? edge;
       for (var i = 0; i < boxes.length; i++) {
         if (_rowAt((boxes[i].top + boxes[i].bottom) / 2) != row) continue;
@@ -1094,20 +1097,25 @@ class InsetTextPainter extends TextPainter {
       if (edge == null) return;
       final box = boxes[edge];
       boxes[edge] = TextBox.fromLTRBD(
-        before ? box.left - cut : box.left,
+        before ? box.left - room : box.left,
         box.top,
-        before ? box.right : box.right + cut,
+        before ? box.right : box.right + room,
         box.bottom,
         box.direction,
       );
     }
 
+    for (final MapEntry(key: row, value: at) in _led.entries) {
+      if (selection.start <= at && selection.end > at) {
+        widen(row, lead, before: true);
+      }
+    }
     for (final MapEntry(key: row, value: at) in _cuts.entries) {
       if (selection.start < at && selection.end >= at) {
-        widen(row - 1, before: false);
+        widen(row - 1, cut, before: false);
       }
       if (selection.start <= at && selection.end > at) {
-        widen(row, before: true);
+        widen(row, cut, before: true);
       }
     }
     return boxes;

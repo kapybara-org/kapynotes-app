@@ -578,6 +578,18 @@ total''';
           reason: 'row $index',
         );
       }
+      // A selection from its first letter fills the room the row is set in
+      // by, back to the column, as it fills the room spaced out before a
+      // pill on its row; from its second letter, it does not.
+      Rect fill(int from, int to) => set
+          .getFillsForSelection(
+            TextSelection(baseOffset: from, extentOffset: to),
+          )
+          .single
+          .toRect();
+      expect(fill(5, 7).left, 0);
+      expect(fill(5, 7).right, lead + 20);
+      expect(fill(6, 7).left, lead + 10);
     });
 
     test('the rows are settled once, however often the line is laid out, '
