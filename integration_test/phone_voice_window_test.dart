@@ -1,9 +1,10 @@
 // The voice note window on a phone, as the sheet its chip opens: the
 // Summary page with the clock-only Earlier and the starters in dark and
 // light, the transcript, the More sheet, Earlier, a post opened from
-// Earlier, the ask bar with the keyboard up, and the card a question waits
-// at before the first answer. tool/ci/phone_screenshots.sh runs it on each
-// phone and keeps every screenshot.
+// Earlier, the ask bar held above the keyboard once it settles, and the
+// card a question waits at before the first answer.
+// tool/ci/phone_screenshots.sh runs it on each phone and keeps every
+// screenshot.
 //
 // Nothing is signed in and no request leaves the phone: Kapy AI runs on Pro
 // with nothing agreed to, so the question stops at that card.
@@ -17,6 +18,7 @@ import 'package:kapy_notes/ui/voice_note_dialog.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../test/support/store_updates.dart';
+import 'keyboard_support.dart';
 import 'offline_binding.dart';
 import 'rates_support.dart';
 import 'screenshot.dart';
@@ -202,11 +204,20 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('voice-ask-fold')));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.byKey(const ValueKey('voice-ask-field')));
-    await tester.pumpAndSettle(const Duration(seconds: 1));
+    final askField = find.byKey(const ValueKey('voice-ask-field'));
+    await tester.tap(askField);
+    await settleKeyboard(tester, up: true);
+    final keyboardTop =
+        (tester.view.physicalSize.height - tester.view.viewInsets.bottom) /
+        tester.view.devicePixelRatio;
+    expect(
+      tester.getRect(askField).bottom,
+      lessThanOrEqualTo(keyboardTop + 0.5),
+      reason: 'the Ask box sits above the keyboard',
+    );
     await screenshot('phone-voice-window-keyboard-dark', device: true);
     FocusManager.instance.primaryFocus?.unfocus();
-    await tester.pumpAndSettle(const Duration(seconds: 1));
+    await settleKeyboard(tester, up: false);
 
     await tester.tap(
       find.descendant(of: _starters, matching: find.text(voiceStarters.first)),
