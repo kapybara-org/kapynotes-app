@@ -1,0 +1,6 @@
+Web addresses in notes wrap neatly.
+
+- An address that doesn’t fit at the end of a line moves whole to the next line, and long addresses wrap without passing the edge of the page.
+- An address at the start of a bullet, number, quote or task no longer covers the bullet, number, quote bar or checkbox.
+- An emoji typed right after an address stays out of its pill, with a small gap.
+- An address with an emoji inside it shows one pill, not two.

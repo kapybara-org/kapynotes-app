@@ -1,0 +1,8 @@
+Kapy Notes 1.35.44
+
+- A web address in a note now sits in its pill with an even gap on both sides, and no longer overlaps the words or brackets next to it. This includes addresses written in angle brackets or parentheses.
+- A web address that doesn’t fit at the end of a line now moves whole to the next line, icon included. Long addresses wrap cleanly, and no pill reaches past the edge of the page.
+- A web address at the start of a bullet, numbered item, quote or task no longer covers the bullet, number or bar.
+- An emoji typed right after a web address stays out of its pill, and an emoji right beside a pill gets a small gap. A web address with an emoji inside it shows one pill, not two.
+- An emoji right next to a piece of code no longer breaks that line.
+- A web address in a note’s title no longer leaves a stray gap.
