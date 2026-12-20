@@ -202,6 +202,7 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
     widget.addFocus.addListener(_focusChanged);
     widget.controller.sheetRequest.addListener(_takeSheetRequest);
     _search.addListener(_focusChanged);
+    FocusManager.instance.addListener(_typingChanged);
     _followFilter();
     // An ask made before this screen existed — a menu bar click while the app
     // was showing Notes — is waiting for its first listener.
@@ -322,6 +323,7 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    FocusManager.instance.removeListener(_typingChanged);
     widget.controller.sheetRequest.removeListener(_takeSheetRequest);
     _listFocus.dispose();
     widget.addFocus.removeListener(_focusChanged);
@@ -332,6 +334,19 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
   }
 
   void _focusChanged() => setState(() {});
+
+  /// Whether a text field has the keys, where ← → and ↵ are the field's own
+  /// and the pair's hints would promise what they do not do.
+  bool _typing = false;
+
+  void _typingChanged() {
+    final focused = FocusManager.instance.primaryFocus?.context;
+    final typing =
+        focused != null &&
+        (focused.widget is EditableText ||
+            focused.findAncestorWidgetOfExactType<EditableText>() != null);
+    if (typing != _typing && mounted) setState(() => _typing = typing);
+  }
 
   TasksController get _tasks => widget.controller;
   String? get _noteId => widget.filter.noteId;
@@ -1122,7 +1137,7 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
               labelOf: labelOf,
               justDone: _tasks.justDone,
               phone: phone,
-              keysWork: !widget.addFocus.hasFocus,
+              keysWork: !_typing,
               onKeep: () => _tasks.keepChoice(stage),
               onTake: () => _tasks.takeNext(stage),
               onStart: () => _tasks.startWith(stage.left),

@@ -63,11 +63,26 @@ void main() {
     NoteDayStore? days,
     double textScale = 1,
     Size? size,
+    Widget? above,
   }) async {
     await tester.binding.setSurfaceSize(
       size ?? (phone ? const Size(393, 852) : const Size(900, 1000)),
     );
     addTearDown(() => tester.binding.setSurfaceSize(null));
+    final screen = withNoteDays(
+      days,
+      TasksScreen(
+        controller: tasks,
+        filter: filter,
+        addFocus: addFocus,
+        labelOf: (note) => note.title,
+        onOpenNote: onOpenNote ?? (_) {},
+        onOpenDone: onOpenDone ?? () {},
+        onFilter: onFilter,
+        newTaskShortcut: '⌘N',
+        phone: phone,
+      ),
+    );
     await tester.pumpWidget(
       MaterialApp(
         theme: theme ?? KapyTheme.dark(),
@@ -78,20 +93,14 @@ void main() {
           child: child!,
         ),
         home: Scaffold(
-          body: withNoteDays(
-            days,
-            TasksScreen(
-              controller: tasks,
-              filter: filter,
-              addFocus: addFocus,
-              labelOf: (note) => note.title,
-              onOpenNote: onOpenNote ?? (_) {},
-              onOpenDone: onOpenDone ?? () {},
-              onFilter: onFilter,
-              newTaskShortcut: '⌘N',
-              phone: phone,
-            ),
-          ),
+          body: above == null
+              ? screen
+              : Column(
+                  children: [
+                    above,
+                    Expanded(child: screen),
+                  ],
+                ),
         ),
       ),
     );
@@ -1573,6 +1582,43 @@ void main() {
     for (final (k, before) in keyed) {
       expect(size(k), before);
     }
+    await settle(tester);
+  });
+
+  testWidgets('the pair hides ← → and ↵ while any text field has the keys, the '
+      'sidebar search included, with its cards keeping their size '
+      '(KAP-912)', (tester) async {
+    await setUpTasks(tester, errands);
+    await pumpScreen(
+      tester,
+      above: const SizedBox(
+        height: 40,
+        child: TextField(key: ValueKey('beside')),
+      ),
+    );
+    final pair = tester.getSize(find.byKey(const ValueKey('tasks-pair')));
+    expect(find.text('←'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('beside')));
+    await tester.pump();
+    await tester.pump();
+    expect(find.byKey(const ValueKey('tasks-pair')), findsOneWidget);
+    expect(find.text('←'), findsNothing);
+    expect(find.text('→'), findsNothing);
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('tasks-start')),
+        matching: find.text('↵'),
+      ),
+      findsNothing,
+    );
+    expect(tester.getSize(find.byKey(const ValueKey('tasks-pair'))), pair);
+
+    FocusManager.instance.primaryFocus?.unfocus();
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('←'), findsOneWidget);
+    expect(find.text('→'), findsOneWidget);
     await settle(tester);
   });
 
