@@ -10,6 +10,8 @@
 #              does when the app never connects
 #   build-hang starts a build that never ends
 #   stall      connects, prints a test line, then nothing more
+#   fail-stall the same, after a test that failed
+#   drop-stall the same, after the emulator went offline
 #   chatty     connects, then prints a line every second and never finishes
 #   slow       takes a second to connect and goes quiet for one, then passes
 #   pass       connects and passes
@@ -67,6 +69,8 @@ case $mode in
     wait ;;
   giveup) sleep 2; echo "Error waiting for a debug connection: The log reader failed unexpectedly"; exit 1 ;;
   stall) connect; echo "flutter: 00:00 +0: a test"; sleep 1000 ;;
+  fail-stall) connect; echo "flutter: 00:01 +0 -1: a test [E]"; sleep 1000 ;;
+  drop-stall) connect; echo "flutter: 00:00 +0: a test"; echo "adb: device offline"; sleep 1000 ;;
   chatty) connect; while :; do echo "flutter: 00:00 +0: still going"; sleep 1; done ;;
   slow) sleep 1; connect; sleep 1; echo "flutter: 00:02 +1: All tests passed!" ;;
   pass) connect; echo "flutter: 00:01 +1: All tests passed!" ;;
@@ -269,6 +273,9 @@ ios=FAKE-UDID
   # A test that fails is never run again, and a slow launch or a quiet stretch
   # within the limits is left alone.
   check test-fails $ios 'fail' 1 1 10 '!hung' '!Running it again' &
+  # A test that fails before the app stalls is never run again either.
+  check fail-then-stall $ios 'fail-stall pass' 1 1 30 '!Running it again' &
+  check android-fail-then-stall emulator-5554 'fail-stall pass' 1 1 30 '!Running it again' &
   check slow-but-healthy $ios 'slow' 0 1 10 '!stopped' '!hung' &
   check pass $ios 'pass' 0 1 10 '!stopped' &
   # A file that keeps printing still stops at its wall-clock limit, and fails
@@ -347,6 +354,13 @@ ios=FAKE-UDID
     TESTS='phone_v2 phone_about' check android-failed-test-on-lost-emulator-ends-the-run emulator-5554 'drop-fail pass' 1 1 20 \
       '::error::Lost emulator: it went offline mid-file ("device offline") at phone_v2_test.dart, after the run had already failed' \
       'restarts:0' 'noprogress:passed after' &
+    # A file that stalls on an emulator gone offline runs again on a fresh
+    # one, and one that stalls again on it ends the run.
+    check android-stall-on-lost-emulator-then-pass emulator-5554 'drop-stall pass' 0 2 30 \
+      '::warning::Lost emulator at phone_about_test.dart: it went offline mid-file' 'restarts:1' &
+    TESTS='phone_v2 phone_about' check android-stalls-twice-on-lost-emulator-ends-the-run emulator-5554 'drop-stall drop-stall pass' 1 2 45 \
+      '::error::Lost emulator: it went offline mid-file ("device offline") at phone_v2_test.dart, after the run had already failed' \
+      'restarts:1' &
     # A test that fails on a healthy emulator fails the run as before, with
     # no restart.
     check android-test-fails emulator-5554 'fail' 1 1 15 \

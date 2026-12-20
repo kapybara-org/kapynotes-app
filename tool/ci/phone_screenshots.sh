@@ -463,10 +463,11 @@ drive() {
     fi
     note "$1_test.dart failed after $(( SECONDS - started )) s${hang:+: $(hang_said "$hang")}$($stopped && echo ", stopped")"
     if [[ -n $hang ]]; then
-      if (( tries == 0 )) && { ! $android || (( SECONDS < retry_until )); }; then
+      if (( tries == 0 )) && ! failed_test && { ! $android || (( SECONDS < retry_until )); }; then
         tries=1 first_hang=$hang
         echo "::warning::$1_test.dart hung: $(hang_said "$hang"). Running it again"
         echo "- $1_test.dart hung: $(hang_said "$hang"). It ran again" >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
+        if [[ -n $bad ]]; then emulator_bad "$bad" "$1" "$what"; fi
         continue
       fi
       if $stopped; then stopped_fail "$1" "$why"; fi
@@ -476,6 +477,7 @@ drive() {
         echo "::error::FAIL $1_test.dart hung: $(hang_said "$hang")"
       fi
       status=1
+      if [[ -n $bad ]]; then emulator_bad "$bad" "$1" "$what"; fi
       return
     fi
     local lost_app=false
