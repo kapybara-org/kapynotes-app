@@ -311,6 +311,49 @@ void main() {
       },
     );
 
+    test('hide and unhide follow the note without moving its day, on any '
+        'device', () async {
+      final one = Device(server, name: 'one');
+      final two = Device(server, name: 'two');
+      await one.boot();
+      await two.boot();
+
+      final note = one.notes.create(body: 'Written on the first');
+      await one.sync.syncNow();
+      await two.sync.syncNow();
+      final written = {
+        one: one.notes.byId(note.id)!.updatedAt,
+        two: two.notes.byId(note.id)!.updatedAt,
+      };
+
+      one.clock = DateTime.utc(2026, 9, 5);
+      one.notes.hide(note.id);
+      await one.sync.syncNow();
+      two.clock = DateTime.utc(2026, 9, 6);
+      await two.sync.syncNow();
+
+      expect(two.notes.hiddenNotes.single.id, note.id);
+      expect(two.notes.notes, isEmpty);
+      expect(two.notes.byId(note.id)!.updatedAt, written[two]);
+      expect(two.notes.byId(note.id)!.isDirty, isFalse);
+
+      two.clock = DateTime.utc(2026, 9, 7);
+      two.notes.unhide(note.id);
+      await two.sync.syncNow();
+      one.clock = DateTime.utc(2026, 9, 8);
+      await one.sync.syncNow();
+
+      expect(one.notes.hiddenNotes, isEmpty);
+      expect(one.notes.notes.single.id, note.id);
+      for (final device in [one, two]) {
+        final shown = device.notes.byId(note.id)!;
+        expect(shown.updatedAt.difference(written[device]!).inSeconds, 0);
+        expect(shown.isDirty, isFalse);
+      }
+      one.dispose();
+      two.dispose();
+    });
+
     test('follows pagination to the end', () async {
       final one = Device(server, name: 'one');
       await one.boot();
