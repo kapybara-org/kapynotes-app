@@ -47,6 +47,7 @@ Future<void> _openVoicePane(
   VoicePrefs? voicePrefs,
   NoiseRemovals? noise,
   Size size = const Size(1000, 1400),
+  ThemeData? theme,
 }) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
@@ -54,7 +55,7 @@ Future<void> _openVoicePane(
 
   await tester.pumpWidget(
     MaterialApp(
-      theme: KapyTheme.dark(),
+      theme: theme ?? KapyTheme.dark(),
       builder: noise == null
           ? null
           : (context, child) =>
@@ -206,6 +207,26 @@ void main() {
     // available action is to download its engine.
     expect(find.text('Download'), findsOneWidget);
     expect(_segment(tester, 'transcribe-with-device').enabled, isFalse);
+  });
+
+  testWidgets('the licence link is orange words, at 4.5:1 in light '
+      '(KAP-756)', (tester) async {
+    final models = LocalModelStore(
+      catalogue: localSpeechModels,
+      directory: temp,
+      client: MockClient((_) async => fail('a row must fetch nothing')),
+    );
+    addTearDown(models.dispose);
+
+    await _openVoicePane(tester, models: models, theme: KapyTheme.light());
+
+    final link = find.text('CC-BY-4.0');
+    final palette = tester.element(link).palette;
+    expect(tester.widget<Text>(link).style!.color, palette.accentText);
+    expect(
+      palette.accentText,
+      isNot(Theme.of(tester.element(link)).colorScheme.primary),
+    );
   });
 
   testWidgets('the row fits the phone sheet as well as the dialog', (

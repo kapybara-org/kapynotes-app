@@ -2615,7 +2615,9 @@ class _AccessAndShare extends StatelessWidget {
           onPressed: enabled ? onShare : null,
           style: FilledButton.styleFrom(
             backgroundColor: phone
-                ? palette.accentText.withValues(alpha: 0.16)
+                ? palette.accentText.withValues(
+                    alpha: palette.brightness == Brightness.dark ? 0.16 : 0.10,
+                  )
                 : palette.textPrimary.withValues(alpha: 0.06),
             foregroundColor: palette.accentText,
             disabledBackgroundColor: palette.textPrimary.withValues(

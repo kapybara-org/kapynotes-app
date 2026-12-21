@@ -213,6 +213,36 @@ void main() {
         );
       });
 
+      test('${theme.label} ${side.name}: orange words read at AA on every '
+          'ground they sit on and on the share button\'s tint', () {
+        final p = KapyTheme.palette(theme, side);
+        for (final (ground, what) in [
+          (p.sidebarBackground, 'the window'),
+          (p.editorBackground, 'the page'),
+          (p.cardBackground, 'a card'),
+          (p.selectedBackground, 'a selected row'),
+          (p.controlBackground, 'a raised control'),
+          (p.hover, 'a hovered row'),
+          (p.windowHover, 'a hovered window row'),
+          if (side == Brightness.light || theme == AppTheme.riverbank)
+            (
+              Color.alphaBlend(
+                p.accentText.withValues(
+                  alpha: side == Brightness.dark ? 0.16 : 0.10,
+                ),
+                p.editorBackground,
+              ),
+              "the phone share button's tint",
+            ),
+        ]) {
+          expect(
+            _contrast(p.accentText, ground),
+            greaterThanOrEqualTo(4.5),
+            reason: what,
+          );
+        }
+      });
+
       for (final increase in [false, true]) {
         for (final transparency in [false, true]) {
           test('${theme.label} ${side.name}'

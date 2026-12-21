@@ -32,12 +32,13 @@ void main() {
     double room = 1200,
     DateTime? Function(Note note)? ownDay,
     bool phone = false,
+    ThemeData? theme,
   }) async {
     final picks = <(DateTime, List<String>)>[];
     var current = picked;
     await tester.pumpWidget(
       MaterialApp(
-        theme: KapyTheme.dark(),
+        theme: theme ?? KapyTheme.dark(),
         home: Scaffold(
           body: Align(
             alignment: Alignment.topLeft,
@@ -384,6 +385,19 @@ void main() {
     await pumpStrip(tester, today: DateTime(2026, 12, 2));
     expect(find.bySemanticsLabel('November to December'), findsOneWidget);
     semantics.dispose();
+  });
+
+  testWidgets("the month's today reads in the orange words colour, which has "
+      'the contrast of text, not the accent', (tester) async {
+    // Light, where the accent and its words differ; in dark they are one.
+    await pumpStrip(tester, theme: KapyTheme.light());
+    await tap(tester, find.byKey(const ValueKey('day-strip-month')));
+    await tap(tester, inMonth(2));
+    await tap(tester, find.byKey(const ValueKey('day-strip-month')));
+    final palette = tester.element(inMonth(19)).palette;
+    final today = tester.widget<TextButton>(inMonth(19));
+    final ink = today.style!.foregroundColor!.resolve({});
+    expect(ink, palette.accentText);
   });
 
   testWidgets('a week across two months names both, in three letters each', (
