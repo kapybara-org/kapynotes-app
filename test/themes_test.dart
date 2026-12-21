@@ -6,6 +6,7 @@ import 'package:kapy_notes/core/appearance.dart';
 import 'package:kapy_notes/core/system_contrast.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/ui/tag_colours.dart';
+import 'package:kapy_notes/ui/unloaded_pictures_status.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// The design system (KAP-415; the Captain's
@@ -244,24 +245,55 @@ void main() {
             (p.sidebarBackground, 'the window'),
           ]) {
             final tints = [
-              (p.accent, KapyTheme.tintHover, 'a button under the pointer'),
-              (p.accent, KapyTheme.tintPressed, 'a button pressed'),
+              (
+                p.accentText,
+                p.accent,
+                KapyTheme.tintHover,
+                'a button under the pointer',
+              ),
+              (
+                p.accentText,
+                p.accent,
+                KapyTheme.tintPressed,
+                'a button pressed',
+              ),
               if (ground == p.editorBackground) ...[
                 (
+                  p.accentText,
                   p.accent,
                   KapyTheme.tintChip,
                   'a chip or a lit transcript row',
                 ),
-                (p.accentText, KapyTheme.tintChip, "the phone Share button"),
-                (p.clay, KapyTheme.tintHover, 'the unloaded pictures status'),
-                (p.clay, KapyTheme.tintPressed, 'the status under the pointer'),
-                (p.clay, KapyTheme.tintChip, 'the status pressed'),
+                (
+                  p.accentText,
+                  p.accentText,
+                  KapyTheme.tintChip,
+                  'the phone Share button',
+                ),
+                (
+                  p.clayText,
+                  p.clay,
+                  UnloadedPicturesStatus.restTint,
+                  'the unloaded pictures status',
+                ),
+                (
+                  p.clayText,
+                  p.clay,
+                  UnloadedPicturesStatus.hoverTint,
+                  'the status under the pointer',
+                ),
+                (
+                  p.clayText,
+                  p.clay,
+                  UnloadedPicturesStatus.pressedTint,
+                  'the status pressed',
+                ),
               ],
             ];
-            for (final (tint, alpha, what) in tints) {
+            for (final (ink, tint, alpha, what) in tints) {
               expect(
                 _contrast(
-                  p.accentText,
+                  ink,
                   Color.alphaBlend(tint.withValues(alpha: alpha), ground),
                 ),
                 greaterThanOrEqualTo(4.5),

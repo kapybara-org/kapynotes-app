@@ -69,9 +69,9 @@ void main() {
       Color over(WidgetState? state) =>
           Color.alphaBlend(fill.resolve({?state})!, palette.editorBackground);
       for (final (state, alpha) in [
-        (null, KapyTheme.tintHover),
-        (WidgetState.hovered, KapyTheme.tintPressed),
-        (WidgetState.pressed, KapyTheme.tintChip),
+        (null, UnloadedPicturesStatus.restTint),
+        (WidgetState.hovered, UnloadedPicturesStatus.hoverTint),
+        (WidgetState.pressed, UnloadedPicturesStatus.pressedTint),
       ]) {
         expect(
           fill.resolve({?state}),

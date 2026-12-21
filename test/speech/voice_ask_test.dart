@@ -960,7 +960,17 @@ void main() {
       await tester.tap(find.text('Your own words…'));
       await tester.pumpAndSettle();
       expect(_hint(tester), 'What should it create?');
-      expect(find.byKey(const ValueKey('voice-ask-own-words')), findsOneWidget);
+      final ownWords = find.byKey(const ValueKey('voice-ask-own-words'));
+      expect(ownWords, findsOneWidget);
+      expect(
+        (tester.widget<Container>(ownWords).decoration! as BoxDecoration).color,
+        tester
+            .element(ownWords)
+            .palette
+            .accent
+            .withValues(alpha: KapyTheme.tintChip),
+        reason: 'its tint keeps Your own words at 4.5:1',
+      );
 
       await tester.tap(find.byTooltip('Ask a question instead'));
       await tester.pumpAndSettle();

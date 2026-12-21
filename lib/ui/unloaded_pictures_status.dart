@@ -16,6 +16,12 @@ class UnloadedPicturesStatus extends StatelessWidget {
   final int count;
   final VoidCallback? onPressed;
 
+  /// The clay under its words at rest, under the pointer and pressed: the
+  /// most each takes while the words stay at 4.5:1 in every theme.
+  static const double restTint = 0.06;
+  static const double hoverTint = 0.09;
+  static const double pressedTint = 0.10;
+
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
@@ -36,12 +42,12 @@ class UnloadedPicturesStatus extends StatelessWidget {
         ),
         backgroundColor: WidgetStateProperty.resolveWith((states) {
           if (states.contains(WidgetState.pressed)) {
-            return tint(KapyTheme.tintChip);
+            return tint(pressedTint);
           }
           if (states.contains(WidgetState.hovered)) {
-            return tint(KapyTheme.tintPressed);
+            return tint(hoverTint);
           }
-          return tint(KapyTheme.tintHover);
+          return tint(restTint);
         }),
         foregroundColor: WidgetStatePropertyAll(palette.clayText),
         textStyle: WidgetStatePropertyAll(
