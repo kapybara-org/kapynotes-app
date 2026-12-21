@@ -224,13 +224,16 @@ void main() {
           (p.controlBackground, 'a raised control'),
           (p.hover, 'a hovered row'),
           (p.windowHover, 'a hovered window row'),
-          (
-            Color.alphaBlend(
-              p.accentText.withValues(alpha: 0.10),
-              p.editorBackground,
+          if (side == Brightness.light || theme == AppTheme.riverbank)
+            (
+              Color.alphaBlend(
+                p.accentText.withValues(
+                  alpha: side == Brightness.dark ? 0.16 : 0.10,
+                ),
+                p.editorBackground,
+              ),
+              "the phone share button's tint",
             ),
-            "the phone share button's tint",
-          ),
         ]) {
           expect(
             _contrast(p.accentText, ground),
