@@ -3015,7 +3015,7 @@ void main() {
           .style!;
       expect(
         share.backgroundColor!.resolve({}),
-        palette.accentText.withValues(alpha: 0.16),
+        palette.accentText.withValues(alpha: 0.10),
       );
       expect(share.foregroundColor!.resolve({}), palette.accentText);
 

@@ -103,10 +103,7 @@ class _TermsLink extends StatelessWidget {
             const SizedBox(width: 6),
             Text(
               label,
-              style: TextStyle(
-                fontSize: 12.5,
-                color: Theme.of(context).colorScheme.primary,
-              ),
+              style: TextStyle(fontSize: 12.5, color: palette.accentText),
             ),
           ],
         ),

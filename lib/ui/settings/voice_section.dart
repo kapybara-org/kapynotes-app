@@ -981,7 +981,7 @@ class _ModelCredits extends StatelessWidget {
                     child: Text(
                       model.license,
                       style: style.copyWith(
-                        color: Theme.of(context).colorScheme.primary,
+                        color: palette.accentText,
                         decoration: TextDecoration.none,
                       ),
                     ),

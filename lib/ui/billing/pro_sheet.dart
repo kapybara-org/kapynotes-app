@@ -679,7 +679,7 @@ class _Hero extends StatelessWidget {
             fontSize: AppTypeScale.control,
             fontWeight: AppWeight.font(AppWeight.regular),
             fontVariations: AppWeight.wght(AppWeight.regular),
-            color: accent,
+            color: palette.accentText,
           ),
         ),
         const SizedBox(height: 5),
