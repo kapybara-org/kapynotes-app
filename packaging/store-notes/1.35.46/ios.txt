@@ -1,0 +1,5 @@
+Kapy Notes 1.35.46
+
+- Hiding a note and showing it again keeps it on its own day in your list, instead of moving it to the day you hid it.
+- In the light theme, orange words are easier to read, including the Pro title, today in the month picker, links in tables, and the terms and licence links.
+- On a phone, the Share button’s label is easier to read in the light theme.

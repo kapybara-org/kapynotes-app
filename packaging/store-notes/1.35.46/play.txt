@@ -1,0 +1,5 @@
+Hidden notes keep their day, and orange words read better.
+
+- Hiding a note and showing it again keeps it on its own day in your list.
+- In the light theme, orange words are easier to read, such as the Pro title, today in the month picker and links in tables.
+- On a phone, the Share button’s label is easier to read in the light theme.
