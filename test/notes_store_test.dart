@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/data/blob_store.dart';
 import 'package:kapy_notes/data/local_store.dart';
+import 'package:kapy_notes/data/note.dart';
 import 'package:kapy_notes/data/note_attachment.dart';
 import 'package:kapy_notes/data/note_format.dart';
 import 'package:kapy_notes/data/notes_store.dart';
@@ -411,6 +412,40 @@ void main() {
       expect(notes.dirtyNotes.map((n) => n.id), [note.id]);
     },
   );
+
+  test('a note hidden or shown on another device keeps its day and its '
+      'place here, and an edit that comes with it still moves it', () async {
+    var now = DateTime.utc(2026, 9, 1, 8);
+    final notes = NotesStore(_MemoryStore(), now: () => now);
+    await notes.load();
+    final old = notes.create(body: 'Written first');
+    now = DateTime.utc(2026, 9, 2, 8);
+    final middle = notes.create(body: 'Written second');
+    now = DateTime.utc(2026, 9, 3, 8);
+    final latest = notes.create(body: 'Written third');
+    notes.markSynced(notes: notes.notes);
+    final written = notes.byId(old.id)!.updatedAt;
+    Note arrived(DateTime at, {DateTime? hiddenAt, String? body}) => notes
+        .byId(old.id)!
+        .copyWith(hiddenAt: hiddenAt, body: body, updatedAt: at)
+        .markSynced(at);
+
+    final hiddenAt = DateTime.utc(2026, 9, 10, 8);
+    notes.applyDoc(arrived(hiddenAt, hiddenAt: hiddenAt));
+    expect(notes.hiddenNotes.single.id, old.id);
+    expect(notes.byId(old.id)!.updatedAt, written);
+    expect(notes.byId(old.id)!.isDirty, isFalse);
+
+    notes.applyDoc(arrived(DateTime.utc(2026, 9, 11, 8)));
+    expect(notes.byId(old.id)!.hiddenAt, isNull);
+    expect(notes.byId(old.id)!.updatedAt, written);
+    expect(notes.notes.map((note) => note.id), [latest.id, middle.id, old.id]);
+
+    final edited = DateTime.utc(2026, 9, 12, 8);
+    notes.applyDoc(arrived(edited, hiddenAt: edited, body: 'Rewritten'));
+    expect(notes.byId(old.id)!.updatedAt, edited);
+    expect(notes.byId(old.id)!.body, 'Rewritten');
+  });
 
   test('shared and archived notes cannot be hidden', () async {
     final storage = _MemoryStore();
