@@ -8,6 +8,7 @@ import 'package:kapy_notes/data/local_store.dart';
 import 'package:kapy_notes/data/note_attachment.dart';
 import 'package:kapy_notes/data/note_format.dart';
 import 'package:kapy_notes/data/notes_store.dart';
+import 'package:kapy_notes/ui/notes_grouping.dart';
 
 class _MemoryStore extends LocalStore {
   _MemoryStore() : super(fileName: 'notes-store-test.json');
@@ -322,6 +323,92 @@ void main() {
       expect(restored.hiddenNotes, isEmpty);
       expect(restored.notes.first.id, secret.id);
       expect(restored.byId(secret.id)?.hiddenAt, isNull);
+    },
+  );
+
+  test('hiding and unhiding a note keeps its day and its place', () async {
+    var now = DateTime.utc(2026, 9, 1, 8);
+    final storage = _MemoryStore();
+    final notes = NotesStore(storage, now: () => now);
+    await notes.load();
+    final old = notes.create(body: 'Written first');
+    now = DateTime.utc(2026, 9, 2, 8);
+    final middle = notes.create(body: 'Written second');
+    now = DateTime.utc(2026, 9, 3, 8);
+    final latest = notes.create(body: 'Written third');
+    final written = old.updatedAt;
+
+    now = DateTime.utc(2026, 9, 10, 8);
+    notes.hide(old.id);
+    expect(notes.hiddenNotes.single.id, old.id);
+    expect(notes.byId(old.id)!.hiddenAt, now);
+    expect(noteDay(notes.byId(old.id)!, (at) => at), DateTime(2026, 9, 1));
+
+    now = DateTime.utc(2026, 9, 11, 8);
+    notes.unhide(old.id);
+    final back = notes.byId(old.id)!;
+    expect(back.hiddenAt, isNull);
+    expect(noteDay(back, (at) => at), DateTime(2026, 9, 1));
+    expect(
+      back.updatedAt.difference(written).inSeconds,
+      0,
+      reason: 'only a millisecond may separate it from the time it was written',
+    );
+    expect(notes.notes.map((note) => note.id), [latest.id, middle.id, old.id]);
+
+    final restored = NotesStore(storage);
+    await restored.load();
+    expect(restored.notes.map((note) => note.id), [
+      latest.id,
+      middle.id,
+      old.id,
+    ]);
+  });
+
+  test(
+    'a hidden or unhidden note is still sent, and wins on the server',
+    () async {
+      var now = DateTime.utc(2026, 9, 1, 8);
+      final notes = NotesStore(_MemoryStore(), now: () => now);
+      await notes.load();
+      final note = notes.create(body: 'Private thought');
+      notes.markSynced(notes: [notes.byId(note.id)!]);
+      expect(notes.dirtyNotes, isEmpty);
+      final confirmed = notes.byId(note.id)!.updatedAt;
+
+      now = DateTime.utc(2026, 9, 10, 8);
+      notes.hide(note.id);
+      var hidden = notes.byId(note.id)!;
+      expect(notes.dirtyNotes.map((n) => n.id), [note.id]);
+      expect(hidden.updatedAt.isAfter(confirmed), isTrue);
+
+      notes.markSynced(notes: [hidden]);
+      now = DateTime.utc(2026, 9, 11, 8);
+      notes.unhide(note.id);
+      final shown = notes.byId(note.id)!;
+      expect(notes.dirtyNotes.map((n) => n.id), [note.id]);
+      expect(shown.updatedAt.isAfter(hidden.updatedAt), isTrue);
+      expect(shown.updatedAt.difference(confirmed).inSeconds, 0);
+    },
+  );
+
+  test(
+    'hiding a note with a change not yet sent keeps that change\'s time',
+    () async {
+      var now = DateTime.utc(2026, 9, 1, 8);
+      final notes = NotesStore(_MemoryStore(), now: () => now);
+      await notes.load();
+      final note = notes.create(body: 'Draft');
+      notes.markSynced(notes: [notes.byId(note.id)!]);
+      now = DateTime.utc(2026, 9, 2, 8);
+      notes.updateBody(note.id, 'Draft, edited');
+      final edited = notes.byId(note.id)!.updatedAt;
+
+      now = DateTime.utc(2026, 9, 10, 8);
+      notes.hide(note.id);
+
+      expect(notes.byId(note.id)!.updatedAt, edited);
+      expect(notes.dirtyNotes.map((n) => n.id), [note.id]);
     },
   );
 
