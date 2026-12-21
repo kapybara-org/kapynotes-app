@@ -411,6 +411,20 @@ void main() {
         findsOneWidget,
       );
       expect(find.byKey(const ValueKey('voice-ask-moment-0')), findsNothing);
+      final moment = find.byKey(const ValueKey('voice-ask-moment-8000'));
+      expect(
+        tester
+            .widget<Material>(
+              find.ancestor(of: moment, matching: find.byType(Material)).first,
+            )
+            .color,
+        tester
+            .element(moment)
+            .palette
+            .accent
+            .withValues(alpha: KapyTheme.tintChip),
+        reason: "a moment's tint keeps its time at 4.5:1",
+      );
       expect(
         find.descendant(of: _drawer, matching: find.text('Kapy AI Cloud')),
         findsOneWidget,

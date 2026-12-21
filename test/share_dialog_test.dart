@@ -2953,52 +2953,55 @@ void main() {
       expect(alice.notes.byId(note.id)!.isShared, isTrue);
     });
 
-    testWidgets("in light the phone's Share is tinted at 10%, so its words "
-        'read at 4.5:1 (KAP-756)', (tester) async {
-      tester.view.physicalSize = const Size(393, 852);
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.reset);
+    testWidgets(
+      "in light the phone's Share is tinted like the dark one, so its "
+      'words read at 4.5:1 (KAP-756, KAP-915)',
+      (tester) async {
+        tester.view.physicalSize = const Size(393, 852);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
 
-      late Note note;
-      await tester.runAsync(() async {
-        await alice.boot();
-        note = alice.notes.create(body: 'Holiday budget');
-        await alice.sync.syncNow();
-      });
-      await tester.pumpWidget(
-        MaterialApp(
-          theme: KapyTheme.light(),
-          home: Scaffold(
-            body: Builder(
-              builder: (context) => TextButton(
-                onPressed: () => showShareDialog(
-                  context,
-                  note: note,
-                  sharing: alice.sharing,
+        late Note note;
+        await tester.runAsync(() async {
+          await alice.boot();
+          note = alice.notes.create(body: 'Holiday budget');
+          await alice.sync.syncNow();
+        });
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: KapyTheme.light(),
+            home: Scaffold(
+              body: Builder(
+                builder: (context) => TextButton(
+                  onPressed: () => showShareDialog(
+                    context,
+                    note: note,
+                    sharing: alice.sharing,
+                  ),
+                  child: const Text('open'),
                 ),
-                child: const Text('open'),
               ),
             ),
           ),
-        ),
-      );
-      await tester.tap(find.text('open'));
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 50)),
-      );
-      await tester.pumpAndSettle();
-      final palette = tester.element(find.byType(BottomSheet)).palette;
+        );
+        await tester.tap(find.text('open'));
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 50)),
+        );
+        await tester.pumpAndSettle();
+        final palette = tester.element(find.byType(BottomSheet)).palette;
 
-      final share = tester
-          .widget<FilledButton>(
-            find.byKey(const ValueKey('share-submit-Share')),
-          )
-          .style!;
-      expect(
-        share.backgroundColor!.resolve({}),
-        palette.accentText.withValues(alpha: 0.10),
-      );
-    });
+        final share = tester
+            .widget<FilledButton>(
+              find.byKey(const ValueKey('share-submit-Share')),
+            )
+            .style!;
+        expect(
+          share.backgroundColor!.resolve({}),
+          palette.accentText.withValues(alpha: KapyTheme.tintChip),
+        );
+      },
+    );
 
     testWidgets('P09’s controls: a quiet field, a quietly lifted access, a '
         'sage-tinted Share, and an Invite link row under a hairline rather '
@@ -3062,7 +3065,7 @@ void main() {
           .style!;
       expect(
         share.backgroundColor!.resolve({}),
-        palette.accentText.withValues(alpha: 0.16),
+        palette.accentText.withValues(alpha: KapyTheme.tintChip),
       );
       expect(share.foregroundColor!.resolve({}), palette.accentText);
 

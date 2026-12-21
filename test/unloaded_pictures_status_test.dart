@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math' as math;
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -55,6 +56,44 @@ void main() {
     await tester.pumpWidget(status(KapyTheme.light(), count: 3));
     expect(find.text("3 pictures didn't load"), findsOneWidget);
   });
+
+  for (final theme in [KapyTheme.light(), KapyTheme.dark()]) {
+    testWidgets('its tint under the pointer and pressed keeps the words at '
+        '4.5:1 in ${theme.brightness.name} (KAP-915)', (tester) async {
+      await tester.pumpWidget(status(theme));
+      final palette = tester.element(find.byType(FilledButton)).palette;
+      final fill = tester
+          .widget<FilledButton>(find.byType(FilledButton))
+          .style!
+          .backgroundColor!;
+      Color over(WidgetState? state) =>
+          Color.alphaBlend(fill.resolve({?state})!, palette.editorBackground);
+      for (final (state, alpha) in [
+        (null, KapyTheme.tintHover),
+        (WidgetState.hovered, KapyTheme.tintPressed),
+        (WidgetState.pressed, KapyTheme.tintChip),
+      ]) {
+        expect(
+          fill.resolve({?state}),
+          palette.clay.withValues(alpha: alpha),
+          reason: '$state',
+        );
+        final under = over(state);
+        final ratio =
+            (math.max(
+                  palette.clayText.computeLuminance(),
+                  under.computeLuminance(),
+                ) +
+                0.05) /
+            (math.min(
+                  palette.clayText.computeLuminance(),
+                  under.computeLuminance(),
+                ) +
+                0.05);
+        expect(ratio, greaterThanOrEqualTo(4.5), reason: '$state');
+      }
+    });
+  }
 
   testWidgets(
     'the page says it in place of Saved until the last one loads or goes',

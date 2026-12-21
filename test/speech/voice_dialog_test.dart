@@ -510,6 +510,18 @@ void main() {
       expect(row.bottom, lessThanOrEqualTo(list.bottom));
       expect(timeColour('5:50'), palette.accentText);
       expect(timeColour('5:40'), palette.textTertiary);
+      final fills = tester
+          .widgetList<Container>(
+            find.ancestor(of: lit, matching: find.byType(Container)),
+          )
+          .map((box) => box.decoration)
+          .whereType<BoxDecoration>()
+          .map((decoration) => decoration.color);
+      expect(
+        fills,
+        contains(palette.accent.withValues(alpha: KapyTheme.tintChip)),
+        reason: 'the lit row is tinted so its words read at 4.5:1',
+      );
       player.dispose();
     });
 

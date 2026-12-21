@@ -775,7 +775,7 @@ class _VoiceNoteViewState extends State<VoiceNoteView> {
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
           decoration: BoxDecoration(
             color: lit
-                ? palette.accent.withValues(alpha: 0.13)
+                ? palette.accent.withValues(alpha: KapyTheme.tintChip)
                 : cited
                 ? palette.accent.withValues(alpha: 0.06)
                 : null,

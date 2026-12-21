@@ -19,9 +19,7 @@ class UnloadedPicturesStatus extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
-    final tint = palette.clay.withValues(
-      alpha: palette.brightness == Brightness.dark ? 0.1 : 0.12,
-    );
+    Color tint(double alpha) => palette.clay.withValues(alpha: alpha);
     return FilledButton(
       onPressed: onPressed,
       style: ButtonStyle(
@@ -36,11 +34,15 @@ class UnloadedPicturesStatus extends StatelessWidget {
         padding: const WidgetStatePropertyAll(
           EdgeInsets.symmetric(horizontal: 10),
         ),
-        backgroundColor: KapyTheme.fillStates(
-          tint,
-          ink: palette.clay,
-          disabled: tint,
-        ),
+        backgroundColor: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.pressed)) {
+            return tint(KapyTheme.tintChip);
+          }
+          if (states.contains(WidgetState.hovered)) {
+            return tint(KapyTheme.tintPressed);
+          }
+          return tint(KapyTheme.tintHover);
+        }),
         foregroundColor: WidgetStatePropertyAll(palette.clayText),
         textStyle: WidgetStatePropertyAll(
           Theme.of(context).textTheme.labelLarge?.copyWith(
