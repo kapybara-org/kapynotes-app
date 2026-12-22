@@ -1,0 +1,6 @@
+Kapy Notes 1.35.47
+
+- Orange words on a tinted background are easier to read in every theme, light and dark.
+- The chips and the highlighted line in a voice note have lighter tints, so their words stand out.
+- On a phone, the Share button reads more clearly in dark themes.
+- Buttons with orange words stay easy to read as you press them, and so does the message that says some pictures didn’t load.

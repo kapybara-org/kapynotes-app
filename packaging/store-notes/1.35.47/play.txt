@@ -1,0 +1,6 @@
+Orange words read more clearly in every theme.
+
+- Orange words on a tinted background are easier to read, light and dark.
+- The chips and the highlighted line in a voice note have lighter tints, so their words stand out.
+- On a phone, the Share button reads more clearly in dark themes.
+- Buttons with orange words stay easy to read as you press them.
