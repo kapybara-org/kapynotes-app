@@ -6,6 +6,7 @@ import 'package:kapy_notes/core/appearance.dart';
 import 'package:kapy_notes/core/system_contrast.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/ui/tag_colours.dart';
+import 'package:kapy_notes/ui/unloaded_pictures_status.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// The design system (KAP-415; the Captain's
@@ -214,7 +215,7 @@ void main() {
       });
 
       test('${theme.label} ${side.name}: orange words read at AA on every '
-          'ground they sit on and on the share button\'s tint', () {
+          'ground they sit on', () {
         final p = KapyTheme.palette(theme, side);
         for (final (ground, what) in [
           (p.sidebarBackground, 'the window'),
@@ -224,16 +225,6 @@ void main() {
           (p.controlBackground, 'a raised control'),
           (p.hover, 'a hovered row'),
           (p.windowHover, 'a hovered window row'),
-          if (side == Brightness.light || theme == AppTheme.riverbank)
-            (
-              Color.alphaBlend(
-                p.accentText.withValues(
-                  alpha: side == Brightness.dark ? 0.16 : 0.10,
-                ),
-                p.editorBackground,
-              ),
-              "the phone share button's tint",
-            ),
         ]) {
           expect(
             _contrast(p.accentText, ground),
@@ -242,6 +233,76 @@ void main() {
           );
         }
       });
+
+      for (final increase in [false, true]) {
+        test('${theme.label} ${side.name}'
+            '${increase ? ' with Increase contrast on' : ''}: orange words '
+            'read at AA on every tint they sit on (KAP-915)', () {
+          var p = KapyTheme.palette(theme, side);
+          if (increase) p = p.withIncreasedContrast();
+          for (final (ground, groundName) in [
+            (p.editorBackground, 'the page'),
+            (p.sidebarBackground, 'the window'),
+          ]) {
+            final tints = [
+              (
+                p.accentText,
+                p.accent,
+                KapyTheme.tintHover,
+                'a button under the pointer',
+              ),
+              (
+                p.accentText,
+                p.accent,
+                KapyTheme.tintPressed,
+                'a button pressed',
+              ),
+              if (ground == p.editorBackground) ...[
+                (
+                  p.accentText,
+                  p.accent,
+                  KapyTheme.tintChip,
+                  'a chip or a lit transcript row',
+                ),
+                (
+                  p.accentText,
+                  p.accentText,
+                  KapyTheme.tintChip,
+                  'the phone Share button',
+                ),
+                (
+                  p.clayText,
+                  p.clay,
+                  UnloadedPicturesStatus.restTint,
+                  'the unloaded pictures status',
+                ),
+                (
+                  p.clayText,
+                  p.clay,
+                  UnloadedPicturesStatus.hoverTint,
+                  'the status under the pointer',
+                ),
+                (
+                  p.clayText,
+                  p.clay,
+                  UnloadedPicturesStatus.pressedTint,
+                  'the status pressed',
+                ),
+              ],
+            ];
+            for (final (ink, tint, alpha, what) in tints) {
+              expect(
+                _contrast(
+                  ink,
+                  Color.alphaBlend(tint.withValues(alpha: alpha), ground),
+                ),
+                greaterThanOrEqualTo(4.5),
+                reason: '$what on $groundName',
+              );
+            }
+          }
+        });
+      }
 
       for (final increase in [false, true]) {
         for (final transparency in [false, true]) {
@@ -283,6 +344,23 @@ void main() {
           });
         }
       }
+    }
+  });
+
+  test('a text button tints under the pointer and pressed by the shared '
+      'amounts, which keep its words at 4.5:1 (KAP-915)', () {
+    for (final build in [KapyTheme.light, KapyTheme.dark]) {
+      final theme = build();
+      final palette = theme.extension<CalcPalette>()!;
+      final fill = theme.textButtonTheme.style!.backgroundColor!;
+      expect(
+        fill.resolve({WidgetState.hovered}),
+        palette.accent.withValues(alpha: KapyTheme.tintHover),
+      );
+      expect(
+        fill.resolve({WidgetState.pressed}),
+        palette.accent.withValues(alpha: KapyTheme.tintPressed),
+      );
     }
   });
 

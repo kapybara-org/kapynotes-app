@@ -411,6 +411,20 @@ void main() {
         findsOneWidget,
       );
       expect(find.byKey(const ValueKey('voice-ask-moment-0')), findsNothing);
+      final moment = find.byKey(const ValueKey('voice-ask-moment-8000'));
+      expect(
+        tester
+            .widget<Material>(
+              find.ancestor(of: moment, matching: find.byType(Material)).first,
+            )
+            .color,
+        tester
+            .element(moment)
+            .palette
+            .accent
+            .withValues(alpha: KapyTheme.tintChip),
+        reason: "a moment's tint keeps its time at 4.5:1",
+      );
       expect(
         find.descendant(of: _drawer, matching: find.text('Kapy AI Cloud')),
         findsOneWidget,
@@ -946,7 +960,17 @@ void main() {
       await tester.tap(find.text('Your own words…'));
       await tester.pumpAndSettle();
       expect(_hint(tester), 'What should it create?');
-      expect(find.byKey(const ValueKey('voice-ask-own-words')), findsOneWidget);
+      final ownWords = find.byKey(const ValueKey('voice-ask-own-words'));
+      expect(ownWords, findsOneWidget);
+      expect(
+        (tester.widget<Container>(ownWords).decoration! as BoxDecoration).color,
+        tester
+            .element(ownWords)
+            .palette
+            .accent
+            .withValues(alpha: KapyTheme.tintChip),
+        reason: 'its tint keeps Your own words at 4.5:1',
+      );
 
       await tester.tap(find.byTooltip('Ask a question instead'));
       await tester.pumpAndSettle();
