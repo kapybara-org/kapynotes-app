@@ -383,6 +383,80 @@ void main() {
       expect(server.pendingBlobs, isEmpty);
     });
 
+    test(
+      'a note deleted before its file reaches the server is not uploaded',
+      () async {
+        final one = Device(server, name: 'one', dir: await dirFor('one'));
+        addTearDown(one.dispose);
+        await one.boot();
+
+        final bytes = picture(26);
+        final hash = await one.images.put(bytes, extension: '.pdf');
+        final note = one.notes.create();
+        one.notes.updateDocument(note.id, anchor, const [], [
+          fileRef(hash, bytes.length),
+        ]);
+
+        // Deleted while the upload is still reading and sealing the file.
+        final uploading = one.imageSync.upload(one.notes.byId(note.id)!);
+        one.notes.delete(note.id);
+        final result = await uploading;
+
+        expect(result.attachments.single.isUploaded, isFalse);
+        expect(server.attachments, isEmpty);
+        expect(server.pendingBlobs, isEmpty);
+        expect(server.storageUsed[one.api.userId] ?? 0, 0);
+      },
+    );
+
+    test(
+      'a file taken out of its note before it goes up is not uploaded',
+      () async {
+        final one = Device(server, name: 'one', dir: await dirFor('one'));
+        addTearDown(one.dispose);
+        await one.boot();
+
+        final bytes = picture(27);
+        final hash = await one.images.put(bytes, extension: '.pdf');
+        final note = one.notes.create();
+        one.notes.updateDocument(note.id, anchor, const [], [
+          fileRef(hash, bytes.length),
+        ]);
+
+        final uploading = one.imageSync.upload(one.notes.byId(note.id)!);
+        one.notes.updateDocument(
+          note.id,
+          'Nothing attached',
+          const [],
+          const [],
+        );
+        final result = await uploading;
+
+        expect(result.attachments.single.isUploaded, isFalse);
+        expect(server.attachments, isEmpty);
+      },
+    );
+
+    test('a note in Recently deleted still uploads its file', () async {
+      final one = Device(server, name: 'one', dir: await dirFor('one'));
+      addTearDown(one.dispose);
+      await one.boot();
+
+      final bytes = picture(28);
+      final hash = await one.images.put(bytes, extension: '.pdf');
+      final note = one.notes.create();
+      one.notes.updateDocument(note.id, anchor, const [], [
+        fileRef(hash, bytes.length),
+      ]);
+
+      final uploading = one.imageSync.upload(one.notes.byId(note.id)!);
+      one.notes.trashAll([note.id]);
+      final result = await uploading;
+
+      expect(result.attachments.single.isUploaded, isTrue);
+      expect(server.attachments, hasLength(1));
+    });
+
     test('a reservation whose URL expired is released and replaced', () async {
       late ShortLivedSlots api;
       final one = Device(
