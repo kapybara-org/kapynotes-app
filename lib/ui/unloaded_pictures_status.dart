@@ -16,12 +16,16 @@ class UnloadedPicturesStatus extends StatelessWidget {
   final int count;
   final VoidCallback? onPressed;
 
+  /// The clay under its words at rest, under the pointer and pressed: the
+  /// most each takes while the words stay at 4.5:1 in every theme.
+  static const double restTint = 0.06;
+  static const double hoverTint = 0.09;
+  static const double pressedTint = 0.10;
+
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
-    final tint = palette.clay.withValues(
-      alpha: palette.brightness == Brightness.dark ? 0.1 : 0.12,
-    );
+    Color tint(double alpha) => palette.clay.withValues(alpha: alpha);
     return FilledButton(
       onPressed: onPressed,
       style: ButtonStyle(
@@ -36,11 +40,15 @@ class UnloadedPicturesStatus extends StatelessWidget {
         padding: const WidgetStatePropertyAll(
           EdgeInsets.symmetric(horizontal: 10),
         ),
-        backgroundColor: KapyTheme.fillStates(
-          tint,
-          ink: palette.clay,
-          disabled: tint,
-        ),
+        backgroundColor: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.pressed)) {
+            return tint(pressedTint);
+          }
+          if (states.contains(WidgetState.hovered)) {
+            return tint(hoverTint);
+          }
+          return tint(restTint);
+        }),
         foregroundColor: WidgetStatePropertyAll(palette.clayText),
         textStyle: WidgetStatePropertyAll(
           Theme.of(context).textTheme.labelLarge?.copyWith(

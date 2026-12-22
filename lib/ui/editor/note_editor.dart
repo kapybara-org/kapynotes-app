@@ -10531,7 +10531,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
                         var drawn = _controller.markdownRunStyle(
                           base,
                           styles,
-                          Theme.of(context).colorScheme.primary,
+                          palette.accentText,
                           words: words,
                         );
                         if (!styles.contains(MarkdownStyle.tableHeader) &&

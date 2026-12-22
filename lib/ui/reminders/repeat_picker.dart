@@ -99,7 +99,7 @@ class RepeatPageHead extends StatelessWidget {
                       KapyIcon(
                         KapyIcons.chevronLeftRounded,
                         size: phone ? 18 : 14,
-                        color: palette.accent,
+                        color: palette.accentText,
                       ),
                       Text(
                         back,
@@ -107,7 +107,7 @@ class RepeatPageHead extends StatelessWidget {
                           weight: AppWeight.regular,
                           size: phone ? 15 : 13,
                           line: phone ? 20 : 17,
-                          color: palette.accent,
+                          color: palette.accentText,
                         ),
                       ),
                     ],

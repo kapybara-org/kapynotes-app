@@ -22,6 +22,14 @@ import 'voice_player.dart';
 /// few milliseconds each. The position is the time since the first samples
 /// went out, times the speed, from where they started.
 class LinuxVoicePlayerBackend implements VoicePlayerBackend {
+  LinuxVoicePlayerBackend({
+    @visibleForTesting
+    Future<Process> Function(List<String>) start = startFfmpeg,
+  }) : _start = start;
+
+  /// How each ffmpeg is started.
+  final Future<Process> Function(List<String> arguments) _start;
+
   /// The rate the samples are handed over at: the desktop's own, so
   /// PulseAudio has nothing to convert, whatever rate the recording was made
   /// at.
@@ -163,7 +171,7 @@ class LinuxVoicePlayerBackend implements VoicePlayerBackend {
     final Process decoder;
     final Process player;
     try {
-      decoder = await startFfmpeg([
+      decoder = await _start([
         '-ss',
         (_from.inMicroseconds / Duration.microsecondsPerSecond).toStringAsFixed(
           3,
@@ -187,7 +195,7 @@ class LinuxVoicePlayerBackend implements VoicePlayerBackend {
         await run.kill();
         return;
       }
-      player = await startFfmpeg([
+      player = await _start([
         '-f',
         's16le',
         '-ar',

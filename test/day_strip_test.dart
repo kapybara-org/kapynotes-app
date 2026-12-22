@@ -80,12 +80,13 @@ void main() {
     List<Note> notes = const [],
     DateTime? picked,
     List<bool>? opened,
+    ThemeData? theme,
   }) async {
     final picks = <(DateTime, List<String>)>[];
     var current = picked;
     await tester.pumpWidget(
       MaterialApp(
-        theme: KapyTheme.dark(),
+        theme: theme ?? KapyTheme.dark(),
         home: Scaffold(
           body: Align(
             alignment: Alignment.topRight,
@@ -303,6 +304,20 @@ void main() {
     expect(find.text('November 2026'), findsNothing);
     expect(open, findsOneWidget, reason: 'the navigator stays open');
     expect(day(2), findsOneWidget);
+  });
+
+  testWidgets("the month's today reads in the orange words colour, which has "
+      'the contrast of text, not the accent', (tester) async {
+    // Light, where the accent and its words differ; in dark they are one.
+    await pumpNavigator(tester, theme: KapyTheme.light());
+    await tap(tester, date);
+    await tap(tester, find.byKey(const ValueKey('day-strip-month')));
+    await tap(tester, inMonth(2));
+    await tap(tester, find.byKey(const ValueKey('day-strip-month')));
+    final palette = tester.element(inMonth(19)).palette;
+    final today = tester.widget<TextButton>(inMonth(19));
+    final ink = today.style!.foregroundColor!.resolve({});
+    expect(ink, palette.accentText);
   });
 
   for (final by in StepBy.values) {
