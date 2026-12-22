@@ -1406,7 +1406,7 @@ class _OwnWords extends StatelessWidget {
       height: 32,
       padding: const EdgeInsets.only(left: 12),
       decoration: BoxDecoration(
-        color: palette.accent.withValues(alpha: 0.12),
+        color: palette.accent.withValues(alpha: KapyTheme.tintChip),
         borderRadius: BorderRadius.circular(16),
       ),
       child: Row(
@@ -1450,7 +1450,7 @@ class _Moment extends StatelessWidget {
     return Tooltip(
       message: 'Play from $time',
       child: Material(
-        color: palette.accent.withValues(alpha: 0.12),
+        color: palette.accent.withValues(alpha: KapyTheme.tintChip),
         borderRadius: BorderRadius.circular(AppRadii.control),
         child: InkWell(
           key: ValueKey('voice-ask-moment-${at.inMilliseconds}'),

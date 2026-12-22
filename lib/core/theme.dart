@@ -1625,6 +1625,14 @@ TextStyle? ladder(
 class KapyTheme {
   const KapyTheme._();
 
+  /// How much accent a ground may take under orange words (KAP-915). Over the
+  /// page or the window of any theme, in either mode and with Increase
+  /// contrast on, [accentText] stays at 4.5:1 or better on these: a chip's
+  /// tint, a button under the pointer, and a button pressed.
+  static const double tintChip = 0.10;
+  static const double tintHover = 0.06;
+  static const double tintPressed = 0.09;
+
   /// A filled control's background in each state: [fill] at rest, with a
   /// little of its [ink] laid over it when hovered and a little more while
   /// pressed, and [disabled] when it has nothing to do. The accent
@@ -2384,10 +2392,10 @@ class KapyTheme {
             ).copyWith(
               backgroundColor: WidgetStateProperty.resolveWith((states) {
                 if (states.contains(WidgetState.pressed)) {
-                  return accent.withValues(alpha: 0.14);
+                  return accent.withValues(alpha: KapyTheme.tintPressed);
                 }
                 if (states.contains(WidgetState.hovered)) {
-                  return accent.withValues(alpha: 0.08);
+                  return accent.withValues(alpha: KapyTheme.tintHover);
                 }
                 return Colors.transparent;
               }),

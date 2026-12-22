@@ -700,7 +700,6 @@ class _DayPickerState extends State<DayPicker> {
     final sheet = widget.sheet;
     final extent = sheet ? 44.0 : 32.0;
     final palette = context.palette;
-    final sage = Theme.of(context).colorScheme.primary;
     final weekdays = MaterialLocalizations.of(context).narrowWeekdays;
     final month = _month;
     final today = widget.today;
@@ -722,7 +721,7 @@ class _DayPickerState extends State<DayPicker> {
       final (weight, color) = filled
           ? (FontWeight.w500, palette.tonalForeground)
           : day == today
-          ? (FontWeight.w500, sage)
+          ? (FontWeight.w500, palette.accentText)
           : notes > 0
           ? (FontWeight.w400, palette.textPrimary)
           : (FontWeight.w400, palette.textTertiary);

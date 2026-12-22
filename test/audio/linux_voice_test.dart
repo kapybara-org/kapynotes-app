@@ -311,20 +311,43 @@ Auto-detected sources for pulse:
     test(
       'a run of seeks while playing starts one player, once they stop',
       () async {
-        await player.load(File('test/fixtures/tone_5s.m4a'));
-        await player.play();
+        // Which seek took is read off the decoder's arguments rather than
+        // timed: how long PulseAudio's null sink takes over a second of sound
+        // moves in steps of about a second with its own timing and the
+        // machine's load, and a busy runner can take seconds more to start
+        // ffmpeg (KAP-803). Whether playback keeps pace is the first test's.
+        final starts = <List<String>>[];
+        final seeking = LinuxVoicePlayerBackend(
+          start: (arguments) {
+            starts.add(arguments);
+            return startFfmpeg(arguments);
+          },
+        );
+        addTearDown(seeking.dispose);
+        final heard = <Duration>[];
+        final hearing = seeking.positions.listen(heard.add);
+        addTearDown(hearing.cancel);
+
+        final length = await seeking.load(File('test/fixtures/tone_5s.m4a'));
+        await seeking.play();
         for (var ms = 1000; ms <= 4000; ms += 100) {
-          await player.seek(Duration(milliseconds: ms));
+          await seeking.seek(Duration(milliseconds: ms));
           await Future<void>.delayed(const Duration(milliseconds: 16));
         }
+        final dragged = starts.length;
         expect(
           _playing(),
           isEmpty,
           reason: 'still dragging: nothing should play',
         );
 
-        final took = await untilDone();
-        expect(took.inMilliseconds, inInclusiveRange(1100, 3500));
+        await seeking.completions.first.timeout(const Duration(seconds: 15));
+        final after = starts.sublist(dragged);
+        expect(after, hasLength(2), reason: 'one decoder, then one player');
+        expect(after.first, containsAllInOrder(['-ss', '4.000', '-i']));
+        expect(after.last, contains('pulse'));
+        expect(heard.last, length);
+        expect(_playing(), isEmpty);
       },
       skip: skip,
     );

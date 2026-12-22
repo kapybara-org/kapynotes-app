@@ -81,6 +81,16 @@ void main() {
   FilledButton buyButton(WidgetTester tester) =>
       tester.widget<FilledButton>(find.byKey(const ValueKey('pro-buy')));
 
+  for (final brightness in Brightness.values) {
+    testWidgets('the Pro title is orange words, so it reads at 4.5:1 in '
+        '${brightness.name}', (tester) async {
+      await pumpSheet(tester, brightness: brightness);
+      final palette = tester.element(find.text('Kapy Notes Pro')).palette;
+      final ink = tester.widget<Text>(find.text('Kapy Notes Pro')).style!.color;
+      expect(ink, palette.accentText);
+    });
+  }
+
   testWidgets('signed out, it sells Pro and says what needs an account', (
     tester,
   ) async {

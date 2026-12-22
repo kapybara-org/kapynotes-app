@@ -782,6 +782,7 @@ class NotesStore extends ChangeNotifier {
   }
 
   /// Moves a personal note behind Hidden Notes without creating a tombstone.
+  /// Hiding is not an edit: the note keeps its day and its place in the list.
   ///
   /// Shared notes are deliberately refused. Hidden state syncs with the note,
   /// so allowing one collaborator to set it would make the note disappear for
@@ -796,7 +797,8 @@ class NotesStore extends ChangeNotifier {
       (note) =>
           note.isHidden || note.isArchived || note.isShared || note.isTrashed
           ? null
-          : note.copyWith(hiddenAt: at, updatedAt: at),
+          : _hiddenChange(note, at),
+      toFront: false,
     );
   }
 
@@ -805,14 +807,25 @@ class NotesStore extends ChangeNotifier {
 
   /// Returns several hidden notes to the ordinary notes list as one change.
   void unhideAll(Iterable<String> ids) {
-    final at = _now();
     _replaceAll(
       ids,
-      (note) => note.isHidden && !note.isTrashed
-          ? note.copyWith(hiddenAt: null, updatedAt: at)
-          : null,
+      (note) =>
+          note.isHidden && !note.isTrashed ? _hiddenChange(note, null) : null,
+      toFront: false,
     );
   }
+
+  /// [note] hidden at [hiddenAt], or shown when null, on the day it already
+  /// has. Sync sends only notes whose time is not the one the server
+  /// confirmed, so a note that has nothing unsent moves on a millisecond, as
+  /// [undoArchive] does: still the same day, and newer than what the server
+  /// holds.
+  Note _hiddenChange(Note note, DateTime? hiddenAt) => note.copyWith(
+    hiddenAt: hiddenAt,
+    updatedAt: note.isDirty
+        ? note.updatedAt
+        : note.updatedAt.add(const Duration(milliseconds: 1)),
+  );
 
   /// Moves notes to Recently deleted as one change, where they wait
   /// [Note.trashKept] before they go for good; see [emptyExpiredTrash].
@@ -1542,15 +1555,19 @@ class NotesStore extends ChangeNotifier {
         : held.body != note.body || held.drawing != note.drawing) {
       _markChangedElsewhere([note.id]);
     }
+    final shown =
+        held != null && !held.isDirty && _onlyHidingDiffers(held, note)
+        ? note.copyWith(updatedAt: held.updatedAt).markSynced(held.updatedAt)
+        : note;
     final remaining = index < 0
         ? List<Note>.of(_notes)
         : (List<Note>.of(_notes)..removeAt(index));
     var at = 0;
     while (at < remaining.length &&
-        remaining[at].updatedAt.isAfter(note.updatedAt)) {
+        remaining[at].updatedAt.isAfter(shown.updatedAt)) {
       at++;
     }
-    remaining.insert(at, note);
+    remaining.insert(at, shown);
     _notes = List.unmodifiable(remaining);
     final key = _stoneKey(note.spaceId, note.id);
     if (_tombstones.any(
@@ -1563,6 +1580,21 @@ class NotesStore extends ChangeNotifier {
     _recordWriting(_daysWrittenElsewhere(note));
     _persist();
   }
+
+  /// Whether [incoming] is [held] hidden or shown and nothing else: hiding is
+  /// not an edit, so it leaves the note on the day it had.
+  static bool _onlyHidingDiffers(Note held, Note incoming) =>
+      held.body == incoming.body &&
+      listEquals(held.formats, incoming.formats) &&
+      listEquals(held.attachments, incoming.attachments) &&
+      held.drawing == incoming.drawing &&
+      held.spaceId == incoming.spaceId &&
+      held.archivedAt?.millisecondsSinceEpoch ==
+          incoming.archivedAt?.millisecondsSinceEpoch &&
+      held.trashedAt?.millisecondsSinceEpoch ==
+          incoming.trashedAt?.millisecondsSinceEpoch &&
+      held.hiddenAt?.millisecondsSinceEpoch !=
+          incoming.hiddenAt?.millisecondsSinceEpoch;
 
   /// Marks a note as holding edits the document has not absorbed, without
   /// changing its text. For a note whose history turned out to live on the
@@ -1772,25 +1804,33 @@ class NotesStore extends ChangeNotifier {
 
   /// Changes the notes [ids] names as one edit, as [deleteAll] does: one
   /// save and one rebuild however many there are. Each changed note moves to
-  /// the front, the most recent change, in the order they were in. [change]
-  /// answers null for a note it leaves as it is.
-  void _replaceAll(Iterable<String> ids, Note? Function(Note note) change) {
+  /// the front, the most recent change, in the order they were in, unless
+  /// [toFront] is false and each stays where it stands. [change] answers null
+  /// for a note it leaves as it is.
+  void _replaceAll(
+    Iterable<String> ids,
+    Note? Function(Note note) change, {
+    bool toFront = true,
+  }) {
     final wanted = ids.toSet();
     final changed = <Note>[];
     final rest = <Note>[];
+    final inPlace = <Note>[];
     final written = <String>[];
     for (final note in _notes) {
       final replacement = wanted.contains(note.id) ? change(note) : null;
       if (replacement == null) {
         rest.add(note);
+        inPlace.add(note);
       } else {
         changed.add(replacement);
+        inPlace.add(replacement);
         if (replacement.updatedAt != note.updatedAt) written.add(note.id);
       }
     }
     if (changed.isEmpty) return;
     _clearChangedElsewhere(written);
-    _notes = [...changed, ...rest];
+    _notes = toFront ? [...changed, ...rest] : List.unmodifiable(inPlace);
     _persist();
   }
 
