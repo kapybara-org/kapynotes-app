@@ -889,6 +889,26 @@ void main() {
       expect(find.byKey(const ValueKey('when-sheet')), findsOneWidget);
     }, variant: iOS);
 
+    testWidgets("Repeat's way back reads in the orange words colour, which "
+        'has the contrast of text, not the accent', (tester) async {
+      // Light, where the accent and its words differ; in dark they are one.
+      await pumpWhen(
+        tester,
+        dark: false,
+        kind: WhenFor.task,
+        repeat: TaskRepeat.daily(friday),
+        current: (day: friday, minute: 540, alert: true),
+        atRepeat: true,
+      );
+      final back = find.byKey(const ValueKey('repeat-back'));
+      final palette = tester.element(back).palette;
+      expect(palette.accentText, isNot(palette.accent));
+      final words = tester.widget<Text>(
+        find.descendant(of: back, matching: find.byType(Text)),
+      );
+      expect(words.style!.color, palette.accentText);
+    }, variant: iOS);
+
     testWidgets('on a desktop Repeat is a menu, ticked at the choice, with '
         'Custom… swapping the popover', (tester) async {
       final calls = await pumpWhen(
