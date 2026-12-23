@@ -328,11 +328,20 @@ $taskKey = "HKCU:\Software\Classes\Local Settings\Software\Microsoft\Windows\Cur
 function Task-State { (Get-ItemProperty $taskKey -Name State -ErrorAction SilentlyContinue).State }
 function Run-StartupCheck([string] $action) {
   $result = Join-Path $work "startup-$action-$([guid]::NewGuid()).txt"
-  [KapyMsix]::Activate("$pfn!StartupTaskCheck", "$action `"$result`"") | Out-Null
-  $line = Wait-Until { if (Test-Path $result) { (Get-Content $result -Raw).Trim() } } 30
-  Note "startup task $action -> $line (registry State $(Task-State))"
+  $checkPid = [int][KapyMsix]::Activate("$pfn!StartupTaskCheck", "$action `"$result`"")
+  $process = Get-Process -Id $checkPid -ErrorAction SilentlyContinue
+  if ($process) { $process.WaitForExit(30000) | Out-Null }
+  $line = Wait-Until { if (Test-Path $result) { (Get-Content $result -Raw).Trim() } } 10
+  $exit = if ($process -and $process.HasExited) { '0x{0:X}' -f $process.ExitCode } else { 'unknown' }
+  Note "startup task $action -> $line (pid $checkPid, exit $exit, registry State $(Task-State))"
   "$line"
 }
+
+# The check itself, outside the package first: it runs, and without package
+# identity it finds no startup task.
+$outside = Join-Path $work 'startup-outside.txt'
+$direct = Start-Process (Resolve-Path $StartupCheck) -ArgumentList 'state', "`"$outside`"" -Wait -PassThru
+Note "outside the package: exit $($direct.ExitCode), $(if (Test-Path $outside) { (Get-Content $outside -Raw).Trim() })"
 
 $line = Run-StartupCheck 'state'
 Check 'the startup task is there, off, and the app has package identity' ($line -eq 'identity=1 before=off answer= after=off') $line
