@@ -497,37 +497,6 @@ extension _VoiceSection on _SettingsDialogState {
         '${'${kapyThisDevice[0].toUpperCase()}${kapyThisDevice.substring(1)}'} has ${fileSize(total)}';
   }
 
-  /// Starts a download, asking for agreement first where the model's licence
-  /// requires it.
-  Future<void> _startDownload(
-    LocalModelStore store,
-    DownloadableModel model,
-  ) async {
-    final terms = model.terms;
-    final prefs = widget.voicePrefs;
-    if (terms != null &&
-        prefs != null &&
-        !prefs.hasAcceptedTerms(model.id, terms.version)) {
-      final accepted = await showModelTermsSheet(context, model: model);
-      if (accepted != true || !mounted) return;
-      prefs.acceptTerms(model.id, terms.version);
-    }
-    if (model.bytes > MobileData.askAboveBytes &&
-        await store.mobileData.inUse()) {
-      if (!mounted) return;
-      final choice = await showMobileDataSheet(
-        context,
-        name: model.name,
-        bytes: model.bytes,
-      );
-      if (choice == MobileDataChoice.onWifi) {
-        unawaited(store.downloadOnWifi(model));
-      }
-      if (choice != MobileDataChoice.now) return;
-    }
-    unawaited(store.download(model));
-  }
-
   /// Whether a device engine can run now: the platform's own, or a model
   /// that has finished downloading.
   bool _deviceReady(DownloadableModel? model, {required bool builtIn}) =>
@@ -696,7 +665,14 @@ extension _VoiceSection on _SettingsDialogState {
                 },
                 onDownload: speechModel == null || store == null
                     ? null
-                    : () => unawaited(_startDownload(store, speechModel)),
+                    : () => unawaited(
+                        startModelDownload(
+                          context,
+                          store: store,
+                          model: speechModel,
+                          prefs: widget.voicePrefs,
+                        ),
+                      ),
               ),
             ),
         ],
@@ -809,7 +785,14 @@ extension _VoiceSection on _SettingsDialogState {
                 },
                 onDownload: summaryModel == null || store == null
                     ? null
-                    : () => unawaited(_startDownload(store, summaryModel)),
+                    : () => unawaited(
+                        startModelDownload(
+                          context,
+                          store: store,
+                          model: summaryModel,
+                          prefs: widget.voicePrefs,
+                        ),
+                      ),
               ),
             ),
           _Setting(

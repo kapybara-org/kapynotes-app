@@ -9,6 +9,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../ai/kapy_ai.dart';
 import '../../ai/period_scope.dart';
+import '../../audio/dictation.dart';
 import '../../core/phone_keyboard.dart';
 import '../../core/platform.dart';
 import '../../core/popup_keyboard.dart';
@@ -16,6 +17,7 @@ import '../../core/theme.dart';
 import '../../recaps/recap_period.dart';
 import '../compact_icon_button.dart';
 import '../context_menu.dart';
+import '../dictation_button.dart';
 import '../editor/change_wash.dart';
 import '../editor/editor_context_menu.dart';
 import '../editor_panes.dart' show NoteDragData;
@@ -213,9 +215,13 @@ class KapyAiPanel extends StatefulWidget {
     this.mentionPlace,
     this.onAddToNote,
     this.addToNoteTitle,
+    this.dictation,
   });
 
   final bool compact;
+
+  /// The composer's mic; none without one.
+  final DictationController? dictation;
 
   /// Where the person is, for what @ and Add offer; null offers nothing.
   final KapyMentionPlace Function()? mentionPlace;
@@ -867,25 +873,38 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
                       padding: const EdgeInsets.symmetric(vertical: 12),
                       child: Focus(
                         onKeyEvent: _onFieldKey,
-                        child: TextField(
-                          key: const ValueKey('kapy-ai-field'),
-                          contextMenuBuilder: kapyTextFieldMenu,
-                          controller: _field,
-                          focusNode: _fieldFocus,
-                          minLines: 1,
-                          maxLines: 4,
-                          keyboardType: TextInputType.multiline,
-                          cursorColor: palette.accent,
-                          style: kapyText(15, 20, palette.textPrimary),
-                          decoration: InputDecoration.collapsed(
-                            hintText: 'Ask, or ask for a change',
-                            hintStyle: kapyText(15, 20, palette.textTertiary),
+                        child: DictationKeys(
+                          dictation: widget.dictation,
+                          field: _field,
+                          child: TextField(
+                            key: const ValueKey('kapy-ai-field'),
+                            contextMenuBuilder: kapyTextFieldMenu,
+                            controller: _field,
+                            focusNode: _fieldFocus,
+                            minLines: 1,
+                            maxLines: 4,
+                            keyboardType: TextInputType.multiline,
+                            cursorColor: palette.accent,
+                            style: kapyText(15, 20, palette.textPrimary),
+                            decoration: InputDecoration.collapsed(
+                              hintText: 'Ask, or ask for a change',
+                              hintStyle: kapyText(15, 20, palette.textTertiary),
+                            ),
                           ),
                         ),
                       ),
                     ),
                   ),
                   const SizedBox(width: 8),
+                  if (widget.dictation case final dictation?) ...[
+                    DictationButton(
+                      dictation: dictation,
+                      field: _field,
+                      focus: _fieldFocus,
+                      round: true,
+                    ),
+                    const SizedBox(width: 4),
+                  ],
                   if (_ai.streamed != null)
                     _stopButton(
                       fill: palette.hover,
@@ -1361,6 +1380,13 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
     );
   }
 
+  /// Below this the row's buttons and the model's name don't all fit, as
+  /// in a panel beside the note on an unfolded phone: the name gives way.
+  static const double _narrowRow = 260;
+
+  Widget _narrowable({required bool narrow, required Widget child}) =>
+      narrow ? Flexible(child: child) : child;
+
   Widget _composer() {
     final palette = context.palette;
     final period = widget.controller.period;
@@ -1431,22 +1457,26 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
                           ],
                           Focus(
                             onKeyEvent: _onFieldKey,
-                            child: TextField(
-                              key: const ValueKey('kapy-ai-field'),
-                              contextMenuBuilder: kapyTextFieldMenu,
-                              controller: _field,
-                              focusNode: _fieldFocus,
-                              minLines: 1,
-                              maxLines: 6,
-                              keyboardType: TextInputType.multiline,
-                              cursorColor: palette.accent,
-                              style: kapyText(13.5, 20, palette.textPrimary),
-                              decoration: InputDecoration.collapsed(
-                                hintText: hint,
-                                hintStyle: kapyText(
-                                  13.5,
-                                  20,
-                                  palette.textTertiary,
+                            child: DictationKeys(
+                              dictation: widget.dictation,
+                              field: _field,
+                              child: TextField(
+                                key: const ValueKey('kapy-ai-field'),
+                                contextMenuBuilder: kapyTextFieldMenu,
+                                controller: _field,
+                                focusNode: _fieldFocus,
+                                minLines: 1,
+                                maxLines: 6,
+                                keyboardType: TextInputType.multiline,
+                                cursorColor: palette.accent,
+                                style: kapyText(13.5, 20, palette.textPrimary),
+                                decoration: InputDecoration.collapsed(
+                                  hintText: hint,
+                                  hintStyle: kapyText(
+                                    13.5,
+                                    20,
+                                    palette.textTertiary,
+                                  ),
                                 ),
                               ),
                             ),
@@ -1456,128 +1486,145 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
                     ),
                     SizedBox(
                       height: 44,
-                      child: Row(
-                        children: [
-                          _reach(
-                            const EdgeInsets.symmetric(vertical: 9),
-                            KapyAiModelButton(
-                              kapyAi: _ai,
-                              open: _picking,
-                              onPressed: () =>
-                                  setState(() => _picking = !_picking),
-                            ),
-                          ),
-                          if (widget.mentionPlace != null &&
-                              period == null) ...[
-                            const SizedBox(width: 4),
-                            _reach(
-                              const EdgeInsets.fromLTRB(4, 8, 12, 8),
-                              CompactIconButton(
-                                key: const ValueKey('kapy-ai-add'),
-                                extent: 28,
-                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                                icon: KapyIcon(
-                                  KapyIcons.addRounded,
-                                  size: 15,
-                                  color: palette.textSecondary,
+                      child: LayoutBuilder(
+                        builder: (context, row) => Row(
+                          children: [
+                            _narrowable(
+                              narrow: row.maxWidth < _narrowRow,
+                              child: _reach(
+                                const EdgeInsets.symmetric(vertical: 9),
+                                KapyAiModelButton(
+                                  kapyAi: _ai,
+                                  open: _picking,
+                                  onPressed: () =>
+                                      setState(() => _picking = !_picking),
                                 ),
-                                tooltip: 'Add a note, day or folder',
-                                onPressed: () => unawaited(_add()),
                               ),
                             ),
+                            if (widget.mentionPlace != null &&
+                                period == null) ...[
+                              const SizedBox(width: 4),
+                              _reach(
+                                const EdgeInsets.fromLTRB(4, 8, 12, 8),
+                                CompactIconButton(
+                                  key: const ValueKey('kapy-ai-add'),
+                                  extent: 28,
+                                  tapTargetSize:
+                                      MaterialTapTargetSize.shrinkWrap,
+                                  icon: KapyIcon(
+                                    KapyIcons.addRounded,
+                                    size: 15,
+                                    color: palette.textSecondary,
+                                  ),
+                                  tooltip: 'Add a note, day or folder',
+                                  onPressed: () => unawaited(_add()),
+                                ),
+                              ),
+                            ],
+                            Expanded(
+                              child: usage == null
+                                  ? const SizedBox.shrink()
+                                  : SizedBox(
+                                      height: 44,
+                                      child: Row(
+                                        mainAxisAlignment:
+                                            MainAxisAlignment.end,
+                                        children: [
+                                          if (usage.remaining > 0)
+                                            Flexible(
+                                              child: Padding(
+                                                padding: const EdgeInsets.only(
+                                                  left: 12,
+                                                ),
+                                                child: Text(
+                                                  'From 1 credit',
+                                                  key: const ValueKey(
+                                                    'kapy-ai-credits',
+                                                  ),
+                                                  maxLines: 1,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                  style: kapyText(
+                                                    11.5,
+                                                    16,
+                                                    palette.textTertiary,
+                                                  ),
+                                                ),
+                                              ),
+                                            ),
+                                          _reach(
+                                            const EdgeInsets.fromLTRB(
+                                              16,
+                                              8,
+                                              -8,
+                                              8,
+                                            ),
+                                            KapyAiCredits(
+                                              remaining: usage.remaining,
+                                              limit: usage.limit,
+                                              resetsAt: usage.resetsAt,
+                                              onPlan: widget.onUpgrade,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                            ),
+                            if (widget.dictation case final dictation?)
+                              _reach(
+                                const EdgeInsets.fromLTRB(8, 8, 2, 8),
+                                DictationButton(
+                                  dictation: dictation,
+                                  field: _field,
+                                  focus: _fieldFocus,
+                                ),
+                              ),
+                            _reach(
+                              const EdgeInsets.all(8),
+                              _ai.streamed != null
+                                  ? _stopButton(
+                                      fill: palette.totalPillBackground,
+                                      ink: palette.totalPillText,
+                                      shape: RoundedRectangleBorder(
+                                        borderRadius: BorderRadius.circular(
+                                          AppRadii.control,
+                                        ),
+                                      ),
+                                    )
+                                  : Tooltip(
+                                      message: 'Ask',
+                                      child: Material(
+                                        color: canSend
+                                            ? palette.totalPillBackground
+                                            : palette.controlBackground,
+                                        borderRadius: BorderRadius.circular(
+                                          AppRadii.control,
+                                        ),
+                                        clipBehavior: Clip.antiAlias,
+                                        child: InkWell(
+                                          key: const ValueKey('kapy-ai-send'),
+                                          onTap: canSend
+                                              ? () => _ask(_field.text)
+                                              : null,
+                                          child: SizedBox.square(
+                                            dimension: 28,
+                                            child: Center(
+                                              child: KapyIcon(
+                                                KapyIcons.sendRounded,
+                                                size: 16,
+                                                color: canSend
+                                                    ? palette.totalPillText
+                                                    : palette.textTertiary,
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                            ),
+                            const SizedBox(width: 8),
                           ],
-                          Expanded(
-                            child: usage == null
-                                ? const SizedBox.shrink()
-                                : SizedBox(
-                                    height: 44,
-                                    child: Row(
-                                      mainAxisAlignment: MainAxisAlignment.end,
-                                      children: [
-                                        if (usage.remaining > 0)
-                                          Flexible(
-                                            child: Padding(
-                                              padding: const EdgeInsets.only(
-                                                left: 12,
-                                              ),
-                                              child: Text(
-                                                'From 1 credit',
-                                                key: const ValueKey(
-                                                  'kapy-ai-credits',
-                                                ),
-                                                maxLines: 1,
-                                                overflow: TextOverflow.ellipsis,
-                                                style: kapyText(
-                                                  11.5,
-                                                  16,
-                                                  palette.textTertiary,
-                                                ),
-                                              ),
-                                            ),
-                                          ),
-                                        _reach(
-                                          const EdgeInsets.fromLTRB(
-                                            16,
-                                            8,
-                                            -8,
-                                            8,
-                                          ),
-                                          KapyAiCredits(
-                                            remaining: usage.remaining,
-                                            limit: usage.limit,
-                                            resetsAt: usage.resetsAt,
-                                            onPlan: widget.onUpgrade,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                          ),
-                          _reach(
-                            const EdgeInsets.all(8),
-                            _ai.streamed != null
-                                ? _stopButton(
-                                    fill: palette.totalPillBackground,
-                                    ink: palette.totalPillText,
-                                    shape: RoundedRectangleBorder(
-                                      borderRadius: BorderRadius.circular(
-                                        AppRadii.control,
-                                      ),
-                                    ),
-                                  )
-                                : Tooltip(
-                                    message: 'Ask',
-                                    child: Material(
-                                      color: canSend
-                                          ? palette.totalPillBackground
-                                          : palette.controlBackground,
-                                      borderRadius: BorderRadius.circular(
-                                        AppRadii.control,
-                                      ),
-                                      clipBehavior: Clip.antiAlias,
-                                      child: InkWell(
-                                        key: const ValueKey('kapy-ai-send'),
-                                        onTap: canSend
-                                            ? () => _ask(_field.text)
-                                            : null,
-                                        child: SizedBox.square(
-                                          dimension: 28,
-                                          child: Center(
-                                            child: KapyIcon(
-                                              KapyIcons.sendRounded,
-                                              size: 16,
-                                              color: canSend
-                                                  ? palette.totalPillText
-                                                  : palette.textTertiary,
-                                            ),
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                          ),
-                          const SizedBox(width: 8),
-                        ],
+                        ),
                       ),
                     ),
                   ],

@@ -86,6 +86,7 @@ import 'ui/notes_grouping.dart' show firstWeekday;
 import 'recaps/recap_maker.dart';
 import 'data/task_board.dart';
 import 'speech/live_translation.dart';
+import 'audio/dictation.dart';
 import 'audio/live_text.dart';
 
 /// Flutter's own actions, with a finger outside a text field putting a
@@ -774,10 +775,10 @@ class _KapyNotesAppState extends State<KapyNotesApp>
     // ever clean them up. A walk of the whole temp directory, so it waits its
     // turn behind the frames that matter.
     _tempSweepTimer?.cancel();
-    _tempSweepTimer = Timer(
-      _tempSweepDelay,
-      () => unawaited(VoiceRecordingController.sweepTempFiles()),
-    );
+    _tempSweepTimer = Timer(_tempSweepDelay, () {
+      unawaited(VoiceRecordingController.sweepTempFiles());
+      unawaited(DictationController.sweep());
+    });
 
     // A phone wakes no timers while it is away, so a resume a day or more
     // after the last check of Recently deleted is the time for the next.

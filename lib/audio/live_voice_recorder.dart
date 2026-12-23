@@ -5,19 +5,22 @@ import '../speech/live_translation.dart';
 import 'adts.dart';
 import 'voice_recorder.dart';
 
-/// An Android recording with live translation on.
+/// An Android recording heard live.
 ///
 /// Android lets only one capture of the microphone run safely, so here the
 /// live session records the file itself (LiveTranslation.kt): the same ADTS
 /// frames, written as they come, to the same file today's recorder uses, so
 /// stopping and recovering a killed recording work exactly as they always
-/// have. Used only for a recording that starts with live translation on.
+/// have. Used only for a recording that starts with live translation on,
+/// and for dictation the phone hears live, which translates nothing.
 class LiveVoiceRecorder implements VoiceRecorderBackend {
-  LiveVoiceRecorder(this._engine, {required this.from, required this.to});
+  LiveVoiceRecorder(this._engine, {required this.from, this.to});
 
   final LiveTranslationEngine _engine;
   final String from;
-  final String to;
+
+  /// Null while dictating, which hears and translates nothing.
+  final String? to;
   String? _path;
 
   @override

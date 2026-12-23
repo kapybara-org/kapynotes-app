@@ -67,9 +67,11 @@ abstract class LiveTranslationEngine {
   /// translate into, as ISO-639-1 codes.
   Future<LiveLanguages> languages();
 
+  /// With no [to], whether [from] can be heard live with nothing
+  /// translated, which is what dictation asks.
   Future<({LivePairStatus status, int? bytes})> pairStatus(
     String from,
-    String to,
+    String? to,
   );
 
   /// Asks for permission, then downloads what the pair needs; on Android,
@@ -88,8 +90,9 @@ abstract class LiveTranslationEngine {
   Future<void> remove(String language);
 
   /// Begins hearing. On Android [path] is where the recording goes, because
-  /// there the live session records the file too.
-  Future<void> start({required String from, required String to, String? path});
+  /// there the live session records the file too. With no [to] the words
+  /// are heard and nothing is translated, for dictation.
+  Future<void> start({required String from, String? to, String? path});
 
   Future<void> pause();
   Future<void> resume();
@@ -187,11 +190,11 @@ class PlatformLiveTranslation implements LiveTranslationEngine {
   @override
   Future<({LivePairStatus status, int? bytes})> pairStatus(
     String from,
-    String to,
+    String? to,
   ) async {
     final answer = await _ask<Map<Object?, Object?>>('pairStatus', {
       'from': from,
-      'to': to,
+      'to': ?to,
     });
     final status = switch (answer?['status']) {
       'installed' => LivePairStatus.installed,
@@ -228,7 +231,7 @@ class PlatformLiveTranslation implements LiveTranslationEngine {
   @override
   Future<void> start({
     required String from,
-    required String to,
+    String? to,
     String? path,
   }) async {
     _open.clear();
@@ -238,7 +241,7 @@ class PlatformLiveTranslation implements LiveTranslationEngine {
     );
     await _channel.invokeMethod<void>('start', {
       'from': from,
-      'to': to,
+      'to': ?to,
       'path': ?path,
     });
   }
