@@ -365,12 +365,43 @@ class Arith {
     if (value.unit.dimension != target.dimension) {
       throw const CalcError('incompatible units');
     }
-    final base = value.affineBase;
+    final converted = (value.affineBase - target.offset) / target.factor;
     return QuantityValue(
-      (base - target.offset) / target.factor,
+      converted,
       target,
-      value.decimals,
+      _convertedDecimals(value, converted, target),
     );
+  }
+
+  /// The decimals [value] keeps as [converted] in [target]: those it was
+  /// written with, and more where [target] is a larger unit, so that every
+  /// significant digit it was written with still shows. `2.345 m` is
+  /// `0.002345 km`, not `0.00235 km`. Money keeps its own rounding.
+  static int _convertedDecimals(
+    QuantityValue value,
+    double converted,
+    Unit target,
+  ) {
+    final kept = value.decimals;
+    if (value.unit.isCurrency || target.isCurrency) return kept;
+    final digits = _significantDigits(value.value, kept);
+    if (digits == 0 || converted == 0 || !converted.isFinite) return kept;
+    final magnitude = (math.log(converted.abs()) / math.ln10).floor();
+    return math.max(kept, digits - 1 - magnitude);
+  }
+
+  /// The significant digits [value] has when written with [decimals]
+  /// decimals: `2.345` has four, `0.05` one, and `1500`, whose zeros only
+  /// place the figure, two.
+  static int _significantDigits(double value, int decimals) {
+    if (!value.isFinite || value.abs() >= 1e15) return 0;
+    var digits = value
+        .abs()
+        .toStringAsFixed(decimals)
+        .replaceFirst('.', '')
+        .replaceFirst(RegExp(r'^0+'), '');
+    if (decimals == 0) digits = digits.replaceFirst(RegExp(r'0+$'), '');
+    return digits.length;
   }
 
   static CalcValue compare(String op, CalcValue a, CalcValue b) {
