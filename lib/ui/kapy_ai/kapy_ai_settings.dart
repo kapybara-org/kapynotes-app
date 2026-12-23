@@ -406,7 +406,7 @@ class _KapyAccountRowState extends State<KapyAccountRow> {
                       child: KapyIcon(
                         KapyIcons.warningRounded,
                         size: 13,
-                        color: palette.kapyRed,
+                        color: palette.dangerText,
                       ),
                     ),
                     Expanded(
@@ -415,7 +415,7 @@ class _KapyAccountRowState extends State<KapyAccountRow> {
                         style: TextStyle(
                           fontSize: SettingsMetrics.subtitleSize,
                           height: 16 / SettingsMetrics.subtitleSize,
-                          color: palette.kapyRed,
+                          color: palette.dangerText,
                         ),
                       ),
                     ),

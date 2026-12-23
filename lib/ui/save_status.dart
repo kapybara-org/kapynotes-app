@@ -268,7 +268,7 @@ class SaveStatusLabel extends StatelessWidget {
       final phase = state.status.phase;
       final fading = state.problem == null && phase == SavePhase.fading;
       final style = phase == SavePhase.failed
-          ? this.style.copyWith(color: Theme.of(context).colorScheme.error)
+          ? this.style.copyWith(color: context.palette.dangerText)
           : this.style;
       Widget label = Text(notice.label, maxLines: 1, style: style);
       if (icon && phase != SavePhase.failed && state.problem == null) {

@@ -142,6 +142,14 @@ class CalcPalette extends ThemeExtension<CalcPalette> {
   final Color cardTitle;
   final Color accentText;
 
+  /// Red words: an error said in a note or a field, a line that deletes or
+  /// removes, a refused name. The danger red moved toward the ink only as
+  /// far as it takes to read at 4.5:1 on every ground such words sit on,
+  /// so it stays the same red, lighter in the dark and deeper in the light.
+  /// Red fills, marks and icons on their own keep the danger red itself,
+  /// which needs only 3:1.
+  final Color dangerText;
+
   /// The page's edge, and the slash between a breadcrumb's steps or the dot
   /// between a note's dates: fainter than any text that is meant to be read.
   final Color pageBorder;
@@ -252,7 +260,7 @@ class CalcPalette extends ThemeExtension<CalcPalette> {
   /// is the raised fill itself, which shows nothing on a surface that already
   /// is the raised fill.
   Color get hoverWash => textPrimary.withValues(
-    alpha: brightness == Brightness.dark ? 0.07 : 0.078,
+    alpha: _hoverWashAlpha(dark: brightness == Brightness.dark),
   );
 
   /// What lifts a row, chip or cell off [surface]: [hoverWash] laid over it.
@@ -387,6 +395,7 @@ class CalcPalette extends ThemeExtension<CalcPalette> {
       accentFill: deeperFill,
       totalPillBackground: deeperFill,
       accentText: _mix(accentText, extreme, 0.3),
+      dangerText: _mix(dangerText, extreme, 0.3),
       tonalForeground: _mix(tonalForeground, extreme, 0.45),
       increasedContrast: true,
     );
@@ -453,6 +462,7 @@ class CalcPalette extends ThemeExtension<CalcPalette> {
     required this.lineCommand,
     required this.cardTitle,
     required this.accentText,
+    required this.dangerText,
     required this.pageBorder,
     required this.textDivider,
     required this.timelineLine,
@@ -542,6 +552,7 @@ class CalcPalette extends ThemeExtension<CalcPalette> {
     Color? lineCommand,
     Color? cardTitle,
     Color? accentText,
+    Color? dangerText,
     Color? pageBorder,
     Color? textDivider,
     Color? timelineLine,
@@ -628,6 +639,7 @@ class CalcPalette extends ThemeExtension<CalcPalette> {
     lineCommand: lineCommand ?? this.lineCommand,
     cardTitle: cardTitle ?? this.cardTitle,
     accentText: accentText ?? this.accentText,
+    dangerText: dangerText ?? this.dangerText,
     pageBorder: pageBorder ?? this.pageBorder,
     textDivider: textDivider ?? this.textDivider,
     timelineLine: timelineLine ?? this.timelineLine,
@@ -723,6 +735,7 @@ class CalcPalette extends ThemeExtension<CalcPalette> {
       lineCommand: mix(lineCommand, other.lineCommand),
       cardTitle: mix(cardTitle, other.cardTitle),
       accentText: mix(accentText, other.accentText),
+      dangerText: mix(dangerText, other.dangerText),
       pageBorder: mix(pageBorder, other.pageBorder),
       textDivider: mix(textDivider, other.textDivider),
       timelineLine: mix(timelineLine, other.timelineLine),
@@ -1628,6 +1641,16 @@ class KapyTheme {
   static const double tintHover = 0.06;
   static const double tintPressed = 0.09;
 
+  /// The danger red under its own words: a note's Delete swiped into view,
+  /// Kapy AI's Delete. [CalcPalette.dangerText] reads at 4.5:1 on it, and
+  /// on Kapy AI's Delete under the pointer.
+  static const double tintDanger = 0.16;
+
+  /// How much of a filled control's ink [fillStates] lays over its fill under
+  /// the pointer, and while pressed.
+  static const double fillHover = 0.07;
+  static const double fillPressed = 0.13;
+
   /// A filled control's background in each state: [fill] at rest, with a
   /// little of its [ink] laid over it when hovered and a little more while
   /// pressed, and [disabled] when it has nothing to do. The accent
@@ -1639,10 +1662,10 @@ class KapyTheme {
   }) => WidgetStateProperty.resolveWith((states) {
     if (states.contains(WidgetState.disabled)) return disabled;
     if (states.contains(WidgetState.pressed)) {
-      return Color.alphaBlend(ink.withValues(alpha: 0.13), fill);
+      return Color.alphaBlend(ink.withValues(alpha: fillPressed), fill);
     }
     if (states.contains(WidgetState.hovered)) {
-      return Color.alphaBlend(ink.withValues(alpha: 0.07), fill);
+      return Color.alphaBlend(ink.withValues(alpha: fillHover), fill);
     }
     return fill;
   });
@@ -2071,7 +2094,7 @@ class KapyTheme {
               ? const Color(0xFF2B1C12)
               : const Color(0xFFFBEADF),
           onPrimaryContainer: palette.accentText,
-          error: dark ? const Color(0xFFEB534E) : const Color(0xFFC0332E),
+          error: dark ? _dangerDark : _dangerLight,
           errorContainer: dark
               ? const Color(0xFF291919)
               : const Color(0xFFFBE9E8),
@@ -2726,6 +2749,27 @@ CalcPalette _fromTones(_Tones t) {
     ratio: 3,
   );
   Color code(Color ink) => _legible(ink, [t.card], toward: t.text);
+  final danger = dark ? _dangerDark : _dangerLight;
+  final wash = t.text.withValues(alpha: _hoverWashAlpha(dark: dark));
+  Color tinted(Color ground) =>
+      Color.alphaBlend(danger.withValues(alpha: KapyTheme.tintDanger), ground);
+  final dangerText = _legible(danger, [
+    ...grounds,
+    t.hover,
+    t.windowHover,
+    t.cardHover,
+    for (final ground in [t.window, t.pane, t.card])
+      Color.alphaBlend(wash, ground),
+    for (final ground in [t.pane, t.card]) ...[
+      tinted(ground),
+      Color.alphaBlend(
+        danger.withValues(alpha: KapyTheme.fillHover),
+        tinted(ground),
+      ),
+    ],
+    // A red Settings button pressed: Material's 10% wash, as it rounds it.
+    Color.alphaBlend(danger.withAlpha(0x1A), t.raised),
+  ], toward: t.text);
   return CalcPalette(
     number: t.text,
     keyword: t.text,
@@ -2785,6 +2829,7 @@ CalcPalette _fromTones(_Tones t) {
     lineCommand: quiet,
     cardTitle: t.text,
     accentText: accentText,
+    dangerText: dangerText,
     pageBorder: t.hairline,
     textDivider: t.mark,
     timelineLine: t.timeline,
@@ -2812,6 +2857,14 @@ CalcPalette _fromTones(_Tones t) {
     tagDots: t.dots,
   );
 }
+
+/// The danger red, for fills, marks and icons: what deletes, a recording's
+/// light, an error's icon. Words in it use [CalcPalette.dangerText].
+const _dangerDark = Color(0xFFEB534E);
+const _dangerLight = Color(0xFFC0332E);
+
+/// How much of the ink [CalcPalette.hoverWash] lays over a surface.
+double _hoverWashAlpha({required bool dark}) => dark ? 0.07 : 0.078;
 
 /// [c] with every channel [by] steps darker, as far as black.
 Color _darker(Color c, int by) => Color.fromARGB(

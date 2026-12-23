@@ -304,6 +304,115 @@ void main() {
         });
       }
 
+      // Red words (KAP-923): every ground an error, a refused name or a
+      // line that deletes is drawn on, at rest, under the pointer and
+      // highlighted, at 4.5:1, and further with Increase contrast on.
+      // One exception: Kapy AI's Delete while pressed, a moment's flash of
+      // its own red laid twice, comes to 4.15–4.38:1 and is left out, as
+      // KAP-915 left out the phone Share button's press.
+      test('${theme.label} ${side.name}: red words read at AA on every ground '
+          'they sit on, and further with Increase contrast on (KAP-923)', () {
+        final plain = KapyTheme.palette(theme, side);
+        final contrasted = plain.withIncreasedContrast();
+        final red = side == Brightness.dark ? _dangerDark : _dangerLight;
+        List<(Color, String)> grounds(CalcPalette p) {
+          Color over(Color top, Color under) => Color.alphaBlend(top, under);
+          final kapyDelete = KapyTheme.fillStates(
+            red.withValues(alpha: KapyTheme.tintDanger),
+            ink: red,
+            disabled: Colors.transparent,
+          );
+          return [
+            (p.sidebarBackground, 'the window'),
+            (p.editorBackground, 'the page'),
+            (p.cardBackground, 'a card'),
+            (p.menuBackground, 'a menu'),
+            (p.menuHighlight, 'a highlighted menu line'),
+            (p.selectedBackground, 'a selected row'),
+            (p.controlBackground, 'a raised control'),
+            (p.hover, 'a hovered row'),
+            (p.windowHover, 'a hovered window row'),
+            (p.cardRowHover, 'a hovered row in a card'),
+            (p.highlightOn(p.editorBackground), 'a lifted row on the page'),
+            (p.highlightOn(p.sidebarBackground), 'a lifted row on the window'),
+            (
+              over(red.withAlpha(0x14), p.controlBackground),
+              'a red Settings button under the pointer',
+            ),
+            (
+              over(red.withAlpha(0x1A), p.controlBackground),
+              'a red Settings button pressed',
+            ),
+            (
+              over(
+                red.withValues(alpha: KapyTheme.tintDanger),
+                p.editorBackground,
+              ),
+              "a note's Delete swiped into view",
+            ),
+            for (final (ground, name) in [
+              (p.editorBackground, 'the page'),
+              (p.cardBackground, 'a card'),
+            ]) ...[
+              (
+                over(kapyDelete.resolve({}), ground),
+                "Kapy AI's Delete on $name",
+              ),
+              (
+                over(kapyDelete.resolve({WidgetState.hovered}), ground),
+                "Kapy AI's Delete under the pointer on $name",
+              ),
+            ],
+            (
+              over(red.withValues(alpha: 0.07), p.cardBackground),
+              "a share dialog's error",
+            ),
+            (
+              side == Brightness.dark
+                  ? const Color(0xFF291919)
+                  : const Color(0xFFFBE9E8),
+              'the invitations badge',
+            ),
+          ];
+        }
+
+        final plainGrounds = grounds(plain);
+        final contrastedGrounds = grounds(contrasted);
+        for (var i = 0; i < plainGrounds.length; i++) {
+          final (ground, what) = plainGrounds[i];
+          final ratio = _contrast(plain.dangerText, ground);
+          expect(ratio, greaterThanOrEqualTo(4.5), reason: what);
+          final (strongGround, _) = contrastedGrounds[i];
+          final strong = _contrast(contrasted.dangerText, strongGround);
+          expect(
+            strong,
+            greaterThanOrEqualTo(5),
+            reason: '$what with Increase contrast on',
+          );
+          expect(
+            strong,
+            greaterThan(ratio),
+            reason: '$what, further with Increase contrast on',
+          );
+        }
+        // Still the danger red, only lighter in the dark and deeper in the
+        // light: the same hue, nearly as saturated.
+        final hue = HSLColor.fromColor(red).hue;
+        for (final (words, what) in [
+          (plain.dangerText, 'red words'),
+          (contrasted.dangerText, 'red words with Increase contrast on'),
+        ]) {
+          final hsl = HSLColor.fromColor(words);
+          expect(hsl.hue, closeTo(hue, 1.5), reason: what);
+          expect(hsl.saturation, greaterThan(0.55), reason: what);
+          expect(
+            hsl.lightness,
+            side == Brightness.dark ? lessThan(0.81) : greaterThan(0.25),
+            reason: '$what, never pink or brown',
+          );
+        }
+      });
+
       for (final increase in [false, true]) {
         for (final transparency in [false, true]) {
           test('${theme.label} ${side.name}'
@@ -345,6 +454,35 @@ void main() {
         }
       }
     }
+  });
+
+  test('red words are the danger red lifted only as far as their grounds '
+      'need (KAP-923)', () {
+    for (final (theme, dark, light) in [
+      (AppTheme.riverbank, 0xFFEB726E, 0xFFAF302C),
+      (AppTheme.graphite, 0xFFEC817E, 0xFFA72F2B),
+      (AppTheme.midnight, 0xFFEB625E, 0xFFAF302C),
+      (AppTheme.dusk, 0xFFEC7A76, 0xFFA72F2B),
+      (AppTheme.lamplight, 0xFFEC817E, 0xFFA72F2B),
+      (AppTheme.fjord, 0xFFEC817E, 0xFFA72F2B),
+    ]) {
+      expect(
+        KapyTheme.palette(theme, Brightness.dark).dangerText,
+        Color(dark),
+        reason: '${theme.label} dark',
+      );
+      expect(
+        KapyTheme.palette(theme, Brightness.light).dangerText,
+        Color(light),
+        reason: '${theme.label} light',
+      );
+    }
+    final riverbank = KapyTheme.palette(AppTheme.riverbank, Brightness.dark);
+    expect(
+      riverbank.withIncreasedContrast().dangerText,
+      const Color(0xFFF19C9A),
+      reason: '30% further toward white, as orange words go',
+    );
   });
 
   test('a text button tints under the pointer and pressed by the shared '
@@ -525,6 +663,10 @@ void main() {
     });
   });
 }
+
+/// The danger red the fills, marks and icons keep (theme_test pins it).
+const _dangerDark = Color(0xFFEB534E);
+const _dangerLight = Color(0xFFC0332E);
 
 double _contrast(Color a, Color b) {
   final x = a.computeLuminance(), y = b.computeLuminance();

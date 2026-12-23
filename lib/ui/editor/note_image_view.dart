@@ -175,7 +175,7 @@ class _NoteImageViewState extends State<NoteImageView> {
     if (!_hasMenu) return;
 
     final palette = context.palette;
-    final error = Theme.of(context).colorScheme.error;
+    final error = palette.dangerText;
     final current = widget.ref.widthFactor;
 
     final choice = await showKapyContextMenu<String>(

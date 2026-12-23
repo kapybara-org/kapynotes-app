@@ -272,7 +272,7 @@ void main() {
       ),
       findsOneWidget,
     );
-    final danger = KapyTheme.dark().colorScheme.error;
+    final danger = KapyTheme.dark().extension<CalcPalette>()!.dangerText;
     expect(tester.widget<Text>(says("Couldn't save")).style?.color, danger);
     expect(
       tester
