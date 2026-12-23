@@ -292,7 +292,8 @@ final _tomorrow = _re('tomorrow|tmrw|tmr|kal|कल');
 final _dayAfter = _re('day after tomorrow|day after|parson|parso|परसों|परसो');
 final _inDays = _re(
   r'(?:in|after) (\d{1,3}) (days?|weeks?|months?)|'
-  r'(\d{1,3}) (days?|weeks?|months?|din|hafte|hafton|हफ्ते|हफ़्ते|दिन|mahine|महीने) '
+  r'(\d{1,3}) (days?|weeks?|months?|din|hafte|hafton|हफ्ते|हफ़्ते|दिन|'
+  r'mahine|महीने) '
   r'(?:later|baad|bad|बाद|mein|में)',
 );
 final _nextWeek = _re(

@@ -1948,7 +1948,8 @@ class KapyAiController extends KapyAi {
     final note = id == null ? null : _notes.byId(id);
     if (task == null || note == null || note.isTrashed) return;
     if (note.isHidden && !_hiddenOpen) return;
-    final at = note.body.indexOf(task.text);
+    final title = note.body.indexOf('\n');
+    final at = title < 0 ? -1 : note.body.indexOf(task.text, title + 1);
     if (at < 0) return;
     ChangeWash.show(note.id, note.body, [
       TextRange(start: at, end: at + task.text.length),

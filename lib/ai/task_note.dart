@@ -22,8 +22,9 @@ const String taskNoteAbout =
     '"value": string}]}. In "details" put only what the attached files or '
     'the question show, such as a name, a company, a phone number, an email, '
     'an address and what it is about, each copied exactly; leave out '
-    'anything not there and the files\' own names, and never guess one. Use this instead of "newNote" '
-    'when the person attached files or asks to be reminded.';
+    'anything not there and the files\' own names, and never guess one. '
+    'Use this instead of "newNote" when the person attached files or asks '
+    'to be reminded.';
 
 /// The most details a note from [taskNoteAction] lists.
 const int taskNoteDetailsMax = 12;
@@ -137,11 +138,20 @@ String? _line(Object? raw, int max) {
   return line;
 }
 
+/// A label naming a phone number or an email as a word of its own, so a
+/// hotel's or an invoice number's label isn't taken for one.
 final _phoneLabel = RegExp(
-  r'phone|mobile|cell|tel|whatsapp|contact number|फ़ोन|फोन|मोबाइल|नंबर|number',
+  '(?<![\\p{L}\\p{M}\\p{N}])(?:phone|telephone|mobile|cell|tel|whatsapp|'
+  'contact number|फ़ोन|फोन|मोबाइल)(?![\\p{L}\\p{M}\\p{N}])|'
+  '^(?:number|नंबर)\$',
   caseSensitive: false,
+  unicode: true,
 );
-final _emailLabel = RegExp(r'e-?mail|ईमेल|मेल', caseSensitive: false);
+final _emailLabel = RegExp(
+  '(?<![\\p{L}\\p{M}\\p{N}])(?:e-?mail|ईमेल|मेल)(?![\\p{L}\\p{M}\\p{N}])',
+  caseSensitive: false,
+  unicode: true,
+);
 final _phone = RegExp(
   r'^[+(]?[0-9][0-9 ()./\-]{5,}[0-9](?: ?(?:x|ext\.?) ?\d{1,5})?$',
 );
@@ -215,9 +225,9 @@ final _box = RegExp(r'^([ \t]*)(?:[-*+] \[[ xX]\]|[☐☑]) ', multiLine: true);
 /// Makes the note [input], a [taskNoteAction]'s input, asks for: titled,
 /// with [media] at its top, then the task when [question] asks for one, its
 /// date in its words, then the details, then any "body" written as a new
-/// note's is, its tasks only list lines unless [question] asks for tasks. [now] is when the person asked;
-/// [markdownNote] whether new notes are written in Markdown, which decides
-/// the task's box. Refused with a sentence the person can read.
+/// note's is, its tasks only list lines unless [question] asks for tasks.
+/// [now] is when the person asked; [markdownNote] whether new notes are
+/// written in Markdown, which decides the task's box. Refused with a sentence the person can read.
 Future<TaskNoteMade> makeTaskNote(
   McpLibrary library,
   Map<String, Object?> input, {

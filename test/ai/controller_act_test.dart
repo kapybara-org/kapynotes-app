@@ -520,6 +520,28 @@ void main() {
       expect(answerOf(ai).act!.status, KapyActStatus.undone);
     });
 
+    test('washes the task, not a title made from the same words', () async {
+      final ai = await withFiles();
+      act['actions'] = [
+        {
+          'do': taskNoteAction,
+          'input': jsonEncode({'title': null, 'task': 'Call Rahul Sharma'}),
+        },
+      ];
+      await ask(
+        ai,
+        'Remind me to call this client',
+        attached: [await invoice(ai)],
+      );
+      final answer = answerOf(ai);
+      final note = notes.byId(answer.act!.taskNoteId!)!;
+      expect(note.body, startsWith('Call Rahul Sharma\n'));
+      ai.markTask(answer);
+      final range = ChangeWash.latest.value!.ranges.single;
+      expect(range.start, note.body.indexOf('☐ ') + 2);
+      expect(range.textInside(note.body), 'Call Rahul Sharma');
+    });
+
     test('keeps its task and date through the chat’s record', () async {
       final ai = await withFiles();
       await ask(

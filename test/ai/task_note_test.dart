@@ -331,6 +331,33 @@ void main() {
       expect(lines.join('\n'), isNot(contains('not an email')));
     });
 
+    test('keep a detail whose label only has a phone or email word inside '
+        'another word', () async {
+      final made = await make({
+        ...card(),
+        'details': [
+          {'label': 'Hotel', 'value': 'Taj Mahal Palace'},
+          {'label': 'Invoice number', 'value': 'INV-2041'},
+          {'label': 'Cancellation', 'value': 'Free until 5 Dec'},
+          {'label': 'Voicemail', 'value': '98111 22233'},
+          {'label': 'Telephone', 'value': 'ask at reception'},
+          {'label': 'E-mail', 'value': 'rahul at work'},
+        ],
+      });
+      final lines = f.notes
+          .byId(made.note.id)!
+          .body
+          .split('\n')
+          .skip(2)
+          .toList();
+      expect(lines, [
+        'Hotel: Taj Mahal Palace',
+        'Invoice number: INV-2041',
+        'Cancellation: Free until 5 Dec',
+        'Voicemail: 98111 22233',
+      ]);
+    });
+
     test('never carry an attachment’s mark or a control character', () async {
       final made = await make({
         ...card(),

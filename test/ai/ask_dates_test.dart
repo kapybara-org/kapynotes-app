@@ -113,6 +113,12 @@ void main() {
       expect(read('tomorrow at noon'), on(2026, 12, 24, at: 12 * 60));
     });
 
+    test('read 1 to 7 alone as the afternoon, and a dotted time as a time', () {
+      expect(read('tomorrow at 7'), on(2026, 12, 24, at: 19 * 60));
+      expect(read('tomorrow at 8'), on(2026, 12, 24, at: 8 * 60));
+      expect(read('tomorrow 4.11 pm'), on(2026, 12, 24, at: 16 * 60 + 11));
+    });
+
     test('a time alone is today’s, or tomorrow’s once it has passed', () {
       expect(read('at 6 pm'), on(2026, 12, 23, at: 18 * 60));
       expect(read('at 9 am'), on(2026, 12, 24, at: 9 * 60));
@@ -122,6 +128,13 @@ void main() {
       expect(read('7th Dec')!.minute, isNull);
       expect(read('at 7 Dec')!.minute, isNull);
     });
+  });
+
+  test('a month on from a month’s last day is the next month’s last', () {
+    expect(
+      readAskWhen('in 1 month', now: DateTime(2027, 1, 31, 10)),
+      on(2027, 2, 28),
+    );
   });
 
   group('the model’s reading', () {
