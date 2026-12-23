@@ -249,6 +249,7 @@ class _VoiceAskState extends State<VoiceAsk> {
     }
     unawaited(ai.ask(question, recording: _recording));
     _field.clear();
+    unawaited(widget.actions?.dictation?.cancel(_field));
     setState(() {
       _shown = ai.current?.id;
       _post = null;
@@ -310,7 +311,10 @@ class _VoiceAskState extends State<VoiceAsk> {
   Future<void> _write(VoiceTakeKind kind, String? instruction) async {
     final write = widget.onWrite;
     if (write == null || _writing) return;
-    if (kind == VoiceTakeKind.custom) _field.clear();
+    if (kind == VoiceTakeKind.custom) {
+      _field.clear();
+      unawaited(widget.actions?.dictation?.cancel(_field));
+    }
     setState(() {
       _shown = null;
       _post = null;

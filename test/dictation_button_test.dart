@@ -398,5 +398,86 @@ void main() {
       expect(device.asked, isEmpty);
       debugDefaultTargetPlatformOverride = null;
     });
+
+    testWidgets('Send while listening ends it, and nothing comes after', (
+      tester,
+    ) async {
+      await desktop(tester);
+      final live = FakeLive();
+      final dictation = make(live: live);
+      addTearDown(dictation.dispose);
+      final (ai, controller, _) = await panel(tester, dictation);
+      await tester.runAsync(() async {
+        await tester.tap(_mic);
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      });
+      await tester.pump();
+      live.phraseEvents.add(const LivePhrase(id: 0, heard: 'call Rahul'));
+      await tester.runAsync(pumpEventQueue);
+      await tester.pump();
+      expect(controller.composer.text, 'call Rahul');
+
+      await tester.runAsync(() async {
+        await tester.tap(find.byKey(const ValueKey('kapy-ai-send')));
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      });
+      await tester.pump();
+      expect(dictation.phase, DictationPhase.idle);
+      live.phraseEvents.add(const LivePhrase(id: 1, heard: 'and Asha'));
+      await tester.runAsync(pumpEventQueue);
+      await tester.pump();
+      expect(controller.composer.text, isEmpty);
+      expect(ai.calls.where((call) => call.startsWith('ask')), hasLength(1));
+      debugDefaultTargetPlatformOverride = null;
+    });
+
+    testWidgets('a phone put away stops listening and keeps what it heard', (
+      tester,
+    ) async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      tester.view
+        ..physicalSize = const Size(390, 844)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final dictation = make();
+      addTearDown(dictation.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: KapyTheme.light(),
+          home: KapyAiPage(
+            kapyAi: FakeKapyAi(pro: true),
+            onOpenChat: () {},
+            onManageAccounts: () {},
+            account: null,
+            dictation: dictation,
+          ),
+        ),
+      );
+      await tester.runAsync(() async {
+        await tester.tap(_mic);
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      });
+      expect(dictation.phase, DictationPhase.listening);
+      await tester.runAsync(() async {
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.inactive,
+        );
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      });
+      await tester.pump();
+      expect(dictation.phase, DictationPhase.idle);
+      expect(
+        tester
+            .widget<TextField>(find.byKey(const ValueKey('kapy-ai-page-field')))
+            .controller!
+            .text,
+        'what is on my list today',
+      );
+      tester.binding
+        ..handleAppLifecycleStateChanged(AppLifecycleState.inactive)
+        ..handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    });
   });
 }

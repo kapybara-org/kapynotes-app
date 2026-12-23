@@ -121,6 +121,7 @@ class KapyAiPageState extends State<KapyAiPage> {
     final question = text.trim();
     if (question.isEmpty || _ai.answering) return;
     _field.clear();
+    unawaited(widget.dictation?.cancel(_field));
     setState(() {
       _fresh = false;
       _picking = false;

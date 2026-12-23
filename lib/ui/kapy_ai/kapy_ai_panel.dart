@@ -472,7 +472,10 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
   void _ask(String text, {bool keepField = false}) {
     final question = text.trim();
     if (question.isEmpty || _ai.answering) return;
-    if (!keepField) _field.clear();
+    if (!keepField) {
+      _field.clear();
+      unawaited(widget.dictation?.cancel(_field));
+    }
     setState(() {
       _chats = false;
       _picking = false;

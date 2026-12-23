@@ -560,14 +560,18 @@ class DictationController extends ChangeNotifier {
     ).join();
   }
 
-  /// Deletes dictation audio a killed app left behind.
+  /// Deletes dictation audio a killed app left behind: an hour old, so a
+  /// dictation still listening, whose file is written as it goes, keeps its
+  /// own.
   static Future<void> sweep({Directory? directory}) async {
     try {
       final dir = directory ?? Directory.systemTemp;
       if (!await dir.exists()) return;
+      final cutoff = DateTime.now().subtract(const Duration(hours: 1));
       await for (final entity in dir.list()) {
         if (entity is! File) continue;
         if (!entity.uri.pathSegments.last.startsWith(filePrefix)) continue;
+        if ((await entity.stat()).modified.isAfter(cutoff)) continue;
         await entity.delete();
       }
     } catch (error) {

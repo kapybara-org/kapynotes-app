@@ -19,6 +19,9 @@ class FakeMicrophone implements VoiceRecorderBackend {
   bool permission = true;
   Object? startError;
   String? path;
+
+  /// Where [stop] says it wrote, when not where it was asked to.
+  String? writes;
   final levels = StreamController<double>.broadcast();
 
   @override
@@ -44,8 +47,9 @@ class FakeMicrophone implements VoiceRecorderBackend {
     calls.add('stop');
     final path = this.path!;
     await File(adtsBeside(path)).delete();
-    await File(path).writeAsBytes(const [1, 2, 3]);
-    return path;
+    final written = writes ?? path;
+    await File(written).writeAsBytes(const [1, 2, 3]);
+    return written;
   }
 
   @override
@@ -333,6 +337,21 @@ void main() {
       expect(await done.future.timeout(const Duration(seconds: 2)), 'stopped');
       expect(device.asked, hasLength(1));
     });
+
+    test('a recorder that wrote elsewhere has that file cleared too', () async {
+      final elsewhere = File(
+        '${Directory.systemTemp.createTempSync('kapy-dictation').path}/own.m4a',
+      );
+      addTearDown(() => elsewhere.parent.delete(recursive: true));
+      microphone.writes = elsewhere.path;
+      final dictation = make();
+      String? heard;
+      await dictation.start(composer, (w, {required done}) => heard = w);
+      await dictation.stop();
+      expect(heard, 'what is on my list today');
+      expect(await elsewhere.exists(), isFalse);
+      expect(await leftBehind(), isEmpty);
+    });
   });
 
   group('Why it cannot listen', () {
@@ -539,11 +558,27 @@ void main() {
   });
 
   test('sweep deletes dictation audio and nothing else', () async {
-    await File('${temp.path}/dictation-1.m4a').writeAsBytes(const [1]);
-    await File('${temp.path}/dictation-1.aac').writeAsBytes(const [1]);
-    await File('${temp.path}/voice-1.m4a').writeAsBytes(const [1]);
+    final old = DateTime.now().subtract(const Duration(hours: 2));
+    for (final name in ['dictation-1.m4a', 'dictation-1.aac', 'voice-1.m4a']) {
+      final file = File('${temp.path}/$name');
+      await file.writeAsBytes(const [1]);
+      await file.setLastModified(old);
+    }
     await DictationController.sweep(directory: temp);
     expect(await leftBehind(), ['voice-1.m4a']);
+  });
+
+  test('sweep leaves the audio of a dictation still listening', () async {
+    // The app's sweep runs each time it comes back to the front, which on a
+    // computer is each time its window is clicked, and on a Mac the first
+    // dictation's microphone question takes the front away too.
+    await File('${temp.path}/dictation-2.m4a').writeAsBytes(const [1]);
+    await File('${temp.path}/dictation-2.aac').writeAsBytes(const [1]);
+    await DictationController.sweep(directory: temp);
+    expect(
+      await leftBehind(),
+      unorderedEquals(['dictation-2.aac', 'dictation-2.m4a']),
+    );
   });
 
   test('nothing here logs what was heard', () {

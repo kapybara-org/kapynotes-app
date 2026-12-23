@@ -229,11 +229,7 @@ class PlatformLiveTranslation implements LiveTranslationEngine {
       _ask<void>('remove', {'language': language});
 
   @override
-  Future<void> start({
-    required String from,
-    String? to,
-    String? path,
-  }) async {
+  Future<void> start({required String from, String? to, String? path}) async {
     _open.clear();
     _subscription ??= _events.receiveBroadcastStream().listen(
       _onEvent,
