@@ -8,7 +8,7 @@ Nothing is drawn on or retouched; each step also leaves a debug still.
     python tool/ci/store_shots/shots.py --aumid <PackageFamilyName>!KapyNotes --out build/store-shots
 
 Positions are logical pixels in the window's client area, measured on a
-1280 x 689 window; a negative x or y counts from the right or bottom edge.
+1277 x 689 window (1916 x 1033 at 150%); a negative x or y counts from the right or bottom edge.
 """
 
 import argparse
@@ -42,7 +42,9 @@ LOCAL = Path(os.environ["LOCALAPPDATA"]) / "com.kapybara" / "Kapy Notes"
 
 RAIL = (38, 400)  # the rail's empty middle: takes the caret out of the note
 
-DESK = {"sidebarVisible.v2": True, "pinnedShown.v1": True}
+# The notes list open with its pinned notes, and Settings' spell check off,
+# so place names carry no red underline.
+DESK = {"sidebarVisible.v2": True, "pinnedShown.v1": True, "spellCheck.v1": False}
 SHOTS = [
     # Today's notes and the pinned ones beside the trip note, its budget adding up.
     ("1-notes-light", "light", "trip", DESK, [("click", *RAIL)]),
@@ -67,15 +69,14 @@ SHOTS = [
     # given its setup by the app, then used once with it (an MCP initialize on
     # 127.0.0.1, the call the app itself would get from either).
     ("5-ai-apps-light", "light", "trip", {**DESK, "mcp.v1": {"enabled": True}}, [
-        ("click", 37, -37), ("wait", 1.2),    # Settings
-        ("click", 263, 286), ("wait", 1.2),   # Connected apps
-        ("click", 365, -67), ("wait", 0.6),   # put away What's new
+        ("click", 37, -76), ("wait", 1.2),    # Settings, above the account button
+        ("click", 262, 359), ("wait", 1.2),   # Connected apps, below the account row
         ("click", 1025, 224), ("wait", 1.5),  # Claude Code's Copy setup
         ("connect", "claude mcp add"),
-        ("click", 237, 108), ("wait", 0.8), ("click", 263, 286), ("wait", 1.0),
+        ("click", 235, 181), ("wait", 0.8), ("click", 262, 359), ("wait", 1.0),
         ("click", 1025, 341), ("wait", 1.5),  # Codex's, below Claude Desktop
         ("connect", "[mcp_servers.kapy-notes]"),
-        ("click", 237, 108), ("wait", 0.8), ("click", 263, 286), ("wait", 1.0),
+        ("click", 235, 181), ("wait", 0.8), ("click", 262, 359), ("wait", 1.0),
     ]),
     # The folders, the trip's open, beside the pinned budget.
     ("6-folders-light", "light", "budget",
