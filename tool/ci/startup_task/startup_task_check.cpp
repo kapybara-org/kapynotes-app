@@ -27,19 +27,26 @@ int wmain(int argc, wchar_t** argv) {
   if (argc != 3) return 2;
   const std::wstring action = argv[1];
 
-  const bool identity = startup_task::HasPackageIdentity();
-  const std::optional<bool> before = startup_task::IsEnabled();
-  const char* answer = "";
-  if (action == L"on" || action == L"off") {
-    const char* problem = startup_task::SetEnabled(action == L"on");
-    answer = problem == nullptr ? "ok" : problem;
-  }
-  const std::optional<bool> after = startup_task::IsEnabled();
-
+  // Written as it goes, so a check that dies part way says where.
   FILE* out = nullptr;
   if (_wfopen_s(&out, argv[2], L"w") != 0 || out == nullptr) return 3;
-  std::fprintf(out, "identity=%d before=%s answer=%s after=%s\n",
-               identity ? 1 : 0, Describe(before), answer, Describe(after));
+  auto write = [out](const char* text) {
+    std::fputs(text, out);
+    std::fflush(out);
+  };
+
+  write("identity=");
+  write(startup_task::HasPackageIdentity() ? "1" : "0");
+  write(" before=");
+  write(Describe(startup_task::IsEnabled()));
+  write(" answer=");
+  if (action == L"on" || action == L"off") {
+    const char* problem = startup_task::SetEnabled(action == L"on");
+    write(problem == nullptr ? "ok" : problem);
+  }
+  write(" after=");
+  write(Describe(startup_task::IsEnabled()));
+  write("\n");
   std::fclose(out);
   return 0;
 }

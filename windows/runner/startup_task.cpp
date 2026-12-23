@@ -2,6 +2,7 @@
 
 #include <windows.h>
 #include <appmodel.h>
+#include <combaseapi.h>
 
 #include <thread>
 
@@ -22,13 +23,21 @@ constexpr char kCouldNotChange[] =
 // the platform thread, which is single-threaded. Each runs on a thread of
 // its own while the caller waits: they answer at once, since nothing here
 // asks the person anything.
+//
+// The multithreaded apartment those threads join is kept for the life of the
+// process. C++/WinRT caches the startup task's factory from the first call,
+// and an apartment torn down after each call would leave the next one using
+// a released factory.
 template <typename Work>
 void OffTheCallingThread(Work&& work) {
-  std::thread([&work] {
-    winrt::init_apartment(winrt::apartment_type::multi_threaded);
-    work();
-    winrt::uninit_apartment();
-  }).join();
+  static const bool apartment = [] {
+    CO_MTA_USAGE_COOKIE cookie;
+    return SUCCEEDED(::CoIncrementMTAUsage(&cookie));
+  }();
+  if (!apartment) {
+    return;
+  }
+  std::thread([&work] { work(); }).join();
 }
 
 bool IsOn(StartupTaskState state) {
