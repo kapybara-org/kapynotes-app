@@ -286,6 +286,11 @@ void Win32Window::OnDestroy() {
 void Win32Window::SetTitleBarDark(HWND window, bool dark) {
   g_title_bar_dark = dark;
   UpdateTheme(window);
+  // Windows 10 repaints a visible caption with the new attribute only once
+  // the frame is recalculated; Windows 11 does it at once either way.
+  SetWindowPos(window, nullptr, 0, 0, 0, 0,
+               SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER |
+                   SWP_NOACTIVATE);
 }
 
 void Win32Window::UpdateTheme(HWND const window) {
