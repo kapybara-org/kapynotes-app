@@ -1,7 +1,9 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kapy_notes/data/task_lines.dart';
 import 'package:kapy_notes/paste/paste_insertion.dart';
 import 'package:kapy_notes/paste/paste_tree.dart';
+import 'package:kapy_notes/ui/editor/markdown_syntax.dart';
 
 /// Pastes [pasted] at the | in [note] and returns the note with the caret
 /// shown as | again.
@@ -96,6 +98,81 @@ void main() {
     );
     expect(paste('|def', '```\ncode\n```'), '```\ncode\n```\n|def');
     expect(paste('- |', '￼'), '￼|');
+  });
+
+  group('a pasted table stays a table', () {
+    const table =
+        '| Item | Cost |\n| --- | --- |\n| Coffee | 120 |\n| Tea | 80 |';
+    String rows(String continuation) =>
+        table.split('\n').map((row) => '$continuation$row').join('\n');
+
+    for (final (where, note, expected) in [
+      ('on a plain paragraph line', 'Shopping|', 'Shopping\n$table|'),
+      ('in a blank note', '|', '$table|'),
+      (
+        'at the end of the last task, where a click below it puts the caret',
+        'Groceries\n- [ ] milk\n- [ ] eggs|',
+        'Groceries\n- [ ] milk\n- [ ] eggs\n$table|',
+      ),
+      (
+        'at the end of a task between others',
+        '- [ ] milk|\n- [ ] eggs',
+        '- [ ] milk\n$table|\n- [ ] eggs',
+      ),
+      (
+        'on the empty task Return leaves',
+        '- [ ] milk\n- [ ] eggs\n- [ ] |',
+        '- [ ] milk\n- [ ] eggs\n$table|',
+      ),
+      ('at the end of a ☐ task', '☐ milk|', '☐ milk\n$table|'),
+      ('on an empty ☐ task', '☐ milk\n☐ |', '☐ milk\n$table|'),
+      ('at the end of a bullet', '- one|\n- two', '- one\n$table|\n- two'),
+      ('on an empty bullet', '- one\n- |', '- one\n$table|'),
+      ('at the end of a numbered item', '1. one|', '1. one\n$table|'),
+      ('on an empty numbered item', '1. one\n2. |', '1. one\n$table|'),
+      (
+        'at the end of a nested task',
+        '- [ ] a\n  - [ ] b|',
+        '- [ ] a\n  - [ ] b\n${rows('  ')}|',
+      ),
+      (
+        'at the end of a task in a quote',
+        '> - [ ] a|',
+        '> - [ ] a\n${rows('> ')}|',
+      ),
+    ]) {
+      test(where, () {
+        final caret = note.indexOf('|');
+        final before = note.replaceFirst('|', '');
+        expect(paste(note, table), expected);
+
+        final insertion = planPaste(
+          note: before,
+          selection: TextSelection.collapsed(offset: caret),
+          output: const PasteOutput(text: table),
+        );
+        final after = before.replaceRange(
+          insertion.start,
+          insertion.end,
+          insertion.text,
+        );
+        expect(taskLines(after).length, taskLines(before).length);
+        final tables = MarkdownAnalyzer.analyzeWhole(after).tables;
+        expect(tables, hasLength(1));
+        expect(tables.single.rows, hasLength(3));
+      });
+    }
+
+    test('without the pipes at either end', () {
+      expect(
+        paste('- [ ] eggs|', 'Item | Cost\n--- | ---\nCoffee | 120'),
+        '- [ ] eggs\nItem | Cost\n--- | ---\nCoffee | 120|',
+      );
+    });
+
+    test('after words that join the item', () {
+      expect(paste('- [ ] a|', 'Prices\n$table'), '- [ ] aPrices\n$table|');
+    });
   });
 
   test('a web address pasted over words links them', () {

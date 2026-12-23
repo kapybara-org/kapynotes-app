@@ -2,6 +2,7 @@ import 'package:flutter/services.dart' show TextSelection;
 
 import '../ui/editor/markdown_editing.dart'
     show MarkdownLinePrefix, markdownLinePrefix;
+import '../ui/editor/markdown_syntax.dart' show MarkdownAnalyzer;
 import 'markdown_text.dart' show cleanPastedText;
 import 'paste_tree.dart';
 import 'paste_writers.dart' show linkDestination;
@@ -45,7 +46,8 @@ class PasteInsertion {
 /// and the last pasted line joins the words after it. Lines pasted into a
 /// list become more items of it, as Return would make them, and lines pasted
 /// into a quote stay in the quote. A block that can't share a line (a
-/// fence, a table row, a picture) gets a line of its own. A caret in front of
+/// fence, a table, a picture) gets a line of its own, and a table's rows
+/// stay rows of it rather than becoming items. A caret in front of
 /// a line's structure, such as before a heading's hidden #, pastes as it would
 /// at the start of the line's words; a selection that takes in the structure
 /// is replaced by the paste as written.
@@ -119,6 +121,7 @@ PasteInsertion planPaste({
   final wordsAfter = note.substring(end, lineEnd).trim().isNotEmpty;
 
   final pasted = output.text.split('\n');
+  final tableRows = _tableRows(output.text);
   final out = StringBuffer();
   // For each pasted line: where it began in the output, where it begins in
   // what is written, and how much was cut from or added to its front.
@@ -137,7 +140,7 @@ PasteInsertion planPaste({
     final fence = _fence.hasMatch(source);
 
     if (index == 0) {
-      final standsAlone = _standsAlone(source);
+      final standsAlone = _standsAlone(source) || tableRows.contains(0);
       if (standsAlone) {
         if (wordsBefore) {
           added = '\n${line.continuation}';
@@ -149,7 +152,7 @@ PasteInsertion planPaste({
       } else if (wordsBefore || line.hasStructure) {
         cut = line.structureOf(source);
       }
-    } else if (inFence) {
+    } else if (inFence || tableRows.contains(index)) {
       added = line.continuation;
     } else if (source.trim().isEmpty) {
       if (line.isItem) {
@@ -173,8 +176,10 @@ PasteInsertion planPaste({
       ..write(source.substring(cut));
     moves.add((from: lineFrom, to: to, cut: cut, added: added.length));
   }
-  final lastLine = pasted.last;
-  if (wordsAfter && _standsAlone(lastLine)) out.write('\n');
+  if (wordsAfter &&
+      (_standsAlone(pasted.last) || tableRows.contains(pasted.length - 1))) {
+    out.write('\n');
+  }
 
   final text = out.toString();
   int? map(int offset) {
@@ -210,8 +215,32 @@ String _words(String text) => text.replaceAll('￼', '');
 bool _isPictureLine(String line) =>
     line.isNotEmpty && line.replaceAll('￼', '').isEmpty;
 
-/// A line that can't share its line with other words: a fence, a table
-/// row, a rule, display math, a picture.
+/// The lines of [text], by index, that are rows of a table, as the note
+/// reads them: GFM's, with or without the pipes at either end.
+Set<int> _tableRows(String text) {
+  if (!text.contains('|')) return const {};
+  final tables = MarkdownAnalyzer().analyze(text).tables;
+  if (tables.isEmpty) return const {};
+  final rows = <int>{};
+  var table = 0;
+  var lineStart = 0;
+  for (var index = 0; table < tables.length; index++) {
+    final newline = text.indexOf('\n', lineStart);
+    final lineEnd = newline < 0 ? text.length : newline;
+    while (table < tables.length && tables[table].end <= lineStart) {
+      table++;
+    }
+    if (table < tables.length && tables[table].start <= lineEnd) {
+      rows.add(index);
+    }
+    if (newline < 0) break;
+    lineStart = newline + 1;
+  }
+  return rows;
+}
+
+/// A line that can't share its line with other words: a fence, a line
+/// written as a table row, a rule, display math, a picture.
 bool _standsAlone(String line) {
   final trimmed = line.trimLeft();
   return _isPictureLine(line) ||
