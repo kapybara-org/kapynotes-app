@@ -3,9 +3,17 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+import 'package:file_selector/file_selector.dart' show XFile;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kapy_notes/ai/kapy_ai.dart' show KapyMediaKind;
+import 'package:kapy_notes/ai/kapy_attachment.dart';
 import 'package:kapy_notes/ai/media_native.dart';
+import 'package:kapy_notes/ai/note_media.dart';
+import 'package:kapy_notes/ai/retrieval.dart';
 import 'package:kapy_notes/audio/mp4_duration.dart';
+import 'package:kapy_notes/data/blob_store.dart';
+import 'package:kapy_notes/data/local_store.dart';
+import 'package:kapy_notes/data/notes_store.dart';
 
 import 'offline_binding.dart';
 import 'sample_video.dart';
@@ -40,4 +48,63 @@ void main() {
     expect(bytes.length, greaterThan(1000));
     expect(mp4DurationMs(bytes)!, closeTo(8000, 200));
   });
+
+  testWidgets('a video attached to a question is read on the phone as its '
+      'stills, and never sent itself', (_) async {
+    final folder = await Directory.systemTemp.createTemp('ai-attach');
+    addTearDown(() => folder.delete(recursive: true));
+    final video = File('${folder.path}/Site visit.mp4');
+    await video.writeAsBytes(base64Decode(sampleVideoBase64));
+    final attachments = KapyAttachmentStore(
+      blobs: BlobStore(directory: Directory('${folder.path}/ai-attachments')),
+    );
+
+    final batch = await attachments.addFiles([
+      XFile(video.path),
+    ], maxBytes: 1 << 30);
+    expect(batch.refused, isNull);
+    final clip = batch.attached.single;
+    expect(clip.kind, KapyAttachmentKind.video);
+    expect(clip.name, 'Site visit.mp4');
+    expect(clip.durationMs, closeTo(8000, 200));
+    expect(clip.width, greaterThan(clip.height));
+
+    final store = NotesStore(_Memory());
+    await store.load();
+    final media =
+        await NoteMediaReader(
+          blobs: attachments.blobs,
+          native: const PlatformMediaNative(),
+          cache: () async => Directory('${folder.path}/cache'),
+          transcriber: () => null,
+          attachments: attachments.blobs,
+        ).gather(
+          notes: const [],
+          store: store,
+          budget: RetrievalBudget.cloud,
+          pictures: true,
+          attached: [clip],
+        );
+    expect(media.notes.single.title, 'Attached: Site visit.mp4');
+    expect(media.notes.single.text, startsWith('[Video "Site visit.mp4"'));
+    expect(media.images, isNotEmpty);
+    for (final still in media.images) {
+      expect(still.note, 0);
+      expect(still.kind, KapyMediaKind.video);
+      expect(still.jpeg.sublist(0, 2), [0xFF, 0xD8]);
+    }
+  });
+}
+
+class _Memory extends LocalStore {
+  _Memory() : super(fileName: 'ai-attach-integration.json');
+
+  @override
+  Future<void> load() async {}
+
+  @override
+  Future<void> flush() async {}
+
+  @override
+  void put(String key, Object? value) => data[key] = value;
 }
