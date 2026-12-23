@@ -202,6 +202,10 @@ class ImageSync {
       slot = null;
     }
     if (slot == null) {
+      // Checked here, after the read and the sealing, the slow part: a note
+      // deleted meanwhile, or a file taken out of it, must not be stored and
+      // counted against the account, nor be taken as room having been found.
+      if (!_stillHeld(note, hash)) return null;
       slot = _slots[slotKey] = await _api.createAttachment(
         noteId: note.id,
         spaceId: note.spaceId,
@@ -228,6 +232,19 @@ class ImageSync {
     _slots.remove(slotKey);
     return slot.id;
   }
+
+  /// Whether [note] is still on this device and still holds [hash], as its
+  /// file or as a picture's preview. A note in Recently deleted still does.
+  bool _stillHeld(Note note, String hash) =>
+      _notes
+          .byId(note.id)
+          ?.attachments
+          .any(
+            (ref) =>
+                ref.hash == hash ||
+                (ref is NoteImageRef && ref.thumbHash == hash),
+          ) ??
+      false;
 
   /// Tries to finish an earlier attempt without sending the bytes again.
   ///

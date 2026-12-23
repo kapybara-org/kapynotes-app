@@ -50,6 +50,9 @@ trap 'rm -rf "$root"' EXIT
 mkdir "$root/bin"
 cat > "$root/bin/flutter" <<'EOF'
 #!/bin/bash
+# Uninstalling the app as it ends takes its privacy entries away a second
+# later, as a busy simulator does.
+trap '(sleep 1; rm -f "$FAKE_DIR/tcc") > /dev/null 2>&1 &' EXIT
 run=$(( $(cat "$FAKE_DIR/runs" 2>/dev/null || echo 0) + 1 ))
 echo "$run" > "$FAKE_DIR/runs"
 read -ra plan <<< "$FAKE_PLAN"
@@ -110,6 +113,33 @@ EOF
 cat > "$root/bin/xcrun" <<'EOF'
 #!/bin/bash
 if [[ $* == *screenshot* ]]; then : > "${@: -1}"; fi
+if [[ $* == 'simctl list devices -j' && ! -f $FAKE_DIR/notcc ]]; then
+  mkdir -p "$FAKE_DIR/sim/Library/TCC"
+  : > "$FAKE_DIR/sim/Library/TCC/TCC.db"
+  echo '{"devices": {"iOS": [{"udid": "'"$FAKE_DEVICE"'", "dataPath": "'"$FAKE_DIR/sim"'"}]}}'
+fi
+if [[ "$1 $2" == 'simctl privacy' ]]; then
+  # The app's entries are lines of the service and its value in tcc. The
+  # last file's entries still there are noted as stale. undo-once has the
+  # entry taken away 2 seconds after it's made, as the last file's late
+  # uninstall would, once; undo-always every time.
+  if [[ -s $FAKE_DIR/tcc ]]; then stale=" over stale entries"; fi
+  echo "$4 $5${stale:-}" >> "$FAKE_DIR/privacy"
+  value=2
+  if [[ $4 == revoke ]]; then value=0; fi
+  echo "$5 $value" > "$FAKE_DIR/tcc"
+  if [[ -f $FAKE_DIR/undo-once || -f $FAKE_DIR/undo-always ]]; then
+    rm -f "$FAKE_DIR/undo-once"
+    (sleep 2; rm -f "$FAKE_DIR/tcc") > /dev/null 2>&1 &
+  fi
+fi
+EOF
+cat > "$root/bin/sqlite3" <<'EOF'
+#!/bin/bash
+service=$(grep -oE "kTCCService[A-Za-z]+" <<< "${@: -1}" | cut -c12- | tr '[:upper:]' '[:lower:]')
+while read -r name value; do
+  if [[ -z $service || $name == "$service" ]]; then echo "$value"; fi
+done < <(cat "$FAKE_DIR/tcc" 2>/dev/null)
 EOF
 cat > "$root/bin/adb" <<'EOF'
 #!/bin/bash
@@ -155,7 +185,10 @@ chmod +x "$root/slow/tee"
 # result. Each text must
 # be in the script's output, in the progress file after progress:, or in the
 # job summary after summary:; one that starts with ! must not be in the output,
-# and one after noprogress: must not be in the progress file. LAUNCH, when set, replaces the
+# and one after noprogress: must not be in the progress file. privacy: names
+# a line the fake simctl privacy noted, its action and service, and
+# privacies:N how many times it was used. PRIVACY, when set, replaces
+# PHONE_PRIVACY_SECONDS. LAUNCH, when set, replaces the
 # launch limit. restarts:N says how many fresh emulators the script booted,
 # and starts: a text that must be in the arguments of one. RESTARTS and BOOT,
 # when set, replace the emulator's restart cap and boot limit.
@@ -186,7 +219,7 @@ check() {
         PHONE_LAUNCH_SECONDS=${LAUNCH:-3} PHONE_STALL_SECONDS=3 PHONE_RETRY_MINUTES=${RETRY:-5} \
         PHONE_FIRST_FILE_MINUTES=1 GITHUB_STEP_SUMMARY=$dir/summary \
         PHONE_EMULATOR_RESTARTS=${RESTARTS:-2} PHONE_BOOT_SECONDS=${BOOT:-300} \
-        PHONE_EMULATOR_OPTIONS='-no-window -no-snapshot' \
+        PHONE_EMULATOR_OPTIONS='-no-window -no-snapshot' PHONE_PRIVACY_SECONDS=${PRIVACY:-20} \
         bash "$script" "$device" > "$dir/out" 2>&1
   )
   local code=$? took=$(( SECONDS - began )) problems=()
@@ -226,6 +259,14 @@ check() {
     elif [[ $text == noprogress:* ]]; then
       if grep -qF -- "${text#noprogress:}" "$dir/build/screenshots/phone-progress.txt"; then
         problems+=("wrote \"${text#noprogress:}\" to the progress file")
+      fi
+    elif [[ $text == privacy:* ]]; then
+      if ! grep -qxF -- "${text#privacy:}" "$dir/privacy" 2>/dev/null; then
+        problems+=("didn't set \"${text#privacy:}\" (set: $(paste -sd, "$dir/privacy" 2>/dev/null))")
+      fi
+    elif [[ $text == privacies:* ]]; then
+      if [[ $(wc -l < "$dir/privacy" 2>/dev/null || echo 0) != "${text#privacies:}" ]]; then
+        problems+=("set privacy $(wc -l < "$dir/privacy" 2>/dev/null || echo 0) times, not ${text#privacies:}")
       fi
     elif [[ $text == summary:* ]]; then
       if ! grep -qF -- "${text#summary:}" "$dir/summary" 2>/dev/null; then
@@ -422,6 +463,27 @@ ios=FAKE-UDID
   check wall-clock-limit-names-the-stopped-file $ios 'chatty' 1 1 80 \
     'summary:- phone_about_test.dart (still running after 1 minutes)' \
     'progress:stopped files: phone_about_test.dart (still running after 1 minutes)' &
+  # A simulator's permission is set before the file that needs it, once the
+  # last file's privacy entries have gone, and read back until it holds; one
+  # the simulator undoes is made again (KAP-708, KAP-703).
+  TESTS=phone_remove_noise check microphone-grant-holds $ios 'pass' 0 1 20 \
+    'The microphone grant held' 'privacy:grant microphone' 'privacies:1' \
+    'progress:microphone grant held' '!::warning::' &
+  TESTS=phone_remove_noise BEFORE='echo "reminders 2" > tcc; (sleep 2; rm -f tcc) > /dev/null 2>&1 &' \
+    check microphone-grant-waits-for-the-last-files-entries $ios 'pass' 0 1 25 \
+    'The microphone grant held' 'privacy:grant microphone' 'privacies:1' '!::warning::' &
+  TESTS=phone_remove_noise BEFORE='touch undo-once' check microphone-grant-undone-is-made-again $ios 'pass' 0 1 25 \
+    '::warning::the simulator undid the app'"'"'s microphone grant' 'The microphone grant held' \
+    'privacies:2' 'progress:microphone grant undone, made again' &
+  TESTS=phone_remove_noise BEFORE='touch undo-always' PRIVACY=6 check microphone-grant-never-holds $ios 'pass' 1 1 20 \
+    "::error::the simulator's microphone grant didn't hold for 3 seconds in 6" \
+    'progress:microphone grant didn'"'"'t hold' &
+  TESTS=phone_remove_noise BEFORE='touch notcc' check microphone-grant-unreadable $ios 'pass' 0 1 15 \
+    "::warning::the simulator's TCC.db can't be read, so the microphone grant isn't checked" 'privacies:1' &
+  TESTS='phone_reminders_refused phone_reminders' check reminders-refused-then-granted $ios 'pass pass' 0 2 30 \
+    'The reminders revoke held' 'The reminders grant held' \
+    'privacy:revoke reminders' 'privacy:grant reminders' 'privacies:2' '!::warning::' &
+  TESTS=phone_about check privacy-left-alone-for-other-files $ios 'pass' 0 1 15 'privacies:0' &
   wait
 } > "$root/results"
 cat "$root/results"

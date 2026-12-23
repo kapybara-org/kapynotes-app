@@ -365,6 +365,14 @@ class Phrases {
         : '$amount ${code ?? money}';
   }
 
+  /// `Rs` or `Rs.` right before a number, as in 'Rs 20' and 'Rs. 1,200':
+  /// the rupee sign, written in letters. A word that ends in them, 'Mrs 20'
+  /// or 'Hrs. 4', is not one, and nor is 'RS' run into a number, as in
+  /// 'RS232'.
+  static final RegExp _rupeeSign = _spokenPattern(
+    r'(?<![\p{L}\p{M}\p{N}.])(rs)(\.?\s*)(?=\d)',
+  );
+
   static final RegExp _minorAlone = _spokenPattern(
     '$_number\\s*(euro\\s+cents?|${_alternatives(_minors.keys)})$_end',
   );
@@ -410,6 +418,10 @@ class Phrases {
     written = written.replaceAllMapped(
       _millionsBeforeMoney,
       (m) => _millions(m.group(2)!, m.group(1)!) ?? m.group(0)!,
+    );
+    written = written.replaceAllMapped(
+      _rupeeSign,
+      (m) => m.group(1) == 'RS' && m.group(2)!.isEmpty ? m.group(0)! : '₹',
     );
     written = written.replaceAllMapped(
       _scaled,

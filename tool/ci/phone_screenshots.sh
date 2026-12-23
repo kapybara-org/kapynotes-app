@@ -504,6 +504,80 @@ drive() {
   done
 }
 
+# The app's privacy entries on the simulator, from its TCC.db: with $1, only
+# its entry for kTCCService$1 (such as Microphone), which reads 2 when it's
+# allowed, 0 when it's refused and nothing when there's none. "unknown" when
+# the database can't be read.
+privacy_entry() {
+  local db
+  db=$(xcrun simctl list devices -j 2>/dev/null | python3 -c '
+import json, sys
+for devices in json.load(sys.stdin)["devices"].values():
+    for d in devices:
+        if d["udid"] == sys.argv[1]:
+            print(d["dataPath"])
+' "$device" 2>/dev/null)/Library/TCC/TCC.db
+  if [[ ! -f $db ]]; then echo unknown; return; fi
+  sqlite3 -cmd '.timeout 2000' "$db" \
+    "SELECT auth_value FROM access WHERE client = 'com.kapybara.kapynotes'${1:+ AND service = 'kTCCService$1'}" \
+    2>/dev/null || echo unknown
+}
+
+# Sets the simulator's $2 (microphone or reminders) for the app with simctl
+# privacy $1 (grant or revoke), and waits until it holds. flutter drive
+# uninstalls the app as a file ends, and on a busy runner the simulator takes
+# the app's privacy entries away seconds later: a grant made in between went
+# with them, and the next file's app found its microphone never granted
+# (KAP-708) or was asked about Reminders (KAP-703). So the last file's
+# entries are first given PHONE_PRIVACY_SECONDS (20) to go, then the new one
+# is read back until it has read the same for 3 seconds, and made again
+# whenever it's found undone. What it found goes to the log, anything amiss
+# in a warning, and a setting that never holds fails the run.
+set_privacy() {
+  local action=$1 what=$2 service want now waited began held=0
+  local most=${PHONE_PRIVACY_SECONDS:-20}
+  case $what in
+    microphone) service=Microphone ;;
+    reminders) service=Reminders ;;
+  esac
+  want=2
+  if [[ $action == revoke ]]; then want=0; fi
+  for (( waited = 0; waited < most; waited++ )); do
+    now=$(privacy_entry)
+    [[ -z $now || $now == unknown ]] && break
+    sleep 1
+  done
+  if (( waited == most )); then
+    echo "::warning::the app's privacy entries from the last file were still there after $most seconds; setting its $what anyway"
+  fi
+  xcrun simctl privacy "$device" "$action" "$what" com.kapybara.kapynotes || return 1
+  began=$SECONDS
+  while (( SECONDS - began < most )); do
+    sleep 1
+    now=$(privacy_entry "$service")
+    if [[ $now == unknown ]]; then
+      echo "::warning::the simulator's TCC.db can't be read, so the $what $action isn't checked"
+      return 0
+    fi
+    if [[ $now == "$want" ]]; then
+      held=$(( held + 1 ))
+      if (( held >= 3 )); then
+        echo "The $what $action held. The last file's privacy entries took $waited seconds to go before it was made"
+        note "$what $action held"
+        return 0
+      fi
+      continue
+    fi
+    held=0
+    echo "::warning::the simulator undid the app's $what $action $(( SECONDS - began )) seconds after it was made (its entry reads \"${now:-none}\"), so it was made again"
+    note "$what $action undone, made again"
+    xcrun simctl privacy "$device" "$action" "$what" com.kapybara.kapynotes || return 1
+  done
+  echo "::error::the simulator's $what $action didn't hold for 3 seconds in $most (its entry reads \"${now:-none}\")"
+  note "$what $action didn't hold"
+  return 1
+}
+
 navbar() {
   timeout 30 adb -s "$device" shell cmd overlay enable-exclusive --category \
     "com.android.internal.systemui.navbar.$1"
@@ -521,10 +595,14 @@ done
 # set before it starts: refused, for the screen that points to Settings, then
 # allowed.
 if ! $android; then
-  xcrun simctl privacy "$device" revoke reminders com.kapybara.kapynotes || status=1
-  drive phone_reminders_refused
-  xcrun simctl privacy "$device" grant reminders com.kapybara.kapynotes || status=1
-  drive phone_reminders
+  if wanted phone_reminders_refused; then
+    set_privacy revoke reminders || status=1
+    drive phone_reminders_refused
+  fi
+  if wanted phone_reminders; then
+    set_privacy grant reminders || status=1
+    drive phone_reminders
+  fi
 fi
 
 # The tests that record come last, phone_recording_away the very last: it
@@ -534,8 +612,8 @@ fi
 # drive uninstalls the app when a file ends, and its permissions go with it.
 # An emulator's is granted by the test's host.
 for test in phone_remove_noise phone_recording_away; do
-  if ! $android && ! adb -s "$device" get-state >/dev/null 2>&1; then
-    xcrun simctl privacy "$device" grant microphone com.kapybara.kapynotes || status=1
+  if wanted "$test" && ! $android && ! adb -s "$device" get-state >/dev/null 2>&1; then
+    set_privacy grant microphone || status=1
   fi
   drive "$test"
 done
