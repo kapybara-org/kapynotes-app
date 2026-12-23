@@ -9,6 +9,8 @@ import '../phone_home_header.dart';
 import '../sidebar.dart';
 import '../sidebar_timestamp.dart';
 import '../tasks/task_marks.dart';
+import '../touch_reach.dart';
+import 'kapy_ai_attach.dart';
 import 'kapy_ai_parts.dart';
 import 'kapy_ai_picker.dart';
 import '../empty_state.dart';
@@ -62,6 +64,9 @@ class KapyAiPageState extends State<KapyAiPage> {
   final _field = TextEditingController();
   final _fieldFocus = FocusNode(debugLabel: 'kapy-ai-page-field');
 
+  /// The files waiting for the question asked here.
+  final _attachments = KapyAttachDraft();
+
   /// Whether the page is a new chat, from New chat, rather than the chats.
   bool _fresh = false;
   bool _picking = false;
@@ -73,6 +78,7 @@ class KapyAiPageState extends State<KapyAiPage> {
     super.initState();
     _search.addListener(() => setState(() {}));
     _field.addListener(() => setState(() {}));
+    _attachments.addListener(() => setState(() {}));
   }
 
   @override
@@ -81,6 +87,7 @@ class KapyAiPageState extends State<KapyAiPage> {
     _searchFocus.dispose();
     _field.dispose();
     _fieldFocus.dispose();
+    _attachments.dispose();
     super.dispose();
   }
 
@@ -98,7 +105,7 @@ class KapyAiPageState extends State<KapyAiPage> {
   /// Back to the chats from a new chat with nothing typed in it, as a tap
   /// on the open Kapy AI tab does; words in the field keep the page.
   void showChats() {
-    if (!_fresh || _field.text.isNotEmpty) return;
+    if (!_fresh || _field.text.isNotEmpty || !_attachments.isEmpty) return;
     _fieldFocus.unfocus();
     setState(() {
       _fresh = false;
@@ -113,14 +120,18 @@ class KapyAiPageState extends State<KapyAiPage> {
 
   void _ask(String text) {
     final question = text.trim();
-    if (question.isEmpty || _ai.answering) return;
+    if ((question.isEmpty && _attachments.files.isEmpty) ||
+        _attachments.adding ||
+        _ai.answering) {
+      return;
+    }
     _field.clear();
     setState(() {
       _fresh = false;
       _picking = false;
     });
     _ai.newChat();
-    unawaited(_ai.ask(question));
+    unawaited(_ai.ask(question, attached: _attachments.take()));
     widget.onOpenChat();
   }
 
@@ -470,7 +481,10 @@ class KapyAiPageState extends State<KapyAiPage> {
   /// The field to ask in, above the bar: the words, then the model and the
   /// send button (2MVR-0).
   Widget _askBox(CalcPalette palette) {
-    final canSend = _field.text.trim().isNotEmpty && !_ai.answering;
+    final canSend =
+        (_field.text.trim().isNotEmpty || _attachments.files.isNotEmpty) &&
+        !_attachments.adding &&
+        !_ai.answering;
     final keyboard = MediaQuery.viewInsetsOf(context).bottom;
     return Padding(
       padding: EdgeInsets.fromLTRB(16, 8, 16, keyboard > 0 ? keyboard + 8 : 98),
@@ -487,6 +501,7 @@ class KapyAiPageState extends State<KapyAiPage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                KapyAttachChips(kapyAi: _ai, draft: _attachments),
                 TextField(
                   key: const ValueKey('kapy-ai-page-field'),
                   contextMenuBuilder: kapyTextFieldMenu,
@@ -509,11 +524,28 @@ class KapyAiPageState extends State<KapyAiPage> {
                     Expanded(
                       child: Align(
                         alignment: Alignment.centerLeft,
-                        child: KapyAiModelButton(
-                          kapyAi: _ai,
-                          open: _picking,
-                          fontSize: 13,
-                          onPressed: () => setState(() => _picking = !_picking),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Flexible(
+                              child: KapyAiModelButton(
+                                kapyAi: _ai,
+                                open: _picking,
+                                fontSize: 13,
+                                onPressed: () =>
+                                    setState(() => _picking = !_picking),
+                              ),
+                            ),
+                            const SizedBox(width: 4),
+                            TouchReach(
+                              reach: const EdgeInsets.all(8),
+                              child: KapyAttachButton(
+                                kapyAi: _ai,
+                                draft: _attachments,
+                                iconSize: 17,
+                              ),
+                            ),
+                          ],
                         ),
                       ),
                     ),

@@ -1,3 +1,5 @@
+import 'package:file_selector/file_selector.dart' show XFile;
+import 'package:flutter/foundation.dart' show Uint8List;
 import 'package:kapy_notes/ai/kapy_actions.dart';
 import 'package:kapy_notes/ai/kapy_ai.dart';
 import 'package:kapy_notes/ai/kapy_memory.dart';
@@ -314,6 +316,40 @@ class FakeKapyAi extends KapyAi {
   /// What each question picked besides "This note".
   final List<List<KapyMention>> askedMentions = [];
 
+  /// What each question carried attached.
+  final List<List<KapyAttachment>> askedAttached = [];
+
+  /// What [attachFiles] and [attachPicture] hand back, in turn.
+  final List<KapyAttachBatch> attachBatches = [];
+
+  /// The attachments let go of before they were sent.
+  final List<KapyAttachment> letGoOf = [];
+
+  @override
+  Future<KapyAttachBatch> attachFiles(
+    List<XFile> files, {
+    int room = KapyAttachment.perQuestion,
+  }) async {
+    calls.add('attachFiles:${files.map((file) => file.name).join(',')}:$room');
+    return attachBatches.isEmpty
+        ? const KapyAttachBatch()
+        : attachBatches.removeAt(0);
+  }
+
+  @override
+  Future<KapyAttachBatch> attachPicture(
+    Uint8List bytes, {
+    String name = 'Pasted picture.png',
+  }) async {
+    calls.add('attachPicture:${bytes.length}');
+    return attachBatches.isEmpty
+        ? const KapyAttachBatch()
+        : attachBatches.removeAt(0);
+  }
+
+  @override
+  void letGo(KapyAttachment attachment) => letGoOf.add(attachment);
+
   @override
   Future<void> ask(
     String question, {
@@ -322,8 +358,10 @@ class FakeKapyAi extends KapyAi {
     KapyRecordingRef? recording,
     RecapPeriod? period,
     List<KapyMention> mentions = const [],
+    List<KapyAttachment> attached = const [],
   }) async {
     askedMentions.add(mentions);
+    askedAttached.add(attached);
     calls.add(switch ((recording, period)) {
       (final recording?, _) => 'askRecording:$question:${recording.hash}',
       (_, final period?) => 'askPeriod:$question:${period.label}',

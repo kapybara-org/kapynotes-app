@@ -5,12 +5,15 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:file_selector/file_selector.dart' show XFile;
 import 'package:kapy_notes/ai/answer_engine.dart';
 import 'package:kapy_notes/ai/device_model.dart';
 import 'package:kapy_notes/ai/kapy_ai.dart';
 import 'package:kapy_notes/ai/kapy_ai_controller.dart';
 import 'package:kapy_notes/ai/kapy_chat_book.dart';
+import 'package:kapy_notes/ai/kapy_attachment.dart';
 import 'package:kapy_notes/ai/local_tools.dart';
+import 'package:kapy_notes/ai/media_native.dart';
 import 'package:kapy_notes/ai/note_media.dart';
 import 'package:kapy_notes/ai/recording_context.dart';
 import 'package:kapy_notes/ai/recording_translation.dart';
@@ -19,6 +22,7 @@ import 'package:kapy_notes/ai/tool_helper.dart';
 import 'package:kapy_notes/billing/billing.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/theme.dart';
+import 'package:kapy_notes/data/blob_store.dart';
 import 'package:kapy_notes/data/local_store.dart';
 import 'package:kapy_notes/data/note.dart';
 import 'package:kapy_notes/data/note_attachment.dart';
@@ -129,6 +133,7 @@ void main() {
     String? Function()? token,
     LiveTranslationEngine? translator,
     NoteMediaReader? media,
+    KapyAttachmentStore? attachments,
   }) async {
     final controller = KapyAiController(
       store: local ?? store,
@@ -155,6 +160,7 @@ void main() {
       environment: environment,
       toolHelper: toolHelper ?? FakeToolHelper(answers: false),
       media: media,
+      attachments: attachments,
     );
     addTearDown(controller.dispose);
     return controller;
@@ -710,6 +716,126 @@ void main() {
         "Left out the pictures. Kapy AI Cloud couldn't look at them just now.",
       );
     });
+  });
+
+  group('files attached to a question', () {
+    late Directory temp;
+    late KapyAttachmentStore files;
+
+    setUp(() async {
+      temp = await Directory.systemTemp.createTemp('kapy-attached-');
+      files = KapyAttachmentStore(
+        blobs: BlobStore(
+          directory: Directory('${temp.path}/ai-attachments'),
+          now: () => DateTime.now().add(const Duration(hours: 1)),
+        ),
+      );
+    });
+
+    tearDown(() => temp.delete(recursive: true));
+
+    Future<KapyAiController> withFiles({bool pro = true}) async {
+      store.data['kapyAi.v1'] = {'cloudLatestConsent': true};
+      return build(
+        billing: await billingOn(pro: pro),
+        attachments: files,
+        media: NoteMediaReader(
+          blobs: files.blobs,
+          native: const _NoNative(),
+          cache: () async => Directory('${temp.path}/cache'),
+          attachments: files.blobs,
+        ),
+      );
+    }
+
+    Future<KapyAttachment> lease(KapyAiController ai) async {
+      final path = '${temp.path}/Lease.txt';
+      await File(path).writeAsString('Rent is due on the 5th.');
+      return (await ai.attachFiles([XFile(path)])).attached.single;
+    }
+
+    Map<String, Object?> lastBody() =>
+        jsonDecode(
+              sent.lastWhere((r) => r.url.path.endsWith('/ai/answer')).body,
+            )
+            as Map<String, Object?>;
+
+    test('Kapy AI Cloud reads each file as a note of its own, before the '
+        'notes, and is told only how many came', () async {
+      final ai = await withFiles();
+      final file = await lease(ai);
+      await ai.ask('When is rent due?', attached: [file]);
+      final body = lastBody();
+      final notes = [
+        for (final note in body['notes']! as List)
+          (note as Map<String, Object?>)['title'],
+      ];
+      expect(notes.first, 'Attached: Lease.txt');
+      expect(body['question'], contains(kapyAttachedLine(1)));
+      expect(body['question'], contains('When is rent due?'));
+      expect(body['question'], isNot(contains('Lease.txt')));
+      final asked = ai.current!.messages.first;
+      expect(asked.attached.single.hash, file.hash);
+      expect(ai.current!.title, 'When is rent due?');
+    });
+
+    test('files with no words ask what they are, and name the chat', () async {
+      final ai = await withFiles();
+      final file = await lease(ai);
+      await ai.ask('  ', attached: [file]);
+      expect(lastBody()['question'], contains(kapyAttachedAsk(1)));
+      expect(ai.current!.title, 'Lease.txt');
+      expect(ai.current!.messages.first.text, isEmpty);
+    });
+
+    test('the device\'s model gets the file\'s words', () async {
+      final ai = await withFiles(pro: false);
+      final file = await lease(ai);
+      await ai.ask('When is rent due?', attached: [file]);
+      final request = device.asked.single;
+      expect(request.notes.first.title, 'Attached: Lease.txt');
+      expect(request.notes.first.text, contains('Rent is due on the 5th.'));
+      expect(request.images, isEmpty);
+    });
+
+    test('words in a question with files are never remembered', () async {
+      final ai = await withFiles(pro: false);
+      final file = await lease(ai);
+      await ai.ask('Remember that Gunjan is my colleague.', attached: [file]);
+      expect(device.asked, hasLength(1));
+      expect(ai.current!.messages.last.text, 'device answer');
+    });
+
+    test('more than a question holds are left behind', () async {
+      final ai = await withFiles(pro: false);
+      final file = await lease(ai);
+      await ai.ask('Read these', attached: List.filled(10, file));
+      expect(
+        ai.current!.messages.first.attached,
+        hasLength(KapyAttachment.perQuestion),
+      );
+    });
+
+    test(
+      'a deleted chat takes its files with it; a draft keeps its own',
+      () async {
+        final ai = await withFiles(pro: false);
+        final sentFile = await lease(ai);
+        await ai.ask('When is rent due?', attached: [sentFile]);
+        final draftPath = '${temp.path}/Draft.txt';
+        await File(draftPath).writeAsString('Still deciding.');
+        final draft = (await ai.attachFiles([
+          XFile(draftPath),
+        ])).attached.single;
+        ai.deleteChat(ai.current!.id);
+        await settle();
+        expect(await ai.attachmentFile(sentFile), isNull);
+        expect(await ai.attachmentFile(draft), isNotNull);
+        ai.letGo(draft);
+        await ai.clearHistory();
+        expect(await ai.attachmentFile(draft), isNull);
+      },
+    );
   });
 
   group('the "This note" chip', () {
@@ -2568,6 +2694,23 @@ void main() {
 
 /// A [NoteMediaReader] that hands back one picture and one left-out line
 /// for the first note, and records whether pictures were asked for.
+class _NoNative implements MediaNative {
+  const _NoNative();
+
+  @override
+  Future<List<Uint8List>> videoFrames(
+    String path,
+    List<double> fractions,
+    int maxSide,
+  ) async => const [];
+
+  @override
+  Future<bool> videoAudio(String path, String outPath) async => false;
+
+  @override
+  Future<String?> pdfText(String path, int maxChars) async => null;
+}
+
 class _Media implements NoteMediaReader {
   _Media(this.jpeg);
 
@@ -2584,12 +2727,17 @@ class _Media implements NoteMediaReader {
   String wordsFor(Note note) => '';
 
   @override
+  Future<void> forgetWords(Iterable<String> hashes) async {}
+
+  @override
   Future<GatheredMedia> gather({
     required List<ReadNote> notes,
     required NotesStore store,
     required RetrievalBudget budget,
     required bool pictures,
     Set<String> wordsOnly = const {},
+    List<KapyAttachment> attached = const [],
+    DateTime? attachedAt,
   }) async {
     this.pictures.add(pictures);
     final first = notes.first;

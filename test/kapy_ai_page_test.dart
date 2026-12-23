@@ -1,8 +1,10 @@
 import 'package:flutter/semantics.dart' show SemanticsNode;
+import 'package:file_selector/file_selector.dart' show XFile;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/ai/kapy_ai.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/theme.dart';
+import 'package:kapy_notes/ui/kapy_ai/kapy_ai_attach.dart';
 import 'package:kapy_notes/ui/kapy_ai/kapy_ai_page.dart';
 import 'package:kapy_notes/ui/kapy_ai/kapy_ai_parts.dart';
 import 'package:kapy_notes/ui/kapy_ai/kapy_ai_picker.dart';
@@ -420,6 +422,37 @@ void main() {
       expect(opened, 1);
       expect(tester.widget<TextField>(field()).controller!.text, isEmpty);
     });
+
+    testWidgets('files attached with the paperclip go with the question, '
+        'with or without words', (tester) async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.android;
+      addTearDown(() {
+        AppPlatform.debugTargetPlatformOverride = null;
+        debugKapyAttachPicker = null;
+      });
+      final ai = _ai();
+      await _pump(tester, ai);
+      const card = KapyAttachment(
+        kind: KapyAttachmentKind.picture,
+        hash:
+            'cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc',
+        name: 'Card.jpg',
+        mime: 'image/jpeg',
+        bytes: 10,
+      );
+      debugKapyAttachPicker = (context, source) async => [XFile('/tmp/a')];
+      ai.attachBatches.add(const KapyAttachBatch(attached: [card]));
+      await tester.tap(find.byKey(const ValueKey('kapy-ai-attach')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Photos'));
+      await tester.pumpAndSettle();
+      expect(find.text('Card.jpg'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('kapy-ai-page-send')));
+      await tester.pump();
+      expect(ai.calls.last, 'ask::');
+      expect(ai.askedAttached.single, [card]);
+      expect(find.text('Card.jpg'), findsNothing);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
     testWidgets('sends nothing blank, nor while Kapy AI is still answering', (
       tester,
