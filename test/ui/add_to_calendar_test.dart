@@ -179,7 +179,9 @@ void main() {
   }, variant: onMac);
 
   testWidgets('with several connected, only those are offered, the device\'s '
-      'own first, and Outlook at work as work', (tester) async {
+      'own first, and an Outlook at a work address as both Outlooks', (
+    tester,
+  ) async {
     final handoff = RecordingHandoff().install();
     final source = await sourceWith(tester, [
       googleAccount(),
@@ -191,7 +193,7 @@ void main() {
     double y(String text) => tester.getTopLeft(find.text(text)).dy;
     expect(y('Apple Calendar'), lessThan(y('Google Calendar')));
     expect(y('Google Calendar'), lessThan(y('Outlook for work')));
-    expect(find.text('Outlook'), findsNothing);
+    expect(y('Outlook for work'), lessThan(y('Outlook')));
     await tester.tap(find.text('Outlook for work'));
     await tester.pumpAndSettle();
     expect(

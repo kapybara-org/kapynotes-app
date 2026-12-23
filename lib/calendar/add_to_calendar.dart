@@ -162,12 +162,8 @@ List<CalendarChoice> calendarChoices({
       if (account.kind == CalendarKind.google)
         CalendarChoice(CalendarApp.google, account: account.label)
       else if (account.kind == CalendarKind.outlook)
-        CalendarChoice(
-          outlookAtWork(account.label)
-              ? CalendarApp.outlookWork
-              : CalendarApp.outlook,
-          account: account.label,
-        ),
+        for (final app in outlookAppsFor(account.label))
+          CalendarChoice(app, account: account.label),
   };
   if (connected.isNotEmpty) return connected.toList();
   return [
@@ -187,13 +183,17 @@ const _personalOutlook = {
   'windowslive',
 };
 
-/// Whether an Outlook account connected as [address] is a work or school
-/// one: anything but Microsoft's own personal addresses.
-bool outlookAtWork(String address) {
+/// Which Outlook an account connected as [address] opens in: an address at
+/// one of Microsoft's own domains is a personal account. Any other address
+/// may be a work or school account or a personal one made with another
+/// address, which only the person knows, so both are offered.
+List<CalendarApp> outlookAppsFor(String address) {
   final at = address.lastIndexOf('@');
-  if (at < 0) return true;
-  final domain = address.substring(at + 1).trim().toLowerCase();
-  return !_personalOutlook.contains(domain.split('.').first);
+  final domain = at < 0 ? '' : address.substring(at + 1).trim().toLowerCase();
+  if (_personalOutlook.contains(domain.split('.').first)) {
+    return const [CalendarApp.outlook];
+  }
+  return const [CalendarApp.outlookWork, CalendarApp.outlook];
 }
 
 String _two(int n) => n.toString().padLeft(2, '0');
@@ -393,15 +393,27 @@ class CalendarHandoff {
         true;
   }
 
-  /// [draft] written as an .ics file in the app's own temporary folder,
-  /// where only the latest is kept.
+  /// How long an .ics file is kept for Calendar to read.
+  static const Duration keepFiles = Duration(minutes: 10);
+
+  /// [draft] written as an .ics file of its own in the app's temporary
+  /// folder. Files older than [keepFiles] go first: Calendar has read them.
   Future<File?> _icsFile(CalendarDraft draft) async {
     try {
       final folder = Directory('${(await _folder()).path}/add-to-calendar');
-      if (folder.existsSync()) folder.deleteSync(recursive: true);
+      final now = _now();
+      if (folder.existsSync()) {
+        for (final old in folder.listSync().whereType<File>()) {
+          if (now.difference(old.lastModifiedSync()) > keepFiles) {
+            old.deleteSync();
+          }
+        }
+      }
       folder.createSync(recursive: true);
-      final file = File('${folder.path}/event.ics');
-      await file.writeAsString(icsText(draft, stamp: _now()), flush: true);
+      final file = File(
+        '${folder.path}/event-${now.microsecondsSinceEpoch}.ics',
+      );
+      await file.writeAsString(icsText(draft, stamp: now), flush: true);
       return file;
     } on FileSystemException catch (error) {
       debugPrint(

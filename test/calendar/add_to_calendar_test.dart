@@ -323,8 +323,9 @@ void main() {
       );
     });
 
-    test('several connected: the device\'s own first, then the accounts, '
-        'each Outlook as work or personal', () {
+    test('several connected: the device\'s own first, then the accounts; '
+        'an Outlook at a Microsoft address is personal, and one at any '
+        'other offers work first and personal too', () {
       expect(
         calendarChoices(
           deviceOn: true,
@@ -338,12 +339,38 @@ void main() {
             CalendarApp.outlookWork,
             account: 'sanjay@kapybara.com',
           ),
+          CalendarChoice(CalendarApp.outlook, account: 'sanjay@kapybara.com'),
           CalendarChoice(CalendarApp.outlook, account: 'sanjay@hotmail.co.uk'),
         ],
       );
     });
 
-    test('Outlook addresses at Microsoft\'s own domains are personal', () {
+    test('a lone Outlook at a Microsoft address opens straight away; at any '
+        'other address the person picks which Outlook', () {
+      expect(
+        calendarChoices(
+          deviceOn: false,
+          deviceCanAdd: true,
+          accounts: [personal],
+        ),
+        const [
+          CalendarChoice(CalendarApp.outlook, account: 'sanjay@hotmail.co.uk'),
+        ],
+      );
+      expect(
+        calendarChoices(deviceOn: false, deviceCanAdd: true, accounts: [work]),
+        const [
+          CalendarChoice(
+            CalendarApp.outlookWork,
+            account: 'sanjay@kapybara.com',
+          ),
+          CalendarChoice(CalendarApp.outlook, account: 'sanjay@kapybara.com'),
+        ],
+      );
+    });
+
+    test('Outlook addresses at Microsoft\'s own domains are personal; any '
+        'other may be either', () {
       for (final address in [
         'a@outlook.com',
         'a@Hotmail.com',
@@ -351,10 +378,18 @@ void main() {
         'a@msn.com',
         'a@outlook.fr',
       ]) {
-        expect(outlookAtWork(address), isFalse, reason: address);
+        expect(outlookAppsFor(address), [CalendarApp.outlook], reason: address);
       }
-      for (final address in ['a@kapybara.com', 'a@uni.ac.in', 'no-address']) {
-        expect(outlookAtWork(address), isTrue, reason: address);
+      for (final address in [
+        'a@kapybara.com',
+        'a@gmail.com',
+        'a@uni.ac.in',
+        'no-address',
+      ]) {
+        expect(outlookAppsFor(address), [
+          CalendarApp.outlookWork,
+          CalendarApp.outlook,
+        ], reason: address);
       }
     });
 
@@ -463,9 +498,11 @@ void main() {
       );
     });
 
-    test('on a Mac, Calendar opens an .ics file in the app\'s own '
-        'temporary folder, and only the latest is kept', () async {
+    test('on a Mac, Calendar opens an .ics file of its own in the app\'s '
+        'temporary folder; files Calendar has had ten minutes to read '
+        'go', () async {
       AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
+      final made = DateTime.utc(2026, 12, 23, 9);
       expect(
         await handoff().open(
           const CalendarChoice(CalendarApp.device),
@@ -474,22 +511,34 @@ void main() {
         isTrue,
       );
       final path = (calls.single.arguments as Map)['path'] as String;
-      expect(path, '${folder.path}/add-to-calendar/event.ics');
+      expect(
+        path,
+        '${folder.path}/add-to-calendar/event-${made.microsecondsSinceEpoch}.ics',
+      );
       expect(
         File(path).readAsStringSync(),
-        icsText(sendTheDeck(), stamp: DateTime.utc(2026, 12, 23, 9)),
+        icsText(sendTheDeck(), stamp: made),
       );
-      File('${folder.path}/add-to-calendar/old.ics').writeAsStringSync('x');
-      await handoff().open(
+      final stale = File('${folder.path}/add-to-calendar/old.ics')
+        ..writeAsStringSync('x')
+        ..setLastModifiedSync(made.subtract(const Duration(minutes: 11)));
+      final fresh = File('${folder.path}/add-to-calendar/fresh.ics')
+        ..writeAsStringSync('x')
+        ..setLastModifiedSync(made.subtract(const Duration(minutes: 1)));
+      final later = CalendarHandoff(
+        folder: () async => folder,
+        now: () => made.add(const Duration(seconds: 1)),
+      );
+      await later.open(
         const CalendarChoice(CalendarApp.device),
         sendTheDeck(minute: 600),
       );
-      expect(
-        Directory(
-          '${folder.path}/add-to-calendar',
-        ).listSync().map((f) => f.path),
-        [path],
-      );
+      final second = (calls.last.arguments as Map)['path'] as String;
+      expect(second, isNot(path));
+      expect(stale.existsSync(), isFalse);
+      expect(fresh.existsSync(), isTrue);
+      expect(File(path).existsSync(), isTrue);
+      expect(File(second).existsSync(), isTrue);
     });
 
     test('Windows and Linux have no device calendar to open', () async {

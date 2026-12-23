@@ -102,6 +102,8 @@ final class AppleCalendar {
 
   /// Presents Apple's event editor with the event filled in, on a store of
   /// its own so the reader's is left alone. Answers true once it's on screen.
+  /// An all-day end comes as the next midnight, which EventKit would show as
+  /// a second day, so it ends a second before.
   private func add(_ arguments: [String: Any], _ result: @escaping FlutterResult) {
     guard
       AppleCalendar.canAdd(),
@@ -117,9 +119,10 @@ final class AppleCalendar {
     let event = EKEvent(eventStore: editStore)
     event.title = arguments["title"] as? String
     event.notes = arguments["notes"] as? String
-    event.isAllDay = arguments["allDay"] as? Bool ?? false
+    let allDay = arguments["allDay"] as? Bool ?? false
+    event.isAllDay = allDay
     event.startDate = start
-    event.endDate = end
+    event.endDate = allDay ? max(start, end.addingTimeInterval(-1)) : end
     if Permissions.calendars() == "allowed" {
       event.calendar = editStore.defaultCalendarForNewEvents
     }
