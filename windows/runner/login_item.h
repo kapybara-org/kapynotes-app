@@ -9,8 +9,9 @@
 
 // Backs the `kapynotes/login_item` channel: "Open at login" in Settings.
 //
-// A per-user autorun entry in the registry, written here rather than by a
-// package: the ones on pub pin a `win32` major that `package_info_plus` has
+// A per-user autorun entry in the registry, or in the Microsoft Store's copy
+// its package's startup task (startup_task.h). Written here rather than by a
+// pub package: the ones on pub pin a `win32` major that `package_info_plus` has
 // already moved past, and the app would rather keep its version check.
 //
 // The returned channel must be kept alive for as long as the engine is.
