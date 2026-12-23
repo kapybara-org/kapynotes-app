@@ -4,7 +4,9 @@ import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../ai/kapy_ai.dart';
+import '../../ai/task_note.dart';
 import '../../core/theme.dart';
+import '../sidebar_timestamp.dart';
 import 'kapy_ai_parts.dart';
 
 /// The card under an answer that changed a note, or suggests a change: what
@@ -61,6 +63,24 @@ class KapyAiChange extends StatefulWidget {
     return 'Changed the note';
   }
 
+  /// What the card says about [task]'s date: that a day that has passed
+  /// this year is next year's, that a date that had passed was left out,
+  /// and when the reminder comes.
+  static List<String> taskLines(KapyTaskMade? task) {
+    if (task == null) return const [];
+    final when = task.when;
+    return [
+      if (when != null && when.nextYear)
+        '${when.day.day} ${SidebarTimestamp.shortMonth(when.day)} has '
+            'passed this year, so the task is for ${when.label}.',
+      if (task.dateDropped)
+        'The date you gave has passed, so the task has no date.',
+      if (when != null)
+        'Reminders come with the Calendar update. For now the date is in '
+            'the task.',
+    ];
+  }
+
   @override
   State<KapyAiChange> createState() => _KapyAiChangeState();
 }
@@ -78,6 +98,7 @@ class _KapyAiChangeState extends State<KapyAiChange> {
     final undoLabel =
         (act.noteId == null ? 0 : 1) +
                 (act.newNoteId == null ? 0 : 1) +
+                (act.taskNoteId == null ? 0 : 1) +
                 act.done.length >
             1
         ? 'Undo all'
@@ -152,6 +173,19 @@ class _KapyAiChangeState extends State<KapyAiChange> {
                 ? () => kapyAi.undo(message)
                 : null,
           ),
+        if (act.taskNoteId case final id?) ...[
+          _madeNote(
+            id,
+            undoLabel: undoLabel,
+            undo:
+                act.noteId == null &&
+                    act.newNoteId == null &&
+                    kapyAi.canUndo(message)
+                ? () => kapyAi.undo(message)
+                : null,
+          ),
+          if (act.task case final task?) _madeTask(id, task),
+        ],
         for (final (index, line) in act.done.indexed)
           row(
             KapyIcons.checkCircleRounded,
@@ -161,6 +195,7 @@ class _KapyAiChangeState extends State<KapyAiChange> {
                 index == 0 &&
                     act.noteId == null &&
                     act.newNoteId == null &&
+                    act.taskNoteId == null &&
                     kapyAi.canUndo(message)
                 ? KapyAiButton(
                     undoLabel,
@@ -228,6 +263,12 @@ class _KapyAiChangeState extends State<KapyAiChange> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             ...children,
+            if (act.status == KapyActStatus.applied)
+              for (final line in KapyAiChange.taskLines(act.task))
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(30, 2, 8, 2),
+                  child: Text(line, style: quiet),
+                ),
             for (final line in message.leftOut)
               Padding(
                 padding: const EdgeInsets.fromLTRB(30, 2, 8, 2),
@@ -330,6 +371,57 @@ class _KapyAiChangeState extends State<KapyAiChange> {
                 key: const ValueKey('kapy-ai-undo'),
                 onPressed: undo,
               ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// The task a note was made with, opening the note with it marked.
+  Widget _madeTask(String noteId, KapyTaskMade task) {
+    final palette = context.palette;
+    final live = widget.noteOf(noteId) != null;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(8, 2, 4, 2),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 28),
+        child: Row(
+          children: [
+            KapyIcon(
+              KapyIcons.tasksOutlined,
+              size: 14,
+              color: palette.textSecondary,
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: InkWell(
+                key: ValueKey('kapy-ai-new-task-$noteId'),
+                onTap: live
+                    ? () {
+                        widget.kapyAi.markTask(widget.message);
+                        widget.onOpenNote(noteId);
+                      }
+                    : null,
+                child: Text.rich(
+                  TextSpan(
+                    text: 'Task: ',
+                    children: [
+                      TextSpan(
+                        text: task.text,
+                        style: live
+                            ? const TextStyle(
+                                decoration: TextDecoration.underline,
+                              )
+                            : null,
+                      ),
+                    ],
+                  ),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: kapyText(13, 18, palette.textPrimary),
+                ),
+              ),
+            ),
           ],
         ),
       ),

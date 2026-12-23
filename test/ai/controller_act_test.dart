@@ -1,13 +1,19 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:kapy_notes/ai/kapy_ai.dart';
 import 'package:kapy_notes/ai/kapy_ai_controller.dart';
-import 'package:kapy_notes/ai/note_actions.dart' show kapyAiResearch;
+import 'package:kapy_notes/ai/note_actions.dart'
+    show asksForChange, kapyAiResearch;
+import 'package:kapy_notes/ai/task_note.dart';
 import 'package:kapy_notes/calc/engine.dart';
+import 'package:kapy_notes/data/blob_store.dart';
+import 'package:kapy_notes/data/note_attachment.dart';
 import 'package:kapy_notes/data/notes_store.dart';
 import 'package:kapy_notes/mcp/mcp_library.dart';
 import 'package:kapy_notes/sync/key_store.dart';
@@ -49,6 +55,7 @@ void main() {
     bool canCreate = true,
     CalcEngine? calculator,
     bool markdown = false,
+    Future<List<NoteAttachmentRef>> Function(KapyMessage question)? attached,
   }) async {
     final ai = KapyAiController(
       store: store,
@@ -95,6 +102,7 @@ void main() {
           : null,
       markdownNote: () => markdown,
       calculator: calculator == null ? null : () => calculator,
+      attached: attached,
     );
     addTearDown(ai.dispose);
     if (!cloud) ai.defaultModel = FakeDeviceModel.apple;
@@ -406,6 +414,102 @@ void main() {
         ]);
       });
     }
+  });
+
+  group('a note from what the person sent', () {
+    late BlobStore blobs;
+    late NoteFileRef invoice;
+
+    setUp(() async {
+      final temp = await Directory.systemTemp.createTemp('kapy-task-note');
+      addTearDown(() => temp.delete(recursive: true));
+      blobs = BlobStore(directory: Directory('${temp.path}/blobs'));
+      store = MemoryStore();
+      store.data['notes.v1'] = [noteJson('kyoto', _kyoto)];
+      notes = NotesStore(store, now: () => testNow, blobs: blobs);
+      await notes.load();
+      invoice = NoteFileRef(
+        offset: 0,
+        hash: await blobs.put(utf8.encode('%PDF invoice'), extension: '.pdf'),
+        key: Uint8List(32),
+        mime: 'application/pdf',
+        bytes: 12,
+        name: 'invoice.pdf',
+      );
+      act = {
+        'reply': 'Made a note for Rahul with a task to call him.',
+        'changes': <Object?>[],
+        'newNote': null,
+        'actions': [
+          {
+            'do': taskNoteAction,
+            'input': jsonEncode({
+              'title': 'Rahul Sharma, Acme Corp',
+              'task': 'Call Rahul Sharma',
+              'when': {'words': '7th Nov', 'date': '2026-11-07', 'time': null},
+              'details': [
+                {'label': 'Phone', 'value': '+91 98200 12345'},
+              ],
+            }),
+          },
+        ],
+      };
+    });
+
+    test('is made with the file on top, the task under it and one Undo; '
+        'the card names both and the task opens washed', () async {
+      final ai = await build(attached: (_) async => [invoice]);
+      await ask(ai, 'Remind me to call this client on 7th Nov');
+
+      final offered = [
+        for (final spec in sentBody('/ai/act')['actions']! as List)
+          (spec as Map)['name'],
+      ];
+      expect(offered, contains(taskNoteAction));
+      final answer = answerOf(ai);
+      expect(answer.text, 'Made a note for Rahul with a task to call him.');
+      final act = answer.act!;
+      expect(act.status, KapyActStatus.applied);
+      final note = notes.byId(act.taskNoteId!)!;
+      expect(
+        note.body,
+        'Rahul Sharma, Acme Corp\n${NoteAttachmentRef.placeholder}\n'
+        '☐ Call Rahul Sharma · 7 Nov 2027\nPhone: +91 98200 12345',
+      );
+      expect(note.attachments.single, isA<NoteFileRef>());
+      expect(act.task!.when!.nextYear, isTrue);
+
+      ai.markTask(answer);
+      final wash = ChangeWash.latest.value!;
+      expect(wash.noteId, note.id);
+      expect(
+        wash.ranges.single.textInside(note.body),
+        'Call Rahul Sharma · 7 Nov 2027',
+      );
+
+      expect(ai.canUndo(answer), isTrue);
+      ai.undo(answer);
+      expect(notes.byId(note.id)!.isTrashed, isTrue);
+      expect(answerOf(ai).act!.status, KapyActStatus.undone);
+    });
+
+    test('keeps its task and date through the chat’s record', () async {
+      final ai = await build(attached: (_) async => [invoice]);
+      await ask(ai, 'Remind me to call this client on 7th Nov');
+      final act = answerOf(ai).act!;
+      expect(KapyAct.fromJson(jsonDecode(jsonEncode(act.toJson()))), act);
+    });
+
+    test('“remind me” asks for a change in English, Hindi and Hinglish', () {
+      for (final question in [
+        'Remind me to call this client on 7th Dec',
+        'can you remind me to pay this invoice next Friday',
+        'is client ko kal call karna yaad dila dena',
+        'इस क्लाइंट को कल कॉल करना याद दिलाना',
+      ]) {
+        expect(asksForChange(question), isTrue, reason: question);
+      }
+    });
   });
 
   test('a question that asks for no change is answered in words', () async {

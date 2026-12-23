@@ -104,6 +104,9 @@ class FakeKapyAi extends KapyAi {
   void undo(KapyMessage answer) => calls.add('undo:${answer.id}');
 
   @override
+  void markTask(KapyMessage answer) => calls.add('markTask:${answer.id}');
+
+  @override
   void takeStep(KapyStep step) => calls.add('step:${step.kind.name}');
 
   @override

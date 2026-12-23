@@ -12,6 +12,7 @@ import 'kapy_attachment.dart';
 import 'kapy_actions.dart';
 import 'kapy_memory.dart';
 import 'period_scope.dart';
+import 'task_note.dart';
 
 export 'kapy_attachment.dart'
     show KapyAttachBatch, KapyAttachment, KapyAttachmentKind;
@@ -488,6 +489,8 @@ class KapyAct {
     this.tasks = 0,
     this.noteId,
     this.newNoteId,
+    this.taskNoteId,
+    this.task,
     this.lines = const [],
     this.sources = const [],
     this.done = const [],
@@ -510,6 +513,12 @@ class KapyAct {
 
   /// The note it made.
   final String? newNoteId;
+
+  /// The note it made from what the person sent, with [task] in it.
+  final String? taskNoteId;
+
+  /// The task in [taskNoteId], and the day it's for.
+  final KapyTaskMade? task;
 
   /// Each line the change takes out, then each it puts in.
   final List<({bool added, String text})> lines;
@@ -538,6 +547,8 @@ class KapyAct {
     tasks: tasks,
     noteId: noteId,
     newNoteId: newNoteId,
+    taskNoteId: taskNoteId,
+    task: task,
     lines: lines ?? this.lines,
     sources: sources ?? this.sources,
     done: done,
@@ -554,6 +565,8 @@ class KapyAct {
     if (tasks != 0) 'tasks': tasks,
     'noteId': ?noteId,
     'newNoteId': ?newNoteId,
+    'taskNoteId': ?taskNoteId,
+    'task': ?task?.toJson(),
     if (lines.isNotEmpty)
       'lines': [
         for (final line in lines) '${line.added ? '+' : '-'}${line.text}',
@@ -586,6 +599,8 @@ class KapyAct {
       tasks: count('tasks'),
       noteId: id('noteId'),
       newNoteId: id('newNoteId'),
+      taskNoteId: id('taskNoteId'),
+      task: KapyTaskMade.fromJson(raw['task']),
       lines: [
         for (final line in strings('lines', 40))
           if (line.startsWith('+') || line.startsWith('-'))
@@ -1091,6 +1106,10 @@ abstract class KapyAi extends ChangeNotifier {
 
   /// Takes back all of [answer]'s change.
   void undo(KapyMessage answer) {}
+
+  /// Marks the task in the note [answer] made from what the person sent, so
+  /// the note shows it washed when it opens.
+  void markTask(KapyMessage answer) {}
 
   /// Answers the question held for looking things up without looking
   /// anything up.

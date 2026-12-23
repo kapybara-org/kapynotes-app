@@ -3,10 +3,12 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 
 import '../data/note.dart';
+import '../data/note_attachment.dart';
 import '../data/tags.dart';
 import '../mcp/mcp_library.dart';
 import '../mcp/mcp_settings.dart';
 import '../mcp/mcp_tools.dart';
+import 'task_note.dart';
 
 /// A step Kapy AI made ready that only the person's own tap takes: anything
 /// that deletes, shares with other people, signs out, touches the account,
@@ -170,6 +172,7 @@ List<KapyActionSpec> kapyActionSpecs({
       name: 'add_task',
       about: 'Adds a task at the end of a note. {$_note, "text": string}',
     ),
+    (name: taskNoteAction, about: taskNoteAbout),
     (
       name: 'tick_task',
       about:
@@ -289,44 +292,80 @@ List<KapyAction> parseKapyActions(Object? raw) {
 
 /// What an answer's actions did: a line for each one taken ([done]), each
 /// step waiting for the person ([steps]), why any couldn't be taken
-/// ([refused]), and one [undo] for everything taken.
+/// ([refused]), the note [taskNoteAction] made ([made]), and one [undo] for
+/// everything taken.
 class KapyActionsDone {
   const KapyActionsDone({
     this.done = const [],
     this.steps = const [],
     this.refused = const [],
+    this.made,
     this.undo,
   });
 
   final List<String> done;
   final List<KapyStep> steps;
   final List<String> refused;
+  final ({Note note, KapyTaskMade? task})? made;
   final McpUndo? undo;
 
-  bool get isEmpty => done.isEmpty && steps.isEmpty && refused.isEmpty;
+  bool get isEmpty =>
+      done.isEmpty && steps.isEmpty && refused.isEmpty && made == null;
 }
+
+/// What [takeKapyActions] needs to make a note from what the person sent:
+/// their own words, the moment they asked, whether new notes are Markdown,
+/// and the files they attached, as a note holds them.
+typedef KapyAsked = ({
+  String question,
+  DateTime now,
+  bool markdownNote,
+  Future<List<NoteAttachmentRef>> Function() media,
+});
 
 /// Takes [actions] for Kapy AI, in order, through the same tools connected
 /// apps use, at their change level. Each is taken or refused on its own.
 /// Notes are named by title: only among [within] when it is set, the notes
 /// the person attached, and otherwise among every note they can see. Steps
 /// only the person takes are made ready, never taken. An action not
-/// [offered] is left out.
+/// [offered] is left out. One note is made from what the person sent, as
+/// [asked] says, and without [asked] none is.
 Future<KapyActionsDone> takeKapyActions(
   List<KapyAction> actions, {
   required McpLibrary library,
   required Set<String> offered,
   KapyHost? host,
   Set<String>? within,
+  KapyAsked? asked,
 }) async {
   final tools = McpTools(library);
   final done = <String>[];
   final steps = <KapyStep>[];
   final refused = <String>[];
   final undos = <McpUndo>[];
+  ({Note note, KapyTaskMade? task})? made;
   for (final action in actions.take(kapyActionsMax)) {
     if (!offered.contains(action.name)) continue;
     try {
+      if (action.name == taskNoteAction) {
+        if (asked == null) {
+          throw const McpRefusal('Kapy AI can’t make that note here.');
+        }
+        if (made != null) {
+          throw const McpRefusal('Kapy AI makes one note like this at a time.');
+        }
+        final note = await makeTaskNote(
+          library,
+          action.input,
+          question: asked.question,
+          now: asked.now,
+          media: await asked.media(),
+          markdownNote: asked.markdownNote,
+        );
+        made = (note: note.note, task: note.task);
+        undos.add(note.undo);
+        continue;
+      }
       switch (await _take(
         action,
         tools: tools,
@@ -348,6 +387,7 @@ Future<KapyActionsDone> takeKapyActions(
     done: done,
     steps: steps,
     refused: refused,
+    made: made,
     undo: McpLibrary.both(undos),
   );
 }

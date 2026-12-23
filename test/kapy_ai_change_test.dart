@@ -1,6 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kapy_notes/ai/ask_dates.dart';
 import 'package:kapy_notes/ai/kapy_actions.dart';
 import 'package:kapy_notes/ai/kapy_ai.dart';
+import 'package:kapy_notes/ai/task_note.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/ui/kapy_ai/kapy_ai_change.dart';
 import 'package:kapy_notes/ui/kapy_ai/kapy_ai_conversation.dart';
@@ -36,9 +38,11 @@ void main() {
           child: KapyAiChange(
             kapyAi: ai,
             message: _answer(act),
-            noteOf: (id) => id == 'packing'
-                ? (title: 'Kyoto packing', archived: false)
-                : null,
+            noteOf: (id) => switch (id) {
+              'packing' => (title: 'Kyoto packing', archived: false),
+              'rahul' => (title: 'Rahul Sharma, Acme Corp', archived: false),
+              _ => null,
+            },
             onOpenNote: opened.add,
             launch: (uri) async => launched.add(uri),
           ),
@@ -276,6 +280,88 @@ void main() {
     expect(find.textContaining('which may keep them'), findsOneWidget);
     expect(find.textContaining('Exa'), findsNothing);
     expect(find.textContaining('credits'), findsNothing);
+  });
+
+  testWidgets('a note made from what was sent names the note and its task, '
+      'each opening the note, with one Undo', (tester) async {
+    final act = KapyAct(
+      status: KapyActStatus.applied,
+      taskNoteId: 'rahul',
+      task: KapyTaskMade(
+        text: 'Call Rahul Sharma · 7 Dec 2027',
+        when: AskWhen(DateTime(2027, 12, 7), nextYear: true),
+      ),
+    );
+    ai.undoable.add('a1');
+    await pump(tester, act);
+    expect(
+      find.text('Made a new note: Rahul Sharma, Acme Corp', findRichText: true),
+      findsOneWidget,
+    );
+    expect(
+      find.text('Task: Call Rahul Sharma · 7 Dec 2027', findRichText: true),
+      findsOneWidget,
+    );
+    expect(
+      find.text('7 Dec has passed this year, so the task is for 7 Dec 2027.'),
+      findsOneWidget,
+    );
+    expect(
+      find.text(
+        'Reminders come with the Calendar update. For now the date is in '
+        'the task.',
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('Undo'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('kapy-ai-new-task-rahul')));
+    expect(ai.calls, ['markTask:a1']);
+    expect(opened, ['rahul']);
+    await tester.tap(find.byKey(const ValueKey('kapy-ai-new-note-rahul')));
+    expect(opened, ['rahul', 'rahul']);
+    await tester.tap(find.byKey(const ValueKey('kapy-ai-undo')));
+    expect(ai.calls, ['markTask:a1', 'undo:a1']);
+  });
+
+  test('the lines under a task say only what applies to its date', () {
+    expect(KapyAiChange.taskLines(null), isEmpty);
+    expect(
+      KapyAiChange.taskLines(const KapyTaskMade(text: 'Call Rahul')),
+      isEmpty,
+    );
+    expect(
+      KapyAiChange.taskLines(
+        const KapyTaskMade(text: 'Call Rahul', dateDropped: true),
+      ),
+      ['The date you gave has passed, so the task has no date.'],
+    );
+    expect(
+      KapyAiChange.taskLines(
+        KapyTaskMade(
+          text: 'Call Rahul · 24 Dec 2026',
+          when: AskWhen(DateTime(2026, 12, 24)),
+        ),
+      ),
+      [
+        'Reminders come with the Calendar update. For now the date is in '
+            'the task.',
+      ],
+    );
+  });
+
+  testWidgets('a task whose note has gone opens nothing', (tester) async {
+    await pump(
+      tester,
+      const KapyAct(
+        status: KapyActStatus.applied,
+        taskNoteId: 'gone',
+        task: KapyTaskMade(text: 'Call Rahul'),
+      ),
+    );
+    await tester.tap(find.byKey(const ValueKey('kapy-ai-new-task-gone')));
+    expect(opened, isEmpty);
+    expect(ai.calls, isEmpty);
   });
 
   testWidgets('a new note that has gone says so in one line', (tester) async {

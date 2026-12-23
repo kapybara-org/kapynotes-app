@@ -110,9 +110,11 @@ class KapyAiController extends KapyAi {
     McpLibrary? library,
     bool Function()? markdownNote,
     CalcEngine? Function()? calculator,
+    Future<List<NoteAttachmentRef>> Function(KapyMessage question)? attached,
   }) : _store = KapyAiStore(store),
        _attachments = attachments ?? KapyAttachmentStore(),
        _library = library,
+       _attached = attached ?? ((_) async => const []),
        _calculator = calculator,
        _markdownNote = markdownNote ?? (() => true),
        _book =
@@ -196,6 +198,11 @@ class KapyAiController extends KapyAi {
   /// them too.
   final CalcEngine? Function()? _calculator;
   final bool Function() _markdownNote;
+
+  /// The files attached to [question], as a note holds them, for a note
+  /// made from what the person sent.
+  final Future<List<NoteAttachmentRef>> Function(KapyMessage question)
+  _attached;
 
   /// A sandboxed macOS app's helper answered: Codex and Claude Code run
   /// through it.
@@ -1585,6 +1592,8 @@ class KapyAiController extends KapyAi {
           markdownNote: act.markdownNote,
           rewrites: using.kind != KapyModelKind.device,
           offered: {for (final action in act.actions) action.name},
+          asked: _now(),
+          media: () => _attached(question),
           within: attached
               ? {
                   for (final note in media.notes)
@@ -1771,6 +1780,12 @@ class KapyAiController extends KapyAi {
       offered: suggestion.offered,
       host: _host,
       within: suggestion.within,
+      asked: (
+        question: suggestion.question,
+        now: suggestion.asked,
+        markdownNote: suggestion.markdownNote,
+        media: suggestion.media,
+      ),
     ).then((taken) => _made(id, reply, outcome, taken));
   }
 
@@ -1805,6 +1820,8 @@ class KapyAiController extends KapyAi {
         tasks: applied?.counts.tasks ?? 0,
         noteId: applied?.written?.note.id,
         newNoteId: applied?.created?.id,
+        taskNoteId: taken.made?.note.id,
+        task: taken.made?.task,
         lines: applied?.lines ?? const [],
         sources: [...reply.sources],
         done: taken.done,
@@ -1902,6 +1919,20 @@ class KapyAiController extends KapyAi {
   @override
   String? get working => _working;
   String? _working;
+
+  @override
+  void markTask(KapyMessage answer) {
+    final id = answer.act?.taskNoteId;
+    final task = answer.act?.task;
+    final note = id == null ? null : _notes.byId(id);
+    if (task == null || note == null || note.isTrashed) return;
+    if (note.isHidden && !_hiddenOpen) return;
+    final at = note.body.indexOf(task.text);
+    if (at < 0) return;
+    ChangeWash.show(note.id, note.body, [
+      TextRange(start: at, end: at + task.text.length),
+    ]);
+  }
 
   @override
   bool canUndo(KapyMessage answer) =>
@@ -2581,6 +2612,8 @@ typedef _Suggestion = ({
   bool markdownNote,
   bool rewrites,
   Set<String> offered,
+  DateTime asked,
+  Future<List<NoteAttachmentRef>> Function() media,
   Set<String>? within,
 });
 
