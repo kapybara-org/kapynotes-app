@@ -1,7 +1,9 @@
 cmake_minimum_required(VERSION 3.14)
 project(startup_task_check LANGUAGES CXX)
 
-set(CMAKE_CXX_STANDARD 17)
+# C++/WinRT under C++17 pulls in the experimental coroutine header, which
+# MSVC now refuses; the app gets past it with the define in windows/CMakeLists.txt.
+set(CMAKE_CXX_STANDARD 20)
 add_executable(startup_task_check
   startup_task_check.cpp
   ../../../windows/runner/startup_task.cpp
