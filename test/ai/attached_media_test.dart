@@ -248,6 +248,12 @@ void main() {
         mime: 'audio/mpeg',
         durationMs: 60000,
       );
+      final unmeasured = await keep(
+        KapyAttachmentKind.audio,
+        'Unmeasured.m4a',
+        [10, 11, 12],
+        mime: 'audio/mp4',
+      );
 
       var media = await gather([short]);
       expect(cloud.heard, isEmpty);
@@ -260,12 +266,13 @@ void main() {
       reader.forget();
       device.heard.clear();
       cloudOn = true;
-      media = await gather([short, long, mp3]);
+      media = await gather([short, long, mp3, unmeasured]);
       expect(cloud.heard, ['kapy-ai-audio-${short.hash}']);
       expect(device.heard, [
         'kapy-ai-audio-${long.hash}',
         'kapy-ai-audio-${mp3.hash}',
-      ]);
+        'kapy-ai-audio-${unmeasured.hash}',
+      ], reason: 'a length not known could be any length');
       expect(media.notes.first.text, endsWith('Call Rahul on the 7th'));
       expect(media.notes.first.text, isNot(contains('after ten minutes')));
 

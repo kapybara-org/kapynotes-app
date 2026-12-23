@@ -1033,6 +1033,11 @@ abstract class KapyAi extends ChangeNotifier {
   /// may go.
   void letGo(KapyAttachment attachment) {}
 
+  /// An attachment a sent question carried, back in the composer to ask
+  /// again: its bytes stay while it waits there, whatever happens to the
+  /// chat.
+  void holdAgain(KapyAttachment attachment) {}
+
   /// The file holding [attachment]'s bytes, or null on a device that
   /// doesn't hold them, as on one the question synced to.
   Future<File?> attachmentFile(KapyAttachment attachment) async => null;

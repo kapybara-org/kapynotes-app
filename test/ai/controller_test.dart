@@ -779,6 +779,45 @@ void main() {
       expect(ai.current!.title, 'When is rent due?');
     });
 
+    test('the notes leave room for the files, so a request holds 12 notes '
+        'at most', () async {
+      store.data['kapyAi.v1'] = {'cloudLatestConsent': true};
+      final ai = await build(
+        billing: await billingOn(pro: true),
+        attachments: files,
+        notes: [
+          for (var i = 0; i < 20; i++)
+            noteJson('rent$i', 'Rent note $i\nrent is due on day $i'),
+        ],
+        media: NoteMediaReader(
+          blobs: files.blobs,
+          native: const _NoNative(),
+          cache: () async => Directory('${temp.path}/cache'),
+          attachments: files.blobs,
+        ),
+      );
+      final attached = <KapyAttachment>[];
+      for (var i = 0; i < KapyAttachment.perQuestion; i++) {
+        final path = '${temp.path}/Lease $i.txt';
+        await File(path).writeAsString('Lease $i: rent is due on the 5th.');
+        attached.add((await ai.attachFiles([XFile(path)])).attached.single);
+      }
+      await ai.ask('When is rent due?', attached: attached);
+      final titles = [
+        for (final note in lastBody()['notes']! as List)
+          (note as Map<String, Object?>)['title'] as String,
+      ];
+      expect(
+        titles.where((title) => title.startsWith('Attached: ')),
+        hasLength(KapyAttachment.perQuestion),
+      );
+      expect(titles.length, lessThanOrEqualTo(RetrievalBudget.cloud.notes));
+      expect(
+        titles.where((title) => title.startsWith('Rent note')),
+        isNotEmpty,
+      );
+    });
+
     test('files with no words ask what they are, and name the chat', () async {
       final ai = await withFiles();
       final file = await lease(ai);
@@ -828,12 +867,30 @@ void main() {
           XFile(draftPath),
         ])).attached.single;
         ai.deleteChat(ai.current!.id);
-        await settle();
+        for (var i = 0; i < 200; i++) {
+          if (await ai.attachmentFile(sentFile) == null) break;
+          await Future<void>.delayed(const Duration(milliseconds: 10));
+        }
         expect(await ai.attachmentFile(sentFile), isNull);
         expect(await ai.attachmentFile(draft), isNotNull);
         ai.letGo(draft);
         await ai.clearHistory();
         expect(await ai.attachmentFile(draft), isNull);
+      },
+    );
+
+    test(
+      'a file put back to ask again keeps its bytes when its chat goes',
+      () async {
+        final ai = await withFiles(pro: false);
+        final file = await lease(ai);
+        await ai.ask('When is rent due?', attached: [file]);
+        ai.holdAgain(file);
+        await ai.clearHistory();
+        expect(await ai.attachmentFile(file), isNotNull);
+        ai.letGo(file);
+        await ai.clearHistory();
+        expect(await ai.attachmentFile(file), isNull);
       },
     );
   });

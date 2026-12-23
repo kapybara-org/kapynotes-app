@@ -178,6 +178,35 @@ void main() {
     await tester.pumpAndSettle(const Duration(seconds: 5));
   }, variant: _mac);
 
+  testWidgets('files that arrive together still fill one question at most, '
+      'and those left over are let go', (tester) async {
+    final (ai, controller) = await _pump(tester);
+    final firstDrop = [
+      for (var i = 0; i < 5; i++) _file('a$i.txt', fill: '$i'),
+    ];
+    final secondDrop = [
+      for (var i = 5; i < 10; i++) _file('b$i.txt', fill: '$i'),
+    ];
+    ai.attachBatches
+      ..add(KapyAttachBatch(attached: firstDrop))
+      ..add(KapyAttachBatch(attached: secondDrop));
+    final context = tester.element(find.byKey(_field));
+    final draft = controller.attachments;
+    await Future.wait([
+      kapyAttachFiles(context, ai, draft, [XFile('/tmp/a')]),
+      kapyAttachFiles(context, ai, draft, [XFile('/tmp/b')]),
+    ]);
+    await tester.pump();
+    expect(draft.files, [...firstDrop, ...secondDrop.take(3)]);
+    expect(draft.room, 0);
+    expect(ai.letGoOf, secondDrop.skip(3).toList());
+    expect(
+      find.text('A question takes up to 8 files, so 2 were left out.'),
+      findsOneWidget,
+    );
+    await tester.pumpAndSettle(const Duration(seconds: 5));
+  }, variant: _mac);
+
   testWidgets('a paste attaches the clipboard\'s files or picture, and its '
       'words paste as words', (tester) async {
     final (ai, controller) = await _pump(tester);
@@ -245,6 +274,7 @@ void main() {
       findsOneWidget,
     );
     expect(ai.letGoOf, isEmpty);
+    expect(ai.heldAgain, [_lease]);
   }, variant: _mac);
 
   testWidgets('a file from another device says where it is', (tester) async {
