@@ -410,14 +410,16 @@ class _DictationButtonState extends State<DictationButton>
       );
     }
     return switch (state.status) {
-      LocalModelStatus.ready => const _Card(
+      LocalModelStatus.ready => _Card(
         'dictation-download-ready',
-        'Ready. Tap the mic and speak',
+        AppPlatform.hasPointer
+            ? 'Ready. Click the mic and speak'
+            : 'Ready. Tap the mic and speak',
         fades: true,
       ),
       LocalModelStatus.waitingForWifi => _Card(
         'dictation-download-wifi',
-        'The speech model downloads once you’re on Wi-Fi',
+        'The speech model downloads when you’re on Wi-Fi',
         actions: [('Hide', _dismiss)],
       ),
       LocalModelStatus.failed => _Card(
@@ -431,7 +433,7 @@ class _DictationButtonState extends State<DictationButton>
       _ => _Card(
         'dictation-download',
         'To type with your voice on $kapyThisDevice, download the speech '
-            'model once',
+            'model',
         detail: 'A one-time ${fileSize(model.bytes)} download',
         actions: [
           ('Download', () => unawaited(_download())),
@@ -463,10 +465,13 @@ class _DictationButtonState extends State<DictationButton>
           );
     final Widget face = switch (phase) {
       DictationPhase.working => const BusyPie(),
-      DictationPhase.listening || DictationPhase.starting => KapyIcon(
-        KapyIcons.stopRounded,
-        size: 14,
-        color: recording,
+      DictationPhase.listening || DictationPhase.starting => DecoratedBox(
+        key: const ValueKey('dictation-stop'),
+        decoration: BoxDecoration(
+          color: recording,
+          borderRadius: BorderRadius.circular(2),
+        ),
+        child: const SizedBox.square(dimension: 10),
       ),
       DictationPhase.idle => KapyIcon(
         KapyIcons.micRounded,

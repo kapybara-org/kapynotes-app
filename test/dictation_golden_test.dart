@@ -36,6 +36,16 @@ void main() {
     await temp.delete(recursive: true);
   });
 
+  /// Decodes the pictures on screen, so a shot never catches one undrawn.
+  Future<void> warm(WidgetTester tester) async {
+    await tester.runAsync(() async {
+      for (final element in find.byType(Image).evaluate()) {
+        await precacheImage((element.widget as Image).image, element);
+      }
+    });
+    await tester.pump();
+  }
+
   Future<void> tap(WidgetTester tester) async {
     await tester.runAsync(() async {
       await tester.tap(mic);
@@ -103,7 +113,7 @@ void main() {
           ),
         ),
       );
-      await tester.pump();
+      await warm(tester);
       return (dictation, microphone, device);
     }
 
@@ -191,6 +201,7 @@ void main() {
           ),
         ),
       );
+      await warm(tester);
       await tap(tester);
       await expectShot('phone_listening_$suffix');
     });

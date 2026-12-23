@@ -179,6 +179,7 @@ void main() {
         });
         await tester.pump();
         expect(dictation.phase, DictationPhase.listening);
+        expect(find.byKey(const ValueKey('dictation-stop')), findsOneWidget);
 
         live.phraseEvents.add(const LivePhrase(id: 0, heard: 'to call Rahul'));
         await tester.runAsync(pumpEventQueue);
@@ -262,8 +263,7 @@ void main() {
       await tester.pump();
       expect(
         find.text(
-          'To type with your voice on this Mac, download the speech model '
-          'once',
+          'To type with your voice on this Mac, download the speech model',
         ),
         findsOneWidget,
       );

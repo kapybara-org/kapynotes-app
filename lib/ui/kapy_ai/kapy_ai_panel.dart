@@ -1582,6 +1582,8 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
                                   focus: _fieldFocus,
                                 ),
                               ),
+                            if (widget.dictation != null)
+                              const SizedBox(width: 4),
                             _reach(
                               const EdgeInsets.all(8),
                               _ai.streamed != null
