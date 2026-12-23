@@ -2004,9 +2004,10 @@ void main() {
           .style
           ?.foregroundColor
           ?.resolve({});
-      Color warning() => Theme.of(
-        tester.element(find.byKey(const ValueKey('share-done'))),
-      ).colorScheme.error;
+      Color warning() => tester
+          .element(find.byKey(const ValueKey('share-done')))
+          .palette
+          .dangerText;
 
       for (final whole in [false, true]) {
         await open(tester, alice.notes.byId(ours.id)!, alice, whole: whole);

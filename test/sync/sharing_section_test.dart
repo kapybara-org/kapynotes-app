@@ -556,9 +556,10 @@ void main() {
     await pump(tester, sam);
     await tester.tap(find.byKey(person(priya)));
     await tester.pumpAndSettle();
-    final warning = Theme.of(
-      tester.element(find.byKey(const ValueKey('stop-sharing-with'))),
-    ).colorScheme.error;
+    final warning = tester
+        .element(find.byKey(const ValueKey('stop-sharing-with')))
+        .palette
+        .dangerText;
     Future<void> menuSays(Finder button, String item) async {
       await tester.tap(button);
       await tester.pumpAndSettle();
