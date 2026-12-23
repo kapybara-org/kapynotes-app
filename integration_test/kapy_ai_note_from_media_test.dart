@@ -7,13 +7,15 @@
 //   flutter drive --driver test_driver/integration_test.dart \
 //     --target integration_test/kapy_ai_note_from_media_test.dart -d linux
 //
-// It attaches a business card, asks, checks the card names the note and
+// It attaches a business card drawn by the test, asks, checks the card names the note and
 // its task, then opens the task and checks the note: the picture on top, the
 // task under it and the details below. Screenshots go to build/screenshots
 // for a person to look at.
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
+import 'dart:ui' as ui;
 
 import 'package:file_selector/file_selector.dart' show XFile;
 import 'package:flutter_test/flutter_test.dart';
@@ -152,9 +154,9 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('page-kapy-ai')));
     await wait(800);
 
-    final card = (await ai.attachFiles([
-      XFile('test/fixtures/kapy_ai_note/card.jpg'),
-    ])).attached.single;
+    final cardFile = File('${temp.path}/card.png')
+      ..writeAsBytesSync(await _businessCard());
+    final card = (await ai.attachFiles([XFile(cardFile.path)])).attached.single;
     final asking = ai.ask(
       'Remind me to call this client in two weeks',
       attached: [card],
@@ -200,4 +202,39 @@ void main() {
     await screenshot('kapy-ai-note-from-media-note');
     await wait(1000);
   });
+}
+
+/// A business card as a picture, drawn here so the test needs no file from
+/// the repository on a device.
+Future<Uint8List> _businessCard() async {
+  const size = ui.Size(700, 400);
+  final recorder = ui.PictureRecorder();
+  final canvas = ui.Canvas(recorder)
+    ..drawRect(
+      ui.Offset.zero & size,
+      ui.Paint()..color = const ui.Color(0xFFFFFFFF),
+    );
+  var top = 50.0;
+  for (final (text, fontSize) in [
+    ('Rahul Sharma', 40.0),
+    ('Sales Manager, Acme Corp', 24.0),
+    ('+91 98200 12345', 24.0),
+    ('rahul@acme.example', 24.0),
+  ]) {
+    final paragraph =
+        (ui.ParagraphBuilder(ui.ParagraphStyle(fontSize: fontSize))
+              ..pushStyle(ui.TextStyle(color: const ui.Color(0xFF1F2937)))
+              ..addText(text))
+            .build()
+          ..layout(const ui.ParagraphConstraints(width: 600));
+    canvas.drawParagraph(paragraph, ui.Offset(40, top));
+    top += paragraph.height + 24;
+  }
+  final image = await recorder.endRecording().toImage(
+    size.width.toInt(),
+    size.height.toInt(),
+  );
+  final png = await image.toByteData(format: ui.ImageByteFormat.png);
+  image.dispose();
+  return png!.buffer.asUint8List();
 }
