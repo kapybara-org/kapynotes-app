@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
   The Microsoft Store's package of Kapy Notes. build_msix.ps1 fills in the
-  {{…}} values: the identity from StoreIdentity.psd1 and the version from the
+  values in double braces: the identity from StoreIdentity.psd1 and the version from the
   workflow. The rest is the same in every build.
 -->
 <Package
