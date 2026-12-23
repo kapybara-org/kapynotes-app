@@ -8,6 +8,7 @@ import '../ai/kapy_memory.dart';
 import '../billing/billing.dart';
 import '../billing/note_limit.dart';
 import '../billing/plan_terms.dart';
+import '../core/platform.dart';
 import '../data/folders.dart';
 import '../data/note_days.dart';
 import '../data/local_store.dart';
@@ -38,6 +39,7 @@ import 'sync_api.dart';
 import 'sync_service.dart';
 import 'sync_state.dart';
 import 'sealed_box.dart';
+import 'sign_in/sign_in_flow.dart';
 import 'trust.dart';
 import 'vault.dart';
 
@@ -102,7 +104,9 @@ class Account extends ChangeNotifier {
     LinkTimings linkTimings = const LinkTimings(),
     LinkKdf linkKdf = const LinkKdf(),
     AccountRemoval? removal,
+    SignInFlows? signInFlows,
   }) : _auth = auth,
+       _flows = signInFlows,
        _removal = removal,
        _syncApiFor = syncApi,
        _keys = keys,
@@ -128,6 +132,10 @@ class Account extends ChangeNotifier {
 
   final AuthApi _auth;
   final SyncApi Function(String token) _syncApiFor;
+
+  /// Google's and Apple's own sign-ins on this device; null in a build or a
+  /// test with neither.
+  final SignInFlows? _flows;
 
   /// Builds the speech client for a token. Null when this build has no
   /// transcription in it — a test, or a server with none configured — in which
@@ -411,8 +419,212 @@ class Account extends ChangeNotifier {
   Future<bool> sendCode(String email) =>
       _reportable(() => _auth.sendCode(email));
 
-  Future<void> signInWithCode({required String email, required String code}) =>
-      _afterAuth(() => _auth.signInWithCode(email: email, code: code));
+  /// Signs in with an emailed code. When it's the code a Google or Apple
+  /// sign-in asked for first ([providerConfirm]), the provider is added to
+  /// the account once signed in; if that fails the session stays, and
+  /// [takeSignInNotice] says so.
+  Future<void> signInWithCode({
+    required String email,
+    required String code,
+  }) async {
+    final confirm = _confirm;
+    await _afterAuth(() => _auth.signInWithCode(email: email, code: code));
+    final token = _token;
+    if (confirm == null || token == null || _lastError != null) return;
+    _confirm = null;
+    if (confirm.email.toLowerCase() != email.trim().toLowerCase()) return;
+    final added = await _auth.linkProvider(token, ticket: confirm.ticket);
+    if (added is! MethodChanged && _token == token) {
+      _signInNotice =
+          '${confirm.provider.label} wasn’t added to your account. You can '
+          'add it in Settings, under Sign-in and security.';
+    }
+    if (_token == token) _methodsAnswer = null;
+    notifyListeners();
+  }
+
+  // ------------------------------------------------- Google and Apple
+
+  /// Which providers the server takes, as it last said. Asked for each time
+  /// a sign-in screen shows ([loadSignInProviders]).
+  SignInProviders? _providersOn;
+
+  /// Asks the server which providers it takes. When it can't be asked, the
+  /// last answer stands.
+  Future<void> loadSignInProviders() async {
+    if (_flows == null) return;
+    final answer = await _auth.providers();
+    if (answer == null) return;
+    final before = signInProviders;
+    _providersOn = answer;
+    if (!listEquals(before, signInProviders)) notifyListeners();
+  }
+
+  /// Whether a button for [provider] belongs on screen: the server takes it
+  /// and this build can run it here.
+  bool canSignInWith(SignInProvider provider) =>
+      (_providersOn?.has(provider) ?? false) &&
+      (_flows?.supports(provider) ?? false);
+
+  /// The providers to offer, in [providerOrder].
+  List<SignInProvider> get signInProviders => [
+    for (final provider in providerOrder)
+      if (canSignInWith(provider)) provider,
+  ];
+
+  /// The order Google and Apple show in: Apple first on Apple's own
+  /// devices, Google first elsewhere, always at the same size.
+  static List<SignInProvider> get providerOrder =>
+      AppPlatform.isIOS || AppPlatform.isMacOS
+      ? const [SignInProvider.apple, SignInProvider.google]
+      : const [SignInProvider.google, SignInProvider.apple];
+
+  /// A Google or Apple sign-in waiting on the emailed code; null otherwise.
+  ProviderConfirm? get providerConfirm => _confirm;
+  _PendingConfirm? _confirm;
+
+  /// Said once after a sign-in that worked: Google or Apple couldn't be
+  /// added. Taking it clears it.
+  String? takeSignInNotice() {
+    final notice = _signInNotice;
+    _signInNotice = null;
+    return notice;
+  }
+
+  String? _signInNotice;
+
+  /// Signs in with Google or Apple: their own sign-in here, then the
+  /// server. A new account goes on to its name and passphrase, and one this
+  /// device hasn't unlocked to the unlock step, exactly as after an emailed
+  /// code. When the address already has an account Google or Apple can't
+  /// speak for, the server emails the code, and the screen asks for it
+  /// ([ProviderSignIn.confirmEmail], [providerConfirm]).
+  Future<ProviderSignIn> signInWith(SignInProvider provider) async {
+    final flows = _flows;
+    if (flows == null) return ProviderSignIn.failed;
+    _lastError = null;
+    _confirm = null;
+    _signInNotice = null;
+    await flows.cancel();
+    notifyListeners();
+    final ran = await flows.run(provider);
+    final ProviderCredential credential;
+    switch (ran) {
+      case SignInFlowCredential(credential: final proof):
+        credential = proof;
+      case SignInFlowCancelled():
+        notifyListeners();
+        return ProviderSignIn.cancelled;
+      case SignInFlowFailed(:final problem):
+        _lastError = signInFlowProblemText(provider, problem);
+        notifyListeners();
+        return ProviderSignIn.failed;
+    }
+    final result = await _auth.signInWithProvider(credential);
+    switch (result) {
+      case AuthSignedIn(:final token, :final user):
+        await _signedIn(token, user);
+        return ProviderSignIn.signedIn;
+      case AuthConfirmEmail(:final email, :final ticket):
+        _confirm = _PendingConfirm(provider, email, ticket);
+        notifyListeners();
+        return ProviderSignIn.confirmEmail;
+      case AuthRejected(:final code):
+        if (code == 'provider-off') unawaited(loadSignInProviders());
+        _lastError = providerRefusalText(provider, code);
+      case AuthUnreachable(:final message):
+        _lastError = message;
+      default:
+        _lastError = providerRefusalText(provider, null);
+    }
+    notifyListeners();
+    return ProviderSignIn.failed;
+  }
+
+  /// Lets go of a Google or Apple sign-in waiting on the emailed code, when
+  /// the screen leaves the code for another way in.
+  void dropProviderConfirm() {
+    if (_confirm == null) return;
+    _confirm = null;
+    notifyListeners();
+  }
+
+  /// The ways into the account, as the server last said for this session.
+  /// Null until it has said.
+  List<SignInMethod>? get signInMethods =>
+      _methodsAnswer?.token == _token ? _methodsAnswer?.methods : null;
+  ({String token, List<SignInMethod> methods})? _methodsAnswer;
+
+  /// Asks the server for the ways in, and which providers it takes. When
+  /// it can't be asked, the last answer stands.
+  Future<void> loadSignInMethods() async {
+    final token = _token;
+    if (token == null) return;
+    unawaited(loadSignInProviders());
+    final methods = await _auth.signInMethods(token);
+    if (methods == null || _token != token) return;
+    _methodsAnswer = (token: token, methods: methods);
+    notifyListeners();
+  }
+
+  /// Adds Google or Apple to the signed-in account: their sign-in here,
+  /// then the server.
+  Future<WayChange> linkProvider(SignInProvider provider) async {
+    final flows = _flows;
+    final token = _token;
+    if (flows == null || token == null) {
+      return WayChange.failed(providerRefusalText(provider, null));
+    }
+    await flows.cancel();
+    final ran = await flows.run(provider);
+    final ProviderCredential credential;
+    switch (ran) {
+      case SignInFlowCredential(credential: final proof):
+        credential = proof;
+      case SignInFlowCancelled():
+        return const WayChange.cancelled();
+      case SignInFlowFailed(:final problem):
+        return WayChange.failed(signInFlowProblemText(provider, problem));
+    }
+    if (_token != token) return const WayChange.cancelled();
+    return _changed(
+      provider,
+      token,
+      await _auth.linkProvider(token, credential: credential),
+    );
+  }
+
+  /// Takes Google or Apple off the account. Refused while it's the last way
+  /// in that still works.
+  Future<WayChange> unlinkProvider(SignInProvider provider) async {
+    final token = _token;
+    if (token == null) return WayChange.failed(providerRefusalText(provider, null));
+    return _changed(
+      provider,
+      token,
+      await _auth.unlinkProvider(token, provider),
+    );
+  }
+
+  Future<WayChange> _changed(
+    SignInProvider provider,
+    String token,
+    MethodChange change,
+  ) async {
+    switch (change) {
+      case MethodChanged():
+        await loadSignInMethods();
+        return const WayChange.done();
+      case MethodRefused(:final code, :final status):
+        if (status == 401) unawaited(_confirmSession());
+        if (code == 'provider-off') unawaited(loadSignInProviders());
+        return WayChange.failed(providerRefusalText(provider, code));
+      case MethodUnreachable():
+        return const WayChange.failed(
+          'Couldn’t reach Kapy cloud. Try again when you’re online.',
+        );
+    }
+  }
 
   Future<bool> requestPasswordReset(String email) =>
       _reportable(() => _auth.requestPasswordReset(email));
@@ -527,6 +739,9 @@ class Account extends ChangeNotifier {
         // Not reachable: resetting goes through [resetPassword], which never
         // expects a session. Named rather than defaulted so that adding a
         // result here has to be thought about.
+        _moveTo(AccountState.signedOut);
+      case AuthConfirmEmail():
+        // Only a Google or Apple sign-in answers this, through [signInWith].
         _moveTo(AccountState.signedOut);
       case AuthProfileUpdated():
         _moveTo(AccountState.signedOut);
@@ -1182,6 +1397,7 @@ class Account extends ChangeNotifier {
     _token = null;
     _user = null;
     _signedOutReason = null;
+    _confirm = null;
     _forgetAccountData();
     await _keys.clear();
     if (token != null) await _auth.signOut(token);
@@ -1976,6 +2192,82 @@ class RecoveryKey {
   String get formatted => formatRecoveryKey(bytes);
 
   static Uint8List? parse(String typed) => parseRecoveryKey(typed);
+}
+
+/// How a Google or Apple sign-in went, for the screen that started it.
+enum ProviderSignIn {
+  signedIn,
+
+  /// The emailed code comes first: see [Account.providerConfirm].
+  confirmEmail,
+
+  /// Closed or nothing chosen. Nothing to say.
+  cancelled,
+
+  /// [Account.lastError] says why.
+  failed,
+}
+
+/// A Google or Apple sign-in waiting on the emailed code to [email].
+class ProviderConfirm {
+  const ProviderConfirm(this.provider, this.email);
+  final SignInProvider provider;
+  final String email;
+}
+
+class _PendingConfirm extends ProviderConfirm {
+  const _PendingConfirm(super.provider, super.email, this.ticket);
+  final String ticket;
+}
+
+/// How adding or removing Google or Apple went: done, closed without
+/// choosing, or the sentence that says why not.
+class WayChange {
+  const WayChange.done() : problem = null, cancelled = false;
+  const WayChange.cancelled() : problem = null, cancelled = true;
+  const WayChange.failed(String this.problem) : cancelled = false;
+
+  final String? problem;
+  final bool cancelled;
+
+  bool get done => problem == null && !cancelled;
+}
+
+/// A Google or Apple sign-in on this device that stopped short, in words.
+String signInFlowProblemText(
+  SignInProvider provider,
+  SignInFlowProblem problem,
+) => switch (problem) {
+  SignInFlowProblem.offline =>
+    'Couldn’t reach ${provider.label}. Check your connection and try again.',
+  SignInFlowProblem.timedOut =>
+    'Nothing came back from ${provider.label}. Try again.',
+  SignInFlowProblem.failed =>
+    'Signing in with ${provider.label} didn’t work. Try again.',
+};
+
+/// The server's refusal of a Google or Apple sign-in, link or removal, in
+/// words.
+String providerRefusalText(SignInProvider provider, String? code) {
+  final name = provider.label;
+  return switch (code) {
+    'provider-off' => 'Signing in with $name isn’t available right now.',
+    'invalid-token' => '$name couldn’t confirm it’s you. Try again.',
+    'email-unverified' =>
+      'Your $name account’s email address isn’t confirmed yet. Confirm it '
+          'with $name, then try again.',
+    'linked-elsewhere' =>
+      'That $name account already signs in to a different Kapy Notes '
+          'account.',
+    'already-linked' =>
+      'This account already has a $name account. Remove it first.',
+    'ticket-invalid' =>
+      'That took too long. Continue with $name again to add it.',
+    'last-way-in' =>
+      '$name can’t be removed: it’s the only way into this account that '
+          'still works. Add a password first.',
+    _ => 'Signing in with $name didn’t work. Try again.',
+  };
 }
 
 /// Why an emailed code did not come, or did not work.

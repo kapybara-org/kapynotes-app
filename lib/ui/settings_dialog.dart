@@ -50,6 +50,7 @@ import 'account/encryption_pane.dart';
 import 'account/password_row.dart';
 import 'account/add_ons_group.dart';
 import 'account/plan_group.dart';
+import 'account/sign_in_ways.dart';
 import 'account/sign_out_others_row.dart';
 import 'account/sync_pane.dart';
 import 'app_logo.dart';

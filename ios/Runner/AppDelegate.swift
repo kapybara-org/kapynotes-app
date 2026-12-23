@@ -19,6 +19,8 @@ import UIKit
   private var storeUpdateChannel: FlutterMethodChannel?
   private var permissionsChannel: FlutterMethodChannel?
   private var screenCaptureChannel: FlutterMethodChannel?
+  private var webAuthSessionChannel: FlutterMethodChannel?
+  private var appleSignInChannel: FlutterMethodChannel?
 
   override func application(
     _ application: UIApplication,
@@ -76,6 +78,12 @@ import UIKit
       with: engineBridge.applicationRegistrar.messenger()
     )
     screenCaptureChannel = ScreenCapture.register(
+      with: engineBridge.applicationRegistrar.messenger()
+    )
+    webAuthSessionChannel = WebAuthSession.register(
+      with: engineBridge.applicationRegistrar.messenger()
+    )
+    appleSignInChannel = AppleSignIn.register(
       with: engineBridge.applicationRegistrar.messenger()
     )
     RecordingActivity.shared.register(with: engineBridge.applicationRegistrar.messenger())

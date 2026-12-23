@@ -1,7 +1,7 @@
 part of '../settings_dialog.dart';
 
-/// Account & sync's page one level in: password, passphrase, recovery key
-/// and signing out other devices.
+/// Account & sync's page one level in: the ways to sign in, password,
+/// passphrase, recovery key and signing out other devices.
 const _securityPage = 'security';
 
 extension _AccountSection on _SettingsDialogState {
@@ -55,6 +55,29 @@ extension _AccountSection on _SettingsDialogState {
     }
     final readsAnytime = McpScope.maybeOf(context)?.readsAnytime ?? false;
     return [
+      _Group('Ways to sign in', [
+        _Setting(
+          'email-code-row',
+          'Email code',
+          about: 'A code we email you, always a way in',
+          keywords: const ['sign in', 'log in', 'one-time code', 'email'],
+          row: EmailCodeRow(account: account),
+        ),
+        for (final provider in providerWays(account))
+          _Setting(
+            '${provider.name}-way-row',
+            provider.label,
+            about: 'Sign in with your ${provider.label} account',
+            keywords: [
+              'sign in with ${provider.label}',
+              'continue with ${provider.label}',
+              'add ${provider.label}',
+              'remove ${provider.label}',
+              'log in',
+            ],
+            row: ProviderWayRow(account: account, provider: provider),
+          ),
+      ]),
       _Group(null, [
         _Setting(
           'password-row',
@@ -223,7 +246,15 @@ extension _AccountSection on _SettingsDialogState {
         entry(
           'Sign-in and security',
           target: 'sign-in-security',
-          keywords: ['security', 'password', 'passphrase', 'recovery key'],
+          keywords: [
+            'security',
+            'password',
+            'passphrase',
+            'recovery key',
+            'google',
+            'apple',
+            'ways to sign in',
+          ],
         ),
         if (plan != null)
           entry(

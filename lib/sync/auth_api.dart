@@ -48,6 +48,177 @@ class AccountUser {
       name.trim().isEmpty || name.trim().toLowerCase() == email.toLowerCase();
 }
 
+/// A provider a person can sign in with instead of an emailed code. Its
+/// [label] is the only name for it a person ever sees.
+enum SignInProvider {
+  google('Google'),
+  apple('Apple');
+
+  const SignInProvider(this.label);
+  final String label;
+
+  static SignInProvider? named(Object? name) => switch (name) {
+    'google' => google,
+    'apple' => apple,
+    _ => null,
+  };
+}
+
+/// Which providers the server takes right now (`GET /sign-in/providers`).
+/// A server from before them takes neither.
+class SignInProviders {
+  const SignInProviders({this.google = false, this.apple = false});
+
+  static const none = SignInProviders();
+
+  final bool google;
+  final bool apple;
+
+  bool has(SignInProvider provider) => switch (provider) {
+    SignInProvider.google => google,
+    SignInProvider.apple => apple,
+  };
+}
+
+/// One proof from a provider, as the contract's `ProviderCredential`:
+/// its token straight from its own sign-in, or the handoff the server made
+/// when the provider's answer came back to it in a browser. [nonce] is the
+/// raw one the provider saw only the hash of.
+class ProviderCredential {
+  const ProviderCredential({
+    required this.provider,
+    required this.nonce,
+    this.idToken,
+    this.handoff,
+    this.authorizationCode,
+    this.name,
+  }) : assert((idToken == null) != (handoff == null));
+
+  final SignInProvider provider;
+  final String nonce;
+  final String? idToken;
+  final String? handoff;
+
+  /// Apple's code from the iPhone's own sign-in, which the server swaps for
+  /// what it needs to let go of the link later.
+  final String? authorizationCode;
+
+  /// The name Apple's own sign-in gave, which it gives only the first time.
+  final String? name;
+
+  Map<String, Object?> toJson() => {
+    'provider': provider.name,
+    'nonce': nonce,
+    'idToken': ?idToken,
+    'handoff': ?handoff,
+    'authorizationCode': ?authorizationCode,
+    if (name case final name? when name.trim().isNotEmpty) 'name': name.trim(),
+  };
+
+  @override
+  String toString() => 'ProviderCredential(${provider.name})';
+}
+
+/// What each way into an account is.
+enum SignInMethodKind { code, password, google, apple }
+
+/// One way into the account, as `GET /account/sign-in-methods` lists them.
+class SignInMethod {
+  const SignInMethod({
+    required this.kind,
+    this.email,
+    this.reachable = true,
+    this.privateEmail = false,
+    this.removable = false,
+  });
+
+  final SignInMethodKind kind;
+
+  /// The account's address for the emailed code; the address Google or
+  /// Apple gave for theirs, which may differ from the account's.
+  final String? email;
+
+  /// False only for an Apple hidden address whose forwarding is off.
+  final bool reachable;
+
+  /// Apple's hide-my-email address.
+  final bool privateEmail;
+
+  /// Whether removing it now is allowed: false when it's the last way in
+  /// that works.
+  final bool removable;
+
+  SignInProvider? get provider => switch (kind) {
+    SignInMethodKind.google => SignInProvider.google,
+    SignInMethodKind.apple => SignInProvider.apple,
+    _ => null,
+  };
+
+  static SignInMethod? fromJson(Object? raw) {
+    if (raw is! Map) return null;
+    final email = raw['email'] is String ? raw['email'] as String : null;
+    return switch (raw['kind']) {
+      'code' => SignInMethod(
+        kind: SignInMethodKind.code,
+        email: email,
+        reachable: raw['reachable'] != false,
+      ),
+      'password' => const SignInMethod(kind: SignInMethodKind.password),
+      'google' || 'apple' => SignInMethod(
+        kind: raw['kind'] == 'google'
+            ? SignInMethodKind.google
+            : SignInMethodKind.apple,
+        email: email,
+        privateEmail: raw['privateEmail'] == true,
+        removable: raw['removable'] == true,
+      ),
+      _ => null,
+    };
+  }
+}
+
+/// The refusals the sign-in routes answer with (the contract's
+/// `SIGN_IN_ERRORS`).
+const Set<String> signInErrorCodes = {
+  'provider-off',
+  'invalid-token',
+  'email-unverified',
+  'linked-elsewhere',
+  'already-linked',
+  'ticket-invalid',
+  'last-way-in',
+};
+
+/// A refusal's code: Better Auth's routes give it in `code`, the account
+/// routes in `error`. Only [signInErrorCodes] are read from `error`, which
+/// otherwise holds words.
+String? refusalCode(Map<Object?, Object?> body) {
+  final code = body['code'];
+  if (code is String && code.isNotEmpty) return code;
+  final error = body['error'];
+  return error is String && signInErrorCodes.contains(error) ? error : null;
+}
+
+/// How adding or removing a way in went.
+sealed class MethodChange {
+  const MethodChange();
+}
+
+class MethodChanged extends MethodChange {
+  const MethodChanged();
+}
+
+/// The server said no; [code] is one of [signInErrorCodes] when it said why.
+class MethodRefused extends MethodChange {
+  const MethodRefused({this.code, this.status});
+  final String? code;
+  final int? status;
+}
+
+class MethodUnreachable extends MethodChange {
+  const MethodUnreachable();
+}
+
 /// The outcome of trying to sign in or sign up.
 ///
 /// Modelled as separate cases rather than an exception because three of them
@@ -76,6 +247,19 @@ class AuthNeedsVerification extends AuthResult {
 class AuthCodeSent extends AuthResult {
   const AuthCodeSent(this.email);
   final String email;
+}
+
+/// Google or Apple vouched for an address that already has an account, and
+/// isn't that address's own provider, so the emailed code comes first: it is
+/// already on its way to [email]. Signing in with it, then linking with
+/// [ticket], adds the provider to the account.
+class AuthConfirmEmail extends AuthResult {
+  const AuthConfirmEmail(this.email, this.ticket);
+  final String email;
+  final String ticket;
+
+  @override
+  String toString() => 'AuthConfirmEmail(…)';
 }
 
 /// The password was changed. There is no session yet: signing in with the new
@@ -234,6 +418,27 @@ abstract class AuthApi {
   /// the removal and will finish it on its own. False when it should be
   /// tried again later.
   Future<bool> acknowledgeRemoval(String token);
+
+  /// Which providers the server takes. Null when it couldn't be asked.
+  Future<SignInProviders?> providers();
+
+  /// Signs in with a provider's proof: a session, as an emailed code gives
+  /// one, or [AuthConfirmEmail] when the code has to come first.
+  Future<AuthResult> signInWithProvider(ProviderCredential credential);
+
+  /// The ways into the signed-in account. Null when it couldn't be asked.
+  Future<List<SignInMethod>?> signInMethods(String token);
+
+  /// Adds Google or Apple to the signed-in account, with its proof or with
+  /// the ticket a confirmed sign-in left. Exactly one of the two.
+  Future<MethodChange> linkProvider(
+    String token, {
+    ProviderCredential? credential,
+    String? ticket,
+  });
+
+  /// Takes Google or Apple off the signed-in account.
+  Future<MethodChange> unlinkProvider(String token, SignInProvider provider);
 }
 
 class HttpAuthApi implements AuthApi {
@@ -498,6 +703,135 @@ class HttpAuthApi implements AuthApi {
     }
   }
 
+  @override
+  Future<SignInProviders?> providers() async {
+    final http.Response response;
+    try {
+      response = await _client
+          .get(
+            _baseUrl.resolve('sign-in/providers'),
+            headers: const {'accept': 'application/json'},
+          )
+          .timeout(timeout);
+    } catch (_) {
+      return null;
+    }
+    // A server from before Google and Apple has no such route.
+    if (response.statusCode == 404) return SignInProviders.none;
+    if (response.statusCode != 200) return null;
+    try {
+      final body = jsonDecode(response.body);
+      if (body is! Map) return null;
+      return SignInProviders(
+        google: body['google'] == true,
+        apple: body['apple'] == true,
+      );
+    } on FormatException {
+      return null;
+    }
+  }
+
+  @override
+  Future<AuthResult> signInWithProvider(ProviderCredential credential) async {
+    final response = await _post(
+      'api/auth/sign-in/provider',
+      credential.toJson(),
+    );
+    if (response is _Failure) return response.result;
+    final body = (response as _Success).body;
+    if (body['confirm'] case {'email': final String email, 'ticket': final String ticket}) {
+      return AuthConfirmEmail(email, ticket);
+    }
+    final user = AccountUser.fromJson(body['user']);
+    final token = body['token'];
+    if (user == null || token is! String || token.isEmpty) {
+      return const AuthRejected('The server sent no account.');
+    }
+    return AuthSignedIn(token, user);
+  }
+
+  @override
+  Future<List<SignInMethod>?> signInMethods(String token) async {
+    try {
+      final response = await _client
+          .get(
+            _baseUrl.resolve('account/sign-in-methods'),
+            headers: {
+              'authorization': 'Bearer $token',
+              'accept': 'application/json',
+            },
+          )
+          .timeout(timeout);
+      if (response.statusCode != 200) return null;
+      final body = jsonDecode(response.body);
+      if (body is! Map || body['methods'] is! List) return null;
+      return [
+        for (final raw in body['methods'] as List)
+          ?SignInMethod.fromJson(raw),
+      ];
+    } catch (_) {
+      return null;
+    }
+  }
+
+  @override
+  Future<MethodChange> linkProvider(
+    String token, {
+    ProviderCredential? credential,
+    String? ticket,
+  }) {
+    assert((credential == null) != (ticket == null));
+    return _changeMethod(
+      'POST',
+      'account/sign-in-methods',
+      token,
+      credential?.toJson() ?? {'ticket': ticket},
+    );
+  }
+
+  @override
+  Future<MethodChange> unlinkProvider(String token, SignInProvider provider) =>
+      _changeMethod(
+        'DELETE',
+        'account/sign-in-methods/${provider.name}',
+        token,
+        null,
+      );
+
+  Future<MethodChange> _changeMethod(
+    String method,
+    String path,
+    String token,
+    Map<String, Object?>? payload,
+  ) async {
+    final http.Response response;
+    try {
+      final request = http.Request(method, _baseUrl.resolve(path))
+        ..headers.addAll({
+          'authorization': 'Bearer $token',
+          'accept': 'application/json',
+          if (payload != null) 'content-type': 'application/json',
+        });
+      if (payload != null) request.body = jsonEncode(payload);
+      response = await http.Response.fromStream(
+        await _client.send(request).timeout(timeout),
+      ).timeout(timeout);
+    } catch (_) {
+      return const MethodUnreachable();
+    }
+    final status = response.statusCode;
+    if (status >= 200 && status < 300) return const MethodChanged();
+    if (status == 429 || status >= 500) return const MethodUnreachable();
+    Map<Object?, Object?> body = const {};
+    try {
+      final decoded = jsonDecode(response.body);
+      if (decoded is Map) body = decoded;
+    } on FormatException {
+      // A page that isn't the server's: no reason to read.
+    }
+    return MethodRefused(code: refusalCode(body), status: status);
+  }
+
   /// Sign-in and sign-up differ only in the path: both answer with a session
   /// or with a reason there is not one.
   Future<AuthResult> _authenticate(
@@ -571,8 +905,16 @@ class HttpAuthApi implements AuthApi {
   /// written for a person, and second-guessing it tends to lose the detail
   /// that would have helped.
   AuthResult _rejection(int status, Map<String, Object?> body) {
-    final code = body['code'] is String ? body['code'] as String : null;
+    final code = refusalCode(body);
     final message = body['message'];
+    if (code != null && signInErrorCodes.contains(code)) {
+      // Google's or Apple's answer, which the caller words itself.
+      return AuthRejected(
+        'That did not work.',
+        status: status,
+        code: code,
+      );
+    }
     if (status == 403 || (code != null && code.contains('VERIFIED'))) {
       return AuthRejected(
         'Confirm your email address first. Check your inbox.',

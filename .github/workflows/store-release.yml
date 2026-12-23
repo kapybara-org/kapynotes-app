@@ -60,9 +60,10 @@
 # numbers come from the same sequence as releases: the calendar betas take 100
 # and up, 1.35.x stays below 100, and 1.36.0 itself goes above the last beta.
 #
-# The calendar's sign-in client IDs come from the repository secrets
+# The sign-in and calendar client IDs come from the repository secrets
 # KAPYNOTES_GOOGLE_IOS_CLIENT_ID and KAPYNOTES_MICROSOFT_CLIENT_ID (iOS) and
-# KAPYNOTES_MICROSOFT_CLIENT_ID (Android); see calendar_defines in release.sh.
+# KAPYNOTES_GOOGLE_WEB_CLIENT_ID and KAPYNOTES_MICROSOFT_CLIENT_ID (Android);
+# see calendar_defines in release.sh.
 #
 # The notes files hold the text users see: What's New for the App Store (up to
 # 4000 characters) and the Play release notes (up to 500). Both are paths
@@ -531,6 +532,7 @@ jobs:
       - name: Build the app bundle
         if: ${{ !inputs.android_promote_only }}
         env:
+          KAPYNOTES_GOOGLE_WEB_CLIENT_ID: ${{ secrets.KAPYNOTES_GOOGLE_WEB_CLIENT_ID }}
           KAPYNOTES_MICROSOFT_CLIENT_ID: ${{ secrets.KAPYNOTES_MICROSOFT_CLIENT_ID }}
         run: |
           set -euo pipefail
