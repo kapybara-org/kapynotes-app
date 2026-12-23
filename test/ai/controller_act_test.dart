@@ -531,6 +531,31 @@ void main() {
       expect(KapyAct.fromJson(jsonDecode(jsonEncode(act.toJson()))), act);
     });
 
+    test(
+      'a plain new note the model wrote still gets the files on top',
+      () async {
+        final ai = await withFiles();
+        act = {
+          'reply': 'Made a note of the invoice.',
+          'changes': <Object?>[],
+          'newNote': {'title': 'Acme invoice', 'body': 'Invoice 1042'},
+          'actions': <Object?>[],
+        };
+        await ask(ai, 'Make a note of this', attached: [await invoice(ai)]);
+        final made = answerOf(ai).act!;
+        expect(made.newNoteId, isNull);
+        expect(made.task, isNull);
+        final note = notes.byId(made.taskNoteId!)!;
+        expect(
+          note.body,
+          'Acme invoice\n${NoteAttachmentRef.placeholder}\nInvoice 1042',
+        );
+        expect(note.attachments.single, isA<NoteFileRef>());
+        ai.undo(answerOf(ai));
+        expect(notes.byId(note.id)!.isTrashed, isTrue);
+      },
+    );
+
     test('the device’s model says it can’t put the files in a note', () async {
       final ai = await withFiles(cloud: false);
       device.reply = jsonEncode({

@@ -42,7 +42,6 @@ import 'kapy_memory.dart';
 import 'local_tools.dart';
 import 'media_native.dart';
 import 'memory_words.dart';
-import 'task_note_media.dart';
 import 'kapy_actions.dart';
 import 'kapy_facts.dart';
 import 'note_actions.dart';
@@ -52,6 +51,8 @@ import 'period_scope.dart';
 import 'recording_context.dart';
 import 'recording_translation.dart';
 import 'retrieval.dart';
+import 'task_note.dart';
+import 'task_note_media.dart';
 import 'tool_helper.dart';
 
 /// Kapy AI's engine: chats, models, accounts, and the answer to each
@@ -1585,14 +1586,22 @@ class KapyAiController extends KapyAi {
       said = reply.reply;
       if (reply.doesSomething) {
         final attached = chip != null || question.mentions.isNotEmpty;
+        final offered = {for (final action in act.actions) action.name};
         final made = await _make(id, (
-          reply: reply,
+          reply: question.attached.isEmpty || !offered.contains(taskNoteAction)
+              ? reply
+              : withFilesOnTop(
+                  reply,
+                  question: question.text,
+                  targetId: chip?.id,
+                ),
           question: question.text,
           targetId: chip?.id,
           markdownNote: act.markdownNote,
           rewrites: using.kind != KapyModelKind.device,
-          offered: {for (final action in act.actions) action.name},
+          offered: offered,
           asked: _now(),
+          files: [for (final file in question.attached) file.name],
           media: () => noteMediaOf(
             question.attached,
             from: _attachments.blobs,
@@ -1789,6 +1798,7 @@ class KapyAiController extends KapyAi {
         question: suggestion.question,
         now: suggestion.asked,
         markdownNote: suggestion.markdownNote,
+        files: suggestion.files,
         media: suggestion.media,
       ),
     ).then((taken) => _made(id, reply, outcome, taken));
@@ -2624,6 +2634,7 @@ typedef _Suggestion = ({
   bool rewrites,
   Set<String> offered,
   DateTime asked,
+  List<String> files,
   Future<List<NoteAttachmentRef>> Function() media,
   Set<String>? within,
 });

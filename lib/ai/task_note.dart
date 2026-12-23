@@ -1,5 +1,6 @@
 import '../data/note.dart';
 import '../data/note_attachment.dart';
+import '../data/note_format.dart';
 import '../mcp/mcp_library.dart';
 import 'ask_dates.dart';
 import 'note_actions.dart';
@@ -21,7 +22,7 @@ const String taskNoteAbout =
     '"value": string}]}. In "details" put only what the attached files or '
     'the question show, such as a name, a company, a phone number, an email, '
     'an address and what it is about, each copied exactly; leave out '
-    'anything not there, and never guess one. Use this instead of "newNote" '
+    'anything not there and the files\' own names, and never guess one. Use this instead of "newNote" '
     'when the person attached files or asks to be reminded.';
 
 /// The most details a note from [taskNoteAction] lists.
@@ -147,14 +148,15 @@ final _phone = RegExp(
 final _email = RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$');
 
 /// The details a model listed, as lines for the note: "Label: value", only
-/// one that reads as what its label says, and at most [taskNoteDetailsMax].
-List<String> _detailLines(Object? raw) {
+/// one that reads as what its label says, never the name of one of [files],
+/// which are in the note already, and at most [taskNoteDetailsMax].
+List<String> _detailLines(Object? raw, {required List<String> files}) {
   if (raw is! List) return const [];
   final lines = <String>[];
   for (final item in raw) {
     if (item is! Map) continue;
     final value = _line(item['value'], taskNoteValueMax);
-    if (value == null) continue;
+    if (value == null || files.contains(value)) continue;
     final label = _line(item['label'], taskNoteLabelMax) ?? '';
     if (_emailLabel.hasMatch(label) && !_email.hasMatch(value)) continue;
     if (!_emailLabel.hasMatch(label) &&
@@ -207,9 +209,13 @@ List<String> _detailLines(Object? raw) {
   );
 }
 
+/// A task's box at the start of a line, Markdown's or the app's own.
+final _box = RegExp(r'^([ \t]*)(?:[-*+] \[[ xX]\]|[☐☑]) ', multiLine: true);
+
 /// Makes the note [input], a [taskNoteAction]'s input, asks for: titled,
 /// with [media] at its top, then the task when [question] asks for one, its
-/// date in its words, then the details. [now] is when the person asked;
+/// date in its words, then the details, then any "body" written as a new
+/// note's is, its tasks only list lines unless [question] asks for tasks. [now] is when the person asked;
 /// [markdownNote] whether new notes are written in Markdown, which decides
 /// the task's box. Refused with a sentence the person can read.
 Future<TaskNoteMade> makeTaskNote(
@@ -219,6 +225,7 @@ Future<TaskNoteMade> makeTaskNote(
   required DateTime now,
   required List<NoteAttachmentRef> media,
   required bool markdownNote,
+  List<String> files = const [],
 }) async {
   final words = asksForTask(question)
       ? _line(
@@ -242,17 +249,76 @@ Future<TaskNoteMade> makeTaskNote(
           when: at,
           dateDropped: read.dropped,
         );
-  final body = [
+  final lead = [
     if (task != null) '${markdownNote ? '- [ ] ' : '☐ '}${task.text}',
-    ..._detailLines(input['details']),
+    ..._detailLines(input['details'], files: files),
   ].join('\n');
+  final written = switch (input['body']) {
+    final String text => noteTextOf(
+      keepLinks(
+        asksForTask(question)
+            ? text
+            : text.replaceAllMapped(_box, (box) => '${box[1]}- '),
+        linksIn(question),
+      ),
+      markdownNote: markdownNote,
+    ),
+    _ => null,
+  };
+  if (written != null && written.text.length > ActLimits.newNote) {
+    throw const McpRefusal('That note would be too long.');
+  }
+  final text = written?.text.trim() ?? '';
+  final body = [lead, text].where((part) => part.isNotEmpty).join('\n');
   if (body.isEmpty && media.isEmpty) {
     throw const McpRefusal('There was nothing to put in the note.');
   }
+  final from = body.length - text.length;
+  final offset = from - (written?.text.indexOf(text) ?? 0);
   final note = await library.createWithMedia(
     title: title,
     media: media,
     body: body,
+    formats: [
+      if (text.isNotEmpty)
+        for (final range in written!.formats)
+          if (range.end + offset > from && range.start + offset < body.length)
+            NoteFormatRange(
+              start: (range.start + offset).clamp(from, body.length),
+              end: (range.end + offset).clamp(from, body.length),
+              format: range.format,
+            ),
+    ],
   );
   return (note: note, task: task, undo: library.createdUndo(note));
+}
+
+/// [reply] with the new note it writes made as [taskNoteAction]'s note
+/// instead, so the files the person attached go at its top whichever way
+/// the model wrote it. Left as it is when it makes that note already, or
+/// when [applyActReply] would hold the new note back to ask first.
+ActReply withFilesOnTop(
+  ActReply reply, {
+  required String question,
+  required String? targetId,
+}) {
+  final newNote = reply.newNote;
+  if (newNote == null ||
+      reply.actions.any((action) => action.name == taskNoteAction) ||
+      !asksForChange(question) ||
+      (targetId != null && !asksForNote(question))) {
+    return reply;
+  }
+  return ActReply(
+    reply: reply.reply,
+    changes: reply.changes,
+    sources: reply.sources,
+    actions: [
+      (
+        name: taskNoteAction,
+        input: {'title': newNote.title, 'task': null, 'body': newNote.body},
+      ),
+      ...reply.actions,
+    ],
+  );
 }

@@ -315,11 +315,12 @@ class KapyActionsDone {
 
 /// What [takeKapyActions] needs to make a note from what the person sent:
 /// their own words, the moment they asked, whether new notes are Markdown,
-/// and the files they attached, as a note holds them.
+/// and the files they attached, by name and as a note holds them.
 typedef KapyAsked = ({
   String question,
   DateTime now,
   bool markdownNote,
+  List<String> files,
   Future<List<NoteAttachmentRef>> Function() media,
 });
 
@@ -360,6 +361,7 @@ Future<KapyActionsDone> takeKapyActions(
           question: asked.question,
           now: asked.now,
           media: await asked.media(),
+          files: asked.files,
           markdownNote: asked.markdownNote,
         );
         made = (note: note.note, task: note.task);

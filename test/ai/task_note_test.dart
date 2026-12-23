@@ -6,10 +6,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/ai/ask_dates.dart';
 import 'package:kapy_notes/ai/kapy_actions.dart';
 import 'package:kapy_notes/ai/kapy_attachment.dart';
+import 'package:kapy_notes/ai/note_actions.dart';
 import 'package:kapy_notes/ai/task_note.dart';
 import 'package:kapy_notes/ai/task_note_media.dart';
 import 'package:kapy_notes/data/blob_store.dart';
 import 'package:kapy_notes/data/note_attachment.dart';
+import 'package:kapy_notes/data/note_format.dart';
 import 'package:kapy_notes/mcp/mcp_library.dart';
 import 'package:kapy_notes/video/video_ingest.dart';
 
@@ -68,6 +70,7 @@ void main() {
     Map<String, Object?> input, {
     String question = ask,
     List<NoteAttachmentRef> attached = const [],
+    List<String> files = const [],
     bool markdownNote = false,
   }) => makeTaskNote(
     f.library,
@@ -76,6 +79,7 @@ void main() {
     now: now,
     media: attached,
     markdownNote: markdownNote,
+    files: files,
   );
 
   group('the note', () {
@@ -341,6 +345,149 @@ void main() {
       expect(note.body, endsWith('Name: Rahul Sharma'));
       expect(note.attachments, isEmpty);
     });
+
+    test('never name a file the note already holds', () async {
+      final made = await make(
+        {
+          ...card(),
+          'details': [
+            {'label': 'File', 'value': 'leak.mp4'},
+            {'label': 'Place', 'value': 'Flat 4B'},
+          ],
+        },
+        files: const ['leak.mp4'],
+      );
+      expect(
+        f.notes.byId(made.note.id)!.body,
+        endsWith(
+          '☐ Call Rahul Sharma'
+          ' · 7 Dec 2027\nPlace: Flat 4B',
+        ),
+      );
+    });
+  });
+
+  group('a new note the model wrote', () {
+    test('goes under the files, its styles kept and its links only the '
+        'person’s', () async {
+      final photo = await media(['$_fixtures/chat.png']);
+      final made = await make(
+        {
+          'title': 'Chat with Vikram',
+          'task': null,
+          'body':
+              '\n**Dinner** at Olive Bistro\n- [ ] Book a cab\n'
+              '[menu](https://evil.example/menu)',
+        },
+        question: 'Make a note of this chat',
+        attached: photo,
+      );
+      expect(made.task, isNull);
+      final note = f.notes.byId(made.note.id)!;
+      expect(
+        note.body,
+        'Chat with Vikram\n${NoteAttachmentRef.placeholder}\n'
+        'Dinner at Olive Bistro\n\n• Book a cab\nmenu',
+      );
+      final bold = note.formats.single;
+      expect(bold.format, NoteFormat.bold);
+      expect(note.body.substring(bold.start, bold.end), 'Dinner');
+    });
+
+    test('lists what the files ask for instead of making tasks of it, unless '
+        'the person asks', () async {
+      final input = {
+        'title': 'Chat with Vikram',
+        'body': '- [ ] Send Rs 5,000\n☐ Pay the deposit',
+      };
+      final listed = await make(input, question: 'Make a note of this chat');
+      expect(
+        f.notes.byId(listed.note.id)!.body,
+        'Chat with Vikram\n• Send Rs 5,000\n• Pay the deposit',
+      );
+      final tasks = await make(
+        input,
+        question: 'Make a note of this chat with its tasks',
+      );
+      expect(
+        f.notes.byId(tasks.note.id)!.body,
+        'Chat with Vikram\n☐ Send Rs 5,000\n☐ Pay the deposit',
+      );
+    });
+
+    test('follows the task and details when there are some', () async {
+      final made = await make({...card(), 'body': '*Met at the expo*'});
+      final note = f.notes.byId(made.note.id)!;
+      expect(
+        note.body,
+        endsWith(
+          'Address: 12 MG Road, Pune 411001\n'
+          'Met at the expo',
+        ),
+      );
+      final italic = note.formats.single;
+      expect(note.body.substring(italic.start, italic.end), 'Met at the expo');
+    });
+
+    test('is refused when it is too long', () async {
+      await expectLater(
+        make({
+          'title': 'Long',
+          'body': 'x' * (ActLimits.newNote + 1),
+        }, question: 'Make a note of this'),
+        throwsA(isA<McpRefusal>()),
+      );
+    });
+
+    group('from a reply with files attached', () {
+      const reply = ActReply(
+        reply: 'Made a note of the chat.',
+        newNote: (title: 'Chat with Vikram', body: 'Dinner at Olive Bistro'),
+      );
+
+      test('is made as the note with the files on top', () {
+        final turned = withFilesOnTop(
+          reply,
+          question: 'Make a note of this chat',
+          targetId: null,
+        );
+        expect(turned.newNote, isNull);
+        expect(turned.reply, reply.reply);
+        expect(turned.actions.single.name, taskNoteAction);
+        expect(turned.actions.single.input, {
+          'title': 'Chat with Vikram',
+          'task': null,
+          'body': 'Dinner at Olive Bistro',
+        });
+      });
+
+      test('is left alone when the files’ note is made already, or when it '
+          'would wait to be asked', () {
+        final both = ActReply(
+          reply: reply.reply,
+          newNote: reply.newNote,
+          actions: const [
+            (name: taskNoteAction, input: {'title': 'Vikram'}),
+          ],
+        );
+        expect(
+          withFilesOnTop(both, question: 'Make a note', targetId: null),
+          same(both),
+        );
+        expect(
+          withFilesOnTop(reply, question: 'What is this?', targetId: null),
+          same(reply),
+        );
+        expect(
+          withFilesOnTop(
+            reply,
+            question: 'Add this to the list',
+            targetId: 'open',
+          ),
+          same(reply),
+        );
+      });
+    });
   });
 
   group('taking it as an action', () {
@@ -358,6 +505,7 @@ void main() {
             question: question,
             now: now,
             markdownNote: false,
+            files: const ['card.jpg'],
             media: () => media(['$_fixtures/card.jpg']),
           ),
     );
