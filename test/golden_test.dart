@@ -37,6 +37,7 @@ import 'package:kapy_notes/data/note_attachment.dart';
 import 'package:kapy_notes/data/update_checker.dart';
 import 'package:kapy_notes/data/blob_store.dart';
 import 'package:kapy_notes/images/note_image_provider.dart';
+import 'package:kapy_notes/ui/phone_tab_row.dart';
 import 'package:kapy_notes/ui/app_logo.dart';
 import 'package:kapy_notes/ui/editor/note_editor.dart';
 import 'package:kapy_notes/ui/note_tabs.dart' show NoteTabRow;
@@ -2436,6 +2437,46 @@ void main() {
         addTearDown(tester.view.resetViewInsets);
         await tester.pumpAndSettle();
         await matches('page');
+      });
+
+      // More tabs than the row can show, the one open in the middle, so both
+      // ends fade into the page behind the row (KAP-813).
+      testWidgets('phone page, tabs past both ends, $name', (tester) async {
+        await pumpPhone(tester);
+        String open() =>
+            tester.widget<PhoneTabRow>(find.byType(PhoneTabRow)).open!;
+        final titles = [
+          'Flat move',
+          'Standup notes',
+          'Lisbon trip',
+          'Reading list',
+          'Gift ideas',
+        ];
+        final ids = <String>[];
+        for (final title in titles) {
+          await tester.tap(find.byKey(const ValueKey('phone-tabs-new')));
+          await tester.pumpAndSettle();
+          ids.add(open());
+          goldenNotes.updateBody(open(), '$title\n');
+          await tester.pumpAndSettle();
+        }
+        final middle = find.byKey(ValueKey('phone-tab-${ids[1]}'));
+        await tester.ensureVisible(middle);
+        await tester.pumpAndSettle();
+        await tester.tap(middle);
+        await tester.pumpAndSettle();
+        expect(open(), ids[1]);
+        final fades = find.descendant(
+          of: find.byType(PhoneTabRow),
+          matching: find.byWidgetPredicate(
+            (widget) =>
+                widget is DecoratedBox &&
+                widget.decoration is BoxDecoration &&
+                (widget.decoration as BoxDecoration).gradient != null,
+          ),
+        );
+        expect(fades, findsNWidgets(2));
+        await matches('page_tabs_scrolled');
       });
 
       // As M09 draws it: a note given a day two days on, so the menu opens

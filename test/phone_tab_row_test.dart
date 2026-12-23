@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kapy_notes/core/appearance.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/data/note.dart';
@@ -26,13 +27,14 @@ void main() {
     int pinned = 0,
     Map<String, String> listedUnder = const {},
     String? open,
+    ThemeData? theme,
   }) async {
     tester.view.physicalSize = const Size(430, 800);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(
       MaterialApp(
-        theme: KapyTheme.light(),
+        theme: theme ?? KapyTheme.light(),
         home: Scaffold(
           body: Align(
             alignment: Alignment.topLeft,
@@ -204,4 +206,56 @@ void main() {
     await tester.pumpAndSettle();
     expect(calls, ['unpin a']);
   });
+
+  // The fades melt the tabs, and the open tab's underline, into the phone
+  // page the row sits on, not into the white of the paper (KAP-813).
+  for (final theme in AppTheme.values) {
+    for (final dark in const [false, true]) {
+      for (final contrast in const [false, true]) {
+        testWidgets(
+          'both edge fades end in the page, over a whole hairline, ${theme.name} '
+          '${dark ? 'dark' : 'light'}${contrast ? ' with more contrast' : ''}',
+          (tester) async {
+            await pumpRow(
+              tester,
+              notes: [
+                for (var i = 0; i < 9; i++) note('n$i', 'Note number $i'),
+              ],
+              open: 'n4',
+              theme: dark
+                  ? KapyTheme.dark(theme: theme, increaseContrast: contrast)
+                  : KapyTheme.light(theme: theme, increaseContrast: contrast),
+            );
+
+            final palette = tester.element(find.byType(PhoneTabRow)).palette;
+            final fades = [
+              for (final box in tester.widgetList<DecoratedBox>(
+                find.descendant(
+                  of: find.byType(PhoneTabRow),
+                  matching: find.byType(DecoratedBox),
+                ),
+              ))
+                if (box.decoration case BoxDecoration(
+                  gradient: final LinearGradient gradient,
+                  border: Border(bottom: BorderSide(color: final line)),
+                ))
+                  (gradient, line),
+            ];
+            expect(fades, hasLength(2), reason: 'tabs past both ends');
+            for (final (fade, line) in fades) {
+              expect(fade.colors, [
+                palette.sidebarColor.withValues(alpha: 0),
+                palette.sidebarColor,
+              ]);
+              expect(
+                line,
+                Color.alphaBlend(palette.pageBorder, palette.sidebarColor),
+              );
+            }
+            expect(palette.sidebarColor, isNot(palette.paperColor));
+          },
+        );
+      }
+    }
+  }
 }
