@@ -1,0 +1,32 @@
+Calendars in Kapy Notes (beta 3)
+
+New in beta 3:
+- Everything in Kapy Notes 1.35.40 to 1.35.49:
+  - A note without a title shows its first line in grey at the top. Tap it and type to give the note a title. Quick find, search, Tasks and Kapy AI name untitled notes by their first line too.
+  - A note that starts with a table is named after the table's header row.
+  - In a note that adds up money, every line the Total counts shows what it adds.
+  - Tabs change with slanted swipes and quick flicks, or with a swipe along the tab bar itself.
+  - Web addresses sit evenly in their pills, and a long one moves whole to the next line.
+  - The Tasks list stops above the tab bar and fades out there.
+  - Hiding a note and showing it again keeps it on its own day.
+  - Orange words and the Share button are easier to read, light and dark.
+  - A picture or file isn't uploaded if you delete its note for good, or take it out of the note, before it starts uploading.
+  - Converting to a bigger unit keeps your digits, "2 m in ft" converts, and "Rs 20" counts as money.
+  - A table you paste under a task, or into a list or a quote, stays a table.
+  - In Settings, a button you can't use right now looks greyed out.
+- The Calendar's day stops above the tab bar and fades out there.
+- A swipe on the Calendar's week strip turns the week, never the tab.
+- On an iPad in a narrow window, the toolbar makes room so the date is never cut: Kapy AI moves into More first, then calculations and the calendar. A meeting note's details wrap under its title instead of crowding it.
+- Outlook now connects in a new way. If you connected Outlook in beta 1 or 2, it shows as Signed out until you remove it and add it again (step 1 below).
+
+Please try these and tell us what breaks or feels wrong:
+
+1. Settings › Calendars: if Outlook says Signed out, tap Remove on it, then tap Outlook under Add an account and sign in again. Use Remove, not Reconnect: Reconnect adds a second Outlook and leaves the Signed out one behind. Its calendars come back all shown, so hide again any you had hidden. Then connect Google and this iPhone's own calendars if you haven't. Google may say "Google hasn't verified this app". Tap Advanced, then continue. Hiding a calendar should hide its events.
+2. The Calendar tab in the bar: swipe the week strip to change weeks, open the month (it closes once you tap a day), scroll a day's list down to the bar, and open a meeting's details. Join should open Meet, Teams or Zoom.
+3. Times and reminders: in a note's menu, tap Remind me…. Pick a day and a time, and tap Remind me to save. The reminder should come at that time, and tapping it opens the note. Turn Remind me off and the note keeps its time with no reminder. If the time you pick has already passed, Remind me starts off.
+4. Tasks: give a task a time, and a Repeat. A grey bell on its row means it will remind you, and a grey clock means it won't. It shows on its day in the Calendar, and Show in Calendar opens that day.
+5. Add from the Calendar: + adds a task by default, or a note with Note.
+6. Meeting note: open a meeting and make a note from it. The meeting shows under the note's title, and opening the meeting again finds the note.
+7. Kapy AI: ask it to get you ready for a meeting. The names in its answer open the meeting and its note. Search also lists meetings.
+8. Meeting-start reminders: turn them on in Settings › Calendars and allow notifications. One should come as a meeting starts. They work while the app has been opened that day, with nothing checked in the background.
+9. On your other devices, a meeting note made here shows its meeting too, and a time you set shows there as well. Your other events never show up anywhere except inside a note you make.
