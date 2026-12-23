@@ -952,7 +952,7 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
                       focus: _fieldFocus,
                       round: true,
                     ),
-                    const SizedBox(width: 4),
+                    const SizedBox(width: 8),
                   ],
                   if (_ai.streamed != null)
                     _stopButton(
@@ -1647,7 +1647,7 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
                                 ),
                               ),
                             if (widget.dictation != null)
-                              const SizedBox(width: 4),
+                              const SizedBox(width: 8),
                             _reach(
                               const EdgeInsets.all(8),
                               _ai.streamed != null
@@ -1720,7 +1720,7 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
 const double _sendRoom = 28 + 8;
 
 /// The composer row's room for the mic and the space after it.
-const double _micRoom = 28 + 4;
+const double _micRoom = 28 + 8;
 
 /// What the next question reads, "This note · Trip budget" or "17–23 Nov",
 /// and its ✕, which searches all notes instead.

@@ -658,7 +658,7 @@ class _VoiceAskState extends State<VoiceAsk> {
               round: true,
               extent: 32,
             ),
-            const SizedBox(width: 4),
+            const SizedBox(width: 8),
           ],
           KeepsKeyboard(
             child: Tooltip(

@@ -260,7 +260,7 @@ void main() {
         }
         final mic = tester.getRect(_mic);
         expect(tester.getRect(ring).right, lessThanOrEqualTo(mic.left));
-        expect(tester.getRect(send).left - mic.right, greaterThanOrEqualTo(4));
+        expect(tester.getRect(send).left - mic.right, greaterThanOrEqualTo(8));
       }
       debugDefaultTargetPlatformOverride = null;
     });
