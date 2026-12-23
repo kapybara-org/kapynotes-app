@@ -98,7 +98,7 @@ import 'share_dialog.dart';
 import '../data/shortcut_prefs.dart';
 import '../data/store_updates.dart';
 import '../data/task_folds.dart';
-import '../data/task_index.dart' show wordsDigest;
+import '../data/task_index.dart' show TaskTime, wordsDigest;
 import '../data/update_checker.dart';
 import '../data/writing_streak.dart';
 import '../images/camera_capture.dart';
@@ -10095,6 +10095,13 @@ class _HomeKapyHost implements KapyHost {
   _HomeKapyHost(this._page);
 
   final _HomePageState _page;
+
+  @override
+  Future<bool> timeTask(String noteId, String words, TaskTime time) async {
+    final tasks = _page._taskController;
+    if (!_page.mounted || tasks == null) return false;
+    return tasks.timeTaskIn(noteId, words, time);
+  }
 
   HomePage get _widget => _page.widget;
 

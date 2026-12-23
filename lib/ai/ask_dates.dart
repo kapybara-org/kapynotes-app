@@ -1,3 +1,4 @@
+import '../ui/reminders/reminder_time.dart';
 import '../ui/sidebar_timestamp.dart';
 
 /// A day, and maybe a minute of it, that the person's words name for a task:
@@ -15,15 +16,12 @@ class AskWhen {
   /// lately this year, so it is next year's, which the person is told.
   final bool nextYear;
 
-  /// "7 Dec 2027", or "7 Dec 2027, 17:30" with a time.
+  /// "7 Dec 2027", or "7 Dec 2027, 17:30" with a time, on the device's
+  /// clock.
   String get label {
     final date = '${day.day} ${SidebarTimestamp.shortMonth(day)} ${day.year}';
     final at = minute;
-    if (at == null) return date;
-    final clock = SidebarTimestamp.clock(
-      DateTime(2000, 1, 1, at ~/ 60, at % 60),
-    );
-    return '$date, $clock';
+    return at == null ? date : '$date, ${minuteTime(at)}';
   }
 
   @override

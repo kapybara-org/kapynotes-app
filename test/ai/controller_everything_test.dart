@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:image/image.dart' as img;
+import 'package:kapy_notes/data/task_index.dart';
 import 'package:kapy_notes/ai/kapy_actions.dart';
 import 'package:kapy_notes/ai/kapy_ai.dart';
 import 'package:kapy_notes/ai/kapy_ai_controller.dart';
@@ -46,6 +47,10 @@ class _Host implements KapyHost {
   @override
   Future<void> take(KapyStep step) async =>
       calls.add('take:${step.kind.name}:${step.id}');
+
+  @override
+  Future<bool> timeTask(String noteId, String words, TaskTime time) async =>
+      false;
 
   @override
   Future<List<String>> accountFacts() async {

@@ -12,7 +12,12 @@ import 'package:kapy_notes/ai/task_note_media.dart';
 import 'package:kapy_notes/data/blob_store.dart';
 import 'package:kapy_notes/data/note_attachment.dart';
 import 'package:kapy_notes/data/note_format.dart';
+import 'package:kapy_notes/data/notes_store.dart';
+import 'package:kapy_notes/data/task_index.dart';
+import 'package:kapy_notes/data/task_library.dart';
 import 'package:kapy_notes/mcp/mcp_library.dart';
+import 'package:kapy_notes/sync/doc_store.dart';
+import 'package:kapy_notes/ui/tasks/tasks_controller.dart';
 import 'package:kapy_notes/video/video_ingest.dart';
 
 import '../mcp/mcp_test_helpers.dart';
@@ -517,6 +522,132 @@ void main() {
     });
   });
 
+  group('with task times', () {
+    late NotesStore notes;
+    late TaskLibrary tasksLibrary;
+    late TasksController tasks;
+    late McpLibrary library;
+    var clock = DateTime(2026, 12, 23, 14, 30);
+
+    setUp(() async {
+      clock = DateTime(2026, 12, 23, 14, 30);
+      DateTime tick() => clock = clock.add(const Duration(milliseconds: 1));
+      final store = McpTestStore();
+      notes = NotesStore(store, blobs: blobs);
+      tasksLibrary = TaskLibrary(
+        notes: notes,
+        store: store,
+        storage: MemoryDocStorage(),
+        now: tick,
+      );
+      await notes.load();
+      await tasksLibrary.load();
+      tasks = TasksController(
+        notes: notes,
+        library: tasksLibrary,
+        canEdit: (_) => true,
+        now: tick,
+      );
+      library = McpLibrary(
+        notes: notes,
+        engine: () => f.engine,
+        canCreate: () => true,
+      );
+      addTearDown(() {
+        tasks.dispose();
+        tasksLibrary.dispose();
+      });
+    });
+
+    Future<TaskNoteMade> timed(
+      Map<String, Object?> input, {
+      String question = ask,
+    }) => makeTaskNote(
+      library,
+      input,
+      question: question,
+      now: now,
+      media: const [],
+      markdownNote: false,
+      timeTask: tasks.timeTaskIn,
+    );
+
+    TaskEntry entryIn(String noteId) =>
+        tasks.read().open.singleWhere((item) => item.note.id == noteId).entry;
+
+    test('a day alone gets 9:00 with Remind me on, and the words keep no '
+        'date', () async {
+      final made = await timed(card());
+      expect(
+        notes.byId(made.note.id)!.body.split('\n')[1],
+        '☐ Call Rahul Sharma',
+      );
+      expect(
+        entryIn(made.note.id).time.v,
+        TaskTime(DateTime(2027, 12, 7), 540, alert: true),
+      );
+      expect(made.task!.reminds, isTrue);
+      expect(
+        made.task!.when,
+        AskWhen(DateTime(2027, 12, 7), minute: 540, nextYear: true),
+      );
+      expect(entryIn(made.note.id).repeat.v, isNull);
+    });
+
+    test('a time said is the task’s time', () async {
+      final made = await timed(
+        card(when: {'words': 'tomorrow at 5', 'date': null, 'time': null}),
+        question: 'Remind me to call him tomorrow at 5',
+      );
+      expect(
+        entryIn(made.note.id).time.v,
+        TaskTime(DateTime(2026, 12, 24), 17 * 60, alert: true),
+      );
+    });
+
+    test('the time goes with the record a sync sends', () async {
+      final made = await timed(card());
+      final payload = entryIn(made.note.id).toPayload();
+      expect(
+        TaskEntry.fromPayload('x', payload)!.time.v,
+        TaskTime(DateTime(2027, 12, 7), 540, alert: true),
+      );
+    });
+
+    test('a task without a date gets no time', () async {
+      final made = await timed(
+        card(when: null),
+        question: 'Remind me to call him',
+      );
+      expect(entryIn(made.note.id).time.v, isNull);
+      expect(made.task!.reminds, isFalse);
+    });
+
+    test('Undo takes the task off the list with its note', () async {
+      final made = await timed(card());
+      made.undo.run();
+      await tasks.reconcileNow();
+      expect(
+        tasks.read().open.where((item) => item.note.id == made.note.id),
+        isEmpty,
+      );
+    });
+
+    test('a task that can’t be found keeps no time, and says so', () async {
+      final made = await makeTaskNote(
+        library,
+        card(),
+        question: ask,
+        now: now,
+        media: const [],
+        markdownNote: false,
+        timeTask: (_, _, _) async => false,
+      );
+      expect(made.task!.reminds, isFalse);
+      expect(made.task!.text, 'Call Rahul Sharma');
+    });
+  });
+
   group('taking it as an action', () {
     Future<KapyActionsDone> take(
       List<KapyAction> actions, {
@@ -534,6 +665,7 @@ void main() {
             markdownNote: false,
             files: const ['card.jpg'],
             media: () => media(['$_fixtures/card.jpg']),
+            timeTask: null,
           ),
     );
 
