@@ -364,7 +364,8 @@ class _TaskEditorState extends State<TaskEditor> {
     return column;
   }
 
-  /// When: the task's time, opening When, with Show in Calendar for a time.
+  /// When: the task's time, opening When, with Add to calendar and Show in
+  /// Calendar for a time.
   Widget _when() {
     final item = widget.item;
     final tasks = widget.tasks;
@@ -380,6 +381,10 @@ class _TaskEditorState extends State<TaskEditor> {
         onShowInCalendar: switch ((time, widget.actions.onShowInCalendar)) {
           (final time?, final show?) => () => show(time.day),
           _ => null,
+        },
+        onAddToCalendar: switch (_draft()) {
+          final draft? => (link) => unawaited(addToCalendar(link, draft)),
+          null => null,
         },
         off: ReminderScope.maybeOf(row)?.cantRemind ?? false,
         onTap: !editable ? null : () => _openWhen(row),
@@ -670,16 +675,6 @@ class _TaskEditorState extends State<TaskEditor> {
           icon: KapyIcons.forwardRounded,
           phone: phone,
           onPressed: toEnd,
-        ),
-      if (_draft() case final draft?)
-        Builder(
-          builder: (pill) => _Pill(
-            key: const ValueKey('task-add-to-calendar'),
-            label: addToCalendarLabel,
-            icon: KapyIcons.calendarAddOutlined,
-            phone: phone,
-            onPressed: () => unawaited(addToCalendar(pill, draft)),
-          ),
         ),
     ];
     if (phone) {

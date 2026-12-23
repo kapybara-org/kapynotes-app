@@ -367,4 +367,128 @@ void main() {
       expect(key('when-add-to-calendar'), findsNothing);
     }, variant: onMac);
   });
+
+  group('goldens', () {
+    for (final brightness in Brightness.values) {
+      final name = brightness.name;
+      testWidgets('a timed task\'s Details with the choice open, $name', (
+        tester,
+      ) async {
+        RecordingHandoff().install();
+        final log = ActionLog();
+        await pumpCalendar(
+          tester,
+          Padding(
+            padding: const EdgeInsets.all(24),
+            child: SizedBox(
+              width: CalendarDetails.width,
+              child: CalendarDetails(
+                pick: const TaskPick('call:Send the deck'),
+                agenda: boardAgenda().agenda,
+                events: const [],
+                source: null,
+                actions: log.actions,
+                now: calendarNow,
+                back: 'Today',
+                onBack: () {},
+              ),
+            ),
+          ),
+          brightness: brightness,
+          size: const Size(480, 420),
+        );
+        await tester.tap(add);
+        await tester.pumpAndSettle();
+        await expectLater(
+          find.byType(MaterialApp),
+          matchesGoldenFile('goldens/add_to_calendar_details_macos_$name.png'),
+        );
+      }, variant: onMac);
+    }
+
+    testWidgets('a phone\'s choice over a task\'s Details, dark', (
+      tester,
+    ) async {
+      RecordingHandoff().install();
+      final log = ActionLog();
+      await pumpCalendar(
+        tester,
+        Builder(
+          builder: (context) => Center(
+            child: TextButton(
+              onPressed: () => showCalendarDetails(
+                context,
+                pick: const TaskPick('call:Send the deck'),
+                agenda: boardAgenda().agenda,
+                events: const [],
+                source: null,
+                actions: log.actions,
+                now: () => calendarNow,
+              ),
+              child: const Text('open'),
+            ),
+          ),
+        ),
+        size: const Size(390, 844),
+      );
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+      await expectLater(
+        find.byType(MaterialApp),
+        matchesGoldenFile('goldens/add_to_calendar_details_phone_dark.png'),
+      );
+      await tester.tap(add);
+      await tester.pumpAndSettle();
+      await expectLater(
+        find.byType(MaterialApp),
+        matchesGoldenFile('goldens/add_to_calendar_choice_phone_dark.png'),
+      );
+    }, variant: onIPhone);
+
+    for (final (platform, size, file) in [
+      (TargetPlatform.macOS, const Size(480, 520), 'macos'),
+      (TargetPlatform.iOS, const Size(390, 844), 'phone'),
+    ]) {
+      testWidgets('a note\'s When with a time, $file, dark', (tester) async {
+        RecordingHandoff().install();
+        RegionTime.current.value = const RegionTime(use24Hour: true);
+        addTearDown(() => RegionTime.current.value = const RegionTime());
+        final day = DateTime(2026, 12, 10);
+        await pumpCalendar(
+          tester,
+          Builder(
+            builder: (context) => Align(
+              alignment: Alignment.topLeft,
+              child: TextButton(
+                onPressed: () => showWhen(
+                  context,
+                  kind: WhenFor.note,
+                  now: () => calendarNow,
+                  noteDay: day,
+                  current: (day: day, minute: 960, alert: true),
+                  calendarDraft: CalendarDraft(
+                    title: 'Quote for the deck',
+                    day: day,
+                    minute: 960,
+                    noteName: 'Quote for the deck',
+                    sourceId: 'quote',
+                  ),
+                  onSave: (_) {},
+                  onRemove: () {},
+                ),
+                child: const Text('open'),
+              ),
+            ),
+          ),
+          size: size,
+        );
+        await tester.tap(find.text('open'));
+        await tester.pumpAndSettle();
+        await expectLater(
+          find.byType(MaterialApp),
+          matchesGoldenFile('goldens/add_to_calendar_when_${file}_dark.png'),
+        );
+      }, variant: TargetPlatformVariant.only(platform));
+    }
+  });
 }

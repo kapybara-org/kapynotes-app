@@ -1011,7 +1011,7 @@ void main() {
     final tuesday = DateTime(2026, 11, 17);
     final pill = find.byKey(const ValueKey('task-add-to-calendar'));
 
-    testWidgets('a task with a time has Add to calendar among its pills, '
+    testWidgets('a task with a time has Add to calendar under its When, '
         'handing its time and note to the calendar picked', (tester) async {
       final handoff = RecordingHandoff().install();
       await setUpTasks(tester, 'Errands\n☐ Send the report\n☐ Book flights');
@@ -1023,16 +1023,19 @@ void main() {
       expect(pill, findsOneWidget);
       expect(
         tester.getTopLeft(pill).dy,
-        greaterThanOrEqualTo(
-          tester.getTopLeft(find.byKey(const ValueKey('task-do-now'))).dy,
+        greaterThan(
+          tester.getBottomLeft(find.byKey(const ValueKey('task-time-row'))).dy -
+              1,
         ),
       );
-      expect(
-        tester.getBottomLeft(pill).dy,
-        lessThan(
-          tester.getTopLeft(find.byKey(const ValueKey('task-remove'))).dy,
-        ),
-      );
+      final show = find.byKey(const ValueKey('task-show-in-calendar'));
+      if (show.evaluate().isNotEmpty) {
+        expect(tester.getCenter(pill).dy, tester.getCenter(show).dy);
+        expect(
+          tester.getTopRight(pill).dx,
+          lessThan(tester.getTopLeft(show).dx),
+        );
+      }
 
       await tester.tap(pill);
       await tester.pumpAndSettle();
@@ -1055,7 +1058,7 @@ void main() {
       );
       await tester.tap(nameIn(item.id, 'Book flights'));
       await tester.pumpAndSettle();
-      expect(find.byKey(const ValueKey('task-do-now')), findsOneWidget);
+      expect(find.byKey(const ValueKey('task-time-row')), findsOneWidget);
       expect(pill, findsNothing);
 
       tasks.setTime(item, TaskTime(tuesday, 9 * 60, alert: false));
