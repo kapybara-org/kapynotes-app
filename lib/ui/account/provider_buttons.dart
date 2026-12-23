@@ -8,7 +8,12 @@ import '../../sync/auth_api.dart' show SignInProvider;
 /// isn't a Hugeicon: both providers' button rules require theirs.
 /// assets/sign_in/SOURCES.md says where each came from.
 class ProviderMark extends StatelessWidget {
-  const ProviderMark(this.provider, {super.key, required this.size, this.color});
+  const ProviderMark(
+    this.provider, {
+    super.key,
+    required this.size,
+    this.color,
+  });
 
   final SignInProvider provider;
 
@@ -47,9 +52,10 @@ class ProviderMark extends StatelessWidget {
 }
 
 /// "Continue with Google" or "Continue with Apple", in each provider's own
-/// colours: Google's "G" on white (dark in dark mode), Apple's logo on black
-/// (white in dark mode). The two are always the same size and weight, as
-/// Apple asks that its button be no less prominent than any other.
+/// colours: Google's "G" on white (dark in dark mode), and Apple's black
+/// logo on white, outlined in light mode so the app's own colour stays the
+/// one main action. The two are always the same size and weight, as Apple
+/// asks that its button be no less prominent than any other.
 class ProviderButton extends StatelessWidget {
   const ProviderButton({
     super.key,
@@ -86,9 +92,9 @@ class ProviderButton extends StatelessWidget {
         null,
       ),
       SignInProvider.apple => (
-        const Color(0xFF000000),
         const Color(0xFFFFFFFF),
-        null,
+        const Color(0xFF000000),
+        const Color(0xFF000000),
       ),
     };
     final label = 'Continue with ${provider.label}';

@@ -194,9 +194,7 @@ void main() {
       _platformReset();
     });
 
-    testWidgets('closing their page leaves the form as it was', (
-      tester,
-    ) async {
+    testWidgets('closing their page leaves the form as it was', (tester) async {
       _platform(TargetPlatform.linux);
       final app = await _signedOut(tester);
       app.flows.next = const SignInFlowCancelled();
@@ -298,7 +296,10 @@ void main() {
     ) async {
       _platform(TargetPlatform.macOS);
       final app = await _signedOut(tester);
-      app.auth.providerResult = AuthConfirmEmail('someone@example.com', 't' * 43);
+      app.auth.providerResult = AuthConfirmEmail(
+        'someone@example.com',
+        't' * 43,
+      );
       final store = MemoryStore();
       tester.view
         ..physicalSize = const Size(1100, 700)
@@ -471,7 +472,10 @@ void main() {
       );
       await _pump(tester, rows(app.account));
       expect(find.text('Hidden email'), findsOneWidget);
-      expect(find.text('Email to this address isn’t reaching you'), findsOneWidget);
+      expect(
+        find.text('Email to this address isn’t reaching you'),
+        findsOneWidget,
+      );
       await tester.tap(_byKey('remove-apple'));
       await tester.pumpAndSettle();
       await tester.tap(_byKey('remove-apple-confirm'));
@@ -541,16 +545,10 @@ void main() {
               find.descendant(of: _apple, matching: find.byType(Material)),
             )
             .color;
-        expect(
-          appleFill,
-          brightness == Brightness.dark
-              ? const Color(0xFFFFFFFF)
-              : const Color(0xFF000000),
-        );
-        expect(
-          find.bySemanticsLabel('Continue with Apple'),
-          findsOneWidget,
-        );
+        // White in both: outlined in light, so the app's own colour stays
+        // the one main action.
+        expect(appleFill, const Color(0xFFFFFFFF));
+        expect(find.bySemanticsLabel('Continue with Apple'), findsOneWidget);
         _platformReset();
       });
     }
