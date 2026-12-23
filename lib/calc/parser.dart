@@ -599,8 +599,10 @@ class Parser {
 
   /// Resolves the longest written unit starting at [offset]. Spaces inside
   /// names are optional, so `nautical mile`, `fluid ounce` and their compact
-  /// aliases share one registry entry. `square`/`sq` and `cubic`/`cu` are
-  /// grammatical prefixes rather than hundreds of duplicated unit records.
+  /// aliases share one registry entry. A keyword after the first word ends
+  /// the name, so `m in km` is metres to convert, not `min`. `square`/`sq`
+  /// and `cubic`/`cu` are grammatical prefixes rather than hundreds of
+  /// duplicated unit records.
   ({UnitDef def, int tokens, int exponent})? _writtenUnitAt(
     int offset, {
     bool allowIn = false,
@@ -640,6 +642,9 @@ class Parser {
     while (available < 3) {
       final token = _peek(unitOffset + available);
       if (token.type != TokenType.identifier || _isBound(token.text)) {
+        break;
+      }
+      if (available > 0 && calcKeywords.contains(token.text.toLowerCase())) {
         break;
       }
       available++;

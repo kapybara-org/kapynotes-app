@@ -23,6 +23,7 @@ String _with(String table) => 'Lisbon packing\n\n$table\n\nafter';
 
 final _mac = TargetPlatformVariant.only(TargetPlatform.macOS);
 final _phone = TargetPlatformVariant.only(TargetPlatform.iOS);
+final _desktop = TargetPlatformVariant.desktop();
 
 void main() {
   setUpAll(() async {
@@ -404,6 +405,54 @@ void main() {
       expect(desk.selection.baseOffset, above);
       expect(desk.text, _body);
     }, variant: _mac);
+
+    testWidgets('a click on the line just above a column\'s + lands on that '
+        'line', (tester) async {
+      final (desk, frame) = await open(tester);
+      final above = _body.indexOf('|') - 1;
+      final x = frame.columnEdges[1];
+      expect(
+        desk.at(above).dy,
+        greaterThan(frame.grid.top - 20),
+        reason: 'the line above ends just above the table',
+      );
+      for (final dy in [1.0, 3.0, 8.0]) {
+        final at = Offset(x, frame.grid.top - dy);
+        await hover(tester, Offset(x + 1, frame.grid.top + 2));
+        await hover(tester, at);
+        expect(
+          find.byKey(const ValueKey('table-column-gap-1')),
+          findsOneWidget,
+          reason: 'the + still shows, drawn across the top edge',
+        );
+        await desk.click(at);
+        expect(desk.text, _body, reason: '${dy}px above the table');
+        expect(desk.selection.isCollapsed, isTrue);
+        expect(desk.selection.baseOffset, above);
+        expect(desk.editor.debugTableFrames.single.columns, 3);
+      }
+    }, variant: _desktop);
+
+    testWidgets('a column\'s + inserts from the top edge down', (tester) async {
+      final (desk, frame) = await open(tester);
+      final x = frame.columnEdges[1];
+      for (final dy in [0.0, 4.0, 8.0]) {
+        await hover(tester, Offset(x + 1, frame.grid.top + 2));
+        await desk.click(Offset(x, frame.grid.top + dy));
+        expect(
+          desk.text,
+          _with(
+            '| Item |  | Who | Cost |\n'
+            '| --- | --- | :---: | ---: |\n'
+            '| Tickets |  | Ana | 412 |\n'
+            '| Hotel |  | Sanjay | 896 |\n'
+            '| Taxi |  | Ana | 38 |',
+          ),
+          reason: '${dy}px into the table',
+        );
+        await expectOneUndo(desk, _body);
+      }
+    }, variant: _desktop);
 
     testWidgets('menu moves a row down', (tester) async {
       final (desk, _) = await open(tester);

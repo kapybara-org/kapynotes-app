@@ -1,7 +1,8 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' as math;
 
-import 'package:flutter/semantics.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/ai/kapy_ai.dart';
@@ -824,4 +825,142 @@ void main() {
       });
     }
   }
+
+  // A button with nothing to do has its words in the tertiary ink on the
+  // quiet disabled fill, whatever its kind, so it differs from every live
+  // button in both (KAP-833).
+  group('a disabled row button', () {
+    double ratio(Color a, Color b) {
+      final x = a.computeLuminance(), y = b.computeLuminance();
+      return (math.max(x, y) + 0.05) / (math.min(x, y) + 0.05);
+    }
+
+    Color label(WidgetTester tester, String text) => tester
+        .renderObject<RenderParagraph>(find.text(text))
+        .text
+        .style!
+        .color!;
+    Color fill(WidgetTester tester, String text) => tester
+        .widget<Material>(
+          find
+              .ancestor(of: find.text(text), matching: find.byType(Material))
+              .first,
+        )
+        .color!;
+
+    for (final platform in const [
+      TargetPlatform.macOS,
+      TargetPlatform.iOS,
+      TargetPlatform.android,
+    ]) {
+      for (final theme in AppTheme.values) {
+        for (final dark in const [false, true]) {
+          for (final contrast in const [false, true]) {
+            final side = dark ? 'dark' : 'light';
+            testWidgets('on ${platform.name}, ${theme.name} $side'
+                '${contrast ? ' with more contrast' : ''}', (tester) async {
+              AppPlatform.debugTargetPlatformOverride = platform;
+              addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+              await tester.pumpWidget(
+                MaterialApp(
+                  theme: dark
+                      ? KapyTheme.dark(theme: theme, increaseContrast: contrast)
+                      : KapyTheme.light(
+                          theme: theme,
+                          increaseContrast: contrast,
+                        ),
+                  home: Center(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const SettingsRowButton(
+                          label: 'Download',
+                          onPressed: null,
+                          prominent: true,
+                        ),
+                        SettingsRowButton(
+                          label: 'Get Pro',
+                          onPressed: () {},
+                          prominent: true,
+                        ),
+                        const SettingsRowButton(label: 'Sync', onPressed: null),
+                        SettingsRowButton(label: 'Export', onPressed: () {}),
+                        const SettingsRowButton(
+                          label: 'Delete',
+                          onPressed: null,
+                          destructive: true,
+                        ),
+                        SettingsRowButton(
+                          label: 'Remove',
+                          onPressed: () {},
+                          destructive: true,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              );
+              await tester.pumpAndSettle();
+
+              final context = tester.element(find.text('Download'));
+              final palette = context.palette;
+              final danger = Theme.of(context).colorScheme.error;
+
+              for (final off in ['Download', 'Sync', 'Delete']) {
+                expect(label(tester, off), palette.textTertiary, reason: off);
+              }
+              expect(
+                fill(tester, 'Download'),
+                palette.controlBackground.withValues(alpha: 0.55),
+              );
+              expect(
+                fill(tester, 'Sync'),
+                palette.controlBackground.withValues(alpha: 0.55),
+              );
+              expect(
+                fill(tester, 'Delete'),
+                palette.controlBackground.withValues(alpha: 0.55),
+              );
+
+              expect(label(tester, 'Get Pro'), palette.onAccent);
+              expect(fill(tester, 'Get Pro'), palette.accentFill);
+              expect(label(tester, 'Export'), palette.textPrimary);
+              expect(fill(tester, 'Export'), palette.controlBackground);
+              expect(fill(tester, 'Remove'), palette.controlBackground);
+              // Live red words read at AA on the fill wherever a row sits,
+              // further with more contrast, and stay red (KAP-921).
+              final red = label(tester, 'Remove');
+              for (final ground in [
+                palette.cardBackground,
+                palette.sidebarBackground,
+                palette.editorBackground,
+              ]) {
+                expect(
+                  ratio(
+                    red,
+                    Color.alphaBlend(palette.controlBackground, ground),
+                  ),
+                  greaterThanOrEqualTo(contrast ? 6.0 : 4.5),
+                );
+              }
+              final hue = HSVColor.fromColor(red);
+              expect(hue.hue, anyOf(lessThan(12), greaterThan(348)));
+              expect(hue.saturation, greaterThan(0.3));
+              expect(
+                HSVColor.fromColor(danger).hue - hue.hue,
+                closeTo(0, 2),
+                reason: "the theme's own red, only lighter or darker",
+              );
+
+              expect(label(tester, 'Download'), isNot(palette.onAccent));
+              expect(fill(tester, 'Download'), isNot(palette.accentFill));
+              expect(fill(tester, 'Download'), isNot(fill(tester, 'Export')));
+              expect(label(tester, 'Sync'), isNot(label(tester, 'Export')));
+              expect(fill(tester, 'Sync'), isNot(fill(tester, 'Export')));
+            });
+          }
+        }
+      }
+    }
+  });
 }
