@@ -86,6 +86,26 @@ SHOTS = [
 ]
 
 
+# KAP-931: the title bar wears the app's light or dark whatever Windows is set
+# to, from the first frame, after Windows' own colour-change message, and as
+# Windows turns while the app is on Auto. ("expect", brightness, label)
+# checks the title bar and keeps the window as <name>-<label>.png.
+TITLE_BAR = [
+    ("tb-dark-app-light-windows", "dark", "trip", DESK, [
+        ("click", *RAIL), ("expect", "dark", "settled"),
+        ("colour",), ("wait", 1.5), ("expect", "dark", "after-colour-message"),
+    ], "light"),
+    ("tb-light-app-dark-windows", "light", "trip", DESK, [
+        ("click", *RAIL), ("expect", "light", "settled"),
+        ("colour",), ("wait", 1.5), ("expect", "light", "after-colour-message"),
+    ], "dark"),
+    ("tb-auto", "system", "trip", DESK, [
+        ("click", *RAIL), ("expect", "light", "windows-light"),
+        ("windows", "dark"), ("wait", 2.5), ("expect", "dark", "windows-turned-dark"),
+        ("windows", "light"), ("wait", 2.5), ("expect", "light", "windows-turned-light"),
+    ], "light"),
+]
+
 class RECT(ctypes.Structure):
     _fields_ = [("left", ctypes.c_long), ("top", ctypes.c_long),
                 ("right", ctypes.c_long), ("bottom", ctypes.c_long)]
@@ -262,13 +282,24 @@ def hide_taskbar():
             user32.ShowWindow(hwnd, 0)
 
 
-def windows_theme(theme):
+def windows_theme(theme, announce=False):
     """Windows' own app mode, which the window's title bar follows
-    (win32_window.cpp reads AppsUseLightTheme), to match the app's."""
+    (win32_window.cpp reads AppsUseLightTheme), to match the app's.
+    [announce] tells running apps, as Settings does when it is switched."""
     import winreg
     with winreg.CreateKey(winreg.HKEY_CURRENT_USER,
                           r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize") as k:
         winreg.SetValueEx(k, "AppsUseLightTheme", 0, winreg.REG_DWORD, 0 if theme == "dark" else 1)
+    if announce:
+        result = ctypes.c_ulong()
+        user32.SendMessageTimeoutW(0xFFFF, 0x001A, 0, ctypes.c_wchar_p("ImmersiveColorSet"),
+                                   0x0002, 3000, ctypes.byref(result))
+
+
+def title_bar(image):
+    """The title bar's mean brightness, over its empty middle."""
+    strip = image.crop((700, 12, 1200, 30)).convert("L")
+    return sum(strip.getdata()) / (strip.width * strip.height)
 
 
 def seed(theme, open_note, keys):
@@ -282,20 +313,26 @@ def seed(theme, open_note, keys):
     library.write(DATA / "task-folds.json", {"howTasksWorks.v1": True, "taskDetailsHint.v1": True})
 
 
-def take(name, theme, open_note, keys, steps, aumid, out, debug):
+def take(name, theme, open_note, keys, steps, aumid, out, debug, windows=None):
     print(f"{name}:")
     stop_app()
     seed(theme, open_note, keys)
-    windows_theme(theme)
+    windows_theme(windows or theme)
     subprocess.Popen(["explorer.exe", f"shell:AppsFolder\\{aumid}"])
     hwnd = None
-    for _ in range(240):
+    for _ in range(400):
         hwnd = find_window()
         if hwnd:
             break
-        time.sleep(0.25)
+        time.sleep(0.05)
     if not hwnd:
         raise RuntimeError("the window never appeared")
+    if windows:
+        # As soon as Windows says the window is visible: its first frames.
+        first = ImageGrab.grab(all_screens=True)
+        first.save(out / f"{name}-first-visible.png")
+        r = window_rect(hwnd)
+        print(f"    first visible at {r}")
     time.sleep(3)
     hide_taskbar()
     foreground(hwnd)
@@ -316,6 +353,23 @@ def take(name, theme, open_note, keys, steps, aumid, out, debug):
             continue
         elif kind == "connect":
             connect(*args)
+        elif kind == "windows":
+            windows_theme(args[0], announce=True)
+        elif kind == "colour":
+            user32.PostMessageW(hwnd, 0x0320, 0, 0)  # WM_DWMCOLORIZATIONCOLORCHANGED
+        elif kind == "expect":
+            wanted, label = args
+            rest(hwnd)
+            time.sleep(0.8)
+            image = grab(out / f"{name}-{label}.png")
+            level = title_bar(image)
+            seen = "dark" if level < 110 else "light"
+            print(f"    {label}: title bar {level:.0f} ({seen}), wanted {wanted}")
+            with open(out / "title-bar.txt", "a", encoding="utf-8") as log:
+                log.write(f"{name}-{label}: app {theme}, title bar {level:.0f} ({seen}), wanted {wanted}\n")
+            if seen != wanted:
+                raise RuntimeError(f"{label}: the title bar is {seen}, not {wanted}")
+            continue
         grab(debug / f"{name}-{i}-{kind}.png")
     rest(hwnd)
     time.sleep(1.5)
@@ -337,16 +391,17 @@ def main():
     parser.add_argument("--aumid", required=True)
     parser.add_argument("--out", required=True)
     parser.add_argument("--only")
+    parser.add_argument("--set", default="store", choices=["store", "title-bar"])
     args = parser.parse_args()
     out = Path(args.out)
     debug = out / "debug"
     debug.mkdir(parents=True, exist_ok=True)
     failed = []
-    for shot in SHOTS:
+    for shot in SHOTS if args.set == "store" else TITLE_BAR:
         if args.only and args.only not in shot[0]:
             continue
         try:
-            take(*shot, args.aumid, out, debug)
+            take(*shot[:5], args.aumid, out, debug, windows=shot[5] if len(shot) > 5 else None)
         except Exception as error:
             print(f"::error::{shot[0]}: {error}")
             failed.append(shot[0])

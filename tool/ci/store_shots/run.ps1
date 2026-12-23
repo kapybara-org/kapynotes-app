@@ -9,7 +9,8 @@
 param(
   [Parameter(Mandatory)] [string] $Msix,
   [string] $Out = 'build\store-shots',
-  [string] $Only = ''
+  [string] $Only = '',
+  [string] $Set = 'store'
 )
 $ErrorActionPreference = 'Stop'
 
@@ -45,6 +46,7 @@ Write-Host "Installed $($pkg.PackageFullName) at $($pkg.InstallLocation)"
 python -m pip install --quiet pillow
 $shotArgs = @('tool\ci\store_shots\shots.py', '--aumid', "$($pkg.PackageFamilyName)!KapyNotes", '--out', $Out)
 if ($Only) { $shotArgs += @('--only', $Only) }
+$shotArgs += @('--set', $Set)
 
 $realNow = Get-Date
 $clock = [Diagnostics.Stopwatch]::StartNew()

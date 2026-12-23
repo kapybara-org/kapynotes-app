@@ -15,8 +15,11 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  # The Microsoft Store run on main's last Store change (#709).
-  PACKAGE_RUN: '51440934980'
+  # The Microsoft Store run whose package to shoot: #709's for the listing,
+  # #710's (KAP-931) for the title bar check.
+  PACKAGE_RUN: '51465546485'
+  # store: the listing's shots. title-bar: KAP-931's checks.
+  SHOT_SET: title-bar
 
 jobs:
   shots:
@@ -44,7 +47,7 @@ jobs:
         timeout-minutes: 25
         run: |
           $msix = Get-ChildItem build\msix\*-store.msix | Select-Object -First 1
-          .\tool\ci\store_shots\run.ps1 -Msix $msix.FullName -Out build\store-shots
+          .\tool\ci\store_shots\run.ps1 -Msix $msix.FullName -Out build\store-shots -Set $env:SHOT_SET
 
       - uses: actions/upload-artifact@v4
         if: always()
