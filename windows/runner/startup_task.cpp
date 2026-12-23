@@ -87,11 +87,13 @@ const char* SetEnabled(bool enabled) {
   switch (*state) {
     case StartupTaskState::DisabledByUser:
       return "Kapy Notes is turned off in Startup apps in Windows Settings. "
-             "Turn it on there first.";
+             "Turn it on there.";
     case StartupTaskState::DisabledByPolicy:
-      return "Your organization keeps Kapy Notes from opening at login.";
+      return "Your organization keeps Kapy Notes from opening at login, so "
+             "it can't be turned on here.";
     case StartupTaskState::EnabledByPolicy:
-      return "Your organization opens Kapy Notes at login.";
+      return "Your organization has Kapy Notes open at login, so it can't be "
+             "turned off here.";
     default:
       return kCouldNotChange;
   }
