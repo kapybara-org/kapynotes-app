@@ -127,7 +127,9 @@ class GoogleSignIn {
   /// 127.0.0.1, and the code swapped here with the PKCE verifier.
   Future<SignInFlowResult> onComputer() async {
     final clientId = clients.desktop;
-    if (clientId.isEmpty) return const SignInFlowFailed(SignInFlowProblem.failed);
+    if (clientId.isEmpty) {
+      return const SignInFlowFailed(SignInFlowProblem.failed);
+    }
     final nonce = SignInNonce.generate();
     final pkce = Pkce.generate();
     final state = randomUrlSafe();
@@ -173,7 +175,9 @@ class GoogleSignIn {
   /// the iOS client's own scheme, and the code swapped here.
   Future<SignInFlowResult> onIPhone() async {
     final clientId = clients.iPhone;
-    if (clientId.isEmpty) return const SignInFlowFailed(SignInFlowProblem.failed);
+    if (clientId.isEmpty) {
+      return const SignInFlowFailed(SignInFlowProblem.failed);
+    }
     final nonce = SignInNonce.generate();
     final pkce = Pkce.generate();
     final state = randomUrlSafe();

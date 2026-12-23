@@ -4,7 +4,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/toast.dart';
 import '../../sync/account.dart';
-import '../../sync/auth_api.dart' show SignInMethod, SignInMethodKind, SignInProvider;
+import '../../sync/auth_api.dart'
+    show SignInMethod, SignInMethodKind, SignInProvider;
 import '../settings_rows.dart';
 
 // Sign-in and security's Ways to sign in: the emailed code, always there,
@@ -104,12 +105,31 @@ class _ProviderWayRowState extends State<ProviderWayRow> {
 
   Future<void> _remove() async {
     final name = _provider.label;
+    final methods = widget.account.signInMethods ?? const <SignInMethod>[];
+    final codeReaches = !methods.any(
+      (method) => method.kind == SignInMethodKind.code && !method.reachable,
+    );
+    final hasPassword = methods.any(
+      (method) => method.kind == SignInMethodKind.password,
+    );
+    final otherProvider = methods
+        .map((method) => method.provider)
+        .whereType<SignInProvider>()
+        .where((provider) => provider != _provider)
+        .firstOrNull;
+    final stillIn = codeReaches
+        ? 'a code we email you'
+        : hasPassword
+        ? 'your password'
+        : otherProvider != null
+        ? otherProvider.label
+        : 'a code we email you';
     final confirmed = await showSettingsConfirm(
       context,
       title: 'Remove $name?',
       body:
           'You won’t sign in to Kapy Notes with $name any more. You can '
-          'still sign in with a code we email you.',
+          'still sign in with $stillIn.',
       action: 'Remove',
       actionKey: ValueKey('remove-${_provider.name}-confirm'),
     );

@@ -67,17 +67,26 @@ enum SignInProvider {
 /// Which providers the server takes right now (`GET /sign-in/providers`).
 /// A server from before them takes neither.
 class SignInProviders {
-  const SignInProviders({this.google = false, this.apple = false});
+  const SignInProviders({
+    this.google = false,
+    this.apple = false,
+    bool? appleInBrowser,
+  }) : appleInBrowser = appleInBrowser ?? apple;
 
   static const none = SignInProviders();
 
   final bool google;
   final bool apple;
 
-  bool has(SignInProvider provider) => switch (provider) {
-    SignInProvider.google => google,
-    SignInProvider.apple => apple,
-  };
+  /// Whether the server can also run Apple's browser flow, which Apple
+  /// takes everywhere but the iPhone and iPad.
+  final bool appleInBrowser;
+
+  bool has(SignInProvider provider, {required bool onIPhone}) =>
+      switch (provider) {
+        SignInProvider.google => google,
+        SignInProvider.apple => apple && (onIPhone || appleInBrowser),
+      };
 }
 
 /// One proof from a provider, as the contract's `ProviderCredential`:
@@ -722,9 +731,11 @@ class HttpAuthApi implements AuthApi {
     try {
       final body = jsonDecode(response.body);
       if (body is! Map) return null;
+      final web = body['web'];
       return SignInProviders(
         google: body['google'] == true,
         apple: body['apple'] == true,
+        appleInBrowser: web is Map && web['apple'] == true,
       );
     } on FormatException {
       return null;
@@ -739,7 +750,10 @@ class HttpAuthApi implements AuthApi {
     );
     if (response is _Failure) return response.result;
     final body = (response as _Success).body;
-    if (body['confirm'] case {'email': final String email, 'ticket': final String ticket}) {
+    if (body['confirm'] case {
+      'email': final String email,
+      'ticket': final String ticket,
+    }) {
       return AuthConfirmEmail(email, ticket);
     }
     final user = AccountUser.fromJson(body['user']);
@@ -766,8 +780,7 @@ class HttpAuthApi implements AuthApi {
       final body = jsonDecode(response.body);
       if (body is! Map || body['methods'] is! List) return null;
       return [
-        for (final raw in body['methods'] as List)
-          ?SignInMethod.fromJson(raw),
+        for (final raw in body['methods'] as List) ?SignInMethod.fromJson(raw),
       ];
     } catch (_) {
       return null;
@@ -909,11 +922,7 @@ class HttpAuthApi implements AuthApi {
     final message = body['message'];
     if (code != null && signInErrorCodes.contains(code)) {
       // Google's or Apple's answer, which the caller words itself.
-      return AuthRejected(
-        'That did not work.',
-        status: status,
-        code: code,
-      );
+      return AuthRejected('That did not work.', status: status, code: code);
     }
     if (status == 403 || (code != null && code.contains('VERIFIED'))) {
       return AuthRejected(

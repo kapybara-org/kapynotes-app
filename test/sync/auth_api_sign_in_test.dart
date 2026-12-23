@@ -5,17 +5,14 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:kapy_notes/sync/auth_api.dart';
 
-HttpAuthApi _answering(
-  int status,
-  Object? body, {
-  List<http.Request>? seen,
-}) => HttpAuthApi(
-  baseUrl: Uri.parse('https://sync.test/'),
-  client: MockClient((request) async {
-    seen?.add(request);
-    return http.Response(body is String ? body : jsonEncode(body), status);
-  }),
-);
+HttpAuthApi _answering(int status, Object? body, {List<http.Request>? seen}) =>
+    HttpAuthApi(
+      baseUrl: Uri.parse('https://sync.test/'),
+      client: MockClient((request) async {
+        seen?.add(request);
+        return http.Response(body is String ? body : jsonEncode(body), status);
+      }),
+    );
 
 final _nonce = 'n' * 43;
 
@@ -32,12 +29,23 @@ void main() {
       final on = await _answering(200, {
         'google': true,
         'apple': false,
+        'web': {'google': true, 'apple': false},
       }, seen: seen).providers();
       expect(seen.single.method, 'GET');
       expect(seen.single.url.toString(), 'https://sync.test/sign-in/providers');
       expect(on!.google, isTrue);
       expect(on.apple, isFalse);
-      expect(on.has(SignInProvider.google), isTrue);
+      expect(on.has(SignInProvider.google, onIPhone: false), isTrue);
+    });
+
+    test("reads whether Apple's browser flow is there too", () async {
+      final on = await _answering(200, {
+        'google': false,
+        'apple': true,
+        'web': {'google': false, 'apple': false},
+      }).providers();
+      expect(on!.has(SignInProvider.apple, onIPhone: true), isTrue);
+      expect(on.has(SignInProvider.apple, onIPhone: false), isFalse);
     });
 
     test('a server from before them takes neither', () async {
@@ -70,28 +78,31 @@ void main() {
       expect((result as AuthSignedIn).token, 'session');
     });
 
-    test("an Apple handoff goes with its code and name only when there", () async {
-      final seen = <http.Request>[];
-      await _answering(200, {
-        'token': 't',
-        'user': {'id': 'u1', 'email': 'a@b.co'},
-      }, seen: seen).signInWithProvider(
-        ProviderCredential(
-          provider: SignInProvider.apple,
-          nonce: _nonce,
-          idToken: 'apple-token',
-          authorizationCode: 'code',
-          name: '  Ada Lovelace ',
-        ),
-      );
-      expect(jsonDecode(seen.single.body), {
-        'provider': 'apple',
-        'nonce': _nonce,
-        'idToken': 'apple-token',
-        'authorizationCode': 'code',
-        'name': 'Ada Lovelace',
-      });
-    });
+    test(
+      "an Apple handoff goes with its code and name only when there",
+      () async {
+        final seen = <http.Request>[];
+        await _answering(200, {
+          'token': 't',
+          'user': {'id': 'u1', 'email': 'a@b.co'},
+        }, seen: seen).signInWithProvider(
+          ProviderCredential(
+            provider: SignInProvider.apple,
+            nonce: _nonce,
+            idToken: 'apple-token',
+            authorizationCode: 'code',
+            name: '  Ada Lovelace ',
+          ),
+        );
+        expect(jsonDecode(seen.single.body), {
+          'provider': 'apple',
+          'nonce': _nonce,
+          'idToken': 'apple-token',
+          'authorizationCode': 'code',
+          'name': 'Ada Lovelace',
+        });
+      },
+    );
 
     test('an address with an account asks for the emailed code', () async {
       final result = await _answering(200, {
@@ -108,9 +119,16 @@ void main() {
         (401, {'code': 'invalid-token', 'message': 'nope'}, 'invalid-token'),
         (403, {'code': 'email-unverified'}, 'email-unverified'),
         (404, {'error': 'provider-off'}, 'provider-off'),
-        (409, {'error': 'linked-elsewhere', 'code': 'linked-elsewhere'}, 'linked-elsewhere'),
+        (
+          409,
+          {'error': 'linked-elsewhere', 'code': 'linked-elsewhere'},
+          'linked-elsewhere',
+        ),
       ]) {
-        final result = await _answering(status, body).signInWithProvider(_google());
+        final result = await _answering(
+          status,
+          body,
+        ).signInWithProvider(_google());
         expect(result, isA<AuthRejected>(), reason: '$body');
         expect((result as AuthRejected).code, code, reason: '$body');
         expect(result.status, status);
@@ -173,10 +191,11 @@ void main() {
   group('linkProvider and unlinkProvider', () {
     test('links with a proof', () async {
       final seen = <http.Request>[];
-      final change = await _answering(200, '{}', seen: seen).linkProvider(
-        'session',
-        credential: _google(),
-      );
+      final change = await _answering(
+        200,
+        '{}',
+        seen: seen,
+      ).linkProvider('session', credential: _google());
       expect(change, isA<MethodChanged>());
       expect(seen.single.method, 'POST');
       expect(seen.single.url.path, '/account/sign-in-methods');
@@ -186,19 +205,21 @@ void main() {
 
     test('links with the ticket the emailed code was for', () async {
       final seen = <http.Request>[];
-      await _answering(200, '{}', seen: seen).linkProvider(
-        'session',
-        ticket: 't' * 43,
-      );
+      await _answering(
+        200,
+        '{}',
+        seen: seen,
+      ).linkProvider('session', ticket: 't' * 43);
       expect(jsonDecode(seen.single.body), {'ticket': 't' * 43});
     });
 
     test('removes with DELETE on the provider', () async {
       final seen = <http.Request>[];
-      final change = await _answering(204, '', seen: seen).unlinkProvider(
-        'session',
-        SignInProvider.apple,
-      );
+      final change = await _answering(
+        204,
+        '',
+        seen: seen,
+      ).unlinkProvider('session', SignInProvider.apple);
       expect(change, isA<MethodChanged>());
       expect(seen.single.method, 'DELETE');
       expect(seen.single.url.path, '/account/sign-in-methods/apple');

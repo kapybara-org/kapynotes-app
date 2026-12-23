@@ -56,47 +56,56 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   group('Google on a computer', () {
-    test('asks for openid email with a hashed nonce, and swaps the code', () async {
-      final opened = <Uri>[];
-      final token = <http.Request>[];
-      final google = GoogleSignIn(
-        clients: _clients,
-        client: _tokenEndpoint(token),
-        browser: _browserAnswering(
-          (page) => {'code': 'the-code', 'state': page.queryParameters['state']!},
-          opened: opened,
-          back: (page) => Uri.parse(page.queryParameters['redirect_uri']!),
-        ),
-      );
-      final result = await google.onComputer();
-      expect(result, isA<SignInFlowCredential>());
-      final credential = (result as SignInFlowCredential).credential;
-      final page = opened.single.queryParameters;
-      expect(opened.single.host, 'accounts.google.com');
-      expect(page['scope'], 'openid email');
-      expect(page['prompt'], 'select_account');
-      expect(page['client_id'], _clients.desktop);
-      expect(page['code_challenge_method'], 'S256');
-      expect(page['redirect_uri'], startsWith('http://127.0.0.1:'));
-      expect(credential.provider, SignInProvider.google);
-      expect(credential.idToken, 'google-id-token');
-      expect(credential.nonce, hasLength(43));
-      expect(page['nonce'], SignInNonce.fixed(credential.nonce).hash);
+    test(
+      'asks for openid email with a hashed nonce, and swaps the code',
+      () async {
+        final opened = <Uri>[];
+        final token = <http.Request>[];
+        final google = GoogleSignIn(
+          clients: _clients,
+          client: _tokenEndpoint(token),
+          browser: _browserAnswering(
+            (page) => {
+              'code': 'the-code',
+              'state': page.queryParameters['state']!,
+            },
+            opened: opened,
+            back: (page) => Uri.parse(page.queryParameters['redirect_uri']!),
+          ),
+        );
+        final result = await google.onComputer();
+        expect(result, isA<SignInFlowCredential>());
+        final credential = (result as SignInFlowCredential).credential;
+        final page = opened.single.queryParameters;
+        expect(opened.single.host, 'accounts.google.com');
+        expect(page['scope'], 'openid email');
+        expect(page['prompt'], 'select_account');
+        expect(page['client_id'], _clients.desktop);
+        expect(page['code_challenge_method'], 'S256');
+        expect(page['redirect_uri'], startsWith('http://127.0.0.1:'));
+        expect(credential.provider, SignInProvider.google);
+        expect(credential.idToken, 'google-id-token');
+        expect(credential.nonce, hasLength(43));
+        expect(page['nonce'], SignInNonce.fixed(credential.nonce).hash);
 
-      final swap = token.single.bodyFields;
-      expect(swap['code'], 'the-code');
-      expect(swap['client_id'], _clients.desktop);
-      expect(swap['client_secret'], 'secret');
-      expect(swap['redirect_uri'], page['redirect_uri']);
-      expect(sha256UrlSafe(swap['code_verifier']!), page['code_challenge']);
-    });
+        final swap = token.single.bodyFields;
+        expect(swap['code'], 'the-code');
+        expect(swap['client_id'], _clients.desktop);
+        expect(swap['client_secret'], 'secret');
+        expect(swap['redirect_uri'], page['redirect_uri']);
+        expect(sha256UrlSafe(swap['code_verifier']!), page['code_challenge']);
+      },
+    );
 
     test('saying no on Google\'s page is a cancel', () async {
       final google = GoogleSignIn(
         clients: _clients,
         client: _tokenEndpoint([]),
         browser: _browserAnswering(
-          (page) => {'error': 'access_denied', 'state': page.queryParameters['state']!},
+          (page) => {
+            'error': 'access_denied',
+            'state': page.queryParameters['state']!,
+          },
           back: (page) => Uri.parse(page.queryParameters['redirect_uri']!),
         ),
       );
@@ -159,28 +168,34 @@ void main() {
           .setMockMethodCallHandler(channel, null);
     });
 
-    test("comes back to the iOS client's own scheme and swaps the code", () async {
-      final token = <http.Request>[];
-      Map<Object?, Object?>? asked;
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(channel, (call) async {
-            asked = call.arguments as Map<Object?, Object?>;
-            final page = Uri.parse(asked!['url']! as String);
-            return '${page.queryParameters['redirect_uri']}?code=c&state=${page.queryParameters['state']}';
-          });
-      final google = GoogleSignIn(
-        clients: _clients,
-        client: _tokenEndpoint(token),
-        sheet: const WebAuthSession(channel),
-      );
-      final result = await google.onIPhone();
-      expect(result, isA<SignInFlowCredential>());
-      expect(asked!['scheme'], 'com.googleusercontent.apps.1234-abc');
-      final page = Uri.parse(asked!['url']! as String).queryParameters;
-      expect(page['redirect_uri'], 'com.googleusercontent.apps.1234-abc:/oauthredirect');
-      expect(page['scope'], 'openid email');
-      expect(token.single.bodyFields.containsKey('client_secret'), isFalse);
-    });
+    test(
+      "comes back to the iOS client's own scheme and swaps the code",
+      () async {
+        final token = <http.Request>[];
+        Map<Object?, Object?>? asked;
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(channel, (call) async {
+              asked = call.arguments as Map<Object?, Object?>;
+              final page = Uri.parse(asked!['url']! as String);
+              return '${page.queryParameters['redirect_uri']}?code=c&state=${page.queryParameters['state']}';
+            });
+        final google = GoogleSignIn(
+          clients: _clients,
+          client: _tokenEndpoint(token),
+          sheet: const WebAuthSession(channel),
+        );
+        final result = await google.onIPhone();
+        expect(result, isA<SignInFlowCredential>());
+        expect(asked!['scheme'], 'com.googleusercontent.apps.1234-abc');
+        final page = Uri.parse(asked!['url']! as String).queryParameters;
+        expect(
+          page['redirect_uri'],
+          'com.googleusercontent.apps.1234-abc:/oauthredirect',
+        );
+        expect(page['scope'], 'openid email');
+        expect(token.single.bodyFields.containsKey('client_secret'), isFalse);
+      },
+    );
 
     test('closing the sheet is a cancel', () async {
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
@@ -205,19 +220,25 @@ void main() {
           .setMockMethodCallHandler(channel, null);
     });
 
-    test('Credential Manager gets the web client and the hashed nonce', () async {
-      Map<Object?, Object?>? asked;
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(channel, (call) async {
-            asked = call.arguments as Map<Object?, Object?>;
-            return 'android-id-token';
-          });
-      final google = GoogleSignIn(clients: _clients, channel: channel);
-      final result = await google.onAndroid() as SignInFlowCredential;
-      expect(asked!['serverClientId'], _clients.web);
-      expect(asked!['nonce'], SignInNonce.fixed(result.credential.nonce).hash);
-      expect(result.credential.idToken, 'android-id-token');
-    });
+    test(
+      'Credential Manager gets the web client and the hashed nonce',
+      () async {
+        Map<Object?, Object?>? asked;
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(channel, (call) async {
+              asked = call.arguments as Map<Object?, Object?>;
+              return 'android-id-token';
+            });
+        final google = GoogleSignIn(clients: _clients, channel: channel);
+        final result = await google.onAndroid() as SignInFlowCredential;
+        expect(asked!['serverClientId'], _clients.web);
+        expect(
+          asked!['nonce'],
+          SignInNonce.fixed(result.credential.nonce).hash,
+        );
+        expect(result.credential.idToken, 'android-id-token');
+      },
+    );
 
     test('closing it, or no account to choose, is a cancel', () async {
       for (final code in ['cancelled', 'no-credential']) {
@@ -227,7 +248,11 @@ void main() {
               (call) async => throw PlatformException(code: code),
             );
         final google = GoogleSignIn(clients: _clients, channel: channel);
-        expect(await google.onAndroid(), isA<SignInFlowCancelled>(), reason: code);
+        expect(
+          await google.onAndroid(),
+          isA<SignInFlowCancelled>(),
+          reason: code,
+        );
       }
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .setMockMethodCallHandler(
@@ -249,9 +274,13 @@ void main() {
       final apple = AppleSignIn(
         api: api,
         browser: _browserAnswering(
-          (page) => {'handoff': 'h' * 20, 'state': page.queryParameters['state']!},
+          (page) => {
+            'handoff': 'h' * 20,
+            'state': page.queryParameters['state']!,
+          },
           opened: opened,
-          back: (page) => Uri.parse('http://127.0.0.1:${page.queryParameters['port']}/'),
+          back: (page) =>
+              Uri.parse('http://127.0.0.1:${page.queryParameters['port']}/'),
         ),
       );
       final result = await apple.onComputer() as SignInFlowCredential;
@@ -277,7 +306,8 @@ void main() {
           api: api,
           browser: _browserAnswering(
             (page) => {'error': error, 'state': page.queryParameters['state']!},
-            back: (page) => Uri.parse('http://127.0.0.1:${page.queryParameters['port']}/'),
+            back: (page) =>
+                Uri.parse('http://127.0.0.1:${page.queryParameters['port']}/'),
           ),
         );
         expect((await apple.onComputer()).runtimeType, type);
@@ -348,7 +378,10 @@ void main() {
             });
         final apple = AppleSignIn(api: api, channel: channel);
         final result = await apple.onIPhone() as SignInFlowCredential;
-        expect(asked!['nonce'], SignInNonce.fixed(result.credential.nonce).hash);
+        expect(
+          asked!['nonce'],
+          SignInNonce.fixed(result.credential.nonce).hash,
+        );
         expect(result.credential.idToken, 'apple-id-token');
         expect(result.credential.authorizationCode, 'apple-code');
         expect(result.credential.name, 'Ada Lovelace');

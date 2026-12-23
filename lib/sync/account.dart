@@ -463,7 +463,7 @@ class Account extends ChangeNotifier {
   /// Whether a button for [provider] belongs on screen: the server takes it
   /// and this build can run it here.
   bool canSignInWith(SignInProvider provider) =>
-      (_providersOn?.has(provider) ?? false) &&
+      (_providersOn?.has(provider, onIPhone: AppPlatform.isIOS) ?? false) &&
       (_flows?.supports(provider) ?? false);
 
   /// The providers to offer, in [providerOrder].
@@ -598,7 +598,9 @@ class Account extends ChangeNotifier {
   /// in that still works.
   Future<WayChange> unlinkProvider(SignInProvider provider) async {
     final token = _token;
-    if (token == null) return WayChange.failed(providerRefusalText(provider, null));
+    if (token == null) {
+      return WayChange.failed(providerRefusalText(provider, null));
+    }
     return _changed(
       provider,
       token,
@@ -2260,7 +2262,8 @@ String providerRefusalText(SignInProvider provider, String? code) {
       'That $name account already signs in to a different Kapy Notes '
           'account.',
     'already-linked' =>
-      'This account already has a $name account. Remove it first.',
+      'This Kapy Notes account already has a different $name account '
+          'added. Remove it first to add this one.',
     'ticket-invalid' =>
       'That took too long. Continue with $name again to add it.',
     'last-way-in' =>

@@ -28,8 +28,7 @@ class AppLinkReturns {
 
   bool get waiting => _waiting != null;
 
-  bool isReturn(Uri uri) =>
-      uri.scheme == scheme && uri.host == host;
+  bool isReturn(Uri uri) => uri.scheme == scheme && uri.host == host;
 
   /// Waits for the answer with [state] until [timeout]. Null when nothing
   /// came. A wait already here is let go.

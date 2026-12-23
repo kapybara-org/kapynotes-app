@@ -13,7 +13,12 @@ void main() {
   test('the answer with the waiting state ends the wait', () async {
     final returns = _returns();
     final waiting = returns.wait(state, const Duration(minutes: 5));
-    expect(returns.offer(Uri.parse('kapynotes://sign-in?handoff=${'h' * 20}&state=$state')), isTrue);
+    expect(
+      returns.offer(
+        Uri.parse('kapynotes://sign-in?handoff=${'h' * 20}&state=$state'),
+      ),
+      isTrue,
+    );
     expect(await waiting, {'handoff': 'h' * 20, 'state': state});
     expect(returns.waiting, isFalse);
   });
@@ -21,7 +26,10 @@ void main() {
   test("another state's answer is taken but answers nothing", () async {
     final returns = _returns();
     final waiting = returns.wait(state, const Duration(minutes: 5));
-    expect(returns.offer(Uri.parse('kapynotes://sign-in?handoff=x&state=other')), isTrue);
+    expect(
+      returns.offer(Uri.parse('kapynotes://sign-in?handoff=x&state=other')),
+      isTrue,
+    );
     expect(returns.waiting, isTrue);
     returns.stop(state);
     expect(await waiting, isNull);
@@ -30,7 +38,10 @@ void main() {
   test('other links are not answers', () {
     final returns = _returns();
     expect(returns.offer(Uri.parse('kapynotes://join/abc')), isFalse);
-    expect(returns.offer(Uri.parse('https://kapynotes.com/sign-in?state=x')), isFalse);
+    expect(
+      returns.offer(Uri.parse('https://kapynotes.com/sign-in?state=x')),
+      isFalse,
+    );
   });
 
   test('coming back with nothing ends the wait once it settles', () async {
@@ -45,7 +56,9 @@ void main() {
     final returns = _returns(settle: const Duration(seconds: 2));
     final waiting = returns.wait(state, const Duration(minutes: 5));
     returns.resumed();
-    returns.offer(Uri.parse('kapynotes://sign-in?error=cancelled&state=$state'));
+    returns.offer(
+      Uri.parse('kapynotes://sign-in?error=cancelled&state=$state'),
+    );
     expect(await waiting, {'error': 'cancelled', 'state': state});
   });
 
@@ -63,7 +76,9 @@ void main() {
       final deepLinks = DeepLinks(links.stream, returns: returns);
       final waiting = returns.wait(state, const Duration(minutes: 5));
 
-      deepLinks.offer(Uri.parse('kapynotes://sign-in?handoff=${'h' * 20}&state=$state'));
+      deepLinks.offer(
+        Uri.parse('kapynotes://sign-in?handoff=${'h' * 20}&state=$state'),
+      );
       expect(await waiting, {'handoff': 'h' * 20, 'state': state});
       expect(deepLinks.pending, isNull);
 

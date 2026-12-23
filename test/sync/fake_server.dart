@@ -3076,8 +3076,7 @@ class FakeAuth implements AuthApi {
   SignInProviders providersOn = SignInProviders.none;
 
   @override
-  Future<SignInProviders?> providers() async =>
-      reachable ? providersOn : null;
+  Future<SignInProviders?> providers() async => reachable ? providersOn : null;
 
   /// What a Google or Apple sign-in answers, and the proofs it was sent.
   AuthResult? providerResult;

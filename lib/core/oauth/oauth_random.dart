@@ -15,7 +15,8 @@ String randomUrlSafe({int bytes = 32, Random? random}) {
 String sha256UrlSafe(String text) =>
     _unpadded(sha256.convert(utf8.encode(text)).bytes);
 
-String _unpadded(List<int> bytes) => base64Url.encode(bytes).replaceAll('=', '');
+String _unpadded(List<int> bytes) =>
+    base64Url.encode(bytes).replaceAll('=', '');
 
 /// The random text one sign-in is tied to (OpenID Connect's nonce).
 ///

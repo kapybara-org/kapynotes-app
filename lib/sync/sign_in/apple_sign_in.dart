@@ -91,10 +91,11 @@ class AppleSignIn {
       return const SignInFlowFailed(SignInFlowProblem.failed);
     }
     final code = answer?['authorizationCode'];
-    final name = [
-      answer?['givenName'],
-      answer?['familyName'],
-    ].whereType<String>().map((part) => part.trim()).where((part) => part.isNotEmpty).join(' ');
+    final name = [answer?['givenName'], answer?['familyName']]
+        .whereType<String>()
+        .map((part) => part.trim())
+        .where((part) => part.isNotEmpty)
+        .join(' ');
     return SignInFlowCredential(
       ProviderCredential(
         provider: SignInProvider.apple,

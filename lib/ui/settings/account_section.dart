@@ -59,7 +59,7 @@ extension _AccountSection on _SettingsDialogState {
         _Setting(
           'email-code-row',
           'Email code',
-          about: 'A code we email you, always a way in',
+          about: 'A code we email you',
           keywords: const ['sign in', 'log in', 'one-time code', 'email'],
           row: EmailCodeRow(account: account),
         ),

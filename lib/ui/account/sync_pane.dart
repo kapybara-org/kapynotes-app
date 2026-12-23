@@ -731,9 +731,10 @@ class _SignInFormState extends State<_SignInForm> {
         ?withDevice,
         _Way(
           'Use a one-time code instead',
-          subtitle:
-              'We email you a 6-digit code. New to Kapy Notes? Start '
-              'here.',
+          subtitle: widget.account.signInProviders.isEmpty
+              ? 'We email you a 6-digit code. New to Kapy Notes? Start here.'
+              : 'We email you a 6-digit code. New to Kapy Notes? Any of '
+                    'these makes an account.',
           onTap: go(_SignInStep.email),
         ),
         _Way('Forgot password?', onTap: go(_SignInStep.resetRequest)),

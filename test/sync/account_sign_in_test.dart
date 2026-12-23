@@ -90,6 +90,28 @@ void main() {
       expect(d.account.signInProviders, isEmpty);
     });
 
+    test("Apple off the iPhone needs the server's browser flow", () async {
+      final d = _Device(server);
+      await d.boot();
+      d.auth.providersOn = const SignInProviders(
+        google: true,
+        apple: true,
+        appleInBrowser: false,
+      );
+      await d.account.loadSignInProviders();
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
+      expect(d.account.canSignInWith(SignInProvider.apple), isTrue);
+      for (final platform in [
+        TargetPlatform.android,
+        TargetPlatform.macOS,
+        TargetPlatform.windows,
+        TargetPlatform.linux,
+      ]) {
+        AppPlatform.debugTargetPlatformOverride = platform;
+        expect(d.account.signInProviders, [SignInProvider.google]);
+      }
+    });
+
     test('the last answer stands when the server cannot be asked', () async {
       final d = _Device(server);
       await d.boot();
@@ -138,24 +160,30 @@ void main() {
       );
       await account.loadSignInProviders();
       expect(account.signInProviders, isEmpty);
-      expect(await account.signInWith(SignInProvider.google), ProviderSignIn.failed);
+      expect(
+        await account.signInWith(SignInProvider.google),
+        ProviderSignIn.failed,
+      );
     });
   });
 
   group('signInWith', () {
-    test('a new account goes on to its name, as after an emailed code', () async {
-      final d = _Device(server, auth: FakeAuth(name: ''));
-      await d.boot();
-      expect(
-        await d.account.signInWith(SignInProvider.google),
-        ProviderSignIn.signedIn,
-      );
-      expect(d.account.state, AccountState.needsProfile);
-      final sent = d.auth.providerSignIns.single;
-      expect(sent.provider, SignInProvider.google);
-      expect(sent.nonce, FakeSignInFlows.nonce);
-      expect(sent.idToken, 'google-token');
-    });
+    test(
+      'a new account goes on to its name, as after an emailed code',
+      () async {
+        final d = _Device(server, auth: FakeAuth(name: ''));
+        await d.boot();
+        expect(
+          await d.account.signInWith(SignInProvider.google),
+          ProviderSignIn.signedIn,
+        );
+        expect(d.account.state, AccountState.needsProfile);
+        final sent = d.auth.providerSignIns.single;
+        expect(sent.provider, SignInProvider.google);
+        expect(sent.nonce, FakeSignInFlows.nonce);
+        expect(sent.idToken, 'google-token');
+      },
+    );
 
     test('an account with no key yet goes on to its passphrase', () async {
       final d = _Device(server);
@@ -165,20 +193,23 @@ void main() {
       expect(d.auth.providerSignIns.single.handoff, 'h' * 20);
     });
 
-    test('a returning account on a new device has to unlock: no key comes', () async {
-      final first = _Device(server);
-      await first.boot();
-      await first.account.signIn(email: 'someone@example.com', password: 'x');
-      await first.account.createPassphrase('a good passphrase');
-      expect(first.account.state, AccountState.ready);
+    test(
+      'a returning account on a new device has to unlock: no key comes',
+      () async {
+        final first = _Device(server);
+        await first.boot();
+        await first.account.signIn(email: 'someone@example.com', password: 'x');
+        await first.account.createPassphrase('a good passphrase');
+        expect(first.account.state, AccountState.ready);
 
-      final second = _Device(server);
-      await second.boot();
-      await second.account.signInWith(SignInProvider.google);
-      expect(second.account.state, AccountState.locked);
-      expect(await second.keys.readMasterKey(), isNull);
-      expect(second.account.token, 'token-user-1');
-    });
+        final second = _Device(server);
+        await second.boot();
+        await second.account.signInWith(SignInProvider.google);
+        expect(second.account.state, AccountState.locked);
+        expect(await second.keys.readMasterKey(), isNull);
+        expect(second.account.token, 'token-user-1');
+      },
+    );
 
     test('closing their page changes nothing and says nothing', () async {
       final d = _Device(server);
@@ -208,8 +239,14 @@ void main() {
       final d = _Device(server);
       await d.boot();
       for (final (code, words) in [
-        ('linked-elsewhere', 'That Google account already signs in to a different Kapy Notes account.'),
-        ('email-unverified', 'Your Google account’s email address isn’t confirmed yet. Confirm it with Google, then try again.'),
+        (
+          'linked-elsewhere',
+          'That Google account already signs in to a different Kapy Notes account.',
+        ),
+        (
+          'email-unverified',
+          'Your Google account’s email address isn’t confirmed yet. Confirm it with Google, then try again.',
+        ),
         ('invalid-token', 'Google couldn’t confirm it’s you. Try again.'),
         ('provider-off', 'Signing in with Google isn’t available right now.'),
         (null, 'Signing in with Google didn’t work. Try again.'),
@@ -268,14 +305,20 @@ void main() {
 
     test('a wrong code keeps the ticket for the next try', () async {
       final d = await confirming();
-      await d.account.signInWithCode(email: 'someone@example.com', code: '000000');
+      await d.account.signInWithCode(
+        email: 'someone@example.com',
+        code: '000000',
+      );
       expect(d.auth.links, isEmpty);
       expect(d.account.providerConfirm, isNotNull);
     });
 
     test('a link that fails leaves the session and says so', () async {
       final d = await confirming();
-      d.auth.linkAnswer = const MethodRefused(code: 'ticket-invalid', status: 400);
+      d.auth.linkAnswer = const MethodRefused(
+        code: 'ticket-invalid',
+        status: 400,
+      );
       await d.account.signInWithCode(
         email: 'someone@example.com',
         code: d.auth.code,
@@ -302,7 +345,10 @@ void main() {
 
     test('a code for another address links nothing', () async {
       final d = await confirming();
-      await d.account.signInWithCode(email: 'other@example.com', code: d.auth.code);
+      await d.account.signInWithCode(
+        email: 'other@example.com',
+        code: d.auth.code,
+      );
       expect(d.auth.links, isEmpty);
     });
   });
@@ -314,7 +360,10 @@ void main() {
       await d.account.signIn(email: 'someone@example.com', password: 'x');
       await d.account.createPassphrase('a good passphrase');
       d.auth.methods = [
-        const SignInMethod(kind: SignInMethodKind.code, email: 'someone@example.com'),
+        const SignInMethod(
+          kind: SignInMethodKind.code,
+          email: 'someone@example.com',
+        ),
         const SignInMethod(
           kind: SignInMethodKind.apple,
           email: 'x@privaterelay.appleid.com',
@@ -350,7 +399,10 @@ void main() {
 
     test('a Google account that is someone else\'s is refused plainly', () async {
       final d = await ready();
-      d.auth.linkAnswer = const MethodRefused(code: 'linked-elsewhere', status: 409);
+      d.auth.linkAnswer = const MethodRefused(
+        code: 'linked-elsewhere',
+        status: 409,
+      );
       final change = await d.account.linkProvider(SignInProvider.google);
       expect(
         change.problem,
@@ -361,7 +413,10 @@ void main() {
     test('removes Apple, or says plainly why not', () async {
       final d = await ready();
       await d.account.loadSignInMethods();
-      d.auth.unlinkAnswer = const MethodRefused(code: 'last-way-in', status: 409);
+      d.auth.unlinkAnswer = const MethodRefused(
+        code: 'last-way-in',
+        status: 409,
+      );
       final refused = await d.account.unlinkProvider(SignInProvider.apple);
       expect(
         refused.problem,

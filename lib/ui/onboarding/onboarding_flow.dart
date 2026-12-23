@@ -402,8 +402,7 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
 
   /// Google and Apple, where the server takes them and this build can run
   /// them.
-  List<SignInProvider> get _providers =>
-      _account?.signInProviders ?? const [];
+  List<SignInProvider> get _providers => _account?.signInProviders ?? const [];
 
   void _haveAccount() {
     if (_canLink || _providers.isNotEmpty) {
@@ -1359,7 +1358,7 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
           title: 'Continue with ${provider.label}',
           line: provider == SignInProvider.apple
               ? 'Use your Apple Account'
-              : 'Use your Google account',
+              : 'Use your Google Account',
           phone: !window,
           onTap: _busy ? null : () => unawaited(_withProvider(provider)),
         ),

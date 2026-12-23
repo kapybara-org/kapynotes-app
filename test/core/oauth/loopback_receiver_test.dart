@@ -30,13 +30,15 @@ void main() {
     final base = Uri.parse(receiver.redirectUri);
 
     expect(
-      await _get(base.replace(path: '/', queryParameters: {'state': 'other', 'handoff': 'x'})),
+      await _get(
+        base.replace(
+          path: '/',
+          queryParameters: {'state': 'other', 'handoff': 'x'},
+        ),
+      ),
       HttpStatus.badRequest,
     );
-    expect(
-      await _get(base.replace(path: '/favicon.ico')),
-      HttpStatus.notFound,
-    );
+    expect(await _get(base.replace(path: '/favicon.ico')), HttpStatus.notFound);
     expect(
       await _get(
         base.replace(path: '/', queryParameters: {'state': state, 'code': 'c'}),
