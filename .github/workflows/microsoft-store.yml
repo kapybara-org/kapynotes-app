@@ -158,6 +158,13 @@ jobs:
           -SetupExe build\release\KapyNotes-${{ steps.version.outputs.version }}-setup.exe
           -StartupCheck build\startup_task\Release\startup_task_check.exe
 
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: msix-check-windows
+          path: build/msix-check/*.png
+          if-no-files-found: ignore
+
       # Microsoft's own certification tests, the ones Partner Center runs
       # first, when the runner has the kit. Its report is kept to read; a
       # failure here is the Store's to judge, so it does not fail the run.
