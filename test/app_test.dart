@@ -89,6 +89,7 @@ import 'package:kapy_notes/ui/home_page.dart';
 import 'package:kapy_notes/ui/import/import_notes.dart';
 import 'package:kapy_notes/ui/keycap.dart';
 import 'package:kapy_notes/core/window_chrome.dart';
+import 'package:kapy_notes/core/window_material.dart';
 import 'package:kapy_notes/ui/settings_dialog.dart';
 import 'package:kapy_notes/ui/tasks/tasks_screen.dart';
 import 'package:kapy_notes/ui/tasks/tasks_sidebar.dart';
@@ -174,6 +175,10 @@ bool? windowGlassRequested;
 /// the blur material has a body of its own, and thinning only the tints
 /// Flutter paints leaves it in place.
 double? windowGlassAmount;
+
+/// Each light or dark the Windows title bar was asked for, in order: true is
+/// dark.
+final titleBarsRequested = <bool>[];
 
 const _windowMaterialChannel = MethodChannel('kapynotes/window_material');
 
@@ -553,8 +558,14 @@ void main() {
     windowGlassAvailable = true;
     windowGlassRequested = null;
     windowGlassAmount = null;
+    titleBarsRequested.clear();
+    WindowMaterial.debugReset();
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(_windowMaterialChannel, (call) async {
+          if (call.method == 'setTitleBar') {
+            titleBarsRequested.add((call.arguments as Map)['dark'] as bool);
+            return null;
+          }
           if (call.method != 'setGlass') return null;
           final arguments = call.arguments as Map;
           final enabled = arguments['enabled'] as bool;
@@ -4648,6 +4659,50 @@ void main() {
       }
     }
   });
+
+  testWidgets(
+    "the Windows title bar wears the app's light or dark, not Windows'",
+    (tester) async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.windows;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      tester.platformDispatcher.platformBrightnessTestValue = Brightness.light;
+      addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
+      store.data['appearance.v1'] = 'dark';
+
+      await pumpApp(tester);
+      expect(prefs.appearance, AppearanceMode.dark);
+      expect(titleBarsRequested, [
+        true,
+      ], reason: 'Dark against a light Windows gets a dark title bar');
+
+      prefs.appearance = AppearanceMode.light;
+      await tester.pumpAndSettle();
+      expect(titleBarsRequested, [true, false]);
+
+      prefs.appearance = AppearanceMode.system;
+      await tester.pumpAndSettle();
+      expect(titleBarsRequested, [
+        true,
+        false,
+      ], reason: 'Auto on a light Windows is still light: nothing to resend');
+
+      tester.platformDispatcher.platformBrightnessTestValue = Brightness.dark;
+      await tester.pumpAndSettle();
+      expect(titleBarsRequested, [
+        true,
+        false,
+        true,
+      ], reason: 'Auto follows Windows as it turns dark');
+
+      await tester.pump(const Duration(seconds: 1));
+      expect(titleBarsRequested, [
+        true,
+        false,
+        true,
+      ], reason: 'rebuilds that change nothing send nothing');
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.windows),
+  );
 
   testWidgets('transparency thins the whole window, and persists', (
     tester,
