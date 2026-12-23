@@ -302,22 +302,14 @@ Check 'the Store copy opens with setup.exe''s notes' ($null -ne $afterWindow)
 Stop-Kapy
 
 # --- Start at login -------------------------------------------------------
-# The app's own startup-task code, run from inside a copy of the package that
-# adds tool/ci/startup_task's exe as a second application. Same identity and
-# version, so the Store copy comes off first.
+# The app's own startup-task code, run from inside a copy of the package
+# whose kapy_notes.exe is tool/ci/startup_task's check, so it runs as the
+# application that declares the task. Same identity and version, so the Store
+# copy comes off first.
 Remove-AppxPackage -Package $pkg.PackageFullName
 $checkStage = Join-Path $work 'check-stage'
 Copy-Item (Resolve-Path $Stage) $checkStage -Recurse
-Copy-Item (Resolve-Path $StartupCheck) (Join-Path $checkStage 'startup_task_check.exe')
-$manifestPath = Join-Path $checkStage 'AppxManifest.xml'
-$manifest = (Get-Content $manifestPath -Raw).Replace('</Applications>', @'
-    <Application Id="StartupTaskCheck" Executable="startup_task_check.exe" EntryPoint="Windows.FullTrustApplication">
-      <uap:VisualElements DisplayName="Startup task check" Description="CI only" BackgroundColor="transparent"
-        Square150x150Logo="Assets\Square150x150Logo.png" Square44x44Logo="Assets\Square44x44Logo.png" AppListEntry="none" />
-    </Application>
-  </Applications>
-'@)
-[System.IO.File]::WriteAllText($manifestPath, $manifest, (New-Object System.Text.UTF8Encoding $false))
+Copy-Item (Resolve-Path $StartupCheck) (Join-Path $checkStage 'kapy_notes.exe') -Force
 $checkPackage = Join-Path $work 'check.msix'
 & $makeappx pack /d $checkStage /p $checkPackage /o | Out-Null
 if ($LASTEXITCODE -ne 0) { throw 'makeappx could not pack the check package' }
@@ -328,7 +320,7 @@ $taskKey = "HKCU:\Software\Classes\Local Settings\Software\Microsoft\Windows\Cur
 function Task-State { (Get-ItemProperty $taskKey -Name State -ErrorAction SilentlyContinue).State }
 function Run-StartupCheck([string] $action) {
   $result = Join-Path $work "startup-$action-$([guid]::NewGuid()).txt"
-  $checkPid = [int][KapyMsix]::Activate("$pfn!StartupTaskCheck", "$action `"$result`"")
+  $checkPid = [int][KapyMsix]::Activate($aumid, "$action `"$result`"")
   $process = Get-Process -Id $checkPid -ErrorAction SilentlyContinue
   if ($process) { $process.WaitForExit(30000) | Out-Null }
   $line = Wait-Until { if (Test-Path $result) { (Get-Content $result -Raw).Trim() } } 10
