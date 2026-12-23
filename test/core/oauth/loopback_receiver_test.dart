@@ -41,6 +41,26 @@ void main() {
     expect(await _get(base.replace(path: '/favicon.ico')), HttpStatus.notFound);
     expect(
       await _get(
+        base.replace(
+          path: '/favicon.ico',
+          queryParameters: {'state': state, 'code': 'c'},
+        ),
+      ),
+      HttpStatus.notFound,
+    );
+    final post = HttpClient();
+    try {
+      final request = await post.postUrl(
+        base.replace(path: '/', queryParameters: {'state': state, 'code': 'c'}),
+      );
+      final response = await request.close();
+      await response.drain<void>();
+      expect(response.statusCode, HttpStatus.badRequest);
+    } finally {
+      post.close(force: true);
+    }
+    expect(
+      await _get(
         base.replace(path: '/', queryParameters: {'state': state, 'code': 'c'}),
         host: 'evil.example',
       ),

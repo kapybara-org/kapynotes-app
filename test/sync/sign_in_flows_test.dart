@@ -197,6 +197,24 @@ void main() {
       },
     );
 
+    test('an answer with another state swaps nothing', () async {
+      final token = <http.Request>[];
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, (call) async {
+            final page = Uri.parse(
+              (call.arguments as Map<Object?, Object?>)['url']! as String,
+            );
+            return '${page.queryParameters['redirect_uri']}?code=c&state=other';
+          });
+      final google = GoogleSignIn(
+        clients: _clients,
+        client: _tokenEndpoint(token),
+        sheet: const WebAuthSession(channel),
+      );
+      expect(await google.onIPhone(), isA<SignInFlowCancelled>());
+      expect(token, isEmpty);
+    });
+
     test('closing the sheet is a cancel', () async {
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .setMockMethodCallHandler(
@@ -386,6 +404,17 @@ void main() {
         expect(result.credential.authorizationCode, 'apple-code');
         expect(result.credential.name, 'Ada Lovelace');
       });
+
+      test(
+        'a name longer than the server takes is cut at a whole character',
+        () {
+          expect(appleNameForServer('Ada Lovelace'), 'Ada Lovelace');
+          final long = '${'a' * 99}👩‍💻 Lovelace';
+          final cut = appleNameForServer(long);
+          expect(cut, 'a' * 99);
+          expect(appleNameForServer('b' * 150), 'b' * 100);
+        },
+      );
 
       test('no name the second time, and closing the sheet', () async {
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger

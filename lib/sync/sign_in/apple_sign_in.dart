@@ -1,7 +1,8 @@
 import 'dart:async';
 
 import 'package:flutter/services.dart';
-import 'package:flutter/widgets.dart' show AppLifecycleListener;
+import 'package:flutter/widgets.dart'
+    show AppLifecycleListener, StringCharacters;
 
 import '../../core/oauth/app_link_returns.dart';
 import '../../core/oauth/browser.dart';
@@ -9,6 +10,21 @@ import '../../core/oauth/loopback_receiver.dart';
 import '../../core/oauth/oauth_random.dart';
 import '../auth_api.dart';
 import 'sign_in_flow.dart';
+
+/// The most of a name the server takes (the contract's `name`, 100 UTF-16
+/// units). A longer one is cut at a whole character, rather than failing the
+/// whole sign-in over it.
+const int appleNameLimit = 100;
+
+String appleNameForServer(String name) {
+  if (name.length <= appleNameLimit) return name;
+  final kept = StringBuffer();
+  for (final character in name.characters) {
+    if (kept.length + character.length > appleNameLimit) break;
+    kept.write(character);
+  }
+  return kept.toString().trimRight();
+}
 
 /// The channel to iOS's own Sign in with Apple (ios/Runner/AppleSignIn.swift).
 const MethodChannel appleSignInChannel = MethodChannel(
@@ -91,11 +107,13 @@ class AppleSignIn {
       return const SignInFlowFailed(SignInFlowProblem.failed);
     }
     final code = answer?['authorizationCode'];
-    final name = [answer?['givenName'], answer?['familyName']]
-        .whereType<String>()
-        .map((part) => part.trim())
-        .where((part) => part.isNotEmpty)
-        .join(' ');
+    final name = appleNameForServer(
+      [answer?['givenName'], answer?['familyName']]
+          .whereType<String>()
+          .map((part) => part.trim())
+          .where((part) => part.isNotEmpty)
+          .join(' '),
+    );
     return SignInFlowCredential(
       ProviderCredential(
         provider: SignInProvider.apple,
