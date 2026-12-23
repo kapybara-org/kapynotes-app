@@ -416,6 +416,24 @@ void main() {
         },
       );
 
+      test(
+        "a long name from Apple reaches the server cut to its limit",
+        () async {
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+              .setMockMethodCallHandler(
+                channel,
+                (call) async => {
+                  'identityToken': 'apple-id-token',
+                  'authorizationCode': 'apple-code',
+                  'givenName': 'b' * 150,
+                },
+              );
+          final apple = AppleSignIn(api: api, channel: channel);
+          final result = await apple.onIPhone() as SignInFlowCredential;
+          expect(result.credential.name, 'b' * appleNameLimit);
+        },
+      );
+
       test('no name the second time, and closing the sheet', () async {
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
             .setMockMethodCallHandler(
