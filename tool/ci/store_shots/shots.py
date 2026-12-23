@@ -325,8 +325,11 @@ def take(name, theme, open_note, keys, steps, aumid, out, debug):
         raise RuntimeError("the window lost the foreground")
     image = grab(out / f"{name}.png")
     assert image.size == SIZE, image.size
+    stamp = time.strftime("%a %d %b %Y %H:%M")
+    if not stamp.startswith("Wed 09 Dec 2026"):
+        raise RuntimeError(f"the clock moved to {stamp}")
     with open(out / "shots.txt", "a", encoding="utf-8") as log:
-        log.write(f"{name}.png {image.size[0]}x{image.size[1]} theme={theme} note={open_note}\n")
+        log.write(f"{name}.png {image.size[0]}x{image.size[1]} theme={theme} note={open_note} at {stamp}\n")
 
 
 def main():

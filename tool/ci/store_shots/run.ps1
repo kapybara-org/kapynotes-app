@@ -48,15 +48,18 @@ if ($Only) { $shotArgs += @('--only', $Only) }
 
 $realNow = Get-Date
 $clock = [Diagnostics.Stopwatch]::StartNew()
-Stop-Service w32time -ErrorAction SilentlyContinue
+# Windows Time and Hyper-V's time sync would put the clock right mid-run.
+$timeServices = @('w32time', 'vmictimesync')
+foreach ($name in $timeServices) { Stop-Service $name -Force -ErrorAction SilentlyContinue }
 try {
   Set-Date (Get-Date -Year 2026 -Month 12 -Day 9 -Hour 14 -Minute 0 -Second 0) | Out-Null
   Write-Host "Clock: $((Get-Date).ToString('ddd d MMM yyyy HH:mm'))"
+  Get-Service $timeServices -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "  $($_.Name): $($_.Status)" }
   python @shotArgs
   $code = $LASTEXITCODE
 } finally {
   Set-Date ($realNow + $clock.Elapsed) | Out-Null
-  Start-Service w32time -ErrorAction SilentlyContinue
+  foreach ($name in $timeServices) { Start-Service $name -ErrorAction SilentlyContinue }
   Write-Host "Clock back: $((Get-Date).ToUniversalTime().ToString('u'))"
 }
 Remove-AppxPackage -Package $pkg.PackageFullName
