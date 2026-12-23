@@ -54,6 +54,9 @@ public static class KapyMsix {
   [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr hwnd, StringBuilder name, int max);
   [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hwnd);
+  [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
+  [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hwnd, out RECT rect);
+  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hwnd);
 
   public static IntPtr Window(int pid) {
     IntPtr found = IntPtr.Zero;
@@ -105,6 +108,24 @@ function Visible-Window([int] $processId, [int] $seconds = 60) {
     $hwnd = [KapyMsix]::Window($processId)
     if ($hwnd -ne [IntPtr]::Zero -and [KapyMsix]::IsWindowVisible($hwnd)) { $hwnd }
   } $seconds
+}
+
+# What the window shows, for the run's artifact.
+function Save-Window([IntPtr] $hwnd, [string] $name) {
+  Add-Type -AssemblyName System.Drawing
+  [KapyMsix]::SetForegroundWindow($hwnd) | Out-Null
+  Start-Sleep -Seconds 2
+  $rect = New-Object KapyMsix+RECT
+  [KapyMsix]::GetWindowRect($hwnd, [ref]$rect) | Out-Null
+  $width = $rect.Right - $rect.Left
+  $height = $rect.Bottom - $rect.Top
+  if ($width -le 0 -or $height -le 0) { return }
+  $bitmap = New-Object System.Drawing.Bitmap $width, $height
+  $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
+  $graphics.CopyFromScreen($rect.Left, $rect.Top, 0, 0, $bitmap.Size)
+  $bitmap.Save((Join-Path $work "$name.png"), [System.Drawing.Imaging.ImageFormat]::Png)
+  $graphics.Dispose()
+  $bitmap.Dispose()
 }
 
 $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
@@ -162,6 +183,7 @@ Check 'installs under WindowsApps' ($install -like '*\WindowsApps\*') $install
 $appPid = [int][KapyMsix]::Activate($aumid, '')
 $window = Visible-Window $appPid
 Check 'opens a visible window' ($null -ne $window)
+if ($window) { Save-Window $window 'store-first-launch' }
 $process = Get-Process -Id $appPid -ErrorAction SilentlyContinue
 Check 'runs from its package' ($process -and $process.Path -like "$install\*") "$($process.Path)"
 
@@ -184,6 +206,44 @@ $second = [int][KapyMsix]::Activate($aumid, '')
 $gone = Wait-Until { -not (Get-Process -Id $second -ErrorAction SilentlyContinue) } 40
 Check 'a second start hands over to the first' ($gone -and (Get-Process -Id $appPid -ErrorAction SilentlyContinue)) `
   "processes: $((Kapy-Processes).Count)"
+Stop-Kapy
+
+# --- Connected apps -------------------------------------------------------
+# What Codex, Claude Code and the other connected apps reach: the app's
+# connection on 127.0.0.1, which an app outside the package calls with the
+# key Kapy Notes gave it. The key's record is put where setup.exe's copy keeps
+# it, in the secure storage file (DPAPI, current user) beside the notes, so
+# this also shows the Store copy reads what that copy wrote.
+Add-Type -AssemblyName System.Security
+$port = 47823
+$token = "ci-check-$([guid]::NewGuid().ToString('N'))"
+$sha = [System.Security.Cryptography.SHA256]::Create()
+$hash = -join ($sha.ComputeHash([System.Text.Encoding]::UTF8.GetBytes($token)) | ForEach-Object { $_.ToString('x2') })
+$connections = ConvertTo-Json -Compress @(@{ kind = 'codex'; hash = $hash; created = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() })
+$secrets = ConvertTo-Json -Compress @{ 'mcp.clients.v1' = $connections }
+$sealed = [System.Security.Cryptography.ProtectedData]::Protect(
+  [System.Text.Encoding]::UTF8.GetBytes($secrets), $null, [System.Security.Cryptography.DataProtectionScope]::CurrentUser)
+[System.IO.File]::WriteAllBytes((Join-Path $data 'flutter_secure_storage.dat'), $sealed)
+$saved = if (Test-Path $store) { Get-Content $store -Raw | ConvertFrom-Json -AsHashtable } else { @{} }
+$saved['mcp.v1'] = @{ enabled = $true; port = $port; levels = @{ codex = 'read' } }
+[System.IO.File]::WriteAllText($store, (ConvertTo-Json $saved -Depth 32 -Compress), (New-Object System.Text.UTF8Encoding $false))
+
+$appPid = [int][KapyMsix]::Activate($aumid, '')
+Visible-Window $appPid | Out-Null
+function Call-Connection([hashtable] $headers) {
+  try {
+    $response = Invoke-WebRequest -Uri "http://127.0.0.1:$port/mcp" -Method Post -SkipHttpErrorCheck -TimeoutSec 10 `
+      -ContentType 'application/json' -Headers $headers `
+      -Body '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"ci-check","version":"1"}}}'
+    $response
+  } catch { $null }
+}
+$answer = Wait-Until { Call-Connection @{ Accept = 'application/json, text/event-stream' } } 60
+Check 'connected apps reach the Store copy on this computer, and a call without a key is refused' ($answer -and $answer.StatusCode -eq 401) "$($answer.StatusCode)"
+$answer = Call-Connection @{ Accept = 'application/json, text/event-stream'; Authorization = "Bearer $token" }
+$body = if ($answer) { "$($answer.Content)" } else { '' }
+Check 'a connected app''s key, kept in secure storage, is accepted' ($answer -and $answer.StatusCode -eq 200 -and $body -like '*serverInfo*') `
+  "$($answer.StatusCode) $($body.Substring(0, [math]::Min(300, $body.Length)))"
 Stop-Kapy
 
 # --- Links ----------------------------------------------------------------

@@ -12,8 +12,10 @@
   # Package/Identity/Publisher, such as "CN=1A2B3C4D-…".
   Publisher            = 'CN=PLACEHOLDER-PUBLISHER'
 
-  # Package/Properties/PublisherDisplayName, such as "Kapybara LLC".
-  PublisherDisplayName = 'PLACEHOLDER Kapybara LLC'
+  # Package/Properties/PublisherDisplayName: the Partner Center account's
+  # publisher name, which is Kapybara Digital Private Limited's, not the App
+  # Store's Kapybara LLC.
+  PublisherDisplayName = 'PLACEHOLDER Kapybara Digital Private Limited'
 
   # The 12-character Store ID, such as "9NBLGGH4R315". Not in the package:
   # it names the listing, for ms-windows-store://pdp/?productid= links and
