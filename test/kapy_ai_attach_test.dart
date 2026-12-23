@@ -36,6 +36,7 @@ final _mac = TargetPlatformVariant.only(TargetPlatform.macOS);
 Future<(FakeKapyAi, KapyAiPanelController)> _pump(
   WidgetTester tester, {
   KapyChat? chat,
+  double width = 380,
 }) async {
   AppPlatform.debugTargetPlatformOverride = defaultTargetPlatform;
   addTearDown(() {
@@ -46,7 +47,10 @@ Future<(FakeKapyAi, KapyAiPanelController)> _pump(
   addTearDown(tester.view.reset);
   tester.view.physicalSize = const Size(1000, 800);
   tester.view.devicePixelRatio = 1;
-  final ai = FakeKapyAi(pro: true)..set(model: KapyModel.cloud);
+  final ai = FakeKapyAi(
+    pro: true,
+    usage: CloudUsage(remaining: 412, limit: 500, resetsAt: DateTime(2026, 12)),
+  )..set(model: KapyModel.cloud);
   if (chat != null) ai.set(chats: [chat], current: chat);
   final controller = KapyAiPanelController()..open();
   addTearDown(controller.dispose);
@@ -57,7 +61,7 @@ Future<(FakeKapyAi, KapyAiPanelController)> _pump(
         body: Align(
           alignment: Alignment.bottomRight,
           child: SizedBox(
-            width: 380,
+            width: width,
             height: 700,
             child: KapyAiPanel(
               kapyAi: ai,
@@ -309,4 +313,19 @@ void main() {
     expect(sources, [KapyAttachSource.photos]);
     expect(controller.attachments.files, [_card]);
   }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+  testWidgets('beside the paperclip, the cost shows whole or not at all, and '
+      'the credits stay', (tester) async {
+    await _pump(tester);
+    final cost = find.byKey(const ValueKey('kapy-ai-credits'));
+    final ring = find.byKey(const ValueKey('kapy-ai-credits-ring'));
+    expect(tester.widget<Text>(cost).data, 'From 1 credit');
+    expect(tester.getSize(cost).width, greaterThan(40));
+    expect(ring, findsOneWidget);
+
+    await _pump(tester, width: 320);
+    expect(cost, findsNothing);
+    expect(ring, findsOneWidget);
+    expect(find.byKey(_attach), findsOneWidget);
+  }, variant: _mac);
 }

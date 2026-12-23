@@ -1575,23 +1575,16 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
                                         children: [
                                           if (usage.remaining > 0)
                                             Flexible(
-                                              child: Padding(
-                                                padding: const EdgeInsets.only(
-                                                  left: 12,
+                                              child: _WholeOrNone(
+                                                text: 'From 1 credit',
+                                                textKey: const ValueKey(
+                                                  'kapy-ai-credits',
                                                 ),
-                                                child: Text(
-                                                  'From 1 credit',
-                                                  key: const ValueKey(
-                                                    'kapy-ai-credits',
-                                                  ),
-                                                  maxLines: 1,
-                                                  overflow:
-                                                      TextOverflow.ellipsis,
-                                                  style: kapyText(
-                                                    11.5,
-                                                    16,
-                                                    palette.textTertiary,
-                                                  ),
+                                                lead: 12,
+                                                style: kapyText(
+                                                  11.5,
+                                                  16,
+                                                  palette.textTertiary,
                                                 ),
                                               ),
                                             ),
@@ -2070,4 +2063,40 @@ class _KapyAiSheetState extends State<_KapyAiSheet> {
       ),
     );
   }
+}
+
+/// [text] after [lead] of room when it fits whole on one line, and nothing
+/// when it doesn't: a cost cut short tells the reader nothing, and the
+/// credits beside it say the rest.
+class _WholeOrNone extends StatelessWidget {
+  const _WholeOrNone({
+    required this.text,
+    required this.textKey,
+    required this.lead,
+    required this.style,
+  });
+
+  final String text;
+  final Key textKey;
+  final double lead;
+  final TextStyle style;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) {
+      final painter = TextPainter(
+        text: TextSpan(text: text, style: style),
+        textDirection: Directionality.of(context),
+        textScaler: MediaQuery.textScalerOf(context),
+        maxLines: 1,
+      )..layout();
+      final width = painter.width;
+      painter.dispose();
+      if (lead + width > constraints.maxWidth) return const SizedBox.shrink();
+      return Padding(
+        padding: EdgeInsets.only(left: lead),
+        child: Text(text, key: textKey, maxLines: 1, style: style),
+      );
+    },
+  );
 }
