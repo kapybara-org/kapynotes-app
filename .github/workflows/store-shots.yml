@@ -1,0 +1,54 @@
+# Try branch only: the Microsoft Store listing's screenshots, taken from the
+# Store package a Microsoft Store run built (its artifact), on a Windows runner.
+name: Store screenshots
+
+on:
+  push:
+    branches: [kapy249/screenshots-try]
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: store-shots-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # The Microsoft Store run on main's last Store change (#709).
+  PACKAGE_RUN: '51440934980'
+
+jobs:
+  shots:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: The Store package
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          name=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$PACKAGE_RUN/artifacts" --jq '.artifacts[] | select(.name | test("microsoft-store")) | .name' | head -1)
+          echo "Package artifact: $name (run $PACKAGE_RUN)"
+          gh run download "$PACKAGE_RUN" -R "$GITHUB_REPOSITORY" -n "$name" -D build/msix
+          ls -la build/msix
+
+      - name: Take the screenshots
+        timeout-minutes: 25
+        run: |
+          $msix = Get-ChildItem build\msix\*-store.msix | Select-Object -First 1
+          .\tool\ci\store_shots\run.ps1 -Msix $msix.FullName -Out build\store-shots
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: store-screenshots
+          path: build/store-shots/
+          if-no-files-found: ignore

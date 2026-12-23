@@ -1,0 +1,331 @@
+"""Takes the Microsoft Store listing's screenshots from the installed Store
+package of Kapy Notes on a Windows runner: for each shot it writes the sample
+library (library.py) into the app's real AppData, starts the package, sets its
+window to exactly 1920 x 1080 on the 150% display windows_mixed_scale.ps1 makes,
+plays a few clicks and keys, and saves the window as the screen shows it.
+Nothing is drawn on or retouched; each step also leaves a debug still.
+
+    python tool/ci/store_shots/shots.py --aumid <PackageFamilyName>!KapyNotes --out build/store-shots
+
+Positions are logical pixels in the window's client area, measured on a
+1280 x 689 window; a negative x or y counts from the right or bottom edge.
+"""
+
+import argparse
+import ctypes
+import ctypes.wintypes as wt
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import time
+import urllib.request
+from pathlib import Path
+
+from PIL import ImageGrab
+
+import library
+
+if os.environ.get("CI") != "true":
+    sys.exit("shots.py is for CI runners: it replaces the app's data.")
+
+user32 = ctypes.WinDLL("user32", use_last_error=True)
+dwmapi = ctypes.WinDLL("dwmapi")
+kernel32 = ctypes.WinDLL("kernel32")
+user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))  # per monitor v2
+
+SIZE = (1920, 1080)
+DATA = Path(os.environ["APPDATA"]) / "com.kapybara" / "Kapy Notes"
+LOCAL = Path(os.environ["LOCALAPPDATA"]) / "com.kapybara" / "Kapy Notes"
+
+RAIL = (38, 400)  # the rail's empty middle: takes the caret out of the note
+
+DESK = {"sidebarVisible.v2": True, "pinnedShown.v1": True}
+SHOTS = [
+    # Today's notes and the pinned ones beside the trip note, its budget adding up.
+    ("1-notes-light", "light", "trip", DESK, [("click", *RAIL)]),
+    ("1-notes-dark", "dark", "trip", DESK, [("click", *RAIL)]),
+    # Tasks from every note: one picked as Do now, the rest with their notes.
+    ("2-tasks-light", "light", "trip", DESK, [
+        ("key", "alt+2"), ("wait", 1.5),
+        ("click", 805, 262), ("wait", 1.5),  # Pick on the first of the pair
+        ("click", 566, 311), ("wait", 1.2),  # Stop choosing
+    ]),
+    # The voice note's recording, opened on its summary.
+    ("3-voice-light", "light", "voice", DESK, [
+        ("click", *RAIL), ("click", 608, 274), ("wait", 2.0),
+    ]),
+    # Kapy AI's answer about the trip, opened from its chats.
+    ("4-kapy-ai-light", "light", "trip", DESK, [
+        ("click", *RAIL), ("key", "ctrl+j"), ("wait", 1.2),
+        ("click", -85, 26), ("wait", 1.0),    # Chats
+        ("click", -245, 142), ("wait", 1.5),  # the one chat
+    ]),
+    # Settings, Connected apps, with Claude Code and Codex connected: each
+    # given its setup by the app, then used once with it (an MCP initialize on
+    # 127.0.0.1, the call the app itself would get from either).
+    ("5-ai-apps-light", "light", "trip", {**DESK, "mcp.v1": {"enabled": True}}, [
+        ("click", 37, -37), ("wait", 1.2),    # Settings
+        ("click", 263, 286), ("wait", 1.2),   # Connected apps
+        ("click", 365, -67), ("wait", 0.6),   # put away What's new
+        ("click", 1025, 224), ("wait", 1.5),  # Claude Code's Copy setup
+        ("connect", "claude mcp add"),
+        ("click", 237, 108), ("wait", 0.8), ("click", 263, 286), ("wait", 1.0),
+        ("click", 1025, 341), ("wait", 1.5),  # Codex's, below Claude Desktop
+        ("connect", "[mcp_servers.kapy-notes]"),
+        ("click", 237, 108), ("wait", 0.8), ("click", 263, 286), ("wait", 1.0),
+    ]),
+    # The folders, the trip's open, beside the pinned budget.
+    ("6-folders-light", "light", "budget",
+     {**DESK, "foldersShown.v1": True, "openFolders.v1": [library.note_id("folder/travel")]},
+     [("click", *RAIL)]),
+]
+
+
+class RECT(ctypes.Structure):
+    _fields_ = [("left", ctypes.c_long), ("top", ctypes.c_long),
+                ("right", ctypes.c_long), ("bottom", ctypes.c_long)]
+
+
+def frame(hwnd):
+    """The window as the screen shows it, without its invisible borders."""
+    r = RECT()
+    dwmapi.DwmGetWindowAttribute(hwnd, 9, ctypes.byref(r), ctypes.sizeof(r))
+    return r.left, r.top, r.right, r.bottom
+
+
+def window_rect(hwnd):
+    r = RECT()
+    user32.GetWindowRect(hwnd, ctypes.byref(r))
+    return r.left, r.top, r.right, r.bottom
+
+
+def client(hwnd):
+    r = RECT()
+    user32.GetClientRect(hwnd, ctypes.byref(r))
+    origin = wt.POINT(0, 0)
+    user32.ClientToScreen(hwnd, ctypes.byref(origin))
+    return origin.x, origin.y, r.right, r.bottom
+
+
+def find_window():
+    found = []
+    proc = ctypes.WINFUNCTYPE(ctypes.c_bool, wt.HWND, wt.LPARAM)
+
+    def each(hwnd, _):
+        name = ctypes.create_unicode_buffer(64)
+        user32.GetClassNameW(hwnd, name, 64)
+        if name.value == "FLUTTER_RUNNER_WIN32_WINDOW" and user32.IsWindowVisible(hwnd):
+            found.append(hwnd)
+        return True
+
+    user32.EnumWindows(proc(each), 0)
+    return found[0] if found else None
+
+
+def stop_app():
+    subprocess.run(["taskkill", "/F", "/IM", "kapy_notes.exe"], capture_output=True)
+    for _ in range(60):
+        if b"kapy_notes.exe" not in subprocess.run(["tasklist"], capture_output=True).stdout:
+            return
+        time.sleep(0.25)
+
+
+def foreground(hwnd):
+    # Windows hands the foreground only to the process with the last input,
+    # so a tap of Alt makes it this one first.
+    user32.keybd_event(0x12, 0, 0, 0)
+    user32.keybd_event(0x12, 0, 2, 0)
+    user32.ShowWindow(hwnd, 9)  # SW_RESTORE
+    user32.SetForegroundWindow(hwnd)
+
+
+def place(hwnd):
+    """Sizes the window so what the screen shows of it is exactly 1920 x 1080 at
+    the display's top left."""
+    for _ in range(10):
+        f, w = frame(hwnd), window_rect(hwnd)
+        if f == (0, 0, *SIZE):
+            return
+        left, top = w[0] - f[0], w[1] - f[1]
+        right, bottom = w[2] - f[2], w[3] - f[3]
+        user32.SetWindowPos(hwnd, 0, left, top, SIZE[0] + right - left, SIZE[1] + bottom - top, 0x0040)
+        time.sleep(0.8)
+    raise RuntimeError(f"the window would not take 1920 x 1080: frame {frame(hwnd)}")
+
+
+def point(hwnd, x, y):
+    cx, cy, cw, ch = client(hwnd)
+    scale = user32.GetDpiForWindow(hwnd) / 96
+    lw, lh = cw / scale, ch / scale
+    lx = lw + x if x < 0 else x
+    ly = lh + y if y < 0 else y
+    return round(cx + lx * scale), round(cy + ly * scale)
+
+
+def click(hwnd, x, y):
+    sx, sy = point(hwnd, x, y)
+    user32.SetCursorPos(sx, sy)
+    time.sleep(0.15)
+    user32.mouse_event(0x2, 0, 0, 0, 0)
+    time.sleep(0.05)
+    user32.mouse_event(0x4, 0, 0, 0, 0)
+    time.sleep(0.3)
+    rest(hwnd)
+
+
+def rest(hwnd):
+    """The pointer over the rail's empty middle, where nothing reacts to it."""
+    user32.SetCursorPos(*point(hwnd, *RAIL))
+
+
+VK = {"ctrl": 0x11, "alt": 0x12, "shift": 0x10, "esc": 0x1B}
+
+
+def key(combo):
+    names = combo.split("+")
+    codes = [VK.get(n) or ord(n.upper()) for n in names]
+    for c in codes:
+        user32.keybd_event(c, 0, 0, 0)
+        time.sleep(0.03)
+    for c in reversed(codes):
+        user32.keybd_event(c, 0, 2, 0)
+        time.sleep(0.03)
+    time.sleep(0.2)
+
+
+def clipboard():
+    user32.OpenClipboard.argtypes = [wt.HWND]
+    user32.GetClipboardData.restype = ctypes.c_void_p
+    kernel32.GlobalLock.restype = ctypes.c_void_p
+    kernel32.GlobalLock.argtypes = [ctypes.c_void_p]
+    kernel32.GlobalUnlock.argtypes = [ctypes.c_void_p]
+    for _ in range(20):
+        if user32.OpenClipboard(None):
+            break
+        time.sleep(0.1)
+    try:
+        handle = user32.GetClipboardData(13)  # CF_UNICODETEXT
+        if not handle:
+            return ""
+        text = ctypes.wstring_at(kernel32.GlobalLock(handle))
+        kernel32.GlobalUnlock(handle)
+        return text
+    finally:
+        user32.CloseClipboard()
+
+
+def connect(expected):
+    """Uses the setup the app just copied once, as the app it was for would."""
+    text = clipboard()
+    if expected not in text:
+        raise RuntimeError(f"the clipboard holds no {expected!r} setup")
+    url = re.search(r"http://127\.0\.0\.1:\d+/mcp", text).group(0)
+    token = re.search(r"Bearer ([A-Za-z0-9_\-]+)", text).group(1)
+    body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
+        "protocolVersion": "2025-06-18", "capabilities": {},
+        "clientInfo": {"name": "store-shots", "version": "1"}}}).encode()
+    request = urllib.request.Request(url, body, {
+        "Authorization": f"Bearer {token}", "Content-Type": "application/json",
+        "Accept": "application/json, text/event-stream"})
+    with urllib.request.urlopen(request, timeout=10) as response:
+        print(f"    {expected}: initialize -> {response.status}")
+
+
+def grab(path):
+    image = ImageGrab.grab(bbox=(0, 0, *SIZE), all_screens=True)
+    image.save(path, optimize=True)
+    return image
+
+
+def hide_taskbar():
+    for name in ("Shell_TrayWnd", "Shell_SecondaryTrayWnd"):
+        hwnd = user32.FindWindowW(name, None)
+        if hwnd:
+            user32.ShowWindow(hwnd, 0)
+
+
+def seed(theme, open_note, keys):
+    for d in (DATA, LOCAL):
+        if d.exists():
+            shutil.rmtree(d)
+    DATA.mkdir(parents=True)
+    store = library.store(DATA, theme, open_note=open_note, keys=keys)
+    library.write(DATA / "kapy-notes.json", store)
+    # "How Tasks works", already put away (TaskFolds keeps it in a file of its own).
+    library.write(DATA / "task-folds.json", {"howTasksWorks.v1": True, "taskDetailsHint.v1": True})
+
+
+def take(name, theme, open_note, keys, steps, aumid, out, debug):
+    print(f"{name}:")
+    stop_app()
+    seed(theme, open_note, keys)
+    subprocess.Popen(["explorer.exe", f"shell:AppsFolder\\{aumid}"])
+    hwnd = None
+    for _ in range(240):
+        hwnd = find_window()
+        if hwnd:
+            break
+        time.sleep(0.25)
+    if not hwnd:
+        raise RuntimeError("the window never appeared")
+    time.sleep(3)
+    hide_taskbar()
+    foreground(hwnd)
+    place(hwnd)
+    rest(hwnd)
+    time.sleep(3)
+    cx, cy, cw, ch = client(hwnd)
+    print(f"    frame {frame(hwnd)}, client {cw} x {ch} at {cx},{cy}, dpi {user32.GetDpiForWindow(hwnd)}")
+    grab(debug / f"{name}-0-start.png")
+    for i, step in enumerate(steps, 1):
+        kind, *args = step
+        if kind == "click":
+            click(hwnd, *args)
+        elif kind == "key":
+            key(*args)
+        elif kind == "wait":
+            time.sleep(*args)
+            continue
+        elif kind == "connect":
+            connect(*args)
+        grab(debug / f"{name}-{i}-{kind}.png")
+    rest(hwnd)
+    time.sleep(1.5)
+    if frame(hwnd) != (0, 0, *SIZE):
+        raise RuntimeError(f"the window moved: {frame(hwnd)}")
+    if user32.GetForegroundWindow() != hwnd:
+        raise RuntimeError("the window lost the foreground")
+    image = grab(out / f"{name}.png")
+    assert image.size == SIZE, image.size
+    with open(out / "shots.txt", "a", encoding="utf-8") as log:
+        log.write(f"{name}.png {image.size[0]}x{image.size[1]} theme={theme} note={open_note}\n")
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--aumid", required=True)
+    parser.add_argument("--out", required=True)
+    parser.add_argument("--only")
+    args = parser.parse_args()
+    out = Path(args.out)
+    debug = out / "debug"
+    debug.mkdir(parents=True, exist_ok=True)
+    failed = []
+    for shot in SHOTS:
+        if args.only and args.only not in shot[0]:
+            continue
+        try:
+            take(*shot, args.aumid, out, debug)
+        except Exception as error:
+            print(f"::error::{shot[0]}: {error}")
+            failed.append(shot[0])
+            grab(debug / f"{shot[0]}-failed.png")
+    stop_app()
+    sys.exit(1 if failed else 0)
+
+
+if __name__ == "__main__":
+    main()
