@@ -71,6 +71,7 @@ SHOTS = [
     ("5-ai-apps-light", "light", "trip", {**DESK, "mcp.v1": {"enabled": True}}, [
         ("click", 37, -76), ("wait", 1.2),    # Settings, above the account button
         ("click", 262, 359), ("wait", 1.2),   # Connected apps, below the account row
+        ("click", 364, -66), ("wait", 0.6),   # put away the test build's What's new card
         ("click", 1025, 224), ("wait", 1.5),  # Claude Code's Copy setup
         ("connect", "claude mcp add"),
         ("click", 235, 181), ("wait", 0.8), ("click", 262, 359), ("wait", 1.0),
