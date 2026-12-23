@@ -1,0 +1,8 @@
+Kapy Notes 1.35.49
+
+- Converting to a bigger unit keeps the digits you typed, so 2.345 m to km is now 0.002345 km.
+- “2 m in ft” now converts, instead of being read as minutes.
+- “Rs 20” counts as money, the same as ₹20.
+- A table you paste under a task, or into a list or a quote, now stays a table. Its rows no longer turn into new tasks or list items.
+- In Settings, a button you can’t use right now looks greyed out, and red button words are easier to read.
+- On a phone, the edges of the tab row now match the page behind them.
