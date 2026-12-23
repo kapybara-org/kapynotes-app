@@ -63,8 +63,6 @@ target_link_libraries(${BINARY_NAME} PRIVATE "comctl32.lib")
 target_link_libraries(${BINARY_NAME} PRIVATE "mfplat.lib" "mfreadwrite.lib" "mfuuid.lib" "wmcodecdspuuid.lib")
 # The Windows Runtime, for the MSIX package's startup task (startup_task.cpp).
 target_link_libraries(${BINARY_NAME} PRIVATE "windowsapp.lib")
-# The Windows Runtime, for the MSIX package's startup task (login_item.cpp).
-target_link_libraries(${BINARY_NAME} PRIVATE "windowsapp.lib")
 target_include_directories(${BINARY_NAME} PRIVATE "${CMAKE_SOURCE_DIR}")
 
 # Run the Flutter tool portions of the build. This must not be removed.

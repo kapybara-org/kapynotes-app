@@ -168,6 +168,15 @@ function Sign-Copy([string] $package, [string] $name) {
   $signed
 }
 
+# --- Contents -------------------------------------------------------------
+# What setup.exe installs (kapynotes.iss) and build_msix.ps1 packs keep the
+# same list: the runtime and PDFium in, the unused Intel NPU stack out.
+$staged = Get-ChildItem (Resolve-Path $Stage) -Recurse -File | ForEach-Object Name
+$missing = @('kapy_notes.exe', 'msvcp140.dll', 'vcruntime140.dll', 'vcruntime140_1.dll', 'pdfium.dll') | Where-Object { $_ -notin $staged }
+Check 'packs the app, its Visual C++ runtime and PDFium' ($missing.Count -eq 0) ($missing -join ', ')
+$unwanted = $staged | Where-Object { $_ -like 'openvino*.dll' -or $_ -like 'tbb*.dll' -or $_ -eq 'LiteRtDispatch.dll' }
+Check 'leaves out the Intel NPU stack' ($unwanted.Count -eq 0) ($unwanted -join ', ')
+
 # --- Install --------------------------------------------------------------
 $signed = Sign-Copy (Resolve-Path $Msix) 'store-signed.msix'
 Add-AppxPackage -Path $signed

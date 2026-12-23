@@ -67,8 +67,8 @@ abstract class UpdateInstaller {
   void dispose();
 
   /// The installer for the platform the app is running on, or null where it
-  /// cannot update itself or a store updates it — and in widget tests, which must never start
-  /// Sparkle or a download on the machine running them.
+  /// cannot update itself or a store updates it — and in widget tests, which
+  /// must never start Sparkle or a download on the machine running them.
   static UpdateInstaller? forCurrentPlatform({
     required String macFeedUrl,
     http.Client? client,
