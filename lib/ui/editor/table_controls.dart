@@ -1143,23 +1143,28 @@ class _TableControlsLayerState extends State<TableControlsLayer> {
       }
       if (columnGap != null) {
         final x = frame.columnEdges[columnGap];
+        // Drawn across the top edge like the column grip, and like it
+        // answering only from the edge down: the line above keeps its clicks.
         children
           ..add(rule(Rect.fromLTRB(x - 1, grid.top, x + 1, grid.bottom)))
           ..add(
             Positioned.fromRect(
-              rect: handle(
-                Rect.fromCenter(
-                  center: Offset(x, grid.top),
-                  width: 18,
-                  height: 18,
+              rect: handle(Rect.fromLTRB(x - 9, grid.top, x + 9, grid.top + 9)),
+              child: Transform.translate(
+                offset: const Offset(0, -9),
+                transformHitTests: false,
+                child: OverflowBox(
+                  alignment: Alignment.topCenter,
+                  minHeight: 18,
+                  maxHeight: 18,
+                  child: _Plus(
+                    ground: widget.ground,
+                    key: ValueKey('table-column-gap-$columnGap'),
+                    label: 'Insert column here',
+                    onTap: () =>
+                        widget.onInsert(frame, TableAxis.column, columnGap),
+                  ),
                 ),
-              ),
-              child: _Plus(
-                ground: widget.ground,
-                key: ValueKey('table-column-gap-$columnGap'),
-                label: 'Insert column here',
-                onTap: () =>
-                    widget.onInsert(frame, TableAxis.column, columnGap),
               ),
             ),
           );
