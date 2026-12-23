@@ -37,9 +37,11 @@ class KapyAttachDraft extends ChangeNotifier {
   int get room => KapyAttachment.perQuestion - _files.length;
 
   /// Adds what [attach] keeps, given the room left, and says on [context]
-  /// why any were left out.
+  /// why any were left out. Files that arrive together share the room: what
+  /// comes in past it is let go of with [kapyAi].
   Future<void> add(
     BuildContext context,
+    KapyAi kapyAi,
     Future<KapyAttachBatch> Function(int room) attach,
   ) async {
     _adding++;
@@ -50,11 +52,22 @@ class KapyAttachDraft extends ChangeNotifier {
     } finally {
       _adding--;
     }
+    var over = 0;
     for (final file in batch.attached) {
-      if (!_files.any((kept) => kept.hash == file.hash)) _files.add(file);
+      if (_files.any((kept) => kept.hash == file.hash)) continue;
+      if (_files.length >= KapyAttachment.perQuestion) {
+        over++;
+        kapyAi.letGo(file);
+        continue;
+      }
+      _files.add(file);
     }
     notifyListeners();
-    if (batch.refused case final refused? when context.mounted) {
+    final refused = over > 0
+        ? 'A question takes up to ${KapyAttachment.perQuestion} files, so '
+              '${over == 1 ? '1 was' : '$over were'} left out.'
+        : batch.refused;
+    if (refused != null && context.mounted) {
       Toast.show(context, refused, icon: KapyIcons.attachFileRounded);
     }
   }
@@ -79,12 +92,16 @@ class KapyAttachDraft extends ChangeNotifier {
   /// Puts back what a question carried, to edit and ask it again, in place
   /// of what was waiting.
   void restore(KapyAi kapyAi, List<KapyAttachment> files) {
+    final back = files.take(KapyAttachment.perQuestion).toList();
     for (final file in _files) {
-      if (!files.contains(file)) kapyAi.letGo(file);
+      if (!back.contains(file)) kapyAi.letGo(file);
+    }
+    for (final file in back) {
+      kapyAi.holdAgain(file);
     }
     _files
       ..clear()
-      ..addAll(files.take(KapyAttachment.perQuestion));
+      ..addAll(back);
     notifyListeners();
   }
 }
@@ -143,7 +160,11 @@ Future<void> kapyAttachFiles(
   List<XFile> files,
 ) async {
   if (files.isEmpty) return;
-  await draft.add(context, (room) => kapyAi.attachFiles(files, room: room));
+  await draft.add(
+    context,
+    kapyAi,
+    (room) => kapyAi.attachFiles(files, room: room),
+  );
 }
 
 /// ⌘V or Ctrl+V on a desktop: the files or picture on the clipboard go to
@@ -165,7 +186,7 @@ Future<bool> kapyAttachPaste(
   }
   final picture = clipboard.picture;
   if (picture == null || picture.isEmpty) return false;
-  await draft.add(context, (room) async {
+  await draft.add(context, kapyAi, (room) async {
     if (room <= 0) {
       return const KapyAttachBatch(
         refused:

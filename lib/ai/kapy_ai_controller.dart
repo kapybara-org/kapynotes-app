@@ -844,6 +844,10 @@ class KapyAiController extends KapyAi {
       _drafted.removeAll(attachment.hashes);
 
   @override
+  void holdAgain(KapyAttachment attachment) =>
+      _drafted.addAll(attachment.hashes);
+
+  @override
   Future<File?> attachmentFile(KapyAttachment attachment) =>
       _attachments.fileFor(attachment);
 

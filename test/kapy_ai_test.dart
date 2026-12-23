@@ -3357,6 +3357,82 @@ void main() {
         );
       });
 
+      testWidgets('a question that came with files, and more waiting to '
+          'go, $suffix', (tester) async {
+        const receipt = KapyAttachment(
+          kind: KapyAttachmentKind.picture,
+          hash:
+              'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+          name: 'IMG_2041.jpg',
+          mime: 'image/jpeg',
+          bytes: 210000,
+        );
+        const lease = KapyAttachment(
+          kind: KapyAttachmentKind.file,
+          hash:
+              'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',
+          name: 'Lease agreement, flat 4B.pdf',
+          mime: 'application/pdf',
+          bytes: 820000,
+        );
+        const call = KapyAttachment(
+          kind: KapyAttachmentKind.audio,
+          hash:
+              'cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc',
+          name: 'Call with Rahul.m4a',
+          mime: 'audio/mp4',
+          bytes: 1200000,
+        );
+        const site = KapyAttachment(
+          kind: KapyAttachmentKind.video,
+          hash:
+              'dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd',
+          name: 'Site visit.mov',
+          mime: 'video/quicktime',
+          bytes: 9000000,
+        );
+        final ai =
+            FakeKapyAi(
+              pro: true,
+              usage: CloudUsage(
+                remaining: 412,
+                limit: 500,
+                resetsAt: DateTime(2026, 12),
+              ),
+            )..set(
+              model: KapyModel.cloud,
+              current: _chat(
+                'c1',
+                'Rent and the pharmacy',
+                messages: [
+                  KapyMessage(
+                    id: 'q',
+                    role: KapyRole.user,
+                    text:
+                        'How much is the deposit, and what did the '
+                        'pharmacy cost?',
+                    at: _now,
+                    attached: const [lease, receipt],
+                  ),
+                  _answer(
+                    'The deposit is **₹64,000**, refundable within 30 days '
+                    'of moving out. The pharmacy came to **₹287**.',
+                    model: KapyModel.cloud,
+                  ),
+                ],
+              ),
+            );
+        final controller = KapyAiPanelController()..open();
+        addTearDown(controller.dispose);
+        controller.attachments.restore(ai, const [call, site]);
+        await shoot(
+          tester,
+          'panel_attached_$suffix',
+          _panel(ai, controller),
+          brightness: brightness,
+        );
+      });
+
       testWidgets('the composer\'s cost on a phone-wide panel, $suffix', (
         tester,
       ) async {

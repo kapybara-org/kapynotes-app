@@ -353,6 +353,12 @@ class FakeKapyAi extends KapyAi {
   @override
   void letGo(KapyAttachment attachment) => letGoOf.add(attachment);
 
+  /// The attachments put back in the composer to ask again.
+  final List<KapyAttachment> heldAgain = [];
+
+  @override
+  void holdAgain(KapyAttachment attachment) => heldAgain.add(attachment);
+
   @override
   Future<void> ask(
     String question, {
