@@ -498,4 +498,52 @@ void main() {
       );
     });
   });
+
+  group('in the Microsoft Store', () {
+    testWidgets('has no row and no download, because the Store updates it', (
+      tester,
+    ) async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.windows;
+      AppPlatform.debugIsMicrosoftStoreOverride = true;
+      addTearDown(() => AppPlatform.debugIsMicrosoftStoreOverride = null);
+      // What a setup.exe install beside it found, in the data both share.
+      final store = UpdateRowStore()..seedCheck();
+      final installer = FakeUpdateInstaller();
+      final updates = updateRowChecker(store, installer: installer);
+      await updates.checkIfDue();
+      await pumpUpdateRow(
+        tester,
+        store,
+        updates,
+        platform: TargetPlatform.windows,
+      );
+
+      expect(action(), findsNothing);
+      expect(find.byKey(const ValueKey('update-auto-download')), findsNothing);
+      expect(find.textContaining('1.0.1'), findsNothing);
+      expect(find.textContaining('Up to date'), findsNothing);
+      expect(
+        find.text('The Microsoft Store keeps Kapy Notes up to date.'),
+        findsOne,
+      );
+      expect(installer.downloads, isEmpty);
+    });
+
+    testWidgets('a setup.exe install still checks and downloads its own', (
+      tester,
+    ) async {
+      AppPlatform.debugIsMicrosoftStoreOverride = false;
+      addTearDown(() => AppPlatform.debugIsMicrosoftStoreOverride = null);
+      final store = UpdateRowStore()..seedCheck();
+      await pumpUpdateRow(
+        tester,
+        store,
+        updateRowChecker(store, installer: FakeUpdateInstaller()),
+        platform: TargetPlatform.windows,
+      );
+
+      expect(find.byKey(const ValueKey('update-auto-download')), findsOne);
+      expect(find.textContaining('Microsoft Store'), findsNothing);
+    });
+  });
 }

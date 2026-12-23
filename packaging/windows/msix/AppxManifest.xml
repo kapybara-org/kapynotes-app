@@ -1,0 +1,103 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The Microsoft Store's package of Kapy Notes. build_msix.ps1 fills in the
+  {{…}} values: the identity from StoreIdentity.psd1 and the version from the
+  workflow. The rest is the same in every build.
+-->
+<Package
+  xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+  xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+  xmlns:desktop="http://schemas.microsoft.com/appx/manifest/desktop/windows10"
+  xmlns:desktop6="http://schemas.microsoft.com/appx/manifest/desktop/windows10/6"
+  xmlns:com="http://schemas.microsoft.com/appx/manifest/com/windows10"
+  xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+  IgnorableNamespaces="uap desktop desktop6 com rescap">
+
+  <Identity
+    Name="{{IDENTITY_NAME}}"
+    Publisher="{{PUBLISHER}}"
+    Version="{{VERSION}}"
+    ProcessorArchitecture="x64" />
+
+  <Properties>
+    <DisplayName>Kapy Notes</DisplayName>
+    <PublisherDisplayName>{{PUBLISHER_DISPLAY_NAME}}</PublisherDisplayName>
+    <Logo>Assets\StoreLogo.png</Logo>
+    <!--
+      Writes to AppData land where they would without the package. Notes stay
+      in %APPDATA%\com.kapybara\Kapy Notes, the folder setup.exe's copy uses,
+      so moving to the Store keeps them, and uninstalling leaves them as
+      setup.exe's uninstaller does. Files handed to other apps from Temp (an
+      attachment opened elsewhere, the Claude Desktop extension) are where
+      those apps look. Needs unvirtualizedResources, below.
+    -->
+    <desktop6:FileSystemWriteVirtualization>disabled</desktop6:FileSystemWriteVirtualization>
+  </Properties>
+
+  <Dependencies>
+    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.19041.0" MaxVersionTested="10.0.26100.0" />
+  </Dependencies>
+
+  <Resources>
+    <Resource Language="en-us" />
+  </Resources>
+
+  <Applications>
+    <Application Id="KapyNotes" Executable="kapy_notes.exe" EntryPoint="Windows.FullTrustApplication">
+      <uap:VisualElements
+        DisplayName="Kapy Notes"
+        Description="Daily notes with Kapy AI, voice notes and sums on any line."
+        BackgroundColor="transparent"
+        Square150x150Logo="Assets\Square150x150Logo.png"
+        Square44x44Logo="Assets\Square44x44Logo.png">
+        <uap:DefaultTile
+          Wide310x150Logo="Assets\Wide310x150Logo.png"
+          Square71x71Logo="Assets\SmallTile.png"
+          ShortName="Kapy Notes" />
+      </uap:VisualElements>
+      <Extensions>
+        <!--
+          kapynotes://join/<token> and kapynotes://space/<token>, from the
+          site's "Open in Kapy Notes" button. Windows passes the link as the
+          command line, as setup.exe's registry entry does.
+        -->
+        <uap:Extension Category="windows.protocol">
+          <uap:Protocol Name="kapynotes">
+            <uap:DisplayName>Kapy Notes</uap:DisplayName>
+          </uap:Protocol>
+        </uap:Extension>
+        <!--
+          "Open at login" in Settings turns this on and off
+          (windows/runner/startup_task.cpp). Off until the person asks.
+        -->
+        <desktop:Extension Category="windows.startupTask" Executable="kapy_notes.exe" EntryPoint="Windows.FullTrustApplication">
+          <desktop:StartupTask TaskId="KapyNotesStartup" Enabled="false" DisplayName="Kapy Notes" />
+        </desktop:Extension>
+        <!--
+          Reminders: a click on a notification while the app is closed starts
+          it through this COM server. The class id is the reminders' activator,
+          the one the app hands the notifications plugin and setup.exe
+          registers; change them together.
+        -->
+        <com:Extension Category="windows.comServer">
+          <com:ComServer>
+            <com:ExeServer Executable="kapy_notes.exe" Arguments="-Embedding" DisplayName="Kapy Notes">
+              <com:Class Id="A4642D92-2F13-480D-8B6D-A325504AF5CB" DisplayName="Kapy Notes reminders" />
+            </com:ExeServer>
+          </com:ComServer>
+        </com:Extension>
+        <desktop:Extension Category="windows.toastNotificationActivation">
+          <desktop:ToastNotificationActivation ToastActivatorCLSID="A4642D92-2F13-480D-8B6D-A325504AF5CB" />
+        </desktop:Extension>
+      </Extensions>
+    </Application>
+  </Applications>
+
+  <Capabilities>
+    <Capability Name="internetClient" />
+    <rescap:Capability Name="runFullTrust" />
+    <rescap:Capability Name="unvirtualizedResources" />
+    <DeviceCapability Name="microphone" />
+    <DeviceCapability Name="webcam" />
+  </Capabilities>
+</Package>

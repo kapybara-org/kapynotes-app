@@ -1,3 +1,4 @@
+import 'dart:ffi';
 import 'dart:io' show File, Platform;
 
 import 'package:flutter/foundation.dart';
@@ -11,6 +12,9 @@ class AppPlatform {
 
   @visibleForTesting
   static bool? debugIsFlatpakOverride;
+
+  @visibleForTesting
+  static bool? debugIsMicrosoftStoreOverride;
 
   @visibleForTesting
   static int? debugIOSVersionOverride;
@@ -59,10 +63,57 @@ class AppPlatform {
       Platform.environment.containsKey('FLATPAK_ID') ||
       File('/.flatpak-info').existsSync();
 
+  /// The Microsoft Store's copy: a Windows build running from its MSIX
+  /// package, which the Store keeps up to date. Windows gives a process a
+  /// package family name only when it was started from a package.
+  static bool get isMicrosoftStore =>
+      isWindows && (debugIsMicrosoftStoreOverride ?? _inMsixPackage);
+
+  static final bool _inMsixPackage =
+      !kIsWeb && Platform.isWindows && _hasPackageIdentity();
+
+  /// `GetCurrentPackageFamilyName` asked for the name's length: a packaged
+  /// process is told its buffer is too small, and any other is told it has
+  /// no package. The length is allocated with kernel32's own `LocalAlloc`,
+  /// so this needs nothing beyond the library it reads.
+  static bool _hasPackageIdentity() {
+    final kernel32 = DynamicLibrary.open('kernel32.dll');
+    final localAlloc = kernel32
+        .lookupFunction<
+          Pointer<Uint32> Function(Uint32, IntPtr),
+          Pointer<Uint32> Function(int, int)
+        >('LocalAlloc');
+    final localFree = kernel32
+        .lookupFunction<
+          IntPtr Function(Pointer<Uint32>),
+          int Function(Pointer<Uint32>)
+        >('LocalFree');
+    final familyName = kernel32
+        .lookupFunction<
+          Int32 Function(Pointer<Uint32>, Pointer<Uint16>),
+          int Function(Pointer<Uint32>, Pointer<Uint16>)
+        >('GetCurrentPackageFamilyName');
+    const zeroInit = 0x40;
+    const errorInsufficientBuffer = 122;
+    final length = localAlloc(zeroInit, 4);
+    if (length == nullptr) return false;
+    try {
+      return familyName(length, nullptr) == errorInsufficientBuffer;
+    } finally {
+      localFree(length);
+    }
+  }
+
+  /// Where something other than the app keeps it up to date on a desktop:
+  /// Flatpak, or the Microsoft Store. The app neither checks for a release
+  /// nor offers a download there.
+  static bool get isUpdatedByStore => isFlatpak || isMicrosoftStore;
+
   /// Where the app updates itself: Sparkle on macOS, and on Windows the
-  /// app's own download of the signed installer. Linux has no equivalent,
-  /// and the stores update the phones.
-  static bool get hasAutoUpdate => isMacOS || isWindows;
+  /// app's own download of the signed installer, except in the Microsoft
+  /// Store's copy. Linux has no equivalent, and the stores update the
+  /// phones.
+  static bool get hasAutoUpdate => isMacOS || (isWindows && !isMicrosoftStore);
 
   /// Widget tests render without a native window behind transparent surfaces,
   /// so they keep the opaque fallback used on non-vibrant platforms.

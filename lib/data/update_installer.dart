@@ -67,7 +67,7 @@ abstract class UpdateInstaller {
   void dispose();
 
   /// The installer for the platform the app is running on, or null where it
-  /// cannot update itself — and in widget tests, which must never start
+  /// cannot update itself or a store updates it — and in widget tests, which must never start
   /// Sparkle or a download on the machine running them.
   static UpdateInstaller? forCurrentPlatform({
     required String macFeedUrl,
@@ -75,7 +75,9 @@ abstract class UpdateInstaller {
   }) {
     if (AppPlatform.isFlutterTest) return null;
     if (AppPlatform.isMacOS) return SparkleUpdateInstaller(feedUrl: macFeedUrl);
-    if (AppPlatform.isWindows) return WindowsUpdateInstaller(client: client);
+    if (AppPlatform.isWindows && !AppPlatform.isMicrosoftStore) {
+      return WindowsUpdateInstaller(client: client);
+    }
     return null;
   }
 }

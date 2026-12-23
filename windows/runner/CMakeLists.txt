@@ -14,6 +14,7 @@ add_executable(${BINARY_NAME} WIN32
   "rich_clipboard.cpp"
   "screen_capture.cpp"
   "spell_check.cpp"
+  "startup_task.cpp"
   "startup_log.cpp"
   "synthetic_keys.cpp"
   "system_region.cpp"
@@ -60,6 +61,10 @@ target_link_libraries(${BINARY_NAME} PRIVATE "comctl32.lib")
 # source reader and sink writer; mfplat and mfuuid carry the media type GUIDs
 # they are configured with; wmcodecdspuuid names the audio resampler.
 target_link_libraries(${BINARY_NAME} PRIVATE "mfplat.lib" "mfreadwrite.lib" "mfuuid.lib" "wmcodecdspuuid.lib")
+# The Windows Runtime, for the MSIX package's startup task (startup_task.cpp).
+target_link_libraries(${BINARY_NAME} PRIVATE "windowsapp.lib")
+# The Windows Runtime, for the MSIX package's startup task (login_item.cpp).
+target_link_libraries(${BINARY_NAME} PRIVATE "windowsapp.lib")
 target_include_directories(${BINARY_NAME} PRIVATE "${CMAKE_SOURCE_DIR}")
 
 # Run the Flutter tool portions of the build. This must not be removed.

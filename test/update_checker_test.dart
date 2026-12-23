@@ -419,6 +419,36 @@ void main() {
     checker.dispose();
   });
 
+  test('the Microsoft Store copy asks for nothing and offers nothing, '
+      'whatever a setup.exe install beside it found', () async {
+    AppPlatform.debugTargetPlatformOverride = TargetPlatform.windows;
+    AppPlatform.debugIsMicrosoftStoreOverride = true;
+    addTearDown(() => AppPlatform.debugIsMicrosoftStoreOverride = null);
+    final store = _MemoryStore();
+    _seedAvailable(store);
+    final asked = <Uri>[];
+    final installer = FakeUpdateInstaller();
+    final checker = _checker(
+      store,
+      client: MockClient((request) async {
+        asked.add(request.url);
+        return http.Response(_windowsManifest(), 200);
+      }),
+      installer: installer,
+    );
+
+    await checker.checkIfDue();
+    expect(await checker.check(), isFalse);
+    expect(await checker.download(), isFalse);
+
+    expect(asked, isEmpty);
+    expect(checker.hasUpdate, isFalse);
+    expect(checker.lastChecked, isNull);
+    expect(installer.downloads, isEmpty);
+    expect(store.read<Map<String, Object?>>('updates.v1'), isNotNull);
+    checker.dispose();
+  });
+
   test(
     'Linux reads a manifest of its own and keeps its download page',
     () async {

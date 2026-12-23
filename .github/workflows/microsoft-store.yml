@@ -1,0 +1,188 @@
+# The Microsoft Store's package of Kapy Notes: an MSIX built on GitHub's
+# Windows runner, installed there and checked (tool/ci/windows_msix_check.ps1),
+# and kept as this run's artifact for Partner Center.
+#
+# Run it from Actions with the release's version and build number, such as
+# 1.35.49 and 91. Empty inputs take pubspec.yaml's, as a pull request does.
+# The artifact holds the unsigned .msix, which is what Partner Center takes
+# (Microsoft signs what it accepts), and the Dart symbols for that build.
+#
+# The package's identity is packaging/windows/msix/StoreIdentity.psd1. Until
+# its placeholders are replaced with Partner Center's values, the artifact is
+# named TEST-ONLY and Partner Center would refuse the package.
+#
+# Nothing here publishes or submits anything, and it needs no signing secret:
+# the check signs with a throwaway certificate that only this runner trusts.
+name: Microsoft Store
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version, such as 1.35.49. Empty takes pubspec.yaml's
+        required: false
+        default: ''
+      build:
+        description: Build number, such as 91. Empty takes pubspec.yaml's
+        required: false
+        default: ''
+  pull_request:
+    paths:
+      - .github/workflows/microsoft-store.yml
+      - packaging/windows/**
+      - tool/ci/windows_msix_check.ps1
+      - tool/ci/startup_task/**
+      - windows/**
+      - lib/core/platform.dart
+      - lib/core/login_item.dart
+      - lib/data/update_checker.dart
+      - lib/data/update_installer.dart
+
+permissions:
+  contents: read
+
+concurrency:
+  group: microsoft-store-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  FLUTTER_VERSION: '3.47.2'
+
+jobs:
+  msix:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      # See desktop-ci.yml: jni compiles as an FFI plugin and looks for a JVM.
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: ./.github/actions/flutter
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+
+      - run: flutter pub get
+
+      # flutter_gemma's build hook fetches its native libraries from GitHub
+      # once, with no retry; this fetches them first, with retries (KAP-320).
+      - shell: bash
+        run: bash tool/ci/gemma_natives.sh
+
+      - name: Version and build number
+        id: version
+        env:
+          VERSION: ${{ inputs.version }}
+          BUILD: ${{ inputs.build }}
+        run: |
+          $pubspec = Get-Content pubspec.yaml -Raw
+          if ($pubspec -notmatch '(?m)^version:\s*(\d+\.\d+\.\d+)\+(\d+)') { throw 'Could not read version from pubspec.yaml' }
+          $version = if ($env:VERSION) { $env:VERSION.Trim() } else { $Matches[1] }
+          $build = if ($env:BUILD) { $env:BUILD.Trim() } else { $Matches[2] }
+          if ($version -notmatch '^\d+\.\d+\.\d+$') { throw "Version must look like 1.35.49, not '$version'" }
+          if ($build -notmatch '^\d+$') { throw "Build number must be a whole number, not '$build'" }
+          $id = Import-PowerShellDataFile packaging\windows\msix\StoreIdentity.psd1
+          $testOnly = ($id.Values | Where-Object { "$_" -match 'PLACEHOLDER' }).Count -gt 0
+          "version=$version" | Out-File $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "build=$build" | Out-File $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "artifact=KapyNotes-$version-$build-microsoft-store$(if ($testOnly) { '-TEST-ONLY' })" | Out-File $env:GITHUB_OUTPUT -Append -Encoding utf8
+          @(
+            "### Microsoft Store package $version ($build)"
+            ''
+            "| Identity | Value |"
+            "| --- | --- |"
+            "| Name | ``$($id.IdentityName)`` |"
+            "| Publisher | ``$($id.Publisher)`` |"
+            "| Publisher display name | $($id.PublisherDisplayName) |"
+            "| Store ID | $($id.StoreAppId) |"
+            "| Package version | $version.0 |"
+            ''
+            $(if ($testOnly) { '**TEST ONLY:** StoreIdentity.psd1 still has placeholders, so Partner Center would refuse this package.' })
+          ) | Out-File $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+
+      # The one test that needs Windows itself: the package check calls
+      # kernel32, and a test run is never inside a package.
+      - run: flutter test test/core/microsoft_store_windows_test.dart
+
+      # The same flags as the Windows job in desktop-release.yml, plus the
+      # version and build number the Store version carries.
+      - run: flutter build windows --release --obfuscate --split-debug-info=build/symbols/windows --build-name=${{ steps.version.outputs.version }} --build-number=${{ steps.version.outputs.build }} --dart-define=KAPYNOTES_KAPY_AI=true --dart-define=KAPYNOTES_GOOGLE_CLIENT_ID=$env:KAPYNOTES_GOOGLE_CLIENT_ID --dart-define=KAPYNOTES_GOOGLE_CLIENT_SECRET=$env:KAPYNOTES_GOOGLE_CLIENT_SECRET --dart-define=KAPYNOTES_MICROSOFT_CLIENT_ID=$env:KAPYNOTES_MICROSOFT_CLIENT_ID
+        env:
+          KAPYNOTES_GOOGLE_CLIENT_ID: ${{ secrets.KAPYNOTES_GOOGLE_CLIENT_ID }}
+          KAPYNOTES_GOOGLE_CLIENT_SECRET: ${{ secrets.KAPYNOTES_GOOGLE_CLIENT_SECRET }}
+          KAPYNOTES_MICROSOFT_CLIENT_ID: ${{ secrets.KAPYNOTES_MICROSOFT_CLIENT_ID }}
+
+      - name: Stage app-local Visual C++ runtime
+        run: .\packaging\windows\stage_vc_runtime.ps1
+
+      - name: Package for the Store
+        run: .\packaging\windows\build_msix.ps1 -Version ${{ steps.version.outputs.version }}
+
+      - name: Bundle the Dart symbols
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd build/symbols
+          7z a -tzip "../msix/KapyNotes-${{ steps.version.outputs.version }}-symbols-windows.zip" windows >/dev/null
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.version.outputs.artifact }}
+          path: |
+            build/msix/KapyNotes-${{ steps.version.outputs.version }}-store.msix
+            build/msix/KapyNotes-${{ steps.version.outputs.version }}-symbols-windows.zip
+          if-no-files-found: error
+
+      # What the check installs beside the Store version: setup.exe from the
+      # same build, as desktop-release.yml makes it.
+      - name: Build installer
+        run: |
+          $iscc = (Get-Command iscc -ErrorAction SilentlyContinue).Source
+          if (-not $iscc) { $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" }
+          if (-not (Test-Path $iscc)) { throw "Inno Setup not found on this runner" }
+          & $iscc /DAppVersion=${{ steps.version.outputs.version }} packaging\windows\kapynotes.iss
+
+      - name: Build the startup task check
+        run: |
+          cmake -S tool/ci/startup_task -B build/startup_task
+          cmake --build build/startup_task --config Release
+
+      - name: Install, check and uninstall
+        timeout-minutes: 15
+        run: >
+          .\tool\ci\windows_msix_check.ps1
+          -Msix build\msix\KapyNotes-${{ steps.version.outputs.version }}-store.msix
+          -SetupExe build\release\KapyNotes-${{ steps.version.outputs.version }}-setup.exe
+          -StartupCheck build\startup_task\Release\startup_task_check.exe
+
+      # Microsoft's own certification tests, the ones Partner Center runs
+      # first, when the runner has the kit. Its report is kept to read; a
+      # failure here is the Store's to judge, so it does not fail the run.
+      - name: Windows App Certification Kit
+        id: wack
+        if: always() && steps.version.outcome == 'success'
+        continue-on-error: true
+        timeout-minutes: 20
+        run: |
+          $appcert = "${env:ProgramFiles(x86)}\Windows Kits\10\App Certification Kit\appcert.exe"
+          if (-not (Test-Path $appcert)) { Write-Host "The App Certification Kit is not on this runner."; exit 0 }
+          $package = Resolve-Path "build\msix\KapyNotes-${{ steps.version.outputs.version }}-store.msix"
+          & $appcert reset
+          & $appcert test -appxpackagepath $package -reportoutputpath "$PWD\build\msix\wack-report.xml"
+          if (Test-Path build\msix\wack-report.xml) {
+            [xml]$report = Get-Content build\msix\wack-report.xml
+            "WACK overall: $($report.REPORT.OVERALL_RESULT)" | Out-File $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+            $report.SelectNodes('//TEST[RESULT != "PASS"]') | ForEach-Object {
+              "- $($_.NAME): $($_.RESULT.'#cdata-section') $($_.MESSAGES.MESSAGE.TEXT -join ' ')" | Out-File $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+            }
+          }
+
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.wack.outcome != 'skipped'
+        with:
+          name: wack-report
+          path: build/msix/wack-report.xml
+          if-no-files-found: ignore
