@@ -7,10 +7,11 @@
 //   flutter drive --driver test_driver/integration_test.dart \
 //     --target integration_test/kapy_ai_note_from_media_test.dart -d linux
 //
-// It attaches a business card drawn by the test, asks, checks the card names the note and
-// its task, then opens the task and checks the note: the picture on top, the
-// task under it and the details below. Screenshots go to build/screenshots
-// for a person to look at.
+// It attaches a business card drawn by the test, asks, checks the card names
+// the note and its task, then opens the task and checks the note: the picture
+// on top, the task under it and the details below, shown at the washed task
+// and then from the note's title. Screenshots go to build/screenshots for a
+// person to look at.
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -200,6 +201,14 @@ void main() {
     expect(notes.byId(noteId)!.body, note.body);
     expect(tester.takeException(), isNull);
     await screenshot('kapy-ai-note-from-media-note');
+
+    for (final state in tester.stateList<ScrollableState>(
+      find.byType(Scrollable),
+    )) {
+      if (state.position.pixels > 0) state.position.jumpTo(0);
+    }
+    await wait(600);
+    await screenshot('kapy-ai-note-from-media-note-top');
     await wait(1000);
   });
 }

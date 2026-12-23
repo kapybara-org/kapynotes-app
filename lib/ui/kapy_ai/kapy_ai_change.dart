@@ -76,8 +76,7 @@ class KapyAiChange extends StatefulWidget {
       if (task.dateDropped)
         'The date you gave has passed, so the task has no date.',
       if (when != null)
-        'Reminders come with the Calendar update. For now the date is in '
-            'the task.',
+        'Kapy Notes can’t remind you yet, so the date is in the task.',
     ];
   }
 
@@ -388,7 +387,7 @@ class _KapyAiChangeState extends State<KapyAiChange> {
         child: Row(
           children: [
             KapyIcon(
-              KapyIcons.tasksOutlined,
+              KapyIcons.circleOutlined,
               size: 14,
               color: palette.textSecondary,
             ),

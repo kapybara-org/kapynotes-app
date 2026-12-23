@@ -307,10 +307,7 @@ void main() {
       findsOneWidget,
     );
     expect(
-      find.text(
-        'Reminders come with the Calendar update. For now the date is in '
-        'the task.',
-      ),
+      find.text('Kapy Notes can’t remind you yet, so the date is in the task.'),
       findsOneWidget,
     );
     expect(find.text('Undo'), findsOneWidget);
@@ -343,10 +340,7 @@ void main() {
           when: AskWhen(DateTime(2026, 12, 24)),
         ),
       ),
-      [
-        'Reminders come with the Calendar update. For now the date is in '
-            'the task.',
-      ],
+      ['Kapy Notes can’t remind you yet, so the date is in the task.'],
     );
   });
 
