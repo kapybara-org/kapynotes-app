@@ -959,6 +959,42 @@ void main() {
       );
     });
 
+    testWidgets('the edge fades melt into the page painted behind the row, '
+        'not the paper (KAP-813)', (tester) async {
+      seed();
+      store.data[EditorWorkspace.storeKey] = {
+        'shown': WritingStreak.dayOf(_now),
+        'tabs': [
+          for (final id in ['arjun', 'tue', 'mon-a', 'mon-b', 'errands'])
+            {
+              'panes': [id],
+            },
+        ],
+        'tab': 2,
+      };
+      await pump(tester, width: 360);
+
+      final palette = tester.element(row).palette;
+      final ground = tester
+          .element(row)
+          .findAncestorWidgetOfExactType<ColoredBox>();
+      expect(ground?.color, palette.sidebarColor);
+      final fades = [
+        for (final box in tester.widgetList<DecoratedBox>(
+          find.descendant(of: row, matching: find.byType(DecoratedBox)),
+        ))
+          if (box.decoration case BoxDecoration(
+            gradient: final LinearGradient gradient,
+          ))
+            gradient,
+      ];
+      expect(fades, isNotEmpty);
+      for (final fade in fades) {
+        expect(fade.colors.last, ground!.color);
+        expect(fade.colors.first, ground.color.withValues(alpha: 0));
+      }
+    });
+
     testWidgets("a past day's note, once typed in, takes the page to today: "
         "today's tabs with its own in front, the same page and editor, "
         'still typing (KAPY-220)', (tester) async {

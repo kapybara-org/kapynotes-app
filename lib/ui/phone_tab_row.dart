@@ -647,8 +647,10 @@ class _PhoneTabRowState extends State<PhoneTabRow>
     );
   }
 
+  /// A fade into the phone page the row sits on, so the tabs and the open
+  /// tab's underline melt into what is painted behind them.
   Widget _fadeAt(BuildContext context, {required bool start}) {
-    final paper = context.palette.paperColor;
+    final page = context.palette.sidebarColor;
     return Positioned(
       left: start ? 0 : null,
       right: start ? null : 0,
@@ -661,7 +663,7 @@ class _PhoneTabRowState extends State<PhoneTabRow>
             gradient: LinearGradient(
               begin: start ? Alignment.centerRight : Alignment.centerLeft,
               end: start ? Alignment.centerLeft : Alignment.centerRight,
-              colors: [paper.withValues(alpha: 0), paper],
+              colors: [page.withValues(alpha: 0), page],
             ),
           ),
         ),

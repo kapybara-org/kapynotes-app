@@ -673,7 +673,15 @@ class SettingsRowButton extends StatelessWidget {
     final palette = context.palette;
     final danger = Theme.of(context).colorScheme.error;
     final touch = !AppPlatform.hasPointer;
-    final (background, foreground) = prominent
+    final enabled = onPressed != null;
+    final (background, foreground) = !enabled
+        ? (
+            prominent
+                ? palette.controlBackground
+                : palette.controlBackground.withValues(alpha: 0.55),
+            palette.textTertiary,
+          )
+        : prominent
         ? (palette.accentFill, palette.onAccent)
         : (
             palette.controlBackground,
@@ -692,8 +700,8 @@ class SettingsRowButton extends StatelessWidget {
             : MaterialTapTargetSize.shrinkWrap,
         backgroundColor: background,
         foregroundColor: foreground,
-        disabledBackgroundColor: palette.controlBackground,
-        disabledForegroundColor: palette.textTertiary,
+        disabledBackgroundColor: background,
+        disabledForegroundColor: foreground,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(touch ? AppRadii.pill : 6),
         ),
