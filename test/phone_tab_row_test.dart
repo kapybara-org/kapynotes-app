@@ -213,7 +213,7 @@ void main() {
     for (final dark in const [false, true]) {
       for (final contrast in const [false, true]) {
         testWidgets(
-          'both edge fades end in the page, ${theme.name} '
+          'both edge fades end in the page, over a whole hairline, ${theme.name} '
           '${dark ? 'dark' : 'light'}${contrast ? ' with more contrast' : ''}',
           (tester) async {
             await pumpRow(
@@ -237,15 +237,20 @@ void main() {
               ))
                 if (box.decoration case BoxDecoration(
                   gradient: final LinearGradient gradient,
+                  border: Border(bottom: BorderSide(color: final line)),
                 ))
-                  gradient,
+                  (gradient, line),
             ];
             expect(fades, hasLength(2), reason: 'tabs past both ends');
-            for (final fade in fades) {
+            for (final (fade, line) in fades) {
               expect(fade.colors, [
                 palette.sidebarColor.withValues(alpha: 0),
                 palette.sidebarColor,
               ]);
+              expect(
+                line,
+                Color.alphaBlend(palette.pageBorder, palette.sidebarColor),
+              );
             }
             expect(palette.sidebarColor, isNot(palette.paperColor));
           },

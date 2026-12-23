@@ -668,17 +668,25 @@ class SettingsRowButton extends StatelessWidget {
   /// it, in a row tall enough to hold one without growing.
   final bool padded;
 
+  /// [danger] as words on the control fill: moved toward white in the dark
+  /// and toward black in the light just far enough to read at 4.5:1 in every
+  /// theme, and 30% further with more contrast, as the orange words are.
+  static Color _dangerWords(CalcPalette palette, Color danger) {
+    final dark = palette.brightness == Brightness.dark;
+    final extreme = dark ? const Color(0xFFFFFFFF) : const Color(0xFF000000);
+    final words = Color.lerp(danger, extreme, dark ? 0.2 : 0.05)!;
+    return palette.increasedContrast ? Color.lerp(words, extreme, 0.3)! : words;
+  }
+
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
-    final danger = Theme.of(context).colorScheme.error;
+    final danger = _dangerWords(palette, Theme.of(context).colorScheme.error);
     final touch = !AppPlatform.hasPointer;
     final enabled = onPressed != null;
     final (background, foreground) = !enabled
         ? (
-            prominent
-                ? palette.controlBackground
-                : palette.controlBackground.withValues(alpha: 0.55),
+            palette.controlBackground.withValues(alpha: 0.55),
             palette.textTertiary,
           )
         : prominent

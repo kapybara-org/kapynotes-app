@@ -960,7 +960,7 @@ void main() {
     });
 
     testWidgets('the edge fades melt into the page painted behind the row, '
-        'not the paper (KAP-813)', (tester) async {
+        'not the paper, over a hairline kept whole (KAP-813)', (tester) async {
       seed();
       store.data[EditorWorkspace.storeKey] = {
         'shown': WritingStreak.dayOf(_now),
@@ -979,19 +979,45 @@ void main() {
           .element(row)
           .findAncestorWidgetOfExactType<ColoredBox>();
       expect(ground?.color, palette.sidebarColor);
+      final end = find.ancestor(
+        of: row,
+        matching: find.byType(PhoneNoteHeaderEnd),
+      );
+      final hairline =
+          (tester
+                      .widget<DecoratedBox>(
+                        find
+                            .descendant(
+                              of: end,
+                              matching: find.byType(DecoratedBox),
+                            )
+                            .first,
+                      )
+                      .decoration
+                  as BoxDecoration)
+              .border!
+              .bottom;
+      expect(hairline.color, palette.pageBorder);
       final fades = [
-        for (final box in tester.widgetList<DecoratedBox>(
-          find.descendant(of: row, matching: find.byType(DecoratedBox)),
-        ))
-          if (box.decoration case BoxDecoration(
-            gradient: final LinearGradient gradient,
-          ))
-            gradient,
+        for (final element
+            in find
+                .descendant(of: row, matching: find.byType(DecoratedBox))
+                .evaluate())
+          if ((element.widget as DecoratedBox).decoration
+              case final BoxDecoration box when box.gradient != null)
+            (box, tester.getRect(find.byElementPredicate((e) => e == element))),
       ];
-      expect(fades, isNotEmpty);
-      for (final fade in fades) {
-        expect(fade.colors.last, ground!.color);
-        expect(fade.colors.first, ground.color.withValues(alpha: 0));
+      expect(fades, hasLength(2), reason: 'tabs past both ends');
+      for (final (box, rect) in fades) {
+        final gradient = box.gradient! as LinearGradient;
+        expect(gradient.colors.last, ground!.color);
+        expect(gradient.colors.first, ground.color.withValues(alpha: 0));
+        // The line the header draws under the row, painted again over the
+        // fade, opaque so it reads the same along the whole row.
+        final line = (box.border! as Border).bottom;
+        expect(line.color, Color.alphaBlend(hairline.color, ground.color));
+        expect(line.width, hairline.width);
+        expect(rect.bottom, tester.getRect(end).bottom);
       }
     });
 
