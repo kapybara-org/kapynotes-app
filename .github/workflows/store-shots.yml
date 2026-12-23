@@ -17,7 +17,7 @@ concurrency:
 env:
   # The Microsoft Store run whose package to shoot: #709's for the listing,
   # #710's (KAP-931) for the title bar check.
-  PACKAGE_RUN: '51465546485'
+  PACKAGE_RUN: '51467171824'
   # store: the listing's shots. title-bar: KAP-931's checks.
   SHOT_SET: title-bar
 
