@@ -186,6 +186,11 @@ void main() {
               },
             );
             final line = '${result.stdout}'.trim().split('\n').last;
+          if (result.exitCode != 0) {
+            File('${temp.path}/../note-eval-bridge-error.txt').writeAsStringSync(
+              '${result.stderr}'.split('\n').take(30).join('\n'),
+            );
+          }
             if (result.exitCode == 0) {
               final reply = jsonDecode(line) as Map<String, Object?>;
               for (final action in (reply['actions'] as List?) ?? const []) {
@@ -308,6 +313,7 @@ void main() {
           ..writeln('## $id (${item['lang']})')
           ..writeln('- Asked: $question')
           ..writeln('- Reply: ${answer.text.replaceAll('\n', ' ')}')
+        ..writeln('- Waiting: ${ai.pending is KapyFailed ? (ai.pending! as KapyFailed).message : ai.pending?.runtimeType}')
           ..writeln('- Model: ${sentActions.join(' | ')}')
           ..writeln('- Note:')
           ..writeln('  ```')
