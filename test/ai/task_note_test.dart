@@ -4,9 +4,10 @@ import 'dart:io';
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/ai/ask_dates.dart';
-import 'package:kapy_notes/ai/attached_media.dart';
 import 'package:kapy_notes/ai/kapy_actions.dart';
+import 'package:kapy_notes/ai/kapy_attachment.dart';
 import 'package:kapy_notes/ai/task_note.dart';
+import 'package:kapy_notes/ai/task_note_media.dart';
 import 'package:kapy_notes/data/blob_store.dart';
 import 'package:kapy_notes/data/note_attachment.dart';
 import 'package:kapy_notes/mcp/mcp_library.dart';
@@ -23,24 +24,30 @@ void main() {
   late Directory temp;
   late BlobStore blobs;
   late McpFixture f;
+  late KapyAttachmentStore kept;
 
   setUp(() async {
     temp = await Directory.systemTemp.createTemp('task-note');
     addTearDown(() => temp.delete(recursive: true));
     blobs = BlobStore(directory: Directory('${temp.path}/blobs'));
-    f = McpFixture(blobs: blobs);
-  });
-
-  Future<List<NoteAttachmentRef>> media(List<String> names) async {
-    final read = await noteMediaOf(
-      [for (final name in names) XFile(name)],
-      store: blobs,
+    kept = KapyAttachmentStore(
+      blobs: BlobStore(directory: Directory('${temp.path}/ai-attachments')),
       videoMetadata: (_) async =>
           const VideoMetadata(width: 160, height: 120, durationMs: 1000),
     );
-    expect(read.leftOut, isEmpty);
-    return read.refs;
+    f = McpFixture(blobs: blobs);
+  });
+
+  Future<List<KapyAttachment>> attach(List<String> names) async {
+    final batch = await kept.addFiles([
+      for (final name in names) XFile(name),
+    ], maxBytes: 25 * 1024 * 1024);
+    expect(batch.refused, isNull);
+    return batch.attached;
   }
+
+  Future<List<NoteAttachmentRef>> media(List<String> names) async =>
+      noteMediaOf(await attach(names), from: kept.blobs, to: blobs);
 
   Map<String, Object?> card({Object? when = const _Default()}) => {
     'title': 'Rahul Sharma, Acme Corp',
@@ -186,6 +193,32 @@ void main() {
         make(card(), attached: photo),
         throwsA(isA<McpRefusal>()),
       );
+    });
+
+    test('can’t take a file asked about on another device', () async {
+      final files = await attach(['$_fixtures/invoice.pdf']);
+      await kept.blobs.delete(files.single.hash);
+      await expectLater(
+        noteMediaOf(files, from: kept.blobs, to: blobs),
+        throwsA(
+          isA<McpRefusal>().having(
+            (r) => r.message,
+            'message',
+            contains('“invoice.pdf” isn’t on this device'),
+          ),
+        ),
+      );
+    });
+
+    test('keeps a picture’s preview with it', () async {
+      final photo = (await attach(['$_fixtures/card.jpg'])).single;
+      final refs = await noteMediaOf([photo], from: kept.blobs, to: blobs);
+      final ref = refs.single as NoteImageRef;
+      expect(ref.hash, photo.hash);
+      expect(await blobs.has(ref.hash), isTrue);
+      if (ref.thumbHash case final thumb?) {
+        expect(await blobs.has(thumb), isTrue);
+      }
     });
 
     test('takes its title from the task when the model gave none', () async {

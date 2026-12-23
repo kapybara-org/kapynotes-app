@@ -9,6 +9,7 @@ import 'package:flutter/widgets.dart' show StringCharacters;
 import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 
+import '../audio/audio_decode.dart';
 import '../billing/billing.dart';
 import '../core/platform.dart';
 import '../data/local_store.dart';
@@ -41,6 +42,7 @@ import 'kapy_memory.dart';
 import 'local_tools.dart';
 import 'media_native.dart';
 import 'memory_words.dart';
+import 'task_note_media.dart';
 import 'kapy_actions.dart';
 import 'kapy_facts.dart';
 import 'note_actions.dart';
@@ -110,11 +112,9 @@ class KapyAiController extends KapyAi {
     McpLibrary? library,
     bool Function()? markdownNote,
     CalcEngine? Function()? calculator,
-    Future<List<NoteAttachmentRef>> Function(KapyMessage question)? attached,
   }) : _store = KapyAiStore(store),
        _attachments = attachments ?? KapyAttachmentStore(),
        _library = library,
-       _attached = attached ?? ((_) async => const []),
        _calculator = calculator,
        _markdownNote = markdownNote ?? (() => true),
        _book =
@@ -198,11 +198,6 @@ class KapyAiController extends KapyAi {
   /// them too.
   final CalcEngine? Function()? _calculator;
   final bool Function() _markdownNote;
-
-  /// The files attached to [question], as a note holds them, for a note
-  /// made from what the person sent.
-  final Future<List<NoteAttachmentRef>> Function(KapyMessage question)
-  _attached;
 
   /// A sandboxed macOS app's helper answered: Codex and Claude Code run
   /// through it.
@@ -1498,6 +1493,11 @@ class KapyAiController extends KapyAi {
       notLookedUp(_deviceCannot);
     }
     if (act != null &&
+        using.kind == KapyModelKind.device &&
+        question.attached.isNotEmpty) {
+      notLookedUp(_deviceKeepsNoFiles);
+    }
+    if (act != null &&
         !act.research &&
         asksForResearch(question.text) &&
         question.id != _withoutLookup) {
@@ -1593,7 +1593,12 @@ class KapyAiController extends KapyAi {
           rewrites: using.kind != KapyModelKind.device,
           offered: {for (final action in act.actions) action.name},
           asked: _now(),
-          media: () => _attached(question),
+          media: () => noteMediaOf(
+            question.attached,
+            from: _attachments.blobs,
+            to: _notes.blobs,
+            decoder: const AudioDecoder(),
+          ),
           within: attached
               ? {
                   for (final note in media.notes)
@@ -1876,6 +1881,12 @@ class KapyAiController extends KapyAi {
           : const [],
     );
   }
+
+  /// Said under a change from the device's model to a question with files
+  /// attached, which only the other ways can put in a note.
+  static const _deviceKeepsNoFiles =
+      'Kapy AI on this device can’t put attached files in a note. Pick Kapy '
+      'AI Cloud to make a note from them.';
 
   /// Said under a change that was asked to look something up and didn't.
   static const _knownOnly =

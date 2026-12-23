@@ -5,7 +5,11 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
+import 'package:file_selector/file_selector.dart';
 import 'package:http/testing.dart';
+import 'package:kapy_notes/ai/kapy_attachment.dart';
+import 'package:kapy_notes/ai/media_native.dart';
+import 'package:kapy_notes/ai/note_media.dart';
 import 'package:kapy_notes/ai/kapy_ai.dart';
 import 'package:kapy_notes/ai/kapy_ai_controller.dart';
 import 'package:kapy_notes/ai/note_actions.dart'
@@ -55,7 +59,8 @@ void main() {
     bool canCreate = true,
     CalcEngine? calculator,
     bool markdown = false,
-    Future<List<NoteAttachmentRef>> Function(KapyMessage question)? attached,
+    KapyAttachmentStore? attachments,
+    NoteMediaReader? media,
   }) async {
     final ai = KapyAiController(
       store: store,
@@ -102,7 +107,8 @@ void main() {
           : null,
       markdownNote: () => markdown,
       calculator: calculator == null ? null : () => calculator,
-      attached: attached,
+      attachments: attachments,
+      media: media,
     );
     addTearDown(ai.dispose);
     if (!cloud) ai.defaultModel = FakeDeviceModel.apple;
@@ -116,8 +122,9 @@ void main() {
     KapyAiController ai,
     String question, {
     String? noteId,
+    List<KapyAttachment> attached = const [],
   }) async {
-    await ai.ask(question, noteId: noteId);
+    await ai.ask(question, noteId: noteId, attached: attached);
     if (ai.pending is KapyCloudConsent) await ai.proceed();
   }
 
@@ -417,25 +424,24 @@ void main() {
   });
 
   group('a note from what the person sent', () {
-    late BlobStore blobs;
-    late NoteFileRef invoice;
+    late Directory temp;
+    late KapyAttachmentStore files;
 
     setUp(() async {
-      final temp = await Directory.systemTemp.createTemp('kapy-task-note');
+      temp = await Directory.systemTemp.createTemp('kapy-task-note');
       addTearDown(() => temp.delete(recursive: true));
-      blobs = BlobStore(directory: Directory('${temp.path}/blobs'));
+      files = KapyAttachmentStore(
+        blobs: BlobStore(directory: Directory('${temp.path}/ai-attachments')),
+      );
       store = MemoryStore();
       store.data['notes.v1'] = [noteJson('kyoto', _kyoto)];
-      notes = NotesStore(store, now: () => testNow, blobs: blobs);
-      await notes.load();
-      invoice = NoteFileRef(
-        offset: 0,
-        hash: await blobs.put(utf8.encode('%PDF invoice'), extension: '.pdf'),
-        key: Uint8List(32),
-        mime: 'application/pdf',
-        bytes: 12,
-        name: 'invoice.pdf',
+      store.data['kapyAi.v1'] = {'cloudLatestConsent': true};
+      notes = NotesStore(
+        store,
+        now: () => testNow,
+        blobs: BlobStore(directory: Directory('${temp.path}/blobs')),
       );
+      await notes.load();
       act = {
         'reply': 'Made a note for Rahul with a task to call him.',
         'changes': <Object?>[],
@@ -456,10 +462,31 @@ void main() {
       };
     });
 
+    Future<KapyAiController> withFiles({bool cloud = true}) => build(
+      cloud: cloud,
+      attachments: files,
+      media: NoteMediaReader(
+        blobs: notes.blobs,
+        native: const _NoNative(),
+        cache: () async => Directory('${temp.path}/cache'),
+        attachments: files.blobs,
+      ),
+    );
+
+    Future<KapyAttachment> invoice(KapyAiController ai) async {
+      final path = '${temp.path}/invoice.txt';
+      await File(path).writeAsString('Invoice 1042 from Acme Corp');
+      return (await ai.attachFiles([XFile(path)])).attached.single;
+    }
+
     test('is made with the file on top, the task under it and one Undo; '
         'the card names both and the task opens washed', () async {
-      final ai = await build(attached: (_) async => [invoice]);
-      await ask(ai, 'Remind me to call this client on 7th Nov');
+      final ai = await withFiles();
+      await ask(
+        ai,
+        'Remind me to call this client on 7th Nov',
+        attached: [await invoice(ai)],
+      );
 
       final offered = [
         for (final spec in sentBody('/ai/act')['actions']! as List)
@@ -494,10 +521,54 @@ void main() {
     });
 
     test('keeps its task and date through the chat’s record', () async {
-      final ai = await build(attached: (_) async => [invoice]);
-      await ask(ai, 'Remind me to call this client on 7th Nov');
+      final ai = await withFiles();
+      await ask(
+        ai,
+        'Remind me to call this client on 7th Nov',
+        attached: [await invoice(ai)],
+      );
       final act = answerOf(ai).act!;
       expect(KapyAct.fromJson(jsonDecode(jsonEncode(act.toJson()))), act);
+    });
+
+    test('the device’s model says it can’t put the files in a note', () async {
+      final ai = await withFiles(cloud: false);
+      device.reply = jsonEncode({
+        'reply': 'Done.',
+        'changes': <Object?>[],
+        'newNote': {'title': 'Rahul', 'body': '- [ ] Call Rahul'},
+        'actions': <Object?>[],
+      });
+      await ask(
+        ai,
+        'Make a note of this and remind me to call him',
+        attached: [await invoice(ai)],
+      );
+      expect(
+        answerOf(ai).leftOut,
+        contains(
+          'Kapy AI on this device can’t put attached files in a note. Pick '
+          'Kapy AI Cloud to make a note from them.',
+        ),
+      );
+    });
+
+    test('says so when a file asked about has gone from this device', () async {
+      final ai = await withFiles();
+      final file = await invoice(ai);
+      await files.blobs.delete(file.hash);
+      await ask(
+        ai,
+        'Remind me to call this client on 7th Nov',
+        attached: [file],
+      );
+      final act = answerOf(ai).act;
+      expect(act?.taskNoteId, isNull);
+      expect(
+        act?.refused.single,
+        contains('“invoice.txt” isn’t on this device'),
+      );
+      expect(notes.allNotes.map((note) => note.id), ['kyoto']);
     });
 
     test('“remind me” asks for a change in English, Hindi and Hinglish', () {
@@ -722,4 +793,21 @@ void main() {
     final without = await build(library: false);
     expect(without.canSaveAsNote(answerOf(ai)), isFalse);
   });
+}
+
+class _NoNative implements MediaNative {
+  const _NoNative();
+
+  @override
+  Future<List<Uint8List>> videoFrames(
+    String path,
+    List<double> fractions,
+    int maxSide,
+  ) async => const [];
+
+  @override
+  Future<bool> videoAudio(String path, String outPath) async => false;
+
+  @override
+  Future<String?> pdfText(String path, int maxChars) async => null;
 }
