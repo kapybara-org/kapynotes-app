@@ -32,10 +32,16 @@ import 'package:path_provider/path_provider.dart';
 class BlobStore {
   BlobStore({
     Directory? directory,
+    this.folder = 'images',
     this.sweepGrace = const Duration(minutes: 10),
     DateTime Function()? now,
   }) : _directory = directory,
        _now = now ?? DateTime.now;
+
+  /// The folder under the app's support folder that holds the blobs, when no
+  /// [Directory] is given. The notes' is `images`; Kapy AI keeps what is
+  /// attached to a question apart, in `ai-attachments`.
+  final String folder;
 
   /// How new a blob has to be for a sweep to leave it alone even though no
   /// note refers to it.
@@ -68,7 +74,7 @@ class BlobStore {
       // shipped this path, so renaming it would strand every picture already
       // on a user's disk behind a migration that has to be perfect. The name
       // is a little wrong; losing somebody's photos would be worse.
-      final dir = Directory('${support.path}/images');
+      final dir = Directory('${support.path}/$folder');
       await dir.create(recursive: true);
       _directory = dir;
       return dir;
@@ -265,6 +271,9 @@ class BlobStore {
   }
 
   Future<bool> has(String hash) async => await fileFor(hash) != null;
+
+  /// The hash of every blob this store holds.
+  Future<Set<String>> stored() async => (await _index()).keys.toSet();
 
   Future<void> delete(String hash) async {
     try {

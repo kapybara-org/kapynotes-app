@@ -125,11 +125,13 @@ class AccountRemoval {
 
   /// In the support folder: the pictures, recordings and files notes hold
   /// (still called `images`), each note's document, the words read out of
-  /// media, cleaned-up recordings and the queue of attachments to send.
+  /// media, the files attached to Kapy AI questions, cleaned-up recordings
+  /// and the queue of attachments to send.
   static const List<String> supportPaths = [
     'images',
     'kapy-docs',
     'ai-media',
+    'ai-attachments',
     'voice-clean',
     'attachments-queue.json',
   ];
