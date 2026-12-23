@@ -562,7 +562,7 @@ set_privacy() {
     if [[ $now == "$want" ]]; then
       held=$(( held + 1 ))
       if (( held >= 3 )); then
-        echo "The $what $action held, made $waited seconds after the last file's privacy entries went"
+        echo "The $what $action held. The last file's privacy entries took $waited seconds to go before it was made"
         note "$what $action held"
         return 0
       fi
