@@ -145,17 +145,30 @@ def foreground(hwnd):
 
 
 def place(hwnd):
-    """Sizes the window so what the screen shows of it is exactly 1920 x 1080 at
-    the display's top left."""
+    """Sizes the window so the screen's 1920 x 1080 holds exactly its title bar
+    and content: its thin translucent border, through which the desktop shows,
+    falls just past the screen's edges."""
     for _ in range(10):
         f, w = frame(hwnd), window_rect(hwnd)
-        if f == (0, 0, *SIZE):
+        cx, cy, cw, ch = client(hwnd)
+        if f[1] < 0 and cx == 0 and cx + cw == SIZE[0] and cy + ch == SIZE[1]:
             return
+        # The border is the frame outside the client on the left; the title
+        # bar sits inside the same border at the top.
+        border = cx - f[0]
+        target = (-border, -border, SIZE[0] + border, SIZE[1] + (f[3] - (cy + ch)))
         left, top = w[0] - f[0], w[1] - f[1]
         right, bottom = w[2] - f[2], w[3] - f[3]
-        user32.SetWindowPos(hwnd, 0, left, top, SIZE[0] + right - left, SIZE[1] + bottom - top, 0x0040)
+        user32.SetWindowPos(hwnd, 0, target[0] + left, target[1] + top,
+                            target[2] - target[0] + right - left,
+                            target[3] - target[1] + bottom - top, 0x0040)
         time.sleep(0.8)
-    raise RuntimeError(f"the window would not take 1920 x 1080: frame {frame(hwnd)}")
+    raise RuntimeError(f"the window would not fill the screen: frame {frame(hwnd)}, client {client(hwnd)}")
+
+
+def placed(hwnd):
+    cx, cy, cw, ch = client(hwnd)
+    return frame(hwnd)[1] < 0 and cx == 0 and cx + cw == SIZE[0] and cy + ch == SIZE[1]
 
 
 def point(hwnd, x, y):
@@ -249,6 +262,15 @@ def hide_taskbar():
             user32.ShowWindow(hwnd, 0)
 
 
+def windows_theme(theme):
+    """Windows' own app mode, which the window's title bar follows
+    (win32_window.cpp reads AppsUseLightTheme), to match the app's."""
+    import winreg
+    with winreg.CreateKey(winreg.HKEY_CURRENT_USER,
+                          r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize") as k:
+        winreg.SetValueEx(k, "AppsUseLightTheme", 0, winreg.REG_DWORD, 0 if theme == "dark" else 1)
+
+
 def seed(theme, open_note, keys):
     for d in (DATA, LOCAL):
         if d.exists():
@@ -264,6 +286,7 @@ def take(name, theme, open_note, keys, steps, aumid, out, debug):
     print(f"{name}:")
     stop_app()
     seed(theme, open_note, keys)
+    windows_theme(theme)
     subprocess.Popen(["explorer.exe", f"shell:AppsFolder\\{aumid}"])
     hwnd = None
     for _ in range(240):
@@ -296,8 +319,8 @@ def take(name, theme, open_note, keys, steps, aumid, out, debug):
         grab(debug / f"{name}-{i}-{kind}.png")
     rest(hwnd)
     time.sleep(1.5)
-    if frame(hwnd) != (0, 0, *SIZE):
-        raise RuntimeError(f"the window moved: {frame(hwnd)}")
+    if not placed(hwnd):
+        raise RuntimeError(f"the window moved: frame {frame(hwnd)}, client {client(hwnd)}")
     if user32.GetForegroundWindow() != hwnd:
         raise RuntimeError("the window lost the foreground")
     image = grab(out / f"{name}.png")

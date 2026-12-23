@@ -89,7 +89,8 @@ VOICE_SEGMENTS = [
                    "and back in Lisbon by six."),
     (28400, 31000, "Oh, and book the train tickets tonight. They sell out at weekends."),
 ]
-VOICE_SUMMARY = ("Sintra day plan with Ana", [
+# The recording is titled as its note is, so the two read as one.
+VOICE_SUMMARY = ("Call with Ana about Sintra", [
     "Pena Palace first, before the tour buses",
     "Skip Monserrate if short on time",
     "9:10 train from Rossio, about 40 minutes",
