@@ -486,7 +486,7 @@ class KapyAiPageState extends State<KapyAiPage> {
         behavior: HitTestBehavior.opaque,
         excludeFromSemantics: true,
         onTap: _fieldFocus.requestFocus,
-        child: DecoratedBox(
+        child: DictationArea(
           decoration: kapyCard(palette),
           child: Padding(
             padding: const EdgeInsets.fromLTRB(14, 12, 12, 10),

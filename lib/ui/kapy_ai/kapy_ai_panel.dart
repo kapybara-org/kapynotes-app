@@ -1411,7 +1411,7 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
         children: [
           ?_mentionOffers(),
           KeepsKeyboard(
-            child: DecoratedBox(
+            child: DictationArea(
               decoration: kapyCard(palette),
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(12, 10, 0, 0),

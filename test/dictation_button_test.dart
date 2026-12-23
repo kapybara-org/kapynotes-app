@@ -237,6 +237,11 @@ void main() {
       await tester.pump();
       expect(find.text('Kapy Notes can’t use the microphone'), findsOneWidget);
       expect(find.text('Open Settings'), findsOneWidget);
+      final card = tester.getRect(
+        find.byKey(const ValueKey('dictation-microphone-denied')),
+      );
+      final field = tester.getRect(find.byKey(const ValueKey('kapy-ai-field')));
+      expect(card.bottom, lessThan(field.top));
       debugDefaultTargetPlatformOverride = null;
     });
 

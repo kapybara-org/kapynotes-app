@@ -131,6 +131,45 @@ class DictationKeys extends StatelessWidget {
   }
 }
 
+/// A composer's box, drawn with [decoration], whose mic shows its card above
+/// the whole box rather than above the mic, so the card never covers what's
+/// being typed in a field above the mic.
+class DictationArea extends StatefulWidget {
+  const DictationArea({
+    super.key,
+    required this.decoration,
+    required this.child,
+  });
+
+  final Decoration decoration;
+  final Widget child;
+
+  @override
+  State<DictationArea> createState() => _DictationAreaState();
+}
+
+class _DictationAreaState extends State<DictationArea> {
+  final _link = LayerLink();
+
+  @override
+  Widget build(BuildContext context) => _DictationAreaScope(
+    link: _link,
+    child: CompositedTransformTarget(
+      link: _link,
+      child: DecoratedBox(decoration: widget.decoration, child: widget.child),
+    ),
+  );
+}
+
+class _DictationAreaScope extends InheritedWidget {
+  const _DictationAreaScope({required this.link, required super.child});
+
+  final LayerLink link;
+
+  @override
+  bool updateShouldNotify(_DictationAreaScope old) => link != old.link;
+}
+
 /// The composer's mic: tap and speak, and the words go into [field] at its
 /// caret; tap again, or press Esc, to stop. Nothing is sent: the words stay
 /// in the field to be edited, and Send is still the only way they leave.
@@ -169,6 +208,7 @@ class _DictationButtonState extends State<DictationButton>
     with WidgetsBindingObserver {
   final _portal = OverlayPortalController();
   final _link = LayerLink();
+  LayerLink? _area;
   DictationInsertion? _insertion;
   Timer? _fade;
   String? _fading;
@@ -435,6 +475,9 @@ class _DictationButtonState extends State<DictationButton>
       ),
     };
     final level = phase == DictationPhase.listening ? _dictation.level : 0.0;
+    _area = context
+        .dependOnInheritedWidgetOfExactType<_DictationAreaScope>()
+        ?.link;
     final button = Tooltip(
       message: tooltip,
       excludeFromSemantics: true,
@@ -474,7 +517,7 @@ class _DictationButtonState extends State<DictationButton>
           final card = _card();
           if (card == null) return const SizedBox.shrink();
           return CompositedTransformFollower(
-            link: _link,
+            link: _area ?? _link,
             targetAnchor: Alignment.topRight,
             followerAnchor: Alignment.bottomRight,
             offset: const Offset(0, -6),
