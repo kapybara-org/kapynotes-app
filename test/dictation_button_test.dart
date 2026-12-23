@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kapy_notes/ai/kapy_ai.dart';
 import 'package:kapy_notes/audio/dictation.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/theme.dart';
@@ -124,9 +125,11 @@ void main() {
 
     Future<(FakeKapyAi, KapyAiPanelController, List<String>)> panel(
       WidgetTester tester,
-      DictationController dictation,
-    ) async {
-      final ai = FakeKapyAi(pro: true);
+      DictationController dictation, {
+      double width = 380,
+      FakeKapyAi? kapyAi,
+    }) async {
+      final ai = kapyAi ?? FakeKapyAi(pro: true);
       final controller = KapyAiPanelController()..open();
       addTearDown(controller.dispose);
       final closed = <String>[];
@@ -137,7 +140,7 @@ void main() {
             body: Align(
               alignment: Alignment.bottomRight,
               child: SizedBox(
-                width: 380,
+                width: width,
                 height: 600,
                 child: KapyAiPanel(
                   kapyAi: ai,
@@ -220,6 +223,45 @@ void main() {
       await tester.pump();
       expect(controller.composer.text, 'what is on my list today');
       expect(ai.calls.where((call) => call.startsWith('ask')), isEmpty);
+      debugDefaultTargetPlatformOverride = null;
+    });
+
+    testWidgets('the mic keeps its room beside the paperclip, the credits '
+        'and Send, down to 320 px; the cost shows only where it fits whole', (
+      tester,
+    ) async {
+      await desktop(tester);
+      final dictation = make();
+      addTearDown(dictation.dispose);
+      final cost = find.byKey(const ValueKey('kapy-ai-credits'));
+      final ring = find.byKey(const ValueKey('kapy-ai-credits-ring'));
+      final send = find.byKey(const ValueKey('kapy-ai-send'));
+      for (final width in [400.0, kapyAiPanelWidth, 320.0]) {
+        await panel(
+          tester,
+          dictation,
+          width: width,
+          kapyAi: FakeKapyAi(
+            pro: true,
+            usage: CloudUsage(
+              remaining: 412,
+              limit: 500,
+              resetsAt: DateTime(2026, 12),
+            ),
+          )..set(model: KapyModel.cloud),
+        );
+        expect(tester.takeException(), isNull);
+        expect(find.byKey(const ValueKey('kapy-ai-attach')), findsOneWidget);
+        expect(ring, findsOneWidget);
+        if (width == 400) {
+          expect(tester.widget<Text>(cost).data, 'From 1 credit');
+        } else {
+          expect(cost, findsNothing);
+        }
+        final mic = tester.getRect(_mic);
+        expect(tester.getRect(ring).right, lessThanOrEqualTo(mic.left));
+        expect(tester.getRect(send).left - mic.right, greaterThanOrEqualTo(4));
+      }
       debugDefaultTargetPlatformOverride = null;
     });
 
