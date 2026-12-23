@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../calendar/add_to_calendar.dart';
 import '../../calendar/calendar_agenda.dart';
 import '../../calendar/calendar_times.dart';
 import '../../core/toast.dart';
@@ -79,6 +80,16 @@ CalendarWhen calendarWhen({
         now: now,
         noteDay: note.day,
         current: note.time,
+        calendarDraft: switch (note.time) {
+          final time? => CalendarDraft(
+            title: note.note.name,
+            day: time.day,
+            minute: time.minute,
+            noteName: note.note.name,
+            sourceId: id,
+          ),
+          null => null,
+        },
         set: (choice) {
           final saved = times.setNote(id, choice.day, timeOf(choice));
           if (!saved) full();

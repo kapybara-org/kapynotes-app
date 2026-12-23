@@ -2,12 +2,14 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../calendar/add_to_calendar.dart';
 import '../../core/platform.dart';
 import '../../core/toast.dart';
 import '../../data/note_days.dart';
 import '../../data/notes_store.dart';
 import '../../data/task_index.dart';
 import '../../data/task_repeat.dart';
+import '../calendar/add_to_calendar.dart';
 import '../context_menu.dart';
 import '../tag_ui.dart' show PopoverAtPoint;
 import '../touch_sheet.dart';
@@ -35,6 +37,7 @@ Future<void> showWhen(
   ({DateTime day, int minute})? opensAt,
   DateTime? noteDay,
   VoidCallback? onRemove,
+  CalendarDraft? calendarDraft,
   required DateTime Function() now,
   TaskRepeat? repeat,
   bool atRepeat = false,
@@ -63,6 +66,13 @@ Future<void> showWhen(
           : () {
               close();
               onRemove();
+            },
+      onAddToCalendar: calendarDraft == null
+          ? null
+          : () {
+              close();
+              if (!context.mounted) return;
+              unawaited(addToCalendar(context, calendarDraft, anchor: anchor));
             },
       onCancel: close,
     );
@@ -106,6 +116,7 @@ Future<void> editTime(
   required VoidCallback restore,
   DateTime? noteDay,
   Rect? anchor,
+  CalendarDraft? calendarDraft,
   required DateTime Function() now,
   TaskRepeat? repeat,
   bool atRepeat = false,
@@ -118,6 +129,7 @@ Future<void> editTime(
     now: now,
     noteDay: noteDay,
     current: current,
+    calendarDraft: calendarDraft,
     repeat: repeat,
     atRepeat: atRepeat,
     onSave: (choice) {
@@ -192,11 +204,13 @@ String noteTimeAction(NoteTime? time) => switch (time) {
 };
 
 /// When for a note: its time on [days]. [noteDay] is the day the note sits
-/// on, its own or its last edit's.
+/// on, its own or its last edit's. A note with a time offers Add to
+/// calendar under [noteName].
 Future<void> editNoteTime(
   BuildContext context, {
   required NoteDayStore days,
   required String noteId,
+  required String noteName,
   required DateTime noteDay,
   Rect? anchor,
   required DateTime Function() now,
@@ -210,6 +224,15 @@ Future<void> editNoteTime(
     anchor: anchor,
     now: now,
     noteDay: noteDay,
+    calendarDraft: time == null
+        ? null
+        : CalendarDraft(
+            title: noteName,
+            day: day,
+            minute: time.minute,
+            noteName: noteName,
+            sourceId: noteId,
+          ),
     current: time == null
         ? null
         : (day: day, minute: time.minute, alert: time.alert),

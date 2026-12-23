@@ -64,6 +64,7 @@ class WhenPicker extends StatefulWidget {
     this.opensAt,
     this.noteDay,
     this.onRemove,
+    this.onAddToCalendar,
     this.onCancel,
     this.notice,
     this.phone,
@@ -96,6 +97,11 @@ class WhenPicker extends StatefulWidget {
 
   /// Takes the time away. Shown only with [current].
   final VoidCallback? onRemove;
+
+  /// Add to calendar, for the time there is: a quiet line over Remove and
+  /// Save. Shown only with [current]. It hands over the saved time, not a
+  /// change made here and not saved.
+  final VoidCallback? onAddToCalendar;
 
   /// Closes a desktop popover without a change: Escape.
   final VoidCallback? onCancel;
@@ -937,6 +943,10 @@ class _WhenPickerState extends State<WhenPicker> {
               ],
               if (line != null) ...[const SizedBox(height: 18), line],
               const SizedBox(height: 18),
+              if (_addToCalendar() case final add?) ...[
+                add,
+                const SizedBox(height: 10),
+              ],
               if (widget.current == null)
                 save
               else
@@ -956,6 +966,39 @@ class _WhenPickerState extends State<WhenPicker> {
                 ),
             ],
           ],
+        ),
+      ),
+    );
+  }
+
+  /// Add to calendar as a quiet line at the start, for a saved time.
+  Widget? _addToCalendar() {
+    final add = widget.onAddToCalendar;
+    if (add == null || widget.current == null || _adds) return null;
+    final palette = context.palette;
+    return Align(
+      alignment: AlignmentDirectional.centerStart,
+      child: TextButton.icon(
+        key: const ValueKey('when-add-to-calendar'),
+        onPressed: add,
+        style: TextButton.styleFrom(
+          foregroundColor: palette.textSecondary,
+          padding: EdgeInsets.symmetric(horizontal: _phone ? 4 : 2),
+          minimumSize: Size(0, _phone ? 44 : 28),
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        ),
+        icon: KapyIcon(
+          KapyIcons.calendarAddOutlined,
+          size: _phone ? 17 : 14,
+          color: palette.textSecondary,
+        ),
+        label: Text(
+          'Add to calendar',
+          style: _text(
+            _phone ? 15 : 13,
+            _phone ? 20 : 17,
+            palette.textSecondary,
+          ),
         ),
       ),
     );
@@ -1006,6 +1049,7 @@ class _WhenPickerState extends State<WhenPicker> {
       Padding(padding: const EdgeInsets.only(top: 2), child: _remindRow()),
       if (_alert && widget.notice != null) widget.notice!,
       ?line,
+      ?_addToCalendar(),
       Padding(
         padding: const EdgeInsets.only(top: 4),
         child: Row(

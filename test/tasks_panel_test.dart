@@ -1,6 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kapy_notes/calendar/add_to_calendar.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/data/local_store.dart';
@@ -22,6 +23,7 @@ import 'package:kapy_notes/ui/tasks/tasks_controller.dart';
 import 'package:kapy_notes/ui/tasks/tasks_screen.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'calendar/recording_handoff.dart';
 import 'test_fonts.dart';
 
 class _MemoryStore extends LocalStore {
@@ -1001,6 +1003,67 @@ void main() {
       await tester.tap(add);
       await tester.pumpAndSettle();
       expect(noteBody(), 'Errands\n☐ Book flights\n☐ Pack');
+      await settle(tester);
+    });
+  });
+
+  group('add to calendar', () {
+    final tuesday = DateTime(2026, 11, 17);
+    final pill = find.byKey(const ValueKey('task-add-to-calendar'));
+
+    testWidgets('a task with a time has Add to calendar among its pills, '
+        'handing its time and note to the calendar picked', (tester) async {
+      final handoff = RecordingHandoff().install();
+      await setUpTasks(tester, 'Errands\n☐ Send the report\n☐ Book flights');
+      final item = tasks.read().open.firstWhere((i) => i.note.id == errandsId);
+      tasks.setTime(item, TaskTime(tuesday, 16 * 60, alert: false));
+      await pumpScreen(tester);
+      await tester.tap(nameIn(item.id, 'Send the report'));
+      await tester.pumpAndSettle();
+      expect(pill, findsOneWidget);
+      expect(
+        tester.getTopLeft(pill).dy,
+        greaterThanOrEqualTo(
+          tester.getTopLeft(find.byKey(const ValueKey('task-do-now'))).dy,
+        ),
+      );
+      expect(
+        tester.getBottomLeft(pill).dy,
+        lessThan(
+          tester.getTopLeft(find.byKey(const ValueKey('task-remove'))).dy,
+        ),
+      );
+
+      await tester.tap(pill);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Apple Calendar'));
+      await tester.pumpAndSettle();
+      final (choice, draft) = handoff.opened.single;
+      expect(choice, const CalendarChoice(CalendarApp.device));
+      expect(draft.title, 'Send the report');
+      expect(draft.start, DateTime(2026, 11, 17, 16));
+      expect(draft.from, 'From “Errands” in Kapy Notes');
+      await settle(tester);
+    });
+
+    testWidgets('a task with no time, or done, has none', (tester) async {
+      RecordingHandoff().install();
+      await setUpTasks(tester, 'Errands\n☐ Send the report\n☐ Book flights');
+      await pumpScreen(tester);
+      final item = tasks.read().open.firstWhere(
+        (i) => i.words == 'Book flights',
+      );
+      await tester.tap(nameIn(item.id, 'Book flights'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('task-do-now')), findsOneWidget);
+      expect(pill, findsNothing);
+
+      tasks.setTime(item, TaskTime(tuesday, 9 * 60, alert: false));
+      await tester.pumpAndSettle();
+      expect(pill, findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('task-box')));
+      await tester.pumpAndSettle();
+      expect(pill, findsNothing);
       await settle(tester);
     });
   });

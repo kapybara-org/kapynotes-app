@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../calendar/add_to_calendar.dart';
 import '../../core/platform.dart';
 import '../../core/theme.dart';
 import '../../data/blob_store.dart';
@@ -13,6 +14,7 @@ import '../../data/task_details.dart';
 import '../../data/task_index.dart';
 import '../../data/task_repeat.dart';
 import '../../images/note_image_provider.dart';
+import '../calendar/add_to_calendar.dart';
 import '../editor/editor_context_menu.dart';
 import '../page_toolbar.dart';
 import '../reminders/reminder_notices.dart';
@@ -615,6 +617,20 @@ class _TaskEditorState extends State<TaskEditor> {
     );
   }
 
+  /// What Add to calendar hands over for an open task with a time.
+  CalendarDraft? _draft() {
+    final item = widget.item;
+    final time = item.entry.time.v;
+    if (time == null || item.line.done) return null;
+    return CalendarDraft(
+      title: item.words,
+      day: time.day,
+      minute: time.minute,
+      noteName: item.note.name,
+      sourceId: item.id,
+    );
+  }
+
   Widget _foot() {
     final phone = widget.phone;
     final actions = widget.actions;
@@ -654,6 +670,16 @@ class _TaskEditorState extends State<TaskEditor> {
           icon: KapyIcons.forwardRounded,
           phone: phone,
           onPressed: toEnd,
+        ),
+      if (_draft() case final draft?)
+        Builder(
+          builder: (pill) => _Pill(
+            key: const ValueKey('task-add-to-calendar'),
+            label: addToCalendarLabel,
+            icon: KapyIcons.calendarAddOutlined,
+            phone: phone,
+            onPressed: () => unawaited(addToCalendar(pill, draft)),
+          ),
         ),
     ];
     if (phone) {

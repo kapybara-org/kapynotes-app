@@ -9837,6 +9837,15 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
               when: noteTimeMark(
                 context,
                 noteId: widget.noteId,
+                noteName: () {
+                  final at = widget.lastUpdatedAt ?? now;
+                  return Note(
+                    id: widget.noteId,
+                    body: _controller.text,
+                    createdAt: at,
+                    updatedAt: at,
+                  ).name;
+                },
                 noteDay:
                     NoteDayScope.maybeOf(context)?.shownDayOf(widget.noteId) ??
                     dateOnly(displayTime(widget.lastUpdatedAt ?? now)),
