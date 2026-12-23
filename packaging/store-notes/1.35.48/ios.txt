@@ -1,0 +1,4 @@
+Kapy Notes 1.35.48
+
+- If you delete a note for good before one of its pictures or files starts uploading, that file isn’t uploaded and doesn’t count against your storage.
+- The same goes for a picture or file you take out of a note before it starts uploading.
