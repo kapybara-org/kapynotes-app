@@ -37,7 +37,6 @@ class UpdateRestartButton extends StatelessWidget {
   final double gap;
 
   static const double _iconSize = 16;
-  static const double _dotSize = 6;
 
   Future<void> _install(BuildContext context) async {
     if (await updates.installAndRestart() || !context.mounted) return;
@@ -70,31 +69,51 @@ class UpdateRestartButton extends StatelessWidget {
           radius: radius,
           onPressed: installing ? null : () => unawaited(_install(context)),
           foregroundColor: installing ? palette.textTertiary : null,
-          icon: SizedBox.square(
-            dimension: _iconSize,
-            child: Stack(
-              clipBehavior: Clip.none,
-              children: [
-                const KapyIcon(KapyIcons.downloadRounded, size: _iconSize),
-                if (!installing)
-                  Positioned(
-                    top: -2,
-                    right: -2,
-                    child: Container(
-                      key: const ValueKey('toolbar-update-dot'),
-                      width: _dotSize,
-                      height: _dotSize,
-                      decoration: BoxDecoration(
-                        color: palette.accent,
-                        shape: BoxShape.circle,
-                      ),
-                    ),
-                  ),
-              ],
-            ),
+          icon: DottedIcon(
+            KapyIcons.downloadRounded,
+            size: _iconSize,
+            dotKey: installing ? null : const ValueKey('toolbar-update-dot'),
           ),
         ),
       );
     },
+  );
+}
+
+/// A bar button's icon with the accent dot at its top right while something
+/// waits behind it: an update to install, or a notice in a hidden list. No
+/// dot while [dotKey] is null.
+class DottedIcon extends StatelessWidget {
+  const DottedIcon(this.icon, {super.key, required this.size, this.dotKey});
+
+  final KapyIconData icon;
+  final double size;
+  final Key? dotKey;
+
+  static const double _dotSize = 6;
+
+  @override
+  Widget build(BuildContext context) => SizedBox.square(
+    dimension: size,
+    child: Stack(
+      clipBehavior: Clip.none,
+      children: [
+        KapyIcon(icon, size: size),
+        if (dotKey case final key?)
+          Positioned(
+            top: -2,
+            right: -2,
+            child: Container(
+              key: key,
+              width: _dotSize,
+              height: _dotSize,
+              decoration: BoxDecoration(
+                color: context.palette.accent,
+                shape: BoxShape.circle,
+              ),
+            ),
+          ),
+      ],
+    ),
   );
 }

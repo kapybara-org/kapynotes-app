@@ -60,6 +60,7 @@ void main() {
     int plan = proAttachmentMaxBytes,
     List<({String name, VideoRejection reason, int bytes})> rejections =
         const [],
+    VoidCallback? onSeePro,
   }) async {
     queue = VideoShrinkQueue(
       shrinker: shrinker,
@@ -82,6 +83,7 @@ void main() {
         return VideoBatch(videos: const [], rejections: rejections);
       },
       videoShrinks: queue,
+      onSeePro: onSeePro,
     );
     return desk;
   }
@@ -327,6 +329,28 @@ void main() {
         ),
         findsOneWidget,
       );
+      await tester.pump(const Duration(seconds: 7));
+    });
+
+    testWidgets('its See Pro opens the page that sells Pro', (tester) async {
+      var opened = 0;
+      final desk = await open(
+        tester,
+        [clip('IMG_0042.MOV', 312 * mb)],
+        plan: freeAttachmentMaxBytes,
+        rejections: [
+          (
+            name: 'IMG_0042.MOV',
+            reason: VideoRejection.tooLarge,
+            bytes: 312 * mb,
+          ),
+        ],
+        onSeePro: () => opened++,
+      );
+      await pick(tester, desk);
+      await tester.tap(find.text('See Pro'));
+      await tester.pump();
+      expect(opened, 1);
       await tester.pump(const Duration(seconds: 7));
     });
 

@@ -18,6 +18,7 @@ import '../audio/voice_recorder.dart';
 import '../audio/voice_recording_controller.dart';
 import '../speech/cloud_transcriber.dart';
 import '../billing/note_limit.dart';
+import '../billing/trial_notice.dart';
 import '../calc/engine.dart' show LineResult;
 import '../crdt/text_diff.dart';
 import '../data/voice_prefs.dart';
@@ -107,6 +108,7 @@ import 'back_entry.dart';
 import 'back_forward.dart';
 import 'billing/note_limit_dialog.dart';
 import 'billing/pro_sheet.dart';
+import 'billing/trial_notice_row.dart';
 import 'command_menu.dart';
 import 'compact_icon_button.dart';
 import 'empty_state.dart';
@@ -715,6 +717,14 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     }
     _picks.addListener(_onPicksChanged);
     widget.account?.noteLimit?.addListener(_onNoteLimitChanged);
+    if (widget.account case final account? when account.billing != null) {
+      _trialNotice = TrialNotice(
+        account: account,
+        store: widget.store,
+        calm: _calmForTrialNotice,
+      )..addListener(_onTrialNotice);
+      HardwareKeyboard.instance.addHandler(_noteKey);
+    }
     widget.account?.addListener(_offerRecoveryKey);
     widget.account?.addListener(_tellStorageFull);
     widget.account?.addListener(_rememberSignedIn);
@@ -766,6 +776,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     widget.tags?.removeListener(_onTopicsChanged);
     widget.folders?.removeListener(_onTopicsChanged);
     widget.account?.noteLimit?.removeListener(_onNoteLimitChanged);
+    if (_trialNotice != null) HardwareKeyboard.instance.removeHandler(_noteKey);
+    _trialNotice?.dispose();
     widget.account?.removeListener(_offerRecoveryKey);
     widget.account?.removeListener(_rememberSignedIn);
     widget.account?.removeListener(_tellStorageFull);
@@ -4067,6 +4079,88 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 
   /// Says why the note limit stopped something, and goes where the answer
   /// points: the Pro sheet, or the account pane to sign in first.
+  /// The notice before a Pro trial ends, at the top of the notes list; null
+  /// in a build without accounts. See [TrialNotice].
+  TrialNotice? _trialNotice;
+
+  /// Whether the list on screen has the notice's place in it, as last built.
+  bool _trialNoticeSlotShown = false;
+
+  /// When a key was last pressed, for a computer's calm: its editor keeps
+  /// the focus all along, so a focused field says nothing about typing.
+  DateTime? _lastKeyAt;
+
+  bool _noteKey(KeyEvent event) {
+    _lastKeyAt = DateTime.now();
+    return false;
+  }
+
+  void _onTrialNotice() {
+    if (mounted) setState(() {});
+  }
+
+  /// Nothing in the way of the notice coming up: the app in front, nothing
+  /// recorded, nothing over the page, no keyboard up, nothing being typed,
+  /// and the list it sits in on screen.
+  bool _calmForTrialNotice() {
+    if (!mounted || !_trialNoticeSlotShown) return false;
+    final listOnScreen = switch (_windowLayout) {
+      WindowLayout.phone => !_phonePageOpen,
+      _ => _listShown,
+    };
+    if (!listOnScreen) return false;
+    // Null before the platform has said, which a desktop may never do.
+    final life = WidgetsBinding.instance.lifecycleState;
+    if (life != null && life != AppLifecycleState.resumed) return false;
+    if (widget.recording?.isRecording ?? false) return false;
+    if (ModalRoute.of(context)?.isCurrent == false || BackEntry.anyOpen) {
+      return false;
+    }
+    for (final view in WidgetsBinding.instance.platformDispatcher.views) {
+      if (view.viewInsets.bottom > 0) return false;
+    }
+    if (AppPlatform.isDesktop) {
+      final key = _lastKeyAt;
+      return key == null ||
+          DateTime.now().difference(key) >= const Duration(seconds: 5);
+    }
+    final focus = FocusManager.instance.primaryFocus?.context;
+    return focus == null ||
+        (focus.widget is! EditableText &&
+            focus.findAncestorWidgetOfExactType<EditableText>() == null);
+  }
+
+  /// The page that sells Pro, with what somebody came for first, and back.
+  void _seePro([ProFocus focus = ProFocus.notes]) {
+    final billing = widget.account?.billing;
+    if (billing == null) return;
+    unawaited(
+      showProSheet(
+        context,
+        billing: billing,
+        signIn: _signInForPro,
+        focus: focus,
+      ),
+    );
+  }
+
+  /// The trial notice in a list's place for it, and on a phone's Home the
+  /// update notice whenever the trial's isn't showing.
+  Widget? _listNotice({StoreUpdates? updates}) {
+    _trialNoticeSlotShown = true;
+    final notice = _trialNotice;
+    if (notice == null) {
+      return updates == null ? null : StoreUpdateRow(updates: updates);
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) => notice.look());
+    return ListenableBuilder(
+      listenable: notice,
+      builder: (context, _) => notice.showing == null && updates != null
+          ? StoreUpdateRow(updates: updates)
+          : TrialNoticeRow(notice: notice, onSeePro: _seePro),
+    );
+  }
+
   Future<void> _explainNoteLimit({required bool creating}) async {
     final limit = _noteLimit?.limit;
     if (limit == null) return;
@@ -4078,7 +4172,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       canBuy: billing?.canPurchase ?? false,
     );
     if (!mounted || !wantsPro || billing == null) return;
-    unawaited(showProSheet(context, billing: billing, signIn: _signInForPro));
+    _seePro();
   }
 
   final DateTime _openedAt = DateTime.now();
@@ -4637,7 +4731,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     },
     onManageAccounts: () => _manageKapyAccounts(_kapyAi!),
     onSignIn: _kapySignIn,
-    onUpgrade: _kapyUpgrade,
+    onUpgrade: _upgradeFor(ProFocus.recaps),
   );
 
   /// A tag or a folder changed, so a period's main topic may be another now.
@@ -4829,12 +4923,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       ? null
       : () => _showSettings(section: SettingsSection.account);
 
-  VoidCallback? get _kapyUpgrade => switch (widget.account?.billing) {
-    final billing? => () => unawaited(
-      showProSheet(context, billing: billing, signIn: _signInForPro),
-    ),
-    null => null,
-  };
+  VoidCallback? get _kapyUpgrade => _upgradeFor(ProFocus.kapyAi);
+
+  VoidCallback? _upgradeFor(ProFocus focus) =>
+      widget.account?.billing == null ? null : () => _seePro(focus);
 
   /// The page with Kapy AI's panel beside it or over it, while it is open.
   /// Over it, the panel steps aside for a note it opens, as a phone's sheet
@@ -5653,11 +5745,16 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     // golden harness captures this boundary directly.
     return LayoutBuilder(
       builder: (context, constraints) {
-        final page = _withTags(switch (_windowLayout) {
+        // Built again below wherever a list has the trial notice's place.
+        _trialNoticeSlotShown = false;
+        Widget page = _withTags(switch (_windowLayout) {
           WindowLayout.phone => _buildPhone(context),
           WindowLayout.regular => _buildRegular(context),
           WindowLayout.desktop => _buildWide(context),
         });
+        if (widget.account?.billing != null) {
+          page = SyncPausedAction(onPressed: _seePro, child: page);
+        }
         // Over the open note, and wherever no closer place takes them, a
         // swipe and the mouse's Back and Forward walk the notes shown.
         final content = ImportDropTarget(
@@ -5816,6 +5913,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                 _showingPinnedOnly &&
                 (space == LibrarySpace.drawings || !pinFilter);
             Sidebar sidebar(double width) => Sidebar(
+              notice: _specialMode ? null : _listNotice(),
               width: width,
               textScaler: MediaQuery.textScalerOf(context),
               notes: _foldersShown ? _folderNotes : _visibleNotes,
@@ -6079,6 +6177,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                                     underList: !listFits && listShown,
                                     onShowList: _toggleList,
                                     showListShortcut: _sidebarShortcut,
+                                    listNoticeWaiting:
+                                        _trialNotice?.waiting ?? false,
                                     create: create,
                                     noteOpen: selected != null,
                                     save: _save,
@@ -8075,13 +8175,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
               child: _phoneFolderTiles(rows: regular),
             )
           : null,
-      notice:
-          widget.storeUpdates != null &&
-              _phoneHome &&
-              !page &&
-              !tree &&
-              !pinnedPage
-          ? StoreUpdateRow(updates: widget.storeUpdates!)
+      notice: _phoneHome && !page && !tree && !pinnedPage
+          ? _listNotice(updates: widget.storeUpdates)
           : null,
       folderBelow: tree && regular
           ? (
@@ -8725,6 +8820,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           fileAcquirer: () => _acquireFiles(note.id),
           videoAttachmentMaxBytes: () => _videoAttachmentMaxBytes(note),
           videoShrinks: _videoShrinks,
+          onSeePro: widget.account?.billing == null ? null : _seePro,
           onImagePrepared: (staged, prepared) =>
               _publishPreparedImage(note.id, staged, prepared),
           noteId: note.id,
@@ -8844,6 +8940,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           fileAcquirer: () => _acquireFiles(note.id),
           videoAttachmentMaxBytes: () => _videoAttachmentMaxBytes(note),
           videoShrinks: _videoShrinks,
+          onSeePro: widget.account?.billing == null ? null : _seePro,
           onImagePrepared: (staged, prepared) =>
               _publishPreparedImage(note.id, staged, prepared),
           engine: widget.engines.engine,

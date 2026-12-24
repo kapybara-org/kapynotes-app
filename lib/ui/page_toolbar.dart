@@ -16,7 +16,7 @@ import 'kapy_ai/kapy_ai_panel.dart' show KapyAiDock;
 import 'member_avatars.dart';
 import 'note_tabs.dart' show clickOpensTabBehind;
 import 'save_status.dart';
-import 'toolbar.dart' show UpdateRestartButton;
+import 'toolbar.dart' show DottedIcon, UpdateRestartButton;
 import 'unloaded_pictures_status.dart';
 import 'window_drag_area.dart';
 
@@ -68,6 +68,7 @@ class PageToolbar extends StatelessWidget {
     required this.listVisible,
     required this.onShowList,
     this.showListShortcut,
+    this.listNoticeWaiting = false,
     this.create,
     this.underList = false,
     this.onOpenFolder,
@@ -108,6 +109,10 @@ class PageToolbar extends StatelessWidget {
   final bool listVisible;
   final VoidCallback onShowList;
   final String? showListShortcut;
+
+  /// Whether a notice waits at the top of the hidden list, such as the one
+  /// before a Pro trial ends: the way back to the list wears a dot.
+  final bool listNoticeWaiting;
 
   /// The list's New, as a + beside the way back to the list while the list
   /// and its New are hidden: [label] is what a screen reader hears. Left out
@@ -262,9 +267,12 @@ class PageToolbar extends StatelessWidget {
                         extent: extent,
                         radius: buttonRadius,
                         onPressed: onShowList,
-                        icon: const KapyIcon(
+                        icon: DottedIcon(
                           KapyIcons.menuOpenRounded,
                           size: 16,
+                          dotKey: listNoticeWaiting
+                              ? const ValueKey('page-show-list-dot')
+                              : null,
                         ),
                       ),
                       if (create != null) ...[

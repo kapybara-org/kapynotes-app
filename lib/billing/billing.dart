@@ -7,6 +7,7 @@ import '../core/platform.dart';
 import '../data/local_store.dart';
 import 'billing_api.dart';
 import 'entitlements.dart';
+import 'plan_terms.dart';
 import 'purchase_store.dart';
 
 typedef WebCheckoutLauncher = Future<bool> Function(Uri url);
@@ -56,6 +57,7 @@ class Billing extends ChangeNotifier {
     required BillingApi Function(String token) api,
     required PurchaseStore store,
     LocalStore? cache,
+    PlanTerms? terms,
     DateTime Function()? now,
     WebCheckoutLauncher? launchWebCheckout,
     this.confirmEvery = const Duration(milliseconds: 1500),
@@ -68,11 +70,13 @@ class Billing extends ChangeNotifier {
        _apiFor = api,
        _store = store,
        _cache = cache,
+       _terms = terms,
        _now = now ?? DateTime.now,
        _launchWebCheckout = launchWebCheckout ?? _openWebCheckout {
     _proOnThisDevice =
         _cache?.read<Map<String, Object?>>(_deviceKey)?['pro'] == true;
     _session.addListener(_onSession);
+    _terms?.addListener(_notifyListeners);
     _onSession();
     // A launch signed out notifies nothing — the id has not changed — so the
     // check that a refund has not taken this back belongs here.
@@ -91,6 +95,9 @@ class Billing extends ChangeNotifier {
   final BillingApi Function(String token) _apiFor;
   final PurchaseStore _store;
   final LocalStore? _cache;
+
+  /// Where a computer's price comes from: see [webPrice].
+  final PlanTerms? _terms;
   final DateTime Function() _now;
   final WebCheckoutLauncher _launchWebCheckout;
 
@@ -141,6 +148,12 @@ class Billing extends ChangeNotifier {
 
   /// Desktop builds ship outside a store and hand Pro Lifetime to the browser.
   bool get usesWebCheckout => !_store.isSupported && AppPlatform.isDesktop;
+
+  /// What Pro Lifetime costs at the web checkout, as the server last said
+  /// within [PlanTerms.priceKeptFor]. Null where the store sells it, and
+  /// whenever this device is not sure, when the Pro page says the price is
+  /// shown at checkout instead.
+  WebPrice? get webPrice => usesWebCheckout ? _terms?.proWebPrice : null;
 
   /// Packs remain native-store purchases for now.
   bool get canBuyPacks => _store.isSupported;
@@ -385,6 +398,11 @@ class Billing extends ChangeNotifier {
   /// store keeps an id of its own until an account claims what it sold.
   Future<void> loadOffers() async {
     final id = _userId;
+    // A computer's price is the server's, asked at most once a day, and not
+    // for an account that already owns Pro, which is shown no price.
+    if (usesWebCheckout && !(_entitlements?.isPro ?? false)) {
+      unawaited(_terms?.refreshIfStale());
+    }
     if (!_store.isSupported || _offersLoading) return;
     _offersLoading = true;
     _offersFailed = false;
@@ -611,6 +629,7 @@ class Billing extends ChangeNotifier {
     _disposed = true;
     _trialEnd?.cancel();
     _session.removeListener(_onSession);
+    _terms?.removeListener(_notifyListeners);
     super.dispose();
   }
 }

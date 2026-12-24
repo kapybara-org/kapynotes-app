@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
+import '../core/platform.dart';
 import '../data/note.dart';
 import '../data/notes_store.dart';
 import '../sync/account.dart';
@@ -69,6 +70,10 @@ class NoteLimit extends ChangeNotifier {
   /// included. Zero while there is no limit, when nobody is counting.
   int get count => _count;
 
+  /// The notes the limit would count if it applied now, as [count] does once
+  /// it does: for saying, before a trial ends, how many will turn read-only.
+  int get ownCount => _notes.allNotes.where(_counts).length;
+
   /// Whether a new note may be started.
   bool get canCreate {
     final limit = _limit;
@@ -90,10 +95,27 @@ class NoteLimit extends ChangeNotifier {
     final state = _account.state;
     if (state != _state) {
       _state = state;
-      // The only time this device asks: there is no account to ask instead.
-      if (state == AccountState.signedOut) unawaited(_terms.refreshIfStale());
+      _askTerms();
     }
     _update();
+  }
+
+  /// Signed out there is no account to ask instead. A computer asks signed
+  /// in too, for the web price the Pro page shows there, unless the account
+  /// already owns Pro: the account's answer carries no price, because the
+  /// stores own it everywhere else. The same request either way, with no
+  /// token or device id, at most once a day ([PlanTerms.checkEvery]).
+  void _askTerms() {
+    final state = _account.state;
+    final asks = switch (state) {
+      AccountState.signedOut => true,
+      AccountState.restoring => false,
+      _ =>
+        AppPlatform.isDesktop &&
+            _billing?.isSignedIn == true &&
+            _billing?.entitlements?.isPro == false,
+    };
+    if (asks) unawaited(_terms.refreshIfStale());
   }
 
   void _onBilling() {
@@ -103,6 +125,7 @@ class NoteLimit extends ChangeNotifier {
     if (now != null && (now.noteLimit != null || now.trialEndsAt != null)) {
       _terms.noteEnforced();
     }
+    _askTerms();
     _update();
   }
 

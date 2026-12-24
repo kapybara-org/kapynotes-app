@@ -1,8 +1,10 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter/foundation.dart' show TargetPlatform;
 import 'package:kapy_notes/billing/billing.dart';
 import 'package:kapy_notes/billing/note_limit.dart';
 import 'package:kapy_notes/billing/entitlements.dart';
 import 'package:kapy_notes/billing/plan_terms.dart';
+import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/billing/purchase_store.dart';
 import 'package:kapy_notes/data/local_store.dart';
 import 'package:kapy_notes/data/note.dart';
@@ -31,9 +33,12 @@ class _MemoryStore extends LocalStore {
 
 class _TermsApi implements PlanTermsApi {
   bool enforced = false;
+  int calls = 0;
   @override
-  Future<PlanTermsAnswer> fetch() async =>
-      PlanTermsAnswer(enforced: enforced, trialDays: 14, freeNoteLimit: 5);
+  Future<PlanTermsAnswer> fetch() async {
+    calls++;
+    return PlanTermsAnswer(enforced: enforced, trialDays: 14, freeNoteLimit: 5);
+  }
 }
 
 void main() {
@@ -321,4 +326,53 @@ void main() {
       );
     },
   );
+
+  group('signed in, the plan terms for the web price', () {
+    Future<void> signInWith(Entitlements Function() answer) async {
+      billingApi.answer = answer;
+      await account.restore();
+      await account.signIn(email: 'a@b.co', password: 'x');
+      await account.billing!.refresh();
+      await Future<void>.delayed(Duration.zero);
+    }
+
+    void on(TargetPlatform platform) {
+      AppPlatform.debugTargetPlatformOverride = platform;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+    }
+
+    test('a computer asks, about once a day, for an account on Free', () async {
+      on(TargetPlatform.macOS);
+      await signInWith(afterTrial);
+      final before = termsApi.calls;
+      clock = clock.add(const Duration(days: 2));
+      await account.billing!.refresh();
+      await Future<void>.delayed(Duration.zero);
+      expect(termsApi.calls, before + 1, reason: 'signed in, a day later');
+      await account.billing!.refresh();
+      await Future<void>.delayed(Duration.zero);
+      expect(termsApi.calls, before + 1, reason: 'asked today already');
+    });
+
+    test('a computer does not ask for an account that owns Pro', () async {
+      on(TargetPlatform.windows);
+      await signInWith(() => entitlementsFor(pro: true));
+      final signedOutAsks = termsApi.calls;
+      await account.billing!.refresh();
+      clock = clock.add(const Duration(days: 2));
+      await account.billing!.refresh();
+      await Future<void>.delayed(Duration.zero);
+      expect(termsApi.calls, signedOutAsks);
+    });
+
+    test('a phone signed in never asks', () async {
+      on(TargetPlatform.iOS);
+      await signInWith(afterTrial);
+      final signedOutAsks = termsApi.calls;
+      clock = clock.add(const Duration(days: 2));
+      await account.billing!.refresh();
+      await Future<void>.delayed(Duration.zero);
+      expect(termsApi.calls, signedOutAsks);
+    });
+  });
 }

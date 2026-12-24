@@ -126,6 +126,7 @@ class _FirstRunStepsState extends State<FirstRunSteps> {
           tags: widget.tags,
           days: widget.days,
           account: widget.account,
+          signIn: OnboardingFlow.signInFrom(context),
         ),
       );
       onboarding.markSetupDone();
@@ -212,6 +213,18 @@ class OnboardingFlow extends StatefulWidget {
   final KapyAi? kapyAi;
   final Future<bool> Function(BuildContext context) onImport;
 
+  /// The steps' own sign-in, for the Pro page an Import over them opens from
+  /// [context]: the Import closes, Sign in opens in its place, and once the
+  /// account is ready the Import opens again. Leaving Sign in instead lands
+  /// back on the Import step. Null outside the steps.
+  static Future<void> Function()? signInFrom(BuildContext context) {
+    final flow = switch (context) {
+      StatefulElement(state: final _OnboardingFlowState state) => state,
+      _ => context.findAncestorStateOfType<_OnboardingFlowState>(),
+    };
+    return flow?._signInForImport;
+  }
+
   /// Played again from Settings: every step this device has, as on a first
   /// launch, though the account may be one it has been signed in to for a
   /// while. Each step shows what is set now, and changes only what is
@@ -240,6 +253,10 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
   /// Desktop Pro buys on the web as an account, so a press there while signed
   /// out goes to the sign-in page and comes straight back after it.
   bool _proAfterSignIn = false;
+
+  /// The same for the Pro page an Import opened: completed once Sign in is
+  /// done or left. See [OnboardingFlow.signInFrom].
+  Completer<void>? _importAfterSignIn;
 
   /// Where Sign in has led, or null on the steps.
   _Way? _way;
@@ -363,6 +380,12 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
       _settingUp = false;
       _way = null;
     });
+    if (_importAfterSignIn case final waiting?) {
+      _importAfterSignIn = null;
+      waiting.complete();
+      if (_billing?.isSignedIn ?? false) unawaited(_import());
+      return;
+    }
     if (_proAfterSignIn) {
       _proAfterSignIn = false;
       if (_steps.contains(OnboardingStep.pro)) {
@@ -398,7 +421,11 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
     if (_settingUp) return _leaveSignIn();
     if (_way == _Way.choice && (_signIn.currentState?.back() ?? false)) return;
     if (_way != null) {
-      if (_way == _Way.choice) _proAfterSignIn = false;
+      if (_way == _Way.choice) {
+        _proAfterSignIn = false;
+        _importAfterSignIn?.complete();
+        _importAfterSignIn = null;
+      }
       return setState(() => _way = _way == _Way.device ? _Way.choice : null);
     }
     final steps = _steps;
@@ -412,6 +439,19 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
   void _escape() => _way != null ? _back() : widget.onFinish();
 
   void _haveAccount() => setState(() => _way = _Way.choice);
+
+  Future<void> _import() async {
+    final finished = await widget.onImport(context);
+    if (finished && mounted) _next();
+  }
+
+  Future<void> _signInForImport() {
+    final flow = ModalRoute.of(context);
+    Navigator.of(context).popUntil((route) => route == flow || route.isFirst);
+    final waiting = _importAfterSignIn = Completer<void>();
+    setState(() => _way = _Way.choice);
+    return waiting.future;
+  }
 
   void _withDevice() => setState(() {
     _joining = _account!.links!.joining();
@@ -896,8 +936,11 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
     final billing = _billing!;
     final web = billing.usesWebCheckout;
     final offer = billing.offerFor(Sku.proLifetime);
+    final webPrice = billing.webPrice;
     final price = web
-        ? 'Price shown at checkout'
+        ? webPrice == null
+              ? 'Price shown at checkout'
+              : '${webPrice.label} once'
         : offer != null
         ? '${offer.price} once'
         : billing.offersFailed
@@ -1230,10 +1273,7 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
         return stack(primary('Continue', _next));
       case OnboardingStep.import:
         return stack(
-          primary('Choose an app…', () async {
-            final finished = await widget.onImport(context);
-            if (finished && mounted) _next();
-          }),
+          primary('Choose an app…', () => unawaited(_import())),
           quiet('Not now', _next, key: const ValueKey('onboarding-not-now')),
         );
       case OnboardingStep.pro:

@@ -177,6 +177,12 @@ Future<void> main([List<String> args = const []]) async {
         : AppPlatform.isAndroid
         ? kRevenueCatGoogleKey
         : '';
+    // On every platform, whatever it can sell: the limits are the server's,
+    // and a build that cannot take money still has to keep to them.
+    final terms = PlanTerms(
+      store: store,
+      api: HttpPlanTermsApi(baseUrl: Uri.parse(kApiBaseUrl)),
+    );
     account.billing = Billing(
       session: account,
       userId: () => account.user?.id,
@@ -192,12 +198,7 @@ Future<void> main([List<String> args = const []]) async {
         _ => const UnsupportedPurchaseStore(),
       },
       cache: store,
-    );
-    // On every platform, whatever it can sell: the limits are the server's,
-    // and a build that cannot take money still has to keep to them.
-    final terms = PlanTerms(
-      store: store,
-      api: HttpPlanTermsApi(baseUrl: Uri.parse(kApiBaseUrl)),
+      terms: terms,
     );
     account.planTerms = terms;
     account.noteLimit = NoteLimit(notes: notes, account: account, terms: terms);

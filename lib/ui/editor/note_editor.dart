@@ -75,6 +75,7 @@ import 'note_footer.dart';
 import 'phone_format_bar.dart';
 import '../note_day_scope.dart';
 import 'note_header.dart';
+import '../store_rating_scope.dart';
 import '../tag_ui.dart';
 import '../../data/note_attachment.dart';
 import 'package:file_selector/file_selector.dart';
@@ -203,6 +204,7 @@ class NoteEditor extends StatefulWidget {
     this.videoIngestor,
     this.videoAttachmentMaxBytes,
     this.videoShrinks,
+    this.onSeePro,
     this.fileAcquirer,
     this.fileIngestor,
     this.uploadProgressFor,
@@ -341,6 +343,10 @@ class NoteEditor extends StatefulWidget {
   /// phone only; it offers the copy on Pro, and on Free tells the person
   /// when Pro could have added the video.
   final VideoShrinkQueue? videoShrinks;
+
+  /// Opens the page that sells Pro, from the message that says Pro would
+  /// have added a video too large for Free.
+  final VoidCallback? onSeePro;
 
   /// Opens the system's file chooser. Replaced by tests.
   final AttachmentFileAcquirer? fileAcquirer;
@@ -4129,16 +4135,24 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
       final rest = sameReason || first == null
           ? ''
           : ' ${rejected - 1} more could not be added.';
+      final seePro = switch (widget.onSeePro) {
+        final open? when withPro => ('See Pro', open),
+        _ => null,
+      };
+      // A message about paying: the store's rating request waits a day.
+      if (withPro) StoreRatingScope.maybeOf(context)?.holdBack();
       if (added == 0) {
         progress.error(
           why == null ? 'Could not add that video' : '$why$rest',
           long: true,
+          action: seePro,
         );
       } else if (rejected > 0) {
         progress.success(
           'Added $added ${added == 1 ? 'video' : 'videos'}. $why$rest',
           icon: KapyIcons.warningRounded,
           long: true,
+          action: seePro,
         );
       } else {
         progress.success(added == 1 ? 'Video added' : '$added videos added');

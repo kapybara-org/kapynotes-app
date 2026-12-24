@@ -58,6 +58,7 @@ void main() {
     PagePath path = clients,
     bool listVisible = true,
     bool underList = false,
+    bool listNoticeWaiting = false,
     bool noteOpen = true,
     SaveState? save,
     int unloadedPictures = 0,
@@ -78,6 +79,7 @@ void main() {
     underList: underList,
     onShowList: onShowList ?? () {},
     showListShortcut: 'Cmd + \\',
+    listNoticeWaiting: listNoticeWaiting,
     create: onNew == null
         ? null
         : (label: 'New note', tooltip: 'New note  Cmd + N', onPressed: onNew),
@@ -105,6 +107,21 @@ void main() {
   const ai = ValueKey('ai');
   Finder onPath(String text) =>
       find.descendant(of: path, matching: find.text(text));
+
+  testWidgets('a notice waiting in the hidden list puts a dot on Show notes', (
+    tester,
+  ) async {
+    final dot = find.byKey(const ValueKey('page-show-list-dot'));
+    await tester.pumpWidget(harness(toolbar(listVisible: false)));
+    expect(showList, findsOneWidget);
+    expect(dot, findsNothing);
+
+    await tester.pumpWidget(
+      harness(toolbar(listVisible: false, listNoticeWaiting: true)),
+    );
+    expect(find.descendant(of: showList, matching: dot), findsOneWidget);
+    expect(tester.getSize(dot), const Size(6, 6));
+  });
 
   testWidgets("the band has a one-pixel hairline along its bottom, under the "
       "list too, since the list's bar draws none (T9, E20)", (tester) async {
