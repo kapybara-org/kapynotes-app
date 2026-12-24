@@ -75,9 +75,23 @@ class KapyAiChange extends StatefulWidget {
             'passed this year, so the task is for ${when.label}.',
       if (task.dateDropped)
         'The date you gave has passed, so the task has no date.',
-      if (when != null)
-        'Kapy Notes can’t remind you yet, so the date is in the task.',
+      if (when != null && task.timePassed)
+        '${when.label} has passed, so the task has no reminder.'
+      else if (when != null && !task.reminds)
+        task.text.endsWith(when.label)
+            ? 'Kapy Notes can’t remind you yet, so the date is in the task.'
+            : 'Kapy AI couldn’t set the task’s time, ${when.label}. Open the '
+                  'task to set it.',
     ];
+  }
+
+  /// The task as its row names it: its words, then its day and time and
+  /// that it has a reminder, when it reminds.
+  static String taskLabel(KapyTaskMade task) {
+    final when = task.when;
+    return when == null || !task.reminds
+        ? task.text
+        : '${task.text} · ${when.label} · with a reminder';
   }
 
   @override
@@ -406,7 +420,7 @@ class _KapyAiChangeState extends State<KapyAiChange> {
                     text: 'Task: ',
                     children: [
                       TextSpan(
-                        text: task.text,
+                        text: KapyAiChange.taskLabel(task),
                         style: live
                             ? const TextStyle(
                                 decoration: TextDecoration.underline,

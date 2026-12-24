@@ -11,10 +11,12 @@ import 'when_route.dart';
 
 /// A note's time in its info line (D2, P2, F08): a tinted bell chip when it
 /// reminds, a plain time chip when it doesn't, opening When on [now], the
-/// app's clock. Null for a note with no time.
+/// app's clock. Null for a note with no time. [noteName] is read when When
+/// opens, for Add to calendar.
 Widget? noteTimeMark(
   BuildContext context, {
   required String noteId,
+  required String Function() noteName,
   required DateTime noteDay,
   required bool phone,
   required DateTime Function() now,
@@ -38,6 +40,7 @@ Widget? noteTimeMark(
             mark,
             days: days,
             noteId: noteId,
+            noteName: noteName(),
             noteDay: noteDay,
             now: now,
           ),

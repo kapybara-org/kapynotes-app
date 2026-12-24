@@ -2,6 +2,8 @@ package com.kapybara.kapynotes
 
 import android.Manifest
 import android.app.Activity
+import android.content.ActivityNotFoundException
+import android.content.Intent
 import android.content.ContentUris
 import android.content.pm.PackageManager
 import android.database.ContentObserver
@@ -11,6 +13,7 @@ import android.os.Looper
 import android.provider.CalendarContract
 import android.provider.CalendarContract.Attendees
 import android.provider.CalendarContract.Calendars
+import android.provider.CalendarContract.Events
 import android.provider.CalendarContract.Instances
 import androidx.core.app.ActivityCompat
 import io.flutter.plugin.common.BinaryMessenger
@@ -32,6 +35,11 @@ import java.util.concurrent.Executors
  * `watch`ing, a change anywhere in CalendarContract is passed on as
  * `changed`, with nothing in it: Dart reads again. Nothing is kept here and
  * nothing is ever written.
+ *
+ * `add` is Add to calendar (lib/calendar/add_to_calendar.dart): the calendar
+ * app's own insert screen, filled in with `{title, notes, startMillis,
+ * endMillis, allDay}`, where the person saves it. It needs no permission, and
+ * answers false when no calendar app takes it.
  */
 class PhoneCalendar private constructor(
     private val activity: Activity,
@@ -58,6 +66,7 @@ class PhoneCalendar private constructor(
                 }
                 read(result) { events(ids, start, end) }
             }
+            "add" -> result.success(add(call))
             "watch" -> {
                 watch()
                 result.success(null)
@@ -67,6 +76,27 @@ class PhoneCalendar private constructor(
                 result.success(null)
             }
             else -> result.notImplemented()
+        }
+    }
+
+    private fun add(call: MethodCall): Boolean {
+        val start = call.argument<Number>("startMillis")?.toLong() ?: return false
+        val end = call.argument<Number>("endMillis")?.toLong() ?: return false
+        if (end < start) return false
+        val intent = Intent(Intent.ACTION_INSERT)
+            .setData(Events.CONTENT_URI)
+            .putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, start)
+            .putExtra(CalendarContract.EXTRA_EVENT_END_TIME, end)
+            .putExtra(CalendarContract.EXTRA_EVENT_ALL_DAY, call.argument<Boolean>("allDay") == true)
+            .putExtra(Events.TITLE, call.argument<String>("title"))
+            .putExtra(Events.DESCRIPTION, call.argument<String>("notes"))
+        return try {
+            activity.startActivity(intent)
+            true
+        } catch (error: ActivityNotFoundException) {
+            false
+        } catch (error: SecurityException) {
+            false
         }
     }
 

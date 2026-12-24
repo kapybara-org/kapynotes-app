@@ -112,6 +112,14 @@ class CalendarSource extends ChangeNotifier {
   bool get isOpen => _opens > 0;
   List<CalendarAccount> get accounts => _accounts;
 
+  /// The connected accounts, read from the keychain first if nothing has
+  /// read them yet: for Add to calendar, which may come before any calendar
+  /// opens.
+  Future<List<CalendarAccount>> connectedAccounts() async {
+    await _load();
+    return _accounts;
+  }
+
   /// Where access to the device's own calendars stands, once asked; null
   /// where there are none.
   PermissionState? get deviceAccess => _deviceAccess;

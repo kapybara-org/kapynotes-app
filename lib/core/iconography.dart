@@ -120,6 +120,13 @@ class KapyIcons {
     0xE109,
     HugeIcons.strokeRoundedCalendar01,
   );
+
+  /// Add to calendar: a page with a plus, handing a time to the person's
+  /// own calendar.
+  static const calendarAddOutlined = KapyIconData(
+    0xE10B,
+    HugeIcons.strokeRoundedCalendarAdd02,
+  );
   static const calendarRemoveOutlined = KapyIconData(
     0xE0EA,
     HugeIcons.strokeRoundedCalendarMinus02,

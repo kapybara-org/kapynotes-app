@@ -119,6 +119,19 @@ void main() {
       expect(read('tomorrow 4.11 pm'), on(2026, 12, 24, at: 16 * 60 + 11));
     });
 
+    test('an hour without am or pm that has gone today is the evening’s', () {
+      expect(read('today at 9'), on(2026, 12, 23, at: 21 * 60));
+      expect(read('at 9'), on(2026, 12, 23, at: 21 * 60));
+      expect(read('aaj 9 baje'), on(2026, 12, 23, at: 21 * 60));
+      expect(read('today at 9 am'), on(2026, 12, 23, at: 9 * 60));
+      expect(read('today morning at 9'), on(2026, 12, 23, at: 9 * 60));
+      expect(read('tomorrow at 9'), on(2026, 12, 24, at: 9 * 60));
+      expect(
+        readAskWhen('at 9', now: DateTime(2026, 12, 23, 22)),
+        on(2026, 12, 24, at: 9 * 60),
+      );
+    });
+
     test('a time alone is today’s, or tomorrow’s once it has passed', () {
       expect(read('at 6 pm'), on(2026, 12, 23, at: 18 * 60));
       expect(read('at 9 am'), on(2026, 12, 24, at: 9 * 60));

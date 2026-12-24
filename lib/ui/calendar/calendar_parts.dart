@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:hugeicons/hugeicons.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -311,6 +313,120 @@ class _CalendarEventsState extends State<CalendarEvents> {
       builder: (context, events, _) => widget.builder(context, events),
     );
   }
+}
+
+/// [builder] at the time [now] gives, drawn again as each minute turns while
+/// what it draws [showsToday], so the Now line, its time and words like "in
+/// 20 min" keep time, and a new time zone shows within a minute.
+///
+/// It keeps time only while it is on screen with the app in sight: no timer
+/// runs otherwise, and coming back draws it straight away. Only [builder]'s
+/// part is drawn again, so a scroll, an open Details or a drag stays put.
+class CalendarNow extends StatefulWidget {
+  const CalendarNow({
+    super.key,
+    required this.now,
+    required this.builder,
+    this.showsToday,
+  });
+
+  final DateTime Function() now;
+
+  /// Whether what is drawn at a time holds that time's day; always, when
+  /// null.
+  final bool Function(DateTime now)? showsToday;
+
+  final Widget Function(BuildContext context, DateTime now) builder;
+
+  /// How many are waiting for the next minute.
+  @visibleForTesting
+  static int get debugTicking => _CalendarNowState._ticking;
+
+  @override
+  State<CalendarNow> createState() => _CalendarNowState();
+}
+
+class _CalendarNowState extends State<CalendarNow> {
+  static int _ticking = 0;
+
+  late final AppLifecycleListener _lifecycle;
+  Timer? _timer;
+  bool _inSight = true;
+  bool _onScreen = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _inSight = switch (WidgetsBinding.instance.lifecycleState) {
+      AppLifecycleState.hidden ||
+      AppLifecycleState.paused ||
+      AppLifecycleState.detached => false,
+      _ => true,
+    };
+    _lifecycle = AppLifecycleListener(
+      onHide: () {
+        _inSight = false;
+        _wait();
+      },
+      onShow: () {
+        _inSight = true;
+        _turn();
+      },
+    );
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _onScreen = TickerMode.valuesOf(context).enabled;
+    _wait();
+  }
+
+  @override
+  void didUpdateWidget(CalendarNow old) {
+    super.didUpdateWidget(old);
+    _wait();
+  }
+
+  @override
+  void dispose() {
+    _stop();
+    _lifecycle.dispose();
+    super.dispose();
+  }
+
+  void _turn() {
+    if (!mounted) return;
+    setState(() {});
+    _wait();
+  }
+
+  /// Sets the timer for the next minute, when this keeps time.
+  void _wait() {
+    _stop();
+    if (!_inSight || !_onScreen) return;
+    final now = widget.now();
+    if (!(widget.showsToday?.call(now) ?? true)) return;
+    const minute = Duration.microsecondsPerMinute;
+    final into = now.microsecondsSinceEpoch % minute;
+    _timer = Timer(Duration(microseconds: minute - into), () {
+      _timer = null;
+      _ticking--;
+      _turn();
+    });
+    _ticking++;
+  }
+
+  void _stop() {
+    final timer = _timer;
+    if (timer == null) return;
+    timer.cancel();
+    _timer = null;
+    _ticking--;
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.builder(context, widget.now());
 }
 
 /// A row that answers a click and Return, with the tile the lists use under

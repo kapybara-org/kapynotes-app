@@ -3900,8 +3900,13 @@ void main() {
                   status: KapyActStatus.applied,
                   taskNoteId: 'n5',
                   task: KapyTaskMade(
-                    text: 'Call Rahul Sharma · 7 Dec 2027',
-                    when: AskWhen(DateTime(2027, 12, 7), nextYear: true),
+                    text: 'Call Rahul Sharma',
+                    when: AskWhen(
+                      DateTime(2027, 12, 7),
+                      minute: 540,
+                      nextYear: true,
+                    ),
+                    reminds: true,
                   ),
                 ),
               ),

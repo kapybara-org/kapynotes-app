@@ -6,12 +6,14 @@ import '../../core/theme.dart';
 import '../../data/task_index.dart';
 import 'reminder_notices.dart';
 import 'reminder_time.dart';
+import '../calendar/add_to_calendar.dart' show addToCalendarWords;
 
 /// A task's When row in its sheet or panel: "When", then "Today at 15:00"
 /// with a ✕ that takes the time away, or "Add a time" and a ›. A bell leads
 /// a time that reminds, crossed out while this device can't ([off]).
 /// Tapping the row opens When. Without [onTap] the row only reads, as in a
-/// note shared to view only.
+/// note shared to view only. Under a time, Add to calendar and Show in
+/// Calendar may follow.
 class TaskTimeRow extends StatelessWidget {
   const TaskTimeRow({
     super.key,
@@ -22,6 +24,8 @@ class TaskTimeRow extends StatelessWidget {
     this.off = false,
     this.phone,
     this.onShowInCalendar,
+    this.onAddToCalendar,
+    this.repeats = false,
   });
 
   final TaskTime? time;
@@ -40,6 +44,13 @@ class TaskTimeRow extends StatelessWidget {
   /// Opens the time's day in Calendar from "Show in Calendar ›" (V08): at
   /// the row's end when the whole time still fits beside it, else under it.
   final VoidCallback? onShowInCalendar;
+
+  /// Add to calendar, before Show in Calendar on a line under the row, with
+  /// the link's own context for the choice to open under.
+  final ValueChanged<BuildContext>? onAddToCalendar;
+
+  /// Whether the task repeats, so Add to calendar adds only this date.
+  final bool repeats;
 
   @override
   Widget build(BuildContext context) => ValueListenableBuilder<RegionTime>(
@@ -171,22 +182,59 @@ class TaskTimeRow extends StatelessWidget {
       ),
     );
     final show = onShowInCalendar;
-    if (time == null || show == null) return bar(null);
+    final add = onAddToCalendar;
+    if (time == null || (show == null && add == null)) return bar(null);
     final linkStyle = chromeStyle(
       size: phone ? 15 : 12,
       line: phone ? 20 : 16,
       weight: AppWeight.regular,
       color: palette.textSecondary,
     );
-    final link = TextButton(
-      key: const ValueKey('task-show-in-calendar'),
-      onPressed: show,
-      style: TextButton.styleFrom(
-        padding: const EdgeInsets.symmetric(horizontal: 4),
-        minimumSize: Size(0, phone ? 44 : 28),
-        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-      ),
-      child: Text('Show in Calendar ›', style: linkStyle),
+    Widget textLink(Key key, String words, VoidCallback onPressed) =>
+        TextButton(
+          key: key,
+          onPressed: onPressed,
+          style: TextButton.styleFrom(
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            minimumSize: Size(0, phone ? 44 : 28),
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          ),
+          child: Text(words, style: linkStyle),
+        );
+    final adding = add == null
+        ? null
+        : Builder(
+            builder: (link) => textLink(
+              const ValueKey('task-add-to-calendar'),
+              addToCalendarWords(repeats: repeats),
+              () => add(link),
+            ),
+          );
+    if (show == null || adding != null) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          bar(null),
+          Wrap(
+            alignment: WrapAlignment.end,
+            spacing: phone ? 12 : 8,
+            children: [
+              ?adding,
+              if (show != null)
+                textLink(
+                  const ValueKey('task-show-in-calendar'),
+                  'Show in Calendar ›',
+                  show,
+                ),
+            ],
+          ),
+        ],
+      );
+    }
+    final link = textLink(
+      const ValueKey('task-show-in-calendar'),
+      'Show in Calendar ›',
+      show,
     );
     return LayoutBuilder(
       builder: (context, box) {

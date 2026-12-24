@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import '../data/note.dart';
 import '../data/note_attachment.dart';
 import '../data/tags.dart';
+import '../data/task_index.dart';
 import '../mcp/mcp_library.dart';
 import '../mcp/mcp_settings.dart';
 import '../mcp/mcp_tools.dart';
@@ -95,6 +96,10 @@ abstract interface class KapyHost {
   /// Lines about the person's plan, credits, account and devices, with
   /// nothing secret in them.
   Future<List<String>> accountFacts();
+
+  /// Gives the open task [words] in the note [noteId] [time], as When does.
+  /// False when there's no such task, or no tasks here to time.
+  Future<bool> timeTask(String noteId, String words, TaskTime time);
 }
 
 /// An action as Kapy AI offers it to a model: its name, and what it does
@@ -322,6 +327,7 @@ typedef KapyAsked = ({
   bool markdownNote,
   List<String> files,
   Future<List<NoteAttachmentRef>> Function() media,
+  TimeTask? timeTask,
 });
 
 /// Takes [actions] for Kapy AI, in order, through the same tools connected
@@ -363,6 +369,7 @@ Future<KapyActionsDone> takeKapyActions(
           media: await asked.media(),
           files: asked.files,
           markdownNote: asked.markdownNote,
+          timeTask: asked.timeTask,
         );
         made = (note: note.note, task: note.task);
         undos.add(note.undo);

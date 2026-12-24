@@ -1,3 +1,4 @@
+import AppKit
 import EventKit
 import FlutterMacOS
 import Foundation
@@ -11,6 +12,11 @@ import Foundation
 /// under, and `events` reads the events of some calendars between two
 /// instants. While Dart is `watch`ing, EventKit's change notice is passed on
 /// as `changed`, with nothing in it: Dart reads again. Nothing is kept here.
+///
+/// `add` is Add to calendar (lib/calendar/add_to_calendar.dart): it opens the
+/// .ics file at `path`, which Dart wrote in the app's own temporary folder,
+/// with Calendar, which asks the person where to add the event. The app
+/// writes nothing to a calendar and needs no access for it.
 final class AppleCalendar {
   static let channelName = "kapynotes/calendar"
 
@@ -66,6 +72,8 @@ final class AppleCalendar {
         return
       }
       queue.async { reply(self.events(ids, start, end)) }
+    case "add":
+      add((call.arguments as? [String: Any])?["path"] as? String, reply)
     case "watch":
       watch()
       result(nil)
@@ -74,6 +82,28 @@ final class AppleCalendar {
       result(nil)
     default:
       result(FlutterMethodNotImplemented)
+    }
+  }
+
+  /// Opens the .ics file at [path] with Calendar, or with whatever opens
+  /// calendar files here when Calendar is missing. Answers whether it opened.
+  private func add(_ path: String?, _ reply: @escaping (Any?) -> Void) {
+    guard let path, path.hasSuffix(".ics"), FileManager.default.fileExists(atPath: path) else {
+      reply(false)
+      return
+    }
+    let file = URL(fileURLWithPath: path)
+    guard
+      let calendar = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.iCal")
+    else {
+      reply(NSWorkspace.shared.open(file))
+      return
+    }
+    let configuration = NSWorkspace.OpenConfiguration()
+    configuration.activates = true
+    NSWorkspace.shared.open([file], withApplicationAt: calendar, configuration: configuration) {
+      _, error in
+      reply(error == nil)
     }
   }
 

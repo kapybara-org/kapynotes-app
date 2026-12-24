@@ -375,33 +375,41 @@ class CalendarPageBody extends StatelessWidget {
     final region = CalendarRegion.of(context);
     return ListenableBuilder(
       listenable: memory,
-      builder: (context, _) {
-        final (from, to) = calendarRange(memory.view, memory.day, region);
-        return CalendarEvents(
-          source: source,
-          from: from,
-          to: to,
-          builder: (context, events) {
-            final view = _ViewArgs(
-              memory: memory,
-              source: source,
-              agenda: agenda,
-              times: times,
-              actions: actions,
-              now: now(),
-              region: region,
-              events: events,
-              from: from,
-              to: to,
-            );
-            return switch (memory.view) {
-              CalendarView.day => _DayView(view),
-              CalendarView.week => _WeekView(view),
-              CalendarView.month => _MonthView(view),
-            };
-          },
-        );
-      },
+      builder: (context, _) => CalendarNow(
+        now: now,
+        showsToday: (now) {
+          final (from, to) = calendarRange(memory.view, memory.day, region);
+          final today = dateOf(now);
+          return !today.isBefore(from) && today.isBefore(to);
+        },
+        builder: (context, now) {
+          final (from, to) = calendarRange(memory.view, memory.day, region);
+          return CalendarEvents(
+            source: source,
+            from: from,
+            to: to,
+            builder: (context, events) {
+              final view = _ViewArgs(
+                memory: memory,
+                source: source,
+                agenda: agenda,
+                times: times,
+                actions: actions,
+                now: now,
+                region: region,
+                events: events,
+                from: from,
+                to: to,
+              );
+              return switch (memory.view) {
+                CalendarView.day => _DayView(view),
+                CalendarView.week => _WeekView(view),
+                CalendarView.month => _MonthView(view),
+              };
+            },
+          );
+        },
+      ),
     );
   }
 }

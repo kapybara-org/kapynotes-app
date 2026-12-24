@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../calendar/add_to_calendar.dart';
 import '../../calendar/calendar_agenda.dart';
 import '../../calendar/calendar_model.dart';
 import '../../calendar/calendar_region.dart';
@@ -11,6 +12,7 @@ import '../../calendar/calendar_source.dart';
 import '../../calendar/calendar_times.dart';
 import '../../core/theme.dart';
 import '../notes_list.dart' show NoteGlance;
+import 'add_to_calendar.dart';
 import 'calendar_parts.dart';
 import 'calendar_when.dart';
 import 'calendar_memory.dart';
@@ -246,6 +248,18 @@ class CalendarDetails extends StatelessWidget {
           large: sheet,
           onPressed: () => actions.openTask(task.id),
         ),
+        if (task.time case final time? when !task.done)
+          _AddButton(
+            large: sheet,
+            label: addToCalendarWords(repeats: task.repeat != null),
+            draft: CalendarDraft(
+              title: task.words,
+              day: time.day,
+              minute: time.minute,
+              noteName: note.name,
+              sourceId: task.item.id,
+            ),
+          ),
       ],
     );
   }
@@ -281,6 +295,18 @@ class CalendarDetails extends StatelessWidget {
           large: sheet,
           onPressed: () => actions.openNote(note.note.id),
         ),
+        if (note.time case final time?)
+          _AddButton(
+            large: sheet,
+            label: addToCalendarLabel,
+            draft: CalendarDraft(
+              title: note.note.name,
+              day: time.day,
+              minute: time.minute,
+              noteName: note.note.name,
+              sourceId: note.note.id,
+            ),
+          ),
       ],
     );
   }
@@ -311,6 +337,28 @@ String? peopleWords(CalendarEvent event) {
   final parts = [...named, if (rest > 0) '$rest more', if (you) 'you'];
   if (parts.length == 1) return parts.single;
   return '${parts.sublist(0, parts.length - 1).join(', ')} and ${parts.last}';
+}
+
+/// Add to calendar, beside a timed task's or note's main action.
+class _AddButton extends StatelessWidget {
+  const _AddButton({
+    required this.draft,
+    required this.large,
+    required this.label,
+  });
+
+  final CalendarDraft draft;
+  final bool large;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) => CalendarButton(
+    key: const ValueKey('calendar-details-add-to-calendar'),
+    label: label,
+    icon: KapyIcons.calendarAddOutlined,
+    large: large,
+    onPressed: () => unawaited(addToCalendar(context, draft)),
+  );
 }
 
 class _Card extends StatelessWidget {
