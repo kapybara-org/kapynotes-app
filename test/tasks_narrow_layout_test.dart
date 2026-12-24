@@ -917,7 +917,7 @@ void main() {
           findsNothing,
         );
         expect(
-          find.text('2 tasks are more than two weeks old'),
+          find.text('2 tasks are more than two\u00A0weeks\u00A0old'),
           findsOneWidget,
         );
         expectInside(

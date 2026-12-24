@@ -2029,35 +2029,48 @@ class _UpNextHeading extends StatelessWidget {
         ? const EdgeInsets.only(top: 16, bottom: 2)
         : const EdgeInsets.only(left: 14, top: 24, bottom: 4);
     if (old == 0) return Padding(padding: padding, child: heading);
+    // "weeks old" stays together where the line wraps.
     final words = old == 1
-        ? '1 task is more than two weeks old'
-        : '$old tasks are more than two weeks old';
+        ? '1 task is more than two\u00A0weeks\u00A0old'
+        : '$old tasks are more than two\u00A0weeks\u00A0old';
     final action = old == 1 ? 'Look at it' : 'Go through them';
-    final button = TaskButton(
+    final actionStyle = phone
+        ? taskText(13, 18, ink.secondary, 500)
+        : taskText(12, 16, ink.secondary, 500);
+    Widget button({bool flush = false}) => TaskButton(
       key: const ValueKey('tasks-old-offer'),
       semantics: '$action, $words',
       onPressed: onGoThrough,
       height: phone ? 44 : 24,
       padding: 6,
+      start: flush ? 0 : null,
       radius: 4,
-      children: [
-        Flexible(
-          child: Text(
-            action,
-            style: phone
-                ? taskText(13, 18, ink.secondary, 500)
-                : taskText(12, 16, ink.secondary, 500),
-          ),
-        ),
-      ],
+      children: [Flexible(child: Text(action, style: actionStyle))],
     );
-    final offer = Wrap(
-      crossAxisAlignment: WrapCrossAlignment.center,
-      spacing: 4,
-      children: [
-        Text(words, style: style),
-        button,
-      ],
+    // Under the words, the action's own words line up with theirs.
+    final offer = LayoutBuilder(
+      builder: (context, constraints) =>
+          _fitsOnOneLine(
+            context,
+            constraints.maxWidth,
+            (words, style),
+            (action, actionStyle),
+            4 + 12,
+          )
+          ? Row(
+              children: [
+                Flexible(child: Text(words, style: style)),
+                const SizedBox(width: 4),
+                button(),
+              ],
+            )
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(words, style: style),
+                button(flush: true),
+              ],
+            ),
     );
     return Padding(
       padding: phone ? padding.copyWith(bottom: 0) : padding,
@@ -2078,7 +2091,7 @@ class _UpNextHeading extends StatelessWidget {
                       const Spacer(),
                       Text(words, style: style),
                       const SizedBox(width: 4),
-                      button,
+                      button(),
                     ],
                   );
                 }
@@ -3336,15 +3349,23 @@ class _TaskRowState extends State<_TaskRow> {
             overflow: TextOverflow.ellipsis,
             style: taskText(14, 20, done ? ink.quiet : ink.text),
           );
-    final marks = [
+    // Its time, and how it repeats: after the words, or after the note
+    // where the note goes under them.
+    List<Widget> timing({required bool underNote}) => [
       if (time != null && !editing) ...[
         const SizedBox(width: 8),
-        Text(time, key: const ValueKey('task-time'), style: quiet),
+        Text(
+          underNote ? '·  $time' : time,
+          key: const ValueKey('task-time'),
+          style: quiet,
+        ),
         if (item.entry.repeating case final rule?) ...[
           const SizedBox(width: 4),
           RepeatMark(rule: rule, color: ink.quiet),
         ],
       ],
+    ];
+    final marks = [
       if (item.entry.enteredAt != 0 && !done && !editing)
         Tooltip(
           message: 'Not finished, moved to the end',
@@ -3418,6 +3439,7 @@ class _TaskRowState extends State<_TaskRow> {
                           style: quiet,
                         ),
                       ),
+                      if (under) ...timing(underNote: true),
                     ],
                   );
             return Row(
@@ -3441,6 +3463,7 @@ class _TaskRowState extends State<_TaskRow> {
                               Expanded(child: words)
                             else
                               Flexible(child: words),
+                            if (!under) ...timing(underNote: false),
                             ...marks,
                           ],
                         ),
