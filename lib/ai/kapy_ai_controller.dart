@@ -1827,6 +1827,7 @@ class KapyAiController extends KapyAi {
         markdownNote: suggestion.markdownNote,
         files: suggestion.files,
         media: suggestion.media,
+        timeTask: _host?.timeTask,
       ),
     ).then((taken) => _made(id, reply, outcome, taken));
   }

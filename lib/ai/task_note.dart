@@ -1,6 +1,7 @@
 import '../data/note.dart';
 import '../data/note_attachment.dart';
 import '../data/note_format.dart';
+import '../data/task_index.dart';
 import '../mcp/mcp_library.dart';
 import 'ask_dates.dart';
 import 'note_actions.dart';
@@ -26,6 +27,25 @@ const String taskNoteAbout =
     'Use this instead of "newNote" when the person attached files or asks '
     'to be reminded.';
 
+/// Gives the open task [words] in the note [noteId] a time; false when it
+/// couldn't.
+typedef TimeTask =
+    Future<bool> Function(String noteId, String words, TaskTime time);
+
+/// The minute a task gets when the person named a day and no time: 9:00,
+/// or for today once 9:00 has gone, the next whole hour.
+const int taskNoteMorning = 9 * 60;
+
+/// The minute a task on [day] gets with no time said, asked at [now]: never
+/// one that has already gone today.
+int taskNoteMinute(DateTime day, DateTime now) {
+  final today =
+      day.year == now.year && day.month == now.month && day.day == now.day;
+  final minute = now.hour * 60 + now.minute;
+  if (!today || minute < taskNoteMorning) return taskNoteMorning;
+  return now.hour == 23 ? 23 * 60 + 59 : (now.hour + 1) * 60;
+}
+
 /// The most details a note from [taskNoteAction] lists.
 const int taskNoteDetailsMax = 12;
 
@@ -42,7 +62,13 @@ const int taskNoteTitleMax = 120;
 /// What a note from [taskNoteAction] holds besides its title: its task and
 /// the day it's for, as a later step reads it.
 class KapyTaskMade {
-  const KapyTaskMade({required this.text, this.when, this.dateDropped = false});
+  const KapyTaskMade({
+    required this.text,
+    this.when,
+    this.dateDropped = false,
+    this.reminds = false,
+    this.timePassed = false,
+  });
 
   /// The task's words, as its line in the note holds them.
   final String text;
@@ -53,6 +79,13 @@ class KapyTaskMade {
   /// Whether the person named a date that had already passed, so the task
   /// has none.
   final bool dateDropped;
+
+  /// Whether the task has [when] as its time, with Remind me on.
+  final bool reminds;
+
+  /// Whether the time the person said had already gone when they asked, so
+  /// the task has no reminder and its words keep the date.
+  final bool timePassed;
 
   Map<String, Object?> toJson() => {
     'text': text,
@@ -65,6 +98,8 @@ class KapyTaskMade {
       if (at.nextYear) 'nextYear': true,
     },
     if (dateDropped) 'dateDropped': true,
+    if (reminds) 'reminds': true,
+    if (timePassed) 'timePassed': true,
   };
 
   static KapyTaskMade? fromJson(Object? raw) {
@@ -87,6 +122,8 @@ class KapyTaskMade {
               nextYear: raw['nextYear'] == true,
             ),
       dateDropped: raw['dateDropped'] == true,
+      reminds: raw['reminds'] == true,
+      timePassed: raw['timePassed'] == true,
     );
   }
 
@@ -95,10 +132,12 @@ class KapyTaskMade {
       other is KapyTaskMade &&
       other.text == text &&
       other.when == when &&
-      other.dateDropped == dateDropped;
+      other.dateDropped == dateDropped &&
+      other.reminds == reminds &&
+      other.timePassed == timePassed;
 
   @override
-  int get hashCode => Object.hash(text, when, dateDropped);
+  int get hashCode => Object.hash(text, when, dateDropped, reminds, timePassed);
 }
 
 /// What [makeTaskNote] made: the note, its task, and how to take both back.
@@ -223,11 +262,15 @@ List<String> _detailLines(Object? raw, {required List<String> files}) {
 final _box = RegExp(r'^([ \t]*)(?:[-*+] \[[ xX]\]|[☐☑]) ', multiLine: true);
 
 /// Makes the note [input], a [taskNoteAction]'s input, asks for: titled,
-/// with [media] at its top, then the task when [question] asks for one, its
-/// date in its words, then the details, then any "body" written as a new
-/// note's is, its tasks only list lines unless [question] asks for tasks.
-/// [now] is when the person asked; [markdownNote] whether new notes are
-/// written in Markdown, which decides the task's box. Refused with a sentence the person can read.
+/// with [media] at its top, then the task when [question] asks for one,
+/// then the details, then any "body" written as a new note's is, its tasks
+/// only list lines unless [question] asks for tasks. [now] is when the
+/// person asked; [markdownNote] whether new notes are written in Markdown,
+/// which decides the task's box. With [timeTask] the task gets its day as
+/// its time, at [taskNoteMinute] when no time was said, with Remind me on;
+/// without it, or when the time said has already gone, the date goes in the
+/// task's words. Refused with a sentence the person
+/// can read.
 Future<TaskNoteMade> makeTaskNote(
   McpLibrary library,
   Map<String, Object?> input, {
@@ -236,6 +279,7 @@ Future<TaskNoteMade> makeTaskNote(
   required List<NoteAttachmentRef> media,
   required bool markdownNote,
   List<String> files = const [],
+  TimeTask? timeTask,
 }) async {
   final words = asksForTask(question)
       ? _line(
@@ -247,7 +291,24 @@ Future<TaskNoteMade> makeTaskNote(
   final read = taskWords == null
       ? (when: null, dropped: false)
       : _whenOf(input['when'], question, now);
-  final at = read.when;
+  final asked = read.when;
+  final at = asked == null || timeTask == null || asked.minute != null
+      ? asked
+      : AskWhen(
+          asked.day,
+          minute: taskNoteMinute(asked.day, now),
+          nextYear: asked.nextYear,
+        );
+  final minute = at?.minute;
+  final gone =
+      timeTask != null &&
+      minute != null &&
+      !DateTime(
+        at!.day.year,
+        at.day.month,
+        at.day.day,
+      ).add(Duration(minutes: minute)).isAfter(now);
+  final timed = at != null && timeTask != null && !gone;
   final title =
       _line(input['title'], taskNoteTitleMax) ??
       noteTitleOf(taskWords ?? question);
@@ -255,9 +316,10 @@ Future<TaskNoteMade> makeTaskNote(
   final task = taskWords == null
       ? null
       : KapyTaskMade(
-          text: at == null ? taskWords : '$taskWords · ${at.label}',
+          text: at == null || timed ? taskWords : '$taskWords · ${at.label}',
           when: at,
           dateDropped: read.dropped,
+          timePassed: gone,
         );
   final lead = [
     if (task != null) '${markdownNote ? '- [ ] ' : '☐ '}${task.text}',
@@ -300,7 +362,26 @@ Future<TaskNoteMade> makeTaskNote(
             ),
     ],
   );
-  return (note: note, task: task, undo: library.createdUndo(note));
+  final reminds =
+      timed &&
+      await timeTask(
+        note.id,
+        taskWords!,
+        TaskTime(at.day, at.minute!, alert: true),
+      );
+  return (
+    note: note,
+    task: task == null || !reminds
+        ? task
+        : KapyTaskMade(
+            text: task.text,
+            when: task.when,
+            dateDropped: task.dateDropped,
+            timePassed: task.timePassed,
+            reminds: true,
+          ),
+    undo: library.createdUndo(note),
+  );
 }
 
 /// [reply] with the new note it writes made as [taskNoteAction]'s note

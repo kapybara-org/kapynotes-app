@@ -606,6 +606,19 @@ class TasksController extends ChangeNotifier {
     );
   }
 
+  /// Gives the open task [words] in the note [noteId] [time], repeating
+  /// never: what Kapy AI does for a task it has just written. False when
+  /// the note holds no such task.
+  Future<bool> timeTaskIn(String noteId, String words, TaskTime time) async {
+    await reconcileNow();
+    final item = read().open
+        .where((item) => item.note.id == noteId && item.words == words)
+        .lastOrNull;
+    if (item == null) return false;
+    setWhen(item, time, repeat: null);
+    return true;
+  }
+
   /// Chosen: a dot, so it waits in Up next or is your choice so far.
   void dot(TaskItem item) {
     final at = _stamp();
