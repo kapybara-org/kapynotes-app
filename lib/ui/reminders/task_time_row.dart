@@ -6,6 +6,7 @@ import '../../core/theme.dart';
 import '../../data/task_index.dart';
 import 'reminder_notices.dart';
 import 'reminder_time.dart';
+import '../calendar/add_to_calendar.dart' show addToCalendarLabel;
 
 /// A task's When row in its sheet or panel: "When", then "Today at 15:00"
 /// with a ✕ that takes the time away, or "Add a time" and a ›. A bell leads
@@ -201,7 +202,7 @@ class TaskTimeRow extends StatelessWidget {
         : Builder(
             builder: (link) => textLink(
               const ValueKey('task-add-to-calendar'),
-              'Add to calendar',
+              addToCalendarLabel,
               () => add(link),
             ),
           );

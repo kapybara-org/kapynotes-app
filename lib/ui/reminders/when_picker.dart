@@ -17,6 +17,7 @@ import '../sheet_grabber.dart';
 import 'reminder_notices.dart';
 import 'reminder_time.dart';
 import 'repeat_picker.dart';
+import '../calendar/add_to_calendar.dart' show addToCalendarLabel;
 
 /// What [WhenPicker] gives a time to: a note, which moves to the day picked;
 /// a task, which waits under Later until a later day; or something new from
@@ -993,7 +994,7 @@ class _WhenPickerState extends State<WhenPicker> {
           color: palette.textSecondary,
         ),
         label: Text(
-          'Add to calendar',
+          addToCalendarLabel,
           style: _text(
             _phone ? 15 : 13,
             _phone ? 20 : 17,
