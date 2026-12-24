@@ -1,14 +1,20 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io' show File;
 
+import 'package:file_selector/file_selector.dart' show XFile;
 import 'package:flutter/foundation.dart';
 
 import '../recaps/recap_period.dart';
 import 'answer_engine.dart';
 import 'answer_markdown.dart';
+import 'kapy_attachment.dart';
 import 'kapy_actions.dart';
 import 'kapy_memory.dart';
 import 'period_scope.dart';
+
+export 'kapy_attachment.dart'
+    show KapyAttachBatch, KapyAttachment, KapyAttachmentKind;
 
 /// The shared contract between Kapy AI's engine (lib/ai/) and its UI
 /// (lib/ui/kapy_ai/). The engine implements [KapyAi]; the UI only reads
@@ -619,6 +625,7 @@ class KapyMessage {
     this.credits,
     this.act,
     this.mentions = const [],
+    this.attached = const [],
     this.end,
   });
 
@@ -655,6 +662,9 @@ class KapyMessage {
   /// For a question: what was picked for it to read, with @ or Add.
   final List<KapyMention> mentions;
 
+  /// For a question: the files attached to it, which it reads first.
+  final List<KapyAttachment> attached;
+
   /// For an answer that never finished: why. Null for a whole one.
   final KapyEnd? end;
 
@@ -677,6 +687,7 @@ class KapyMessage {
     credits: credits,
     act: act,
     mentions: mentions,
+    attached: attached,
     end: end,
   );
 }
@@ -991,6 +1002,10 @@ abstract class KapyAi extends ChangeNotifier {
   ///
   /// [onScreen] is the note on screen, which a question with no chip most
   /// likely means: a search ranks it high.
+  ///
+  /// [attached] are the files attached to it with [attachFiles] or
+  /// [attachPicture], read before any note. With some, [question] may be
+  /// empty.
   Future<void> ask(
     String question, {
     String? noteId,
@@ -998,7 +1013,38 @@ abstract class KapyAi extends ChangeNotifier {
     KapyRecordingRef? recording,
     RecapPeriod? period,
     List<KapyMention> mentions = const [],
+    List<KapyAttachment> attached = const [],
   });
+
+  /// Keeps [files] on this device for the next question, at most [room] of
+  /// them, each within what a note could hold for this person.
+  Future<KapyAttachBatch> attachFiles(
+    List<XFile> files, {
+    int room = KapyAttachment.perQuestion,
+  }) async => const KapyAttachBatch();
+
+  /// Keeps a picture from the clipboard for the next question.
+  Future<KapyAttachBatch> attachPicture(
+    Uint8List bytes, {
+    String name = 'Pasted picture.png',
+  }) async => const KapyAttachBatch();
+
+  /// An attachment the composer let go of before it was sent: its bytes
+  /// may go.
+  void letGo(KapyAttachment attachment) {}
+
+  /// An attachment a sent question carried, back in the composer to ask
+  /// again: its bytes stay while it waits there, whatever happens to the
+  /// chat.
+  void holdAgain(KapyAttachment attachment) {}
+
+  /// The file holding [attachment]'s bytes, or null on a device that
+  /// doesn't hold them, as on one the question synced to.
+  Future<File?> attachmentFile(KapyAttachment attachment) async => null;
+
+  /// Opens a copy of [attachment] in the app the system uses for its type,
+  /// on a desktop that holds it. False when it couldn't.
+  Future<bool> openAttachment(KapyAttachment attachment) async => false;
 
   /// Gathers what a period holds, for a chat about it. Home sets it, since
   /// it holds the notes' days, the tasks, the tags and the folders. Null
