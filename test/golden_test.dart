@@ -138,6 +138,10 @@ Future<void> pumpForGolden(
   bool sidebarVisible = true,
   bool withPinnedNote = false,
 
+  /// The window kept on top of other apps from before it opened, as a
+  /// restart leaves it: the rail's mark with no toast.
+  bool keptOnTop = false,
+
   /// Drawings in the store, the newest pinned, for the Drawings space.
   bool withDrawings = false,
 
@@ -199,6 +203,7 @@ Future<void> pumpForGolden(
   // installed; the welcome goldens below ask for that moment by name.
   if (!firstRun) store.data[Onboarding.storeKey] = Onboarding.welcomeRevision;
   if (!onboarding) store.data[Onboarding.setupKey] = true;
+  if (keptOnTop) store.data['alwaysOnTop.v1'] = true;
   store.data['rates.v1'] = RateSnapshot(
     base: 'USD',
     date: '01 Sep 2026',
@@ -965,11 +970,9 @@ void main() {
       tester,
       size: const Size(760, 520),
       brightness: Brightness.dark,
+      keptOnTop: true,
     );
-    // Keep on top has no button in the bar, so More is where it says the
-    // window is floating: by offering to stop.
-    goldenPrefs.toggleAlwaysOnTop();
-    await tester.pumpAndSettle();
+    // The rail marks the window floating, and More offers to stop.
     await tester.tap(find.byKey(const ValueKey('page-more')));
     await tester.pumpAndSettle();
     await expectLater(
@@ -979,6 +982,24 @@ void main() {
   });
 
   for (final brightness in Brightness.values) {
+    testWidgets('desktop ${brightness.name} kept on top by its keys', (
+      tester,
+    ) async {
+      await pumpForGolden(
+        tester,
+        size: const Size(760, 520),
+        brightness: brightness,
+      );
+      // As its keys or an assistant turn it on: the toast with Undo, and
+      // the mark over the rail's foot.
+      goldenPrefs.toggleAlwaysOnTop();
+      await tester.pumpAndSettle();
+      await expectLater(
+        find.byType(KapyNotesApp),
+        matchesGoldenFile('goldens/desktop_${brightness.name}_kept_on_top.png'),
+      );
+    });
+
     testWidgets('desktop ${brightness.name} note menu with Export', (
       tester,
     ) async {
