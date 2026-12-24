@@ -237,7 +237,9 @@ void main() {
 
   testWidgets('Record a voice note with no note open says what New note '
       'says over the limit, and records nothing (KAP-941)', (tester) async {
-    final recorder = FakeVoiceRecorder(writesFile: false);
+    // No microphone either: the limit is said before the microphone is
+    // looked for, so it is the limit that is said.
+    final recorder = FakeVoiceRecorder(writesFile: false, microphone: false);
     final recording = VoiceRecordingController(recorder: recorder);
     addTearDown(recording.dispose);
     await pumpOverTheLimit(tester, recording: recording);
@@ -257,6 +259,7 @@ void main() {
     );
 
     expect(find.text('Free keeps up to five notes'), findsOneWidget);
+    expect(find.text('No microphone found'), findsNothing);
     expect(notes.allNotes, hasLength(before));
     expect(recorder.startedAt, isNull, reason: 'nothing may record');
     expect(recording.isRecording, isFalse);
