@@ -318,6 +318,11 @@ void main() {
         'with before builds showed it', () async {
       expect(await offered(const KeyChanges(), before), isTrue);
       expect(await offered(KeyChanges(passphrase: change), before), isTrue);
+      // Made on 5 January by a build from before the fix.
+      expect(
+        await offered(const KeyChanges(), DateTime.utc(2027, 1, 5)),
+        isTrue,
+      );
     });
 
     test(

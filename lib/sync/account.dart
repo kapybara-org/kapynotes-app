@@ -1563,10 +1563,13 @@ class Account extends ChangeNotifier {
       !recoveryKeyUnsaved &&
       _forThisAccount(_nudgedEntry) != true;
 
-  /// Builds before this date left the account they made at its passphrase:
-  /// the pane that would have shown the recovery key had already given way
-  /// to the signed-in one (KAP-937).
-  static final DateTime firstKeyShownSince = DateTime.utc(2026, 12, 25);
+  /// Builds before 1.35.51 never showed a new account its recovery key: the
+  /// pane that would have shown it had already given way to the signed-in
+  /// one (KAP-937). Older builds keep making such accounts for weeks after
+  /// a release, so a key made before this date is taken as unseen. An
+  /// account that did save its key costs one extra suggestion, on a device
+  /// other than the one that showed it.
+  static final DateTime firstKeyShownSince = DateTime.utc(2027, 2, 1);
 
   /// The bundle still holds the key it was made with, never replaced and
   /// never reset, it was last written before builds showed that key, and
