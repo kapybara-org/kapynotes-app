@@ -1258,6 +1258,56 @@ void main() {
       );
     });
 
+    for (final old in [false, true]) {
+      testWidgets('in the evening, over only today\'s done tasks, there is no '
+          '"Up next"${old ? ', and the old-tasks offer stands alone' : ''}', (
+        tester,
+      ) async {
+        await setUpTasks(
+          tester,
+          'Errands\n☐ Done one\n☐ Left one\n☐ Left two',
+          at: old ? DateTime(2026, 11, 1, 9) : DateTime(2026, 11, 19, 9),
+        );
+        clock = DateTime(2026, 11, 19, 18, 30);
+        await tester.runAsync(
+          () => tasks.setDone(tasks.read().open.first, done: true),
+        );
+        await pumpScreen(tester);
+        expect(find.byKey(const ValueKey('tasks-evening')), findsOneWidget);
+        expect(find.text('Done one'), findsOneWidget);
+        expect(find.text('Up next'), findsNothing);
+        expect(
+          find.byKey(const ValueKey('tasks-old-offer')),
+          old ? findsOneWidget : findsNothing,
+        );
+        if (old) {
+          expect(
+            find.text('2 tasks are more than two weeks old'),
+            findsOneWidget,
+          );
+        }
+        await settle(tester);
+      });
+    }
+
+    testWidgets('a search on a phone keeps the gap under the pair where the '
+        'heading was', (tester) async {
+      await setUpTasks(tester, list(6));
+      await pumpScreen(tester, phone: true);
+      await tester.enterText(
+        find.byKey(const ValueKey('tasks-search-field')),
+        'Errand',
+      );
+      await settle(tester);
+      expect(find.text('Up next'), findsNothing);
+      final first = tasks.choiceIn(null).rest.first;
+      final pair = tester.getRect(find.byKey(const ValueKey('tasks-pair')));
+      final result = tester.getRect(
+        find.byKey(ValueKey('phone-task-${first.id}')),
+      );
+      expect(result.top - pair.bottom, greaterThanOrEqualTo(12));
+    });
+
     testWidgets('five picks in view show no dots, and opening the rest, '
         'where picks and the rest mix, shows them', (tester) async {
       await setUpTasks(tester, list(12));

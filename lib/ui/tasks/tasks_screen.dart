@@ -1294,6 +1294,10 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
     final old = _old(open);
     final reviewed = _reviewing ? _reviewItem(board) : null;
     final offer = !searching && old.isNotEmpty && _review == null && !_oldQuiet;
+    // "Up next" heads what is still to do; over only today's done tasks the
+    // offer stands alone, and with neither the list keeps its gap.
+    final toDo = coming.any((row) => row.$1 != _Part.done);
+    final headed = !searching && (toDo || offer);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -1403,12 +1407,15 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
             ),
           ),
         if (coming.isNotEmpty || reviewed != null) ...[
-          if (!searching)
+          if (headed)
             _UpNextHeading(
               phone: phone,
+              titled: toDo,
               old: offer ? old.length : 0,
               onGoThrough: () => _startReview(old),
-            ),
+            )
+          else
+            const SizedBox(height: 12),
           if (reviewed case (final at, final item))
             Padding(
               key: _reviewKey,
@@ -1722,11 +1729,15 @@ class _Heading extends StatelessWidget {
 class _UpNextHeading extends StatelessWidget {
   const _UpNextHeading({
     required this.phone,
+    required this.titled,
     required this.old,
     required this.onGoThrough,
   });
 
   final bool phone;
+
+  /// Something under it is still to do; without, only the offer shows.
+  final bool titled;
 
   /// How many tasks are old enough to ask about; none leaves the offer out.
   final int old;
@@ -1768,43 +1779,43 @@ class _UpNextHeading extends StatelessWidget {
         ),
       ],
     );
+    final offer = Wrap(
+      crossAxisAlignment: WrapCrossAlignment.center,
+      spacing: 4,
+      children: [
+        Text(words, style: style),
+        button,
+      ],
+    );
     return Padding(
       padding: phone ? padding.copyWith(bottom: 0) : padding,
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          if (_fitsOnOneLine(
-            context,
-            constraints.maxWidth,
-            ('Up next', style),
-            ('$words  $action', style),
-            40,
-          )) {
-            return Row(
-              children: [
-                heading,
-                const Spacer(),
-                Text(words, style: style),
-                const SizedBox(width: 4),
-                button,
-              ],
-            );
-          }
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              heading,
-              Wrap(
-                crossAxisAlignment: WrapCrossAlignment.center,
-                spacing: 4,
-                children: [
-                  Text(words, style: style),
-                  button,
-                ],
-              ),
-            ],
-          );
-        },
-      ),
+      child: !titled
+          ? offer
+          : LayoutBuilder(
+              builder: (context, constraints) {
+                if (_fitsOnOneLine(
+                  context,
+                  constraints.maxWidth,
+                  ('Up next', style),
+                  ('$words  $action', style),
+                  40,
+                )) {
+                  return Row(
+                    children: [
+                      heading,
+                      const Spacer(),
+                      Text(words, style: style),
+                      const SizedBox(width: 4),
+                      button,
+                    ],
+                  );
+                }
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [heading, offer],
+                );
+              },
+            ),
     );
   }
 }
