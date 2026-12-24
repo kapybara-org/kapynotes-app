@@ -13,6 +13,7 @@ import 'package:kapy_notes/data/note.dart';
 import 'package:kapy_notes/data/note_days.dart';
 import 'package:kapy_notes/data/notes_store.dart';
 import 'package:kapy_notes/data/task_board.dart';
+import 'package:kapy_notes/data/task_index.dart';
 import 'package:kapy_notes/data/task_library.dart';
 import 'package:kapy_notes/sync/doc_store.dart';
 import 'package:kapy_notes/ui/checklist_pie.dart';
@@ -1282,7 +1283,7 @@ void main() {
         );
         if (old) {
           expect(
-            find.text('2 tasks are more than two weeks old'),
+            find.text('2 tasks are more than two\u00A0weeks\u00A0old'),
             findsOneWidget,
           );
         }
@@ -1306,6 +1307,76 @@ void main() {
         find.byKey(ValueKey('phone-task-${first.id}')),
       );
       expect(result.top - pair.bottom, greaterThanOrEqualTo(12));
+    });
+
+    for (final narrow in [false, true]) {
+      testWidgets(
+        'a task\'s time follows its words${narrow ? ', or its note where the note goes under them' : ''} (KAP-971)',
+        (tester) async {
+          await setUpTasks(tester, list(6));
+          final timed = item('Errand 4');
+          tasks.setWhen(
+            timed,
+            TaskTime(DateTime(2026, 11, 17), 18 * 60, alert: false),
+            repeat: null,
+          );
+          await pumpScreen(
+            tester,
+            size: narrow ? const Size(380, 900) : const Size(900, 900),
+          );
+          final time = find.descendant(
+            of: row('Errand 4'),
+            matching: find.byKey(const ValueKey('task-time')),
+          );
+          expect(time, findsOneWidget);
+          final words = tester.getRect(
+            find.descendant(
+              of: row('Errand 4'),
+              matching: find.text('Errand 4'),
+            ),
+          );
+          final note = tester.getRect(
+            find.descendant(
+              of: row('Errand 4'),
+              matching: find.text('Errands'),
+            ),
+          );
+          final at = tester.getRect(time);
+          if (narrow) {
+            expect(note.top, greaterThan(words.bottom - 1));
+            expect(at.center.dy, closeTo(note.center.dy, 1));
+            expect(at.left, greaterThan(note.right));
+            expect(tester.widget<Text>(time).data, '·  18:00');
+          } else {
+            expect(at.center.dy, closeTo(words.center.dy, 1));
+            expect(at.left, greaterThan(words.right));
+            expect(at.right, lessThan(note.left));
+            expect(tester.widget<Text>(time).data, '18:00');
+          }
+          await settle(tester);
+        },
+      );
+    }
+
+    testWidgets('where the offer of old tasks stacks, its action lines up '
+        'with the words above it, and "weeks old" stays together', (
+      tester,
+    ) async {
+      await setUpTasks(tester, list(4));
+      clock = clock.add(const Duration(days: 15));
+      await pumpScreen(tester, size: const Size(340, 900));
+      final words = find.text('4 tasks are more than two\u00A0weeks\u00A0old');
+      expect(words, findsOneWidget);
+      final action = find.descendant(
+        of: find.byKey(const ValueKey('tasks-old-offer')),
+        matching: find.text('Go through them'),
+      );
+      expect(
+        tester.getTopLeft(action).dy,
+        greaterThan(tester.getBottomLeft(words).dy - 1),
+      );
+      expect(tester.getTopLeft(action).dx, tester.getTopLeft(words).dx);
+      await settle(tester);
     });
 
     testWidgets('five picks in view show no dots, and opening the rest, '
@@ -1341,7 +1412,10 @@ void main() {
       await pumpScreen(tester);
       expect(find.text('Still want this?'), findsNothing);
       expect(find.text('Keep'), findsNothing);
-      expect(find.text('4 tasks are more than two weeks old'), findsOneWidget);
+      expect(
+        find.text('4 tasks are more than two\u00A0weeks\u00A0old'),
+        findsOneWidget,
+      );
 
       await tester.tap(find.byKey(const ValueKey('tasks-old-offer')));
       await settle(tester);
@@ -1542,7 +1616,10 @@ void main() {
       tasks.doNow(item('Errand 1'));
       clock = clock.add(const Duration(days: 15));
       await pumpScreen(tester);
-      expect(find.text('1 task is more than two weeks old'), findsOneWidget);
+      expect(
+        find.text('1 task is more than two\u00A0weeks\u00A0old'),
+        findsOneWidget,
+      );
       await tester.tap(find.byKey(const ValueKey('tasks-old-offer')));
       await settle(tester);
       expect(find.text('Remove from my list'), findsOneWidget);
