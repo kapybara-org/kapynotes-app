@@ -1,4 +1,5 @@
 import EventKit
+import EventKitUI
 import Flutter
 import Foundation
 import UIKit
@@ -14,6 +15,13 @@ import UIKit
 /// under, and `events` reads the events of some calendars between two
 /// instants. While Dart is `watch`ing, EventKit's change notice is passed on
 /// as `changed`, with nothing in it: Dart reads again. Nothing is kept here.
+///
+/// `add` is Add to calendar (lib/calendar/add_to_calendar.dart): Apple's own
+/// event editor over the app, filled in with `{title, notes, startMillis,
+/// endMillis, allDay}`, where the person saves or cancels. The app writes
+/// nothing. From iOS 17 the editor runs outside the app and needs no calendar
+/// access; before that it needs the access the Calendar may already have, and
+/// `canAdd` says which.
 final class AppleCalendar {
   static let channelName = "kapynotes/calendar"
 
@@ -21,6 +29,7 @@ final class AppleCalendar {
   private var store = EKEventStore()
   private var observer: NSObjectProtocol?
   private let queue = DispatchQueue(label: "kapynotes.calendar", qos: .userInitiated)
+  private var editor: EventEditor?
   private static let iso = ISO8601DateFormatter()
 
   private init(channel: FlutterMethodChannel) {
@@ -69,6 +78,10 @@ final class AppleCalendar {
         return
       }
       queue.async { reply(self.events(ids, start, end)) }
+    case "canAdd":
+      result(AppleCalendar.canAdd())
+    case "add":
+      add(call.arguments as? [String: Any] ?? [:], result)
     case "watch":
       watch()
       result(nil)
@@ -78,6 +91,66 @@ final class AppleCalendar {
     default:
       result(FlutterMethodNotImplemented)
     }
+  }
+
+  /// Whether Apple's event editor opens without asking: always from iOS 17,
+  /// and before that only with calendar access already given.
+  private static func canAdd() -> Bool {
+    if #available(iOS 17.0, *) { return true }
+    return Permissions.calendars() == "allowed"
+  }
+
+  /// Presents Apple's event editor with the event filled in, on a store of
+  /// its own so the reader's is left alone. Answers true once it's on screen.
+  /// An all-day end comes as the next midnight, which EventKit would show as
+  /// a second day, so it ends a second before.
+  private func add(_ arguments: [String: Any], _ result: @escaping FlutterResult) {
+    guard
+      AppleCalendar.canAdd(),
+      let start = (arguments["startMillis"] as? NSNumber).map(AppleCalendar.date),
+      let end = (arguments["endMillis"] as? NSNumber).map(AppleCalendar.date),
+      start <= end,
+      let presenter = AppleCalendar.topViewController()
+    else {
+      result(false)
+      return
+    }
+    let editStore = EKEventStore()
+    let event = EKEvent(eventStore: editStore)
+    event.title = arguments["title"] as? String
+    event.notes = arguments["notes"] as? String
+    let allDay = arguments["allDay"] as? Bool ?? false
+    event.isAllDay = allDay
+    event.startDate = start
+    event.endDate = allDay ? max(start, end.addingTimeInterval(-1)) : end
+    if Permissions.calendars() == "allowed" {
+      event.calendar = editStore.defaultCalendarForNewEvents
+    }
+    let controller = EKEventEditViewController()
+    controller.eventStore = editStore
+    controller.event = event
+    let editor = EventEditor { [weak self] in self?.editor = nil }
+    self.editor = editor
+    controller.editViewDelegate = editor
+    presenter.present(controller, animated: true)
+    result(true)
+  }
+
+  private static func date(_ millis: NSNumber) -> Date {
+    Date(timeIntervalSince1970: millis.doubleValue / 1000)
+  }
+
+  /// Whatever is on screen, so the editor opens over a sheet it came from.
+  private static func topViewController() -> UIViewController? {
+    let scene = UIApplication.shared.connectedScenes
+      .compactMap { $0 as? UIWindowScene }
+      .first { $0.activationState == .foregroundActive }
+      ?? UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+    var top = scene?.windows.first { $0.isKeyWindow }?.rootViewController
+    while let presented = top?.presentedViewController {
+      top = presented
+    }
+    return top
   }
 
   /// Full access on iOS 17 and later; before that, the one kind there was.
@@ -214,5 +287,23 @@ final class AppleCalendar {
   private func unwatch() {
     if let observer { NotificationCenter.default.removeObserver(observer) }
     observer = nil
+  }
+}
+
+/// Closes Apple's event editor however the person leaves it: saved, deleted
+/// or cancelled. Held by [AppleCalendar] while the editor is open, since the
+/// editor's delegate is weak.
+private final class EventEditor: NSObject, EKEventEditViewDelegate {
+  private let done: () -> Void
+
+  init(done: @escaping () -> Void) {
+    self.done = done
+  }
+
+  func eventEditViewController(
+    _ controller: EKEventEditViewController, didCompleteWith action: EKEventEditViewAction
+  ) {
+    controller.dismiss(animated: true)
+    done()
   }
 }

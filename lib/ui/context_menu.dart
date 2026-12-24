@@ -718,7 +718,7 @@ class KapyMenuAction {
   const KapyMenuAction({
     required this.value,
     required this.label,
-    required this.icon,
+    this.icon,
     this.hint,
     this.destructive = false,
     this.enabled = true,
@@ -728,7 +728,9 @@ class KapyMenuAction {
 
   final String value;
   final String label;
-  final KapyIconData icon;
+
+  /// The line's mark; none where every line would carry the same one.
+  final KapyIconData? icon;
   final String? hint;
   final bool destructive;
   final bool enabled;
@@ -916,18 +918,21 @@ class KapyMenuActionRow extends StatelessWidget {
         : action.destructive
         ? palette.dangerText
         : palette.textPrimary;
+    final icon = action.icon;
     final row = Row(
       children: [
-        KapyIcon(
-          action.icon,
-          size: touch
-              ? AppControlMetrics.iconAction
-              : AppControlMetrics.iconControl,
-          color: action.destructive || !action.enabled
-              ? foreground
-              : palette.textSecondary,
-        ),
-        SizedBox(width: touch ? 14 : 8),
+        if (icon != null) ...[
+          KapyIcon(
+            icon,
+            size: touch
+                ? AppControlMetrics.iconAction
+                : AppControlMetrics.iconControl,
+            color: action.destructive || !action.enabled
+                ? foreground
+                : palette.textSecondary,
+          ),
+          SizedBox(width: touch ? 14 : 8),
+        ],
         Expanded(
           child: Text(
             action.label,

@@ -135,37 +135,40 @@ class _CalendarPanelState extends State<CalendarPanel> {
             to: DateTime(day.year, day.month, day.day + 1),
             builder: (context, events) => ListenableBuilder(
               listenable: Listenable.merge([widget.window, ?source]),
-              builder: (context, _) {
-                final pick = widget.window.panelPick;
-                final now = widget.now();
-                if (pick != null) {
-                  return SingleChildScrollView(
-                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
-                    child: CalendarDetails(
-                      pick: pick,
-                      agenda: widget.agenda,
-                      events: events,
-                      source: source,
-                      actions: widget.actions,
-                      now: now,
-                      back: sameDay(day, now) ? 'Today' : shortDate(day),
-                      onBack: () => widget.window.pickInPanel(null),
-                    ),
+              builder: (context, _) => CalendarNow(
+                now: widget.now,
+                showsToday: (now) => sameDay(day, now),
+                builder: (context, now) {
+                  final pick = widget.window.panelPick;
+                  if (pick != null) {
+                    return SingleChildScrollView(
+                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
+                      child: CalendarDetails(
+                        pick: pick,
+                        agenda: widget.agenda,
+                        events: events,
+                        source: source,
+                        actions: widget.actions,
+                        now: now,
+                        back: sameDay(day, now) ? 'Today' : shortDate(day),
+                        onBack: () => widget.window.pickInPanel(null),
+                      ),
+                    );
+                  }
+                  final intro = source != null && offersCalendarIntro(source);
+                  if (intro) _introShown = true;
+                  return CalendarDay(
+                    day: day,
+                    now: now,
+                    events: events,
+                    source: source,
+                    agenda: widget.agenda,
+                    actions: widget.actions,
+                    intro: intro ? CalendarIntro(source: source) : null,
+                    onPick: widget.window.pickInPanel,
                   );
-                }
-                final intro = source != null && offersCalendarIntro(source);
-                if (intro) _introShown = true;
-                return CalendarDay(
-                  day: day,
-                  now: now,
-                  events: events,
-                  source: source,
-                  agenda: widget.agenda,
-                  actions: widget.actions,
-                  intro: intro ? CalendarIntro(source: source) : null,
-                  onPick: widget.window.pickInPanel,
-                );
-              },
+                },
+              ),
             ),
           ),
         ),

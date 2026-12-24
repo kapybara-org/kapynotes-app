@@ -17,6 +17,7 @@ import '../sheet_grabber.dart';
 import 'reminder_notices.dart';
 import 'reminder_time.dart';
 import 'repeat_picker.dart';
+import '../calendar/add_to_calendar.dart' show addToCalendarLabel;
 
 /// What [WhenPicker] gives a time to: a note, which moves to the day picked;
 /// a task, which waits under Later until a later day; or something new from
@@ -64,6 +65,7 @@ class WhenPicker extends StatefulWidget {
     this.opensAt,
     this.noteDay,
     this.onRemove,
+    this.onAddToCalendar,
     this.onCancel,
     this.notice,
     this.phone,
@@ -96,6 +98,11 @@ class WhenPicker extends StatefulWidget {
 
   /// Takes the time away. Shown only with [current].
   final VoidCallback? onRemove;
+
+  /// Add to calendar, for the time there is: a quiet line over Remove and
+  /// Save. Shown only with [current]. It hands over the saved time, not a
+  /// change made here and not saved.
+  final VoidCallback? onAddToCalendar;
 
   /// Closes a desktop popover without a change: Escape.
   final VoidCallback? onCancel;
@@ -937,6 +944,10 @@ class _WhenPickerState extends State<WhenPicker> {
               ],
               if (line != null) ...[const SizedBox(height: 18), line],
               const SizedBox(height: 18),
+              if (_addToCalendar() case final add?) ...[
+                add,
+                const SizedBox(height: 10),
+              ],
               if (widget.current == null)
                 save
               else
@@ -956,6 +967,52 @@ class _WhenPickerState extends State<WhenPicker> {
                 ),
             ],
           ],
+        ),
+      ),
+    );
+  }
+
+  /// Whether what's on screen differs from the saved [current]: its day,
+  /// its time, Remind me or Repeat. Add to calendar hides then, since it
+  /// hands over only what's saved.
+  bool _changed(({DateTime day, int minute, bool alert}) current) =>
+      _day != dateOnly(current.day) ||
+      _picked != current.minute ||
+      _alert != current.alert ||
+      _repeat != widget.repeat;
+
+  /// Add to calendar as a quiet line at the start, for a saved time, shown
+  /// only while nothing on screen has changed.
+  Widget? _addToCalendar() {
+    final add = widget.onAddToCalendar;
+    final current = widget.current;
+    if (add == null || current == null || _adds || _changed(current)) {
+      return null;
+    }
+    final palette = context.palette;
+    return Align(
+      alignment: AlignmentDirectional.centerStart,
+      child: TextButton.icon(
+        key: const ValueKey('when-add-to-calendar'),
+        onPressed: add,
+        style: TextButton.styleFrom(
+          foregroundColor: palette.textSecondary,
+          padding: EdgeInsets.symmetric(horizontal: _phone ? 4 : 2),
+          minimumSize: Size(0, _phone ? 44 : 28),
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        ),
+        icon: KapyIcon(
+          KapyIcons.calendarAddOutlined,
+          size: _phone ? 17 : 14,
+          color: palette.textSecondary,
+        ),
+        label: Text(
+          addToCalendarLabel,
+          style: _text(
+            _phone ? 15 : 13,
+            _phone ? 20 : 17,
+            palette.textSecondary,
+          ),
         ),
       ),
     );
@@ -1006,6 +1063,7 @@ class _WhenPickerState extends State<WhenPicker> {
       Padding(padding: const EdgeInsets.only(top: 2), child: _remindRow()),
       if (_alert && widget.notice != null) widget.notice!,
       ?line,
+      ?_addToCalendar(),
       Padding(
         padding: const EdgeInsets.only(top: 4),
         child: Row(

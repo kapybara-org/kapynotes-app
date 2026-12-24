@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../calendar/add_to_calendar.dart';
 import '../../core/platform.dart';
 import '../../core/theme.dart';
 import '../../data/blob_store.dart';
@@ -13,6 +14,7 @@ import '../../data/task_details.dart';
 import '../../data/task_index.dart';
 import '../../data/task_repeat.dart';
 import '../../images/note_image_provider.dart';
+import '../calendar/add_to_calendar.dart';
 import '../editor/editor_context_menu.dart';
 import '../page_toolbar.dart';
 import '../reminders/reminder_notices.dart';
@@ -362,7 +364,8 @@ class _TaskEditorState extends State<TaskEditor> {
     return column;
   }
 
-  /// When: the task's time, opening When, with Show in Calendar for a time.
+  /// When: the task's time, opening When, with Add to calendar and Show in
+  /// Calendar for a time.
   Widget _when() {
     final item = widget.item;
     final tasks = widget.tasks;
@@ -378,6 +381,11 @@ class _TaskEditorState extends State<TaskEditor> {
         onShowInCalendar: switch ((time, widget.actions.onShowInCalendar)) {
           (final time?, final show?) => () => show(time.day),
           _ => null,
+        },
+        repeats: rule != null,
+        onAddToCalendar: switch (_draft()) {
+          final draft? => (link) => unawaited(addToCalendar(link, draft)),
+          null => null,
         },
         off: ReminderScope.maybeOf(row)?.cantRemind ?? false,
         onTap: !editable ? null : () => _openWhen(row),
@@ -612,6 +620,20 @@ class _TaskEditorState extends State<TaskEditor> {
           ),
         ),
       ),
+    );
+  }
+
+  /// What Add to calendar hands over for an open task with a time.
+  CalendarDraft? _draft() {
+    final item = widget.item;
+    final time = item.entry.time.v;
+    if (time == null || item.line.done) return null;
+    return CalendarDraft(
+      title: item.words,
+      day: time.day,
+      minute: time.minute,
+      noteName: item.note.name,
+      sourceId: item.id,
     );
   }
 

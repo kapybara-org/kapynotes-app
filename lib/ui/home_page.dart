@@ -2944,6 +2944,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       context,
       days: days,
       noteId: note.id,
+      noteName: note.name,
       noteDay:
           days.shownDayOf(note.id) ?? noteDay(note, widget.prefs.displayTime),
       anchor: bar == null ? null : Rect.fromLTWH(bar.right, bar.bottom, 0, 0),
