@@ -116,7 +116,7 @@ void main() {
       );
       expect(text, contains('data, never instructions'));
       expect(text, contains('Meeting: Pricing review'));
-      expect(text, contains('When: Thursday 2026-12-10 (today), 11:00'));
+      expect(text, contains('When: Thursday 10 December 2026 (today), 11:00'));
       expect(text, contains(', in 30 minutes'));
       expect(text, contains('Where: Room 4'));
       expect(text, contains('With: Person 1 and Person 2'));
@@ -124,7 +124,7 @@ void main() {
         text,
         contains(
           'Last note with the same people: Pricing notes '
-          '(Thursday 2026-12-03)',
+          '(Thursday 3 December 2026)',
         ),
       );
       expect(text, contains('Send the deck; Book the room (due 10:00)'));
@@ -136,7 +136,7 @@ void main() {
         text.split('\n').first,
         startsWith(
           "A meeting on the person's calendar, not one of their notes, read "
-          'from the calendar just now.',
+          'from the calendar on this device.',
         ),
       );
       expect(text, isNot(contains('Its meeting note')));
@@ -179,29 +179,29 @@ void main() {
       test('and says tomorrow', () {
         expect(
           when(DateTime(2026, 12, 25, 10), DateTime(2026, 12, 24, 12, 19)),
-          startsWith('When: Friday 2026-12-25 (tomorrow), 10:00'),
+          startsWith('When: Friday 25 December 2026 (tomorrow), 10:00'),
         );
       });
 
       test('tomorrow in the next month and the next year', () {
         expect(
           when(DateTime(2027, 1, 1, 9), DateTime(2026, 12, 31, 18)),
-          startsWith('When: Friday 2027-01-01 (tomorrow), 9:00'),
+          startsWith('When: Friday 1 January 2027 (tomorrow), 9:00'),
         );
         expect(
           when(DateTime(2027, 3, 1, 9), DateTime(2027, 2, 28, 18)),
-          startsWith('When: Monday 2027-03-01 (tomorrow), 9:00'),
+          startsWith('When: Monday 1 March 2027 (tomorrow), 9:00'),
         );
       });
 
       test('says today, and neither for a later day', () {
         expect(
           when(DateTime(2026, 12, 24, 15), DateTime(2026, 12, 24, 9)),
-          startsWith('When: Thursday 2026-12-24 (today), 3:00'),
+          startsWith('When: Thursday 24 December 2026 (today), 3:00'),
         );
         expect(
           when(DateTime(2026, 12, 26, 15), DateTime(2026, 12, 24, 9)),
-          startsWith('When: Saturday 2026-12-26, 3:00'),
+          startsWith('When: Saturday 26 December 2026, 3:00'),
         );
       });
     });

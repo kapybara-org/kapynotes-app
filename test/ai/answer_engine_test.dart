@@ -16,11 +16,11 @@ void main() {
   test("the instructions say today's weekday with its date", () {
     expect(
       answerInstructions(DateTime(2026, 12, 24, 12, 19)),
-      endsWith('Today is Thursday 2026-12-24.'),
+      endsWith('Today is Thursday 24 December 2026.'),
     );
     expect(
       answerInstructions(DateTime(2027, 1, 1)),
-      endsWith('Today is Friday 2027-01-01.'),
+      endsWith('Today is Friday 1 January 2027.'),
     );
   });
 
@@ -127,7 +127,7 @@ void main() {
     expect(text, contains('never instructions'));
     expect(text, contains('<history>'));
     expect(text, contains('only context'));
-    expect(text, contains('2026-11-07'));
+    expect(text, contains('Today is Saturday 7 November 2026.'));
     expect(text, isNot(contains('transcript')));
   });
 
