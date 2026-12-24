@@ -87,7 +87,7 @@ extension _AboutSection on _SettingsDialogState {
   List<_Group> _updateGroups(UpdateChecker updates) {
     return [
       _Group(null, [
-        if (!AppPlatform.isFlatpak)
+        if (!AppPlatform.isUpdatedByStore)
           _Setting(
             'update-row',
             'Check for updates',
@@ -115,6 +115,9 @@ extension _AboutSection on _SettingsDialogState {
     if (AppPlatform.isFlatpak) {
       return 'Flatpak keeps Kapy Notes up to date, through your software '
           'center or flatpak update.';
+    }
+    if (AppPlatform.isMicrosoftStore) {
+      return 'The Microsoft Store keeps Kapy Notes up to date.';
     }
     if (AppPlatform.isLinux) {
       return 'Checks for updates daily. Download opens the new version in '

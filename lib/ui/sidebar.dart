@@ -4882,10 +4882,10 @@ class _NoteRowState extends State<NoteRow> {
                   ? deleteIcon
                   : trashIcon,
               background: Color.alphaBlend(
-                danger.withValues(alpha: 0.16),
+                danger.withValues(alpha: KapyTheme.tintDanger),
                 palette.paperColor,
               ),
-              foreground: danger,
+              foreground: palette.dangerText,
               onPressed: onDelete,
             ),
         ],

@@ -91,6 +91,7 @@ import 'package:kapy_notes/ui/import/import_notes.dart';
 import 'package:kapy_notes/ui/keycap.dart';
 import 'package:kapy_notes/ui/reminders/when_picker.dart' show WhenPicker;
 import 'package:kapy_notes/core/window_chrome.dart';
+import 'package:kapy_notes/core/window_material.dart';
 import 'package:kapy_notes/ui/settings_dialog.dart';
 import 'package:kapy_notes/ui/tasks/tasks_screen.dart';
 import 'package:kapy_notes/ui/tasks/tasks_sidebar.dart';
@@ -179,6 +180,10 @@ bool? windowGlassRequested;
 /// the blur material has a body of its own, and thinning only the tints
 /// Flutter paints leaves it in place.
 double? windowGlassAmount;
+
+/// Each light or dark the Windows title bar was asked for, in order: true is
+/// dark.
+final titleBarsRequested = <bool>[];
 
 const _windowMaterialChannel = MethodChannel('kapynotes/window_material');
 
@@ -641,8 +646,14 @@ void main() {
     windowGlassAvailable = true;
     windowGlassRequested = null;
     windowGlassAmount = null;
+    titleBarsRequested.clear();
+    WindowMaterial.debugReset();
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(_windowMaterialChannel, (call) async {
+          if (call.method == 'setTitleBar') {
+            titleBarsRequested.add((call.arguments as Map)['dark'] as bool);
+            return null;
+          }
           if (call.method != 'setGlass') return null;
           final arguments = call.arguments as Map;
           final enabled = arguments['enabled'] as bool;
@@ -4775,6 +4786,55 @@ void main() {
     }
   });
 
+  testWidgets(
+    "the title bar wears the app's light or dark, not the desktop's",
+    (tester) async {
+      // Windows' caption, and the GTK header bar the Linux runner adds under
+      // GNOME.
+      AppPlatform.debugTargetPlatformOverride = defaultTargetPlatform;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      tester.platformDispatcher.platformBrightnessTestValue = Brightness.light;
+      addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
+      store.data['appearance.v1'] = 'dark';
+
+      await pumpApp(tester);
+      expect(prefs.appearance, AppearanceMode.dark);
+      expect(titleBarsRequested, [
+        true,
+      ], reason: 'Dark against a light desktop gets a dark title bar');
+
+      prefs.appearance = AppearanceMode.light;
+      await tester.pumpAndSettle();
+      expect(titleBarsRequested, [true, false]);
+
+      prefs.appearance = AppearanceMode.system;
+      await tester.pumpAndSettle();
+      expect(titleBarsRequested, [
+        true,
+        false,
+      ], reason: 'Auto on a light desktop is still light: nothing to resend');
+
+      tester.platformDispatcher.platformBrightnessTestValue = Brightness.dark;
+      await tester.pumpAndSettle();
+      expect(titleBarsRequested, [
+        true,
+        false,
+        true,
+      ], reason: 'Auto follows the desktop as it turns dark');
+
+      await tester.pump(const Duration(seconds: 1));
+      expect(titleBarsRequested, [
+        true,
+        false,
+        true,
+      ], reason: 'rebuilds that change nothing send nothing');
+    },
+    variant: TargetPlatformVariant({
+      TargetPlatform.windows,
+      TargetPlatform.linux,
+    }),
+  );
+
   testWidgets('transparency thins the whole window, and persists', (
     tester,
   ) async {
@@ -6907,8 +6967,14 @@ void main() {
               .data,
           'No sound coming in',
         );
-        expect(find.byKey(const ValueKey('recording-elapsed')), findsOneWidget);
-        expect(find.text('0:05'), findsOneWidget);
+        // The timer's own text: a note's time in the list reads 0:05 too
+        // when the suite gets here five minutes past midnight.
+        expect(
+          tester
+              .widget<Text>(find.byKey(const ValueKey('recording-elapsed')))
+              .data,
+          '0:05',
+        );
 
         await sendShortcut(tester, shortcut);
         final told = find.text('Nothing saved: the microphone was silent');
@@ -12068,9 +12134,9 @@ void main() {
         )
         .style
         ?.color;
-    final error = Theme.of(tester.element(archive)).colorScheme.error;
-    expect(colour(archive), isNot(error));
-    expect(colour(delete), error);
+    final red = tester.element(archive).palette.dangerText;
+    expect(colour(archive), isNot(red));
+    expect(colour(delete), red);
   });
 
   testWidgets("the list's note menu offers Export…, which opens the four "

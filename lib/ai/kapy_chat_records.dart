@@ -4,6 +4,7 @@ import 'package:crypto/crypto.dart' as hashes;
 
 import '../data/stamped.dart';
 import '../recaps/recap_period.dart';
+import '../data/note_attachment.dart' show fileExtensionOf;
 import 'kapy_ai.dart';
 
 /// A chat as the records it syncs as. One for the chat, and one for each
@@ -182,6 +183,7 @@ class ChatMessagePart {
     this.credits,
     this.act,
     this.mentions = const [],
+    this.attached = const [],
     this.end,
   });
 
@@ -205,6 +207,10 @@ class ChatMessagePart {
   /// A question's @ mentions, by kind and id. A note's goes without its
   /// title, as [read] does, and each device names it from its own notes.
   final List<KapyMention> mentions;
+
+  /// A question's attached files, described: their bytes stay on the device
+  /// that attached them.
+  final List<KapyAttachment> attached;
 
   String get key => messageKey(chatId, messageId, part);
 
@@ -243,6 +249,8 @@ class ChatMessagePart {
             'label': mention.kind == KapyMentionKind.note ? '' : mention.label,
           },
       ],
+    if (attached.isNotEmpty)
+      'attached': [for (final file in attached) file.toJson()],
     if (end != null) 'end': end!.name,
   };
 
@@ -299,6 +307,7 @@ class ChatMessagePart {
       credits: raw['credits'] is int ? raw['credits'] as int : null,
       act: KapyAct.fromJson(raw['act']),
       mentions: KapyMention.listOf(raw['mentions']),
+      attached: KapyAttachment.listOf(raw['attached']),
       end: KapyEnd.values.asNameMap()[raw['end']],
     );
   }
@@ -312,6 +321,7 @@ class ChatMessagePart {
 /// [chatMessagePartsMax] parts.
 List<ChatMessagePart> chatMessageParts(String chatId, KapyMessage message) {
   KapyAct? act;
+  var attached = message.attached.take(KapyAttachment.perQuestion).toList();
   var read = [
     for (final note in message.read)
       KapyNoteRef(
@@ -338,10 +348,25 @@ List<ChatMessagePart> chatMessageParts(String chatId, KapyMessage message) {
     credits: message.credits,
     act: act,
     mentions: message.mentions.take(KapyMention.perQuestion + 1).toList(),
+    attached: attached,
     end: message.end,
   );
   int size(ChatMessagePart part) =>
       utf8.encode(jsonEncode(part.toPayload())).length;
+  // A question's files keep their place, with shorter names, then fewer of
+  // them, so its words keep room.
+  if (size(head('', chatMessagePartsMax)) > _attachedBytesMax) {
+    attached = [
+      for (final file in attached)
+        file.name.length <= _attachedNameShort
+            ? file
+            : file.named(_shortName(file.name)),
+    ];
+  }
+  while (attached.isNotEmpty &&
+      size(head('', chatMessagePartsMax)) > _attachedBytesMax) {
+    attached = attached.sublist(0, attached.length - 1);
+  }
   while (read.isNotEmpty &&
       size(head('', chatMessagePartsMax)) > _readBytesMax) {
     read = read.sublist(0, read.length - 1);
@@ -432,6 +457,24 @@ KapyMessage? chatMessageOf(List<ChatMessagePart> parts) {
     credits: head.credits,
     act: head.act,
     mentions: head.mentions,
+    attached: head.attached,
     end: head.end,
   );
+}
+
+/// The most a question's first part may take with its files described,
+/// leaving the rest for its words.
+const int _attachedBytesMax = 2400;
+
+/// How short a file's name gets when a question's files crowd its part.
+const int _attachedNameShort = 40;
+
+/// [name] cut in its middle, keeping how it starts and ends.
+String _shortName(String name) {
+  final extension = fileExtensionOf(name);
+  final stem = name.substring(0, name.length - extension.length);
+  final keep = _attachedNameShort - extension.length - 1;
+  final tail = keep ~/ 3;
+  return '${stem.substring(0, keep - tail)}…'
+      '${stem.substring(stem.length - tail)}$extension';
 }

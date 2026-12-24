@@ -405,6 +405,54 @@ class McpLibrary {
     return notes.byId(note.id)!;
   }
 
+  /// A new note called [title] with [media] below it, each file on a line
+  /// of its own in the order given, then [body] with [formats] over it from
+  /// its start. Every file must be on this device already.
+  Future<Note> createWithMedia({
+    required String title,
+    required List<NoteAttachmentRef> media,
+    String body = '',
+    List<NoteFormatRange> formats = const [],
+  }) async {
+    if (media.isEmpty) {
+      return create(title: title, body: body, formats: formats);
+    }
+    final heading = _clean(title, maxTitle, 'title').trim();
+    if (heading.isEmpty) throw const McpRefusal('A note needs a title.');
+    if (heading.contains('\n')) {
+      throw const McpRefusal('A title is one line of text.');
+    }
+    final rest = _clean(body, maxNoteText, 'body');
+    _checkCreate();
+    for (final ref in media) {
+      if (!await notes.blobs.has(ref.hash)) {
+        throw const McpRefusal(
+          'Something you attached isn’t on this device any more. Attach it '
+          'again.',
+        );
+      }
+    }
+    final placed = <NoteAttachmentRef>[];
+    final text = StringBuffer(heading);
+    for (final ref in media) {
+      text.write('\n');
+      placed.add(ref.copyWith(offset: text.length));
+      text.write(NoteAttachmentRef.placeholder);
+    }
+    final start = text.length + 1;
+    if (rest.isNotEmpty) text.write('\n$rest');
+    final written = text.toString();
+    final note = notes.create(body: heading, authored: false);
+    notes.updateForAssistant(
+      note.id,
+      written,
+      diffTexts(heading, written),
+      formats: _shift(formats, start),
+      attachments: placed,
+    );
+    return notes.byId(note.id)!;
+  }
+
   void _checkCreate() {
     if (!_canCreate()) {
       throw const McpRefusal(

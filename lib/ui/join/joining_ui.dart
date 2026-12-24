@@ -97,7 +97,7 @@ class JoinMessage extends StatelessWidget {
     style: TextStyle(
       fontSize: AppTypeScale.small,
       color: isError
-          ? Theme.of(context).colorScheme.error
+          ? context.palette.dangerText
           : context.palette.textSecondary,
       height: 1.4,
     ),

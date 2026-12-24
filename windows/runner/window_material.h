@@ -10,7 +10,8 @@
 #include <flutter/method_channel.h>
 
 // Backs the `kapynotes/window_material` channel: the "Transparency" switch in
-// Settings, on the native side.
+// Settings, on the native side, and the title bar's light or dark, which
+// follows the app's theme rather than Windows' setting.
 //
 // Puts the desktop, blurred, behind the Flutter view so that the thin tints
 // Flutter paints in transparency mode have something to be thin over. The

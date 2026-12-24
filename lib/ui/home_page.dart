@@ -20,7 +20,11 @@ import '../calendar/meeting_notes.dart';
 import '../calendar/upcoming_meetings.dart';
 import '../ai/meeting_brief.dart';
 import '../audio/voice_player.dart';
+import '../audio/dictation.dart';
+import '../audio/linux_voice_recorder.dart';
+import '../audio/voice_recorder.dart';
 import '../audio/voice_recording_controller.dart';
+import '../speech/cloud_transcriber.dart';
 import '../billing/note_limit.dart';
 import '../calc/engine.dart' show LineResult;
 import '../crdt/text_diff.dart';
@@ -875,6 +879,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     if (widget.calendarTimes == null) {
       (_calendarTimes as KeptCalendarTimes).dispose();
     }
+    _dictation?.dispose();
     _taskNotePanel.dispose();
     _recapFolds.dispose();
     _pageSteps.dispose();
@@ -1882,6 +1887,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                 onSignIn: _kapySignIn,
                 onUpgrade: _kapyUpgrade,
                 recents: RecentLanguages(widget.store),
+                dictation: _dictation,
               ),
       ),
     );
@@ -4523,6 +4529,46 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// Kapy AI, only where the build carries it.
   KapyAi? get _kapyAi => kapyAiAvailable ? widget.kapyAi : null;
 
+  /// The mic in every Kapy AI composer (KAP-924): the voice-note recorder
+  /// and speech to text, with the cloud only where cloud transcription is
+  /// already on.
+  late final DictationController? _dictation = _kapyAi == null
+      ? null
+      : DictationController(
+          recorder: () =>
+              AppPlatform.isLinux ? LinuxVoiceRecorder() : VoiceRecorder(),
+          live: widget.liveTranslation?.engine,
+          language: () =>
+              widget.liveTranslation?.from ??
+              widget.voicePrefs?.language ??
+              WidgetsBinding.instance.platformDispatcher.locale.languageCode
+                  .toLowerCase(),
+          device: widget.deviceTranscriber,
+          cloud: CloudTranscriber(() => widget.account?.speech),
+          cloudAllowed: _cloudDictation,
+          cloudLanguage: () => widget.voicePrefs?.language,
+          recordingOn: () => widget.recording?.isRecording ?? false,
+          models: widget.localModels,
+          prefs: widget.voicePrefs,
+        );
+
+  /// Whether dictation may use the cloud: only for a person who has cloud
+  /// transcription on, as Settings › Voice notes says it, signed in, under
+  /// the consent they already gave. Dictation never asks for it.
+  Future<bool> _cloudDictation() async {
+    final speech = widget.account?.speech;
+    if (speech == null) return false;
+    final engine =
+        widget.cloudAccess?.transcription.engine ??
+        widget.voicePrefs?.transcriptEngine;
+    if (engine != TranscriptEngine.cloud) return false;
+    try {
+      return (await speech.consent()).isAccepted;
+    } catch (_) {
+      return false;
+    }
+  }
+
   /// Where Kapy AI's actions reach this page.
   late final KapyHost _kapyHost = _HomeKapyHost(this);
 
@@ -4834,6 +4880,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         onClose: onClose,
         now: widget.notes.now,
         mentionPlace: _kapyMentionPlace,
+        dictation: _dictation,
       ),
     );
   }
@@ -8341,6 +8388,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     onOpenChat: () => _openKapyAi(aboutNote: false),
     onManageAccounts: () => _manageKapyAccounts(ai),
     account: _phoneAccount(),
+    dictation: _dictation,
     onNewChat: _windowLayout == WindowLayout.regular
         ? () {
             ai.newChat();

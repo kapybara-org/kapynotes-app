@@ -12,7 +12,7 @@ import '../../core/toast.dart';
 import '../../images/image_ingest.dart';
 import '../../images/image_picker.dart';
 import '../../sync/account.dart';
-import '../../sync/auth_api.dart' show SignOutElsewhere;
+import '../../sync/auth_api.dart' show SignInProvider, SignOutElsewhere;
 import '../../sync/device_name.dart';
 import '../../sync/key_bundle.dart';
 import '../../sync/link_api.dart' show cleanLinkName;
@@ -25,6 +25,7 @@ import '../profile_avatar.dart';
 import '../settings_rows.dart';
 import '../spaces_rail.dart' show SignedOutFace;
 import 'encryption_pane.dart';
+import 'provider_buttons.dart';
 import 'recovery_key_dialog.dart';
 
 /// Everything about the account, in one settings pane.
@@ -428,6 +429,20 @@ class _SignInFormState extends State<_SignInForm> {
   String? _note;
 
   @override
+  void initState() {
+    super.initState();
+    unawaited(widget.account.loadSignInProviders());
+  }
+
+  @override
+  void didUpdateWidget(_SignInForm old) {
+    super.didUpdateWidget(old);
+    if (old.account != widget.account) {
+      unawaited(widget.account.loadSignInProviders());
+    }
+  }
+
+  @override
   void dispose() {
     _email.dispose();
     _code.dispose();
@@ -448,7 +463,11 @@ class _SignInFormState extends State<_SignInForm> {
     try {
       await action();
       final error = widget.account.lastError;
-      if (error == null) {
+      // Signed in, but Google or Apple couldn't be added after the code.
+      final notice = widget.account.takeSignInNotice();
+      if (error == null && notice != null) {
+        progress.error(notice, long: true);
+      } else if (error == null) {
         progress.success(done);
       } else {
         progress.error(failed);
@@ -460,11 +479,31 @@ class _SignInFormState extends State<_SignInForm> {
     }
   }
 
-  void _goTo(_SignInStep step, {String? note}) => setState(() {
-    _step = step;
-    _note = note;
-    _code.clear();
-  });
+  void _goTo(_SignInStep step, {String? note}) {
+    // Leaving the code a Google or Apple sign-in asked for lets it go.
+    if (step != _SignInStep.code) widget.account.dropProviderConfirm();
+    setState(() {
+      _step = step;
+      _note = note;
+      _code.clear();
+    });
+  }
+
+  /// Google's or Apple's own sign-in, then the server. Closing their page
+  /// leaves the form as it was; an address with an account already goes on
+  /// to the emailed code.
+  Future<void> _signInWith(SignInProvider provider) async {
+    final outcome = await widget.account.signInWith(provider);
+    if (!mounted || outcome != ProviderSignIn.confirmEmail) return;
+    final confirm = widget.account.providerConfirm;
+    if (confirm == null) return;
+    _email.text = confirm.email;
+    setState(() {
+      _step = _SignInStep.code;
+      _note = null;
+      _code.clear();
+    });
+  }
 
   Future<void> _sendSignInCode() => _run(
     () async {
@@ -512,6 +551,11 @@ class _SignInFormState extends State<_SignInForm> {
     final resetting =
         _step == _SignInStep.resetRequest || _step == _SignInStep.resetCode;
     final fields = _fields();
+    final confirm = widget.account.providerConfirm;
+    final providers =
+        _step == _SignInStep.password || _step == _SignInStep.email
+        ? widget.account.signInProviders
+        : const <SignInProvider>[];
     // Saved only on a sign-in that worked: leaving the form offers nothing.
     return AutofillGroup(
       onDisposeAction: AutofillContextAction.cancel,
@@ -519,6 +563,10 @@ class _SignInFormState extends State<_SignInForm> {
         mark: const SignedOutFace(extent: 72),
         title: resetting ? 'Reset your password' : "You're not signed in",
         blurb: switch (_step) {
+          _SignInStep.code when confirm != null =>
+            'This email already has a Kapy Notes account. Enter the code we '
+                'sent to ${confirm.email} to add ${confirm.provider.label} to '
+                'it.',
           _SignInStep.code =>
             'Enter the 6-digit code sent to $_address. It expires in 10 minutes.',
           _SignInStep.resetCode =>
@@ -534,6 +582,16 @@ class _SignInFormState extends State<_SignInForm> {
                           'every device, encrypted.'),
         },
         body: [
+          if (providers.isNotEmpty) ...[
+            ProviderButtons(
+              providers: providers,
+              phone: !AppPlatform.hasPointer,
+              onPressed: _busy
+                  ? null
+                  : (provider) => unawaited(_signInWith(provider)),
+            ),
+            OrDivider(phone: !AppPlatform.hasPointer),
+          ],
           for (final field in fields.take(fields.length - 1)) ...[
             field,
             const SizedBox(height: 8),
@@ -673,9 +731,10 @@ class _SignInFormState extends State<_SignInForm> {
         ?withDevice,
         _Way(
           'Use a one-time code instead',
-          subtitle:
-              'We email you a 6-digit code. New to Kapy Notes? Start '
-              'here.',
+          subtitle: widget.account.signInProviders.isEmpty
+              ? 'We email you a 6-digit code. New to Kapy Notes? Start here.'
+              : 'We email you a 6-digit code. New to Kapy Notes? Any of '
+                    'these makes an account.',
           onTap: go(_SignInStep.email),
         ),
         _Way('Forgot password?', onTap: go(_SignInStep.resetRequest)),

@@ -209,6 +209,10 @@ class UpdateChecker extends ChangeNotifier {
     if (_disposed || _cacheLoaded) return;
     _cacheLoaded = true;
     unawaited(_ensurePackageInfo());
+    // Nothing a store updates is checked here, and the Microsoft Store's
+    // copy shares its data folder with any setup.exe install beside it,
+    // whose findings name downloads this copy must never offer.
+    if (AppPlatform.isUpdatedByStore) return;
     final cached = _store.read<Map<String, Object?>>(_key);
     _available = AvailableUpdate.fromJson(cached?['available']);
     final checkedAt = cached?['checkedAt'];
@@ -263,7 +267,7 @@ class UpdateChecker extends ChangeNotifier {
     if (_disposed ||
         _checking ||
         !AppPlatform.isDesktop ||
-        AppPlatform.isFlatpak) {
+        AppPlatform.isUpdatedByStore) {
       return false;
     }
     _timer?.cancel();

@@ -995,9 +995,7 @@ class ImportBackupPreview extends StatelessWidget {
             padding: const EdgeInsets.only(top: 4),
             child: Text(
               problem,
-              style: _quiet(
-                context,
-              ).copyWith(color: Theme.of(context).colorScheme.error),
+              style: _quiet(context).copyWith(color: palette.dangerText),
             ),
           ),
       ],

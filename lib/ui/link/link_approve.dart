@@ -692,7 +692,7 @@ class _CodeCardState extends State<_CodeCard> with _Approving<_CodeCard> {
   Widget _typedCard(BuildContext context, String? error) {
     final p = context.palette;
     final checking = _read && view.phase == LinkPhase.working;
-    final danger = Theme.of(context).colorScheme.error;
+    final danger = p.dangerText;
     return DecoratedBox(
       key: const ValueKey('link-typed-card'),
       decoration: BoxDecoration(
@@ -1244,9 +1244,7 @@ class _LinkScanPageState extends State<LinkScanPage>
                       size: 13,
                       line: 17,
                       weight: AppWeight.regular,
-                      color: error != null
-                          ? Theme.of(context).colorScheme.error
-                          : p.textSecondary,
+                      color: error != null ? p.dangerText : p.textSecondary,
                     ),
                   ),
               ],

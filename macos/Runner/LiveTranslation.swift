@@ -170,11 +170,11 @@ private final class Events: NSObject, FlutterStreamHandler {
 
     /// What a pair of ISO-639-1 codes comes to here: the locale the
     /// transcriber hears in, and the two languages the translator knows them
-    /// by.
+    /// by. Without a language to translate into, as dictation asks, only
+    /// the locale: the words are heard and nothing is translated.
     struct Pair {
       let locale: Locale
-      let source: Locale.Language
-      let target: Locale.Language
+      let languages: Languages?
     }
 
     struct Languages {
@@ -193,13 +193,14 @@ private final class Events: NSObject, FlutterStreamHandler {
     }
 
     static func pair(_ from: String?, _ to: String?) async -> Pair? {
-      guard
-        SpeechTranscriber.isAvailable,
-        let languages = await translation(from, to),
-        let from,
-        let locale = await speechLocale(for: from)
-      else { return nil }
-      return Pair(locale: locale, source: languages.source, target: languages.target)
+      guard SpeechTranscriber.isAvailable, let from else { return nil }
+      var languages: Languages?
+      if to != nil {
+        guard let found = await translation(from, to) else { return nil }
+        languages = found
+      }
+      guard let locale = await speechLocale(for: from) else { return nil }
+      return Pair(locale: locale, languages: languages)
     }
 
     /// The translator's own languages for the two codes. The framework
@@ -278,11 +279,16 @@ private final class Events: NSObject, FlutterStreamHandler {
 
     static func pairStatus(_ from: String?, _ to: String?) async -> [String: Any] {
       guard let pair = await pair(from, to) else { return ["status": "unsupported"] }
-      let translation = await LanguageAvailability().status(from: pair.source, to: pair.target)
-      if translation == .unsupported { return ["status": "unsupported"] }
+      var translated = true
+      if let languages = pair.languages {
+        let translation = await LanguageAvailability().status(
+          from: languages.source, to: languages.target)
+        if translation == .unsupported { return ["status": "unsupported"] }
+        translated = translation == .installed
+      }
       let speech = await AssetInventory.status(forModules: [transcriber(for: pair.locale)])
       if speech == .unsupported { return ["status": "unsupported"] }
-      let installed = speech == .installed && translation == .installed
+      let installed = speech == .installed && translated
       return ["status": installed ? "installed" : "downloadable"]
     }
 
@@ -298,9 +304,12 @@ private final class Events: NSObject, FlutterStreamHandler {
     /// comes from `translationTask`, so a 1-point view carries it for as
     /// long as it is up.
     static func prepare(_ from: String?, _ to: String?) async -> String {
-      guard let pair = await pair(from, to) else { return "unsupported" }
+      guard let pair = await pair(from, to), let languages = pair.languages else {
+        return "unsupported"
+      }
       let availability = LanguageAvailability()
-      guard await availability.status(from: pair.source, to: pair.target) != .unsupported else {
+      guard await availability.status(from: languages.source, to: languages.target) != .unsupported
+      else {
         return "unsupported"
       }
       guard await microphoneAllowed(asking: true) else { return "denied" }
@@ -322,21 +331,24 @@ private final class Events: NSObject, FlutterStreamHandler {
       // a cap on them, and missing one costs a download some day, not this.
       _ = try? await AssetInventory.reserve(locale: pair.locale)
 
-      if await availability.status(from: pair.source, to: pair.target) != .installed {
-        guard await TranslationPrompt.show(source: pair.source, target: pair.target) else {
+      if await availability.status(from: languages.source, to: languages.target) != .installed {
+        guard await TranslationPrompt.show(source: languages.source, target: languages.target)
+        else {
           return "declined"
         }
         // The prompt returns once the person agrees, and the download may
         // still be running, so this waits for it, up to five minutes.
         var waited = 0
-        while await availability.status(from: pair.source, to: pair.target) == .supported,
+        while await availability.status(from: languages.source, to: languages.target)
+          == .supported,
           waited < 300
         {
           try? await Task.sleep(for: .seconds(1))
           waited += 1
         }
       }
-      return await availability.status(from: pair.source, to: pair.target) == .installed
+      return await availability.status(from: languages.source, to: languages.target)
+        == .installed
         ? "ready" : "declined"
     }
 
@@ -372,16 +384,22 @@ private final class Events: NSObject, FlutterStreamHandler {
         details: nil)
       guard let pair = await pair(from, to) else { return unavailable }
       let transcriber = transcriber(for: pair.locale)
+      guard await AssetInventory.status(forModules: [transcriber]) == .installed else {
+        return unavailable
+      }
+      var translator: TranslationSession?
+      if let languages = pair.languages {
+        guard
+          await LanguageAvailability().status(from: languages.source, to: languages.target)
+            == .installed
+        else { return unavailable }
+        translator = TranslationSession(installedSource: languages.source, target: languages.target)
+      }
       guard
-        await AssetInventory.status(forModules: [transcriber]) == .installed,
-        await LanguageAvailability().status(from: pair.source, to: pair.target) == .installed,
         let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [transcriber])
       else { return unavailable }
 
-      let started = Session(
-        transcriber: transcriber,
-        translator: TranslationSession(installedSource: pair.source, target: pair.target),
-        format: format)
+      let started = Session(transcriber: transcriber, translator: translator, format: format)
       do {
         try await started.begin()
       } catch {
@@ -435,7 +453,8 @@ private final class Events: NSObject, FlutterStreamHandler {
   private final class Session {
     private let transcriber: SpeechTranscriber
     private let analyzer: SpeechAnalyzer
-    private let translator: TranslationSession
+    /// Nil while only hearing, for dictation.
+    private let translator: TranslationSession?
     /// What the analyser wants, from `bestAvailableAudioFormat`. The
     /// microphone's own format is converted to it in the tap.
     private let format: AVAudioFormat
@@ -460,7 +479,7 @@ private final class Events: NSObject, FlutterStreamHandler {
     /// The phrase still being heard, and its latest words.
     private var open: (id: Int, heard: String)?
 
-    init(transcriber: SpeechTranscriber, translator: TranslationSession, format: AVAudioFormat) {
+    init(transcriber: SpeechTranscriber, translator: TranslationSession?, format: AVAudioFormat) {
       self.transcriber = transcriber
       self.translator = translator
       self.format = format
@@ -562,6 +581,7 @@ private final class Events: NSObject, FlutterStreamHandler {
     private func close(_ id: Int, heard: String) {
       open = nil
       send(["id": id, "heard": heard, "final": true])
+      guard let translator else { return }
       let previous = translating
       translating = Task {
         await previous?.value

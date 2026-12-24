@@ -18,7 +18,9 @@ import '../../data/note_days.dart';
 import '../../data/notes_store.dart';
 import '../../data/onboarding.dart';
 import '../../data/tags.dart';
-import '../../sync/account.dart' show Account, AccountState;
+import '../../sync/account.dart' show Account, AccountState, ProviderSignIn;
+import '../../sync/auth_api.dart' show SignInProvider;
+import '../account/provider_buttons.dart';
 import '../kapy_ai/kapy_ai_parts.dart' show kapyDeviceWord;
 import '../safety_dialogs.dart' show unawaitedLaunch;
 import '../settings_rows.dart' show SettingsSwitch;
@@ -284,6 +286,7 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
         !_offerSignIn &&
         _seen != AccountState.needsProfile;
     _account?.addListener(_onAccount);
+    if (_offerSignIn) unawaited(_account?.loadSignInProviders());
     _billing?.addListener(_refresh);
     widget.kapyAi?.addListener(_refresh);
   }
@@ -397,8 +400,14 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
 
   bool get _canLink => _account?.links != null;
 
+  /// Google and Apple, where the server takes them and this build can run
+  /// them.
+  List<SignInProvider> get _providers => _account?.signInProviders ?? const [];
+
   void _haveAccount() {
-    if (_canLink) return setState(() => _way = _Way.choice);
+    if (_canLink || _providers.isNotEmpty) {
+      return setState(() => _way = _Way.choice);
+    }
     _toAccount = true;
     _go(OnboardingStep.account, forward: true);
   }
@@ -415,6 +424,54 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
       _toAccount = true;
     });
     _go(OnboardingStep.account, forward: true);
+  }
+
+  /// Google or Apple, from the choice or above the email form. Signed in,
+  /// the steps go on as after an emailed code; an address that already has
+  /// an account goes to the code the server emailed; closing their page
+  /// leaves everything as it was.
+  Future<void> _withProvider(SignInProvider provider) async {
+    final account = _account!;
+    final fromChoice = _way == _Way.choice;
+    setState(() => _busy = true);
+    final ProviderSignIn outcome;
+    try {
+      outcome = await account.signInWith(provider);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+    if (!mounted) return;
+    switch (outcome) {
+      case ProviderSignIn.signedIn when fromChoice:
+        setState(() {
+          _way = null;
+          _toAccount = true;
+          _step = OnboardingStep.account;
+        });
+        _next();
+      case ProviderSignIn.signedIn:
+        // _onAccount has gone on already.
+        break;
+      case ProviderSignIn.confirmEmail:
+        final confirm = account.providerConfirm;
+        if (confirm == null) return;
+        _email.text = confirm.email;
+        setState(() {
+          _signIn = _SignIn.code;
+          _code.clear();
+          if (fromChoice) {
+            _way = null;
+            _emailFromChoice = true;
+            _toAccount = true;
+          }
+        });
+        if (fromChoice) _go(OnboardingStep.account, forward: true);
+      case ProviderSignIn.failed when fromChoice:
+        final error = account.lastError;
+        if (error != null) Toast.show(context, error, isError: true);
+      case ProviderSignIn.failed || ProviderSignIn.cancelled:
+        break;
+    }
   }
 
   /// Continue on All set: on to what's left, or into the app.
@@ -890,6 +947,11 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
       ),
       _SignIn.code => ('Send another', _sendCode),
     };
+    final confirm = _account?.providerConfirm;
+    // Reached by choosing email, the form is the email form alone.
+    final providers = _signIn == _SignIn.code || _emailFromChoice
+        ? const <SignInProvider>[]
+        : _providers;
     return SizedBox(
       width: phone ? double.infinity : 320,
       // Saved only on a sign-in that worked: leaving the form offers nothing.
@@ -898,11 +960,25 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            if (providers.isNotEmpty) ...[
+              ProviderButtons(
+                providers: providers,
+                phone: phone,
+                onPressed: _busy
+                    ? null
+                    : (provider) => unawaited(_withProvider(provider)),
+              ),
+              OrDivider(phone: phone),
+            ],
             if (_signIn == _SignIn.code)
               Padding(
                 padding: const EdgeInsets.only(bottom: 10),
                 child: Text(
-                  'Enter the 6-digit code sent to ${_email.text.trim()}.',
+                  confirm != null
+                      ? 'This email already has a Kapy Notes account. Enter '
+                            'the code we sent to ${confirm.email} to add '
+                            '${confirm.provider.label} to it.'
+                      : 'Enter the 6-digit code sent to ${_email.text.trim()}.',
                   textAlign: TextAlign.center,
                   style: chromeStyle(
                     size: phone ? 14 : 12,
@@ -963,10 +1039,14 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
     );
   }
 
-  void _moveSignIn(_SignIn to) => setState(() {
-    _signIn = to;
-    _code.clear();
-  });
+  void _moveSignIn(_SignIn to) {
+    // Leaving the code a Google or Apple sign-in asked for lets it go.
+    if (to != _SignIn.code) _account?.dropProviderConfirm();
+    setState(() {
+      _signIn = to;
+      _code.clear();
+    });
+  }
 
   Future<void> _busyWith(Future<void> Function() action) async {
     setState(() => _busy = true);
@@ -989,9 +1069,14 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
     final email = _email.text.trim();
     unawaited(switch (_signIn) {
       _SignIn.email => _sendCode(),
-      _SignIn.code => _busyWith(
-        () => account.signInWithCode(email: email, code: _code.text.trim()),
-      ),
+      _SignIn.code => _busyWith(() async {
+        await account.signInWithCode(email: email, code: _code.text.trim());
+        // Signed in, but Google or Apple couldn't be added after the code.
+        final notice = account.takeSignInNotice();
+        if (notice != null && mounted) {
+          Toast.show(context, notice, isError: true, long: true);
+        }
+      }),
       _SignIn.password => _busyWith(() async {
         await account.signIn(email: email, password: _password.text);
         // Offers to save the password, or to update a saved one.
@@ -1234,24 +1319,63 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
       textAlign: window ? TextAlign.center : TextAlign.start,
       style: linkTitleStyle(p),
     );
-    final cards = [
-      _WayCard(
-        key: const ValueKey('sign-in-with-device'),
-        icon: KapyIcons.linkDeviceOutlined,
-        title: 'With your other device',
-        line: 'The computer or phone you use Kapy Notes on',
-        phone: !window,
-        onTap: _withDevice,
-      ),
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final iconSize = window ? 20.0 : 22.0;
+    Widget glyph(KapyIconData icon) =>
+        KapyIcon(icon, size: iconSize, color: p.textSecondary);
+    // The ways that were here first, then Google and Apple side by side at
+    // the same size.
+    final ways = [
+      if (_canLink)
+        _WayCard(
+          key: const ValueKey('sign-in-with-device'),
+          icon: glyph(KapyIcons.linkDeviceOutlined),
+          title: 'With your other device',
+          line: 'The computer or phone you use Kapy Notes on',
+          phone: !window,
+          onTap: _busy ? null : _withDevice,
+        ),
       _WayCard(
         key: const ValueKey('sign-in-with-email'),
-        icon: KapyIcons.mailOutlined,
+        icon: glyph(KapyIcons.mailOutlined),
         title: 'With your email',
         line: 'We’ll email you a code',
         phone: !window,
-        onTap: _withEmail,
+        onTap: _busy ? null : _withEmail,
       ),
     ];
+    final providers = [
+      for (final provider in _providers)
+        _WayCard(
+          key: ValueKey('sign-in-with-${provider.name}'),
+          icon: _ProviderGlyph(
+            provider,
+            size: iconSize,
+            color: provider == SignInProvider.apple
+                ? (dark ? const Color(0xFFFFFFFF) : const Color(0xFF000000))
+                : null,
+          ),
+          title: 'Continue with ${provider.label}',
+          line: provider == SignInProvider.apple
+              ? 'Use your Apple Account'
+              : 'Use your Google Account',
+          phone: !window,
+          onTap: _busy ? null : () => unawaited(_withProvider(provider)),
+        ),
+    ];
+    Widget row(List<Widget> cards) => cards.length == 1
+        ? cards.single
+        : IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (final card in cards) ...[
+                  if (card != cards.first) const SizedBox(width: 10),
+                  Expanded(child: card),
+                ],
+              ],
+            ),
+          );
     if (window) {
       return OnboardingWindow(
         visual: const FittedBox(
@@ -1275,16 +1399,11 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
                     children: [
                       title,
                       const SizedBox(height: 24),
-                      IntrinsicHeight(
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            Expanded(child: cards[0]),
-                            const SizedBox(width: 10),
-                            Expanded(child: cards[1]),
-                          ],
-                        ),
-                      ),
+                      row(ways),
+                      if (providers.isNotEmpty) ...[
+                        const SizedBox(height: 10),
+                        row(providers),
+                      ],
                     ],
                   ),
                 ),
@@ -1307,9 +1426,10 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
             const SizedBox(height: 28),
             Padding(padding: const EdgeInsets.only(left: 4), child: title),
             const SizedBox(height: 20),
-            cards[0],
-            const SizedBox(height: 12),
-            cards[1],
+            for (final card in [...ways, ...providers]) ...[
+              if (card != ways.first) const SizedBox(height: 12),
+              card,
+            ],
           ],
         ),
       ),
@@ -1572,7 +1692,32 @@ class _PlanCard extends StatelessWidget {
   }
 }
 
-/// One way to sign in: a grey line icon, a title and one short line.
+/// Google's or Apple's mark in a card's icon slot, at a grey icon's size.
+class _ProviderGlyph extends StatelessWidget {
+  const _ProviderGlyph(this.provider, {required this.size, this.color});
+
+  final SignInProvider provider;
+  final double size;
+  final Color? color;
+
+  @override
+  Widget build(BuildContext context) {
+    // Apple's file holds the logo with Apple's padding around it, the logo
+    // 19 of its 44 points tall: drawn so the logo is an icon's height.
+    final file = provider == SignInProvider.apple ? size * 44 / 19 : size;
+    return SizedBox.square(
+      dimension: size,
+      child: OverflowBox(
+        maxWidth: file,
+        maxHeight: file,
+        child: ProviderMark(provider, size: file, color: color),
+      ),
+    );
+  }
+}
+
+/// One way to sign in: a grey line icon (or Google's or Apple's mark), a
+/// title and one short line.
 class _WayCard extends StatelessWidget {
   const _WayCard({
     super.key,
@@ -1583,11 +1728,11 @@ class _WayCard extends StatelessWidget {
     required this.onTap,
   });
 
-  final KapyIconData icon;
+  final Widget icon;
   final String title;
   final String line;
   final bool phone;
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -1607,7 +1752,7 @@ class _WayCard extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              KapyIcon(icon, size: phone ? 22 : 20, color: p.textSecondary),
+              icon,
               SizedBox(height: phone ? 12 : 10),
               Text(
                 title,

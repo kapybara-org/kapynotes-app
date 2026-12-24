@@ -163,7 +163,7 @@ extension _ShortcutsSection on _SettingsDialogState {
         SettingsNote(
           error,
           key: const ValueKey('shortcut-error'),
-          color: Theme.of(context).colorScheme.error,
+          color: context.palette.dangerText,
         ),
       if (groups.isNotEmpty)
         const SettingsNote(

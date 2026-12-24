@@ -928,8 +928,21 @@ void main() {
               expect(fill(tester, 'Export'), palette.controlBackground);
               expect(fill(tester, 'Remove'), palette.controlBackground);
               // Live red words read at AA on the fill wherever a row sits,
-              // further with more contrast, and stay red (KAP-921).
+              // further with more contrast, and stay red (KAP-921): the
+              // palette's red words (KAP-923), under a wash of the danger
+              // red itself, which themes_test pins them against.
               final red = label(tester, 'Remove');
+              expect(red, palette.dangerText);
+              final remove = tester.widget<TextButton>(
+                find.ancestor(
+                  of: find.text('Remove'),
+                  matching: find.byType(TextButton),
+                ),
+              );
+              expect(
+                remove.style!.overlayColor!.resolve({WidgetState.pressed}),
+                danger.withAlpha(0x1A),
+              );
               for (final ground in [
                 palette.cardBackground,
                 palette.sidebarBackground,

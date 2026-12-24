@@ -94,15 +94,16 @@ dart_size_flags() {
   echo "--obfuscate --split-debug-info=$SYMBOLS/$target --dart-define=KAPYNOTES_KAPY_AI=true$(calendar_defines "$target")"
 }
 
-# The calendar's sign-in client IDs, from the environment, where CI puts the
-# repository secrets of the same names (lib/calendar/calendar_oauth.dart).
-# Each platform gets only the ones it signs in with: Android reads Google
+# The sign-in and calendar client IDs, from the environment, where CI puts the
+# repository secrets of the same names (lib/sync/sign_in/google_sign_in.dart,
+# lib/calendar/calendar_oauth.dart). Each platform gets only the ones it signs
+# in with: Android signs in to Google through the web client, and reads Google
 # calendars through the phone's own calendar. One left unset, as in a local
 # build, leaves that provider off.
 calendar_names() {
   case "$1" in
     ios) echo KAPYNOTES_GOOGLE_IOS_CLIENT_ID KAPYNOTES_MICROSOFT_CLIENT_ID ;;
-    android) echo KAPYNOTES_MICROSOFT_CLIENT_ID ;;
+    android) echo KAPYNOTES_GOOGLE_WEB_CLIENT_ID KAPYNOTES_MICROSOFT_CLIENT_ID ;;
     *) echo KAPYNOTES_GOOGLE_CLIENT_ID KAPYNOTES_GOOGLE_CLIENT_SECRET KAPYNOTES_MICROSOFT_CLIENT_ID ;;
   esac
 }
@@ -118,7 +119,8 @@ calendar_defines() {
 # characters client IDs use would break the build or the flag after it. Checked
 # here, outside the subshell the defines are read in, so it stops the script.
 for name in KAPYNOTES_GOOGLE_CLIENT_ID KAPYNOTES_GOOGLE_CLIENT_SECRET \
-  KAPYNOTES_GOOGLE_IOS_CLIENT_ID KAPYNOTES_MICROSOFT_CLIENT_ID; do
+  KAPYNOTES_GOOGLE_IOS_CLIENT_ID KAPYNOTES_GOOGLE_WEB_CLIENT_ID \
+  KAPYNOTES_MICROSOFT_CLIENT_ID; do
   if [[ -n "${!name:-}" && ! "${!name}" =~ ^[A-Za-z0-9._-]+$ ]]; then
     echo "error: $name holds characters a client ID never has" >&2
     exit 1
