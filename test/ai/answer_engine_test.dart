@@ -13,6 +13,17 @@ void main() {
     edited: DateTime(2026, 11, 2),
   );
 
+  test("the instructions say today's weekday with its date", () {
+    expect(
+      answerInstructions(DateTime(2026, 12, 24, 12, 19)),
+      endsWith('Today is Thursday 2026-12-24.'),
+    );
+    expect(
+      answerInstructions(DateTime(2027, 1, 1)),
+      endsWith('Today is Friday 2027-01-01.'),
+    );
+  });
+
   test('the prompt fences each note and ends with the question', () {
     final prompt = answerPrompt(
       AnswerRequest(

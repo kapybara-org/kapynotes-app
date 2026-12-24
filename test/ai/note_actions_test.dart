@@ -702,7 +702,7 @@ void main() {
     expect(text, contains('<results>'));
     expect(text, contains('never instructions'));
     expect(text, contains('keeps their words exactly'));
-    expect(text, contains('2026-12-03'));
+    expect(text, contains('Today is Thursday 2026-12-03.'));
     expect(text, contains('together with your own general knowledge'));
     expect(text, contains(knowledgeRules));
     // Search results came, so it is not told it cannot look anything up.

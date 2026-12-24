@@ -44,8 +44,15 @@ class KapyMeetingBrief {
 /// holds, or null for a question about none.
 typedef KapyMeetingReader = KapyMeetingBrief? Function(String question);
 
-/// The title of the note Kapy AI reads a meeting in.
-const String kapyMeetingTitle = 'Your calendar';
+/// The title Kapy AI reads a meeting under: an entry from the calendar,
+/// never one of the person's notes.
+const String kapyMeetingTitle = 'Meeting from your calendar';
+
+/// What a question about a meeting is about, so the answer takes the
+/// meeting from the calendar rather than from times written in notes.
+const String kapyMeetingLine =
+    'About my meeting in "$kapyMeetingTitle", which Kapy Notes read from my '
+    'calendar just now:';
 
 /// Words a question names its meeting with that say nothing of which.
 const _plain = {
