@@ -260,6 +260,37 @@ void main() {
       expect(prefs.alwaysOnTop, isTrue);
       expect(mark, findsOneWidget);
       expect(toast, findsNothing);
+
+      // Nor does any other preference changing while it stays on.
+      prefs.toggleSidebar();
+      await tester.pumpAndSettle();
+      prefs.toggleSidebar();
+      await tester.pumpAndSettle();
+      expect(prefs.alwaysOnTop, isTrue);
+      expect(toast, findsNothing);
+    },
+    variant: TargetPlatformVariant.desktop(),
+  );
+
+  testWidgets(
+    "More's line stays quiet only for itself: its keys speak straight after",
+    (tester) async {
+      notes.create(body: 'alpha');
+      await pump(tester);
+      await tester.tap(find.widgetWithText(NoteRow, 'alpha'));
+      await tester.pumpAndSettle();
+      for (var i = 0; i < 2; i++) {
+        await tester.tap(find.byKey(const ValueKey('page-more')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('page-more-on-top')));
+        await tester.pumpAndSettle();
+      }
+      expect(prefs.alwaysOnTop, isFalse);
+      expect(toast, findsNothing);
+
+      await press(tester, keys());
+      expect(prefs.alwaysOnTop, isTrue);
+      expect(toast, findsOneWidget);
     },
     variant: TargetPlatformVariant.desktop(),
   );
