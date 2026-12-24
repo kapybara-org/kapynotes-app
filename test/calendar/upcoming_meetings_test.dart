@@ -11,7 +11,7 @@ import 'package:kapy_notes/notify/reminder.dart';
 
 import 'calendar_fakes.dart';
 
-/// The meeting-start reminder's reads: the next day's timed meetings on the
+/// The meeting reminder's reads: the next day's timed meetings on the
 /// calendars the person shows, only while the switch is on, and nothing of
 /// them kept.
 void main() {
@@ -290,5 +290,63 @@ void main() {
         source.dispose();
       });
     });
+
+    test(
+      'a meeting moved earlier after the last read is a new one, and '
+      'reminds when found late; one left where it was is not shown again',
+      () {
+        fakeAsync((async) {
+          var clock = today.add(const Duration(hours: 8, minutes: 40));
+          final source = make()
+            ..prefs.meetingReminders = true
+            ..prefs.meetingLead = const Duration(minutes: 10);
+          MeetingReminders run() => MeetingReminders(
+            source: CalendarMeetings(source),
+            isOn: () => source.prefs.meetingReminders,
+            lead: () => source.prefs.meetingLead,
+            switchChanges: source.prefs,
+            lastRead: () => source.prefs.meetingsRead,
+            onRead: source.prefs.markMeetingsRead,
+            now: () => clock,
+          );
+          final work = google.byCalendar['sam@rivera.studio']!;
+          google.byCalendar['sam@rivera.studio'] = [
+            event(workCal, 'moved', today.add(const Duration(hours: 15))),
+            event(
+              workCal,
+              'stays',
+              today.add(const Duration(hours: 10, minutes: 30)),
+            ),
+          ];
+          final earlier = run()..start();
+          async.flushMicrotasks();
+          expect(source.prefs.meetingsRead?.reminded, hasLength(3));
+          earlier.dispose();
+
+          google.byCalendar['sam@rivera.studio'] = [
+            event(
+              workCal,
+              'moved',
+              today.add(const Duration(hours: 10, minutes: 30)),
+            ),
+            event(
+              workCal,
+              'stays',
+              today.add(const Duration(hours: 10, minutes: 30)),
+            ),
+          ];
+          clock = today.add(const Duration(hours: 10, minutes: 25));
+          final later = run()..start();
+          async.flushMicrotasks();
+          expect(
+            [for (final r in later.reminders) (r.title, r.body, r.immediate)],
+            [('Event moved', 'Starts in 5 minutes', true)],
+          );
+          later.dispose();
+          google.byCalendar['sam@rivera.studio'] = work;
+          source.dispose();
+        });
+      },
+    );
   });
 }
