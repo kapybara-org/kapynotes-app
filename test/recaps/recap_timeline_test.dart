@@ -878,6 +878,54 @@ void main() {
       expect(rows.whereType<RecapDayRow>().length, 14);
     });
 
+    test('a month without notes before this week is passed over, not '
+        'shown empty', () {
+      notesBack('2026-11-19', 1);
+      notesBack('2026-09-20', 10);
+      notesBack('2026-07-20', 10);
+      for (final todayApart in [false, true]) {
+        final lay = _lay(kept(now).rows(RecapFolds(), todayApart: todayApart));
+        expect(lay.where((line) => line.startsWith('earlier month')), [
+          'earlier month 2026-09-01',
+          'earlier month 2026-07-01',
+        ]);
+        expect(lay.where((line) => line.startsWith('day')).length, 21);
+      }
+    });
+
+    for (final (before, shows) in [
+      (9, ['earlier month 2026-12-01']),
+      (5, ['earlier month 2026-12-01', 'earlier month 2026-11-01']),
+    ]) {
+      test('a week reaching back into last month counts its days there once, '
+          'with $before more days of notes in December', () {
+        notesBack('2027-01-02', 6);
+        notesBack('2026-12-0$before', before);
+        notesBack('2026-11-20', 11);
+        for (final todayApart in [false, true]) {
+          final lay = _lay(
+            kept(
+              '2027-01-02T06:00:00Z',
+            ).rows(RecapFolds(), todayApart: todayApart),
+          );
+          expect(lay.where((line) => line.startsWith('earlier month')), shows);
+        }
+      });
+    }
+
+    test('a year whose every month shows its days has no card', () {
+      notesBack('2027-01-02', 14, every: 5);
+      for (final todayApart in [false, true]) {
+        final lay = _lay(
+          kept(
+            '2027-01-02T06:00:00Z',
+          ).rows(RecapFolds(), todayApart: todayApart),
+        );
+        expect(lay, isNot(contains('earlier years')));
+        expect(lay.where((line) => line.startsWith('day')).length, 14);
+      }
+    });
+
     test('an empty library has no rows', () {
       expect(kept(now).rows(RecapFolds()), isEmpty);
       expect(kept(now).rows(RecapFolds(), todayApart: true), isEmpty);
@@ -979,6 +1027,29 @@ void main() {
                 final groups = rows.whereType<RecapGroupRow>();
                 for (final group in groups) {
                   expect(months.contains(group.period), isFalse);
+                }
+                // No more months than it takes: without the oldest month
+                // shown before this one, fewer than 15 days would show.
+                final earlier = [
+                  for (final month in months)
+                    if (month.first.isBefore(made.month.first) &&
+                        month.first.isBefore(made.week.first))
+                      month,
+                ]..sort((a, b) => a.first.compareTo(b.first));
+                if (earlier.isNotEmpty) {
+                  final oldest = earlier.first;
+                  final days = rows.whereType<RecapDayRow>();
+                  expect(
+                    days
+                        .where(
+                          (row) =>
+                              !oldest.contains(row.day) ||
+                              !row.day.isBefore(made.week.first),
+                        )
+                        .length,
+                    lessThan(RecapTimeline.keptInView),
+                    reason: 'the oldest shown month is one too many',
+                  );
                 }
               }
             },
