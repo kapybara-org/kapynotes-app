@@ -529,14 +529,18 @@ void main() {
     );
 
     testWidgets(
-      'when the server cannot answer, the offer stands rather than waiting',
+      'with no answer at all from the server, not even from claiming earlier '
+      'purchases, the offer stands rather than waiting',
       (tester) async {
-        api.entitlementsFailure = StateError('offline');
+        api
+          ..entitlementsFailure = StateError('offline')
+          ..adoptFailure = StateError('offline');
         await pumpHost(tester, platform: TargetPlatform.iOS);
 
         await tester.tap(find.byKey(const ValueKey('pro-sign-in')));
         await tester.pumpAndSettle();
 
+        expect(billing.entitlements, isNull);
         expect(find.byKey(const ValueKey('pro-checking')), findsNothing);
         expect(find.text(r'$24.00'), findsOneWidget);
         expect(buyButton(tester).onPressed, isNotNull);
