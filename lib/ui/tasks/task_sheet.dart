@@ -639,7 +639,7 @@ class _TaskEditorState extends State<TaskEditor> {
   Widget _foot() {
     final phone = widget.phone;
     final actions = widget.actions;
-    final error = Theme.of(context).colorScheme.error;
+    final error = context.palette.dangerText;
     final remove = TextButton.icon(
       key: const ValueKey('task-remove'),
       onPressed: actions.onRemove,

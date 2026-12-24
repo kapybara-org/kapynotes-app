@@ -1256,7 +1256,7 @@ class _FolderNameFieldState extends State<_FolderNameField> {
                   child: Text(
                     folderRefusalText(refusal),
                     key: const ValueKey('folder-name-refused'),
-                    style: _chrome(12, 16, FontWeight.w400, error),
+                    style: _chrome(12, 16, FontWeight.w400, palette.dangerText),
                   ),
                 ),
             ],
@@ -2102,12 +2102,7 @@ class _FolderPickerState extends State<_FolderPicker> {
                 child: Text(
                   folderRefusalText(refusal),
                   key: const ValueKey('folder-picker-problem'),
-                  style: _chrome(
-                    12,
-                    16,
-                    FontWeight.w400,
-                    Theme.of(context).colorScheme.error,
-                  ),
+                  style: _chrome(12, 16, FontWeight.w400, palette.dangerText),
                 ),
               ),
           ],

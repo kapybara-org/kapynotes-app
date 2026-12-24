@@ -608,6 +608,7 @@ void main() {
       const online = ['plan-transcription-usage', 'plan-summary-usage'];
       for (final (query, targets) in [
         ('Passphrase', ['passphrase-row']),
+        ('Email code', ['email-code-row']),
         ('Recovery key', ['recovery-key-row']),
         ('Sign out other devices', ['sign-out-others-row']),
         (

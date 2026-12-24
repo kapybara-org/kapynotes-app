@@ -386,6 +386,58 @@ void main() {
       expect(line('1.1234567 kg'), '1.123457 kg', reason: 'six at most');
     });
 
+    // KAP-512: a conversion to a larger unit keeps the digits it was typed
+    // with, as a measurement keeps its written decimals.
+    test('keeps the digits a measurement was typed with in a larger unit', () {
+      expect(line('2.345 m to km'), '0.002345 km');
+      expect(line('2.345 metres in km'), '0.002345 km');
+      expect(line('2.345 g in kg'), '0.002345 kg');
+      expect(line('-2.345 m to km'), '-0.002345 km');
+      expect(line('1234 m to km'), '1.234 km');
+      expect(line('1234 s to h'), '0.3428 h');
+      expect(line('2.345 m to mi'), '0.001457 mi');
+      expect(doc('run = 2.345 m to km\nrun'), {
+        0: '0.002345 km',
+        1: '0.002345 km',
+      });
+      expect(doc('2.345 m to km\n1 km\ntotal')[2], '1.002345 km');
+    });
+
+    test('a conversion grows no digits that were not typed', () {
+      expect(line('1500 m to mi'), '0.932 mi', reason: 'zeros only place it');
+      expect(line('5 m to km'), '0.005 km');
+      expect(line('10 m / 3 to km'), '0.00333 km', reason: 'a quotient');
+      expect(line('2.345 km to m'), '2,345 m', reason: 'a smaller unit');
+      expect(line('20.5 degC to degF'), '68.9 °F');
+      expect(line('12.3456 m to km'), '0.012346 km', reason: 'six at most');
+      expect(line('9 km in miles'), '5.59 mi');
+      expect(line('1 / 3'), '0.333333');
+      expect(line('10 eur / 3'), '3.33 EUR');
+      expect(line('2.345 usd to inr'), '187.60 INR', reason: 'money keeps two');
+      expect(line('1234 inr to usd'), '15.43 USD', reason: 'money keeps two');
+    });
+
+    test('an m before in and a unit converts metres', () {
+      expect(line('2.345 m in km'), '0.002345 km');
+      expect(line('7 m in ft'), '22.97 ft');
+      expect(line('1500 m in mi'), '0.932 mi');
+      expect(line('5 sq m in sq ft'), '53.82 ft²');
+    });
+
+    test('a unit of several words reads as it did', () {
+      expect(line('6 ft 2 in'), '6.17 ft');
+      expect(line('6 ft 2 in in cm'), '187.96 cm');
+      expect(line('10 fl oz'), '10 floz');
+      expect(line('10 fl oz in ml'), '295.74 mL');
+      expect(line('5 min'), '5 min');
+      expect(line('5 min in s'), '300 s');
+      expect(line('5m'), '5 m');
+      expect(line('1 nautical mile in km'), '1.85 km');
+      // Square and cubic inches read as inches, on main as here.
+      expect(line('5 sq in'), '5 in');
+      expect(line('3 cu in'), '3 in');
+    });
+
     test(
       'totals and reads a measurement in the decimals it was written with',
       () {
@@ -2637,6 +2689,44 @@ void main() {
       expect(line('PEN 20m'), '20 m');
       expect(line('CUP 20m'), '20 m');
       expect(line('1,500m USD'), '1,500 m·USD');
+    });
+
+    // KAP-612: Rs before an amount is the rupee sign, as ₹ is.
+    test('Rs, Rs. or INR before an amount is rupees', () {
+      for (final amount in ['Rs 20', 'Rs. 20', 'rs 20', 'RS 20', 'Rs.20']) {
+        expect(line(amount), '20.00 INR', reason: amount);
+      }
+      expect(line('INR 20'), line('₹20'));
+      expect(line('₹20'), '20.00 INR');
+      expect(line('Rs 1,200.50'), '1,200.50 INR');
+      expect(line('Rs 2 lakh'), '200,000.00 INR');
+      expect(line('Rs 20 + 5'), '25.00 INR');
+      expect(line('Rs 20 in usd'), '0.25 USD');
+      expect(line('Lunch: Rs. 200'), '200.00 INR');
+      expect(doc('Rent: Rs 20000\nFood: Rs. 500\ntotal'), {
+        0: '20,000.00 INR',
+        1: '500.00 INR',
+        2: '20,500.00 INR',
+      });
+    });
+
+    test('a word that ends in rs before a number is not rupees', () {
+      for (final prose in [
+        'Mrs 20',
+        'Mrs. 20',
+        'Yrs 20',
+        'Hrs. 4',
+        'Drs 3',
+        'rsvp 20',
+        'RS232',
+        'RS232 + 5',
+        'covers 20',
+        'Rs',
+      ]) {
+        expect(line(prose), isNull, reason: prose);
+      }
+      expect(line('Mrs 20 + 5'), '25');
+      expect(line('10rs'), '10.00 INR');
     });
 
     test('the header total counts millions written as money as money', () {

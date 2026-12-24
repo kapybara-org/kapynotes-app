@@ -135,7 +135,7 @@ class LiveTranslation private constructor(
         when (call.method) {
             "availability" -> result.success(if (SpeechRecognizer.isOnDeviceRecognitionAvailable(context)) "ready" else "unsupported")
             "languages" -> languages(result)
-            "pairStatus" -> if (from == null || to == null) result.success(mapOf("status" to "unsupported")) else pairStatus(from, to, result)
+            "pairStatus" -> if (from == null) result.success(mapOf("status" to "unsupported")) else pairStatus(from, to, result)
             "prepare" -> if (from == null || to == null) {
                 result.success("unsupported")
             } else {
@@ -195,8 +195,9 @@ class LiveTranslation private constructor(
 
     private enum class Readiness { INSTALLED, DOWNLOADABLE, UNSUPPORTED }
 
+    /** With no [to], as dictation asks, whether [from] can be heard on the phone, with nothing translated. */
     @RequiresApi(Build.VERSION_CODES.TIRAMISU)
-    private fun pairStatus(from: String, to: String, result: MethodChannel.Result) {
+    private fun pairStatus(from: String, to: String?, result: MethodChannel.Result) {
         if (from == to || !SpeechRecognizer.isOnDeviceRecognitionAvailable(context)) {
             result.success(mapOf("status" to "unsupported"))
             return
@@ -205,6 +206,10 @@ class LiveTranslation private constructor(
             val speech = speechReadiness(support, from)
             if (speech == Readiness.UNSUPPORTED) {
                 result.success(mapOf("status" to "unsupported"))
+                return@speechSupport
+            }
+            if (to == null) {
+                result.success(mapOf("status" to if (speech == Readiness.INSTALLED) "installed" else "downloadable"))
                 return@speechSupport
             }
             translationReadiness(from, to) { translation, bytes ->
@@ -382,11 +387,12 @@ class LiveTranslation private constructor(
 
     // Start, pause, resume, stop
 
+    /** With no [to], as dictation asks, the words are heard and nothing is translated. */
     @RequiresApi(Build.VERSION_CODES.TIRAMISU)
     private fun start(from: String?, to: String?, path: String?, result: MethodChannel.Result) {
         when {
             session != null -> result.error("busy", "A live session is already running.", null)
-            from == null || to == null || path == null -> result.error("unavailable", "Missing arguments.", null)
+            from == null || path == null -> result.error("unavailable", "Missing arguments.", null)
             !hasMicrophone() -> result.error("denied", "The microphone isn't allowed.", null)
             !SpeechRecognizer.isOnDeviceRecognitionAvailable(context) -> result.error("unavailable", "No on-device recogniser.", null)
             else -> {
@@ -410,7 +416,7 @@ class LiveTranslation private constructor(
      * Main thread only, but for [feed], which the capture thread writes to.
      */
     @RequiresApi(Build.VERSION_CODES.TIRAMISU)
-    private inner class Session(private val from: String, private val to: String, private val file: File) {
+    private inner class Session(private val from: String, private val to: String?, private val file: File) {
         private val capture = LiveCapture(
             file,
             context.mainExecutor,
@@ -424,7 +430,7 @@ class LiveTranslation private constructor(
         private var recognizer: SpeechRecognizer? = null
         private var tag: String? = null
         private var translator: PhraseTranslator? = null
-        private var awaitingTranslator = true
+        private var awaitingTranslator = to != null
         private val untranslated = ArrayList<Pair<Int, String>>()
         private var translating = 0
 
@@ -474,7 +480,7 @@ class LiveTranslation private constructor(
         fun begin(): Boolean {
             if (!capture.start()) return false
             audio?.requestAudioFocus(focus)
-            openTranslator(from, to) { opened ->
+            if (to != null) openTranslator(from, to) { opened ->
                 when {
                     failed || (ended && stopping == null) -> opened?.close()
                     opened == null -> fail("failed")

@@ -9,3 +9,10 @@
 -keep class com.kapybara.kapynotes.translation.MlKitTranslationPack { <init>(android.content.Context); }
 -keep interface com.kapybara.kapynotes.OnDeviceTranslationPack { *; }
 -keep interface com.kapybara.kapynotes.PhraseTranslator { *; }
+
+# Credential Manager finds its Play services provider by name on Android 13
+# and older, as its documentation asks apps to keep.
+-if class androidx.credentials.CredentialManager
+-keep class androidx.credentials.playservices.** {
+  *;
+}

@@ -483,7 +483,7 @@ class SettingsRow extends StatelessWidget {
 
   Widget _row(BuildContext context, {required bool under}) {
     final palette = context.palette;
-    final danger = Theme.of(context).colorScheme.error;
+    final danger = palette.dangerText;
     // Android writes what a row is set to under its name, with no chevron.
     final value = trailing;
     final valueBelow =
@@ -671,13 +671,18 @@ class SettingsRowButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
-    final danger = Theme.of(context).colorScheme.error;
     final touch = !AppPlatform.hasPointer;
-    final (background, foreground) = prominent
+    final enabled = onPressed != null;
+    final (background, foreground) = !enabled
+        ? (
+            palette.controlBackground.withValues(alpha: 0.55),
+            palette.textTertiary,
+          )
+        : prominent
         ? (palette.accentFill, palette.onAccent)
         : (
             palette.controlBackground,
-            destructive ? danger : palette.textPrimary,
+            destructive ? palette.dangerText : palette.textPrimary,
           );
     final android = AppPlatform.isAndroid;
     return TextButton(
@@ -692,8 +697,9 @@ class SettingsRowButton extends StatelessWidget {
             : MaterialTapTargetSize.shrinkWrap,
         backgroundColor: background,
         foregroundColor: foreground,
-        disabledBackgroundColor: palette.controlBackground,
-        disabledForegroundColor: palette.textTertiary,
+        overlayColor: destructive ? Theme.of(context).colorScheme.error : null,
+        disabledBackgroundColor: background,
+        disabledForegroundColor: foreground,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(touch ? AppRadii.pill : 6),
         ),

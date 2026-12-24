@@ -25,12 +25,17 @@ class _HiddenWhileGathered implements NoteMediaReader {
   String wordsFor(Note note) => '';
 
   @override
+  Future<void> forgetWords(Iterable<String> hashes) async {}
+
+  @override
   Future<GatheredMedia> gather({
     required List<ReadNote> notes,
     required NotesStore store,
     required RetrievalBudget budget,
     required bool pictures,
     Set<String> wordsOnly = const {},
+    List<KapyAttachment> attached = const [],
+    DateTime? attachedAt,
   }) async {
     store.hide('open');
     return GatheredMedia(

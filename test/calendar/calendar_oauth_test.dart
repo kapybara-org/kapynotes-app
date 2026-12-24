@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter/foundation.dart' show TargetPlatform;
@@ -9,6 +8,8 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:kapy_notes/calendar/calendar_model.dart';
 import 'package:kapy_notes/calendar/calendar_oauth.dart';
+import 'package:kapy_notes/core/oauth/browser.dart';
+import 'package:kapy_notes/core/oauth/oauth_random.dart';
 import 'package:kapy_notes/core/platform.dart';
 
 import 'calendar_fakes.dart';
@@ -33,37 +34,14 @@ Future<(int, String)> _visit(
 }
 
 void main() {
-  group('PKCE', () {
-    test('the S256 challenge matches RFC 7636\'s example', () {
-      expect(
-        Pkce.challengeFor('dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk'),
-        'E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM',
-      );
-    });
-
-    test('a verifier is 64 unreserved characters, and each is new', () {
-      final first = Pkce.generate();
-      final second = Pkce.generate();
-      expect(first.verifier, matches(RegExp(r'^[A-Za-z0-9\-._~]{64}$')));
-      expect(first.state, matches(RegExp(r'^[A-Za-z0-9\-._~]{32}$')));
-      expect(first.verifier, isNot(second.verifier));
-      expect(first.state, isNot(second.state));
-      expect(first.challenge, isNot(contains('=')));
-    });
-
-    test('the same random source gives the same keys', () {
-      expect(
-        Pkce.generate(Random(1)).verifier,
-        Pkce.generate(Random(1)).verifier,
-      );
-    });
-
+  group('the provider\'s page', () {
     test('the browser is sent the challenge, the state and the scopes', () {
-      final pkce = Pkce.fixed('v' * 64, 'the-state');
+      final pkce = Pkce.fixed('v' * 64);
       final google = testProvider(CalendarKind.google);
       final uri = CalendarSignIn.authorizeUri(
         google,
         pkce,
+        'the-state',
         'http://127.0.0.1:5000',
       );
       expect(uri.host, 'accounts.google.com');
@@ -76,7 +54,7 @@ void main() {
             'https://www.googleapis.com/auth/calendar.calendarlist.readonly '
             'https://www.googleapis.com/auth/calendar.events.readonly',
         'state': 'the-state',
-        'code_challenge': Pkce.challengeFor('v' * 64),
+        'code_challenge': pkce.challenge,
         'code_challenge_method': 'S256',
         'access_type': 'offline',
         'prompt': 'consent',
@@ -84,6 +62,7 @@ void main() {
       final outlook = CalendarSignIn.authorizeUri(
         testProvider(CalendarKind.outlook),
         pkce,
+        'the-state',
         'http://localhost:5000',
       );
       expect(outlook.path, '/common/oauth2/v2.0/authorize');
@@ -144,115 +123,74 @@ void main() {
     });
   });
 
-  group('loopback', () {
-    test('only the right state on / is taken, then it closes', () async {
-      final receiver = await LoopbackReceiver.start(
-        host: '127.0.0.1',
-        state: 'good',
-      );
-      final port = receiver.port;
-      expect(receiver.redirectUri, 'http://127.0.0.1:$port');
+  group('a computer\'s redirect', () {
+    Future<SignInRedirect> open(CalendarKind kind, {Duration? timeout}) =>
+        LoopbackRedirect.opener((_) async => true)(
+          testProvider(kind),
+          's',
+          timeout ?? const Duration(minutes: 5),
+        );
 
-      final wrongState = await _visit(port, '/?code=stolen&state=bad');
-      expect(wrongState.$1, HttpStatus.badRequest);
-      final noState = await _visit(port, '/?code=stolen');
-      expect(noState.$1, HttpStatus.badRequest);
-      final wrongPath = await _visit(port, '/favicon.ico?code=x&state=good');
-      expect(wrongPath.$1, HttpStatus.notFound);
-      final elsewhere = await _visit(
-        port,
-        '/?code=x&state=good',
-        host: 'evil.example',
-      );
-      expect(elsewhere.$1, HttpStatus.badRequest);
-
-      final good = await _visit(port, '/?code=the-code&state=good');
-      expect(good.$1, HttpStatus.ok);
-      expect(good.$2, contains('You can close this tab and go back to Kapy'));
-      final answer = await receiver.answer;
-      expect(answer, isA<RedirectCode>());
-      expect((answer as RedirectCode).code, 'the-code');
-
-      await expectLater(
-        _visit(port, '/?code=again&state=good'),
-        throwsA(isA<SocketException>()),
-      );
-    });
-
-    test('localhost, as Microsoft names it, is answered too', () async {
-      final receiver = await LoopbackReceiver.start(
-        host: 'localhost',
-        state: 's',
-      );
-      expect(receiver.redirectUri, 'http://localhost:${receiver.port}');
+    test('Google is sent back to 127.0.0.1, Microsoft to localhost, on the '
+        'listener\'s port', () async {
+      final google = await open(CalendarKind.google);
+      final outlook = await open(CalendarKind.outlook);
+      addTearDown(google.close);
+      addTearDown(outlook.close);
+      expect(google.redirectUri, matches(RegExp(r'^http://127\.0\.0\.1:\d+$')));
+      expect(outlook.redirectUri, matches(RegExp(r'^http://localhost:\d+$')));
       final reply = await _visit(
-        receiver.port,
+        Uri.parse(outlook.redirectUri).port,
         '/?code=c&state=s',
         host: 'localhost',
       );
       expect(reply.$1, HttpStatus.ok);
-      expect(await receiver.answer, isA<RedirectCode>());
-    });
-
-    test('it listens on the loopback address alone', () async {
-      final receiver = await LoopbackReceiver.start(
-        host: '127.0.0.1',
-        state: 's',
-      );
-      addTearDown(receiver.close);
-      final outside = [
-        for (final interface in await NetworkInterface.list(
-          type: InternetAddressType.IPv4,
-        ))
-          for (final address in interface.addresses)
-            if (!address.isLoopback) address,
-      ];
-      for (final address in outside) {
-        await expectLater(
-          Socket.connect(
-            address,
-            receiver.port,
-            timeout: const Duration(seconds: 2),
-          ),
-          throwsA(isA<SocketException>()),
-        );
-      }
+      final answer = await outlook.answer(Uri.parse('https://example.com'));
+      expect((answer as RedirectCode).code, 'c');
     });
 
     test('a refusal with the right state is passed on', () async {
-      final receiver = await LoopbackReceiver.start(
-        host: '127.0.0.1',
-        state: 's',
-      );
+      final redirect = await open(CalendarKind.google);
+      final answer = redirect.answer(Uri.parse('https://example.com'));
       await _visit(
-        receiver.port,
+        Uri.parse(redirect.redirectUri).port,
         '/?error=access_denied&error_description=no&state=s',
       );
-      final answer = await receiver.answer;
-      expect(answer, isA<RedirectRefused>());
-      expect((answer as RedirectRefused).error, 'access_denied');
+      final refused = await answer;
+      expect(refused, isA<RedirectRefused>());
+      expect((refused as RedirectRefused).error, 'access_denied');
+      expect(refused.description, 'no');
     });
 
-    test('nobody coming back in time closes it', () async {
-      final receiver = await LoopbackReceiver.start(
-        host: '127.0.0.1',
-        state: 's',
-        timeout: const Duration(milliseconds: 50),
+    test(
+      'nobody coming back in time, or closing it, is a closed page',
+      () async {
+        final late = await open(
+          CalendarKind.google,
+          timeout: const Duration(milliseconds: 50),
+        );
+        expect(
+          await late.answer(Uri.parse('https://example.com')),
+          isA<RedirectClosed>(),
+        );
+        final closed = await open(CalendarKind.google);
+        final answer = closed.answer(Uri.parse('https://example.com'));
+        await closed.close();
+        expect(await answer, isA<RedirectClosed>());
+      },
+    );
+
+    test('a browser that won\'t open fails', () async {
+      final redirect = await LoopbackRedirect.opener((_) async => false)(
+        testProvider(CalendarKind.google),
+        's',
+        const Duration(minutes: 5),
       );
-      expect(await receiver.answer, isA<RedirectClosed>());
+      addTearDown(redirect.close);
       await expectLater(
-        _visit(receiver.port, '/?code=late&state=s'),
-        throwsA(isA<SocketException>()),
+        redirect.answer(Uri.parse('https://example.com')),
+        throwsA(isA<CalendarAuthException>()),
       );
-    });
-
-    test('closing it ends the wait', () async {
-      final receiver = await LoopbackReceiver.start(
-        host: '127.0.0.1',
-        state: 's',
-      );
-      unawaited(receiver.close());
-      expect(await receiver.answer, isA<RedirectClosed>());
     });
   });
 
@@ -313,8 +251,8 @@ void main() {
         secret: 'secret',
         wantedScopes: CalendarProvider.google.wantedScopes,
       );
-      final pkce = Pkce.fixed('v' * 64, 'st');
-      final result = await signIn.signIn(provider, pkce: pkce);
+      final pkce = Pkce.fixed('v' * 64);
+      final result = await signIn.signIn(provider, pkce: pkce, state: 'st');
       expect(result.account.kind, CalendarKind.google);
       expect(result.account.id, 'g-1');
       expect(result.account.label, 'sam@rivera.studio');

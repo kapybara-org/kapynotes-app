@@ -251,7 +251,10 @@ class KapyAiButton extends StatelessWidget {
     final (background, foreground) = filled
         ? (palette.totalPillBackground, palette.totalPillText)
         : destructive
-        ? (palette.kapyRed.withValues(alpha: 0.16), palette.kapyRed)
+        ? (
+            palette.kapyRed.withValues(alpha: KapyTheme.tintDanger),
+            palette.dangerText,
+          )
         : (Colors.transparent, palette.textSubheading);
     return TextButton(
       onPressed: onPressed,
@@ -273,7 +276,7 @@ class KapyAiButton extends StatelessWidget {
           ).copyWith(
             backgroundColor: KapyTheme.fillStates(
               background,
-              ink: foreground,
+              ink: destructive && !filled ? palette.kapyRed : foreground,
               disabled: background,
             ),
           ),

@@ -505,11 +505,7 @@ class _TagPickerState extends State<TagPicker> {
                 child: Text(
                   problem,
                   key: const ValueKey('tag-picker-problem'),
-                  style: _text(
-                    12,
-                    FontWeight.w400,
-                    Theme.of(context).colorScheme.error,
-                  ),
+                  style: _text(12, FontWeight.w400, palette.dangerText),
                 ),
               ),
           ],
@@ -873,9 +869,7 @@ class _TagNameFieldState extends State<TagNameField> {
                   style: _text(
                     13,
                     FontWeight.w400,
-                    _refused
-                        ? Theme.of(context).colorScheme.error
-                        : palette.textPrimary,
+                    _refused ? palette.dangerText : palette.textPrimary,
                   ),
                   decoration: const InputDecoration.collapsed(
                     hintText: 'Tag name',
@@ -886,11 +880,7 @@ class _TagNameFieldState extends State<TagNameField> {
                 Text(
                   chooseAnotherName,
                   key: const ValueKey('tag-name-refused'),
-                  style: _text(
-                    12,
-                    FontWeight.w400,
-                    Theme.of(context).colorScheme.error,
-                  ),
+                  style: _text(12, FontWeight.w400, palette.dangerText),
                 ),
             ],
           ),

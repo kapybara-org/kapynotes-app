@@ -746,7 +746,7 @@ class _SharingSectionBodyState extends State<SharingSectionBody> {
       child: SettingsNote(
         error.text,
         key: const ValueKey('sharing-error'),
-        color: Theme.of(context).colorScheme.error,
+        color: context.palette.dangerText,
       ),
     );
   }
@@ -1520,9 +1520,7 @@ class _SharePickerState extends State<SharePicker> {
                         child: Text(
                           error,
                           key: const ValueKey('picker-error'),
-                          style: small.copyWith(
-                            color: Theme.of(context).colorScheme.error,
-                          ),
+                          style: small.copyWith(color: palette.dangerText),
                         ),
                       ),
                   ],

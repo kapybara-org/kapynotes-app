@@ -476,6 +476,18 @@ void main() {
       ),
       findsOneWidget,
     );
+    final words = tester.widget<Text>(
+      find.text(
+        'Your work account needs your IT admin to allow Kapy Notes first.',
+      ),
+    );
+    expect(
+      words.style?.color,
+      tester
+          .element(find.byKey(const ValueKey('calendars-connect-problem')))
+          .palette
+          .dangerText,
+    );
   }, variant: _on(TargetPlatform.windows));
 
   testWidgets('Show and Meeting notes switch and stay on this device', (

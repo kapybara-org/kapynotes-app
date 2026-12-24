@@ -13,6 +13,7 @@ add_executable(${BINARY_NAME}
   "rich_clipboard.cc"
   "system_region.cc"
   "system_shutdown.cc"
+  "title_bar.cc"
   "${FLUTTER_MANAGED_DIR}/generated_plugin_registrant.cc"
 )
 

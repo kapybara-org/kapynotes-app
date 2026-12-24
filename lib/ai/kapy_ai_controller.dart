@@ -1,13 +1,15 @@
 import 'dart:async';
-import 'dart:io' show Directory, Platform;
+import 'dart:io' show Directory, File, Platform;
 import 'dart:math';
 
+import 'package:file_selector/file_selector.dart' show XFile;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart' show TextRange;
 import 'package:flutter/widgets.dart' show StringCharacters;
 import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 
+import '../audio/audio_decode.dart';
 import '../billing/billing.dart';
 import '../core/platform.dart';
 import '../data/local_store.dart';
@@ -16,6 +18,8 @@ import '../data/note.dart';
 import '../data/shown_results.dart';
 import '../data/note_attachment.dart';
 import '../data/notes_store.dart';
+import '../files/file_opener.dart'
+    show FileHandoffOutcome, canOpenAttachmentFiles, openAttachmentFile;
 import '../mcp/mcp_library.dart';
 import '../recaps/recap_lines.dart' show recapTitle;
 import '../recaps/recap_period.dart';
@@ -33,6 +37,7 @@ import 'device_model.dart';
 import 'kapy_ai.dart';
 import 'meeting_brief.dart';
 import 'kapy_ai_store.dart';
+import 'kapy_attachment.dart';
 import 'kapy_chat_book.dart';
 import 'kapy_memory.dart';
 import 'local_tools.dart';
@@ -47,6 +52,8 @@ import 'period_scope.dart';
 import 'recording_context.dart';
 import 'recording_translation.dart';
 import 'retrieval.dart';
+import 'task_note.dart';
+import 'task_note_media.dart';
 import 'tool_helper.dart';
 
 /// Kapy AI's engine: chats, models, accounts, and the answer to each
@@ -101,24 +108,17 @@ class KapyAiController extends KapyAi {
     Map<String, String>? environment,
     ToolHelper? toolHelper,
     NoteMediaReader? media,
+    KapyAttachmentStore? attachments,
     Transcriber? Function()? transcriber,
+    Transcriber? Function()? cloudAudio,
     McpLibrary? library,
     bool Function()? markdownNote,
     CalcEngine? Function()? calculator,
   }) : _store = KapyAiStore(store),
+       _attachments = attachments ?? KapyAttachmentStore(),
        _library = library,
        _calculator = calculator,
        _markdownNote = markdownNote ?? (() => true),
-       _media =
-           media ??
-           NoteMediaReader(
-             blobs: notes.blobs,
-             native: const PlatformMediaNative(),
-             cache: () async => Directory(
-               '${(await getApplicationSupportDirectory()).path}/ai-media',
-             ),
-             transcriber: transcriber,
-           ),
        _book =
            chats ?? KapyChatBook(store, ready: () => notes.isLoaded, now: now),
        _memories = memories ?? KapyMemories(store, now: now),
@@ -132,6 +132,18 @@ class KapyAiController extends KapyAi {
          appSandboxVariable,
        ),
        _toolHelper = toolHelper ?? MacToolHelper() {
+    _media =
+        media ??
+        NoteMediaReader(
+          blobs: notes.blobs,
+          native: const PlatformMediaNative(),
+          cache: () async => Directory(
+            '${(await getApplicationSupportDirectory()).path}/ai-media',
+          ),
+          transcriber: transcriber,
+          cloudAudio: cloudAudio,
+          attachments: _attachments.blobs,
+        );
     final helper = _sandboxed ? _toolHelper : null;
     _codex = codex ?? CodexCli(helper: helper);
     _claudeCode = claudeCode ?? ClaudeCodeCli(helper: helper);
@@ -158,7 +170,14 @@ class KapyAiController extends KapyAi {
   final KapyAiStore _store;
 
   /// Reads the pictures, videos and files of the notes a question reads.
-  final NoteMediaReader _media;
+  late final NoteMediaReader _media;
+
+  /// The files attached to questions, kept on this device.
+  final KapyAttachmentStore _attachments;
+
+  /// What the composers hold for the next question, by hash, so a sweep
+  /// leaves them.
+  final Set<String> _drafted = {};
   final KapyChatBook _book;
   final KapyMemories _memories;
   final NotesStore _notes;
@@ -251,6 +270,7 @@ class KapyAiController extends KapyAi {
     }
     unawaited(_refreshUsage());
     unawaited(_media.warm());
+    unawaited(_sweepAttachments());
     if (_sandboxed && AppPlatform.isMacOS) {
       _helperReady = await _toolHelper.available();
     }
@@ -625,6 +645,7 @@ class KapyAiController extends KapyAi {
       _pending = null;
     }
     _book.delete(id);
+    unawaited(_sweepAttachments());
   }
 
   @override
@@ -633,6 +654,7 @@ class KapyAiController extends KapyAi {
     _currentId = null;
     _pending = null;
     _book.clear();
+    await _sweepAttachments();
   }
 
   KapyChat? _chat(String id) => _book.chat(id);
@@ -703,9 +725,14 @@ class KapyAiController extends KapyAi {
     KapyRecordingRef? recording,
     RecapPeriod? period,
     List<KapyMention> mentions = const [],
+    List<KapyAttachment> attached = const [],
   }) async {
     final text = question.trim();
-    if (text.isEmpty || _answering) return;
+    final files = attached.take(KapyAttachment.perQuestion).toList();
+    if ((text.isEmpty && files.isEmpty) || _answering) return;
+    for (final file in files) {
+      _drafted.removeAll(file.hashes);
+    }
     if (!_memories.loaded) await _memories.load();
     final asked = KapyMessage(
       id: NotesStore.newId(),
@@ -717,6 +744,7 @@ class KapyAiController extends KapyAi {
       mentions: recording == null && period == null
           ? _sentWith(noteId, mentions)
           : const [],
+      attached: files,
     );
     final chat = recording != null
         ? (current?.recording == recording ? current : null)
@@ -728,9 +756,11 @@ class KapyAiController extends KapyAi {
           : parseTranslationRequest(asked.text);
       final created = KapyChat(
         id: NotesStore.newId(),
-        title: translation == null
-            ? _titleFor(asked.text)
-            : translationTitle(translation.scope, translation.language),
+        title: translation != null
+            ? translationTitle(translation.scope, translation.language)
+            : asked.text.isEmpty
+            ? _titleFor(files.first.name)
+            : _titleFor(asked.text),
         createdAt: at,
         updatedAt: at,
         model: model,
@@ -749,7 +779,8 @@ class KapyAiController extends KapyAi {
     _pending = null;
     _again = null;
     final said =
-        recording != null && parseTranslationRequest(asked.text) != null
+        (recording != null && parseTranslationRequest(asked.text) != null) ||
+            files.isNotEmpty
         ? null
         : _rememberFrom(asked);
     if (said != null) {
@@ -772,6 +803,96 @@ class KapyAiController extends KapyAi {
     }
     _notify();
     await _answer();
+  }
+
+  // -------------------------------------------------------------------------
+  // Attachments
+
+  @override
+  Future<KapyAttachBatch> attachFiles(
+    List<XFile> files, {
+    int room = KapyAttachment.perQuestion,
+  }) => _drafting(
+    _attachments.addFiles(
+      files,
+      room: room,
+      maxBytes: kapyAttachmentMaxBytes(pro: isPro),
+    ),
+  );
+
+  @override
+  Future<KapyAttachBatch> attachPicture(
+    Uint8List bytes, {
+    String name = 'Pasted picture.png',
+  }) => _drafting(
+    _attachments.addPicture(
+      bytes,
+      name: name,
+      maxBytes: kapyAttachmentMaxBytes(pro: isPro),
+    ),
+  );
+
+  Future<KapyAttachBatch> _drafting(Future<KapyAttachBatch> adding) async {
+    final batch = await adding;
+    for (final file in batch.attached) {
+      _drafted.addAll(file.hashes);
+    }
+    return batch;
+  }
+
+  @override
+  void letGo(KapyAttachment attachment) =>
+      _drafted.removeAll(attachment.hashes);
+
+  @override
+  void holdAgain(KapyAttachment attachment) =>
+      _drafted.addAll(attachment.hashes);
+
+  @override
+  Future<File?> attachmentFile(KapyAttachment attachment) =>
+      _attachments.fileFor(attachment);
+
+  @override
+  Future<bool> openAttachment(KapyAttachment attachment) async {
+    if (!canOpenAttachmentFiles) return false;
+    final ref = attachment.toNoteRef(key: Uint8List(32));
+    final outcome = await openAttachmentFile(
+      ref is NoteFileRef
+          ? ref
+          : NoteFileRef(
+              offset: 0,
+              hash: attachment.hash,
+              key: ref.key,
+              mime: attachment.mime,
+              bytes: attachment.bytes,
+              name: attachment.name,
+            ),
+      store: _attachments.blobs,
+    );
+    return outcome == FileHandoffOutcome.done;
+  }
+
+  /// Deletes the attached files no chat or composer holds any more, and the
+  /// words made from them, once the chats have been read.
+  Future<void> _sweepAttachments() async {
+    if (!_notes.isLoaded) return;
+    final live = {
+      ..._drafted,
+      for (final chat in _book.chats)
+        for (final message in chat.messages)
+          for (final file in message.attached) ...file.hashes,
+    };
+    try {
+      final before = await _attachments.blobs.stored();
+      await _attachments.sweep(live);
+      final after = await _attachments.blobs.stored();
+      await _media.forgetWords(before.difference(after));
+    } catch (error) {
+      debugPrint(
+        'KapyNotes: Kapy AI could not tidy its attachments: '
+        '${error.runtimeType}',
+      );
+    }
   }
 
   // -------------------------------------------------------------------------
@@ -1229,10 +1350,19 @@ class KapyAiController extends KapyAi {
       return budget;
     }
 
+    // The question's own files are read first, so the notes leave them a
+    // note each and half the words.
+    final files = question.attached;
+    RetrievalBudget besideFiles(RetrievalBudget whole) => files.isEmpty
+        ? whole
+        : whole.less(
+            notes: files.length,
+            chars: min(whole.chars ~/ 2, files.length * whole.charsPerNote),
+          );
     var budget = budgetBeside(facts);
     final heard = voice == null
         ? null
-        : readRecording(voice.note, voice.ref, budget);
+        : readRecording(voice.note, voice.ref, besideFiles(budget));
     final period = voice == null ? chat.scope : null;
     final gathered = period == null ? null : _periods?.call(period);
     if (period != null && gathered == null) {
@@ -1266,7 +1396,7 @@ class KapyAiController extends KapyAi {
                     ...?meeting?.noteIds,
                   ]
                 : const [],
-            budget: budget,
+            budget: besideFiles(budget),
             mediaWords: _media.wordsFor,
             results: changes ? null : _shownResults,
             scope: gathered == null
@@ -1310,7 +1440,7 @@ class KapyAiController extends KapyAi {
         ? read.firstOrNull
         : null;
     final media = _stillReadable(
-      voice != null
+      voice != null && files.isEmpty
           ? GatheredMedia(
               notes: read,
               images: const [],
@@ -1323,8 +1453,10 @@ class KapyAiController extends KapyAi {
               budget: budget,
               pictures: _seesPictures(using),
               wordsOnly: retrieval.latestIds,
+              attached: files,
+              attachedAt: question.at,
             ),
-      keepUnnamed: gathered != null,
+      keepUnnamed: gathered != null || files.isNotEmpty,
     );
     final chip = held != null && media.notes.any((note) => note.id == held.id)
         ? held
@@ -1343,7 +1475,8 @@ class KapyAiController extends KapyAi {
         retrieval.leftOver +
         question.mentions.fold(0, (sum, mention) => sum + mention.beyond);
     final unread = [
-      if (memories.isEmpty) ?_lookedFor(question.text, retrieval),
+      if (memories.isEmpty && files.isEmpty)
+        ?_lookedFor(question.text, retrieval),
       for (final title in retrieval.partly) 'Read the first part of “$title”.',
       if (unpicked == 1)
         'Left out 1 note you picked. Kapy AI reads up to '
@@ -1378,6 +1511,11 @@ class KapyAiController extends KapyAi {
       notLookedUp(_deviceCannot);
     }
     if (act != null &&
+        using.kind == KapyModelKind.device &&
+        question.attached.isNotEmpty) {
+      notLookedUp(_deviceKeepsNoFiles);
+    }
+    if (act != null &&
         !act.research &&
         asksForResearch(question.text) &&
         question.id != _withoutLookup) {
@@ -1394,12 +1532,20 @@ class KapyAiController extends KapyAi {
           : 'Writing it into the note…';
       _notify();
     }
+    final asked = files.isEmpty
+        ? question.text
+        : kapyAboutQuestion(
+            kapyAttachedLine(files.length),
+            question.text.isEmpty
+                ? kapyAttachedAsk(files.length)
+                : question.text,
+          );
     AnswerRequest request() => AnswerRequest(
       question: period != null
-          ? kapyPeriodQuestion(period, question.text)
+          ? kapyPeriodQuestion(period, asked)
           : chip != null
-          ? kapyAboutQuestion(kapyNoteLine(chip.title), question.text)
-          : question.text,
+          ? kapyAboutQuestion(kapyNoteLine(chip.title), asked)
+          : asked,
       notes: [
         ...media.notes,
         if (facts != null)
@@ -1464,13 +1610,28 @@ class KapyAiController extends KapyAi {
       said = reply.reply;
       if (reply.doesSomething) {
         final attached = chip != null || question.mentions.isNotEmpty;
+        final offered = {for (final action in act.actions) action.name};
         final made = await _make(id, (
-          reply: reply,
+          reply: question.attached.isEmpty || !offered.contains(taskNoteAction)
+              ? reply
+              : withFilesOnTop(
+                  reply,
+                  question: question.text,
+                  targetId: chip?.id,
+                ),
           question: question.text,
           targetId: chip?.id,
           markdownNote: act.markdownNote,
           rewrites: using.kind != KapyModelKind.device,
-          offered: {for (final action in act.actions) action.name},
+          offered: offered,
+          asked: _now(),
+          files: [for (final file in question.attached) file.name],
+          media: () => noteMediaOf(
+            question.attached,
+            from: _attachments.blobs,
+            to: _notes.blobs,
+            decoder: const AudioDecoder(),
+          ),
           within: attached
               ? {
                   for (final note in media.notes)
@@ -1658,6 +1819,13 @@ class KapyAiController extends KapyAi {
       offered: suggestion.offered,
       host: _host,
       within: suggestion.within,
+      asked: (
+        question: suggestion.question,
+        now: suggestion.asked,
+        markdownNote: suggestion.markdownNote,
+        files: suggestion.files,
+        media: suggestion.media,
+      ),
     ).then((taken) => _made(id, reply, outcome, taken));
   }
 
@@ -1692,6 +1860,8 @@ class KapyAiController extends KapyAi {
         tasks: applied?.counts.tasks ?? 0,
         noteId: applied?.written?.note.id,
         newNoteId: applied?.created?.id,
+        taskNoteId: taken.made?.note.id,
+        task: taken.made?.task,
         lines: applied?.lines ?? const [],
         sources: [...reply.sources],
         done: taken.done,
@@ -1747,6 +1917,12 @@ class KapyAiController extends KapyAi {
     );
   }
 
+  /// Said under a change from the device's model to a question with files
+  /// attached, which only the other ways can put in a note.
+  static const _deviceKeepsNoFiles =
+      'Kapy AI on this device can’t put attached files in a note. Pick Kapy '
+      'AI Cloud to make a note from them.';
+
   /// Said under a change that was asked to look something up and didn't.
   static const _knownOnly =
       'Nothing was looked up online. This comes from what Kapy AI already '
@@ -1789,6 +1965,21 @@ class KapyAiController extends KapyAi {
   @override
   String? get working => _working;
   String? _working;
+
+  @override
+  void markTask(KapyMessage answer) {
+    final id = answer.act?.taskNoteId;
+    final task = answer.act?.task;
+    final note = id == null ? null : _notes.byId(id);
+    if (task == null || note == null || note.isTrashed) return;
+    if (note.isHidden && !_hiddenOpen) return;
+    final title = note.body.indexOf('\n');
+    final at = title < 0 ? -1 : note.body.indexOf(task.text, title + 1);
+    if (at < 0) return;
+    ChangeWash.show(note.id, note.body, [
+      TextRange(start: at, end: at + task.text.length),
+    ]);
+  }
 
   @override
   bool canUndo(KapyMessage answer) =>
@@ -2365,7 +2556,14 @@ class KapyAiController extends KapyAi {
   ];
 
   static KapyMessage _clipped(KapyMessage message) =>
-      message.text.length <= AnswerRequest.maxHistoryChars
+      message.text.isEmpty && message.attached.isNotEmpty
+      ? KapyMessage(
+          id: message.id,
+          role: message.role,
+          text: kapyAttachedAsk(message.attached.length),
+          at: message.at,
+        )
+      : message.text.length <= AnswerRequest.maxHistoryChars
       ? message
       : KapyMessage(
           id: message.id,
@@ -2461,6 +2659,9 @@ typedef _Suggestion = ({
   bool markdownNote,
   bool rewrites,
   Set<String> offered,
+  DateTime asked,
+  List<String> files,
+  Future<List<NoteAttachmentRef>> Function() media,
   Set<String>? within,
 });
 
