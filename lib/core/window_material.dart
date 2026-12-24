@@ -1,4 +1,9 @@
+import 'dart:async';
+
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
+
+import 'platform.dart';
 
 /// The blur behind the window, which the runners own and this switches.
 ///
@@ -40,4 +45,59 @@ class WindowMaterial {
       return false;
     }
   }
+
+  /// The brightness the Windows title bar was last given, so a rebuild that
+  /// changes nothing sends nothing.
+  static Brightness? _titleBar;
+
+  /// Gives the Windows title bar the theme's [brightness]. Left alone, the
+  /// runner takes Windows' own setting, which is wrong whenever Kapy Notes is
+  /// set to Light or Dark against it. Elsewhere the title bar is not the
+  /// app's to colour.
+  static Future<void> setTitleBar(Brightness brightness) async {
+    if (!AppPlatform.isWindows || brightness == _titleBar) return;
+    _titleBar = brightness;
+    try {
+      await _channel.invokeMethod<void>('setTitleBar', {
+        'dark': brightness == Brightness.dark,
+      });
+    } on PlatformException {
+      _titleBar = null;
+    } on MissingPluginException {
+      _titleBar = null;
+    }
+  }
+
+  @visibleForTesting
+  static void debugReset() => _titleBar = null;
+}
+
+/// What a window in [mode] shows while the system is [platform].
+Brightness titleBarBrightness(ThemeMode mode, Brightness platform) =>
+    switch (mode) {
+      ThemeMode.light => Brightness.light,
+      ThemeMode.dark => Brightness.dark,
+      ThemeMode.system => platform,
+    };
+
+/// Keeps the Windows title bar on the brightness of the theme below a
+/// MaterialApp: Light, Dark, and Auto as the system turns, At night included.
+class TitleBarBrightness extends StatefulWidget {
+  const TitleBarBrightness({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  State<TitleBarBrightness> createState() => _TitleBarBrightnessState();
+}
+
+class _TitleBarBrightnessState extends State<TitleBarBrightness> {
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    unawaited(WindowMaterial.setTitleBar(Theme.of(context).brightness));
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
 }

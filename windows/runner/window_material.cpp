@@ -4,6 +4,8 @@
 
 #include <flutter/standard_method_codec.h>
 
+#include "win32_window.h"
+
 namespace {
 
 // Windows 11 22H2 (build 22621) and later. Redefined for older SDKs.
@@ -93,11 +95,27 @@ bool ApplyAccentPolicy(HWND window, bool enabled, double amount) {
 void HandleMethodCall(
     HWND window, const flutter::MethodCall<flutter::EncodableValue>& call,
     std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result) {
+  const auto* arguments = std::get_if<flutter::EncodableMap>(call.arguments());
+  if (call.method_name() == "setTitleBar") {
+    const bool* dark = nullptr;
+    if (arguments) {
+      auto it = arguments->find(flutter::EncodableValue("dark"));
+      if (it != arguments->end()) {
+        dark = std::get_if<bool>(&it->second);
+      }
+    }
+    if (!dark) {
+      result->Error("bad-arguments", "Expected a dark flag.");
+      return;
+    }
+    Win32Window::SetTitleBarDark(window, *dark);
+    result->Success();
+    return;
+  }
   if (call.method_name() != "setGlass") {
     result->NotImplemented();
     return;
   }
-  const auto* arguments = std::get_if<flutter::EncodableMap>(call.arguments());
   if (!arguments) {
     result->Error("bad-arguments", "Expected an enabled flag.");
     return;

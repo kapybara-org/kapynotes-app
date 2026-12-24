@@ -1106,8 +1106,10 @@ class _KapyNotesAppState extends State<KapyNotesApp>
             _weekStart = firstWeekday(context);
             final asks = _systemAsksForContrast;
             final solid = !_glassBehindWindow || asks;
-            Widget result = FocusRing(
-              child: FocusReveal(child: child ?? const SizedBox.shrink()),
+            Widget result = TitleBarBrightness(
+              child: FocusRing(
+                child: FocusReveal(child: child ?? const SizedBox.shrink()),
+              ),
             );
             if (widget.prefs.transparencyEnabled && solid) {
               final theme = Theme.of(context);

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' show PlatformDispatcher;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:package_info_plus/package_info_plus.dart';
@@ -23,6 +24,8 @@ import 'core/font_licenses.dart';
 import 'core/platform.dart';
 import 'core/quick_capture.dart';
 import 'core/startup_log.dart';
+import 'core/theme.dart';
+import 'core/window_material.dart';
 import 'core/window_placement.dart';
 import 'data/folders.dart';
 import 'data/note_days.dart';
@@ -208,7 +211,18 @@ Future<void> main([List<String> args = const []]) async {
     if (WidgetsBinding.instance case final AppZoomBinding binding) {
       binding.follow(prefs.zoomListenable);
     }
-    await _configureWindow(prefs);
+    await _configureWindow(
+      prefs,
+      titleBar: titleBarBrightness(
+        KapyTheme.window(
+          mode: prefs.appearance,
+          theme: prefs.theme,
+          night: prefs.nightTheme,
+          wallClock: notes.now(),
+        ).mode,
+        PlatformDispatcher.instance.platformBrightness,
+      ),
+    );
     StartupLog.mark('show-requested');
     desktopIntegration = DesktopIntegration(layoutPrefs: prefs);
   }
@@ -258,7 +272,10 @@ Future<void> main([List<String> args = const []]) async {
   unawaited(folders.load());
 }
 
-Future<void> _configureWindow(LayoutPrefs prefs) async {
+Future<void> _configureWindow(
+  LayoutPrefs prefs, {
+  required Brightness titleBar,
+}) async {
   final options = WindowOptions(
     size: prefs.windowSize,
     // Linux gets it from DesktopIntegration, through its runner: the plugin's
@@ -278,6 +295,9 @@ Future<void> _configureWindow(LayoutPrefs prefs) async {
 
   await windowManager.waitUntilReadyToShow(options);
   StartupLog.mark('window-ready');
+  // Before the window is seen: the runner starts it on Windows' own light or
+  // dark, and the first frame should already wear the app's.
+  await WindowMaterial.setTitleBar(titleBar);
   await placeInitialDesktopWindow(prefs);
   await windowManager.show();
   await windowManager.focus();
