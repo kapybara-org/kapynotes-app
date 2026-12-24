@@ -1067,6 +1067,11 @@ class CalcEngine {
         continue;
       }
       if (!_safeLabelPrefix(tokens.take(i), scope)) continue;
+      // `RS-232 cable`: the number is the name's, not an amount after it.
+      if (writesNumberedName(tokens, i - 1, registry, scope.defines) ||
+          writesNumberedName(tokens, i - 2, registry, scope.defines)) {
+        continue;
+      }
       final evaluated = _evaluateExpression(
         '$head${source.substring(tokens[i].start)}',
         index,
@@ -1499,6 +1504,7 @@ class CalcEngine {
         hasOperator ||
         hasKnownName ||
         Phrases.recognizes(line) ||
+        Phrases.writesRupees(line) ||
         Phrases.hasSpelledAmount(line) ||
         Phrases.unreadAmount(line) != null;
   }

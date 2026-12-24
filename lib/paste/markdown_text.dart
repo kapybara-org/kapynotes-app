@@ -3,7 +3,11 @@ import 'dart:convert';
 import 'package:dart_markdown/dart_markdown.dart' as md;
 
 import '../ui/editor/markdown_syntax.dart'
-    show NoteTableSyntax, maskOperatorAsterisks;
+    show
+        NoteTableSyntax,
+        PlainStrongSyntax,
+        TextBeforeStrongSyntax,
+        maskOperatorAsterisks;
 import 'html_reader.dart';
 import 'paste_tree.dart';
 
@@ -48,7 +52,12 @@ md.Markdown _parser() => md.Markdown(
   enableEmoji: false,
   enableFencedBlockquote: false,
   enableTable: false,
-  extensions: [const NoteTableSyntax(), _PlainWords()],
+  extensions: [
+    const NoteTableSyntax(),
+    PlainStrongSyntax(),
+    TextBeforeStrongSyntax(),
+    _PlainWords(),
+  ],
 );
 
 /// Whole words, with their spaces, that no inline syntax reads anything into:
