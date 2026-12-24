@@ -4077,8 +4077,6 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 
   bool _limitHolds(Note note) => _noteLimit?.isLocked(note) ?? false;
 
-  /// Says why the note limit stopped something, and goes where the answer
-  /// points: the Pro sheet, or the account pane to sign in first.
   /// The notice before a Pro trial ends, at the top of the notes list; null
   /// in a build without accounts. See [TrialNotice].
   TrialNotice? _trialNotice;
@@ -4161,6 +4159,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     );
   }
 
+  /// Says why the note limit stopped something, and goes where the answer
+  /// points: the Pro sheet, or the account pane to sign in first.
   Future<void> _explainNoteLimit({required bool creating}) async {
     final limit = _noteLimit?.limit;
     if (limit == null) return;
