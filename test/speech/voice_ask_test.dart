@@ -620,9 +620,15 @@ void main() {
     testWidgets('a hidden note or a missing transcript', (tester) async {
       await held(
         tester,
-        const KapyFailed("Kapy AI doesn't read hidden notes.", retry: false),
+        const KapyFailed(
+          "Kapy AI doesn't read voice notes in Hidden Notes.",
+          retry: false,
+        ),
       );
-      expect(find.text("Kapy AI doesn't read hidden notes."), findsOneWidget);
+      expect(
+        find.text("Kapy AI doesn't read voice notes in Hidden Notes."),
+        findsOneWidget,
+      );
     });
   });
 
@@ -1092,7 +1098,7 @@ void main() {
     testWidgets('in a hidden note, and say why', (tester) async {
       final ai = FakeKapyAi();
       await _show(tester, _window(ai, hidden: true));
-      expect(_hint(tester), "Kapy AI doesn't read hidden notes");
+      expect(_hint(tester), "Kapy AI doesn't read voice notes in Hidden Notes");
       expect(find.text('What did we decide?'), findsNothing);
       expect(
         tester

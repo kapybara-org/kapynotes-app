@@ -489,7 +489,7 @@ class _VoiceNoteViewState extends State<VoiceNoteView> {
   /// Why Ask can't take a question about this recording, said in its bar,
   /// or null when it can.
   String? _askUnavailable(VoiceAskActions ask) {
-    if (ask.hidden) return "Kapy AI doesn't read hidden notes";
+    if (ask.hidden) return "Kapy AI doesn't read voice notes in Hidden Notes";
     if (_ref.transcript?.segments.isNotEmpty ?? false) return null;
     return switch (widget.state) {
       VoiceChipState.transcribing ||
