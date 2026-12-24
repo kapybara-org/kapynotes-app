@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/core/toast.dart';
@@ -77,6 +79,28 @@ void main() {
         builder: (_) => const AlertDialog(content: Text('Dialog')),
       );
       await tester.pumpAndSettle();
+      expect(screenIsCalm(root.currentState), isFalse);
+
+      root.currentState!.pop();
+      await tester.pumpAndSettle();
+      expect(screenIsCalm(root.currentState), isTrue);
+    });
+
+    testWidgets('not over a page pushed on the app, with nothing focused', (
+      tester,
+    ) async {
+      final root = GlobalKey<NavigatorState>();
+      await _pump(tester, root);
+      unawaited(
+        root.currentState!.push(
+          MaterialPageRoute<void>(
+            builder: (_) => const Scaffold(body: Text('Settings')),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      FocusManager.instance.primaryFocus?.unfocus();
+      await tester.pump();
       expect(screenIsCalm(root.currentState), isFalse);
 
       root.currentState!.pop();

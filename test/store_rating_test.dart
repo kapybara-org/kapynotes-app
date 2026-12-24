@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:clock/clock.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter/foundation.dart';
@@ -225,6 +227,30 @@ void main() {
         phone.calm = true;
         _waitOut(async);
         expect(phone.requests, hasLength(1));
+      });
+    });
+
+    test('when something comes in the way while the store says whether it '
+        'can rate this copy', () {
+      _onPhone((async, phone) {
+        final answer = Completer<bool>();
+        final rating = StoreRating(
+          phone.store,
+          calm: () => phone.calm,
+          version: () async => phone.version,
+          reviewable: () => answer.future,
+          request: () async => phone.requests.add(clock.now()),
+        );
+        addTearDown(rating.dispose);
+        rating.foreground();
+        async.elapse(StoreRating.awakeFor);
+        rating.recapOpened();
+        _waitOut(async);
+        phone.calm = false;
+        answer.complete(true);
+        async.flushMicrotasks();
+        expect(phone.requests, isEmpty);
+        expect(rating.asked, isEmpty);
       });
     });
 
