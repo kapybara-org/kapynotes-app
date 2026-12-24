@@ -4031,7 +4031,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     account.recoveryNudgeShown();
     Toast.show(
       context,
-      'Add a recovery key, so a forgotten passphrase never locks you out.',
+      'Save a recovery key, so a forgotten passphrase never locks you out.',
       action: 'Set up',
       onAction: () =>
           showKeyChangeDialog(context, account, KeyProofAction.recoveryKey),

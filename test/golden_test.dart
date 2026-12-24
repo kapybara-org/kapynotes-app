@@ -566,7 +566,9 @@ Future<Account> _signIn(
   await tester.runAsync(() async {
     await account.restore();
     await account.signIn(email: sam.email, password: 'x');
-    await account.createPassphrase('a good passphrase');
+    account.firstRecoveryKeySaved(
+      (await account.createPassphrase('a good passphrase'))!,
+    );
     await account.billing!.refresh();
     await account.sharing!.refresh();
   });
