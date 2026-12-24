@@ -123,8 +123,23 @@ void main() {
         'Can I add pictures to a note?',
         'Can I add a checklist of these?',
         'what\'s left to finish here',
+        'Did I set a reminder for Rahul?',
+        'What tasks should I do',
+        'Is the reminder for Friday?',
+        'is reminder mein kya likha hai?',
       ]) {
         expect(asksForChange(question), isFalse, reason: question);
+      }
+    });
+
+    test('a Hinglish request that opens like an English question still '
+        'asks', () {
+      for (final question in [
+        'is client ko kal call karna yaad dila dena',
+        'is note mein ek task jod do',
+        'is invoice ko pay karna yaad dilana.',
+      ]) {
+        expect(asksForChange(question), isTrue, reason: question);
       }
     });
 

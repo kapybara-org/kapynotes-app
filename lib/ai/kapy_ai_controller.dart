@@ -9,6 +9,7 @@ import 'package:flutter/widgets.dart' show StringCharacters;
 import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 
+import '../audio/audio_decode.dart';
 import '../billing/billing.dart';
 import '../core/platform.dart';
 import '../data/local_store.dart';
@@ -50,6 +51,8 @@ import 'period_scope.dart';
 import 'recording_context.dart';
 import 'recording_translation.dart';
 import 'retrieval.dart';
+import 'task_note.dart';
+import 'task_note_media.dart';
 import 'tool_helper.dart';
 
 /// Kapy AI's engine: chats, models, accounts, and the answer to each
@@ -1495,6 +1498,11 @@ class KapyAiController extends KapyAi {
       notLookedUp(_deviceCannot);
     }
     if (act != null &&
+        using.kind == KapyModelKind.device &&
+        question.attached.isNotEmpty) {
+      notLookedUp(_deviceKeepsNoFiles);
+    }
+    if (act != null &&
         !act.research &&
         asksForResearch(question.text) &&
         question.id != _withoutLookup) {
@@ -1582,13 +1590,28 @@ class KapyAiController extends KapyAi {
       said = reply.reply;
       if (reply.doesSomething) {
         final attached = chip != null || question.mentions.isNotEmpty;
+        final offered = {for (final action in act.actions) action.name};
         final made = await _make(id, (
-          reply: reply,
+          reply: question.attached.isEmpty || !offered.contains(taskNoteAction)
+              ? reply
+              : withFilesOnTop(
+                  reply,
+                  question: question.text,
+                  targetId: chip?.id,
+                ),
           question: question.text,
           targetId: chip?.id,
           markdownNote: act.markdownNote,
           rewrites: using.kind != KapyModelKind.device,
-          offered: {for (final action in act.actions) action.name},
+          offered: offered,
+          asked: _now(),
+          files: [for (final file in question.attached) file.name],
+          media: () => noteMediaOf(
+            question.attached,
+            from: _attachments.blobs,
+            to: _notes.blobs,
+            decoder: const AudioDecoder(),
+          ),
           within: attached
               ? {
                   for (final note in media.notes)
@@ -1775,6 +1798,13 @@ class KapyAiController extends KapyAi {
       offered: suggestion.offered,
       host: _host,
       within: suggestion.within,
+      asked: (
+        question: suggestion.question,
+        now: suggestion.asked,
+        markdownNote: suggestion.markdownNote,
+        files: suggestion.files,
+        media: suggestion.media,
+      ),
     ).then((taken) => _made(id, reply, outcome, taken));
   }
 
@@ -1809,6 +1839,8 @@ class KapyAiController extends KapyAi {
         tasks: applied?.counts.tasks ?? 0,
         noteId: applied?.written?.note.id,
         newNoteId: applied?.created?.id,
+        taskNoteId: taken.made?.note.id,
+        task: taken.made?.task,
         lines: applied?.lines ?? const [],
         sources: [...reply.sources],
         done: taken.done,
@@ -1864,6 +1896,12 @@ class KapyAiController extends KapyAi {
     );
   }
 
+  /// Said under a change from the device's model to a question with files
+  /// attached, which only the other ways can put in a note.
+  static const _deviceKeepsNoFiles =
+      'Kapy AI on this device can’t put attached files in a note. Pick Kapy '
+      'AI Cloud to make a note from them.';
+
   /// Said under a change that was asked to look something up and didn't.
   static const _knownOnly =
       'Nothing was looked up online. This comes from what Kapy AI already '
@@ -1906,6 +1944,21 @@ class KapyAiController extends KapyAi {
   @override
   String? get working => _working;
   String? _working;
+
+  @override
+  void markTask(KapyMessage answer) {
+    final id = answer.act?.taskNoteId;
+    final task = answer.act?.task;
+    final note = id == null ? null : _notes.byId(id);
+    if (task == null || note == null || note.isTrashed) return;
+    if (note.isHidden && !_hiddenOpen) return;
+    final title = note.body.indexOf('\n');
+    final at = title < 0 ? -1 : note.body.indexOf(task.text, title + 1);
+    if (at < 0) return;
+    ChangeWash.show(note.id, note.body, [
+      TextRange(start: at, end: at + task.text.length),
+    ]);
+  }
 
   @override
   bool canUndo(KapyMessage answer) =>
@@ -2585,6 +2638,9 @@ typedef _Suggestion = ({
   bool markdownNote,
   bool rewrites,
   Set<String> offered,
+  DateTime asked,
+  List<String> files,
+  Future<List<NoteAttachmentRef>> Function() media,
   Set<String>? within,
 });
 

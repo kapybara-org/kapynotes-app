@@ -4,8 +4,10 @@ import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hugeicons/hugeicons.dart';
+import 'package:kapy_notes/ai/ask_dates.dart';
 import 'package:kapy_notes/ai/kapy_actions.dart';
 import 'package:kapy_notes/ai/kapy_ai.dart';
+import 'package:kapy_notes/ai/task_note.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/recaps/recap_period.dart';
@@ -3684,7 +3686,11 @@ void main() {
     });
 
     group('a change', () {
-      const kyoto = {'n1': 'Kyoto in April', 'n4': 'Kyoto packing'};
+      const kyoto = {
+        'n1': 'Kyoto in April',
+        'n4': 'Kyoto packing',
+        'n5': 'Rahul Sharma, Acme Corp',
+      };
       const tasks = KapyAct(
         status: KapyActStatus.applied,
         changed: 2,
@@ -3881,6 +3887,30 @@ void main() {
               brightness: brightness,
               phone: phone,
               undoable: true,
+            );
+          });
+
+          testWidgets('a note made from what was sent, with its task and '
+              'a date that has passed this year, $where', (tester) async {
+            await change(
+              tester,
+              'change_task_note_$where',
+              'Remind me to call this client on 7th Dec',
+              answer(
+                'Made a note for Rahul Sharma with a task to call him.',
+                act: KapyAct(
+                  status: KapyActStatus.applied,
+                  taskNoteId: 'n5',
+                  task: KapyTaskMade(
+                    text: 'Call Rahul Sharma · 7 Dec 2027',
+                    when: AskWhen(DateTime(2027, 12, 7), nextYear: true),
+                  ),
+                ),
+              ),
+              brightness: brightness,
+              phone: phone,
+              undoable: true,
+              attached: false,
             );
           });
 
