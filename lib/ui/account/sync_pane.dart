@@ -45,9 +45,14 @@ class SyncPane extends StatelessWidget {
     this.onLinkDevice,
     this.saveTextFile,
     this.passphraseGenerator,
+    this.firstRun = false,
   });
 
   final Account account;
+
+  /// Straight after a first-run sign-in, where closing the account is left
+  /// to Settings › Account.
+  final bool firstRun;
 
   /// This install was signed in before, so signing in again is what keeps
   /// its notes syncing.
@@ -93,6 +98,7 @@ class SyncPane extends StatelessWidget {
           account: account,
           saveTextFile: saveTextFile,
           passphraseGenerator: passphraseGenerator,
+          firstRun: firstRun,
         ),
         AccountState.needsAccountDecision => _AccountSwitch(account: account),
         AccountState.ready => _Ready(
@@ -1351,8 +1357,10 @@ class _UnlockForm extends StatefulWidget {
     required this.account,
     required this.saveTextFile,
     required this.passphraseGenerator,
+    this.firstRun = false,
   });
   final Account account;
+  final bool firstRun;
   final TextFileSaver? saveTextFile;
   final String Function()? passphraseGenerator;
 
@@ -1523,16 +1531,17 @@ class _UnlockFormState extends State<_UnlockForm> {
                   ),
                 ),
         ),
-        // Still here whatever the lock state, as the stores require: closing
-        // an account never needs the key.
-        _Way(
-          'Delete account…',
-          key: const ValueKey('delete-account'),
-          destructive: true,
-          onTap: _busy
-              ? null
-              : () => confirmDeleteAccount(context, widget.account),
-        ),
+        // Still in Settings whatever the lock state, as the stores require:
+        // closing an account never needs the key.
+        if (!widget.firstRun)
+          _Way(
+            'Delete account…',
+            key: const ValueKey('delete-account'),
+            destructive: true,
+            onTap: _busy
+                ? null
+                : () => confirmDeleteAccount(context, widget.account),
+          ),
       ],
     );
   }

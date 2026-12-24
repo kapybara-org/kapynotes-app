@@ -731,12 +731,12 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
       (
         'Welcome back',
         'Nothing syncs until you choose what happens to the notes on this '
-            '$kapyDeviceWord, in Settings › Account.',
+            '$kapyDeviceWord, in Settings\u00A0›\u00A0Account.',
       ),
     OnboardingStep.done when _returning && !_linked && _locked => (
       'Welcome back',
       'Your notes stay locked on this $kapyDeviceWord until you enter your '
-          'passphrase in Settings › Account.',
+          'passphrase in Settings\u00A0›\u00A0Account.',
     ),
     OnboardingStep.done when _returning => (
       'Welcome back',
@@ -1053,7 +1053,7 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
         ? Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              SyncPane(account: _account!),
+              SyncPane(account: _account!, firstRun: true),
               SizedBox(height: window ? 12 : 16),
               Center(
                 child: TextButton(

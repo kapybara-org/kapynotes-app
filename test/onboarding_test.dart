@@ -632,6 +632,9 @@ void main() {
       // Unlocking, as Settings asks for it, comes straight after.
       expect(find.text('Your notes, everywhere'), findsNothing);
       expect(find.byKey(const ValueKey('link-back')), findsNothing);
+      // Closing the account waits in Settings, not the step after signing in.
+      expect(find.byKey(const ValueKey('unlock-sign-out')), findsOneWidget);
+      expect(find.byKey(const ValueKey('delete-account')), findsNothing);
       await _tap(tester, find.byKey(const ValueKey('sign-in-later')));
       expect(find.text('Make it yours'), findsOneWidget);
       expect(

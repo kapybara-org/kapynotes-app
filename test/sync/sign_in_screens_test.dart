@@ -566,6 +566,42 @@ void main() {
     });
   });
 
+  for (final firstRun in [false, true]) {
+    testWidgets(
+      'a locked account ${firstRun ? 'straight after a first-run '
+                'sign-in leaves Delete account to Settings' : 'keeps Delete account '
+                'in Settings'}',
+      (tester) async {
+        _platform(TargetPlatform.iOS);
+        final server = FakeServer();
+        final store = MemoryStore();
+        final notes = NotesStore(store);
+        final account = signedOutAccount(store, notes, server: server);
+        await tester.runAsync(() async {
+          final elsewhere = MemoryStore();
+          final otherNotes = NotesStore(elsewhere);
+          final other = signedOutAccount(elsewhere, otherNotes, server: server);
+          await otherNotes.load();
+          await other.restore();
+          await other.signIn(email: 'someone@example.com', password: 'x');
+          await other.createPassphrase('a good passphrase');
+          await notes.load();
+          await account.restore();
+          await account.signIn(email: 'someone@example.com', password: 'x');
+        });
+        expect(account.state, AccountState.locked);
+        await _pump(tester, SyncPane(account: account, firstRun: firstRun));
+        expect(_byKey('unlock-sign-out'), findsOneWidget);
+        expect(
+          _byKey('delete-account'),
+          firstRun ? findsNothing : findsOneWidget,
+        );
+        _platformReset();
+      },
+      timeout: const Timeout(Duration(minutes: 2)),
+    );
+  }
+
   group('waiting, closing and failing', () {
     Future<({Account account, FakeAuth auth, FakeSignInFlows flows})> phone(
       WidgetTester tester,
