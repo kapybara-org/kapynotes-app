@@ -46,16 +46,19 @@ class WindowMaterial {
     }
   }
 
-  /// The brightness the Windows title bar was last given, so a rebuild that
-  /// changes nothing sends nothing.
+  /// The brightness the title bar was last given, so a rebuild that changes
+  /// nothing sends nothing.
   static Brightness? _titleBar;
 
-  /// Gives the Windows title bar the theme's [brightness]. Left alone, the
-  /// runner takes Windows' own setting, which is wrong whenever Kapy Notes is
-  /// set to Light or Dark against it. Elsewhere the title bar is not the
-  /// app's to colour.
+  /// Gives the title bar the theme's [brightness] on Windows and Linux, where
+  /// the runner draws it: Windows' caption, and the GTK header bar the Linux
+  /// runner uses under GNOME. Left alone, both take the desktop's own light
+  /// or dark, which is wrong whenever Kapy Notes is set to Light or Dark
+  /// against it. On macOS the window has no title bar of its own, and on a
+  /// phone there is none.
   static Future<void> setTitleBar(Brightness brightness) async {
-    if (!AppPlatform.isWindows || brightness == _titleBar) return;
+    final drawn = AppPlatform.isWindows || AppPlatform.isLinux;
+    if (!drawn || brightness == _titleBar) return;
     _titleBar = brightness;
     try {
       await _channel.invokeMethod<void>('setTitleBar', {
@@ -80,7 +83,7 @@ Brightness titleBarBrightness(ThemeMode mode, Brightness platform) =>
       ThemeMode.system => platform,
     };
 
-/// Keeps the Windows title bar on the brightness of the theme below a
+/// Keeps the title bar on the brightness of the theme below a
 /// MaterialApp: Light, Dark, and Auto as the system turns, At night included.
 class TitleBarBrightness extends StatefulWidget {
   const TitleBarBrightness({super.key, required this.child});
