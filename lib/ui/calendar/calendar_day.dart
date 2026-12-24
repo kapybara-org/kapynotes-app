@@ -859,7 +859,7 @@ bool offersCalendarIntro(CalendarSource source) =>
     (source.device != null || source.providers.isNotEmpty);
 
 /// The first run (F13, V11, P05): one way to see meetings here, the
-/// device's own calendars where it has them and Google Calendar elsewhere,
+/// device's own calendars where it has them and the first account elsewhere,
 /// with the others quiet. Where the system has said no, the one way is to
 /// Settings.
 class CalendarIntro extends StatelessWidget {

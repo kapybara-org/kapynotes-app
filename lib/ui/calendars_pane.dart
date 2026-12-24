@@ -100,7 +100,6 @@ List<SettingsSearchEntry<SettingsSection>> calendarSearchEntries(
           for (final provider in source.providers) provider.kind.label,
           'connect',
           'Microsoft',
-          'Google',
         ],
       ),
     entry(
@@ -204,9 +203,11 @@ class _CalendarsPaneState extends State<CalendarsPane> {
               linkKey: const ValueKey('calendars-apple-open-settings'),
               onLink: () => unawaited(source.openDeviceSettings()),
             )
-          else if (AppPlatform.isMacOS)
-            const SettingsNote(
-              'Windows and Linux connect Google Calendar or Outlook below.',
+          else if (AppPlatform.isMacOS && source.providers.isNotEmpty)
+            SettingsNote(
+              'Windows and Linux connect '
+              '${source.providers.map((p) => p.kind.label).join(' or ')} '
+              'below.',
             ),
           gap,
         ],
@@ -220,8 +221,7 @@ class _CalendarsPaneState extends State<CalendarsPane> {
                   account: account,
                   problem: source.problemOf(account),
                   onReconnect:
-                      source.connecting == null &&
-                          source.providers.any((p) => p.kind == account.kind)
+                      source.connecting == null && source.canReconnect(account)
                       ? () => unawaited(source.connect(account.kind))
                       : null,
                   onRemove: () => unawaited(source.remove(account)),
