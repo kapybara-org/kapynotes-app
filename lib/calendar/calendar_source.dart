@@ -5,6 +5,7 @@ import 'package:http/http.dart' as http;
 
 import '../core/keyring.dart';
 import '../core/permissions.dart';
+import '../core/system_questions.dart';
 import '../data/local_store.dart';
 import '../sync/key_store.dart';
 import 'calendar_copies.dart';
@@ -555,7 +556,9 @@ class CalendarSource extends ChangeNotifier {
       return;
     }
     var access = await device.status();
-    if (access == PermissionState.notAsked) access = await device.request();
+    if (access == PermissionState.notAsked) {
+      access = await SystemQuestions.ask(device.request);
+    }
     _deviceAccess = access;
     prefs.deviceCalendarsOn = access == PermissionState.allowed;
     notifyListeners();

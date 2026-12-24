@@ -5,6 +5,7 @@ import 'package:kapy_notes/billing/note_limit.dart';
 import 'package:kapy_notes/billing/plan_terms.dart';
 import 'package:kapy_notes/billing/trial_notice.dart';
 import 'package:kapy_notes/core/platform.dart';
+import 'package:kapy_notes/core/system_questions.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/data/layout_prefs.dart';
 import 'package:kapy_notes/data/local_store.dart';
@@ -224,6 +225,27 @@ void main() {
     expect(find.byType(ProSheet), findsNothing);
     await end(tester);
   }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+
+  testWidgets(
+    "right after one of the system's questions it waits, then comes",
+    (tester) async {
+      addTearDown(SystemQuestions.debugReset);
+      await tester.runAsync(() => SystemQuestions.ask(() async {}));
+      await pumpApp(
+        tester,
+        platform: TargetPlatform.macOS,
+        size: const Size(1100, 760),
+      );
+      expect(card, findsNothing);
+
+      SystemQuestions.debugReset();
+      await tester.pump(const Duration(seconds: 6));
+      await tester.pumpAndSettle();
+      expect(card, findsOneWidget);
+      await end(tester);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.macOS),
+  );
 
   testWidgets('more than three days out, or nothing to lock, says nothing', (
     tester,

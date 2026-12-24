@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
 import '../core/platform.dart';
+import '../core/system_questions.dart';
 import 'local_store.dart';
 import 'onboarding.dart';
 import 'store_updates.dart';
@@ -206,7 +207,7 @@ class StoreRating {
           (at: now, version: version),
         ],
       );
-      await _request();
+      await SystemQuestions.ask(_request);
     } catch (error) {
       debugPrint('KapyNotes: the store could not ask for a rating: $error');
     } finally {

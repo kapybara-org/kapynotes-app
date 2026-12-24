@@ -5,6 +5,7 @@ import 'package:fake_async/fake_async.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/core/platform.dart';
+import 'package:kapy_notes/core/system_questions.dart';
 import 'package:kapy_notes/data/local_store.dart';
 import 'package:kapy_notes/data/onboarding.dart';
 import 'package:kapy_notes/data/store_rating.dart';
@@ -106,6 +107,23 @@ void main() {
         phone.rating.summaryFinished();
         _waitOut(async);
         expect(phone.requests, hasLength(1));
+      });
+    });
+
+    test("quiets the app's own notices for a while after it asks", () {
+      SystemQuestions.debugReset();
+      addTearDown(SystemQuestions.debugReset);
+      _onPhone((async, phone) {
+        phone.settled(async);
+        for (var i = 0; i < 3; i++) {
+          phone.rating.summaryFinished();
+        }
+        expect(SystemQuestions.recent, isFalse);
+        _waitOut(async);
+        expect(phone.requests, hasLength(1));
+        expect(SystemQuestions.recent, isTrue);
+        async.elapse(SystemQuestions.quietFor);
+        expect(SystemQuestions.recent, isFalse);
       });
     });
 

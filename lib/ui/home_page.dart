@@ -41,6 +41,7 @@ import '../core/desktop_integration.dart';
 import '../core/platform.dart';
 import '../core/quick_capture.dart';
 import '../core/status_bar.dart';
+import '../core/system_questions.dart';
 import '../core/theme.dart';
 import '../core/toast.dart';
 import '../core/type_ahead.dart';
@@ -4298,8 +4299,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   }
 
   /// Nothing in the way of the notice coming up: the app in front, nothing
-  /// recorded, nothing over the page, no keyboard up, nothing being typed,
-  /// and the list it sits in on screen.
+  /// recorded, none of the system's questions just now, nothing over the
+  /// page, no keyboard up, nothing being typed, and the list it sits in on
+  /// screen.
   bool _calmForTrialNotice() {
     if (!mounted || !_trialNoticeSlotShown) return false;
     final listOnScreen = switch (_windowLayout) {
@@ -4311,6 +4313,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     final life = WidgetsBinding.instance.lifecycleState;
     if (life != null && life != AppLifecycleState.resumed) return false;
     if (widget.recording?.isRecording ?? false) return false;
+    if (SystemQuestions.recent) return false;
     if (ModalRoute.of(context)?.isCurrent == false || BackEntry.anyOpen) {
       return false;
     }
