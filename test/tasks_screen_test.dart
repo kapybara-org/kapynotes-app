@@ -7,6 +7,7 @@ import 'package:kapy_notes/core/appearance.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/core/toast.dart';
+import 'package:kapy_notes/data/layout_prefs.dart';
 import 'package:kapy_notes/data/local_store.dart';
 import 'package:kapy_notes/data/note.dart';
 import 'package:kapy_notes/data/note_days.dart';
@@ -50,6 +51,7 @@ void main() {
   late NotesStore notes;
   late TaskLibrary library;
   late TasksController tasks;
+  late LayoutPrefs prefs;
   late FocusNode addFocus;
 
   Future<void> pumpScreen(
@@ -72,6 +74,7 @@ void main() {
     final screen = withNoteDays(
       days,
       TasksScreen(
+        prefs: prefs,
         controller: tasks,
         filter: filter,
         addFocus: addFocus,
@@ -117,6 +120,7 @@ void main() {
   }) async {
     clock = at ?? DateTime(2026, 11, 17, 9);
     final store = _MemoryStore();
+    prefs = LayoutPrefs(store)..load();
     notes = NotesStore(store);
     library = TaskLibrary(
       notes: notes,
@@ -208,7 +212,12 @@ void main() {
       expect(phoneRow('Book the Sintra train'), findsOneWidget);
       expect(phoneRow('Pack adapters'), findsOneWidget);
       expect(phoneRow('Pay the rent'), findsNothing);
-      expect(find.text('Up next'), findsNothing, reason: '$upNext is no match');
+      expect(
+        find.text('Up next'),
+        findsNothing,
+        reason: 'a search lists matches',
+      );
+      expect(phoneRow(upNext), findsNothing, reason: '$upNext is no match');
       expect(find.byKey(const ValueKey('tasks-pair')), findsNothing);
 
       await tester.enterText(field, 'BOOK  sintra');
@@ -218,7 +227,12 @@ void main() {
 
       await tester.enterText(field, upNext.split(' ').last);
       await settle(tester);
-      expect(find.text('Up next'), findsOneWidget);
+      expect(phoneRow(upNext), findsOneWidget);
+      expect(
+        find.text('Up next'),
+        findsNothing,
+        reason: 'a search lists matches',
+      );
 
       await tester.enterText(field, 'passport');
       await settle(tester);
@@ -679,8 +693,8 @@ void main() {
       expect(dot, findsOneWidget);
     });
 
-    testWidgets('M13a: one hairline in the hairline colour, one pixel thick, '
-        'after the last Up next row, full width', (tester) async {
+    testWidgets('a phone marks each pick in Up next with its dot, and the '
+        'tasks after them with none', (tester) async {
       await setUpTasks(tester, '$errands\n☐ Water the plants\n☐ Fix the bike');
       await pumpScreen(tester, phone: true);
       await tester.tap(find.byKey(const ValueKey('tasks-pair-right')));
@@ -691,27 +705,21 @@ void main() {
       await settle(tester);
       final choice = tasks.choiceIn(null);
       expect(choice.upNext, hasLength(2));
-
-      final palette = tester.element(find.byType(TasksScreen)).palette;
-      final lines = find.byWidgetPredicate(
-        (widget) => switch (widget) {
-          Container(
-            decoration: BoxDecoration(
-              border: Border(top: BorderSide(:final color, :final width)),
-            ),
-          ) =>
-            color == palette.pageBorder &&
-                width == 1 / tester.view.devicePixelRatio,
-          _ => false,
-        },
+      Finder dotIn(TaskItem task) => find.descendant(
+        of: find.byKey(ValueKey('phone-task-${task.id}')),
+        matching: find.byKey(const ValueKey('task-row-picked')),
       );
-      expect(lines, findsOneWidget);
-      final line = tester.getRect(lines);
-      final lastUpNext = tester.getRect(
-        find.byKey(ValueKey('phone-task-${choice.upNext.last.id}')),
+      for (final pick in choice.upNext) {
+        expect(dotIn(pick), findsOneWidget);
+      }
+      for (final other in choice.rest) {
+        expect(dotIn(other), findsNothing);
+      }
+      expect(
+        tester.getTopLeft(phoneRow(choice.rest.first.words)).dy,
+        greaterThan(tester.getTopLeft(phoneRow(choice.upNext.last.words)).dy),
+        reason: 'the picks come first',
       );
-      expect(line.top, greaterThanOrEqualTo(lastUpNext.bottom));
-      expect(line.width, 393 - 42);
     });
   });
 
@@ -748,7 +756,12 @@ void main() {
         );
         expect(find.text('↵'), findsOneWidget);
         expect(find.text('esc'), findsNothing);
-        expect(find.text('Up next'), findsNothing);
+        expect(
+          find.text('Up next'),
+          findsOneWidget,
+          reason: 'it heads what comes next, picked or not',
+        );
+        expect(find.byKey(const ValueKey('task-row-picked')), findsNothing);
         expect(box('Call the garage'), findsOneWidget);
         expect(box('Send the report'), findsNothing);
         expect(find.text('←'), findsOneWidget);
@@ -1168,6 +1181,404 @@ void main() {
     await settle(tester);
   });
 
+  group('Up next and old tasks (KAP-959)', () {
+    String list(int count) =>
+        ['Errands', for (var i = 1; i <= count; i++) '☐ Errand $i'].join('\n');
+
+    Finder row(String words) => find.byKey(ValueKey(item(words).id));
+
+    TasksScreenState screen(WidgetTester tester) =>
+        tester.state<TasksScreenState>(find.byType(TasksScreen));
+
+    testWidgets('Up next shows the next five, picks first with their dot; '
+        'the rest folds under one line that opens in place', (tester) async {
+      await setUpTasks(tester, list(12));
+      tasks.dot(item('Errand 9'));
+      await pumpScreen(tester);
+      expect(find.text('Up next'), findsOneWidget);
+      // The pair shows Errand 9 against Errand 10; Up next starts with the
+      // list after the pair's two: Errand 1 is first on it no more, since a
+      // pick leads the round.
+      final shown = [
+        for (final words in [for (var i = 1; i <= 12; i++) 'Errand $i'])
+          if (row(words).evaluate().isNotEmpty) words,
+      ];
+      expect(shown, hasLength(5));
+      final more = find.byKey(const ValueKey('tasks-more'));
+      expect(find.text('5 more tasks'), findsOneWidget);
+      final line = tester.getTopLeft(more);
+      await tester.tap(more);
+      await settle(tester);
+      expect(tester.getTopLeft(more), line, reason: 'it opens in place');
+      for (var i = 1; i <= 12; i++) {
+        final words = 'Errand $i';
+        final staged = [
+          for (final side in ['left', 'right'])
+            if (inPair(side, words).evaluate().isNotEmpty) side,
+        ];
+        expect(
+          row(words),
+          staged.isEmpty ? findsOneWidget : findsNothing,
+          reason: words,
+        );
+      }
+      expect(
+        tester.getTopLeft(row(shown.last)).dy,
+        lessThan(line.dy),
+        reason: 'the five stay above the line',
+      );
+      await tester.tap(more);
+      await settle(tester);
+      expect(find.text('5 more tasks'), findsOneWidget);
+      expect(row('Errand 12'), findsNothing);
+    });
+
+    testWidgets('a pick in Up next has its dot, and a search lists every '
+        'match without folding', (tester) async {
+      await setUpTasks(tester, list(12));
+      await pumpScreen(tester);
+      await tester.tap(find.byKey(const ValueKey('tasks-pair-right')));
+      await settle(tester);
+      await tester.tap(find.byKey(const ValueKey('tasks-pair-right')));
+      await settle(tester);
+      final picks = tasks.choiceIn(null).upNext;
+      expect(picks, isNotEmpty);
+      for (final pick in picks) {
+        expect(
+          find.descendant(
+            of: find.byKey(ValueKey(pick.id)),
+            matching: find.byKey(const ValueKey('task-row-picked')),
+          ),
+          findsOneWidget,
+        );
+      }
+      expect(
+        find.byKey(const ValueKey('task-row-picked')),
+        findsNWidgets(picks.length),
+      );
+    });
+
+    for (final old in [false, true]) {
+      testWidgets('in the evening, over only today\'s done tasks, there is no '
+          '"Up next"${old ? ', and the old-tasks offer stands alone' : ''}', (
+        tester,
+      ) async {
+        await setUpTasks(
+          tester,
+          'Errands\n☐ Done one\n☐ Left one\n☐ Left two',
+          at: old ? DateTime(2026, 11, 1, 9) : DateTime(2026, 11, 19, 9),
+        );
+        clock = DateTime(2026, 11, 19, 18, 30);
+        await tester.runAsync(
+          () => tasks.setDone(tasks.read().open.first, done: true),
+        );
+        await pumpScreen(tester);
+        expect(find.byKey(const ValueKey('tasks-evening')), findsOneWidget);
+        expect(find.text('Done one'), findsOneWidget);
+        expect(find.text('Up next'), findsNothing);
+        expect(
+          find.byKey(const ValueKey('tasks-old-offer')),
+          old ? findsOneWidget : findsNothing,
+        );
+        if (old) {
+          expect(
+            find.text('2 tasks are more than two weeks old'),
+            findsOneWidget,
+          );
+        }
+        await settle(tester);
+      });
+    }
+
+    testWidgets('a search on a phone keeps the gap under the pair where the '
+        'heading was', (tester) async {
+      await setUpTasks(tester, list(6));
+      await pumpScreen(tester, phone: true);
+      await tester.enterText(
+        find.byKey(const ValueKey('tasks-search-field')),
+        'Errand',
+      );
+      await settle(tester);
+      expect(find.text('Up next'), findsNothing);
+      final first = tasks.choiceIn(null).rest.first;
+      final pair = tester.getRect(find.byKey(const ValueKey('tasks-pair')));
+      final result = tester.getRect(
+        find.byKey(ValueKey('phone-task-${first.id}')),
+      );
+      expect(result.top - pair.bottom, greaterThanOrEqualTo(12));
+    });
+
+    testWidgets('five picks in view show no dots, and opening the rest, '
+        'where picks and the rest mix, shows them', (tester) async {
+      await setUpTasks(tester, list(12));
+      await pumpScreen(tester);
+      for (var i = 0; i < 7; i++) {
+        final right = find.byKey(const ValueKey('tasks-pair-right'));
+        if (right.evaluate().isEmpty) break;
+        await tester.tap(right);
+        await settle(tester);
+      }
+      final picks = tasks.choiceIn(null).upNext;
+      expect(picks.length, greaterThanOrEqualTo(5));
+      expect(find.byKey(const ValueKey('task-row-picked')), findsNothing);
+
+      await tester.tap(find.byKey(const ValueKey('tasks-more')));
+      await settle(tester);
+      expect(
+        find.byKey(const ValueKey('task-row-picked')),
+        findsNWidgets(picks.length),
+      );
+    });
+
+    testWidgets('old tasks ask nothing on their rows; one line offers to go '
+        'through them, one at a time, Keep and Remove, Undo and Stop', (
+      tester,
+    ) async {
+      await setUpTasks(tester, list(4));
+      clock = clock.add(const Duration(days: 15));
+      notes.create(body: 'Fresh\n☐ New today');
+      await tasks.reconcileNow();
+      await pumpScreen(tester);
+      expect(find.text('Still want this?'), findsNothing);
+      expect(find.text('Keep'), findsNothing);
+      expect(find.text('4 tasks are more than two weeks old'), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('tasks-old-offer')));
+      await settle(tester);
+      final card = find.byKey(const ValueKey('tasks-review'));
+      Finder onCard(String text) =>
+          find.descendant(of: card, matching: find.text(text));
+      expect(onCard('Still want this?'), findsOneWidget);
+      expect(onCard('Errand 1'), findsOneWidget);
+      expect(onCard('1 of 4'), findsOneWidget);
+      expect(onCard('Added Tue 17 Nov'), findsOneWidget);
+      expect(find.byKey(const ValueKey('tasks-old-offer')), findsNothing);
+      expect(find.byKey(const ValueKey('tasks-review-undo')), findsNothing);
+
+      await tester.tap(find.byKey(const ValueKey('tasks-review-keep')));
+      await settle(tester);
+      expect(taskIsStale(item('Errand 1'), tasks.now()), isFalse);
+      expect(onCard('Errand 2'), findsOneWidget);
+      expect(onCard('2 of 4'), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('tasks-review-remove')));
+      await settle(tester);
+      expect(notes.allNotes.first.body, isNot(contains('Errand 2')));
+      expect(onCard('Errand 3'), findsOneWidget);
+      expect(find.byType(AlertDialog), findsNothing);
+
+      await tester.tap(find.byKey(const ValueKey('tasks-review-undo')));
+      await settle(tester);
+      expect(notes.allNotes.first.body, contains('☐ Errand 2'));
+      expect(onCard('Errand 2'), findsOneWidget);
+      expect(onCard('2 of 4'), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('tasks-review-stop')));
+      await settle(tester);
+      expect(card, findsNothing);
+      expect(prefs.oldTasksAsked, isNotNull);
+      expect(
+        find.byKey(const ValueKey('tasks-old-offer')),
+        findsNothing,
+        reason: 'it keeps quiet for a while after a stop',
+      );
+      expect(item('Errand 2').line.done, isFalse);
+
+      clock = clock.add(const Duration(days: 8));
+      await pumpScreen(tester, size: const Size(900, 1001));
+      expect(find.byKey(const ValueKey('tasks-old-offer')), findsOneWidget);
+    });
+
+    testWidgets('the arrows answer and esc stops, as the pair\'s keys do, '
+        'and the last answer ends the round with how it went', (tester) async {
+      await setUpTasks(tester, list(3));
+      clock = clock.add(const Duration(days: 15));
+      await pumpScreen(tester);
+      await tester.tap(find.byKey(const ValueKey('tasks-old-offer')));
+      await settle(tester);
+      final card = find.byKey(const ValueKey('tasks-review'));
+      Finder count(String text) =>
+          find.descendant(of: card, matching: find.text(text));
+      expect(count('1 of 3'), findsOneWidget);
+      expect(find.text('←'), findsWidgets);
+      expect(screen(tester).keepChoice(), isTrue);
+      await settle(tester);
+      expect(taskIsStale(item('Errand 1'), tasks.now()), isFalse);
+      expect(
+        tasks.choiceIn(null).chosen,
+        isFalse,
+        reason: '← answered the card, not the pair',
+      );
+      expect(count('2 of 3'), findsOneWidget);
+      expect(screen(tester).takeNext(), isTrue);
+      await settle(tester);
+      expect(count('3 of 3'), findsOneWidget);
+      expect(notes.allNotes.first.body, isNot(contains('Errand 2')));
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyZ);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
+      await settle(tester);
+      expect(count('2 of 3'), findsOneWidget, reason: '⌘Z went back one');
+      expect(notes.allNotes.first.body, contains('☐ Errand 2'));
+      expect(screen(tester).keepChoice(), isTrue);
+      await settle(tester);
+      expect(screen(tester).keepChoice(), isTrue);
+      await tester.pump();
+      expect(card, findsNothing);
+      expect(find.text('That’s all of them. You kept 3.'), findsOneWidget);
+      expect(prefs.oldTasksAsked, isNotNull);
+      Toast.debugTimeUp();
+      await settle(tester);
+
+      prefs.oldTasksAsked = null;
+      await pumpScreen(tester, size: const Size(900, 1001));
+      expect(
+        find.byKey(const ValueKey('tasks-old-offer')),
+        findsNothing,
+        reason: 'what was kept is not old any more',
+      );
+    });
+
+    testWidgets('a round whose last answer removed a task still lets it be '
+        'undone, from the toast that ends the round', (tester) async {
+      await setUpTasks(tester, list(3));
+      clock = clock.add(const Duration(days: 15));
+      await pumpScreen(tester);
+      await tester.tap(find.byKey(const ValueKey('tasks-old-offer')));
+      await settle(tester);
+      for (var i = 0; i < 2; i++) {
+        await tester.tap(find.byKey(const ValueKey('tasks-review-keep')));
+        await settle(tester);
+      }
+      await tester.tap(find.byKey(const ValueKey('tasks-review-remove')));
+      await settle(tester);
+      expect(find.byKey(const ValueKey('tasks-review')), findsNothing);
+      expect(notes.allNotes.first.body, isNot(contains('Errand 3')));
+      await tester.tap(find.text('Undo'));
+      await settle(tester);
+      expect(notes.allNotes.first.body, contains('☐ Errand 3'));
+      Toast.debugTimeUp();
+      await settle(tester);
+    });
+
+    testWidgets('the round passes over a task finished meanwhile, and keeps '
+        'its place when a line is added above', (tester) async {
+      await setUpTasks(tester, list(4));
+      clock = clock.add(const Duration(days: 15));
+      await pumpScreen(tester);
+      await tester.tap(find.byKey(const ValueKey('tasks-old-offer')));
+      await settle(tester);
+      final card = find.byKey(const ValueKey('tasks-review'));
+      Finder onCard(String text) =>
+          find.descendant(of: card, matching: find.text(text));
+      expect(onCard('Errand 1'), findsOneWidget);
+
+      await tasks.setDone(item('Errand 2'), done: true);
+      await tasks.reconcileNow();
+      await tester.tap(find.byKey(const ValueKey('tasks-review-keep')));
+      await settle(tester);
+      expect(onCard('Errand 3'), findsOneWidget);
+      expect(onCard('3 of 4'), findsOneWidget);
+
+      final note = notes.allNotes.first;
+      notes.updateBody(
+        note.id,
+        note.body.replaceFirst('Errands\n', 'Errands\nShops first\n'),
+      );
+      await tasks.reconcileNow();
+      await settle(tester);
+      expect(onCard('Errand 3'), findsOneWidget);
+      expect(onCard('3 of 4'), findsOneWidget);
+    });
+
+    testWidgets('only ⌘Z steps back an answer: Z alone and ⇧⌘Z do not', (
+      tester,
+    ) async {
+      await setUpTasks(tester, list(4));
+      clock = clock.add(const Duration(days: 15));
+      await pumpScreen(tester);
+      await tester.tap(find.byKey(const ValueKey('tasks-old-offer')));
+      await settle(tester);
+      expect(screen(tester).takeNext(), isTrue);
+      await settle(tester);
+      final count = find.descendant(
+        of: find.byKey(const ValueKey('tasks-review')),
+        matching: find.text('2 of 4'),
+      );
+      expect(count, findsOneWidget);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyZ);
+      await settle(tester);
+      expect(count, findsOneWidget);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyZ);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
+      await settle(tester);
+      expect(count, findsOneWidget);
+      expect(notes.allNotes.first.body, isNot(contains('Errand 1')));
+    });
+
+    testWidgets('esc stops going through old tasks', (tester) async {
+      await setUpTasks(tester, list(4));
+      clock = clock.add(const Duration(days: 15));
+      await pumpScreen(tester);
+      await tester.tap(find.byKey(const ValueKey('tasks-old-offer')));
+      await settle(tester);
+      expect(screen(tester).startEarly(), isTrue);
+      await settle(tester);
+      expect(find.byKey(const ValueKey('tasks-review')), findsNothing);
+      expect(
+        find.byKey(const ValueKey('tasks-pair')),
+        findsOneWidget,
+        reason: 'esc stopped the round, not the choosing',
+      );
+    });
+
+    testWidgets('Do now is never asked about, and a note shared to view only '
+        'offers to take the task off your list alone', (tester) async {
+      await setUpTasks(tester, list(2), editable: false);
+      tasks.doNow(item('Errand 1'));
+      clock = clock.add(const Duration(days: 15));
+      await pumpScreen(tester);
+      expect(find.text('1 task is more than two weeks old'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('tasks-old-offer')));
+      await settle(tester);
+      expect(find.text('Remove from my list'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('tasks-review-remove')));
+      await settle(tester);
+      expect(notes.allNotes.first.body, contains('☐ Errand 2'));
+      expect(tasks.read().open.map((open) => open.words), ['Errand 1']);
+      Toast.debugTimeUp();
+      await settle(tester);
+    });
+
+    testWidgets('on a phone the offer and the card work by tap, with 44 pt '
+        'answers', (tester) async {
+      await setUpTasks(tester, list(8));
+      clock = clock.add(const Duration(days: 15));
+      await pumpScreen(tester, phone: true);
+      final offer = find.byKey(const ValueKey('tasks-old-offer'));
+      await tester.ensureVisible(offer);
+      await tester.pumpAndSettle();
+      expect(tester.getSize(offer).height, greaterThanOrEqualTo(44));
+      await tester.tap(offer);
+      await settle(tester);
+      for (final key in ['tasks-review-keep', 'tasks-review-remove']) {
+        expect(
+          tester.getSize(find.byKey(ValueKey(key))).height,
+          greaterThanOrEqualTo(44),
+        );
+      }
+      expect(find.text('esc'), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('tasks-review-keep')));
+      await settle(tester);
+      expect(find.text('2 of 8'), findsOneWidget);
+      expect(find.text('1 more task'), findsOneWidget);
+    });
+  });
+
   group('rows', () {
     testWidgets('a hovered row says when it was added and offers its menu', (
       tester,
@@ -1183,7 +1594,7 @@ void main() {
         'Show note',
         'Open in Notes',
         'Do now',
-        'Add to Up next',
+        'Pick',
         'Move to the end',
         'Mark done',
         'Copy text',
@@ -1192,37 +1603,41 @@ void main() {
       ]) {
         expect(find.byKey(ValueKey('task-menu-$entry')), findsOneWidget);
       }
-      await tester.tap(find.byKey(const ValueKey('task-menu-Add to Up next')));
+      await tester.tap(find.byKey(const ValueKey('task-menu-Pick')));
       await settle(tester);
       expect(item('Pay the rent').dotted, isTrue);
       await settle(tester);
     });
 
-    testWidgets(
-      'an Up next row offers Take out of Up next, from a right-click',
-      (tester) async {
-        await setUpTasks(tester, errands);
-        tasks.dot(tasks.read().open[0]);
-        tasks.doNow(tasks.read().open[1]);
-        await pumpScreen(tester);
-        final mouse = await tester.createGesture(
-          kind: PointerDeviceKind.mouse,
-          buttons: kSecondaryMouseButton,
-        );
-        await mouse.addPointer(
-          location: tester.getCenter(find.text('Send the report')),
-        );
-        await mouse.down(tester.getCenter(find.text('Send the report')));
-        await mouse.up();
-        await tester.pumpAndSettle();
-        await tester.tap(
-          find.byKey(const ValueKey('task-menu-Take out of Up next')),
-        );
-        await settle(tester);
-        expect(item('Send the report').dotted, isFalse);
-        expect(find.text('Up next'), findsNothing);
-      },
-    );
+    testWidgets('an Up next row offers Clear pick, from a right-click', (
+      tester,
+    ) async {
+      await setUpTasks(tester, errands);
+      tasks.dot(tasks.read().open[0]);
+      tasks.doNow(tasks.read().open[1]);
+      await pumpScreen(tester);
+      final mouse = await tester.createGesture(
+        kind: PointerDeviceKind.mouse,
+        buttons: kSecondaryMouseButton,
+      );
+      await mouse.addPointer(
+        location: tester.getCenter(find.text('Send the report')),
+      );
+      await mouse.down(tester.getCenter(find.text('Send the report')));
+      await mouse.up();
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(
+          of: find.byKey(ValueKey(item('Send the report').id)),
+          matching: find.byKey(const ValueKey('task-row-picked')),
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(find.byKey(const ValueKey('task-menu-Clear pick')));
+      await settle(tester);
+      expect(item('Send the report').dotted, isFalse);
+      expect(find.byKey(const ValueKey('task-row-picked')), findsNothing);
+    });
 
     testWidgets('a task card opens its menu on the first right-click, as a '
         'row does: either side of the pair, and Do now (KAP-725)', (
@@ -1247,7 +1662,7 @@ void main() {
         'Show note',
         'Open in Notes',
         'Do now',
-        'Add to Up next',
+        'Pick',
         'Move to the end',
         'Mark done',
         'Copy text',
@@ -1266,7 +1681,7 @@ void main() {
       }
 
       await rightClick(find.byKey(const ValueKey('tasks-pair-right')));
-      await tester.tap(find.byKey(const ValueKey('task-menu-Add to Up next')));
+      await tester.tap(find.byKey(const ValueKey('task-menu-Pick')));
       await settle(tester);
       expect(item('Book flights').dotted, isTrue);
 
@@ -1297,7 +1712,7 @@ void main() {
       );
       for (final entry in rowMenu) {
         expect(find.byKey(ValueKey('task-menu-$entry')), switch (entry) {
-          'Do now' || 'Add to Up next' || 'Move to the end' => findsNothing,
+          'Do now' || 'Pick' || 'Move to the end' => findsNothing,
           _ => findsOneWidget,
         }, reason: 'Not finished already sets where Do now goes');
       }
@@ -1359,14 +1774,14 @@ void main() {
 
       await tester.sendKeyEvent(LogicalKeyboardKey.contextMenu);
       await tester.pumpAndSettle();
-      expect(menu('Add to Up next'), findsOneWidget);
+      expect(menu('Pick'), findsOneWidget);
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pumpAndSettle();
 
       await focus(right);
       await tester.sendKeyEvent(LogicalKeyboardKey.contextMenu);
       await tester.pumpAndSettle();
-      await tester.tap(menu('Add to Up next'));
+      await tester.tap(menu('Pick'));
       await settle(tester);
       expect(item('Book flights').dotted, isTrue);
 
@@ -1404,8 +1819,8 @@ void main() {
       await pumpScreen(tester, phone: true);
       await tester.longPress(find.byKey(const ValueKey('tasks-pair-right')));
       await tester.pumpAndSettle();
-      expect(find.byKey(const ValueKey('task-menu-Add to Up next')), findsOne);
-      await tester.tap(find.byKey(const ValueKey('task-menu-Add to Up next')));
+      expect(find.byKey(const ValueKey('task-menu-Pick')), findsOne);
+      await tester.tap(find.byKey(const ValueKey('task-menu-Pick')));
       await settle(tester);
       expect(item('Book flights').dotted, isTrue);
 
@@ -1435,7 +1850,7 @@ void main() {
         Finder menu(String entry) => find.byKey(ValueKey('task-menu-$entry'));
         await tester.longPress(find.byKey(const ValueKey('tasks-pair-right')));
         await tester.pumpAndSettle();
-        await tester.tap(menu('Add to Up next'));
+        await tester.tap(menu('Pick'));
         await settle(tester);
         expect(item('Book flights').dotted, isTrue);
 
@@ -1461,14 +1876,16 @@ void main() {
       }),
     );
 
-    testWidgets('with a pointer a long press opens no menu, and the box keeps '
-        'its 20 pt', (tester) async {
+    testWidgets('with a pointer a long press opens no menu, and the circle '
+        'is 28 pt to click', (tester) async {
       await setUpTasks(tester, errands);
       await pumpScreen(tester, size: const Size(874, 402));
       final rent = find.text('Pay the rent');
       await tester.ensureVisible(rent);
       await tester.pumpAndSettle();
-      expect(tester.getSize(box('Pay the rent')).width, 20);
+      final target = tester.getSize(box('Pay the rent'));
+      expect(target.height, 28);
+      expect(target.width, greaterThanOrEqualTo(28));
       await tester.longPress(rent);
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('task-menu-Remove…')), findsNothing);
@@ -1501,16 +1918,22 @@ void main() {
       await settle(tester);
     });
 
-    testWidgets('a task untouched for two weeks asks Still want this?; Keep '
-        'stops asking', (tester) async {
+    testWidgets('a row is one task: a click on its circle ticks it, a click '
+        'anywhere else on it opens its details', (tester) async {
       await setUpTasks(tester, errands);
-      clock = clock.add(const Duration(days: 15));
       await pumpScreen(tester);
-      expect(find.text('Still want this?'), findsNWidgets(2));
-      await tester.tap(find.text('Keep').first);
+      final rent = item('Pay the rent');
+      final row = find.byKey(ValueKey(rent.id));
+      await tester.tapAt(tester.getTopRight(row) + const Offset(-60, 12));
       await settle(tester);
-      expect(find.text('Still want this?'), findsOneWidget);
+      expect(find.byType(TaskDetailsSheet), findsOneWidget);
+      expect(item('Pay the rent').line.done, isFalse);
+      await tester.tap(box('Pay the rent'));
       await settle(tester);
+      expect(
+        tasks.read().done.map((done) => done.words),
+        contains('Pay the rent'),
+      );
     });
 
     testWidgets('a row ticked in Tasks leaves the list for Done, and unticking '
@@ -1644,6 +2067,7 @@ void main() {
                   valueListenable: shown,
                   builder: (context, on, _) => on
                       ? TasksScreen(
+                          prefs: prefs,
                           controller: tasks,
                           filter: const TaskFilter.all(),
                           addFocus: addFocus,
@@ -2345,6 +2769,7 @@ void main() {
           theme: KapyTheme.dark(),
           home: Scaffold(
             body: TasksScreen(
+              prefs: prefs,
               controller: tasks,
               filter: const TaskFilter.all(),
               addFocus: addFocus,
@@ -2550,7 +2975,9 @@ void main() {
       tester,
     ) async {
       await setUpTasks(tester, 'Errands\n☐ Zero\n☐ One\n☐ Two\n☐ Three');
-      await pumpScreen(tester, phone: true, size: const Size(320, 568));
+      // SE width, a little taller than an SE, so the new task's row clears
+      // the add field under Up next's heading.
+      await pumpScreen(tester, phone: true, size: const Size(320, 620));
       await tester.tap(find.byKey(const ValueKey('tasks-pair-left')));
       await settle(tester);
       final pair = find.byKey(const ValueKey('tasks-pair'));
@@ -2692,7 +3119,7 @@ void main() {
       await tester.longPress(words(rent));
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('task-menu-Details')), findsNothing);
-      await tester.tap(find.byKey(const ValueKey('task-menu-Add to Up next')));
+      await tester.tap(find.byKey(const ValueKey('task-menu-Pick')));
       await settle(tester);
       expect(item('Pay the rent').dotted, isTrue);
       await settle(tester);

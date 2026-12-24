@@ -116,6 +116,7 @@ class LayoutPrefs extends ChangeNotifier {
   static const String _sidebarKey = 'sidebar.v1';
   static const String _taskNoteShownKey = 'taskNoteShown.v1';
   static const String _taskNoteWidthKey = 'taskNoteWidth.v1';
+  static const String _oldTasksAskedKey = 'oldTasksAsked.v1';
   static const String _hiddenFolderVisibleKey = 'hiddenFolderVisible.v1';
   static const String _sidebarVisibleKey = 'sidebarVisible.v2';
   static const String _settingsSuggestionsDismissedKey =
@@ -192,6 +193,7 @@ class LayoutPrefs extends ChangeNotifier {
   double _sidebarWidth = defaultSidebarWidth;
   bool _taskNoteShown = false;
   double _taskNoteWidth = defaultTaskNoteWidth;
+  int? _oldTasksAsked;
   bool _sidebarVisible = false;
   Set<String> _settingsSuggestionsDismissed = const {};
   bool _hiddenFolderVisible = true;
@@ -273,6 +275,13 @@ class LayoutPrefs extends ChangeNotifier {
 
   /// How wide that note is, as last dragged.
   double get taskNoteWidth => _taskNoteWidth;
+
+  /// When Tasks last went through old tasks on this device, stopped or
+  /// finished, so it offers again only after a quiet spell. Never synced.
+  DateTime? get oldTasksAsked => switch (_oldTasksAsked) {
+    final at? => DateTime.fromMillisecondsSinceEpoch(at),
+    null => null,
+  };
   bool get sidebarVisible => _sidebarVisible;
   bool get hiddenFolderVisible => _hiddenFolderVisible;
 
@@ -554,6 +563,7 @@ class LayoutPrefs extends ChangeNotifier {
     _taskNoteWidth = _clampTaskNote(
       _readDouble(_taskNoteWidthKey) ?? defaultTaskNoteWidth,
     );
+    _oldTasksAsked = _store.read<int>(_oldTasksAskedKey);
     _sidebarVisible = _store.read<bool>(_sidebarVisibleKey) ?? false;
     _settingsSuggestionsDismissed = Set.unmodifiable(
       _store
@@ -683,6 +693,14 @@ class LayoutPrefs extends ChangeNotifier {
     if (value == _taskNoteShown) return;
     _taskNoteShown = value;
     _store.putNow(_taskNoteShownKey, value);
+    notifyListeners();
+  }
+
+  set oldTasksAsked(DateTime? at) {
+    final value = at?.millisecondsSinceEpoch;
+    if (value == _oldTasksAsked) return;
+    _oldTasksAsked = value;
+    _store.putNow(_oldTasksAskedKey, value);
     notifyListeners();
   }
 
