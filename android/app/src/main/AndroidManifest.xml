@@ -158,6 +158,23 @@
                 android:name="android.appwidget.provider"
                 android:resource="@xml/widget_quick_actions_info" />
         </receiver>
+        <!-- Where Apple's sign-in comes back to, from the browser tab over
+             the app (kapynotes://sign-in?handoff=…&state=…): it hands the
+             answer to the open app and closes the tab (SignIn.kt). Only this
+             host, so no other kapynotes:// link lands here. -->
+        <activity
+            android:name=".SignInRedirectActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.NoDisplay">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="kapynotes" android:host="sign-in" />
+            </intent-filter>
+        </activity>
         <!-- Which action a square widget performs. Exported because the
              launcher starts it, which is the whole of what a widget
              configuration activity is; it is reachable no other way and does

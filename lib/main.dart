@@ -47,6 +47,9 @@ import 'sync/config.dart';
 import 'sync/key_store.dart';
 import 'sync/link_api.dart';
 import 'sync/mcp_web_api.dart';
+import 'sync/sign_in/apple_sign_in.dart';
+import 'sync/sign_in/google_sign_in.dart';
+import 'sync/sign_in/platform_sign_in.dart';
 import 'sync/sync_api.dart';
 import 'sync/sync_state.dart';
 
@@ -139,6 +142,10 @@ Future<void> main([List<String> args = const []]) async {
           linkApi: HttpLinkApi(
             baseUrl: Uri.parse(kApiBaseUrl),
             userAgent: linkUserAgent,
+          ),
+          signInFlows: PlatformSignInFlows(
+            google: GoogleSignIn(clients: GoogleClients.fromEnvironment),
+            apple: AppleSignIn(api: Uri.parse(kApiBaseUrl)),
           ),
         )
       : null;

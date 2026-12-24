@@ -25,8 +25,9 @@
 #                          dsa_pub.pem, copied into lib/data/update_signature.dart.
 #                          The README has the openssl commands that make a pair.
 #
-# Optional, for the calendar's sign-in (see calendar_defines in release.sh);
-# a build without them leaves Google and Outlook off:
+# Optional, for Sign in with Google and the calendar's sign-in (see
+# calendar_defines in release.sh); a build without them leaves Google and
+# Outlook off:
 #   KAPYNOTES_GOOGLE_CLIENT_ID, KAPYNOTES_GOOGLE_CLIENT_SECRET,
 #   KAPYNOTES_MICROSOFT_CLIENT_ID
 #

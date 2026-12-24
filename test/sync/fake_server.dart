@@ -3071,6 +3071,59 @@ class FakeAuth implements AuthApi {
     revokeOthersCalls++;
     return SignOutElsewhere.done;
   }
+
+  /// Which providers the server takes: neither, as a server before them.
+  SignInProviders providersOn = SignInProviders.none;
+
+  @override
+  Future<SignInProviders?> providers() async => reachable ? providersOn : null;
+
+  /// What a Google or Apple sign-in answers, and the proofs it was sent.
+  AuthResult? providerResult;
+  final List<ProviderCredential> providerSignIns = [];
+
+  @override
+  Future<AuthResult> signInWithProvider(ProviderCredential credential) async {
+    providerSignIns.add(credential);
+    if (!reachable) return const AuthUnreachable('Could not reach KapyNotes.');
+    return providerResult ?? AuthSignedIn('token-$id', _user);
+  }
+
+  /// The ways in the server lists, and what it does with a link or a
+  /// removal.
+  List<SignInMethod> methods = [];
+  MethodChange linkAnswer = const MethodChanged();
+  MethodChange unlinkAnswer = const MethodChanged();
+  final List<({ProviderCredential? credential, String? ticket})> links = [];
+  final List<SignInProvider> unlinks = [];
+
+  @override
+  Future<List<SignInMethod>?> signInMethods(String token) async =>
+      reachable ? List.of(methods) : null;
+
+  @override
+  Future<MethodChange> linkProvider(
+    String token, {
+    ProviderCredential? credential,
+    String? ticket,
+  }) async {
+    links.add((credential: credential, ticket: ticket));
+    if (!reachable) return const MethodUnreachable();
+    return linkAnswer;
+  }
+
+  @override
+  Future<MethodChange> unlinkProvider(
+    String token,
+    SignInProvider provider,
+  ) async {
+    unlinks.add(provider);
+    if (!reachable) return const MethodUnreachable();
+    if (unlinkAnswer is MethodChanged) {
+      methods.removeWhere((method) => method.provider == provider);
+    }
+    return unlinkAnswer;
+  }
 }
 
 /// Waits for something that nothing in the test asked for — a frame, a

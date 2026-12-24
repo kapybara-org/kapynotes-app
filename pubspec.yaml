@@ -284,6 +284,10 @@ flutter:
     - assets/import/logos/evernote.svg
     - assets/import/logos/ticktick.svg
     - assets/import/logos/todoist.svg
+    # Google's and Apple's own marks for their sign-in buttons;
+    # assets/sign_in/SOURCES.md says where each came from.
+    - assets/sign_in/google_g.svg
+    - assets/sign_in/apple_logo.svg
     - assets/mascot/kapy_cursor_peek.webp
     - assets/mascot/kapy_standing.webp
     - assets/mascot/kapy_sleeping.webp

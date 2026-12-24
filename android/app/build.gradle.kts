@@ -149,6 +149,13 @@ dependencies {
     implementation("androidx.media3:media3-transformer:1.9.2")
     implementation("androidx.media3:media3-effect:1.9.2")
 
+    // Sign in with Google: Credential Manager's sheet, the Play services
+    // provider behind it on Android 13 and older, and Google's ID token
+    // option for it (GoogleSignIn in SignIn.kt).
+    implementation("androidx.credentials:credentials:1.6.0")
+    implementation("androidx.credentials:credentials-play-services-auth:1.6.0")
+    implementation("com.google.android.libraries.identity.googleid:googleid:1.2.1")
+
     // The version integration_test already puts in every debug build, so
     // the widget renders run against the same runner the app carries.
     androidTestImplementation("androidx.test:runner:1.2.0")
