@@ -662,6 +662,53 @@ void main() {
       );
     });
 
+    test('a time said for today that has already gone claims no reminder '
+        'that will never ring', () async {
+      for (final (words, question) in [
+        ('today at 9', 'Remind me to call him today at 9'),
+        ('today at 9am', 'Remind me to call him today at 9am'),
+      ]) {
+        final made = await timed(
+          card(when: {'words': words, 'date': null, 'time': null}),
+          question: question,
+        );
+        final time = entryIn(made.note.id).time.v;
+        final rings =
+            time != null &&
+            time.alert &&
+            DateTime(
+              time.day.year,
+              time.day.month,
+              time.day.day,
+            ).add(Duration(minutes: time.minute)).isAfter(now);
+        expect(made.task!.reminds, rings, reason: question);
+      }
+    });
+
+    test('a time said that has gone sets no reminder, keeps the date in the '
+        'words and says so', () async {
+      final made = await timed(
+        card(when: {'words': 'today at 9am', 'date': null, 'time': null}),
+        question: 'Remind me to call him today at 9am',
+      );
+      expect(entryIn(made.note.id).time.v, isNull);
+      expect(made.task!.reminds, isFalse);
+      expect(made.task!.timePassed, isTrue);
+      expect(made.task!.text, 'Call Rahul Sharma · 23 Dec 2026, 9:00');
+      final evening = await timed(
+        card(when: {'words': 'today at 9', 'date': null, 'time': null}),
+        question: 'Remind me to call him today at 9',
+      );
+      expect(
+        entryIn(evening.note.id).time.v,
+        TaskTime(DateTime(2026, 12, 23), 21 * 60, alert: true),
+      );
+      expect(evening.task!.timePassed, isFalse);
+      final record = made.task!.toJson();
+      expect(record['timePassed'], isTrue);
+      expect(KapyTaskMade.fromJson(record), made.task);
+    });
+
     test('a task that can’t be found keeps no time, and says so', () async {
       final made = await makeTaskNote(
         library,

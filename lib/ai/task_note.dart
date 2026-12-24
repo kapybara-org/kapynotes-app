@@ -67,6 +67,7 @@ class KapyTaskMade {
     this.when,
     this.dateDropped = false,
     this.reminds = false,
+    this.timePassed = false,
   });
 
   /// The task's words, as its line in the note holds them.
@@ -82,6 +83,10 @@ class KapyTaskMade {
   /// Whether the task has [when] as its time, with Remind me on.
   final bool reminds;
 
+  /// Whether the time the person said had already gone when they asked, so
+  /// the task has no reminder and its words keep the date.
+  final bool timePassed;
+
   Map<String, Object?> toJson() => {
     'text': text,
     if (when case final at?) ...{
@@ -94,6 +99,7 @@ class KapyTaskMade {
     },
     if (dateDropped) 'dateDropped': true,
     if (reminds) 'reminds': true,
+    if (timePassed) 'timePassed': true,
   };
 
   static KapyTaskMade? fromJson(Object? raw) {
@@ -117,6 +123,7 @@ class KapyTaskMade {
             ),
       dateDropped: raw['dateDropped'] == true,
       reminds: raw['reminds'] == true,
+      timePassed: raw['timePassed'] == true,
     );
   }
 
@@ -126,10 +133,11 @@ class KapyTaskMade {
       other.text == text &&
       other.when == when &&
       other.dateDropped == dateDropped &&
-      other.reminds == reminds;
+      other.reminds == reminds &&
+      other.timePassed == timePassed;
 
   @override
-  int get hashCode => Object.hash(text, when, dateDropped, reminds);
+  int get hashCode => Object.hash(text, when, dateDropped, reminds, timePassed);
 }
 
 /// What [makeTaskNote] made: the note, its task, and how to take both back.
@@ -260,8 +268,8 @@ final _box = RegExp(r'^([ \t]*)(?:[-*+] \[[ xX]\]|[☐☑]) ', multiLine: true);
 /// person asked; [markdownNote] whether new notes are written in Markdown,
 /// which decides the task's box. With [timeTask] the task gets its day as
 /// its time, at [taskNoteMinute] when no time was said, with Remind me on;
-/// without it
-/// the date goes in the task's words. Refused with a sentence the person
+/// without it, or when the time said has already gone, the date goes in the
+/// task's words. Refused with a sentence the person
 /// can read.
 Future<TaskNoteMade> makeTaskNote(
   McpLibrary library,
@@ -291,7 +299,16 @@ Future<TaskNoteMade> makeTaskNote(
           minute: taskNoteMinute(asked.day, now),
           nextYear: asked.nextYear,
         );
-  final timed = at != null && timeTask != null;
+  final minute = at?.minute;
+  final gone =
+      timeTask != null &&
+      minute != null &&
+      !DateTime(
+        at!.day.year,
+        at.day.month,
+        at.day.day,
+      ).add(Duration(minutes: minute)).isAfter(now);
+  final timed = at != null && timeTask != null && !gone;
   final title =
       _line(input['title'], taskNoteTitleMax) ??
       noteTitleOf(taskWords ?? question);
@@ -302,6 +319,7 @@ Future<TaskNoteMade> makeTaskNote(
           text: at == null || timed ? taskWords : '$taskWords · ${at.label}',
           when: at,
           dateDropped: read.dropped,
+          timePassed: gone,
         );
   final lead = [
     if (task != null) '${markdownNote ? '- [ ] ' : '☐ '}${task.text}',
@@ -359,6 +377,7 @@ Future<TaskNoteMade> makeTaskNote(
             text: task.text,
             when: task.when,
             dateDropped: task.dateDropped,
+            timePassed: task.timePassed,
             reminds: true,
           ),
     undo: library.createdUndo(note),

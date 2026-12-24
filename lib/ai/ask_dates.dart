@@ -53,7 +53,9 @@ const Duration askWhenReach = Duration(days: 731);
 ///   the end of the month, in English, Hindi and Hinglish;
 /// - a time ("5 pm", "17:30", "at 5", "5 baje", "शाम 5 बजे") or a part of the
 ///   day ("morning" is 9:00, "afternoon" 14:00, "evening" 18:00, "night"
-///   21:00); a time alone is today's, or tomorrow's once it has passed.
+///   21:00); a time alone is today's, or tomorrow's once it has passed; an
+///   hour without am or pm that has gone today is the evening's while that
+///   is still ahead.
 ///
 /// When the words hold nothing the app can read, [modelDay] and
 /// [modelMinute], what the model made of them, are taken, as long as the day
@@ -66,22 +68,39 @@ AskWhen? readAskWhen(
 }) {
   final text = _normal(words);
   final today = DateTime(now.year, now.month, now.day);
-  final time = _timeIn(text);
+  final read = _timeIn(text);
+  final minuteNow = now.hour * 60 + now.minute;
+  // An hour said without am or pm that has gone today is this evening's
+  // while that's still ahead: "today at 9" at 14:30 is 21:00.
+  int? on(DateTime day) =>
+      read != null &&
+          read.either &&
+          day == today &&
+          read.minute <= minuteNow &&
+          read.minute + 12 * 60 > minuteNow
+      ? read.minute + 12 * 60
+      : read?.minute;
+  final time = read?.minute;
   final explicit = _dateIn(text, today);
   if (explicit != null) {
     if (explicit.day.isBefore(today)) return null;
-    return AskWhen(explicit.day, minute: time, nextYear: explicit.nextYear);
+    return AskWhen(
+      explicit.day,
+      minute: on(explicit.day),
+      nextYear: explicit.nextYear,
+    );
   }
   if (_namesDate(text)) return null;
   final relative = _relativeIn(text, today, now);
   if (relative != null) {
-    return AskWhen(relative.day, minute: relative.minute ?? time);
+    return AskWhen(relative.day, minute: relative.minute ?? on(relative.day));
   }
   if (time != null) {
-    final passed = now.hour * 60 + now.minute >= time;
+    final later = on(today)!;
+    final passed = minuteNow >= later;
     return AskWhen(
       passed ? DateTime(today.year, today.month, today.day + 1) : today,
-      minute: time,
+      minute: passed ? time : later,
     );
   }
   if (modelDay == null) return null;
@@ -375,25 +394,30 @@ final _evening = _re('evening|shaam|sham|शाम');
 final _night = _re('night|raat|rat|रात');
 final _noon = _re('noon|midday');
 
-/// The minute of the day the words name, or null.
-int? _timeIn(String text) {
+/// The minute of the day the words name, or null; [either] when it is an
+/// hour said without am or pm read as the morning's, which could be the
+/// evening's.
+({int minute, bool either})? _timeIn(String text) {
   final morning = _morning.hasMatch(text);
   final later =
       _afternoon.hasMatch(text) ||
       _evening.hasMatch(text) ||
       _night.hasMatch(text);
-  int? at(int hour, int minute, String? mark) {
+  ({int minute, bool either})? at(int hour, int minute, String? mark) {
     if (hour > 23 || minute > 59) return null;
+    ({int minute, bool either}) fixed(int hours) =>
+        (minute: hours * 60 + minute, either: false);
     if (mark != null) {
       if (hour < 1 || hour > 12) return null;
-      return (hour % 12 + (mark.startsWith('p') ? 12 : 0)) * 60 + minute;
+      return fixed(hour % 12 + (mark.startsWith('p') ? 12 : 0));
     }
-    if (hour >= 13 || hour == 0) return hour * 60 + minute;
-    if (later) return (hour == 12 ? 12 : hour + 12) * 60 + minute;
-    if (morning) return hour * 60 + minute;
+    if (hour >= 13 || hour == 0) return fixed(hour);
+    if (later) return fixed(hour == 12 ? 12 : hour + 12);
+    if (morning) return fixed(hour);
     // An hour said alone, from 1 to 7, is in the afternoon or evening: a
     // call at 5 is at 17:00.
-    return (hour <= 7 ? hour + 12 : hour) * 60 + minute;
+    if (hour <= 7) return fixed(hour + 12);
+    return (minute: hour * 60 + minute, either: hour < 12);
   }
 
   if (_clock.firstMatch(text) case final m?) {
@@ -423,10 +447,10 @@ int? _timeIn(String text) {
     final found = at(int.parse(m[1]!), 0, null);
     if (found != null) return found;
   }
-  if (_noon.hasMatch(text)) return 12 * 60;
-  if (_night.hasMatch(text)) return 21 * 60;
-  if (_evening.hasMatch(text)) return 18 * 60;
-  if (_afternoon.hasMatch(text)) return 14 * 60;
-  if (morning) return 9 * 60;
+  if (_noon.hasMatch(text)) return (minute: 12 * 60, either: false);
+  if (_night.hasMatch(text)) return (minute: 21 * 60, either: false);
+  if (_evening.hasMatch(text)) return (minute: 18 * 60, either: false);
+  if (_afternoon.hasMatch(text)) return (minute: 14 * 60, either: false);
+  if (morning) return (minute: 9 * 60, either: false);
   return null;
 }

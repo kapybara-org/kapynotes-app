@@ -367,6 +367,16 @@ void main() {
       ),
       isEmpty,
     );
+    expect(
+      KapyAiChange.taskLines(
+        KapyTaskMade(
+          text: 'Call Rahul · 23 Dec 2026, 9:00',
+          when: AskWhen(DateTime(2026, 12, 23), minute: 540),
+          timePassed: true,
+        ),
+      ),
+      ['23 Dec 2026, 9:00 had already gone, so the task has no reminder.'],
+    );
   });
 
   testWidgets('a task whose note has gone opens nothing', (tester) async {
