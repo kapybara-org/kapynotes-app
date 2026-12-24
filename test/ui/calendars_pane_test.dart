@@ -445,6 +445,11 @@ void main() {
         find.byKey(const ValueKey('calendars-connect-google')),
         findsNothing,
       );
+      expect(
+        [for (final entry in calendarSearchEntries(source)) ...entry.keywords],
+        contains('Google Calendar'),
+        reason: 'search still finds the account that is listed',
+      );
       await tester.tap(
         find.byKey(ValueKey('calendars-reconnect-${googleAccount().key}')),
       );

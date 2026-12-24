@@ -98,6 +98,7 @@ List<SettingsSearchEntry<SettingsSection>> calendarSearchEntries(
         group: _accounts,
         keywords: [
           for (final provider in source.providers) provider.kind.label,
+          for (final account in source.accounts) account.kind.label,
           'connect',
           'Microsoft',
         ],
