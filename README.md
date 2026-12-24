@@ -1,22 +1,36 @@
 # Kapy Notes
 
-Offline-first notes where every line is also a live calculator. Write freely;
-any line that looks like arithmetic is worked out as you type and its result
-appears at the end of the line.
+**Notes and to-dos in one app for Mac, Windows, Linux, iPhone and Android. Works offline, with end-to-end encrypted sync.**
 
-```
-Lisbon trip budget
+A page for every day, with its notes, to-dos and voice notes together.
 
-Flights for two
-flights = 412 eur              412.00 EUR
-flights to usd                 478.29 USD
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/kapybara-org/kapynotes-app/main/.github/readme/mac-dark.png">
+  <img alt="Kapy Notes on a Mac: today's notes beside a trip note with its to-dos and a budget that adds up" src="https://raw.githubusercontent.com/kapybara-org/kapynotes-app/main/.github/readme/mac-light.png" width="660">
+</picture>
 
-Food and getting around        // rough guess
-daily = 55 eur                  55.00 EUR
-daily * 7                      385.00 EUR
+## Get it
 
-total                        2,288.00 EUR
-```
+- **Mac, Windows and Linux:** [kapynotes.com/app](https://kapynotes.com/app)
+- **iPhone and iPad:** [App Store](https://apps.apple.com/app/id6807810082)
+- **Android:** [Google Play](https://play.google.com/store/apps/details?id=com.kapybara.kapynotes)
+
+## What it does
+
+- A page for every day, with that day's notes side by side
+- To-dos from every note gather in one Tasks list
+- Lines with numbers add up as you type: budgets, splits, currencies and units
+- Voice notes written down for you, with a summary
+- Ask Kapy AI about anything you wrote
+- Drawings, photos and files in any note, and notes you can hide behind a PIN
+
+**Privacy:** it works offline with no account, sync is end-to-end encrypted, and your notes leave your device only for what you turn on or ask for.
+
+**Price:** free for up to 20 notes; Pro is one purchase with no subscription, and new accounts get 14 days of Pro free.
+
+The app's code in this repository is [Apache 2.0](LICENSE). The sync server isn't open source.
+
+---
 
 One Flutter codebase, five platforms: **macOS, Windows, Linux, iOS, Android.**
 
