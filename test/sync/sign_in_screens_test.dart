@@ -722,6 +722,11 @@ void main() {
       await tester.tap(_google);
       await tester.pump();
       expect(spinnerIn(_google), findsOneWidget);
+      expect(
+        tester.widget<SettingsRowButton>(_byKey('sign-in-continue')).onPressed,
+        isNull,
+        reason: 'the email form waits while the browser is open',
+      );
       final cancels = app.flows.cancels;
       await tester.tap(_byKey('sign-in-stop-waiting'));
       await tester.pump();

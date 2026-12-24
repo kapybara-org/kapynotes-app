@@ -652,6 +652,105 @@ void main() {
       );
       expect(find.textContaining('on their way'), findsNothing);
     }, timeout: const Timeout(Duration(minutes: 2)));
+
+    testWidgets('signing out of the unlock straight after signing in offers '
+        'the ways in again, under Back', (tester) async {
+      final server = FakeServer();
+      await tester.runAsync(() async {
+        final elsewhere = MemoryStore();
+        final notes = NotesStore(elsewhere);
+        final other = signedOutAccount(elsewhere, notes, server: server);
+        await notes.load();
+        await other.restore();
+        await other.signIn(email: 'someone@example.com', password: 'x');
+        await other.createPassphrase('a good passphrase');
+      });
+      final store = MemoryStore();
+      late Account account;
+      await _launch(
+        tester,
+        store,
+        account: (notes) =>
+            account = signedOutAccount(store, notes, server: server),
+        kapyAi: FakeKapyAi(),
+      );
+      await _tap(tester, find.byKey(const ValueKey('onboarding-sign-in')));
+      await tester.runAsync(
+        () => account.signIn(email: 'someone@example.com', password: 'x'),
+      );
+      await tester.pumpAndSettle();
+      expect(account.state, AccountState.locked);
+      await tester.tap(find.byKey(const ValueKey('unlock-sign-out')));
+      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+      await tester.pumpAndSettle();
+      expect(account.state, AccountState.signedOut);
+      expect(find.text('Your notes, everywhere'), findsOneWidget);
+      expect(find.byKey(const ValueKey('link-back')), findsOneWidget);
+      expect(find.byKey(const ValueKey('sign-in-later')), findsNothing);
+    }, timeout: const Timeout(Duration(minutes: 2)));
+
+    testWidgets('Pro pressed while signed out comes back to Pro once signed '
+        'in, and Back from signing in forgets it', (tester) async {
+      final store = MemoryStore();
+      late Account account;
+      await _launch(
+        tester,
+        store,
+        account: (notes) => account = signedOutAccount(store, notes),
+      );
+      for (
+        var i = 0;
+        i < 6 && find.text('Write without limits').evaluate().isEmpty;
+        i++
+      ) {
+        await _onward(tester);
+      }
+      expect(find.text('Write without limits'), findsOneWidget);
+      final buy = find.byKey(const ValueKey('onboarding-buy'));
+
+      // Back from the sign-in it led to, then signing in from the first step,
+      // goes on from there rather than jumping to Pro.
+      await _tap(tester, buy);
+      expect(find.text('Your notes, everywhere'), findsOneWidget);
+      await _tap(tester, find.byKey(const ValueKey('link-back')));
+      expect(find.text('Write without limits'), findsOneWidget);
+      for (
+        var i = 0;
+        i < 6 &&
+            find.byKey(const ValueKey('onboarding-sign-in')).evaluate().isEmpty;
+        i++
+      ) {
+        await _tap(tester, find.byKey(const ValueKey('onboarding-back')));
+      }
+      await _tap(tester, find.byKey(const ValueKey('onboarding-sign-in')));
+      await tester.runAsync(
+        () => account.signIn(email: 'someone@example.com', password: 'x'),
+      );
+      await tester.pumpAndSettle();
+      await _tap(tester, find.byKey(const ValueKey('sign-in-later')));
+      expect(find.text('Write without limits'), findsNothing);
+      expect(find.text('Make it yours'), findsOneWidget);
+
+      // Signing in from Pro's own press comes straight back to Pro.
+      await tester.runAsync(account.signOut);
+      await tester.pumpAndSettle();
+      for (
+        var i = 0;
+        i < 6 && find.text('Write without limits').evaluate().isEmpty;
+        i++
+      ) {
+        await _onward(tester);
+      }
+      expect(find.text('Write without limits'), findsOneWidget);
+      await _tap(tester, buy);
+      expect(find.text('Your notes, everywhere'), findsOneWidget);
+      await tester.runAsync(
+        () => account.signIn(email: 'someone@example.com', password: 'x'),
+      );
+      await tester.pumpAndSettle();
+      await _tap(tester, find.byKey(const ValueKey('sign-in-later')));
+      expect(find.text('Write without limits'), findsOneWidget);
+    }, timeout: const Timeout(Duration(minutes: 2)));
   });
 
   group('motion', () {
