@@ -1003,10 +1003,31 @@ class _Benefits extends StatelessWidget {
       decoration: _panelDecoration(context, palette),
       child: Column(
         children: [
-          _BenefitRow(
-            icon: KapyIcons.noteOutlined,
-            title: 'Unlimited notes, sync and sharing',
-            detail: detail,
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 6),
+            child: Column(
+              children: [
+                _BenefitRow(
+                  icon: KapyIcons.noteOutlined,
+                  title: 'Unlimited notes, sync and sharing',
+                  detail: detail,
+                ),
+                const _BenefitRow(
+                  icon: KapyIcons.sparklesOutlined,
+                  title: 'Kapy AI Cloud, $proAiCreditsPerMonth credits a month',
+                  detail:
+                      'Ask about your notes from any device. Most questions '
+                      'take one credit.',
+                ),
+                const _BenefitRow(
+                  icon: KapyIcons.recapOutlined,
+                  title: 'Monthly and yearly recaps',
+                  detail:
+                      'A look back at what you wrote and got done, made with '
+                      'your Kapy AI Cloud credits.',
+                ),
+              ],
+            ),
           ),
           Divider(
             height: 1,
@@ -1061,13 +1082,13 @@ class _BenefitRow extends StatelessWidget {
     final palette = context.palette;
     final accent = Theme.of(context).colorScheme.primary;
     return Padding(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Container(
-            width: 36,
-            height: 36,
+            width: 32,
+            height: 32,
             alignment: Alignment.center,
             decoration: BoxDecoration(
               color: accent.withValues(alpha: 0.08),

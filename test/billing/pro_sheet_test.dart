@@ -113,6 +113,18 @@ void main() {
     expect(find.byKey(const ValueKey('pro-sign-in')), findsOneWidget);
   });
 
+  testWidgets('it lists all of Pro: Kapy AI Cloud and recaps too', (
+    tester,
+  ) async {
+    await pumpSheet(tester);
+
+    expect(find.text('Unlimited notes, sync and sharing'), findsOneWidget);
+    expect(find.text('Kapy AI Cloud, 500 credits a month'), findsOneWidget);
+    expect(find.text('Monthly and yearly recaps'), findsOneWidget);
+    expect(find.text('1 GB'), findsOneWidget);
+    expect(find.text('2 hours'), findsOneWidget);
+  });
+
   testWidgets('bought with no account, it says where the purchase is', (
     tester,
   ) async {
