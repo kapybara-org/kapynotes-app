@@ -528,6 +528,77 @@ class AscListingTest(unittest.TestCase):
         _, failed = self.run_mode("check")
         self.assertIn("promotionalText is empty in metadata/version/1.35.24/en-GB.json", failed)
 
+    def held_gb(self, matching=False):
+        """en-GB on the version and its app info already, matching the file or not."""
+        self.api.localizations["l-gb"] = (
+            {"version": "v-new", "locale": "en-GB", "description": "GB text", "keywords": "organiser,diary",
+             "promotionalText": "GB promo"} if matching else
+            {"version": "v-new", "locale": "en-GB", "description": "Old GB", "keywords": "old",
+             "promotionalText": "Old GB promo"})
+        self.api.info_localizations["il-gb"] = {
+            "info": "i-new", "locale": "en-GB", "name": "Kapy Notes: GB" if matching else "Kapy Notes",
+            "subtitle": "Diary, to-do list & AI notes" if matching else "Old"}
+
+    def test_version_reads_back_every_locale_it_writes(self):
+        self.locale_files()
+        self.held_gb()
+        self.api.localizations["l-new"].update(description=self.copy["description"],
+                                               keywords=self.copy["keywords"])
+        self.api.info_localizations["il-new"].update(name=self.info["name"], subtitle=self.info["subtitle"])
+        self.api.ignore_patch = True
+        _, failed = self.run_mode("version")
+        self.assertIsNotNone(failed)
+        self.assertIn("read back app", failed)
+        self.assertIn("PATCH", [method for method, path in self.api.writes() if path.endswith("-gb")])
+
+    def test_version_writes_only_the_locales_that_differ(self):
+        self.locale_files()
+        self.held_gb(matching=True)
+        _, failed = self.run_mode("version")
+        self.assertIsNone(failed, failed)
+        self.assertEqual([path for _, path in self.api.writes() if path.endswith("-gb")], [])
+        self.assertIn(("PATCH", "/v1/appStoreVersionLocalizations/l-new"), self.api.writes())
+
+    def test_promo_writes_only_the_locales_that_differ(self):
+        self.locale_files()
+        self.api.localizations["l-live-gb"] = {"version": "v-live", "locale": "en-GB",
+                                               "promotionalText": "GB promo"}
+        _, failed = self.run_mode("promo")
+        self.assertIsNone(failed, failed)
+        self.assertEqual(self.api.writes(), [("PATCH", "/v1/appStoreVersionLocalizations/l-live")])
+        self.api.requests.clear()
+        out, failed = self.run_mode("promo")
+        self.assertIsNone(failed, failed)
+        self.assertEqual(self.api.writes(), [])
+        self.assertIn("the promotional text already matches; nothing to change", out)
+        self.assertNotIn("set and read back", out)
+
+    def test_version_adds_a_locale_without_the_links_its_file_leaves_empty(self):
+        gb = {"description": "GB text", "keywords": "organiser,diary", "promotionalText": "GB promo",
+              "marketingUrl": "", "supportUrl": "", "whatsNew": ""}
+        self.locale_files({("version/1.35.24", "en-GB"): gb})
+        _, failed = self.run_mode("version")
+        self.assertIsNone(failed, failed)
+        _, held = self.held(self.api.localizations, "version", "v-new", "en-GB")
+        self.assertNotIn("marketingUrl", held)
+        self.assertNotIn("supportUrl", held)
+        self.assertEqual(held["promotionalText"], "GB promo")
+
+    def test_version_refuses_a_locale_whose_promo_is_too_long_before_any_request(self):
+        gb = {"description": "GB text", "keywords": "organiser,diary",
+              "promotionalText": "p" * (asc_listing.PROMO_LIMIT + 1)}
+        self.locale_files({("version/1.35.24", "en-GB"): gb})
+        _, failed = self.run_mode("version")
+        self.assertIn("over Apple's limit", failed)
+        self.assertEqual(self.api.requests, [])
+
+    def test_a_file_that_is_not_json_beside_the_locales_is_no_locale(self):
+        root = self.locale_files()
+        with open(os.path.join(root, "metadata", "version", "1.35.24", ".DS_Store"), "w") as handle:
+            handle.write("")
+        _, failed = self.run_mode("check")
+        self.assertIsNone(failed, failed)
+
     # the repository's art
 
     def test_art_of_the_wrong_size_or_with_alpha_is_refused(self):
