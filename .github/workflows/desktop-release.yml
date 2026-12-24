@@ -30,6 +30,7 @@
 # Outlook off:
 #   KAPYNOTES_GOOGLE_CLIENT_ID, KAPYNOTES_GOOGLE_CLIENT_SECRET,
 #   KAPYNOTES_MICROSOFT_CLIENT_ID
+# Only a beta offers Google Calendar until Google approves it (KAP-946).
 #
 # A beta: Run workflow from a branch with beta checked. It builds, signs and
 # notarises the Mac app alone and keeps the DMG as this run's artifact for 7
@@ -315,6 +316,7 @@ jobs:
           KAPYNOTES_GOOGLE_CLIENT_ID: ${{ secrets.KAPYNOTES_GOOGLE_CLIENT_ID }}
           KAPYNOTES_GOOGLE_CLIENT_SECRET: ${{ secrets.KAPYNOTES_GOOGLE_CLIENT_SECRET }}
           KAPYNOTES_MICROSOFT_CLIENT_ID: ${{ secrets.KAPYNOTES_MICROSOFT_CLIENT_ID }}
+          KAPYNOTES_GOOGLE_CALENDAR: ${{ inputs.beta && 'true' || '' }}
         run: |
           printf '%s' "$ASC_KEY_P8" | base64 --decode > "$RUNNER_TEMP/asc-key.p8"
           # Presence of NOTARY_KEY_PATH is what makes release.sh use the API key

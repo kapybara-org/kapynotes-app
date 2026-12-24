@@ -79,10 +79,21 @@ class CalendarSource extends ChangeNotifier {
       _signInGiven ?? CalendarSignIn(client: _http);
   http.Client get _http => _client ??= http.Client();
 
-  /// The providers a person can connect here, in the order Settings offers
-  /// them. Empty in a build with no client ids.
-  late final List<CalendarProvider> providers =
+  /// Every provider this build can sign in with here.
+  late final List<CalendarProvider> _signIns =
       _providersGiven ?? CalendarProvider.available;
+
+  /// The providers a person can connect a new account with here, in the
+  /// order Settings offers them. Empty in a build with no client ids.
+  List<CalendarProvider> get providers => [
+    for (final provider in _signIns)
+      if (CalendarProvider.offersNew(provider.kind)) provider,
+  ];
+
+  /// Whether [account] can sign in again here, even where a new account of
+  /// its kind isn't offered.
+  bool canReconnect(CalendarAccount account) =>
+      _signIns.any((p) => p.kind == account.kind);
 
   final Map<String, RemoteCalendarReader> _readers = {};
   final Map<String, List<CalendarInfo>> _calendars = {};
@@ -446,11 +457,16 @@ class CalendarSource extends ChangeNotifier {
   }
 
   /// Connects a Google or Outlook account through the browser. Connecting
-  /// one already here signs it in again.
+  /// one already here signs it in again, even where a new one of its kind
+  /// isn't offered.
   Future<void> connect(CalendarKind kind) async {
     if (_connecting != null) return;
-    final provider = providers.where((p) => p.kind == kind).firstOrNull;
+    final provider = _signIns.where((p) => p.kind == kind).firstOrNull;
     if (provider == null) return;
+    if (!CalendarProvider.offersNew(kind) &&
+        !_accounts.any((a) => a.kind == kind)) {
+      return;
+    }
     _connecting = kind;
     _connectProblem = null;
     notifyListeners();

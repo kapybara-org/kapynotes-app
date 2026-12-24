@@ -204,8 +204,10 @@ void main() {
     );
     expect(
       key('calendar-intro-google'),
-      iPhone ? findsOneWidget : findsNothing,
+      findsNothing,
+      reason: 'not until Google approves the app',
     );
+    expect(key('calendar-intro-outlook'), findsOneWidget);
     await screenshot('calendar-first-run-dark');
 
     await tap(tester, key('calendar-intro-${device.kind.name}'));
