@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:kapy_notes/billing/billing.dart';
+import 'package:kapy_notes/billing/billing_api.dart';
 import 'package:kapy_notes/billing/entitlements.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/theme.dart';
@@ -199,6 +202,8 @@ void main() {
       findsNothing,
     );
     expect(find.byKey(const ValueKey('pro-restore')), findsNothing);
+    // The offer's own button signs in, so there is no second one under it.
+    expect(find.byKey(const ValueKey('pro-sign-in')), findsNothing);
   });
 
   testWidgets('the button waits for a price rather than guessing one', (
@@ -340,4 +345,231 @@ void main() {
       matchesGoldenFile('goldens/pro_sheet_phone_light_details.png'),
     );
   });
+
+  group('signing in from the sheet', () {
+    late int signIns;
+
+    /// A page with a button that opens the sheet, as the note limit, Kapy AI
+    /// and Import do. [signIn] stands for Settings › Account: [signsIn] says
+    /// whether the person finishes signing in there or closes it.
+    Future<void> pumpHost(
+      WidgetTester tester, {
+      required TargetPlatform platform,
+      bool signsIn = true,
+      bool withSignIn = true,
+    }) async {
+      signIns = 0;
+      AppPlatform.debugTargetPlatformOverride = platform;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      tester.view.physicalSize = const Size(900, 1000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      Future<void> signIn() async {
+        signIns++;
+        if (signsIn) session.signIn('user-1');
+      }
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: KapyTheme.dark(),
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => TextButton(
+                onPressed: () => showProSheet(
+                  context,
+                  billing: billing,
+                  signIn: withSignIn ? signIn : null,
+                ),
+                child: const Text('Where they started'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Where they started'));
+      await tester.pumpAndSettle();
+      expect(find.byType(ProSheet), findsOneWidget);
+    }
+
+    testWidgets(
+      'on a computer the offer opens sign-in, and signed in it is back with '
+      'buying one tap away',
+      (tester) async {
+        store.supported = false;
+        await pumpHost(tester, platform: TargetPlatform.macOS);
+
+        await tester.tap(find.text('Sign in to buy on the web'));
+        await tester.pumpAndSettle();
+
+        expect(signIns, 1);
+        expect(find.byType(ProSheet), findsOneWidget);
+        expect(find.text('Sign in to buy on the web'), findsNothing);
+        expect(buyButton(tester).onPressed, isNotNull);
+        expect(find.text('Get Pro Lifetime'), findsOneWidget);
+
+        await tester.tap(find.byKey(const ValueKey('pro-buy')));
+        await tester.pump();
+        await tester.pump();
+        expect(api.checkoutCalls, 1);
+        expect(openedCheckouts, [api.checkoutUrl]);
+        await tester.pump(const Duration(seconds: 1));
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.macOS),
+    );
+
+    testWidgets('closing sign-in puts them back where they started', (
+      tester,
+    ) async {
+      store.supported = false;
+      await pumpHost(tester, platform: TargetPlatform.macOS, signsIn: false);
+
+      await tester.tap(find.text('Sign in to buy on the web'));
+      await tester.pumpAndSettle();
+
+      expect(signIns, 1);
+      expect(find.byType(ProSheet), findsNothing);
+      expect(find.text('Where they started'), findsOneWidget);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
+
+    testWidgets(
+      'on a phone Sign in first does the same, and the price comes back for '
+      'the account',
+      (tester) async {
+        await pumpHost(tester, platform: TargetPlatform.iOS);
+
+        await tester.tap(find.byKey(const ValueKey('pro-sign-in')));
+        await tester.pumpAndSettle();
+
+        expect(signIns, 1);
+        expect(find.byType(ProSheet), findsOneWidget);
+        expect(find.byKey(const ValueKey('pro-sign-in')), findsNothing);
+        // Signing in clears what the store offered nobody; the sheet asks
+        // again as the account.
+        expect(store.log, contains('offers as user-1'));
+        expect(find.text(r'$24.00'), findsOneWidget);
+        expect(buyButton(tester).onPressed, isNotNull);
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.iOS),
+    );
+
+    testWidgets('with Pro already on the phone, Sign in does the same', (
+      tester,
+    ) async {
+      await pumpHost(tester, platform: TargetPlatform.iOS);
+      await tester.tap(find.byKey(const ValueKey('pro-buy')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('pro-owned-here')), findsOneWidget);
+
+      // Pro bought with no account joins the account on signing in.
+      api.answer = () => entitlementsFor(pro: true);
+      await tester.tap(find.text('Sign in'));
+      await tester.pumpAndSettle();
+
+      expect(signIns, 1);
+      expect(find.byKey(const ValueKey('pro-owned')), findsOneWidget);
+      expect(find.byKey(const ValueKey('pro-price')), findsNothing);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+
+    testWidgets('a new account says its trial has started, and still sells', (
+      tester,
+    ) async {
+      store.supported = false;
+      api.answer = () => trialFor(const Duration(days: 13, hours: 23));
+      await pumpHost(tester, platform: TargetPlatform.macOS);
+
+      await tester.tap(find.text('Sign in to buy on the web'));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const ValueKey('pro-trial')), findsOneWidget);
+      expect(find.textContaining('14 days left'), findsOneWidget);
+      expect(find.text('Get Pro Lifetime'), findsOneWidget);
+      expect(buyButton(tester).onPressed, isNotNull);
+      session.signOut();
+    }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
+
+    testWidgets(
+      'an account that already has Pro sees that, never a price, even before '
+      'the server answers',
+      (tester) async {
+        final answer = Completer<void>();
+        final held = _HeldBillingApi(answer.future)
+          ..answer = () => entitlementsFor(pro: true);
+        billing.dispose();
+        billing = Billing(
+          session: session,
+          userId: () => session.userId,
+          token: () => session.userId == null ? null : 'token',
+          api: (_) => held,
+          store: store,
+        );
+        await pumpHost(tester, platform: TargetPlatform.iOS);
+
+        await tester.tap(find.byKey(const ValueKey('pro-sign-in')));
+        // Not settled: the wait turns until the answer comes.
+        for (var i = 0; i < 4; i++) {
+          await tester.pump(const Duration(milliseconds: 300));
+        }
+
+        expect(find.byKey(const ValueKey('pro-checking')), findsOneWidget);
+        expect(find.byKey(const ValueKey('pro-price')), findsNothing);
+        expect(find.byKey(const ValueKey('pro-buy')), findsNothing);
+
+        answer.complete();
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('pro-checking')), findsNothing);
+        expect(find.byKey(const ValueKey('pro-owned')), findsOneWidget);
+        expect(find.byKey(const ValueKey('pro-price')), findsNothing);
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.iOS),
+    );
+
+    testWidgets(
+      'when the server cannot answer, the offer stands rather than waiting',
+      (tester) async {
+        api.entitlementsFailure = StateError('offline');
+        await pumpHost(tester, platform: TargetPlatform.iOS);
+
+        await tester.tap(find.byKey(const ValueKey('pro-sign-in')));
+        await tester.pumpAndSettle();
+
+        expect(find.byKey(const ValueKey('pro-checking')), findsNothing);
+        expect(find.text(r'$24.00'), findsOneWidget);
+        expect(buyButton(tester).onPressed, isNotNull);
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.iOS),
+    );
+
+    testWidgets(
+      'from Settings, where the sign-in form is right behind, it just closes',
+      (tester) async {
+        await pumpHost(tester, platform: TargetPlatform.iOS, withSignIn: false);
+
+        await tester.tap(find.byKey(const ValueKey('pro-sign-in')));
+        await tester.pumpAndSettle();
+
+        expect(find.byType(ProSheet), findsNothing);
+        expect(signIns, 0);
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.iOS),
+    );
+  });
+}
+
+/// The server's answer, held back until [hold] completes.
+class _HeldBillingApi extends FakeBillingApi {
+  _HeldBillingApi(this.hold);
+
+  final Future<void> hold;
+
+  @override
+  Future<Entitlements> entitlements() async {
+    await hold;
+    return super.entitlements();
+  }
+
+  @override
+  Future<AdoptedPurchases> adopt() async {
+    await hold;
+    return super.adopt();
+  }
 }

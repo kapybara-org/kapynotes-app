@@ -2668,6 +2668,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           tags: widget.tags,
           days: widget.days,
           account: widget.account,
+          signIn: _signInForPro,
         ),
       ),
     );
@@ -2688,6 +2689,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         days: widget.days,
         account: widget.account,
         dropped: dropped,
+        signIn: _signInForPro,
         onShowFolder: (folderId) {
           if (!mounted) return;
           Navigator.of(context).popUntil((route) => route.isFirst);
@@ -4063,7 +4065,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       canBuy: billing?.canPurchase ?? false,
     );
     if (!mounted || !wantsPro || billing == null) return;
-    unawaited(showProSheet(context, billing: billing));
+    unawaited(showProSheet(context, billing: billing, signIn: _signInForPro));
   }
 
   final DateTime _openedAt = DateTime.now();
@@ -4795,7 +4797,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       : () => _showSettings(section: SettingsSection.account);
 
   VoidCallback? get _kapyUpgrade => switch (widget.account?.billing) {
-    final billing? => () => unawaited(showProSheet(context, billing: billing)),
+    final billing? => () => unawaited(
+      showProSheet(context, billing: billing, signIn: _signInForPro),
+    ),
     null => null,
   };
 
@@ -4858,20 +4862,35 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     SharingStart? sharing,
   }) {
     if (_settingsOpen) return;
-    if (AppPlatform.isMobile) {
-      FocusManager.instance.primaryFocus?.unfocus();
-      setState(() => _settingsOpen = true);
-    }
     unawaited(_openSettings(section, notice, reveal, sharing, page));
   }
+
+  /// Settings › Account for the Pro sheet's sign-in, resolving once it is
+  /// closed: by the person, or by itself once they are signed in. Opens over
+  /// a settings already open beneath an Import, which is where that sheet
+  /// can be.
+  Future<void> _signInForPro() => _openSettings(
+    SettingsSection.account,
+    null,
+    null,
+    null,
+    null,
+    closesOnceSignedIn: true,
+  );
 
   Future<void> _openSettings(
     SettingsSection? section,
     String? notice,
     String? reveal,
     SharingStart? sharing,
-    String? page,
-  ) async {
+    String? page, {
+    bool closesOnceSignedIn = false,
+  }) async {
+    final nested = _settingsOpen;
+    if (AppPlatform.isMobile && !nested) {
+      FocusManager.instance.primaryFocus?.unfocus();
+      setState(() => _settingsOpen = true);
+    }
     var replayIntro = false;
     try {
       await showSettings(
@@ -4904,9 +4923,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         onOpenNote: _select,
         onImportNotes: _importNotes,
         onReplayIntro: () => replayIntro = true,
+        closesOnceSignedIn: closesOnceSignedIn,
       );
     } finally {
-      if (mounted && _settingsOpen) setState(() => _settingsOpen = false);
+      if (!nested && mounted && _settingsOpen) {
+        setState(() => _settingsOpen = false);
+      }
     }
     if (replayIntro && mounted) _replayIntro();
   }

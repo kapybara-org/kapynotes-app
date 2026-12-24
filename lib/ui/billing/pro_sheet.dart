@@ -14,11 +14,26 @@ import '../touch_sheet.dart';
 /// Opens what Pro is and the way to buy it: a dialog on desktop, a sheet on a
 /// phone, a card on a wide touch screen, the same split every other panel in
 /// the app follows.
-Future<void> showProSheet(BuildContext context, {required Billing billing}) =>
-    showSheetOrDialog<void>(
-      context,
-      builder: (asSheet) => ProSheet(billing: billing, asSheet: asSheet),
-    );
+///
+/// Signing in from the sheet closes it and calls [signIn], which opens the
+/// sign-in page and resolves once that is closed. Signed in by then, the
+/// person is back at the sheet with buying one tap away; otherwise they are
+/// back where they started. Without [signIn] the sheet just closes, for the
+/// one place the sign-in form is already behind it: Settings.
+Future<void> showProSheet(
+  BuildContext context, {
+  required Billing billing,
+  Future<void> Function()? signIn,
+}) async {
+  final toSignIn = await showSheetOrDialog<bool>(
+    context,
+    builder: (asSheet) => ProSheet(billing: billing, asSheet: asSheet),
+  );
+  if (toSignIn != true || signIn == null) return;
+  await signIn();
+  if (!context.mounted || !billing.isSignedIn) return;
+  await showProSheet(context, billing: billing, signIn: signIn);
+}
 
 /// Buys [sku] and says how it went. Completed-but-not-arrived and pending
 /// both leave [Billing.notice], which the Pro sheet shows in place and
@@ -72,6 +87,11 @@ class ProSheet extends StatefulWidget {
 class _ProSheetState extends State<ProSheet> {
   Billing get _billing => widget.billing;
 
+  /// Whether the sheet has asked the server yet. Until then, and while it
+  /// asks, an account with no answer on this device is shown as being
+  /// checked, so somebody who already has Pro is never offered a price.
+  bool _asked = false;
+
   @override
   void initState() {
     super.initState();
@@ -82,10 +102,15 @@ class _ProSheetState extends State<ProSheet> {
       _billing.clearNotice();
       unawaited(_billing.refresh());
       unawaited(_billing.loadOffers());
+      setState(() => _asked = true);
     });
   }
 
   Future<void> _buy(Sku sku) => buyAndSay(context, _billing, sku);
+
+  /// Closes the sheet for whoever opened it to show sign-in; see
+  /// [showProSheet].
+  void _signIn() => Navigator.of(context).pop(true);
 
   Future<void> _restore() async {
     final result = await _billing.restore();
@@ -161,6 +186,8 @@ class _ProSheetState extends State<ProSheet> {
     final now = billing.entitlements;
     final isPro = now?.isPro ?? false;
     final trialEnds = billing.trialRunning ? now?.trialEndsAt : null;
+    final checking =
+        billing.isSignedIn && now == null && (!_asked || billing.refreshing);
 
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -185,6 +212,8 @@ class _ProSheetState extends State<ProSheet> {
                 const SizedBox(height: 24),
                 if (isPro)
                   const _Owned()
+                else if (checking)
+                  const _Checking()
                 else ...[
                   if (trialEnds != null) ...[
                     _Trying(
@@ -265,17 +294,18 @@ class _ProSheetState extends State<ProSheet> {
             color: palette.textSecondary,
           ),
         ),
-        const SizedBox(height: 2),
-        Align(
-          child: TextButton(
-            key: const ValueKey('pro-sign-in'),
-            style: _quietButtonStyle(context),
-            // Settings is right behind this sheet, on the pane with the
-            // sign-in form in it.
-            onPressed: () => Navigator.of(context).maybePop(),
-            child: Text(owned || web ? 'Sign in' : 'Sign in first'),
+        // On a computer the offer's own button already signs in.
+        if (!web) ...[
+          const SizedBox(height: 2),
+          Align(
+            child: TextButton(
+              key: const ValueKey('pro-sign-in'),
+              style: _quietButtonStyle(context),
+              onPressed: _signIn,
+              child: Text(owned ? 'Sign in' : 'Sign in first'),
+            ),
           ),
-        ),
+        ],
       ],
     );
   }
@@ -384,7 +414,7 @@ class _ProSheetState extends State<ProSheet> {
             onPressed: busy
                 ? null
                 : signInInstead
-                ? () => Navigator.of(context).maybePop()
+                ? _signIn
                 : web || offer != null
                 ? () => _buy(Sku.proLifetime)
                 : null,
@@ -759,6 +789,42 @@ class _Owned extends StatelessWidget {
                   ),
                 ),
               ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// A signed-in account this device has no answer for yet: just signed in,
+/// most often. Said in place of the offer until the server answers, because
+/// the answer may be that the account already has Pro or is trying it.
+class _Checking extends StatelessWidget {
+  const _Checking();
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    return Container(
+      key: const ValueKey('pro-checking'),
+      padding: const EdgeInsets.all(18),
+      decoration: _panelDecoration(context, palette),
+      child: Row(
+        children: [
+          const SizedBox(
+            width: 18,
+            height: 18,
+            child: CircularProgressIndicator(strokeWidth: 2),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Text(
+              'Checking your plan…',
+              style: TextStyle(
+                fontSize: AppTypeScale.body,
+                color: palette.textSecondary,
+              ),
             ),
           ),
         ],

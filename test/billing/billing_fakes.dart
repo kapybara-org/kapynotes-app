@@ -79,9 +79,14 @@ class FakeBillingApi implements BillingApi {
   Object? checkoutFailure;
   int checkoutCalls = 0;
 
+  /// Set to fail asking for the account's plan, as being offline would.
+  Object? entitlementsFailure;
+
   @override
   Future<Entitlements> entitlements() async {
     calls++;
+    final failure = entitlementsFailure;
+    if (failure != null) throw failure;
     return answer();
   }
 

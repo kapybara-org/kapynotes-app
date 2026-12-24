@@ -113,6 +113,9 @@ typedef SettingsIndex = List<SettingsSearchEntry<SettingsSection>> Function();
 /// away. A thumb gets a sheet that opens on a list of categories and pushes
 /// into one at a time, because every pane stacked into one phone-width column
 /// is a scroll with no map.
+///
+/// With [closesOnceSignedIn], settings was opened to sign in for something
+/// waiting behind it, and steps aside by itself once the account is ready.
 Future<void> showSettings(
   BuildContext context, {
   required LayoutPrefs layoutPrefs,
@@ -143,6 +146,7 @@ Future<void> showSettings(
   ValueChanged<String>? onOpenNote,
   VoidCallback? onImportNotes,
   VoidCallback? onReplayIntro,
+  bool closesOnceSignedIn = false,
 }) {
   SettingsDialog build({required bool asSheet}) => SettingsDialog(
     layoutPrefs: layoutPrefs,
@@ -180,7 +184,13 @@ Future<void> showSettings(
     if (!context.mounted) return Future<void>.value();
     return showSheetOrDialog<void>(
       context,
-      builder: (asSheet) => build(asSheet: asSheet),
+      builder: (asSheet) => switch (account) {
+        final account? when closesOnceSignedIn => _ClosesOnceSignedIn(
+          account: account,
+          child: build(asSheet: asSheet),
+        ),
+        _ => build(asSheet: asSheet),
+      },
     );
   }
 
@@ -191,6 +201,61 @@ Future<void> showSettings(
     );
   }
   return open();
+}
+
+/// Settings opened to sign in: closes once the account is ready, so whatever
+/// sent the person here is in front again. Never from under something the
+/// sign-in put on top, such as a new recovery key, which is seen to the end
+/// first.
+class _ClosesOnceSignedIn extends StatefulWidget {
+  const _ClosesOnceSignedIn({required this.account, required this.child});
+
+  final Account account;
+  final Widget child;
+
+  @override
+  State<_ClosesOnceSignedIn> createState() => _ClosesOnceSignedInState();
+}
+
+class _ClosesOnceSignedInState extends State<_ClosesOnceSignedIn> {
+  late final bool _readyAtOpen = widget.account.state == AccountState.ready;
+  bool _closing = false;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.account.addListener(_onAccount);
+  }
+
+  @override
+  void dispose() {
+    widget.account.removeListener(_onAccount);
+    super.dispose();
+  }
+
+  void _onAccount() => setState(() {});
+
+  @override
+  Widget build(BuildContext context) {
+    final route = ModalRoute.of(context);
+    if (!_closing &&
+        !_readyAtOpen &&
+        widget.account.state == AccountState.ready &&
+        (route?.isCurrent ?? false)) {
+      _closing = true;
+      // After the frame: whatever the sign-in shows next, it has pushed it by
+      // then, and this waits behind it.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        if (route!.isCurrent) {
+          Navigator.of(context).pop();
+        } else {
+          _closing = false;
+        }
+      });
+    }
+    return widget.child;
+  }
 }
 
 class SettingsDialog extends StatefulWidget {
