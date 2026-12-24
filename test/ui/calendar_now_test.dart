@@ -149,12 +149,12 @@ void main() {
       background(tester);
       await tester.pump();
       expect(CalendarNow.debugTicking, 0);
-      await tester.pump(const Duration(minutes: 5));
+      await tester.pump(const Duration(minutes: 3));
       expect(nowLabel(tester), '10:41');
 
       foreground(tester);
       await tester.pump();
-      expect(nowLabel(tester), '10:46');
+      expect(nowLabel(tester), '10:44');
       expect(CalendarNow.debugTicking, 1);
 
       await pumpPanel(tester, clock, memory, source, null, onScreen: false);
