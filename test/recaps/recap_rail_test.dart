@@ -758,15 +758,17 @@ void main() {
       expect(title(tester, '2026-12-28'), (label: 'Mon 28', date: null));
     });
 
-    testWidgets("on Sun 1 Nov, says Yesterday over Sat 31 Oct in October's "
-        'card once it is open', (tester) async {
+    testWidgets('on Sun 1 Nov, says Yesterday over Sat 31 Oct under October, '
+        'which three days of notes are too few to fold (KAP-960)', (
+      tester,
+    ) async {
       final app = appAt(DateTime(2026, 11, 1, 9, 41), [0, 1, 2]);
       await app.pump(tester, phone: true);
       await _tall(tester, 3000);
 
       expect(title(tester, '2026-11-1'), (label: 'Today', date: 'Sun 1'));
-      await tester.tap(_key('recap-card-month-2026-10-1'));
-      await tester.pumpAndSettle();
+      expect(find.text('October 2026'), findsOneWidget);
+      expect(_key('recap-card-month-2026-10-1'), findsNothing);
       expect(title(tester, '2026-10-31'), (label: 'Yesterday', date: 'Sat 31'));
       expect(title(tester, '2026-10-30'), (label: 'Fri 30', date: null));
     });

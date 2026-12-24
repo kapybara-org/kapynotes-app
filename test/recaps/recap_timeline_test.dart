@@ -84,6 +84,7 @@ void main() {
     int firstWeekday = DateTime.monday,
     List<KapyChat> chats = const [],
     RecapProgress? Function(RecapPeriod period)? making,
+    int daysInView = 0,
   }) => RecapTimeline(
     notes: notes ?? world.notes,
     tasks: board(notes),
@@ -93,6 +94,7 @@ void main() {
     ownDay: (note) => ownDays[note.id],
     chats: chats,
     making: making,
+    daysInView: daysInView,
   );
 
   void openAll(RecapTimeline timeline, RecapFolds folds) {
@@ -767,6 +769,223 @@ void main() {
         expect(made.stateOf(period).stage, bare.stateOf(period).stage);
       }
     });
+  });
+
+  group('keeps the last 15 days with notes in view (KAP-960)', () {
+    RecapTimeline kept(String now, {int firstWeekday = DateTime.monday}) =>
+        timeline(
+          now,
+          firstWeekday: firstWeekday,
+          daysInView: RecapTimeline.keptInView,
+        );
+
+    /// A note on each of [days] days, one every [every] days back from
+    /// [last], named by its day.
+    void notesBack(String last, int days, {int every = 1}) {
+      final start = DateTime.parse(last);
+      for (var i = 0; i < days; i++) {
+        final day = DateTime.utc(
+          start.year,
+          start.month,
+          start.day - i * every,
+        );
+        world.note(_iso(day), '${_iso(day)}T06:00:00Z');
+      }
+    }
+
+    test('on 2 January, the list reads today, this week and December with '
+        'its days, and 2026 holds the months still folded, its counts the '
+        'whole year', () {
+      notesBack('2027-01-02', 120);
+      final made = kept('2027-01-02T06:00:00Z');
+      final lay = _lay(made.rows(RecapFolds(), todayApart: true));
+      expect(lay.take(8), [
+        'day 2027-01-02 2027-01-02',
+        'earlier this week',
+        'day 2027-01-01 2027-01-01',
+        'day 2026-12-31 2026-12-31',
+        'day 2026-12-30 2026-12-30',
+        'day 2026-12-29 2026-12-29',
+        'day 2026-12-28 2026-12-28',
+        'earlier month 2026-12-01',
+      ]);
+      expect(lay.skip(8).take(27), [
+        for (var day = 27; day >= 1; day--)
+          'day 2026-12-${day.toString().padLeft(2, '0')} '
+              '2026-12-${day.toString().padLeft(2, '0')}',
+      ]);
+      expect(lay.skip(35), ['earlier years', '+ year 2026-01-01']);
+      final year = _of(2026, 1, 1, RecapKind.year);
+      expect(made.countsOf(year), counted(year));
+      expect(made.countsOf(year).notes, 118);
+
+      final folds = RecapFolds()..open([year]);
+      expect(_lay(made.rows(folds, todayApart: true)).skip(36), [
+        '- year 2026-01-01',
+        '  + month 2026-11-01',
+        '  + month 2026-10-01',
+        '  + month 2026-09-01',
+      ]);
+      final december = _of(2026, 12, 1, RecapKind.month);
+      final november = _of(2026, 11, 1, RecapKind.month);
+      expect(made.holding('2026-12-10'), isEmpty);
+      expect(made.holding('2026-11-10'), [year, november]);
+      expect(made.folds(year, DateTime(2026, 12, 10)), isFalse);
+      expect(made.folds(december, DateTime(2026, 12, 10)), isFalse);
+      expect(made.folds(year, DateTime(2026, 11, 10)), isTrue);
+      expect(made.folds(november, DateTime(2026, 11, 10)), isTrue);
+    });
+
+    test('a phone shows the same whole months, under their names', () {
+      notesBack('2027-01-02', 120);
+      final lay = _lay(kept('2027-01-02T06:00:00Z').rows(RecapFolds()));
+      expect(lay.where((line) => line.startsWith('earlier')), [
+        'earlier month 2026-12-01',
+        'earlier years',
+      ]);
+      expect(lay.last, '+ year 2026-01-01');
+      expect(lay.where((line) => line.startsWith('day')).length, 33);
+    });
+
+    test('a rare writer opens months back until 15 days show, and the rest '
+        'fold', () {
+      notesBack('2026-11-19', 40, every: 6);
+      final made = kept(now);
+      final lay = _lay(made.rows(RecapFolds(), todayApart: true));
+      final days = lay.where((line) => line.startsWith('day')).length;
+      expect(days, greaterThanOrEqualTo(15));
+      expect(days - 5, lessThan(15), reason: 'stops at the month that does it');
+      expect(lay.where((line) => line.startsWith('earlier month')), [
+        'earlier month 2026-11-01',
+        'earlier month 2026-10-01',
+        'earlier month 2026-09-01',
+        'earlier month 2026-08-01',
+      ]);
+      expect(lay.skip(lay.indexOf('earlier year 2026-01-01')), [
+        'earlier year 2026-01-01',
+        '+ month 2026-07-01',
+        '+ month 2026-06-01',
+        '+ month 2026-05-01',
+        '+ month 2026-04-01',
+        '+ month 2026-03-01',
+      ]);
+    });
+
+    test('fewer than 15 days with notes in all folds nothing', () {
+      notesBack('2026-11-19', 14, every: 20);
+      final rows = kept(now).rows(RecapFolds(), todayApart: true);
+      expect(rows.whereType<RecapGroupRow>(), isEmpty);
+      expect(rows.whereType<RecapDayRow>().length, 14);
+    });
+
+    test('an empty library has no rows', () {
+      expect(kept(now).rows(RecapFolds()), isEmpty);
+      expect(kept(now).rows(RecapFolds(), todayApart: true), isEmpty);
+    });
+
+    test('a month opened by hand before it came into view stays out of the '
+        'way, and an older one opened by hand still opens', () {
+      notesBack('2026-12-02', 90);
+      final made = kept('2026-12-02T06:00:00Z');
+      final november = _of(2026, 11, 1, RecapKind.month);
+      final october = _of(2026, 10, 1, RecapKind.month);
+      final folds = RecapFolds()..open([november, october]);
+      final lay = _lay(made.rows(folds, todayApart: true));
+      expect(lay, contains('earlier month 2026-11-01'));
+      expect(lay, isNot(contains('- month 2026-11-01')));
+      expect(lay, contains('- month 2026-10-01'));
+      expect(lay, contains('  day 2026-10-15 2026-10-15'));
+    });
+
+    for (final firstWeekday in [
+      DateTime.sunday,
+      DateTime.monday,
+      DateTime.saturday,
+    ]) {
+      for (final today in [
+        '2027-01-01',
+        '2027-01-02',
+        '2027-01-04',
+        '2027-01-16',
+        '2027-01-31',
+        '2026-11-30',
+        '2026-12-01',
+      ]) {
+        for (final every in [1, 3, 9]) {
+          test(
+            'weeks from ${['', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'][firstWeekday]}, '
+            'on $today with a note every $every days: whole months, 15 days '
+            'in view, and every folded note found',
+            () {
+              notesBack(today, 400 ~/ every, every: every);
+              final made = kept(
+                '${today}T06:00:00Z',
+                firstWeekday: firstWeekday,
+              );
+              for (final todayApart in [false, true]) {
+                final rows = made.rows(RecapFolds(), todayApart: todayApart);
+                final shown = {
+                  for (final row in rows.whereType<RecapDayRow>())
+                    for (final note in row.notes) note.id,
+                };
+                expect(
+                  shown.length,
+                  greaterThanOrEqualTo(RecapTimeline.keptInView),
+                );
+                final months = {
+                  for (final row in rows.whereType<RecapDayRow>())
+                    _of(row.day.year, row.day.month, 1, RecapKind.month),
+                };
+                for (final note in world.notes) {
+                  final itsMonth = _of(
+                    note.updatedAt.year,
+                    note.updatedAt.month,
+                    1,
+                    RecapKind.month,
+                  );
+                  final day = DateTime(
+                    note.updatedAt.year,
+                    note.updatedAt.month,
+                    note.updatedAt.day,
+                  );
+                  final inWeek = !day.isBefore(made.week.first);
+                  expect(
+                    shown.contains(note.id),
+                    inWeek || months.contains(itsMonth),
+                    reason: '${note.id}: a month shows whole or not at all',
+                  );
+                  expect(
+                    made.holding(note.id).isEmpty,
+                    shown.contains(note.id),
+                    reason: note.id,
+                  );
+                  if (!shown.contains(note.id)) {
+                    final folds = RecapFolds()..open(made.holding(note.id));
+                    expect(
+                      made
+                          .rows(folds, todayApart: todayApart)
+                          .whereType<RecapDayRow>()
+                          .any((row) => row.notes.contains(note)),
+                      isTrue,
+                      reason: '${note.id} revealed',
+                    );
+                    expect(
+                      made.folds(made.holding(note.id).last, day),
+                      isTrue,
+                      reason: note.id,
+                    );
+                  }
+                }
+                final groups = rows.whereType<RecapGroupRow>();
+                for (final group in groups) {
+                  expect(months.contains(group.period), isFalse);
+                }
+              }
+            },
+          );
+        }
+      }
+    }
   });
 
   test('lays out 5,000 notes quickly', () {

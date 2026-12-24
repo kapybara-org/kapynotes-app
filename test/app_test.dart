@@ -7223,8 +7223,9 @@ void main() {
     // What heads the list, top to bottom: a letter's heading, and on Home's
     // timeline each day's date beside its card, a section's heading and each
     // folded card. The whole library on the list: Today, the section over
-    // this month's earlier days and the two days, the section over October's
-    // card, and the card.
+    // this month's earlier days and the two days, and October under its name
+    // with its day, since four days of notes are too few to fold any away
+    // (KAP-960).
     const wholeList = 6;
 
     List<String> headings(WidgetTester tester) => [
@@ -7261,16 +7262,17 @@ void main() {
     ) async {
       await library(tester);
       // Today stands alone, the month's earlier days sit under its section,
-      // and October is folded into a card under the year's.
+      // and October shows its day under its name, with too few days of notes
+      // in view to fold it (KAP-960).
       expect(headings(tester), [
         'Today',
         'November 2026',
         'Wed 18',
         'Tue 17',
-        'Earlier this year',
-        'October',
+        'October 2026',
+        'Tue 20',
       ]);
-      expect(find.text('October plan'), findsNothing);
+      expect(find.text('October plan'), findsOneWidget);
       expect(find.text('By date'), findsNothing, reason: 'in the View menu');
 
       await tester.tap(find.byKey(const ValueKey('notes-view')));
@@ -7444,8 +7446,8 @@ void main() {
         'Today',
         'November 2026',
         'Tue 17',
-        'Earlier this year',
-        'October',
+        'October 2026',
+        'Tue 20',
       ]);
       expect(lit(tester), isEmpty);
       expect(outlined(tester), [19], reason: 'the page shows today');
@@ -8013,11 +8015,8 @@ void main() {
       expect(tabTitles(tester), ['Call with Arjun']);
       expect(tester.getSemantics(day(19)), isSemantics(isSelected: true));
 
-      // October's note sits in its folded month.
-      await tap(
-        tester,
-        find.byKey(const ValueKey('recap-card-month-2026-10-1')),
-      );
+      // October's note sits under its month, which too few days of notes
+      // keep open (KAP-960).
       await tap(tester, find.widgetWithText(NoteRow, 'October plan'));
       expect(openNoteBody(tester), 'October plan');
       expect(tabTitles(tester), ['October plan']);
@@ -8710,20 +8709,16 @@ void main() {
         String rowDate(String title) =>
             tester.widget<NoteListRowFace>(row(title)).date;
 
+        // October's note is under its month, which too few days of notes
+        // keep open (KAP-960).
         expect(headings(tester), [
           'Today',
           'November 2026',
           'Wed 18',
           'Tue 17',
-          'Earlier this year',
-          'October',
+          'October 2026',
+          'Tue 20',
         ]);
-        // October's note is under its folded month.
-        await tap(
-          tester,
-          find.byKey(const ValueKey('recap-card-month-2026-10-1')),
-        );
-        expect(headings(tester).last, 'Tue 20');
         String time(String title) => SidebarTimestamp.clock(
           prefs.displayTime(
             notes.allNotes.firstWhere((n) => n.id == title).updatedAt,
