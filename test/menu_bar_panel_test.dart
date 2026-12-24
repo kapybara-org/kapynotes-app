@@ -833,6 +833,19 @@ void main() {
         ),
         const Size.square(16),
       );
+      expect(tester.getSize(check).height, 28);
+      expect(tester.getSize(check).width, 27);
+
+      // Just off the circle still checks it.
+      final circle = tester.getRect(
+        find.descendant(of: check, matching: find.byType(TaskTick)),
+      );
+      await tester.tapAt(circle.centerRight + const Offset(6, 0));
+      await settle(tester);
+      expect(notes.notes.single.body, contains('☑ Pay the electricity bill'));
+      await tester.tapAt(circle.bottomCenter + const Offset(0, 4));
+      await settle(tester);
+      expect(notes.notes.single.body, contains('☐ Pay the electricity bill'));
 
       await tester.tap(check);
       await settle(tester);

@@ -1,8 +1,10 @@
 import 'package:flutter/services.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/theme.dart';
+import 'package:kapy_notes/data/layout_prefs.dart';
 import 'package:kapy_notes/data/local_store.dart';
 import 'package:kapy_notes/data/note_attachment.dart';
 import 'package:kapy_notes/data/notes_store.dart';
@@ -43,6 +45,7 @@ void main() {
   late NotesStore notes;
   late TaskLibrary library;
   late TasksController tasks;
+  late LayoutPrefs prefs;
   late String errandsId;
   late FocusNode addFocus;
 
@@ -55,6 +58,7 @@ void main() {
   }) async {
     clock = DateTime(2026, 11, 17, 9);
     final store = _MemoryStore();
+    prefs = LayoutPrefs(store)..load();
     notes = NotesStore(store);
     library = TaskLibrary(
       notes: notes,
@@ -97,6 +101,7 @@ void main() {
         theme: KapyTheme.dark(),
         home: Scaffold(
           body: TasksScreen(
+            prefs: prefs,
             controller: tasks,
             filter: noteId == null
                 ? const TaskFilter.all()
@@ -738,9 +743,13 @@ void main() {
         'Errands\n☐ Hide the menu\n☐ Book flights',
         editable: false,
       );
-      clock = clock.add(const Duration(days: 365));
       await pumpScreen(tester);
-      await tester.tap(find.text('Remove').first);
+      await tester.tap(
+        find.text('Book flights').first,
+        buttons: kSecondaryMouseButton,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('task-menu-Remove…')));
       await tester.pumpAndSettle();
       expect(find.text('Remove this task from your list?'), findsOneWidget);
       expect(

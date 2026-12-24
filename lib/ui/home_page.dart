@@ -6729,6 +6729,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         onStep: _stepTasks,
         child: TasksScreen(
           key: _tasksPage,
+          prefs: widget.prefs,
           controller: tasks,
           filter: filter,
           addFocus: _taskAddFocus,
@@ -7672,6 +7673,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                 child: TasksScreen(
                   key: _tasksPage,
                   phone: true,
+                  prefs: widget.prefs,
                   scrollController: _tasksScroll,
                   controller: tasks,
                   filter: _taskFilter,
@@ -8562,6 +8564,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                   Expanded(
                     child: TasksScreen(
                       phone: true,
+                      prefs: widget.prefs,
                       sheet: true,
                       scrollController: scroll,
                       controller: tasks,

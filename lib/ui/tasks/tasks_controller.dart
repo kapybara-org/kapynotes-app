@@ -315,7 +315,7 @@ class TasksController extends ChangeNotifier {
     );
   }
 
-  /// Take out of Up next: the dot goes, and the task stays where it is on
+  /// Clear pick: the dot goes, and the task stays where it is on
   /// the list. A Do now another device left on it goes too, or it would come
   /// back the moment the newer Do now was done.
   void takeOutOfUpNext(TaskItem item) {
