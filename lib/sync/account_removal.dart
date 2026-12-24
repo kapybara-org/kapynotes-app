@@ -91,7 +91,7 @@ class AccountRemoval {
     'loginItemDefaulted.v1', 'markdownInNotes.v1', 'menuBarOpensTasks.v1',
     'nightTheme.v1', 'notesGrouping.v1', 'numberSystem.v1', 'pageWidth.v1',
     'paper.v1', 'phoneFoldersHeading.v1', 'phoneNoteOpen.v1',
-    'pinnedShown.v1', 'readyToTypeOnOpen.v1', 'resultsVisible.v2',
+    'readyToTypeOnOpen.v1', 'resultsVisible.v2',
     'shareUsageCounts.v1', 'sidebar.v1', 'sidebarVisible.v2',
     'signedOutHintShown.v1', 'spellCheck.v1', 'taskNoteShown.v1',
     'taskNoteWidth.v1', 'theme.v1', 'timeZone.v1', 'transparencyAmount.v1',
