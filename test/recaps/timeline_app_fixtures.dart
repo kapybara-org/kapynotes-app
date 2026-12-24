@@ -221,17 +221,19 @@ class TimelineApp {
   static RecapMaker makerOf(WidgetTester tester) =>
       tester.widget<HomePage>(find.byType(HomePage)).recaps!;
 
-  /// Pumps the app on a phone (393 × 852) or a desktop (1440 × 900) in
-  /// [brightness], with Kapy AI in the build unless [kapyAi] says, and on
-  /// a phone goes back from the note open to Home.
+  /// Pumps the app on a phone (393 × 852, or [sideways] 956 × 440) or a
+  /// desktop (1440 × 900) in [brightness], with Kapy AI in the build unless
+  /// [kapyAi] says, and on a phone goes back from the note open to Home.
   Future<void> pump(
     WidgetTester tester, {
     required bool phone,
+    bool sideways = false,
     Brightness brightness = Brightness.light,
     bool kapyAi = true,
     List<RecapPeriod> made = const [],
     String? opened,
   }) async {
+    assert(!sideways || phone, 'only a phone is held on its side');
     final wasAvailable = kapyAiAvailable;
     kapyAiAvailable = kapyAi;
     addTearDown(() => kapyAiAvailable = wasAvailable);
@@ -240,12 +242,17 @@ class TimelineApp {
         : TargetPlatform.macOS;
     addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
     tester.view.devicePixelRatio = 1;
-    tester.view.physicalSize = phone
+    tester.view.physicalSize = sideways
+        ? const Size(956, 440)
+        : phone
         ? const Size(393, 852)
         : const Size(1440, 900);
     if (phone) {
-      tester.view.padding = const FakeViewPadding(top: 59, bottom: 34);
-      tester.view.viewPadding = const FakeViewPadding(top: 59, bottom: 34);
+      final padding = sideways
+          ? const FakeViewPadding(left: 62, right: 62)
+          : const FakeViewPadding(top: 59, bottom: 34);
+      tester.view.padding = padding;
+      tester.view.viewPadding = padding;
     }
     addTearDown(tester.view.reset);
     tester.platformDispatcher.platformBrightnessTestValue = brightness;

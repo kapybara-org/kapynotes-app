@@ -4,6 +4,7 @@ import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/data/note.dart';
 import 'package:kapy_notes/data/note_drawing.dart' show NoteDrawing;
 import 'package:kapy_notes/data/tags.dart' show TagStore;
+import 'package:kapy_notes/ui/hugged_text.dart';
 import 'package:kapy_notes/ui/notes_list.dart';
 import 'package:kapy_notes/ui/sidebar.dart';
 import 'package:kapy_notes/ui/tag_colours.dart';
@@ -13,8 +14,9 @@ import 'package:material_ui/material_ui.dart';
 import 'recaps/timeline_app_fixtures.dart';
 import 'test_fonts.dart';
 
-/// Desktop Home's one list layout, the board's (KAP-526): Pinned is one row
-/// of cards, and every group under it is one card of 54 high rows.
+/// Desktop Home's one list layout, the board's (KAP-526): every group is one
+/// card of 54 high rows, and on a phone on its side, which has that layout,
+/// Pinned is one row of cards over them.
 void main() {
   setUpAll(loadTestFonts);
 
@@ -45,6 +47,9 @@ void main() {
     double? width,
     void Function(TagStore tags)? tag,
   }) async {
+    // Pinned's row of cards is a phone's on its side, which has the desktop
+    // layout; a desktop's own list has each pinned note in its day.
+    final sideways = pin.isNotEmpty;
     debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
     addTearDown(() => debugDefaultTargetPlatformOverride = null);
     final app = TimelineApp()..sample();
@@ -52,7 +57,7 @@ void main() {
     app.note('hotel', DateTime(2026, 11, 19, 7), 'Lisbon hotel\n412.00 EUR');
     if (width != null) app.store.data['sidebar.v1'] = width;
     tag?.call(app.tags);
-    await app.pump(tester, phone: false);
+    await app.pump(tester, phone: sideways, sideways: sideways);
     app.notes.pinAll(pin, pinned: true);
     await tester.pumpAndSettle();
     return app;
@@ -135,7 +140,12 @@ void main() {
     'cards at the margin, 22 under its top and 108 high, their titles 14 in',
     (tester) async {
       await home(tester, pin: ['arjun', 'morning']);
-      final margin = tester.getTopLeft(find.byType(Sidebar)).dx + 16;
+      // In from the phone's side as the list's own room is.
+      final list = find.byType(Sidebar);
+      final margin =
+          tester.getTopLeft(list).dx +
+          MediaQuery.paddingOf(tester.element(list)).left +
+          16;
       final heading = key('sidebar-pinned-heading');
       final word = tester.getTopLeft(inside(heading, find.text('Pinned')));
       final pin = tester.getTopLeft(inside(heading, find.byType(KapyIcon)));
@@ -146,11 +156,17 @@ void main() {
       expect(cards.left, margin);
       expect(cards.top - tester.getTopLeft(heading).dy, 22);
       expect(cards.height, 108);
-      for (final title in ['Morning pages', 'Call with Arjun']) {
+      expect(pinnedCards, findsWidgets);
+      for (final title in [
+        for (final face in tester.widgetList<NoteCardFace>(pinnedCards))
+          face.note.title,
+      ]) {
         final at = tester.getRect(card(title));
         expect(at.height, 108, reason: title);
         expect(
-          tester.getTopLeft(inside(card(title), find.text(title))).dx,
+          tester
+              .getTopLeft(inside(card(title), find.byType(HuggedText)).first)
+              .dx,
           at.left + 14,
           reason: title,
         );
@@ -305,6 +321,7 @@ void main() {
     (tester) async {
       await home(tester, pin: ['lisbon']);
       expect(inside(card('Lisbon budget'), find.text('412.00 EUR')), findsOne);
+      await home(tester);
       expect(inside(row('Lisbon hotel'), find.text('412.00 EUR')), findsOne);
     },
     variant: macOS,

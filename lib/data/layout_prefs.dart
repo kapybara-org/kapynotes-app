@@ -124,7 +124,6 @@ class LayoutPrefs extends ChangeNotifier {
   static const String _shareUsageCountsKey = 'shareUsageCounts.v1';
   static const String _notesGroupingKey = 'notesGrouping.v1';
   static const String _foldersShownKey = 'foldersShown.v1';
-  static const String _pinnedShownKey = 'pinnedShown.v1';
   static const String _openFoldersKey = 'openFolders.v1';
   static const String _addNotesShownKey = 'addNotesShown.v1';
   static const String _signedOutHintShownKey = 'signedOutHintShown.v1';
@@ -200,7 +199,6 @@ class LayoutPrefs extends ChangeNotifier {
   bool _shareUsageCounts = true;
   NotesGrouping _notesGrouping = NotesGrouping.byDate;
   bool _foldersShown = false;
-  bool _pinnedShown = false;
   Set<String> _openFolders = const {};
   bool _addNotesShown = true;
   bool _signedOutHintShown = false;
@@ -295,10 +293,6 @@ class LayoutPrefs extends ChangeNotifier {
   /// Whether the Notes list beside the rail shows the folder tree rather
   /// than the notes by date: the Notes | Folders switch at its foot.
   bool get foldersShown => _foldersShown;
-
-  /// Whether the notes list shows its Pinned row. Put away until the person
-  /// opens it from the pin beside the filter, and kept on this device.
-  bool get pinnedShown => _pinnedShown;
 
   /// The folders open in that tree, so it opens the way it was left.
   Set<String> get openFolders => _openFolders;
@@ -576,7 +570,6 @@ class LayoutPrefs extends ChangeNotifier {
       orElse: () => NotesGrouping.byDate,
     );
     _foldersShown = _store.read<bool>(_foldersShownKey) ?? false;
-    _pinnedShown = _store.read<bool>(_pinnedShownKey) ?? false;
     _addNotesShown = _store.read<bool>(_addNotesShownKey) ?? true;
     _signedOutHintShown = _store.read<bool>(_signedOutHintShownKey) ?? false;
     _wasSignedIn = _store.read<bool>(_wasSignedInKey) ?? false;
@@ -1214,13 +1207,6 @@ class LayoutPrefs extends ChangeNotifier {
     if (value == _foldersShown) return;
     _foldersShown = value;
     _store.putNow(_foldersShownKey, value);
-    notifyListeners();
-  }
-
-  set pinnedShown(bool value) {
-    if (value == _pinnedShown) return;
-    _pinnedShown = value;
-    _store.putNow(_pinnedShownKey, value);
     notifyListeners();
   }
 

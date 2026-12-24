@@ -11,6 +11,7 @@ import 'package:kapy_notes/data/time_zones.dart';
 import 'package:kapy_notes/recaps/recap_period.dart';
 import 'package:kapy_notes/recaps/recap_timeline.dart';
 import 'package:kapy_notes/ui/day_strip.dart';
+import 'package:kapy_notes/ui/hugged_text.dart';
 import 'package:kapy_notes/ui/notes_list.dart'
     show NoteCardFace, NoteListRowFace, PickDayHeading;
 import 'package:kapy_notes/ui/recaps/recap_rail.dart';
@@ -208,15 +209,18 @@ void main() {
     );
 
     testWidgets(
-      "on a desktop the pin sits 16 in from the list's margin, the word "
-      'Pinned 34 in, and the cards and the dates at the margin, the cards '
-      'with their titles 14 in',
+      "on a phone on its side, which has the desktop layout, the pin sits 16 "
+      "in from the list's margin, the word Pinned 34 in, and the cards and "
+      'the dates at the margin, the cards with their titles 14 in',
       (tester) async {
         final app = TimelineApp()..sample();
-        await app.pump(tester, phone: false);
+        await app.pump(tester, phone: true, sideways: true);
         app.notes.pinAll(['arjun'], pinned: true);
         await tester.pumpAndSettle();
-        final edge = tester.getTopLeft(find.byType(Sidebar)).dx;
+        final list = find.byType(Sidebar);
+        final edge =
+            tester.getTopLeft(list).dx +
+            MediaQuery.paddingOf(tester.element(list)).left;
         final heading = _key('sidebar-pinned-heading');
         final pinned = find.descendant(
           of: heading,
@@ -236,10 +240,9 @@ void main() {
         expect(
           tester
               .getTopLeft(
-                find.descendant(
-                  of: card,
-                  matching: find.text('Call with Arjun'),
-                ),
+                find
+                    .descendant(of: card, matching: find.byType(HuggedText))
+                    .first,
               )
               .dx,
           edge + margin + 14,

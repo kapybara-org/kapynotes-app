@@ -540,26 +540,22 @@ void main() {
     // size as well: the shot draws the app's layers, not the screen.
     tester.view.physicalSize = boardSize * tester.view.devicePixelRatio;
     addTearDown(tester.view.resetPhysicalSize);
-    prefs
-      ..appearance = AppearanceMode.dark
-      ..pinnedShown = true;
+    prefs.appearance = AppearanceMode.dark;
     await tester.pumpAndSettle();
     expect(
       find.descendant(
         of: row('Lisbon budget'),
-        matching: find.text('412.00 EUR'),
+        matching: find.text('180 EUR + 232 EUR = 412.00 EUR'),
       ),
       findsOneWidget,
-      reason: 'the card works its sum out in euros from the first frame',
+      reason: 'the row works its sum out in euros from the first frame',
     );
   }
 
   /// A row under today's heading gives only its time, after its ring where
-  /// it has one, as D03 and D04 draw them ("9:12", "○ 8:55"); a pinned card
-  /// keeps its day.
+  /// it has one, as D03 and D04 draw them ("9:12", "○ 8:55"), a pinned one
+  /// too, with its pin.
   void expectBoardDates(WidgetTester tester) {
-    Finder card(String title) =>
-        find.descendant(of: row(title), matching: find.byType(NoteCardFace));
     Finder listed(String title) =>
         find.descendant(of: row(title), matching: find.byType(NoteListRowFace));
     String time(String title) => SidebarTimestamp.clock(
@@ -567,9 +563,17 @@ void main() {
         notes.allNotes.singleWhere((note) => note.title == title).updatedAt,
       ),
     );
-    for (final title in ['Call with Arjun', 'Quote for the deck']) {
+    for (final title in [
+      'Call with Arjun',
+      'Quote for the deck',
+      'Reading list',
+    ]) {
       expect(tester.widget<NoteListRowFace>(listed(title)).date, time(title));
     }
+    expect(
+      tester.widget<NoteListRowFace>(listed('Reading list')).pinned,
+      isTrue,
+    );
     expect(
       tester
           .getRect(
@@ -589,10 +593,6 @@ void main() {
             )
             .left,
       ),
-    );
-    expect(
-      tester.widget<NoteCardFace>(card('Reading list')).date,
-      'Today, ${time('Reading list')}',
     );
   }
 
@@ -632,17 +632,17 @@ void main() {
     expect(find.text('Layout'), findsNothing);
     await click(tester, view);
     expect(menu, findsNothing);
-    // Cards are only Home's pinned row; every group under it is rows.
+    // Every group is rows, a pinned note among its day's with its pin.
     expect(
       find.descendant(of: list, matching: find.byType(NoteCardFace)),
-      findsNWidgets(2),
+      findsNothing,
     );
     expect(
       find.descendant(
-        of: find.byKey(const ValueKey('desktop-pinned-row')),
-        matching: find.byType(NoteCardFace),
+        of: row('Reading list'),
+        matching: find.byKey(const ValueKey('note-row-pin')),
       ),
-      findsNWidgets(2),
+      findsOneWidget,
     );
     // A checklist is the pie before a row's date, never words under it.
     expect(
@@ -928,21 +928,15 @@ void main() {
     );
     await boardShot(tester, 'kap820-tab-from-another-day');
 
-    // A pinned note opens on its own day, today, where the list shows it under
-    // Pinned rather than among the day's notes, and its tab says so.
-    await click(
-      tester,
-      find.descendant(
-        of: find.byKey(const ValueKey('desktop-pinned-row')),
-        matching: find.text('Reading list'),
-      ),
-    );
+    // A pinned note opens on its own day, today, where the list shows it
+    // among the day's notes, so its tab names no other place.
+    await click(tester, row('Reading list'));
     expect(
       [
         for (final tab in shown())
           if (tab.title == 'Reading list') tab.listedUnder,
       ],
-      ['Pinned'],
+      [null],
     );
     await boardShot(tester, 'kap820-pinned-tab');
   });
