@@ -18,13 +18,11 @@ import '../../data/note_days.dart';
 import '../../data/notes_store.dart';
 import '../../data/onboarding.dart';
 import '../../data/tags.dart';
-import '../../sync/account.dart' show Account, AccountState, ProviderSignIn;
-import '../../sync/auth_api.dart' show SignInProvider;
-import '../account/provider_buttons.dart';
+import '../../sync/account.dart' show Account, AccountState;
+import '../account/sync_pane.dart' show SignInPanel, SignInPanelState;
 import '../kapy_ai/kapy_ai_parts.dart' show kapyDeviceWord;
 import '../safety_dialogs.dart' show unawaitedLaunch;
 import '../settings_rows.dart' show SettingsSwitch;
-import '../editor/editor_context_menu.dart' show kapyTextFieldMenu;
 import '../import/import_notes.dart' show showImportNotes;
 import '../theme_cards.dart';
 import '../link/link_join.dart';
@@ -35,7 +33,8 @@ import 'onboarding_art.dart';
 /// The first-run steps, in order. Each is left out where it has nothing to
 /// offer: no account in a build without sync, no Kapy AI where it is not
 /// built, no Pro where nothing can be bought or it is already owned.
-enum OnboardingStep { welcome, account, appearance, import, kapyAi, pro, done }
+/// Signing in is a page of its own along the way, not a step.
+enum OnboardingStep { welcome, appearance, import, kapyAi, pro, done }
 
 /// Shows the first-run steps over the app: a window on a desktop, full-screen
 /// pages on a phone. Returns when they are done or skipped. With [replay],
@@ -226,10 +225,8 @@ class OnboardingFlow extends StatefulWidget {
   State<OnboardingFlow> createState() => _OnboardingFlowState();
 }
 
-enum _SignIn { password, email, code }
-
-/// Sign in on the first step: the choice of how, then linking with the
-/// other device.
+/// Sign in, from the first step or from Pro: the sign-in page, then
+/// linking with the other device.
 enum _Way { choice, device }
 
 class _OnboardingFlowState extends State<OnboardingFlow> {
@@ -241,18 +238,12 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
   bool _returning = false;
 
   /// Desktop Pro buys on the web as an account, so a press there while signed
-  /// out goes to the sign-in step and comes straight back after it.
+  /// out goes to the sign-in page and comes straight back after it.
   bool _proAfterSignIn = false;
 
-  /// Whether the steps go through signing in. Get started goes on without
-  /// an account; Sign in, or Pro paid on the web, leads there.
-  bool _toAccount = false;
-
-  /// Where Sign in on the first step has led, or null on the steps.
+  /// Where Sign in has led, or null on the steps.
   _Way? _way;
-
-  /// The email form was reached from the choice, so Back returns there.
-  bool _emailFromChoice = false;
+  final _signIn = GlobalKey<SignInPanelState>();
   JoiningLink? _joining;
 
   /// Signed in by linking: All set already said what Welcome back would,
@@ -264,12 +255,6 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
   /// in already has nothing to sign in to.
   late final bool _offerSignIn;
   AccountState? _seen;
-
-  _SignIn _signIn = _SignIn.password;
-  bool _busy = false;
-  final _email = TextEditingController();
-  final _code = TextEditingController();
-  final _password = TextEditingController();
 
   Account? get _account => widget.account;
   Billing? get _billing => _account?.billing;
@@ -296,9 +281,6 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
     _account?.removeListener(_onAccount);
     _billing?.removeListener(_refresh);
     widget.kapyAi?.removeListener(_refresh);
-    _email.dispose();
-    _code.dispose();
-    _password.dispose();
     super.dispose();
   }
 
@@ -311,7 +293,6 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
     final offerPro = billing != null && billing.canPurchase && !billing.hasPro;
     return [
       OnboardingStep.welcome,
-      if (_offerSignIn && !_linked && _toAccount) OnboardingStep.account,
       if (!_settingsCame) OnboardingStep.appearance,
       if (!_returning) OnboardingStep.import,
       if (!_returning && widget.kapyAi != null) OnboardingStep.kapyAi,
@@ -331,18 +312,21 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
         state != AccountState.signedOut &&
         state != AccountState.restoring;
     if (!signedIn || !mounted) return _refresh();
-    _emailFromChoice = false;
     // A new account still has to choose its name; any other state belongs
     // to an account that was there before this device. Steps already
     // passed keep the list they were passed with, so a restore that lands
     // late never pulls the current step out from under the person.
-    final passed =
-        _step != OnboardingStep.welcome && _step != OnboardingStep.account;
+    final fromSignIn = _way == _Way.choice;
+    final passed = _step != OnboardingStep.welcome && !fromSignIn;
     if (!passed) _returning = state != AccountState.needsProfile;
-    if (_step != OnboardingStep.account) return _refresh();
-    if (_proAfterSignIn && _steps.contains(OnboardingStep.pro)) {
+    // Linking with the other device finishes on its own All set.
+    if (!fromSignIn) return _refresh();
+    setState(() => _way = null);
+    if (_proAfterSignIn) {
       _proAfterSignIn = false;
-      return _go(OnboardingStep.pro, forward: true);
+      if (_steps.contains(OnboardingStep.pro)) {
+        return _go(OnboardingStep.pro, forward: true);
+      }
     }
     _next();
   }
@@ -370,21 +354,10 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
   }
 
   void _back() {
+    if (_way == _Way.choice && (_signIn.currentState?.back() ?? false)) return;
     if (_way != null) {
+      if (_way == _Way.choice) _proAfterSignIn = false;
       return setState(() => _way = _way == _Way.device ? _Way.choice : null);
-    }
-    if (_step == OnboardingStep.account && !_signedIn) {
-      _toAccount = false;
-      if (_proAfterSignIn) {
-        _proAfterSignIn = false;
-        return _go(OnboardingStep.pro, forward: true);
-      }
-      if (_emailFromChoice) {
-        _emailFromChoice = false;
-        _go(OnboardingStep.welcome, forward: false);
-        return setState(() => _way = _Way.choice);
-      }
-      return _go(OnboardingStep.welcome, forward: false);
     }
     final steps = _steps;
     final at = steps.indexOf(_step);
@@ -393,86 +366,15 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
 
   bool get _hasBack => _way != null || _steps.indexOf(_step) > 0;
 
-  /// Esc leaves the steps, except along Sign in on the first step, where it
-  /// goes back.
-  void _escape() =>
-      _way != null || _emailFromChoice ? _back() : widget.onFinish();
+  /// Esc leaves the steps, except along Sign in, where it goes back.
+  void _escape() => _way != null ? _back() : widget.onFinish();
 
-  bool get _canLink => _account?.links != null;
-
-  /// Google and Apple, where the server takes them and this build can run
-  /// them.
-  List<SignInProvider> get _providers => _account?.signInProviders ?? const [];
-
-  void _haveAccount() {
-    if (_canLink || _providers.isNotEmpty) {
-      return setState(() => _way = _Way.choice);
-    }
-    _toAccount = true;
-    _go(OnboardingStep.account, forward: true);
-  }
+  void _haveAccount() => setState(() => _way = _Way.choice);
 
   void _withDevice() => setState(() {
     _joining = _account!.links!.joining();
     _way = _Way.device;
   });
-
-  void _withEmail() {
-    setState(() {
-      _way = null;
-      _emailFromChoice = true;
-      _toAccount = true;
-    });
-    _go(OnboardingStep.account, forward: true);
-  }
-
-  /// Google or Apple, from the choice or above the email form. Signed in,
-  /// the steps go on as after an emailed code; an address that already has
-  /// an account goes to the code the server emailed; closing their page
-  /// leaves everything as it was.
-  Future<void> _withProvider(SignInProvider provider) async {
-    final account = _account!;
-    final fromChoice = _way == _Way.choice;
-    setState(() => _busy = true);
-    final ProviderSignIn outcome;
-    try {
-      outcome = await account.signInWith(provider);
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-    if (!mounted) return;
-    switch (outcome) {
-      case ProviderSignIn.signedIn when fromChoice:
-        setState(() {
-          _way = null;
-          _toAccount = true;
-          _step = OnboardingStep.account;
-        });
-        _next();
-      case ProviderSignIn.signedIn:
-        // _onAccount has gone on already.
-        break;
-      case ProviderSignIn.confirmEmail:
-        final confirm = account.providerConfirm;
-        if (confirm == null) return;
-        _email.text = confirm.email;
-        setState(() {
-          _signIn = _SignIn.code;
-          _code.clear();
-          if (fromChoice) {
-            _way = null;
-            _emailFromChoice = true;
-            _toAccount = true;
-          }
-        });
-        if (fromChoice) _go(OnboardingStep.account, forward: true);
-      case ProviderSignIn.failed when fromChoice:
-        final error = account.lastError;
-        if (error != null) Toast.show(context, error, isError: true);
-      case ProviderSignIn.failed || ProviderSignIn.cancelled:
-        break;
-    }
-  }
 
   /// Continue on All set: on to what's left, or into the app.
   void _linkFinished(bool settingsCame) {
@@ -516,7 +418,7 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
                       window
                           ? _desktop(context, reduce)
                           : _phone(context, reduce),
-                    _Way.choice => _choice(context, window: window),
+                    _Way.choice => _signInPage(context, window: window),
                     _Way.device => JoinLinkScreen(
                       key: ObjectKey(_joining),
                       link: _joining!,
@@ -573,9 +475,7 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
     final dark = Theme.of(context).brightness == Brightness.dark;
     final visualHeight = switch (_step) {
       OnboardingStep.pro => 180.0,
-      OnboardingStep.account ||
-      OnboardingStep.appearance ||
-      OnboardingStep.kapyAi => 280.0,
+      OnboardingStep.appearance || OnboardingStep.kapyAi => 280.0,
       _ when _step == OnboardingStep.done && _returning => 280.0,
       _ => 330.0,
     };
@@ -745,7 +645,6 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
 
   OnboardingArt get _art => switch (_step) {
     OnboardingStep.welcome => OnboardingArt.welcome,
-    OnboardingStep.account => OnboardingArt.everywhere,
     OnboardingStep.appearance => OnboardingArt.appearance,
     OnboardingStep.import => OnboardingArt.import,
     OnboardingStep.kapyAi => OnboardingArt.kapyAi,
@@ -757,31 +656,11 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
   int get _freeNoteLimit =>
       _account?.planTerms?.freeNoteLimit ?? PlanTerms.defaultFreeNoteLimit;
 
-  bool get _signedIn {
-    final state = _account?.state;
-    return state != null &&
-        state != AccountState.signedOut &&
-        state != AccountState.restoring;
-  }
-
   (String, String) get _copy => switch (_step) {
     OnboardingStep.welcome => (
       'Welcome to Kapy Notes',
       'Write anything you like. Lines with numbers work themselves out as '
           'you type.',
-    ),
-    OnboardingStep.account when _signedIn => (
-      'You’re signed in',
-      'Your notes are kept on every device you sign in on.',
-    ),
-    OnboardingStep.account => (
-      'Your notes, everywhere',
-      // The account's own answer, as the Pro sheet reads it: once plans
-      // apply here and this device's trial is over, sync is part of Pro.
-      _account?.planTerms?.limitApplies ?? false
-          ? 'Sign in to use Pro on all your devices.'
-          : 'Sign in to keep your notes on your phone and computer, and to '
-                'share them. You can always do this later in Settings.',
     ),
     OnboardingStep.appearance => (
       'Make it yours',
@@ -856,10 +735,6 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
 
   Widget? _extra(BuildContext context, {required bool phone}) =>
       switch (_step) {
-        OnboardingStep.account when !_signedIn => _signInFields(
-          context,
-          phone: phone,
-        ),
         OnboardingStep.appearance => ListenableBuilder(
           listenable: Listenable.merge([
             widget.prefs.appearanceListenable,
@@ -884,206 +759,6 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
         OnboardingStep.pro => _plans(context, phone: phone),
         _ => null,
       };
-
-  // --------------------------------------------------------------- account
-
-  Widget _signInFields(BuildContext context, {required bool phone}) {
-    final p = context.palette;
-    final error = _account?.lastError;
-    Widget field(
-      TextEditingController controller,
-      String hint, {
-      Key? key,
-      bool obscure = false,
-      TextInputType? keyboard,
-      List<String>? autofill,
-    }) => Padding(
-      padding: const EdgeInsets.only(bottom: 8),
-      child: TextField(
-        key: key,
-        controller: controller,
-        autofillHints: autofill,
-        contextMenuBuilder: kapyTextFieldMenu,
-        obscureText: obscure,
-        keyboardType: keyboard,
-        autocorrect: false,
-        enabled: !_busy,
-        onSubmitted: (_) => _signInPrimary(),
-        style: chromeStyle(
-          size: phone ? 16 : 14,
-          line: 20,
-          weight: 400,
-          color: p.textPrimary,
-        ),
-        decoration: InputDecoration(
-          hintText: hint,
-          isDense: true,
-          filled: true,
-          fillColor: p.cardBackground,
-          contentPadding: EdgeInsets.symmetric(
-            horizontal: 14,
-            vertical: phone ? 15 : 9,
-          ),
-          border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(phone ? 14 : AppRadii.control),
-            borderSide: BorderSide(color: p.separator, width: 0.5),
-          ),
-          enabledBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(phone ? 14 : AppRadii.control),
-            borderSide: BorderSide(color: p.separator, width: 0.5),
-          ),
-        ),
-      ),
-    );
-    final quiet = switch (_signIn) {
-      _SignIn.email => (
-        'Sign in with your password',
-        () => _moveSignIn(_SignIn.password),
-      ),
-      // Accounts are made by code, so a newcomer is told that's the way in.
-      _SignIn.password => (
-        'New here, or no password? Email me a code',
-        () => _moveSignIn(_SignIn.email),
-      ),
-      _SignIn.code => ('Send another', _sendCode),
-    };
-    final confirm = _account?.providerConfirm;
-    // Reached by choosing email, the form is the email form alone.
-    final providers = _signIn == _SignIn.code || _emailFromChoice
-        ? const <SignInProvider>[]
-        : _providers;
-    return SizedBox(
-      width: phone ? double.infinity : 320,
-      // Saved only on a sign-in that worked: leaving the form offers nothing.
-      child: AutofillGroup(
-        onDisposeAction: AutofillContextAction.cancel,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            if (providers.isNotEmpty) ...[
-              ProviderButtons(
-                providers: providers,
-                phone: phone,
-                onPressed: _busy
-                    ? null
-                    : (provider) => unawaited(_withProvider(provider)),
-              ),
-              OrDivider(phone: phone),
-            ],
-            if (_signIn == _SignIn.code)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 10),
-                child: Text(
-                  confirm != null
-                      ? 'This email already has a Kapy Notes account. Enter '
-                            'the code we sent to ${confirm.email} to add '
-                            '${confirm.provider.label} to it.'
-                      : 'Enter the 6-digit code sent to ${_email.text.trim()}.',
-                  textAlign: TextAlign.center,
-                  style: chromeStyle(
-                    size: phone ? 14 : 12,
-                    line: 18,
-                    weight: 400,
-                    color: p.textSecondary,
-                  ),
-                ),
-              ),
-            if (_signIn != _SignIn.code)
-              field(
-                _email,
-                'Email',
-                key: const ValueKey('onboarding-email'),
-                keyboard: TextInputType.emailAddress,
-                autofill: const [AutofillHints.email, AutofillHints.username],
-              ),
-            if (_signIn == _SignIn.password)
-              field(
-                _password,
-                'Password',
-                key: const ValueKey('onboarding-password'),
-                obscure: true,
-                autofill: const [AutofillHints.password],
-              ),
-            if (_signIn == _SignIn.code)
-              field(
-                _code,
-                '6-digit code',
-                key: const ValueKey('onboarding-code'),
-                keyboard: TextInputType.number,
-                autofill: const [AutofillHints.oneTimeCode],
-              ),
-            if (error != null)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 6),
-                child: Text(
-                  error,
-                  textAlign: TextAlign.center,
-                  style: chromeStyle(
-                    size: phone ? 14 : 12,
-                    line: 18,
-                    weight: 400,
-                    color: p.textSecondary,
-                  ),
-                ),
-              ),
-            Align(
-              child: TextButton(
-                onPressed: _busy ? null : quiet.$2,
-                style: TextButton.styleFrom(foregroundColor: p.textSecondary),
-                child: Text(quiet.$1, textAlign: TextAlign.center),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  void _moveSignIn(_SignIn to) {
-    // Leaving the code a Google or Apple sign-in asked for lets it go.
-    if (to != _SignIn.code) _account?.dropProviderConfirm();
-    setState(() {
-      _signIn = to;
-      _code.clear();
-    });
-  }
-
-  Future<void> _busyWith(Future<void> Function() action) async {
-    setState(() => _busy = true);
-    try {
-      await action();
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
-
-  Future<void> _sendCode() => _busyWith(() async {
-    if (await _account!.sendCode(_email.text.trim()) && mounted) {
-      _moveSignIn(_SignIn.code);
-    }
-  });
-
-  void _signInPrimary() {
-    if (_busy) return;
-    final account = _account!;
-    final email = _email.text.trim();
-    unawaited(switch (_signIn) {
-      _SignIn.email => _sendCode(),
-      _SignIn.code => _busyWith(() async {
-        await account.signInWithCode(email: email, code: _code.text.trim());
-        // Signed in, but Google or Apple couldn't be added after the code.
-        final notice = account.takeSignInNotice();
-        if (notice != null && mounted) {
-          Toast.show(context, notice, isError: true, long: true);
-        }
-      }),
-      _SignIn.password => _busyWith(() async {
-        await account.signIn(email: email, password: _password.text);
-        // Offers to save the password, or to update a saved one.
-        if (account.lastError == null) TextInput.finishAutofillContext();
-      }),
-    });
-  }
 
   // ---------------------------------------------------------------- kapyAi
 
@@ -1267,9 +942,10 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
   Future<void> _buyPro() async {
     final billing = _billing!;
     if (billing.usesWebCheckout && !billing.isSignedIn) {
-      _proAfterSignIn = true;
-      _toAccount = true;
-      return _go(OnboardingStep.account, forward: false);
+      return setState(() {
+        _proAfterSignIn = true;
+        _way = _Way.choice;
+      });
     }
     final outcome = await billing.buy(Sku.proLifetime);
     if (!mounted) return;
@@ -1308,79 +984,29 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
     }
   }
 
-  // ---------------------------------------------------------------- choice
+  // --------------------------------------------------------------- sign in
 
-  /// "How do you want to sign in?": the other device or email, side by side
-  /// on a computer and stacked on a phone, and nothing else but Back.
-  Widget _choice(BuildContext context, {required bool window}) {
+  /// The sign-in page: the same panel Settings shows, under Back. On a
+  /// computer it sits in the first-run window beside its picture.
+  Widget _signInPage(BuildContext context, {required bool window}) {
     final p = context.palette;
-    final title = Text(
-      'How do you want to sign in?',
-      textAlign: window ? TextAlign.center : TextAlign.start,
-      style: linkTitleStyle(p),
+    final panel = SignInPanel(
+      key: _signIn,
+      account: _account!,
+      title: 'Your notes, everywhere',
+      // The account's own answer, as the Pro sheet reads it: once plans
+      // apply here and this device's trial is over, sync is part of Pro.
+      line: _account?.planTerms?.limitApplies ?? false
+          ? 'Sign in to use Pro on all your devices.'
+          : 'Sign in to keep your notes on your phone and computer, and to '
+                'share them.',
+      onDevice: _account?.links == null ? null : _withDevice,
     );
-    final dark = Theme.of(context).brightness == Brightness.dark;
-    final iconSize = window ? 20.0 : 22.0;
-    Widget glyph(KapyIconData icon) =>
-        KapyIcon(icon, size: iconSize, color: p.textSecondary);
-    // The ways that were here first, then Google and Apple side by side at
-    // the same size.
-    final ways = [
-      if (_canLink)
-        _WayCard(
-          key: const ValueKey('sign-in-with-device'),
-          icon: glyph(KapyIcons.linkDeviceOutlined),
-          title: 'With your other device',
-          line: 'The computer or phone you use Kapy Notes on',
-          phone: !window,
-          onTap: _busy ? null : _withDevice,
-        ),
-      _WayCard(
-        key: const ValueKey('sign-in-with-email'),
-        icon: glyph(KapyIcons.mailOutlined),
-        title: 'With your email',
-        line: 'We’ll email you a code',
-        phone: !window,
-        onTap: _busy ? null : _withEmail,
-      ),
-    ];
-    final providers = [
-      for (final provider in _providers)
-        _WayCard(
-          key: ValueKey('sign-in-with-${provider.name}'),
-          icon: _ProviderGlyph(
-            provider,
-            size: iconSize,
-            color: provider == SignInProvider.apple
-                ? (dark ? const Color(0xFFFFFFFF) : const Color(0xFF000000))
-                : null,
-          ),
-          title: 'Continue with ${provider.label}',
-          line: provider == SignInProvider.apple
-              ? 'Use your Apple Account'
-              : 'Use your Google Account',
-          phone: !window,
-          onTap: _busy ? null : () => unawaited(_withProvider(provider)),
-        ),
-    ];
-    Widget row(List<Widget> cards) => cards.length == 1
-        ? cards.single
-        : IntrinsicHeight(
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                for (final card in cards) ...[
-                  if (card != cards.first) const SizedBox(width: 10),
-                  Expanded(child: card),
-                ],
-              ],
-            ),
-          );
     if (window) {
       return OnboardingWindow(
         visual: const FittedBox(
           fit: BoxFit.scaleDown,
-          child: OnboardingVisual(art: OnboardingArt.welcome),
+          child: OnboardingVisual(art: OnboardingArt.everywhere),
         ),
         child: Column(
           children: [
@@ -1394,18 +1020,8 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
             Expanded(
               child: Center(
                 child: SingleChildScrollView(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      title,
-                      const SizedBox(height: 24),
-                      row(ways),
-                      if (providers.isNotEmpty) ...[
-                        const SizedBox(height: 10),
-                        row(providers),
-                      ],
-                    ],
-                  ),
+                  padding: const EdgeInsets.symmetric(vertical: 8),
+                  child: SizedBox(width: 360, child: panel),
                 ),
               ),
             ),
@@ -1416,20 +1032,22 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
     return Material(
       color: p.sidebarBackground,
       child: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Align(
-              alignment: Alignment.centerLeft,
-              child: LinkBackButton(onPressed: _back, phone: true),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: LinkBackButton(onPressed: _back, phone: true),
+              ),
             ),
-            const SizedBox(height: 28),
-            Padding(padding: const EdgeInsets.only(left: 4), child: title),
-            const SizedBox(height: 20),
-            for (final card in [...ways, ...providers]) ...[
-              if (card != ways.first) const SizedBox(height: 12),
-              card,
-            ],
+            Expanded(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+                child: panel,
+              ),
+            ),
           ],
         ),
       ),
@@ -1525,18 +1143,6 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
               ),
             ),
           ],
-        );
-      case OnboardingStep.account when _signedIn:
-        return stack(primary('Continue', _next));
-      case OnboardingStep.account:
-        return stack(
-          SizedBox(
-            width: phone ? null : 320,
-            child: primary(
-              _signIn == _SignIn.email ? 'Email me a code' : 'Sign in',
-              _busy ? null : _signInPrimary,
-            ),
-          ),
         );
       case OnboardingStep.appearance || OnboardingStep.kapyAi:
         return stack(primary('Continue', _next));
@@ -1687,95 +1293,6 @@ class _PlanCard extends StatelessWidget {
                 ),
               ),
         ],
-      ),
-    );
-  }
-}
-
-/// Google's or Apple's mark in a card's icon slot, at a grey icon's size.
-class _ProviderGlyph extends StatelessWidget {
-  const _ProviderGlyph(this.provider, {required this.size, this.color});
-
-  final SignInProvider provider;
-  final double size;
-  final Color? color;
-
-  @override
-  Widget build(BuildContext context) {
-    // Apple's file holds the logo with Apple's padding around it, the logo
-    // 19 of its 44 points tall: drawn so the logo is an icon's height.
-    final file = provider == SignInProvider.apple ? size * 44 / 19 : size;
-    return SizedBox.square(
-      dimension: size,
-      child: OverflowBox(
-        maxWidth: file,
-        maxHeight: file,
-        child: ProviderMark(provider, size: file, color: color),
-      ),
-    );
-  }
-}
-
-/// One way to sign in: a grey line icon (or Google's or Apple's mark), a
-/// title and one short line.
-class _WayCard extends StatelessWidget {
-  const _WayCard({
-    super.key,
-    required this.icon,
-    required this.title,
-    required this.line,
-    required this.phone,
-    required this.onTap,
-  });
-
-  final Widget icon;
-  final String title;
-  final String line;
-  final bool phone;
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final p = context.palette;
-    final shape = RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(phone ? 16 : 12),
-      side: BorderSide(color: p.pageBorder, width: 0.5),
-    );
-    return Material(
-      color: p.cardBackground,
-      shape: shape,
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onTap,
-        child: Padding(
-          padding: EdgeInsets.all(phone ? 20 : 18),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              icon,
-              SizedBox(height: phone ? 12 : 10),
-              Text(
-                title,
-                style: chromeStyle(
-                  size: phone ? 17 : 15,
-                  line: phone ? 22 : 20,
-                  weight: AppWeight.medium,
-                  color: p.textPrimary,
-                ),
-              ),
-              const SizedBox(height: 2),
-              Text(
-                line,
-                style: chromeStyle(
-                  size: phone ? 14 : 13,
-                  line: phone ? 19 : 18,
-                  weight: AppWeight.regular,
-                  color: p.textTertiary,
-                ),
-              ),
-            ],
-          ),
-        ),
       ),
     );
   }

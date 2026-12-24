@@ -296,9 +296,9 @@ void main() {
 
         await _tap(tester, signIn);
         expect(find.text('Your notes, everywhere'), findsOneWidget);
-        expect(find.byKey(const ValueKey('onboarding-email')), findsOneWidget);
+        expect(find.byKey(const ValueKey('sign-in-email')), findsOneWidget);
         expect(find.text('Continue without an account'), findsNothing);
-        await _tap(tester, find.byKey(const ValueKey('onboarding-back')));
+        await _tap(tester, find.byKey(const ValueKey('link-back')));
         expect(find.text('Get started'), findsOneWidget);
         await _tap(tester, _primary);
         expect(find.text('Make it yours'), findsOneWidget);
@@ -479,28 +479,33 @@ void main() {
       expect(_dots(tester), 5, reason: 'Get started goes on without one');
       await _tap(tester, find.byKey(const ValueKey('onboarding-sign-in')));
       expect(find.text('Your notes, everywhere'), findsOneWidget);
-      expect(_dots(tester), 6);
       // Email and password first, filled by the password manager, with the
       // one-time code as the other way.
       final email = tester.widget<TextField>(
-        find.byKey(const ValueKey('onboarding-email')),
+        find.descendant(
+          of: find.byKey(const ValueKey('sign-in-email')),
+          matching: find.byType(TextField),
+        ),
       );
       final password = tester.widget<TextField>(
-        find.byKey(const ValueKey('onboarding-password')),
+        find.descendant(
+          of: find.byKey(const ValueKey('sign-in-password')),
+          matching: find.byType(TextField),
+        ),
       );
       expect(email.autofillHints, [
         AutofillHints.email,
         AutofillHints.username,
       ]);
       expect(password.autofillHints, [AutofillHints.password]);
-      const byCode = 'New here, or no password? Email me a code';
+      const byCode = 'Use a one-time code instead';
       expect(find.text(byCode), findsOneWidget);
       await _tap(tester, find.text(byCode));
       expect(find.text('Email me a code'), findsOneWidget);
-      expect(find.byKey(const ValueKey('onboarding-password')), findsNothing);
+      expect(find.byKey(const ValueKey('sign-in-password')), findsNothing);
       await _tap(tester, find.text('Sign in with your password'));
 
-      await _tap(tester, find.byKey(const ValueKey('onboarding-back')));
+      await _tap(tester, find.byKey(const ValueKey('link-back')));
       await _tap(tester, _primary);
       await _tap(tester, _primary);
       await _tap(tester, find.byKey(const ValueKey('onboarding-not-now')));
@@ -524,7 +529,7 @@ void main() {
         findsOneWidget,
         reason: 'buying on the web needs an account first',
       );
-      await _tap(tester, find.byKey(const ValueKey('onboarding-back')));
+      await _tap(tester, find.byKey(const ValueKey('link-back')));
       expect(find.text('Write without limits'), findsOneWidget);
 
       await _tap(tester, notNow);
@@ -613,7 +618,11 @@ void main() {
       await tester.pumpAndSettle();
       expect(account.state, isNot(AccountState.needsProfile));
       expect(find.text('Make it yours'), findsOneWidget);
-      expect(_dots(tester), 5, reason: 'Import and Kapy AI drop out');
+      expect(
+        _dots(tester),
+        4,
+        reason: 'Import and Kapy AI drop out, and signing in is no step',
+      );
       await _tap(tester, _primary);
       expect(find.text('Write without limits'), findsOneWidget);
     });
