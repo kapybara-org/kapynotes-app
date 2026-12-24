@@ -310,13 +310,20 @@ TextSpan _planWords(BuildContext context, String line, TextStyle style) =>
   final user = account.user;
   final label = SettingsSection.account.label;
   if (account.state == AccountState.ready && user != null) {
-    final plan = account.billing?.entitlements;
+    final billing = account.billing;
+    final plan = billing?.entitlements;
+    // The plan as the Account page's chip says it; paused only when the
+    // account's own notes really are held back for want of Pro.
+    final sync = account.sync?.personalNeedsPro ?? false
+        ? 'Sync paused'
+        : 'Synced';
     return (
       user.displayName,
       switch (plan) {
-        final plan? when plan.isPro => 'Pro · Synced',
-        _? => 'Free · Sync paused',
-        null => 'Synced',
+        null => sync,
+        _ when billing?.trialRunning ?? false => 'Pro trial · $sync',
+        final plan when plan.isPro => 'Pro · $sync',
+        _ => 'Free · $sync',
       },
     );
   }

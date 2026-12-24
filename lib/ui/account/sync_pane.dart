@@ -1004,24 +1004,31 @@ class _PassphraseFormState extends State<_PassphraseForm> {
       _busy = true;
     });
     final progress = Toast.showProgress(context, 'Finishing setup…');
+    // A new key makes the account ready, and this form gives way to the
+    // signed-in pane before the key comes back; it is shown from the root.
+    final host = Navigator.of(context, rootNavigator: true).context;
     final recovery = await widget.account.createPassphrase(_passphrase);
-    if (!mounted) {
-      progress.dismiss();
-      return;
-    }
-    setState(() => _busy = false);
     if (recovery == null) {
+      if (!mounted) {
+        progress.dismiss();
+        return;
+      }
       final message = widget.account.lastError ?? 'That did not work.';
-      setState(() => _problem = message);
+      setState(() {
+        _busy = false;
+        _problem = message;
+      });
       progress.error('Could not secure sync');
       return;
     }
     progress.dismiss();
+    if (!host.mounted) return;
     await showRecoveryKeyDialog(
-      context,
+      host,
       recovery,
       saveTextFile: widget.saveTextFile,
     );
+    widget.account.firstRecoveryKeySaved(recovery);
   }
 
   @override

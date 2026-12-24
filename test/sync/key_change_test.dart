@@ -32,7 +32,9 @@ void main() {
     await d.boot();
     await d.account.signIn(email: 'a@b.co', password: 'x');
     if (create) {
-      await d.account.createPassphrase(passphrase);
+      // Saved, as the pane has the person confirm.
+      final key = await d.account.createPassphrase(passphrase);
+      d.account.firstRecoveryKeySaved(key!);
     } else {
       expect(await d.account.unlock(passphrase), isTrue);
     }
@@ -263,6 +265,97 @@ void main() {
     a.account.recoveryNudgeShown();
     expect(a.account.offersRecoveryNudge, isFalse);
     a.dispose();
+  });
+
+  test(
+    'a new account’s recovery key counts as unsaved until it is saved',
+    () async {
+      final d = Device(server);
+      await d.boot();
+      await d.account.signIn(email: 'a@b.co', password: 'x');
+      final key = await d.account.createPassphrase('first passphrase');
+      // Stopped here, the app finds it unsaved next time, and Settings asks
+      // for another.
+      expect(d.account.recoveryKeyUnsaved, isTrue);
+      expect(d.account.offersRecoveryNudge, isFalse);
+      d.account.firstRecoveryKeySaved(key!);
+      expect(d.account.recoveryKeyUnsaved, isFalse);
+      expect(key.bytes.every((b) => b == 0), isTrue);
+      d.dispose();
+    },
+  );
+
+  group('an account whose key nobody saw', () {
+    Future<bool> offered(KeyChanges changes, DateTime written) async {
+      final a = await unlocked('first passphrase', create: true);
+      a.dispose();
+      final user = server.user('user-1');
+      final bundle = user.bundle!;
+      user.bundle = KeyBundle(
+        wrappedMasterKey: bundle.wrappedMasterKey,
+        kdf: bundle.kdf,
+        recoveryWrappedMasterKey: bundle.recoveryWrappedMasterKey,
+        identity: bundle.identity,
+        version: bundle.version,
+        changes: changes,
+        updatedAt: written,
+      );
+      final b = await unlocked('first passphrase');
+      await Future<void>.delayed(Duration.zero);
+      final offers = b.account.offersRecoveryNudge;
+      if (offers) {
+        b.account.recoveryNudgeShown();
+        expect(b.account.offersRecoveryNudge, isFalse);
+      }
+      b.dispose();
+      return offers;
+    }
+
+    final before = DateTime.utc(2026, 12, 1);
+    final change = KeyChange(at: DateTime.utc(2026, 12, 2), device: 'iPhone');
+
+    test('is offered a new one once, when its key is the one it was made '
+        'with before builds showed it', () async {
+      expect(await offered(const KeyChanges(), before), isTrue);
+      expect(await offered(KeyChanges(passphrase: change), before), isTrue);
+      // Made on 5 January by a build from before the fix.
+      expect(
+        await offered(const KeyChanges(), DateTime.utc(2027, 1, 5)),
+        isTrue,
+      );
+    });
+
+    test(
+      'is not on the device that just showed it, whatever the date',
+      () async {
+        final a = await unlocked('first passphrase', create: true);
+        final user = server.user('user-1');
+        final bundle = user.bundle!;
+        user.bundle = KeyBundle(
+          wrappedMasterKey: bundle.wrappedMasterKey,
+          kdf: bundle.kdf,
+          recoveryWrappedMasterKey: bundle.recoveryWrappedMasterKey,
+          identity: bundle.identity,
+          updatedAt: before,
+        );
+        await a.account.signOut();
+        await a.account.signIn(email: 'a@b.co', password: 'x');
+        expect(await a.account.unlock('first passphrase'), isTrue);
+        await Future<void>.delayed(Duration.zero);
+        expect(a.account.offersRecoveryNudge, isFalse);
+        a.dispose();
+      },
+    );
+
+    test('is not, once a key was made in Settings or by a reset, or when it '
+        'was made since', () async {
+      expect(await offered(KeyChanges(recoveryKey: change), before), isFalse);
+      expect(await offered(KeyChanges(reset: change), before), isFalse);
+      expect(
+        await offered(const KeyChanges(), Account.firstKeyShownSince),
+        isFalse,
+      );
+    });
   });
 
   test('each device names itself to the server, at most hourly', () async {

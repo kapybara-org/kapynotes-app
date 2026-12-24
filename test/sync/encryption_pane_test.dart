@@ -61,7 +61,9 @@ Future<Account> unlocked(
   await tester.runAsync(() async {
     await account.restore();
     await account.signIn(email: 'a@b.co', password: 'x');
-    await account.createPassphrase('first passphrase');
+    account.firstRecoveryKeySaved(
+      (await account.createPassphrase('first passphrase'))!,
+    );
     if (!withRecoveryKey) {
       final user = server.user('user-1');
       final bundle = user.bundle!;
