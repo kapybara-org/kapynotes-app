@@ -513,6 +513,11 @@ void main() {
         expect(find.byKey(const ValueKey('pro-checking')), findsOneWidget);
         expect(find.byKey(const ValueKey('pro-price')), findsNothing);
         expect(find.byKey(const ValueKey('pro-buy')), findsNothing);
+        // As tall as the offer it stands in for, so the sheet holds still.
+        expect(
+          tester.getSize(find.byKey(const ValueKey('pro-checking'))).height,
+          greaterThanOrEqualTo(182),
+        );
 
         answer.complete();
         await tester.pumpAndSettle();

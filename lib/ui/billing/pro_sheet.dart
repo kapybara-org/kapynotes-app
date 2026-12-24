@@ -799,7 +799,8 @@ class _Owned extends StatelessWidget {
 
 /// A signed-in account this device has no answer for yet: just signed in,
 /// most often. Said in place of the offer until the server answers, because
-/// the answer may be that the account already has Pro or is trying it.
+/// the answer may be that the account already has Pro or is trying it. As
+/// tall as the offer, so the centred sheet holds still when the answer comes.
 class _Checking extends StatelessWidget {
   const _Checking();
 
@@ -808,9 +809,14 @@ class _Checking extends StatelessWidget {
     final palette = context.palette;
     return Container(
       key: const ValueKey('pro-checking'),
+      constraints: BoxConstraints(
+        minHeight: AppPlatform.hasPointer ? 168 : 183,
+      ),
+      alignment: Alignment.center,
       padding: const EdgeInsets.all(18),
       decoration: _panelDecoration(context, palette),
       child: Row(
+        mainAxisSize: MainAxisSize.min,
         children: [
           const SizedBox(
             width: 18,
@@ -818,7 +824,7 @@ class _Checking extends StatelessWidget {
             child: CircularProgressIndicator(strokeWidth: 2),
           ),
           const SizedBox(width: 12),
-          Expanded(
+          Flexible(
             child: Text(
               'Checking your plan…',
               style: TextStyle(
