@@ -6878,6 +6878,226 @@ void main() {
     }
   });
 
+  group('the shortcut with no note open (KAP-941)', () {
+    late Directory temp;
+    late FakeVoiceRecorder recorder;
+    late VoiceRecordingController recording;
+    late FolderStore folders;
+    late Folder work;
+    late Note standup;
+    final onLinux = TargetPlatformVariant.only(TargetPlatform.linux);
+    final shortcut = ShortcutPrefs.defaultFor(ShortcutAction.recordVoiceNote)!;
+
+    List<String> tabTitles(WidgetTester tester) => [
+      for (final tab in tester.widget<NoteTabRow>(find.byType(NoteTabRow)).tabs)
+        tab.title,
+    ];
+
+    /// A Linux window with Standup open, filed in Work, and then Work's
+    /// tab opened beside it and in front, so no note is.
+    Future<void> pumpOnFolderTab(
+      WidgetTester tester, {
+      bool microphone = true,
+      bool permitted = true,
+      bool openFolder = true,
+    }) async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.linux;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      temp = Directory.systemTemp.createTempSync('kapy-folder-voice');
+      addTearDown(() => temp.deleteSync(recursive: true));
+      notes = NotesStore(store, blobs: BlobStore(directory: temp));
+      recorder = FakeVoiceRecorder(
+        writesFile: false,
+        microphone: microphone,
+        permitted: permitted,
+      );
+      recording = VoiceRecordingController(
+        recorder: recorder,
+        tempDirectory: temp,
+      );
+      addTearDown(recording.dispose);
+      folders = FolderStore(store);
+      standup = notes.create(body: 'Standup');
+      work = folders.create('Work')!;
+      folders.file([standup.id], work.id);
+      await pumpApp(
+        tester,
+        size: const Size(1400, 800),
+        folders: folders,
+        recording: recording,
+      );
+      if (!openFolder) return;
+      await tester.tap(find.byKey(const ValueKey('notes-switch-folders')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(ValueKey('folder-${work.id}')));
+      await tester.pumpAndSettle();
+      expect(find.byType(FolderPage), findsOneWidget);
+      expect(tabTitles(tester), ['Standup', 'Work']);
+    }
+
+    /// Lets the real clock run for the file work starting and stopping do,
+    /// and the test's clock for what comes back, until [done].
+    Future<void> until(WidgetTester tester, bool Function() done) async {
+      for (var wait = 0; wait < 100 && !done(); wait++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+    }
+
+    Future<void> press(WidgetTester tester) async {
+      await pressShortcut(tester, shortcut, settle: false);
+      await tester.pump();
+    }
+
+    Iterable<NoteVoiceRef> voiceIn(String noteId) =>
+        notes.byId(noteId)!.attachments.whereType<NoteVoiceRef>();
+
+    testWidgets("on a folder's tab it makes a note in the folder, opens it "
+        'and records into it', (tester) async {
+      await pumpOnFolderTab(tester);
+      final before = {for (final note in notes.allNotes) note.id};
+
+      await press(tester);
+      await until(
+        tester,
+        () => find.text('Recording started').evaluate().isNotEmpty,
+      );
+
+      final made = notes.allNotes.singleWhere(
+        (note) => !before.contains(note.id),
+      );
+      expect(find.text('Recording started'), findsOneWidget);
+      expect(recording.session?.noteId, made.id);
+      expect(folders.tree.folderOf(made.id), work.id);
+      expect(find.byType(FolderPage), findsNothing);
+      expect(tabTitles(tester), ['Standup', 'Work', made.title]);
+      expect(find.byType(NoteEditor), findsOneWidget);
+
+      File(
+        recorder.startedAt!,
+      ).writeAsBytesSync(File('test/fixtures/tone_5s.m4a').readAsBytesSync());
+      recorder.amplitudes.add(-30);
+      await press(tester);
+      await until(tester, () => voiceIn(made.id).isNotEmpty);
+
+      expect(recording.isRecording, isFalse);
+      expect(voiceIn(made.id), hasLength(1));
+      expect(find.text('Recording stopped'), findsOneWidget);
+      expect(tabTitles(tester), ['Standup', 'Work', made.title]);
+      expect(voiceIn(standup.id), isEmpty);
+      await tester.pump(const Duration(seconds: 5));
+    }, variant: onLinux);
+
+    testWidgets('with no microphone it says so and makes no note', (
+      tester,
+    ) async {
+      await pumpOnFolderTab(tester, microphone: false);
+      final before = notes.allNotes.length;
+
+      await press(tester);
+      await until(
+        tester,
+        () => find.text('No microphone found').evaluate().isNotEmpty,
+      );
+
+      expect(find.text('No microphone found'), findsOneWidget);
+      expect(recorder.startedAt, isNull, reason: 'nothing may record');
+      expect(recording.isRecording, isFalse);
+      expect(notes.allNotes, hasLength(before));
+      expect(tabTitles(tester), ['Standup', 'Work']);
+      expect(find.byType(FolderPage), findsOneWidget);
+      await tester.pump(const Duration(seconds: 5));
+    }, variant: onLinux);
+
+    testWidgets('a microphone that will not open leaves no note behind', (
+      tester,
+    ) async {
+      await pumpOnFolderTab(tester, permitted: false);
+      final before = notes.allNotes.length;
+
+      await press(tester);
+      await until(
+        tester,
+        () => find.text('Could not open a microphone').evaluate().isNotEmpty,
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Could not open a microphone'), findsOneWidget);
+      expect(recording.isRecording, isFalse);
+      expect(notes.allNotes, hasLength(before));
+      expect(tabTitles(tester), ['Standup', 'Work']);
+      expect(find.byType(FolderPage), findsOneWidget);
+      await tester.pump(const Duration(seconds: 5));
+    }, variant: onLinux);
+
+    testWidgets('a silent microphone, stopped by the shortcut, leaves no note '
+        'behind', (tester) async {
+      await pumpOnFolderTab(tester);
+      // A tab to the right of Work's, which the page would fall to.
+      await pressShortcut(
+        tester,
+        ShortcutPrefs.defaultFor(ShortcutAction.newNoteInNewTab)!,
+      );
+      await tester.tap(
+        find.descendant(
+          of: find.byType(NoteTabRow),
+          matching: find.text('Work'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(FolderPage), findsOneWidget);
+      final tabs = tabTitles(tester);
+      expect(tabs, hasLength(3));
+      final before = notes.allNotes.length;
+
+      await press(tester);
+      await until(tester, () => recording.isRecording);
+      expect(notes.allNotes, hasLength(before + 1));
+      for (var tenth = 0; tenth < 55; tenth++) {
+        recorder.amplitudes.add(-160);
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      await press(tester);
+      final told = find.text('Nothing saved: the microphone was silent');
+      await until(tester, () => told.evaluate().isNotEmpty);
+      await tester.pumpAndSettle();
+
+      expect(told, findsOneWidget);
+      expect(recording.isRecording, isFalse);
+      expect(notes.allNotes, hasLength(before));
+      expect(tabTitles(tester), tabs);
+      expect(find.byType(FolderPage), findsOneWidget, reason: 'back on Work');
+      expect(temp.listSync().whereType<File>(), isEmpty);
+      await tester.pump(const Duration(seconds: 5));
+    }, variant: onLinux);
+
+    testWidgets('with a note open it records into that note, makes none, and '
+        'stops on the shortcut again', (tester) async {
+      await pumpOnFolderTab(tester, openFolder: false);
+      expect(openNoteBody(tester), 'Standup');
+      final before = notes.allNotes.length;
+
+      await press(tester);
+      await until(tester, () => recording.isRecording);
+      expect(recording.session?.noteId, standup.id);
+      expect(notes.allNotes, hasLength(before));
+
+      File(
+        recorder.startedAt!,
+      ).writeAsBytesSync(File('test/fixtures/tone_5s.m4a').readAsBytesSync());
+      recorder.amplitudes.add(-30);
+      await press(tester);
+      await until(tester, () => voiceIn(standup.id).isNotEmpty);
+
+      expect(recording.isRecording, isFalse);
+      expect(voiceIn(standup.id), hasLength(1));
+      expect(notes.allNotes, hasLength(before));
+      await tester.pump(const Duration(seconds: 5));
+    }, variant: onLinux);
+  });
+
   group('notes list', () {
     late DesktopIntegration integration;
     setUp(() => AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS);
