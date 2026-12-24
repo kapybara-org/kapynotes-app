@@ -76,7 +76,7 @@ class KapyAiChange extends StatefulWidget {
       if (task.dateDropped)
         'The date you gave has passed, so the task has no date.',
       if (when != null && task.timePassed)
-        '${when.label} had already gone, so the task has no reminder.'
+        '${when.label} has passed, so the task has no reminder.'
       else if (when != null && !task.reminds)
         task.text.endsWith(when.label)
             ? 'Kapy Notes can’t remind you yet, so the date is in the task.'

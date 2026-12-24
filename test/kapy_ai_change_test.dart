@@ -375,7 +375,7 @@ void main() {
           timePassed: true,
         ),
       ),
-      ['23 Dec 2026, 9:00 had already gone, so the task has no reminder.'],
+      ['23 Dec 2026, 9:00 has passed, so the task has no reminder.'],
     );
   });
 
