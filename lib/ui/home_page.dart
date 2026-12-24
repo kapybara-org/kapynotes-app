@@ -4925,6 +4925,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       setState(() => _settingsOpen = true);
     }
     var replayIntro = false;
+    final quiet = _onTopQuiet;
     _onTopQuiet = true;
     try {
       await showSettings(
@@ -4960,7 +4961,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         closesOnceSignedIn: closesOnceSignedIn,
       );
     } finally {
-      _onTopQuiet = false;
+      _onTopQuiet = quiet;
       if (!nested && mounted && _settingsOpen) {
         setState(() => _settingsOpen = false);
       }
