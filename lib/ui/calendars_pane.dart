@@ -178,7 +178,7 @@ class _CalendarsPaneState extends State<CalendarsPane> {
     if (source == null) return const SizedBox.shrink();
     final prefs = source.prefs;
     final gap = SizedBox(height: SettingsMetrics.groupGap);
-    final error = Theme.of(context).colorScheme.error;
+    final error = context.palette.dangerText;
     final connectProblem = source.connectProblem;
     final showAccounts =
         source.accounts.isNotEmpty || source.providers.isNotEmpty;
