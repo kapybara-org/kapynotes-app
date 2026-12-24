@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/calendar/calendar_agenda.dart';
 import 'package:kapy_notes/calendar/calendar_model.dart';
 import 'package:kapy_notes/calendar/calendar_times.dart';
+import 'package:kapy_notes/calendar/meeting_notes.dart';
 import 'package:kapy_notes/data/stamped.dart';
 import 'package:kapy_notes/data/task_board.dart';
 import 'package:kapy_notes/data/task_index.dart';
@@ -223,5 +224,48 @@ void main() {
       expect(shown.timedTasksOn(DateTime(2026, 12, 12)), hasLength(1));
       expect(shown.timedTasksOn(DateTime(2026, 12, 13)), isEmpty);
     });
+  });
+
+  test("a meeting's notes are those made from it or from its copy in "
+      'another calendar, the last edited first', () {
+    final google = CalendarEvent(
+      kind: CalendarKind.google,
+      accountId: 'g-1',
+      calendarId: 'work',
+      eventId: 'pricing',
+      title: 'Pricing review',
+      start: DateTime.utc(2026, 12, 10, 9),
+      end: DateTime.utc(2026, 12, 10, 10),
+    );
+    final apple = CalendarEvent(
+      kind: CalendarKind.apple,
+      accountId: deviceAccountId,
+      calendarId: 'home',
+      eventId: 'A-pricing',
+      title: 'Pricing review',
+      start: google.start,
+      end: google.end,
+    );
+    final fromApple = agendaNote('a', 'Pricing', DateTime(2026, 12, 10, 9));
+    final fromGoogle = agendaNote('g', 'Pricing', DateTime(2026, 12, 10, 10));
+    final links = {'a': meetingCopyOf(apple)!, 'g': meetingCopyOf(google)!};
+    final agenda = CalendarAgenda(
+      open: const [],
+      done: const [],
+      notes: [fromApple, fromGoogle],
+      dayOf: (note) => DateTime(
+        note.updatedAt.year,
+        note.updatedAt.month,
+        note.updatedAt.day,
+      ),
+      dayOfInstant: (at) => DateTime(at.year, at.month, at.day),
+      times: FakeCalendarTimes(),
+      meetingOf: (id) => links[id],
+    );
+    expect(
+      agenda.notesOfMeeting(google.withCopies([apple])).map((n) => n.note.id),
+      ['g', 'a'],
+    );
+    expect(agenda.notesOfMeeting(apple).map((n) => n.note.id), ['a']);
   });
 }

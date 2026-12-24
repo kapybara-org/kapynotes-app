@@ -230,7 +230,7 @@ void main() {
   group('the meeting-start reminder', () {
     MeetingReminders remindersOf(CalendarSource source) => MeetingReminders(
       source: CalendarMeetings(source),
-      isOn: () => source.prefs.meetingStartReminders,
+      isOn: () => source.prefs.meetingReminders,
       switchChanges: source.prefs,
       now: () => now,
     );
@@ -260,7 +260,7 @@ void main() {
         final reminders = remindersOf(source);
         reminders.start();
         async.flushMicrotasks();
-        source.prefs.meetingStartReminders = true;
+        source.prefs.meetingReminders = true;
         async.flushMicrotasks();
         expect(google.eventReads, 1);
         expect(
@@ -280,7 +280,7 @@ void main() {
         async.elapse(const Duration(minutes: 5));
         expect(google.eventReads, 2);
 
-        source.prefs.meetingStartReminders = false;
+        source.prefs.meetingReminders = false;
         async.flushMicrotasks();
         expect(reminders.reminders, isEmpty);
         final before = reads();

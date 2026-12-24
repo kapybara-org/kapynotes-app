@@ -82,6 +82,7 @@ class CalendarInfo {
     this.color,
     this.group,
     this.shownByDefault = true,
+    this.exchange = false,
   });
 
   final CalendarKind kind;
@@ -100,6 +101,11 @@ class CalendarInfo {
   /// shows in Google Calendar itself.
   final bool shownByDefault;
 
+  /// For a calendar the device itself has, whether an Exchange or Outlook
+  /// account on the device holds it: the same events a connected Outlook
+  /// account may also give.
+  final bool exchange;
+
   String get accountKey => '${kind.name}:$accountId';
   String get key => '$accountKey:$id';
 
@@ -112,11 +118,20 @@ class CalendarInfo {
       other.name == name &&
       other.color == color &&
       other.group == group &&
-      other.shownByDefault == shownByDefault;
+      other.shownByDefault == shownByDefault &&
+      other.exchange == exchange;
 
   @override
-  int get hashCode =>
-      Object.hash(kind, accountId, id, name, color, group, shownByDefault);
+  int get hashCode => Object.hash(
+    kind,
+    accountId,
+    id,
+    name,
+    color,
+    group,
+    shownByDefault,
+    exchange,
+  );
 }
 
 /// How someone answered an invitation.
@@ -161,6 +176,8 @@ class CalendarEvent {
     this.attendees = const [],
     this.response = CalendarResponse.none,
     this.cancelled = false,
+    this.sharedId,
+    this.copies = const [],
   });
 
   final CalendarKind kind;
@@ -197,6 +214,48 @@ class CalendarEvent {
   /// What the person this device belongs to answered.
   final CalendarResponse response;
   final bool cancelled;
+
+  /// The id the event has in every calendar it's in, as its calendar gives
+  /// it: the iCalendar UID Google, Outlook, Apple Calendar and Android each
+  /// keep. For an occurrence, the series' or the occurrence's own. Null
+  /// where the calendar gives none.
+  final String? sharedId;
+
+  /// The same event in the other calendars shown, when more than one has it:
+  /// what [oneOfEach] folded into this one.
+  final List<CalendarEvent> copies;
+
+  /// [key] for this event and for each of its [copies].
+  Iterable<String> get keys sync* {
+    yield key;
+    for (final copy in copies) {
+      yield copy.key;
+    }
+  }
+
+  /// Whether [key] names this event, or one of its [copies].
+  bool answersTo(String key) => keys.contains(key);
+
+  /// This event, standing for itself and [copies].
+  CalendarEvent withCopies(List<CalendarEvent> copies) => CalendarEvent(
+    kind: kind,
+    accountId: accountId,
+    calendarId: calendarId,
+    eventId: eventId,
+    title: title,
+    start: start,
+    end: end,
+    occurrence: occurrence,
+    allDay: allDay,
+    location: location,
+    videoLink: videoLink,
+    organizer: organizer,
+    attendees: attendees,
+    response: response,
+    cancelled: cancelled,
+    sharedId: sharedId,
+    copies: copies,
+  );
 
   String get calendarKey => '${kind.name}:$accountId:$calendarId';
 

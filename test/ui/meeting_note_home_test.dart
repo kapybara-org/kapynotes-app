@@ -431,7 +431,7 @@ void main() {
       final source = await boardSource(tester, events: events ?? [pricing()]);
       source.prefs
         ..panelIntroSeen = true
-        ..meetingStartReminders = on;
+        ..meetingReminders = on;
       await pumpForGolden(
         tester,
         size: size,

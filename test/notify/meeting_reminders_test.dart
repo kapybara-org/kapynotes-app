@@ -83,12 +83,12 @@ void main() {
   test('the switch is off until turned on, and stays as it was left', () {
     final store = MemoryStore();
     final prefs = CalendarPrefs(store);
-    expect(prefs.meetingStartReminders, isFalse);
+    expect(prefs.meetingReminders, isFalse);
     var told = 0;
     prefs.addListener(() => told++);
-    prefs.meetingStartReminders = true;
+    prefs.meetingReminders = true;
     expect(told, 1);
-    expect(CalendarPrefs(store).meetingStartReminders, isTrue);
+    expect(CalendarPrefs(store).meetingReminders, isTrue);
   });
 
   test('only the switch turning reads again, not every other setting the '
@@ -399,6 +399,285 @@ void main() {
       }, initialTime: start);
     });
   }
+
+  group('how early', () {
+    late ValueNotifier<Duration> lead;
+    MeetingsRead? before;
+    late List<MeetingsRead> marks;
+
+    setUp(() {
+      lead = ValueNotifier(const Duration(minutes: 10));
+      before = null;
+      marks = [];
+    });
+
+    MeetingReminders early() => MeetingReminders(
+      source: calendars,
+      isOn: () => on.value,
+      lead: () => lead.value,
+      switchChanges: Listenable.merge([on, lead]),
+      lastRead: () => before,
+      onRead: (at, lead) => marks.add((at: at, lead: lead)),
+    );
+
+    test('a meeting reminds the chosen time before it starts, saying how '
+        'long is left', () {
+      fakeAsync((async) {
+        on.value = true;
+        calendars.meetings = [
+          meeting('m1', 'Pricing review', const Duration(hours: 1)),
+          meeting('m2', 'Retro', const Duration(hours: 3)),
+        ];
+        final reminders = early()..start();
+        async.flushMicrotasks();
+        expect(
+          [for (final r in reminders.reminders) r.wallClock],
+          [
+            start.add(const Duration(minutes: 50)),
+            start.add(const Duration(hours: 2, minutes: 50)),
+          ],
+        );
+        expect(reminders.reminders.first.body, 'Starts in 10 minutes');
+        expect(reminders.reminders.first.immediate, isFalse);
+
+        lead.value = const Duration(hours: 1);
+        async.flushMicrotasks();
+        expect(calendars.reads, hasLength(1), reason: 'no new read');
+        expect(
+          reminders.reminders.last.wallClock,
+          start.add(const Duration(hours: 2)),
+        );
+        expect(reminders.reminders.last.body, 'Starts in 1 hour');
+        expect(
+          reminders.reminders.first.body,
+          'Starts in 1 hour',
+          reason: 'due now: it goes now',
+        );
+        reminders.dispose();
+      }, initialTime: start);
+    });
+
+    test('a meeting read after its reminder was due reminds straight away, '
+        'once, with the time really left', () {
+      fakeAsync((async) {
+        on.value = true;
+        calendars.meetings = [
+          meeting(
+            'm1',
+            'Pricing review',
+            const Duration(minutes: 2, seconds: 30),
+          ),
+        ];
+        final reminders = early()..start();
+        async.flushMicrotasks();
+        final found = reminders.reminders.single;
+        expect(found.immediate, isTrue);
+        expect(found.wallClock, start);
+        expect(found.body, 'Starts in 3 minutes');
+
+        async.elapse(const Duration(seconds: 50));
+        reminders.refresh();
+        async.flushMicrotasks();
+        expect(reminders.reminders.single, found, reason: 'the same one');
+
+        async.elapse(const Duration(seconds: 20));
+        expect(reminders.reminders, isEmpty);
+        lead.value = const Duration(minutes: 30);
+        reminders.refresh();
+        async.flushMicrotasks();
+        expect(
+          reminders.reminders,
+          isEmpty,
+          reason: 'it went off: a new lead brings no second one',
+        );
+        reminders.dispose();
+      }, initialTime: start);
+    });
+
+    test('a meeting under way never reminds, but for a moment at the start '
+        'with "At the start"', () {
+      fakeAsync((async) {
+        on.value = true;
+        calendars.meetings = [
+          meeting('m1', 'Standup', const Duration(seconds: -30)),
+        ];
+        final reminders = early()..start();
+        async.flushMicrotasks();
+        expect(reminders.reminders, isEmpty);
+        lead.value = Duration.zero;
+        async.flushMicrotasks();
+        expect(reminders.reminders.single.body, 'Starting now');
+        expect(reminders.reminders.single.immediate, isFalse);
+        reminders.dispose();
+      }, initialTime: start);
+    });
+
+    test('turning the switch on, or choosing earlier, while a reminder is '
+        'already due reminds straight away', () {
+      fakeAsync((async) {
+        calendars.meetings = [
+          meeting('m1', 'Pricing review', const Duration(minutes: 20)),
+        ];
+        final reminders = early()..start();
+        async.flushMicrotasks();
+        on.value = true;
+        async.flushMicrotasks();
+        expect(reminders.reminders.single.immediate, isFalse);
+        lead.value = const Duration(minutes: 30);
+        async.flushMicrotasks();
+        expect(reminders.reminders.single.immediate, isTrue);
+        expect(reminders.reminders.single.body, 'Starts in 20 minutes');
+        reminders.dispose();
+      }, initialTime: start);
+    });
+
+    test('each read keeps only its time and the lead, and what an earlier '
+        'run handed the system over is not shown again', () {
+      fakeAsync((async) {
+        on.value = true;
+        calendars.meetings = [
+          meeting('m1', 'Pricing review', const Duration(minutes: 5)),
+        ];
+        before = (
+          at: start.subtract(const Duration(minutes: 20)),
+          lead: const Duration(minutes: 10),
+        );
+        final reminders = early()..start();
+        async.flushMicrotasks();
+        expect(reminders.reminders, isEmpty);
+        expect(marks, [(at: start, lead: const Duration(minutes: 10))]);
+        reminders.dispose();
+
+        before = (
+          at: start.subtract(const Duration(minutes: 20)),
+          lead: const Duration(minutes: 5),
+        );
+        final other = early()..start();
+        async.flushMicrotasks();
+        expect(
+          other.reminders.single.immediate,
+          isTrue,
+          reason: 'that run reminded at another time',
+        );
+        other.dispose();
+
+        before = (
+          at: start.subtract(const Duration(days: 2)),
+          lead: const Duration(minutes: 10),
+        );
+        final stale = early()..start();
+        async.flushMicrotasks();
+        expect(stale.reminders, hasLength(1), reason: 'not in its window');
+        stale.dispose();
+      }, initialTime: start);
+    });
+
+    test('where the app keeps the schedule, an earlier run reminded only if '
+        'it was still reading when the reminder was due', () {
+      fakeAsync((async) {
+        on.value = true;
+        calendars.meetings = [
+          meeting('m1', 'Pricing review', const Duration(minutes: 5)),
+        ];
+        for (final (ago, reminds) in const [
+          (Duration(minutes: 20), true),
+          (Duration(minutes: 2), false),
+        ]) {
+          before = (at: start.subtract(ago), lead: const Duration(minutes: 10));
+          final reminders = early();
+          reminders.start(heldBySystem: false);
+          async.flushMicrotasks();
+          expect(reminders.reminders.isNotEmpty, reminds, reason: '$ago');
+          reminders.dispose();
+        }
+      }, initialTime: start);
+    });
+
+    for (final holds in [true, false]) {
+      test(
+        'the scheduler shows a reminder found late once, as it was '
+        'found (${holds ? 'the system keeps the schedule' : 'the app does'})',
+        () {
+          fakeAsync((async) {
+            on.value = true;
+            calendars.meetings = [
+              meeting('m1', 'Pricing review', const Duration(minutes: 4)),
+            ];
+            final host = FakeHost(holdsSchedule: holds);
+            final reminders = early();
+            final scheduler = ReminderScheduler(
+              host: host,
+              store: MemoryStore(),
+              ready: () => reminders.start(heldBySystem: holds),
+              changes: reminders,
+              read: () => reminders.reminders,
+            );
+            scheduler.start();
+            async.elapse(const Duration(seconds: 3));
+            expect(
+              [for (final s in host.shown) (s.title, s.body)],
+              [('Pricing review', 'Starts in 4 minutes')],
+            );
+            expect(host.pending, isEmpty);
+            async.elapse(const Duration(minutes: 10));
+            expect(host.shown, hasLength(1));
+            scheduler.dispose();
+            reminders.dispose();
+          }, initialTime: start);
+        },
+      );
+    }
+
+    test('what it says, by how long is left', () {
+      expect(meetingStartsIn(Duration.zero), 'Starting now');
+      expect(meetingStartsIn(const Duration(seconds: -5)), 'Starting now');
+      expect(
+        meetingStartsIn(const Duration(seconds: 20)),
+        'Starts in 1 minute',
+      );
+      expect(
+        meetingStartsIn(const Duration(minutes: 5)),
+        'Starts in 5 minutes',
+      );
+      expect(
+        meetingStartsIn(const Duration(minutes: 2, seconds: 1)),
+        'Starts in 3 minutes',
+      );
+      expect(meetingStartsIn(const Duration(hours: 1)), 'Starts in 1 hour');
+    });
+
+    test('the lead is kept on this device, at the start until chosen, and '
+        'turning the switch off forgets the last read', () {
+      final store = MemoryStore();
+      final prefs = CalendarPrefs(store);
+      expect(prefs.meetingLead, Duration.zero);
+      prefs.meetingLead = const Duration(minutes: 15);
+      expect(CalendarPrefs(store).meetingLead, const Duration(minutes: 15));
+      prefs.meetingLead = const Duration(minutes: 7);
+      expect(
+        prefs.meetingLead,
+        const Duration(minutes: 15),
+        reason: 'not offered',
+      );
+      prefs.markMeetingsRead(start, const Duration(minutes: 15));
+      expect(prefs.meetingsRead, isNull, reason: 'only while on');
+      prefs.meetingReminders = true;
+      var told = 0;
+      prefs.addListener(() => told++);
+      prefs.markMeetingsRead(start, const Duration(minutes: 15));
+      expect(told, 0, reason: 'nothing shown changes');
+      expect(CalendarPrefs(store).meetingsRead, (
+        at: start,
+        lead: const Duration(minutes: 15),
+      ));
+      expect(
+        jsonEncode(store.data[CalendarPrefs.storeKey]),
+        isNot(contains('Pricing')),
+      );
+      prefs.meetingReminders = false;
+      expect(prefs.meetingsRead, isNull);
+    });
+  });
 
   test("Android's backups leave out the system's copy of a scheduled "
       "reminder, which holds a meeting's title", () {

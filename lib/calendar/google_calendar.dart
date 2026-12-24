@@ -24,7 +24,7 @@ class GoogleCalendarReader implements RemoteCalendarReader {
       'location,description,hangoutLink,conferenceData(entryPoints('
       'entryPointType,uri)),organizer(email,displayName,self),attendees('
       'email,displayName,responseStatus,self),recurringEventId,'
-      'originalStartTime,eventType)';
+      'originalStartTime,eventType,iCalUID)';
 
   @override
   Future<List<CalendarInfo>> calendars() async {
@@ -238,6 +238,7 @@ CalendarEvent? googleEvent(Map<String, Object?> json, CalendarInfo calendar) {
     attendees: attendees,
     response: response,
     cancelled: cancelled,
+    sharedId: _text(json['iCalUID']),
   );
 }
 

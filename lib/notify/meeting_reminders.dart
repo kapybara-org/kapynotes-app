@@ -5,11 +5,11 @@ import 'package:flutter/foundation.dart';
 
 import 'reminder.dart';
 
-/// A meeting as the meeting-start reminder needs it: an id unique to this
+/// A meeting as the meeting reminder needs it: an id unique to this
 /// occurrence, its title as the calendar has it, and when it starts.
 typedef UpcomingMeeting = ({String id, String title, DateTime start});
 
-/// The person's calendars, read for the meeting-start reminder. The caller
+/// The person's calendars, read for the meeting reminder. The caller
 /// supplies it, and it reads only the window it is asked for, the next 24
 /// hours, never the wider span a calendar view keeps. Nothing here reads a
 /// calendar itself.
@@ -20,8 +20,12 @@ abstract interface class UpcomingMeetings {
   Future<List<UpcomingMeeting>> between(DateTime from, DateTime to);
 }
 
-/// "Remind me to take notes when a meeting starts": one reminder per meeting
-/// starting in the next [ahead], for the scheduler to hand over with the
+/// When the calendars were last read for meeting reminders, and how early
+/// they reminded then.
+typedef MeetingsRead = ({DateTime at, Duration lead});
+
+/// "Remind me to take notes": one reminder per meeting starting in the next
+/// [ahead], [lead] before it starts, for the scheduler to hand over with the
 /// rest.
 ///
 /// The calendars are read only while [isOn] says the switch is on: when it
@@ -35,50 +39,78 @@ abstract interface class UpcomingMeetings {
 /// notification store holds each reminder handed to it, title included,
 /// until it goes off or is taken back; Android's backups and device
 /// transfers leave that store out.
+///
+/// A meeting found after its reminder was due, but before it starts, reminds
+/// at once, saying how long is really left, and only once: a reminder that
+/// went off stays gone when [lead] changes. One already under way never
+/// reminds, but for a minute's grace at the start. What an earlier run of
+/// the app handed over isn't handed again: [lastRead] says when it last read
+/// and with what lead, and each read is kept with [onRead], only that time
+/// and the lead.
 class MeetingReminders extends ChangeNotifier {
   MeetingReminders({
     required this.source,
     required bool Function() isOn,
+    Duration Function()? lead,
     Listenable? switchChanges,
+    MeetingsRead? Function()? lastRead,
+    void Function(DateTime at, Duration lead)? onRead,
     DateTime Function()? now,
     this.every = const Duration(minutes: 5),
     this.ahead = const Duration(hours: 24),
   }) : _isOn = isOn,
+       _lead = lead ?? (() => Duration.zero),
        _switchChanges = switchChanges,
+       _lastRead = lastRead,
+       _onRead = onRead,
        _now = now ?? (() => clock.now());
 
   final UpcomingMeetings source;
   final bool Function() _isOn;
+  final Duration Function() _lead;
   final Listenable? _switchChanges;
+  final MeetingsRead? Function()? _lastRead;
+  final void Function(DateTime at, Duration lead)? _onRead;
   final DateTime Function() _now;
   final Duration every;
   final Duration ahead;
 
-  /// How long after its start a meeting still reminds: a pass a moment late
+  /// How long after its time a reminder still reminds: a pass a moment late
   /// still shows it; one long past never does.
   static const Duration _grace = Duration(minutes: 1);
 
-  List<Reminder> _reminders = const [];
+  List<UpcomingMeeting> _meetings = const [];
+  Map<String, _Planned> _planned = const {};
   Timer? _timer;
   bool _started = false;
   bool _on = false;
+  Duration? _leadSeen;
+  bool _heldBySystem = true;
+  MeetingsRead? _before;
   bool _disposed = false;
   int _reads = 0;
 
-  /// The reminders the last read found, still ahead or just starting.
+  /// The reminders still ahead, or due a moment ago.
   List<Reminder> get reminders {
-    final from = _now().subtract(_grace);
+    final now = _now();
     return [
-      for (final reminder in _reminders)
-        if (!reminder.wallClock.isBefore(from)) reminder,
+      for (final planned in _planned.values)
+        if (planned.reminder case final reminder?
+            when !now.isAfter(planned.until))
+          reminder,
     ];
   }
 
   /// Reads now if the switch is on, then keeps reading while the app runs.
-  Future<void> start() async {
+  /// [heldBySystem] says whether reminders handed over go off with the app
+  /// closed, which decides what an earlier run already reminded of.
+  Future<void> start({bool heldBySystem = true}) async {
     if (_started || _disposed) return;
     _started = true;
+    _heldBySystem = heldBySystem;
     _on = _isOn();
+    _leadSeen = _lead();
+    if (_on) _before = _lastRead?.call();
     _switchChanges?.addListener(_switched);
     await _follow();
   }
@@ -87,12 +119,21 @@ class MeetingReminders extends ChangeNotifier {
   /// runs.
   Future<void> refresh() => _isOn() ? _read() : Future.value();
 
-  /// Follows the switch as it turns, and nothing else [switchChanges] tells.
+  /// Follows the switch as it turns and the lead as it changes, and nothing
+  /// else [switchChanges] tells.
   void _switched() {
     final on = _isOn();
-    if (on == _on) return;
-    _on = on;
-    unawaited(_follow());
+    final lead = _lead();
+    if (on != _on) {
+      _on = on;
+      _leadSeen = lead;
+      _before = null;
+      unawaited(_follow());
+      return;
+    }
+    if (lead == _leadSeen) return;
+    _leadSeen = lead;
+    if (on) _plan(_now());
   }
 
   Future<void> _follow() async {
@@ -100,7 +141,8 @@ class MeetingReminders extends ChangeNotifier {
     if (_disposed) return;
     if (!_isOn()) {
       _reads++;
-      _replace(const []);
+      _meetings = const [];
+      _replace(const {});
       return;
     }
     _timer = Timer.periodic(every, (_) => unawaited(_read()));
@@ -122,14 +164,75 @@ class MeetingReminders extends ChangeNotifier {
       return;
     }
     if (_disposed || read != _reads || !_isOn()) return;
-    _replace([
-      for (final meeting in meetings)
-        if (meeting.id.isNotEmpty) _reminderOf(meeting),
-    ]);
+    _meetings = meetings;
+    _plan(now);
+    _before = null;
+    _onRead?.call(now, _lead());
   }
 
-  static Reminder _reminderOf(UpcomingMeeting meeting) {
-    final start = meeting.start.toLocal();
+  /// Plans each meeting's reminder at [now] from the last read.
+  void _plan(DateTime now) {
+    final lead = _lead();
+    final next = <String, _Planned>{};
+    for (final meeting in _meetings) {
+      if (meeting.id.isEmpty || next.containsKey(meeting.id)) continue;
+      final held = _planned[meeting.id];
+      if (held != null && !held.at.isAfter(now)) {
+        next[meeting.id] = held;
+        continue;
+      }
+      final start = meeting.start;
+      final due = start.subtract(lead);
+      if (due.isAfter(now)) {
+        next[meeting.id] = (
+          at: due,
+          until: due.add(_grace),
+          reminder: _reminderOf(meeting, due, lead),
+        );
+      } else if (start.isAfter(now)) {
+        next[meeting.id] = _remindedBefore(start, due, lead)
+            ? (at: due, until: due, reminder: null)
+            : (
+                at: now,
+                until: now.add(_grace),
+                reminder: _reminderOf(
+                  meeting,
+                  now,
+                  start.difference(now),
+                  immediate: true,
+                ),
+              );
+      } else if (lead == Duration.zero &&
+          !start.isBefore(now.subtract(_grace))) {
+        next[meeting.id] = (
+          at: start,
+          until: start.add(_grace),
+          reminder: _reminderOf(meeting, start, Duration.zero),
+        );
+      }
+    }
+    _replace(next);
+  }
+
+  /// Whether an earlier run of the app already reminded of a meeting at
+  /// [start] whose reminder was due at [due]: it read the calendars with the
+  /// same [lead] while the meeting was in its window, and either the system
+  /// held the reminder from then on, or that run read again after it was
+  /// due.
+  bool _remindedBefore(DateTime start, DateTime due, Duration lead) {
+    final before = _before;
+    if (before == null || before.lead != lead) return false;
+    if (start.isAfter(before.at.add(ahead))) return false;
+    return _heldBySystem || !before.at.isBefore(due);
+  }
+
+  static Reminder _reminderOf(
+    UpcomingMeeting meeting,
+    DateTime at,
+    Duration left, {
+    bool immediate = false,
+  }) {
+    final local = at.toLocal();
     final title = meeting.title
         .replaceAll(RegExp(r'[\x00-\x1F\x7F]'), ' ')
         .trim();
@@ -137,16 +240,18 @@ class MeetingReminders extends ChangeNotifier {
       kind: ReminderKind.meeting,
       recordId: meeting.id,
       noteId: '',
-      day: DateTime(start.year, start.month, start.day),
-      minute: start.hour * 60 + start.minute,
+      day: DateTime(local.year, local.month, local.day),
+      minute: local.hour * 60 + local.minute,
       title: String.fromCharCodes(title.runes.take(80)),
-      body: 'Starting now',
+      body: meetingStartsIn(left),
+      immediate: immediate,
     );
   }
 
-  void _replace(List<Reminder> next) {
-    if (listEquals(next, _reminders)) return;
-    _reminders = next;
+  void _replace(Map<String, _Planned> next) {
+    final before = _planned;
+    _planned = next;
+    if (mapEquals(next, before)) return;
     notifyListeners();
   }
 
@@ -157,4 +262,21 @@ class MeetingReminders extends ChangeNotifier {
     _switchChanges?.removeListener(_switched);
     super.dispose();
   }
+}
+
+/// A meeting's reminder: when it is due, how long it still shows after that,
+/// and what it says. No reminder for one an earlier run already gave.
+typedef _Planned = ({DateTime at, DateTime until, Reminder? reminder});
+
+/// What a meeting's reminder says, [left] before it starts: "Starting now",
+/// "Starts in 3 minutes", "Starts in 1 hour". Part of a minute counts as a
+/// minute.
+String meetingStartsIn(Duration left) {
+  final minutes = (left.inSeconds + 59) ~/ 60;
+  if (minutes <= 0) return 'Starting now';
+  if (minutes % 60 == 0) {
+    final hours = minutes ~/ 60;
+    return 'Starts in $hours ${hours == 1 ? 'hour' : 'hours'}';
+  }
+  return 'Starts in $minutes ${minutes == 1 ? 'minute' : 'minutes'}';
 }

@@ -20,6 +20,16 @@ const List<Color> calendarColors = [
   Color(0xFFC46F84),
 ];
 
+/// How early a meeting can remind, in the order Settings offers them.
+const List<Duration> meetingLeads = [
+  Duration.zero,
+  Duration(minutes: 5),
+  Duration(minutes: 10),
+  Duration(minutes: 15),
+  Duration(minutes: 30),
+  Duration(hours: 1),
+];
+
 /// What this device shows of its calendars: which calendars, in which
 /// colours, and the Show and Meeting notes switches.
 ///
@@ -78,11 +88,51 @@ class CalendarPrefs extends ChangeNotifier {
   bool get linkEarlierNotes => _flag('linkEarlier', true);
   set linkEarlierNotes(bool value) => _setFlag('linkEarlier', value);
 
-  /// "Remind me to take notes when a meeting starts": off until the person
-  /// turns it on. Only while it is on are the calendars read for it, the
-  /// next day's meetings at a time (see MeetingReminders).
-  bool get meetingStartReminders => _flag('meetingStart', false);
-  set meetingStartReminders(bool value) => _setFlag('meetingStart', value);
+  /// "Remind me to take notes": off until the person turns it on. Only while
+  /// it is on are the calendars read for it, the next day's meetings at a
+  /// time (see MeetingReminders). Turning it off forgets [meetingsRead].
+  bool get meetingReminders => _flag('meetingStart', false);
+  set meetingReminders(bool value) {
+    if (meetingReminders == value) return;
+    _put({..._data, 'meetingStart': value}..remove('meetingsRead'));
+  }
+
+  /// How long before a meeting starts its reminder comes: one of
+  /// [meetingLeads], at the start until the person picks another.
+  Duration get meetingLead {
+    final minutes = _data['meetingLead'];
+    final lead = Duration(minutes: minutes is int ? minutes : 0);
+    return meetingLeads.contains(lead) ? lead : Duration.zero;
+  }
+
+  set meetingLead(Duration value) {
+    if (!meetingLeads.contains(value) || meetingLead == value) return;
+    _put({..._data, 'meetingLead': value.inMinutes});
+  }
+
+  /// When the calendars were last read for meeting reminders while the
+  /// switch was on, and how early they reminded then: what an earlier run of
+  /// the app had already handed over. Only the time and the lead, nothing of
+  /// the meetings.
+  ({DateTime at, Duration lead})? get meetingsRead {
+    final read = _map(_data['meetingsRead']);
+    final at = read['at'];
+    final lead = read['lead'];
+    if (at is! int || lead is! int) return null;
+    return (
+      at: DateTime.fromMillisecondsSinceEpoch(at),
+      lead: Duration(minutes: lead),
+    );
+  }
+
+  /// Keeps [meetingsRead] without telling anyone: nothing shown changes.
+  void markMeetingsRead(DateTime at, Duration lead) {
+    if (!meetingReminders) return;
+    _store.put(storeKey, {
+      ..._data,
+      'meetingsRead': {'at': at.millisecondsSinceEpoch, 'lead': lead.inMinutes},
+    });
+  }
 
   /// Whether the calendar panel has shown its first run, the one time it
   /// offers to connect a calendar.

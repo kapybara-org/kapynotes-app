@@ -166,7 +166,7 @@ void main() {
         'Meeting notes',
         'Put the time and people in the note',
         'Link earlier notes with the same people',
-        'Remind me to take notes when a meeting starts',
+        'Remind me to take notes',
         "Week start and clock follow this Mac's region.",
         'Kapy Notes only reads your calendars and never changes them.',
       ]) {
@@ -514,19 +514,19 @@ void main() {
     expect(prefs.linkEarlierNotes, isFalse);
   }, variant: _on(TargetPlatform.macOS));
 
-  testWidgets('the meeting-start reminder is off until turned on, last in '
-      'Meeting notes', (tester) async {
+  testWidgets('the meeting reminder is off until turned on, last in Meeting '
+      'notes, and once on says when, kept on this device', (tester) async {
     _follow();
     final store = MemoryLocalStore();
     final source = fakeSource(keychain: keychain, store: store);
     addTearDown(source.dispose);
     await _open(tester, source);
     final row = find.byKey(const ValueKey('calendars-meeting-start'));
-    expect(
-      find.text('Remind me to take notes when a meeting starts'),
-      findsOneWidget,
-    );
-    expect(CalendarPrefs(store).meetingStartReminders, isFalse);
+    final when = find.byKey(const ValueKey('calendars-meeting-lead'));
+    expect(find.text('Remind me to take notes'), findsOneWidget);
+    expect(find.textContaining('when a meeting starts'), findsNothing);
+    expect(CalendarPrefs(store).meetingReminders, isFalse);
+    expect(when, findsNothing, reason: 'nothing to choose while it is off');
     expect(
       tester.getTopLeft(row).dy,
       greaterThan(
@@ -537,13 +537,65 @@ void main() {
     );
     await tester.tap(row);
     await tester.pumpAndSettle();
-    expect(CalendarPrefs(store).meetingStartReminders, isTrue);
+    expect(CalendarPrefs(store).meetingReminders, isTrue);
+    expect(when, findsOneWidget);
+    expect(tester.getTopLeft(when).dy, greaterThan(tester.getTopLeft(row).dy));
+    expect(
+      find.descendant(of: when, matching: find.text('At the start')),
+      findsOneWidget,
+    );
+
+    await tester.tap(
+      find.byKey(const ValueKey('calendars-meeting-lead-button')),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      [
+        for (final minutes in [0, 5, 10, 15, 30, 60])
+          tester
+              .widget<Text>(
+                find.descendant(
+                  of: find.byKey(ValueKey('calendars-meeting-lead-$minutes')),
+                  matching: find.byType(Text),
+                ),
+              )
+              .data,
+      ],
+      [
+        'At the start',
+        '5 minutes before',
+        '10 minutes before',
+        '15 minutes before',
+        '30 minutes before',
+        '1 hour before',
+      ],
+    );
+    await tester.tap(find.byKey(const ValueKey('calendars-meeting-lead-10')));
+    await tester.pumpAndSettle();
+    expect(CalendarPrefs(store).meetingLead, const Duration(minutes: 10));
+    expect(
+      find.descendant(of: when, matching: find.text('10 minutes before')),
+      findsOneWidget,
+    );
+    expect(
+      calendarSearchEntries(
+        source,
+      ).firstWhere((entry) => entry.target == 'calendars-meeting-start').value,
+      '10 minutes before',
+    );
+
     await tester.tap(row);
     await tester.pumpAndSettle();
-    expect(CalendarPrefs(store).meetingStartReminders, isFalse);
+    expect(CalendarPrefs(store).meetingReminders, isFalse);
+    expect(when, findsNothing);
+    expect(
+      CalendarPrefs(store).meetingLead,
+      const Duration(minutes: 10),
+      reason: 'the choice stays for next time',
+    );
   }, variant: _on(TargetPlatform.macOS));
 
-  group("the meeting-start reminder when this device can't remind", () {
+  group("the meeting reminder when this device can't remind", () {
     late ReminderScheduler reminders;
 
     setUp(() {
@@ -565,7 +617,7 @@ void main() {
       await reminders.askPermission();
       reminders.canNotify.value = false;
       final source = fakeSource(keychain: keychain)
-        ..prefs.meetingStartReminders = true;
+        ..prefs.meetingReminders = true;
       addTearDown(source.dispose);
       await _open(tester, source, reminders: reminders);
       expect(cantRemind(), findsOneWidget);
@@ -606,7 +658,7 @@ void main() {
       expect(host.asked, 0, reason: 'opening Settings asks nothing');
       await tester.tap(row());
       await tester.pumpAndSettle();
-      expect(source.prefs.meetingStartReminders, isTrue);
+      expect(source.prefs.meetingReminders, isTrue);
       expect(host.asked, 1);
       expect(cantRemind(), findsOneWidget);
       await tester.tap(row());
@@ -626,12 +678,12 @@ void main() {
       );
       addTearDown(asking.dispose);
       final source = fakeSource(keychain: keychain)
-        ..prefs.meetingStartReminders = true;
+        ..prefs.meetingReminders = true;
       addTearDown(source.dispose);
       await _open(tester, source, reminders: asking);
       await tester.tap(row());
       await tester.pumpAndSettle();
-      expect(source.prefs.meetingStartReminders, isFalse);
+      expect(source.prefs.meetingReminders, isFalse);
       expect(host.asked, 0);
     }, variant: _on(TargetPlatform.macOS));
 
@@ -640,7 +692,7 @@ void main() {
       _follow();
       await reminders.askPermission();
       final source = fakeSource(keychain: keychain)
-        ..prefs.meetingStartReminders = true;
+        ..prefs.meetingReminders = true;
       addTearDown(source.dispose);
       await _open(tester, source, reminders: reminders);
       expect(cantRemind(), findsNothing);
@@ -653,7 +705,7 @@ void main() {
         'General', (tester) async {
       _follow();
       final source = fakeSource(keychain: keychain)
-        ..prefs.meetingStartReminders = true;
+        ..prefs.meetingReminders = true;
       addTearDown(source.dispose);
       await _open(tester, source, reminders: reminders, keepsRunning: false);
       expect(

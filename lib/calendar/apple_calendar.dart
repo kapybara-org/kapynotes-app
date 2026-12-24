@@ -30,6 +30,7 @@ CalendarInfo? appleCalendarInfo(Map<String, Object?> json) {
     name: appleText(json['name']) ?? 'Calendar',
     color: hexColor(json['color']),
     group: appleText(json['group']),
+    exchange: json['groupKind'] == 'exchange',
   );
 }
 
@@ -95,5 +96,6 @@ CalendarEvent? appleEvent(Map<String, Object?> json) {
     attendees: attendees,
     response: response,
     cancelled: json['cancelled'] == true,
+    sharedId: appleText(json['sharedId']),
   );
 }

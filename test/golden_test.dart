@@ -2694,6 +2694,82 @@ void main() {
     });
   }
 
+  // KAP-948: Meeting notes with the reminder on, its When row set to 10
+  // minutes before and its menu open, on a Mac and an iPhone in both themes.
+  for (final (platform, size) in const [
+    (TargetPlatform.macOS, Size(1440, 900)),
+    (TargetPlatform.iOS, Size(393, 852)),
+  ]) {
+    final device = platform == TargetPlatform.macOS ? 'desktop' : 'iphone';
+    for (final brightness in Brightness.values) {
+      testWidgets('$device ${brightness.name} settings, calendars, when a '
+          'meeting reminds', (tester) async {
+        final source = fakeSource(keychain: MemorySecureStore());
+        addTearDown(source.dispose);
+        source.prefs
+          ..meetingReminders = true
+          ..meetingLead = const Duration(minutes: 10);
+        final reminders = ReminderScheduler(
+          host: FakeHost(),
+          store: MemoryStore(),
+          read: () => const [],
+        );
+        addTearDown(reminders.dispose);
+        await reminders.askPermission();
+        await pumpForGolden(
+          tester,
+          size: size,
+          brightness: brightness,
+          signedIn: platform == TargetPlatform.macOS,
+          platform: platform,
+          calendars: source,
+          reminders: reminders,
+        );
+        if (platform == TargetPlatform.macOS) {
+          await tapSettings(tester);
+          await tester.pumpAndSettle();
+          await tester.tap(
+            find.byKey(const ValueKey('settings-section-calendars')),
+          );
+        } else {
+          for (final key in [
+            'note-back',
+            'phone-account',
+            'settings-section-calendars',
+          ]) {
+            await tester.tap(find.byKey(ValueKey(key)));
+            await tester.pumpAndSettle();
+          }
+        }
+        await tester.pumpAndSettle();
+        final button = find.byKey(
+          const ValueKey('calendars-meeting-lead-button'),
+        );
+        await tester.ensureVisible(button);
+        await tester.pumpAndSettle();
+        expect(
+          find.descendant(
+            of: find.byKey(const ValueKey('calendars-meeting-lead')),
+            matching: find.text('10 minutes before'),
+          ),
+          findsOneWidget,
+        );
+        await tester.tap(button);
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('calendars-meeting-lead-60')),
+          findsOneWidget,
+        );
+        await expectLater(
+          find.byType(KapyNotesApp),
+          matchesGoldenFile(
+            'goldens/${device}_${brightness.name}_settings_meeting_reminder.png',
+          ),
+        );
+      });
+    }
+  }
+
   // Settings › Calendars on a phone: an iPhone's Apple Calendar in dark,
   // and an Android phone's own calendars in light, each with what it can
   // connect besides.

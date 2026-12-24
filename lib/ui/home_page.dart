@@ -3054,7 +3054,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     _taskController?.requestSheet(taskId);
   }
 
-  /// A tapped meeting-start reminder ("Tap to take notes"): the meeting's
+  /// A tapped meeting reminder ("Tap to take notes"): the meeting's
   /// note, made now or opened if it has one. The meeting is looked for in
   /// what the calendar holds, then, while the switch is on, by reading the
   /// one minute it starts in. One no longer there opens its day in Calendar.
@@ -3065,7 +3065,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     final start = meeting.start;
     final end = start.add(const Duration(minutes: 1));
     CalendarEvent? named(List<CalendarEvent> events) => events
-        .where((event) => eventMeetingKey(event) == meeting.key)
+        .where((event) => eventMeetingKeys(event).contains(meeting.key))
         .firstOrNull;
     void open(CalendarEvent? event) {
       if (!mounted) return;
@@ -3074,7 +3074,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     }
 
     final held = named(source.eventsBetween(start, end));
-    if (held != null || !source.prefs.meetingStartReminders) return open(held);
+    if (held != null || !source.prefs.meetingReminders) return open(held);
     unawaited(
       source
           .readMeetings(start, end)
@@ -5100,7 +5100,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     final window = source.window;
     return source
         .eventsBetween(window.start, window.end)
-        .where((event) => event.key == link.id)
+        .where((event) => event.answersTo(link.id))
         .firstOrNull;
   }
 

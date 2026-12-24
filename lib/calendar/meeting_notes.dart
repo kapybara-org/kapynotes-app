@@ -93,6 +93,13 @@ String? eventMeetingKey(CalendarEvent event) => switch (meetingCopyOf(event)) {
   null => null,
 };
 
+/// [meetingKey] for [event] and for each of its copies in other calendars:
+/// a note made from any of them is this meeting's.
+Set<String> eventMeetingKeys(CalendarEvent event) => {
+  ?eventMeetingKey(event),
+  for (final copy in event.copies) ?eventMeetingKey(copy),
+};
+
 /// The meeting a note was made from, as the calendar would give it: for
 /// its Details on a device that doesn't have that calendar, from the copy.
 CalendarEvent eventFromCopy(NoteMeeting meeting) => CalendarEvent(
@@ -186,19 +193,20 @@ String meetingNoteBody(
 /// Recently deleted nor hidden.
 bool _counts(Note? note) => note != null && !note.isTrashed && !note.isHidden;
 
-/// The note made for [event], this one occurrence of it: the last edited of
-/// the notes [days] links to it that are still there. Null when none is.
+/// The note made for [event], this one occurrence of it, from it or from its
+/// copy in another calendar: the last edited of the notes [days] links to it
+/// that are still there. Null when none is.
 String? meetingNoteOf(
   CalendarEvent event,
   NoteDayStore days,
   Note? Function(String id) noteOf,
 ) {
-  final key = eventMeetingKey(event);
-  if (key == null) return null;
+  final keys = eventMeetingKeys(event);
+  if (keys.isEmpty) return null;
   Note? found;
   for (final id in days.meetingNoteIds) {
     final meeting = days.meetingOf(id);
-    if (meeting == null || meetingKey(meeting) != key) continue;
+    if (meeting == null || !keys.contains(meetingKey(meeting))) continue;
     final note = noteOf(id);
     if (note == null || !_counts(note)) continue;
     if (found == null || note.updatedAt.isAfter(found.updatedAt)) found = note;
@@ -221,12 +229,12 @@ String? earlierNoteWithSamePeople(
   final copy = meetingCopyOf(event);
   if (copy == null || copy.people.isEmpty) return null;
   final people = {for (final person in copy.people) _who(person)};
-  final own = eventMeetingKey(event);
+  final own = eventMeetingKeys(event);
   ({Note note, int start})? last;
   for (final id in days.meetingNoteIds) {
     final meeting = days.meetingOf(id);
     if (meeting == null ||
-        meetingKey(meeting) == own ||
+        own.contains(meetingKey(meeting)) ||
         meeting.start >= copy.start ||
         !meeting.people.any((person) => people.contains(_who(person)))) {
       continue;
@@ -253,7 +261,7 @@ CalendarEvent meetingEventOf(NoteMeeting meeting, CalendarSource? source) {
   final key = meetingKey(meeting);
   return source
           .eventsBetween(day, DateTime(day.year, day.month, day.day + 1))
-          .where((event) => eventMeetingKey(event) == key)
+          .where((event) => eventMeetingKeys(event).contains(key))
           .firstOrNull ??
       copy;
 }

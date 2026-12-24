@@ -59,7 +59,7 @@ class CalendarDetails extends StatelessWidget {
     final body = switch (pick) {
       MeetingPick(:final event) => _meeting(
         context,
-        events.where((e) => e.key == event.key).firstOrNull ?? event,
+        events.where((e) => e.answersTo(event.key)).firstOrNull ?? event,
         region,
       ),
       TaskPick(:final taskId) => switch (agenda.task(taskId)) {

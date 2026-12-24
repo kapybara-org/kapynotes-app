@@ -7,6 +7,7 @@ import '../core/keyring.dart';
 import '../core/permissions.dart';
 import '../data/local_store.dart';
 import '../sync/key_store.dart';
+import 'calendar_copies.dart';
 import 'calendar_http.dart';
 import 'calendar_model.dart';
 import 'calendar_oauth.dart';
@@ -187,7 +188,8 @@ class CalendarSource extends ChangeNotifier {
 
   /// The events between [from] and [to] that the person shows, soonest
   /// first: on shown calendars, not cancelled, and leaving out all-day
-  /// events and declined meetings when Show says so.
+  /// events and declined meetings when Show says so. An event in more than
+  /// one of them is there once ([oneOfEach]).
   List<CalendarEvent> eventsBetween(DateTime from, DateTime to) {
     final shown = <String>{
       for (final calendars in _calendars.entries)
@@ -195,7 +197,7 @@ class CalendarSource extends ChangeNotifier {
           for (final calendar in calendars.value)
             if (prefs.isShown(calendar)) calendar.key,
     };
-    final events = [
+    final events = oneOfEach(sameOutlook: _sameOutlook(deviceCalendars), [
       for (final MapEntry(:key, :value) in _events.entries)
         if (shown.contains(key))
           for (final event in value)
@@ -205,7 +207,7 @@ class CalendarSource extends ChangeNotifier {
                     event.response != CalendarResponse.declined) &&
                 event.overlaps(from, to))
               event,
-    ];
+    ]);
     DateTime startOf(CalendarEvent event) => event.allDay
         ? DateTime(event.start.year, event.start.month, event.start.day)
         : event.start;
@@ -224,20 +226,23 @@ class CalendarSource extends ChangeNotifier {
   void _unwatch((DateTime, DateTime) range) => _ranges.remove(range);
 
   /// The timed meetings starting from [from] up to [to] on the calendars the
-  /// person shows, read fresh for the meeting-start reminder, soonest first:
-  /// none cancelled or declined. Nothing it reads is kept, and nothing the
-  /// views show changes. A calendar that can't be read is left out.
+  /// person shows, read fresh for the meeting reminder, soonest first: none
+  /// cancelled or declined, and one that's in more than one calendar once
+  /// ([oneOfEach]). Nothing it reads is kept, and nothing the views show
+  /// changes. A calendar that can't be read is left out.
   Future<List<CalendarEvent>> readMeetings(DateTime from, DateTime to) async {
     await _load();
     final window = CalendarWindow(from, to);
     final read = <CalendarEvent>[];
     final device = this.device;
+    var onDevice = const <CalendarInfo>[];
     if (device != null &&
         prefs.deviceCalendarsOn &&
         await device.status() == PermissionState.allowed) {
       try {
+        onDevice = await device.calendars();
         final shown = [
-          for (final calendar in await device.calendars())
+          for (final calendar in onDevice)
             if (prefs.isShown(calendar)) calendar.id,
         ];
         if (shown.isNotEmpty) read.addAll(await device.events(shown, window));
@@ -258,7 +263,7 @@ class CalendarSource extends ChangeNotifier {
         debugPrint('KapyNotes: calendar not read: ${error.runtimeType}');
       }
     }
-    final meetings = [
+    final meetings = oneOfEach(sameOutlook: _sameOutlook(onDevice), [
       for (final event in read)
         if (!event.cancelled &&
             !event.allDay &&
@@ -266,8 +271,34 @@ class CalendarSource extends ChangeNotifier {
             !event.start.isBefore(window.start) &&
             event.start.isBefore(window.end))
           event,
-    ]..sort((a, b) => a.start.compareTo(b.start));
+    ])..sort((a, b) => a.start.compareTo(b.start));
     return meetings;
+  }
+
+  /// Whether an event in one of [onDevice] and one from a connected Outlook
+  /// account come from the same account, for [oneOfEach]: the device's
+  /// calendar is an Exchange or Outlook account's, and where the device
+  /// names that account's address, it's the connected account's.
+  bool Function(CalendarEvent, CalendarEvent) _sameOutlook(
+    List<CalendarInfo> onDevice,
+  ) {
+    final exchange = {
+      for (final calendar in onDevice)
+        if (calendar.exchange) calendar.id: calendar,
+    };
+    return (event, outlook) {
+      final calendar = exchange[event.calendarId];
+      if (calendar == null) return false;
+      final account = _accounts
+          .where(
+            (a) => a.kind == CalendarKind.outlook && a.id == outlook.accountId,
+          )
+          .firstOrNull;
+      if (account == null) return false;
+      final named = calendar.group?.trim().toLowerCase() ?? '';
+      return !named.contains('@') ||
+          named == account.label.trim().toLowerCase();
+    };
   }
 
   /// Reads everything again now. A call while a read is running asks for

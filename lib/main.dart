@@ -113,7 +113,7 @@ Future<void> main([List<String> args = const []]) async {
   final folders = FolderStore(store);
   final days = NoteDayStore(store);
   // The person's calendars, read only once a calendar view or Settings opens
-  // them, and by the meeting-start reminder while its switch is on.
+  // them, and by the meeting reminder while its switch is on.
   final calendars = CalendarSource.forThisDevice(store);
   // Reminders on notes, tasks and, while its switch is on, meetings, handed
   // to the system or kept by the app. Nothing touches the system until
@@ -124,8 +124,11 @@ Future<void> main([List<String> args = const []]) async {
     tasks: tasks,
     meetings: MeetingReminders(
       source: CalendarMeetings(calendars),
-      isOn: () => calendars.prefs.meetingStartReminders,
+      isOn: () => calendars.prefs.meetingReminders,
+      lead: () => calendars.prefs.meetingLead,
       switchChanges: calendars.prefs,
+      lastRead: () => calendars.prefs.meetingsRead,
+      onRead: calendars.prefs.markMeetingsRead,
     ),
   );
   // Kapy AI's chats: on this device, and synced while signed in with Pro.

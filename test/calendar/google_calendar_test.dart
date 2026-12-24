@@ -301,6 +301,7 @@ void main() {
       expect(first.queryParameters['timeMin'], '2026-12-03T00:00:00.000Z');
       expect(first.queryParameters['timeMax'], '2027-01-21T00:00:00.000Z');
       expect(first.queryParameters.containsKey('syncToken'), isFalse);
+      expect(first.queryParameters['fields'], contains('iCalUID'));
       expect(asked[1].queryParameters['pageToken'], 'p2');
 
       replies.add({
