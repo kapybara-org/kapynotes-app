@@ -541,6 +541,10 @@ class Account extends ChangeNotifier {
     return ProviderSignIn.failed;
   }
 
+  /// Stops a Google or Apple sign-in still waiting on a browser: its
+  /// [signInWith] answers [ProviderSignIn.cancelled].
+  Future<void> cancelSignIn() async => _flows?.cancel();
+
   /// Lets go of a Google or Apple sign-in waiting on the emailed code, when
   /// the screen leaves the code for another way in.
   void dropProviderConfirm() {

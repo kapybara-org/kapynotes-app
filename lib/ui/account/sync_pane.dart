@@ -20,6 +20,7 @@ import '../../sync/recovery_key.dart';
 import '../../sync/sync_service.dart';
 import '../editor/editor_context_menu.dart';
 import '../link/link_join.dart' show showJoinLink;
+import '../link/link_parts.dart' show linkNoteStyle, linkTitleStyle;
 import '../pro_crown.dart';
 import '../profile_avatar.dart';
 import '../settings_rows.dart';
@@ -44,9 +45,14 @@ class SyncPane extends StatelessWidget {
     this.onLinkDevice,
     this.saveTextFile,
     this.passphraseGenerator,
+    this.firstRun = false,
   });
 
   final Account account;
+
+  /// Straight after a first-run sign-in, where closing the account is left
+  /// to Settings › Account.
+  final bool firstRun;
 
   /// This install was signed in before, so signing in again is what keeps
   /// its notes syncing.
@@ -70,9 +76,17 @@ class SyncPane extends StatelessWidget {
       listenable: account,
       builder: (context, _) => switch (account.state) {
         AccountState.restoring => const _Busy(),
-        AccountState.signedOut => _SignInForm(
+        AccountState.signedOut => SignInPanel(
           account: account,
-          wasSignedIn: wasSignedIn,
+          mark: const SignedOutFace(extent: 72),
+          title: "You're not signed in",
+          line:
+              account.signedOutReason ??
+              (wasSignedIn
+                  ? 'New changes are only on this device. Sign in again to '
+                        'keep them on every device.'
+                  : 'Notes are only on this device. Sign in to keep them on '
+                        'every device, encrypted.'),
         ),
         AccountState.needsProfile => _ProfileSetup(account: account),
         AccountState.needsPassphrase => _PassphraseForm(
@@ -84,6 +98,7 @@ class SyncPane extends StatelessWidget {
           account: account,
           saveTextFile: saveTextFile,
           passphraseGenerator: passphraseGenerator,
+          firstRun: firstRun,
         ),
         AccountState.needsAccountDecision => _AccountSwitch(account: account),
         AccountState.ready => _Ready(
@@ -254,11 +269,13 @@ class _Field extends StatelessWidget {
     this.autofocus = false,
     this.keyboardType,
     this.onSubmitted,
+    this.focusNode,
   });
 
   final TextEditingController controller;
   final String hint;
   final bool obscure;
+  final FocusNode? focusNode;
 
   /// What the field holds, for the password managers that fill it. None for
   /// the passphrase, which is not the account's password.
@@ -271,6 +288,7 @@ class _Field extends StatelessWidget {
   @override
   Widget build(BuildContext context) => SettingsField(
     controller: controller,
+    focusNode: focusNode,
     hint: hint,
     obscure: obscure,
     autofocus: autofocus,
@@ -294,12 +312,14 @@ class SettingsField extends StatelessWidget {
     this.inputFormatters,
     this.capitalization = TextCapitalization.none,
     this.autofill,
+    this.focusNode,
   });
 
   final TextEditingController controller;
   final String hint;
   final bool obscure;
   final bool autofocus;
+  final FocusNode? focusNode;
   final TextInputType? keyboardType;
   final VoidCallback? onSubmitted;
   final int? maxLength;
@@ -323,6 +343,7 @@ class SettingsField extends StatelessWidget {
     return TextField(
       contextMenuBuilder: kapyTextFieldMenu,
       controller: controller,
+      focusNode: focusNode,
       obscureText: obscure,
       autofocus: autofocus,
       keyboardType: keyboardType,
@@ -383,7 +404,7 @@ class _FieldWithAction extends StatelessWidget {
 }
 
 class _Message extends StatelessWidget {
-  const _Message(this.text);
+  const _Message(this.text, {super.key});
   final String text;
 
   @override
@@ -408,25 +429,59 @@ class _Message extends StatelessWidget {
 /// An enum rather than a handful of booleans because the states are exclusive
 /// and two of them look almost identical — a six-digit field either signs you
 /// in or precedes a new password, and only this says which.
-enum _SignInStep { password, email, code, resetRequest, resetCode }
+enum _SignInStep { choices, password, email, code, resetRequest, resetCode }
 
-class _SignInForm extends StatefulWidget {
-  const _SignInForm({required this.account, required this.wasSignedIn});
+/// Every place that asks someone to sign in: Settings › Account & sync and
+/// the first-run steps' Sign in. On a phone it opens on the ways in, one
+/// above the other: Apple and Google, then email, with another device below
+/// and no keyboard until a way that needs typing is chosen. Email opens on
+/// the password, with the emailed code one tap away. On a computer Apple
+/// and Google sit above the email form.
+class SignInPanel extends StatefulWidget {
+  const SignInPanel({
+    super.key,
+    required this.account,
+    required this.title,
+    required this.line,
+    this.mark,
+    this.onDevice,
+  });
+
   final Account account;
-  final bool wasSignedIn;
+
+  /// The words at the top while the panel offers the ways in; a code or a
+  /// password reset says its own.
+  final String title;
+  final String line;
+  final Widget? mark;
+
+  /// Signs in with another device. Null opens the link sheet, when this
+  /// build can link at all.
+  final VoidCallback? onDevice;
 
   @override
-  State<_SignInForm> createState() => _SignInFormState();
+  State<SignInPanel> createState() => SignInPanelState();
 }
 
-class _SignInFormState extends State<_SignInForm> {
+class SignInPanelState extends State<SignInPanel> {
   final _email = TextEditingController();
   final _code = TextEditingController();
   final _password = TextEditingController();
 
-  _SignInStep _step = _SignInStep.password;
+  /// The first field of whichever step is showing, which takes the focus
+  /// when a press brings that step up.
+  final _first = FocusNode();
+
+  /// The step chosen by a press; until then, where the panel opens.
+  _SignInStep? _chosen;
   bool _busy = false;
+
+  /// The Google or Apple sign-in under way, whose button spins while the
+  /// others wait.
+  SignInProvider? _waiting;
   String? _note;
+
+  bool get _phone => !AppPlatform.hasPointer;
 
   @override
   void initState() {
@@ -435,9 +490,9 @@ class _SignInFormState extends State<_SignInForm> {
   }
 
   @override
-  void didUpdateWidget(_SignInForm old) {
-    super.didUpdateWidget(old);
-    if (old.account != widget.account) {
+  void didUpdateWidget(SignInPanel oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.account != widget.account) {
       unawaited(widget.account.loadSignInProviders());
     }
   }
@@ -447,10 +502,49 @@ class _SignInFormState extends State<_SignInForm> {
     _email.dispose();
     _code.dispose();
     _password.dispose();
+    _first.dispose();
     super.dispose();
   }
 
   String get _address => _email.text.trim();
+
+  /// Chosen by a press, a step that needs typing brings up the keyboard.
+  void _focusFirst() => WidgetsBinding.instance.addPostFrameCallback((_) {
+    if (mounted && _step != _SignInStep.choices) _first.requestFocus();
+  });
+
+  bool get _occupied => _busy || _waiting != null;
+
+  /// Where the panel opens: the ways in on a phone that has Google or Apple
+  /// to offer, the email form otherwise.
+  _SignInStep get _home => _phone && widget.account.signInProviders.isNotEmpty
+      ? _SignInStep.choices
+      : _SignInStep.password;
+
+  _SignInStep get _step {
+    final chosen = _chosen;
+    if (chosen == null || chosen == _SignInStep.choices) return _home;
+    return chosen;
+  }
+
+  /// A field takes the focus, and a phone its keyboard, only once someone
+  /// has chosen a way that needs typing.
+  bool get _autofocus => !_phone || _chosen != null;
+
+  /// One step back towards where the panel opened, as a screen's Back does.
+  /// False when it is there already.
+  bool back() {
+    final step = _step;
+    if (step == _home || _occupied) return false;
+    _goTo(switch (step) {
+      _SignInStep.code when widget.account.providerConfirm == null =>
+        _SignInStep.email,
+      _SignInStep.resetCode => _SignInStep.resetRequest,
+      _SignInStep.email || _SignInStep.resetRequest => _SignInStep.password,
+      _ => _home,
+    });
+    return true;
+  }
 
   Future<void> _run(
     Future<void> Function() action, {
@@ -483,26 +577,35 @@ class _SignInFormState extends State<_SignInForm> {
     // Leaving the code a Google or Apple sign-in asked for lets it go.
     if (step != _SignInStep.code) widget.account.dropProviderConfirm();
     setState(() {
-      _step = step;
+      _chosen = step;
       _note = note;
       _code.clear();
     });
+    _focusFirst();
   }
 
-  /// Google's or Apple's own sign-in, then the server. Closing their page
-  /// leaves the form as it was; an address with an account already goes on
-  /// to the emailed code.
+  /// Google's or Apple's own sign-in, then the server. Its button spins
+  /// and the others wait; closing their page or sheet puts the panel back
+  /// as it was, and a failure says why under the buttons. An address with
+  /// an account already goes on to the emailed code.
   Future<void> _signInWith(SignInProvider provider) async {
-    final outcome = await widget.account.signInWith(provider);
+    setState(() => _waiting = provider);
+    final ProviderSignIn outcome;
+    try {
+      outcome = await widget.account.signInWith(provider);
+    } finally {
+      if (mounted) setState(() => _waiting = null);
+    }
     if (!mounted || outcome != ProviderSignIn.confirmEmail) return;
     final confirm = widget.account.providerConfirm;
     if (confirm == null) return;
     _email.text = confirm.email;
     setState(() {
-      _step = _SignInStep.code;
+      _chosen = _SignInStep.code;
       _note = null;
       _code.clear();
     });
+    _focusFirst();
   }
 
   Future<void> _sendSignInCode() => _run(
@@ -546,75 +649,233 @@ class _SignInFormState extends State<_SignInForm> {
     failed: 'Could not change password',
   );
 
+  String get _title => switch (_step) {
+    _SignInStep.resetRequest || _SignInStep.resetCode => 'Reset your password',
+    _ => widget.title,
+  };
+
+  String get _line {
+    final confirm = widget.account.providerConfirm;
+    return switch (_step) {
+      _SignInStep.code when confirm != null =>
+        'This email already has a Kapy Notes account. Enter the code we '
+            'sent to ${confirm.email} to add ${confirm.provider.label} to it.',
+      _SignInStep.code =>
+        'Enter the 6-digit code sent to $_address. It expires in 10 minutes.',
+      _SignInStep.resetCode =>
+        'Enter the code sent to $_address and choose a new password.',
+      _SignInStep.resetRequest =>
+        'We will email a reset code. Your passphrase and notes will not change.',
+      _ => widget.line,
+    };
+  }
+
   @override
   Widget build(BuildContext context) {
-    final resetting =
-        _step == _SignInStep.resetRequest || _step == _SignInStep.resetCode;
-    final fields = _fields();
-    final confirm = widget.account.providerConfirm;
-    final providers =
-        _step == _SignInStep.password || _step == _SignInStep.email
-        ? widget.account.signInProviders
-        : const <SignInProvider>[];
     // Saved only on a sign-in that worked: leaving the form offers nothing.
     return AutofillGroup(
       onDisposeAction: AutofillContextAction.cancel,
-      child: _Panel(
-        mark: const SignedOutFace(extent: 72),
-        title: resetting ? 'Reset your password' : "You're not signed in",
-        blurb: switch (_step) {
-          _SignInStep.code when confirm != null =>
-            'This email already has a Kapy Notes account. Enter the code we '
-                'sent to ${confirm.email} to add ${confirm.provider.label} to '
-                'it.',
-          _SignInStep.code =>
-            'Enter the 6-digit code sent to $_address. It expires in 10 minutes.',
-          _SignInStep.resetCode =>
-            'Enter the code sent to $_address and choose a new password.',
-          _SignInStep.resetRequest =>
-            'We will email a reset code. Your passphrase and notes will not change.',
-          _ =>
-            widget.account.signedOutReason ??
-                (widget.wasSignedIn
-                    ? 'New changes are only on this device. Sign in again to '
-                          'keep them on every device.'
-                    : 'Notes are only on this device. Sign in to keep them on '
-                          'every device, encrypted.'),
-        },
-        body: [
-          if (providers.isNotEmpty) ...[
-            ProviderButtons(
-              providers: providers,
-              phone: !AppPlatform.hasPointer,
-              onPressed: _busy
-                  ? null
-                  : (provider) => unawaited(_signInWith(provider)),
-            ),
-            OrDivider(phone: !AppPlatform.hasPointer),
-          ],
-          for (final field in fields.take(fields.length - 1)) ...[
-            field,
-            const SizedBox(height: 8),
-          ],
-          _FieldWithAction(
-            field: fields.last,
-            action: SettingsRowButton(
-              key: const ValueKey('sign-in-continue'),
-              label: _primaryLabel,
-              prominent: true,
-              onPressed: _busy ? null : _primaryAction,
-            ),
+      child: _phone ? _phoneLayout(context) : _computerLayout(),
+    );
+  }
+
+  /// A computer's: Apple and Google above the email form, in one card, and
+  /// the other ways as rows under it.
+  Widget _computerLayout() {
+    final fields = _fields();
+    final providers = switch (_step) {
+      _SignInStep.password ||
+      _SignInStep.email => widget.account.signInProviders,
+      _ => const <SignInProvider>[],
+    };
+    return _Panel(
+      mark: widget.mark,
+      title: _title,
+      blurb: _line,
+      body: [
+        if (providers.isNotEmpty) ...[
+          ProviderButtons(
+            providers: providers,
+            phone: false,
+            waiting: _waiting,
+            onPressed: _busy
+                ? null
+                : (provider) => unawaited(_signInWith(provider)),
           ),
-          if (_step == _SignInStep.email)
-            const _Message('We email you a 6-digit code. No password needed.'),
-          if (!KeyringStatus.instance.available)
-            const _Message(KeyringNotice.signIn),
-          if (_note != null) _Message(_note!),
-          if (widget.account.lastError != null)
-            _Message(widget.account.lastError!),
+          if (_waiting != null)
+            Align(
+              child: TextButton(
+                key: const ValueKey('sign-in-stop-waiting'),
+                onPressed: () => unawaited(widget.account.cancelSignIn()),
+                child: const Text('Cancel'),
+              ),
+            ),
+          const OrDivider(phone: false),
         ],
-        rows: _ways(),
+        for (final field in fields.take(fields.length - 1)) ...[
+          field,
+          const SizedBox(height: 8),
+        ],
+        _FieldWithAction(
+          field: fields.last,
+          action: SettingsRowButton(
+            key: const ValueKey('sign-in-continue'),
+            label: _primaryLabel,
+            prominent: true,
+            onPressed: _occupied ? null : _primaryAction,
+          ),
+        ),
+        ..._messages(),
+      ],
+      rows: _ways(),
+    );
+  }
+
+  List<Widget> _messages() => [
+    if (_step == _SignInStep.email)
+      const _Message('We email you a 6-digit code. No password needed.'),
+    if (!KeyringStatus.instance.available) const _Message(KeyringNotice.signIn),
+    if (_note != null) _Message(_note!),
+    if (widget.account.lastError != null)
+      _Message(
+        widget.account.lastError!,
+        key: const ValueKey('sign-in-problem'),
       ),
+  ];
+
+  /// A phone's: the ways in as three full-width buttons, or the step a
+  /// press chose, in a card with its main button at full width.
+  Widget _phoneLayout(BuildContext context) {
+    final p = context.palette;
+    final step = _step;
+    final header = Column(
+      children: [
+        if (widget.mark case final mark?) ...[mark, const SizedBox(height: 12)],
+        Text(_title, textAlign: TextAlign.center, style: linkTitleStyle(p)),
+        const SizedBox(height: 8),
+        Text(
+          _line,
+          textAlign: TextAlign.center,
+          style: linkNoteStyle(p, phone: true),
+        ),
+      ],
+    );
+    final rows = _ways();
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 420),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            header,
+            const SizedBox(height: 24),
+            if (step == _SignInStep.choices)
+              ..._choices(context)
+            else
+              _phoneForm(context),
+            if (rows.isNotEmpty) ...[
+              SizedBox(height: SettingsMetrics.groupGap),
+              SettingsGroup(children: rows),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  List<Widget> _choices(BuildContext context) {
+    final p = context.palette;
+    final small = chromeStyle(
+      size: 14,
+      line: 19,
+      weight: AppWeight.regular,
+      color: p.textSecondary,
+    );
+    final error = widget.account.lastError;
+    return [
+      ProviderButtons(
+        providers: widget.account.signInProviders,
+        phone: true,
+        waiting: _waiting,
+        onPressed: _busy
+            ? null
+            : (provider) => unawaited(_signInWith(provider)),
+      ),
+      SizedBox(height: SignInWayButton.gapFor(phone: true)),
+      SignInWayButton(
+        key: const ValueKey('sign-in-with-email'),
+        label: 'Continue with email',
+        phone: true,
+        fill: p.cardBackground,
+        words: p.textPrimary,
+        edge: p.separator,
+        mark: KapyIcon(KapyIcons.mailOutlined, size: 22, color: p.textPrimary),
+        onPressed: _occupied ? null : () => _goTo(_SignInStep.password),
+      ),
+      const SizedBox(height: 14),
+      if (error != null) ...[
+        Text(
+          error,
+          key: const ValueKey('sign-in-problem'),
+          textAlign: TextAlign.center,
+          style: small.copyWith(color: p.textPrimary),
+        ),
+        const SizedBox(height: 8),
+      ],
+      Text(
+        'New here? The same buttons make your account.',
+        textAlign: TextAlign.center,
+        style: small.copyWith(color: p.textTertiary),
+      ),
+    ];
+  }
+
+  Widget _phoneForm(BuildContext context) {
+    final p = context.palette;
+    final fields = _fields();
+    return SettingsGroup(
+      children: [
+        Padding(
+          padding: EdgeInsets.all(SettingsMetrics.inset + 4),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (final field in fields) ...[field, const SizedBox(height: 8)],
+              const SizedBox(height: 4),
+              SizedBox(
+                height: SignInWayButton.heightFor(phone: true),
+                child: FilledButton(
+                  key: const ValueKey('sign-in-continue'),
+                  onPressed: _occupied ? null : _primaryAction,
+                  style: FilledButton.styleFrom(
+                    backgroundColor: p.accentFill,
+                    foregroundColor: p.onAccent,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    textStyle: chromeStyle(
+                      size: 17,
+                      line: 22,
+                      weight: AppWeight.medium,
+                      color: p.onAccent,
+                    ),
+                  ),
+                  child: _busy
+                      ? SizedBox.square(
+                          dimension: 18,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: p.onAccent,
+                          ),
+                        )
+                      : Text(_primaryLabel),
+                ),
+              ),
+              ..._messages(),
+            ],
+          ),
+        ),
+      ],
     );
   }
 
@@ -623,20 +884,22 @@ class _SignInFormState extends State<_SignInForm> {
       _Field(
         key: const ValueKey('sign-in-email'),
         controller: _email,
+        focusNode: _first,
         hint: 'you@example.com',
         autofill: _emailHints,
-        autofocus: true,
+        autofocus: _autofocus,
         keyboardType: TextInputType.emailAddress,
-        onSubmitted: _busy ? null : _primaryAction,
+        onSubmitted: _occupied ? null : _primaryAction,
       ),
     ],
-    _SignInStep.password => [
+    _SignInStep.password || _SignInStep.choices => [
       _Field(
         key: const ValueKey('sign-in-email'),
         controller: _email,
+        focusNode: _first,
         hint: 'you@example.com',
         autofill: _emailHints,
-        autofocus: true,
+        autofocus: _autofocus,
         keyboardType: TextInputType.emailAddress,
       ),
       _Field(
@@ -645,24 +908,26 @@ class _SignInFormState extends State<_SignInForm> {
         hint: 'Password',
         autofill: const [AutofillHints.password],
         obscure: true,
-        onSubmitted: _busy ? null : _primaryAction,
+        onSubmitted: _occupied ? null : _primaryAction,
       ),
     ],
     _SignInStep.code => [
       _Field(
         key: const ValueKey('sign-in-code'),
         controller: _code,
+        focusNode: _first,
         hint: '6-digit code',
         autofill: const [AutofillHints.oneTimeCode],
         autofocus: true,
         keyboardType: TextInputType.number,
-        onSubmitted: _busy ? null : _primaryAction,
+        onSubmitted: _occupied ? null : _primaryAction,
       ),
     ],
     _SignInStep.resetCode => [
       _Field(
         key: const ValueKey('reset-code'),
         controller: _code,
+        focusNode: _first,
         hint: '6-digit code',
         autofill: const [AutofillHints.oneTimeCode],
         autofocus: true,
@@ -674,7 +939,7 @@ class _SignInFormState extends State<_SignInForm> {
         hint: 'New password',
         autofill: const [AutofillHints.newPassword],
         obscure: true,
-        onSubmitted: _busy ? null : _primaryAction,
+        onSubmitted: _occupied ? null : _primaryAction,
       ),
     ],
   };
@@ -684,7 +949,7 @@ class _SignInFormState extends State<_SignInForm> {
   String get _primaryLabel => switch (_step) {
     _SignInStep.email => 'Email me a code',
     _SignInStep.code => 'Sign in',
-    _SignInStep.password => 'Sign in',
+    _SignInStep.password || _SignInStep.choices => 'Sign in',
     _SignInStep.resetRequest => 'Email me a code',
     _SignInStep.resetCode => 'Set new password',
   };
@@ -702,7 +967,7 @@ class _SignInFormState extends State<_SignInForm> {
       done: 'Signed in',
       failed: 'Could not sign in',
     ),
-    _SignInStep.password => _run(
+    _SignInStep.password || _SignInStep.choices => _run(
       () async {
         await widget.account.signIn(email: _address, password: _password.text);
         // Offers to save the password, or to update a saved one.
@@ -717,36 +982,60 @@ class _SignInFormState extends State<_SignInForm> {
   };
 
   List<Widget> _ways() {
-    VoidCallback? go(_SignInStep step) => _busy ? null : () => _goTo(step);
+    VoidCallback? go(_SignInStep step) => _occupied ? null : () => _goTo(step);
     final links = widget.account.links;
-    final withDevice = links == null
+    final onDevice =
+        widget.onDevice ??
+        (links == null ? null : () => unawaited(showJoinLink(context, links)));
+    final withDevice = onDevice == null
         ? null
         : _Way(
             'Sign in with another device',
             key: const ValueKey('sign-in-with-device'),
-            onTap: _busy ? null : () => unawaited(showJoinLink(context, links)),
+            onTap: _occupied ? null : onDevice,
           );
+    // Back to Apple, Google and email, on a phone that opened on them.
+    final otherWays = _home == _SignInStep.choices
+        ? _Way(
+            'Other ways to sign in',
+            key: const ValueKey('sign-in-other-ways'),
+            onTap: go(_SignInStep.choices),
+          )
+        : null;
+    // A phone's email page leads with the code, the way a new person makes
+    // an account; another device is one step back, with Apple and Google.
+    final useCode = _Way(
+      'Use a one-time code instead',
+      key: const ValueKey('sign-in-use-code'),
+      subtitle: _phone || widget.account.signInProviders.isEmpty
+          ? 'We email you a 6-digit code. New to Kapy Notes? Start here.'
+          : 'We email you a 6-digit code. New to Kapy Notes? Any of '
+                'these makes an account.',
+      onTap: go(_SignInStep.email),
+    );
+    final forgot = _Way(
+      'Forgot password?',
+      key: const ValueKey('sign-in-forgot'),
+      onTap: go(_SignInStep.resetRequest),
+    );
+    final byPassword = _Way(
+      'Sign in with your password',
+      onTap: go(_SignInStep.password),
+    );
     return switch (_step) {
-      _SignInStep.password => [
-        ?withDevice,
-        _Way(
-          'Use a one-time code instead',
-          subtitle: widget.account.signInProviders.isEmpty
-              ? 'We email you a 6-digit code. New to Kapy Notes? Start here.'
-              : 'We email you a 6-digit code. New to Kapy Notes? Any of '
-                    'these makes an account.',
-          onTap: go(_SignInStep.email),
-        ),
-        _Way('Forgot password?', onTap: go(_SignInStep.resetRequest)),
+      _SignInStep.choices => [?withDevice],
+      _SignInStep.password when otherWays != null => [
+        useCode,
+        forgot,
+        otherWays,
       ],
-      _SignInStep.email => [
-        ?withDevice,
-        _Way('Sign in with your password', onTap: go(_SignInStep.password)),
-      ],
+      _SignInStep.password => [?withDevice, useCode, forgot],
+      _SignInStep.email when otherWays != null => [byPassword, otherWays],
+      _SignInStep.email => [?withDevice, byPassword],
       _SignInStep.code || _SignInStep.resetCode => [
         _Way(
           'Send another code',
-          onTap: _busy
+          onTap: _occupied
               ? null
               : _step == _SignInStep.code
               ? _sendSignInCode
@@ -1068,8 +1357,10 @@ class _UnlockForm extends StatefulWidget {
     required this.account,
     required this.saveTextFile,
     required this.passphraseGenerator,
+    this.firstRun = false,
   });
   final Account account;
+  final bool firstRun;
   final TextFileSaver? saveTextFile;
   final String Function()? passphraseGenerator;
 
@@ -1240,16 +1531,17 @@ class _UnlockFormState extends State<_UnlockForm> {
                   ),
                 ),
         ),
-        // Still here whatever the lock state, as the stores require: closing
-        // an account never needs the key.
-        _Way(
-          'Delete account…',
-          key: const ValueKey('delete-account'),
-          destructive: true,
-          onTap: _busy
-              ? null
-              : () => confirmDeleteAccount(context, widget.account),
-        ),
+        // Still in Settings whatever the lock state, as the stores require:
+        // closing an account never needs the key.
+        if (!widget.firstRun)
+          _Way(
+            'Delete account…',
+            key: const ValueKey('delete-account'),
+            destructive: true,
+            onTap: _busy
+                ? null
+                : () => confirmDeleteAccount(context, widget.account),
+          ),
       ],
     );
   }
