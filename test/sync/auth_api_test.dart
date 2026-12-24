@@ -159,6 +159,22 @@ void main() {
       expect(seen.last.headers.containsKey('authorization'), isFalse);
     });
 
+    test('a password that does not match points to the code, without '
+        'saying whether the address has an account', () async {
+      final result = await _answering(
+        401,
+        '{"code":"INVALID_EMAIL_OR_PASSWORD","message":"Invalid email or password"}',
+      ).signIn(email: 'new@example.com', password: 'made-up');
+      expect(
+        result,
+        isA<AuthRejected>()
+            .having((r) => r.message, 'message', HttpAuthApi.wrongPasswordText)
+            .having((r) => r.code, 'code', 'INVALID_EMAIL_OR_PASSWORD'),
+      );
+      expect(HttpAuthApi.wrongPasswordText, contains('one-time code'));
+      expect(HttpAuthApi.wrongPasswordText, isNot(contains('account')));
+    });
+
     test("a refusal keeps the server's status and code", () async {
       Future<AuthResult> answer(int status, String body) =>
           _answering(status, body).resetPassword(

@@ -12,6 +12,10 @@ extension _AboutSection on _SettingsDialogState {
           updates: widget.storeUpdates!,
           onEarlier: () => _openSubpage(_earlierPage),
         ),
+        if (_rateGroup() case final rate?) ...[
+          SizedBox(height: SettingsMetrics.groupGap),
+          ..._fromGroups([rate]),
+        ],
         if (_replayIntroGroup() case final replay?) ...[
           SizedBox(height: SettingsMetrics.groupGap),
           ..._fromGroups([replay]),
@@ -79,8 +83,40 @@ extension _AboutSection on _SettingsDialogState {
     ]);
   }
 
+  /// Rate Kapy Notes, on a phone: the store's own page for Kapy Notes,
+  /// where a rating or review is written. A link to the page, never the
+  /// store's in-app request, which Google Play asks no button to call.
+  _Group? _rateGroup() {
+    final updates = widget.storeUpdates;
+    if (updates == null || widget.updates != null) return null;
+    final store = AppPlatform.isIOS ? 'the App Store' : 'Google Play';
+    return _Group(null, [
+      _Setting(
+        'rate-app',
+        'Rate Kapy Notes',
+        about: 'Opens Kapy Notes on $store',
+        keywords: ['rate', 'rating', 'review', 'stars', 'store', 'feedback'],
+        onTap: () => unawaited(() async {
+          if (await updates.openReviewPage() || !mounted) return;
+          Toast.show(
+            context,
+            'Could not open $store',
+            icon: KapyIcons.errorOutlined,
+            isError: true,
+          );
+        }()),
+        control: KapyIcon(
+          KapyIcons.openExternalRounded,
+          size: SettingsMetrics.chevronSize,
+          color: context.palette.textTertiary,
+        ),
+      ),
+    ]);
+  }
+
   List<_Group> _aboutGroups() => [
     if (widget.updates case final updates?) ..._updateGroups(updates),
+    ?_rateGroup(),
     ?_replayIntroGroup(),
   ];
 

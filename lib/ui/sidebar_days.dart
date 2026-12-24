@@ -20,7 +20,11 @@ import 'sidebar_timestamp.dart';
 /// which opens its notes with the newest in front.
 ///
 /// Over its card, on a list too narrow for the card beside it, the date is
-/// one [line]: the weekday, the number and the month after one another.
+/// one [line], a quiet label in the list's heading size on the rows' text
+/// edge: the weekday, the number and the month after one another, Today and
+/// its number in the accent's ink as the Calendar marks today, and the open
+/// day's number in a small filled circle. The pointer and the keyboard light
+/// the whole label.
 class SidebarDateBlock extends StatefulWidget {
   const SidebarDateBlock({
     super.key,
@@ -68,10 +72,14 @@ class SidebarDateBlock extends StatefulWidget {
   /// row's padding.
   static const double top = 14;
 
-  /// The circle round the number, beside a card and on one line over it.
+  /// The circle round the number beside a card.
   static const double _circle = 30;
-  static const double _lineCircle = 28;
   static const double _between = 2;
+
+  /// The line's height, every day's alike, which the open day's circle
+  /// fills, and the room between its words.
+  static const double _lineHeight = 20;
+  static const double _lineGap = 5;
 
   /// How far the keyboard's ring stands off the circle, and how wide it is.
   static const double _ringGap = 2;
@@ -97,11 +105,70 @@ class _SidebarDateBlockState extends State<SidebarDateBlock> {
 
   @override
   Widget build(BuildContext context) {
+    final onTap = widget.onTap;
+    final open = widget.open;
+    final face = widget.line
+        ? _lineFace(
+            context,
+            MediaQuery.textScalerOf(
+              context,
+            ).scale(SidebarDateBlock._lineHeight),
+          )
+        : _columnFace(context);
+    final notes = widget.notes;
+    return Semantics(
+      container: true,
+      button: onTap != null,
+      selected: open,
+      label: [
+        if (widget.today) 'Today',
+        SidebarTimestamp.fullDay(widget.day),
+        if (open) 'selected day',
+        '$notes ${notes == 1 ? 'note' : 'notes'}',
+      ].join(', '),
+      hint: onTap == null ? null : "Shows this day's notes.",
+      onTap: onTap,
+      excludeSemantics: true,
+      child: FocusableActionDetector(
+        focusNode: _focus,
+        enabled: onTap != null,
+        mouseCursor: onTap == null
+            ? MouseCursor.defer
+            : SystemMouseCursors.click,
+        onShowFocusHighlight: (on) => setState(() => _focused = on),
+        shortcuts: const {
+          SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
+          SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
+        },
+        actions: {
+          ActivateIntent: CallbackAction<ActivateIntent>(
+            onInvoke: (_) {
+              onTap?.call();
+              return null;
+            },
+          ),
+        },
+        child: MouseRegion(
+          onEnter: (_) => setState(() => _hovered = true),
+          onExit: (_) => setState(() => _hovered = false),
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: onTap,
+            child: face,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+extension on _SidebarDateBlockState {
+  /// The date beside its card: the weekday over the number in its circle.
+  Widget _columnFace(BuildContext context) {
     final palette = context.palette;
     final day = widget.day;
     final onTap = widget.onTap;
     final open = widget.open;
-    final line = widget.line;
     TextStyle small(double weight, Color color) => chromeStyle(
       size: AppTypeScale.small,
       line: 16,
@@ -110,7 +177,7 @@ class _SidebarDateBlockState extends State<SidebarDateBlock> {
     );
     final circle = MediaQuery.textScalerOf(
       context,
-    ).scale(line ? SidebarDateBlock._lineCircle : SidebarDateBlock._circle);
+    ).scale(SidebarDateBlock._circle);
     final number = CustomPaint(
       foregroundPainter: _focused ? _RingPainter(palette.dayOutline) : null,
       child: Container(
@@ -158,71 +225,112 @@ class _SidebarDateBlockState extends State<SidebarDateBlock> {
             style: small(AppWeight.regular, palette.textTertiary),
           )
         : null;
-    final face = line
-        ? Padding(
-            padding: const EdgeInsetsDirectional.only(start: 4),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.baseline,
-              textBaseline: TextBaseline.alphabetic,
-              spacing: SidebarDateBlock._between,
-              children: [weekday, number, ?month],
-            ),
-          )
-        : Container(
-            width: SidebarDateBlock.widthOf(context),
-            padding: const EdgeInsets.only(top: SidebarDateBlock.top),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              spacing: SidebarDateBlock._between,
-              children: [weekday, number, ?month],
-            ),
-          );
-    final notes = widget.notes;
-    return Semantics(
-      container: true,
-      button: onTap != null,
-      selected: open,
-      label: [
-        if (widget.today) 'Today',
-        SidebarTimestamp.fullDay(day),
-        if (open) 'selected day',
-        '$notes ${notes == 1 ? 'note' : 'notes'}',
-      ].join(', '),
-      hint: onTap == null ? null : "Shows this day's notes.",
-      onTap: onTap,
-      excludeSemantics: true,
-      child: FocusableActionDetector(
-        focusNode: _focus,
-        enabled: onTap != null,
-        mouseCursor: onTap == null
-            ? MouseCursor.defer
-            : SystemMouseCursors.click,
-        onShowFocusHighlight: (on) => setState(() => _focused = on),
-        shortcuts: const {
-          SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
-          SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
-        },
-        actions: {
-          ActivateIntent: CallbackAction<ActivateIntent>(
-            onInvoke: (_) {
-              onTap?.call();
-              return null;
-            },
-          ),
-        },
-        child: MouseRegion(
-          onEnter: (_) => setState(() => _hovered = true),
-          onExit: (_) => setState(() => _hovered = false),
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: onTap,
-            child: face,
-          ),
-        ),
+    return Container(
+      width: SidebarDateBlock.widthOf(context),
+      padding: const EdgeInsets.only(top: SidebarDateBlock.top),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        spacing: SidebarDateBlock._between,
+        children: [weekday, number, ?month],
       ),
     );
   }
+
+  /// The date on one line over its card.
+  Widget _lineFace(BuildContext context, double height) {
+    final palette = context.palette;
+    final day = widget.day;
+    final open = widget.open;
+    final ink = widget.today ? palette.accentText : palette.textPrimary;
+    TextStyle label(double weight, Color color) => chromeStyle(
+      size: AppTypeScale.body,
+      line: 16,
+      weight: weight,
+      color: color,
+      tabular: true,
+    );
+    return CustomPaint(
+      painter: _LabelPainter(
+        fill: _hovered && widget.onTap != null ? palette.dayHover : null,
+        ring: _focused ? palette.dayOutline : null,
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        spacing: SidebarDateBlock._lineGap,
+        children: [
+          Text(
+            widget.today ? 'Today' : SidebarTimestamp.shortWeekday(day),
+            maxLines: 1,
+            softWrap: false,
+            style: label(AppWeight.semibold, ink),
+          ),
+          Container(
+            key: const ValueKey('day-date-circle'),
+            constraints: BoxConstraints(minWidth: open ? height : 0),
+            height: height,
+            padding: EdgeInsets.symmetric(horizontal: open ? 4 : 0),
+            decoration: open
+                ? ShapeDecoration(
+                    color: palette.accentFill,
+                    shape: const StadiumBorder(),
+                  )
+                : null,
+            child: Center(
+              widthFactor: 1,
+              child: Text(
+                '${day.day}',
+                maxLines: 1,
+                style: label(AppWeight.semibold, open ? palette.onAccent : ink),
+              ),
+            ),
+          ),
+          if (widget.withMonth)
+            Text(
+              SidebarTimestamp.shortMonth(day),
+              maxLines: 1,
+              style: label(AppWeight.regular, palette.textTertiary),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The pointer's fill behind a date on one line, and the keyboard's ring
+/// round it, each reaching a little past the words so they never touch its
+/// edge.
+class _LabelPainter extends CustomPainter {
+  _LabelPainter({this.fill, this.ring});
+
+  final Color? fill;
+  final Color? ring;
+
+  static const double _reach = 6;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rect = Rect.fromLTRB(-_reach, 0, size.width + _reach, size.height);
+    if (fill case final fill?) {
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(rect, Radius.circular(rect.height / 2)),
+        Paint()..color = fill,
+      );
+    }
+    if (ring case final ring?) {
+      const out = SidebarDateBlock._ringGap + SidebarDateBlock._ringWidth / 2;
+      final around = rect.inflate(out);
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(around, Radius.circular(around.height / 2)),
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = SidebarDateBlock._ringWidth
+          ..color = ring,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(_LabelPainter old) => old.fill != fill || old.ring != ring;
 }
 
 /// The keyboard's ring round a date's circle, [SidebarDateBlock._ringGap]
@@ -254,9 +362,18 @@ class _RingPainter extends CustomPainter {
 /// then the period's recap icon at the row's end, if it has one, with its
 /// mark's edge on the times in the cards under it.
 class SidebarSectionLabel extends StatelessWidget {
-  const SidebarSectionLabel({super.key, required this.row, this.icon});
+  const SidebarSectionLabel({
+    super.key,
+    required this.row,
+    this.start = 4,
+    this.icon,
+  });
 
   final RecapSectionRow row;
+
+  /// Where its words start: on the dates beside the cards, or on the rows'
+  /// text edge where each date sits over its card.
+  final double start;
   final Widget? icon;
 
   /// How tall a label is, before the reader's text size.
@@ -271,7 +388,7 @@ class SidebarSectionLabel extends StatelessWidget {
         minHeight: MediaQuery.textScalerOf(context).scale(height),
       ),
       child: Padding(
-        padding: const EdgeInsetsDirectional.only(start: 4, end: 12),
+        padding: EdgeInsetsDirectional.only(start: start, end: 12),
         child: Row(
           spacing: 12,
           children: [

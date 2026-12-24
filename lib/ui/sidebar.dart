@@ -236,8 +236,7 @@ class Sidebar extends StatelessWidget {
     this.filterChip,
     this.pinnedOnly = false,
     this.onPinnedOnlyChanged,
-    this.pinnedShown = true,
-    this.onPinnedShownChanged,
+    this.pinFilter = false,
     this.pinnedListed = false,
     this.grouping = NotesGrouping.byDate,
     this.ownDay,
@@ -467,27 +466,26 @@ class Sidebar extends StatelessWidget {
   /// layout, where the row is always there and there is no button.
   final VoidCallback? onFiltersToggled;
 
-  /// The list's width, which sets how many pinned cards fit Home's one row on
-  /// a desktop.
+  /// The list's width, which sets where a desktop's dates go and how many
+  /// pinned cards and drawings show before View all.
   final double width;
 
   /// The reader's text size, which widens each of those cards.
   final TextScaler textScaler;
 
-  /// Whether the list is showing every pinned note, after View all, rather
-  /// than the few most recent over the rest.
+  /// Whether the list shows only the pinned notes: on a desktop from the pin
+  /// beside the filter, and from View all on a phone and in Drawings.
   final bool pinnedOnly;
   final ValueChanged<bool>? onPinnedOnlyChanged;
 
-  /// Whether Home's pinned row shows. A desktop list puts it away until the
-  /// pin beside the filter asks for it; null leaves that pin out and always
-  /// shows it.
-  final bool pinnedShown;
-  final ValueChanged<bool>? onPinnedShownChanged;
+  /// Whether a desktop list's pin beside the filter shows its pinned notes
+  /// alone, which otherwise sit among the rest. A phone on its side, which
+  /// has the desktop layout, keeps them in a row of cards over the rest.
+  final bool pinFilter;
 
   /// Whether the list's own notes, before a filter or a search narrows them,
-  /// include a pinned one. The pin stays while they do, so a filter that
-  /// leaves none in view never takes it away.
+  /// include a pinned one. The pin beside the filter stays while they do, so
+  /// a filter that leaves none in view never takes it away.
   final bool pinnedListed;
 
   /// How the list beside the rail groups what Pinned leaves.
@@ -535,8 +533,13 @@ class Sidebar extends StatelessWidget {
     // Solid, rather than the GlassSurface the toolbar and footer use: the
     // notes list stays put whatever the window is doing behind it. See
     // [CalcPalette.sidebarColor]. One traversal group, so Tab takes the
-    // list's controls together, before the note's toolbar.
-    return FocusTraversalGroup(
+    // list's controls together, before the note's toolbar. While the pin
+    // shows only the pinned notes, Esc anywhere in it brings every note
+    // back, from the pin and All notes as from the rows.
+    final leavePinned = _pinnedBar() == null
+        ? null
+        : () => onPinnedOnlyChanged!(false);
+    final group = FocusTraversalGroup(
       child: ColoredBox(
         color: palette.sidebarColor,
         // Colour runs to the window edges; content stays clear of the status
@@ -598,6 +601,7 @@ class Sidebar extends StatelessWidget {
                     padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
                     child: Align(alignment: Alignment.centerLeft, child: chip),
                   ),
+                ?_pinnedBar(),
                 if (controls != null && phone && !_foldersTab)
                   if (onFiltersToggled != null)
                     // A phone keeps the filter row out of the way until the
@@ -689,6 +693,12 @@ class Sidebar extends StatelessWidget {
         ),
       ),
     );
+    return CallbackShortcuts(
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.escape): ?leavePinned,
+      },
+      child: group,
+    );
   }
 
   /// A note's card, or its row in the list view, away from the list: on a
@@ -726,9 +736,17 @@ extension on Sidebar {
   Widget _buildEmpty(BuildContext context) {
     final onWhenChanged = this.onWhenChanged;
     final searching = query.trim().isNotEmpty;
+    // Pinned with a filter that leaves none of them, under its bar's All
+    // notes.
+    final pinned = _pinnedFilter && pinnedOnly;
     if (!searching && when != NotesWhen.anyTime) {
       return EmptyState.list(
-        title: 'No ${drawings ? 'drawings' : 'notes'} ${when.phrase}',
+        title:
+            'No ${drawings
+                ? 'drawings'
+                : pinned
+                ? 'pinned notes'
+                : 'notes'} ${when.phrase}',
         action: onWhenChanged == null
             ? null
             : EmptyAction(
@@ -778,6 +796,7 @@ extension on Sidebar {
         ],
       );
     }
+    if (pinned) return EmptyState.list(title: 'No matching pinned notes');
     final nothingShared = !searching && _onSharedTab;
     final onStartSharing = this.onStartSharing;
     return EmptyState.list(
@@ -1367,6 +1386,7 @@ extension on Sidebar {
     selected: note.id == selectedId,
     shared: shared,
     pinned: pinnedNoteIds.contains(note.id),
+    pinMark: _pinnedFilter && !pinnedOnly && pinnedNoteIds.contains(note.id),
     locked: lockedNoteIds.contains(note.id),
     collaborators: shared && !(phone && clockOnly)
         ? collaborators[note.id] ?? const []
@@ -1446,67 +1466,77 @@ extension on Sidebar {
   /// otherwise have been in rather than repeating it there.
   SidebarNoteGroups get _noteGroups => SidebarNoteGroups(
     notes: notes,
-    pinnedNoteIds: pinnedNoteIds,
+    pinnedNoteIds: _pinnedFilter && !pinnedOnly ? const {} : pinnedNoteIds,
     sharing: sharing,
     specialMode: _specialMode,
     tab: _tabbed ? tab : null,
   );
 
-  /// The pinned notes the list beside the rail shows over the rest: as many
-  /// of the most recent as fit Home's one row of cards on a desktop, or five
-  /// in a phone's scroller, unless View all or a search asks for every one.
-  /// A list with no View all shows them all.
-  List<Note> _shownPinned(SidebarNoteGroups groups) => _pinnedPutAway
-      ? const []
-      : pinnedOnly || query.trim().isNotEmpty || onPinnedOnlyChanged == null
+  /// The pinned notes the list beside the rail shows over the rest: five in
+  /// a phone Home's sideways cards, and as many as [_pinnedFit] in a phone's
+  /// row on its side and in a desktop's Drawings, unless View all or a search
+  /// asks for every one. A list with no View all shows them all, and one
+  /// whose pin shows them on their own has none over the rest.
+  List<Note> _shownPinned(SidebarNoteGroups groups) =>
+      pinnedOnly || query.trim().isNotEmpty || onPinnedOnlyChanged == null
       ? groups.pinned
       : groups.pinned.take(phone ? 5 : _pinnedFit).toList();
 
-  /// Whether Home's pinned row is put away. The page of every pinned note,
-  /// after View all, and a search of the list always show them.
-  bool get _pinnedPutAway =>
-      _pinnedRow &&
-      onPinnedShownChanged != null &&
-      !pinnedShown &&
-      !pinnedOnly &&
-      query.trim().isEmpty;
-
-  /// Whether the row is open with no pinned note to show under the filters,
-  /// which the list says in the row's place.
-  bool _pinnedNoneHere(SidebarNoteGroups groups) =>
-      _pinnedRow &&
-      onPinnedShownChanged != null &&
-      pinnedListed &&
-      pinnedShown &&
-      !_specialMode &&
-      !pinnedOnly &&
-      groups.pinned.isEmpty;
-
-  /// The pin beside the filter, while the list holds a pinned note. Null
-  /// where there is no row to put away: a phone, Drawings, the Folders tab,
-  /// the page of every pinned note and the archive. Its count is how many
-  /// pinned notes the row would show under the filters.
+  /// The pin beside the filter, while the list holds a pinned note: lit
+  /// while the list shows only those, and otherwise with how many of them
+  /// the filters leave. Null where the list has no such pin: a phone,
+  /// Drawings, the Folders tab and the archive.
   Widget? _pinnedToggle() {
-    final onChanged = onPinnedShownChanged;
-    if (!_pinnedRow ||
+    final onChanged = onPinnedOnlyChanged;
+    if (!_pinnedFilter ||
         _foldersTab ||
         _specialMode ||
-        pinnedOnly ||
         onChanged == null ||
         !pinnedListed) {
       return null;
     }
     return PinnedToggle(
-      shown: pinnedShown,
-      count: _noteGroups.pinned.length,
+      on: pinnedOnly,
+      count: notes.where((note) => pinnedNoteIds.contains(note.id)).length,
       onChanged: onChanged,
     );
   }
 
-  /// Whether Home's pinned notes sit in a desktop's one row of cards.
-  bool get _pinnedRow => !phone && !drawings && onPinnedOnlyChanged != null;
+  /// Pinned, how many, and All notes, over the list while the pin has it
+  /// showing only the pinned notes, whatever the filters leave of them.
+  Widget? _pinnedBar() {
+    final onChanged = onPinnedOnlyChanged;
+    if (!_pinnedFilter ||
+        !pinnedOnly ||
+        _foldersTab ||
+        _specialMode ||
+        onChanged == null) {
+      return null;
+    }
+    // In line with the words of the rows under it, or a grid's edge, and
+    // All notes with the cards' far edge.
+    final gridded = _onSharedTab;
+    return Padding(
+      padding: EdgeInsets.fromLTRB(gridded ? 8 : 32, 0, gridded ? 8 : 17, 8),
+      child: PinnedBar(
+        count: _noteGroups.pinned.length,
+        onAllNotes: () => onChanged(false),
+      ),
+    );
+  }
 
-  /// How many pinned cards fit Home's row inside the list's margins.
+  /// Whether the pin beside the filter swaps this list for its pinned notes,
+  /// which otherwise sit among the rest: a desktop's, but in Drawings.
+  bool get _pinnedFilter =>
+      pinFilter && !phone && !drawings && onPinnedOnlyChanged != null;
+
+  /// Whether Home's pinned notes sit in a row of cards over the rest: a
+  /// phone's on its side, which has the desktop layout but no pin.
+  bool get _pinnedRow =>
+      !pinFilter && !phone && !drawings && onPinnedOnlyChanged != null;
+
+  /// How many pinned cards fit that row inside the list's margins, and how
+  /// many pinned drawings Drawings shows before View all.
   int get _pinnedFit => DesktopPinnedRow.fit(width - 2 * 16, textScaler);
 
   List<Note> get _railOrder {
@@ -1712,9 +1742,10 @@ extension on Sidebar {
       return RevealAtTop(id: id, child: heading);
     }
 
-    // A desktop's pinned cards are the list's own, with its hover and its
-    // open-elsewhere ring; a phone's are its sideways cards. A day picked
-    // never scrolls to one, which sits under Pinned rather than its day.
+    // A phone's pinned cards: on its side the desktop list's own, with its
+    // hover and its open-elsewhere ring, and upright its sideways cards. A
+    // day picked never scrolls to one, which sits under Pinned rather than
+    // its day.
     Widget pinnedCard(Note note) => _row(
       note,
       shared: sharing != null && note.isShared,
@@ -2011,11 +2042,15 @@ extension on Sidebar {
               notes,
             );
             if (over) {
+              // On the rows' text edge, as the list's other headings are.
               rows.add(
-                (_) => padded(Align(alignment: .centerLeft, child: date)),
+                (_) => Padding(
+                  padding: EdgeInsets.only(left: axis, right: end),
+                  child: Align(alignment: .centerLeft, child: date),
+                ),
               );
               if (date is RevealAtTop) revealAt = rows.length - 1;
-              gap(4);
+              gap(6);
             }
             section(
               notes,
@@ -2086,6 +2121,7 @@ extension on Sidebar {
                         : _recapKey(period)}',
                   ),
                   row: row,
+                  start: over ? NoteListRowFace.textStart : 4,
                   icon: period == null
                       ? null
                       : _recapIcon(timeline, period, state, ground),
@@ -2234,7 +2270,8 @@ extension on Sidebar {
         );
       }
     } else if (pinnedOnly) {
-      // The Pinned page, under its own title: every pinned note as a row.
+      // Every pinned note as a row: under Pinned and All notes on a desktop,
+      // and on the Pinned page from View all.
       section(groups.pinned);
     } else if (phone) {
       // Home's Pinned, the one list with View all: up to five cards in a
@@ -2323,6 +2360,10 @@ extension on Sidebar {
         }
       }
     } else {
+      // A phone on its side keeps Home's pinned notes in a row of cards over
+      // the rest, and Drawings its pinned drawings, each with View all for
+      // more than fit. Elsewhere a pinned note sits among the rest, and the
+      // pin beside the filter shows the pinned ones alone.
       if (pinned.isNotEmpty) {
         heading(
           NotesListHeading(
@@ -2366,21 +2407,6 @@ extension on Sidebar {
         } else {
           section(pinned);
         }
-      } else if (_pinnedNoneHere(groups)) {
-        rows.add(
-          (_) => Padding(
-            key: const ValueKey('sidebar-pinned-empty'),
-            padding: EdgeInsets.fromLTRB(margin + 2, 4, end, 12),
-            child: Text(
-              'No pinned notes here',
-              style: TextStyle(
-                fontSize: AppTypeScale.small,
-                height: 16 / AppTypeScale.small,
-                color: palette.textTertiary,
-              ),
-            ),
-          ),
-        );
       }
       if (pickedLater case (:final day, :final notes) when notes.isNotEmpty) {
         heading(
@@ -2454,12 +2480,12 @@ extension on Sidebar {
 
   double get _listTop => phone ? 4 : 3;
 
-  /// The list of [rows]. A desktop's opens again at its top, under Pinned,
-  /// as the pin beside the filter shows or puts away the pinned row; a pin
-  /// or an unpin on its own keeps the list's place.
+  /// The list of [rows]. A desktop's opens again at its top as the pin
+  /// beside the filter swaps it for the pinned notes and back; a pin or an
+  /// unpin on its own keeps the list's place.
   Widget _list(List<WidgetBuilder> rows, {int? revealAt, List<_Held>? held}) {
     final list = ListView.builder(
-      key: ValueKey(_pinnedRow && pinnedShown),
+      key: ValueKey(_pinnedFilter && pinnedOnly),
       physics: phone ? const AlwaysScrollableScrollPhysics() : null,
       // A phone's list clears the floating bar and its +.
       padding: EdgeInsets.only(top: _listTop, bottom: phone ? 120 : 40),
@@ -2992,8 +3018,9 @@ class SidebarWindowBar extends StatelessWidget {
 
   final String title;
 
-  /// Set on the Pinned list from View all: an arrow before the title goes
-  /// back to Home, as Esc does, and the count shows in a [CountBadge].
+  /// Set on the Pinned list from View all, in Drawings and on a phone on its
+  /// side: an arrow before the title goes back, as Esc does, and the count
+  /// shows in a [CountBadge].
   final VoidCallback? onBack;
 
   /// Said after the count in the title's tooltip, as Tasks says "10 tasks
@@ -4177,6 +4204,7 @@ class NoteRow extends StatefulWidget {
     this.onTogglePin,
     this.archiveShortcut,
     this.pinned = false,
+    this.pinMark = false,
     this.shared = false,
     this.collaborators = const [],
     this.shareGroup,
@@ -4294,6 +4322,10 @@ class NoteRow extends StatefulWidget {
   final ShortcutBinding? archiveShortcut;
 
   final bool pinned;
+
+  /// Whether a desktop's row or card carries the pin, where the list shows
+  /// its pinned notes among the rest.
+  final bool pinMark;
 
   /// Whether the list is picking notes rather than opening them. Every row
   /// shows a box instead of its actions, and a tap ticks it.
@@ -4644,6 +4676,7 @@ class _NoteRowState extends State<NoteRow> {
         hovering: lit,
         ringed: ringed,
         locked: widget.locked,
+        pinned: widget.pinMark,
         viewOnly: widget.viewOnly,
         small: true,
         picking: picking,
@@ -4709,6 +4742,7 @@ class _NoteRowState extends State<NoteRow> {
         ringed: ringed,
         locked: widget.locked,
         shared: widget.shared,
+        pinned: !touch && widget.pinMark,
         picking: picking,
         changedElsewhere: !touch && widget.changedElsewhere,
       ),
@@ -5465,9 +5499,9 @@ class _CardEdge extends CustomPainter {
       old.last != last;
 }
 
-/// Home's pinned notes on a desktop: one row of cards, as many as fit the
-/// list's width ([fit]), never a second row and never a sideways scroll. The
-/// heading's View all opens the rest. Each card is the phone's pinned card,
+/// Home's pinned notes on a phone on its side, which has the desktop layout:
+/// one row of cards, as many as fit the list's width ([fit]), never a second
+/// row and never a sideways scroll. The heading's View all opens the rest. Each card is the phone's pinned card,
 /// so it opens, takes the right-click menu and unpins as a row does.
 class DesktopPinnedRow extends StatelessWidget {
   const DesktopPinnedRow({

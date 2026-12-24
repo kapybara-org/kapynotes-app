@@ -343,6 +343,87 @@ void main() {
     expect(replays, 1);
   });
 
+  testWidgets('Rate Kapy Notes opens the App Store where a review is '
+      'written, or its page on the web', (tester) async {
+    final store = _Store();
+    final updates = fakeStoreUpdates(
+      store,
+      releases: aboutReleases(),
+      answer: () async => const StoreOffer(version: '1.35.4'),
+    );
+    var replays = 0;
+    await _pump(
+      tester,
+      TargetPlatform.iOS,
+      store,
+      updates,
+      onReplayIntro: () => replays++,
+    );
+    await _tap(tester, _about);
+    final rate = find.byKey(const ValueKey('rate-app'));
+    expect(
+      find.descendant(of: rate, matching: find.text('Rate Kapy Notes')),
+      findsOneWidget,
+    );
+    // Under the versions, and over Replay intro.
+    expect(
+      tester.getTopLeft(rate).dy,
+      greaterThan(tester.getTopLeft(_earlier).dy),
+    );
+    expect(
+      tester.getTopLeft(rate).dy,
+      lessThan(
+        tester.getTopLeft(find.byKey(const ValueKey('replay-intro'))).dy,
+      ),
+    );
+
+    // A link to the store, and never the store's own request.
+    final asked = <String>[];
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(StoreUpdates.channel, (call) async {
+      asked.add(call.method);
+      return null;
+    });
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(StoreUpdates.channel, null),
+    );
+    var opens = (String url) => url.startsWith('https:');
+    final launched = _launches((url) => opens(url));
+    await _tap(tester, rate);
+    expect(launched, [
+      'itms-apps://apps.apple.com/app/id6807810082?action=write-review',
+      'https://apps.apple.com/app/id6807810082?action=write-review',
+    ]);
+    expect(asked, isEmpty);
+    expect(find.text('Could not open the App Store'), findsNothing);
+
+    opens = (_) => false;
+    launched.clear();
+    await tester.tap(rate);
+    await tester.pump();
+    await tester.pump();
+    expect(launched, hasLength(2));
+    expect(find.text('Could not open the App Store'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 10));
+    await tester.pumpAndSettle();
+    expect(replays, 0);
+  });
+
+  testWidgets('on Android, Rate Kapy Notes opens Google Play', (tester) async {
+    final store = _Store();
+    final updates = fakeStoreUpdates(
+      store,
+      releases: aboutReleases(),
+      answer: () async => const StoreOffer(version: '1.35.4'),
+    );
+    await _pump(tester, TargetPlatform.android, store, updates);
+    await _tap(tester, _about);
+    final launched = _launches((_) => true);
+    await _tap(tester, find.text('Rate Kapy Notes'));
+    expect(launched, ['market://details?id=com.kapybara.kapynotes']);
+  });
+
   testWidgets('the latest version says so, and Earlier versions opens every '
       'change', (tester) async {
     final store = _Store();

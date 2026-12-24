@@ -1,16 +1,19 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/theme.dart';
+import 'package:kapy_notes/data/layout_prefs.dart';
 import 'package:kapy_notes/data/notes_store.dart';
 import 'package:kapy_notes/sync/account.dart';
 import 'package:kapy_notes/sync/auth_api.dart';
 import 'package:kapy_notes/ui/account/password_row.dart';
 import 'package:kapy_notes/ui/account/sign_in_ways.dart';
 import 'package:kapy_notes/ui/account/sync_pane.dart';
+import 'package:kapy_notes/ui/onboarding/onboarding_flow.dart';
 import 'package:kapy_notes/ui/settings_rows.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../ai/ai_fakes.dart' show MemoryStore;
+import '../link/fake_link_flows.dart';
 import '../support/onboarding_account.dart';
 import '../test_fonts.dart';
 import 'fake_server.dart';
@@ -145,6 +148,41 @@ void main() {
       await expectLater(
         find.byKey(const ValueKey('shot')),
         matchesGoldenFile('goldens/ways_to_sign_in_$theme.png'),
+      );
+    }, variant: mac);
+  }
+
+  for (final dark in [false, true]) {
+    final theme = dark ? 'dark' : 'light';
+    testWidgets('first-run sign-in page on a Mac golden $theme', (
+      tester,
+    ) async {
+      final signedOut = await account(tester);
+      signedOut.links = FakeLinkFlows();
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      tester.view
+        ..physicalSize = const Size(1100, 700)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        MaterialApp(
+          debugShowCheckedModeBanner: false,
+          theme: dark ? KapyTheme.dark() : KapyTheme.light(),
+          home: OnboardingFlow(
+            prefs: LayoutPrefs(MemoryStore())..load(),
+            account: signedOut,
+            onImport: (_) async => false,
+            onFinish: () {},
+          ),
+        ),
+      );
+      await settle(tester);
+      await tester.tap(find.byKey(const ValueKey('onboarding-sign-in')));
+      await settle(tester);
+      await expectLater(
+        find.byKey(const ValueKey('onboarding-window')),
+        matchesGoldenFile('goldens/sign_in_mac_onboarding_$theme.png'),
       );
     }, variant: mac);
   }

@@ -15,20 +15,22 @@ import '../sync/fake_server.dart';
 
 /// A device with no session that Pro can be bought on: on the web from a
 /// desktop, or in the store when [purchases] supports it. With [signInFlows],
-/// Google and Apple as [auth] says the server takes them.
+/// Google and Apple as [auth] says the server takes them. A [server] shared
+/// with another device holds what that device set up.
 Account signedOutAccount(
   LocalStore store,
   NotesStore notes, {
   FakePurchaseStore? purchases,
   FakeAuth? auth,
   SignInFlows? signInFlows,
+  FakeServer? server,
 }) {
-  final server = FakeServer();
+  server ??= FakeServer();
   final state = SyncState(store);
   final account = _OnceAccount(
     auth: auth ?? FakeAuth(),
     signInFlows: signInFlows,
-    syncApi: (_) => FakeApi(server, device: 'device-1', userId: 'user-1'),
+    syncApi: (_) => FakeApi(server!, device: 'device-1', userId: 'user-1'),
     keys: KeyStore(InMemorySecureStore()),
     notes: notes,
     state: state,

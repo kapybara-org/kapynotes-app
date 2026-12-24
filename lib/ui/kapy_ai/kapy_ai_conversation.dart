@@ -21,6 +21,7 @@ import '../kapy_cursor_peek.dart';
 import '../../recaps/recap_period.dart';
 import '../mobile_data_sheet.dart';
 import '../settings_rows.dart' show SettingsPie;
+import '../store_rating_scope.dart';
 import 'kapy_ai_attach.dart' show KapyAttachedChip;
 import 'kapy_ai_change.dart';
 import 'kapy_ai_markdown.dart';
@@ -1994,7 +1995,7 @@ class KapyAiNotice extends StatelessWidget {
       ),
       _ => null,
     };
-    final card = DecoratedBox(
+    final Widget notice = DecoratedBox(
       key: const ValueKey('kapy-ai-notice'),
       decoration: BoxDecoration(
         color: palette.editorBackground,
@@ -2054,6 +2055,13 @@ class KapyAiNotice extends StatelessWidget {
         ),
       ),
     );
+    final card = switch (pending) {
+      KapyCloudLocked() ||
+      KapyUnreachable() ||
+      KapyAccountError() ||
+      KapyFailed() => HoldsRatingBack(child: notice),
+      _ => notice,
+    };
     if (lead == null) return card;
     final (line, connect) = lead;
     return Column(

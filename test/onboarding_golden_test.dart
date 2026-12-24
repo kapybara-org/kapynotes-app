@@ -17,7 +17,7 @@ void main() {
 
   const steps = [
     'welcome',
-    'account',
+    'sign_in',
     'appearance',
     'import',
     'kapy_ai',
@@ -76,8 +76,8 @@ void main() {
             ),
             kapyAi: FakeKapyAi(),
           );
-          // Sign in leads to the account step; Get started goes on past it.
-          if (step == 'account') {
+          // Sign in leads to the sign-in page; Get started goes on past it.
+          if (step == 'sign_in') {
             await tester.tap(find.byKey(const ValueKey('onboarding-sign-in')));
             await tester.pumpAndSettle();
           }

@@ -4,6 +4,7 @@ import '../core/platform.dart';
 import '../core/theme.dart';
 import '../data/note_attachment.dart';
 import 'sharing_sheet.dart';
+import 'store_rating_scope.dart';
 
 /// Says once that something just added can't sync, because the account has
 /// reached its storage limit, and that it stays in the note meanwhile. A sheet
@@ -13,6 +14,7 @@ Future<bool> showStorageFullSheet(
   BuildContext context,
   NoteAttachmentRef refused,
 ) async {
+  StoreRatingScope.maybeOf(context)?.holdBack();
   final kind = switch (refused) {
     NoteVideoRef() => 'video',
     NoteImageRef() => 'photo',

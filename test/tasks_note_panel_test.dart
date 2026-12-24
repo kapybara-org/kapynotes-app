@@ -11,6 +11,7 @@ import 'package:kapy_notes/data/task_library.dart';
 import 'package:kapy_notes/sync/doc_store.dart';
 import 'package:kapy_notes/ui/editor/note_editor.dart';
 import 'package:kapy_notes/ui/editor/note_field.dart';
+import 'package:kapy_notes/ui/tasks/task_details_sheet.dart';
 import 'package:kapy_notes/ui/tasks/tasks_screen.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -204,9 +205,8 @@ void main() {
       expect(restarted.taskNoteShown, isTrue);
     }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
 
-    testWidgets("a task's note mark in Today opens its note at the task", (
-      tester,
-    ) async {
+    testWidgets("a click on a task's note name opens the task, and Show note "
+        'in its menu opens the note at the task', (tester) async {
       await pumpTasks(tester);
       final words = inRow([
         'Send the quote',
@@ -215,9 +215,17 @@ void main() {
         'Pack the adapters',
       ]);
       final note = _deck.contains(words) ? deck : trip;
-      await tester.tap(
-        find.descendant(of: rowOf(words), matching: find.text(note.title)),
+      final name = find.descendant(
+        of: rowOf(words),
+        matching: find.text(note.title),
       );
+      await tester.tap(name);
+      await tester.pumpAndSettle();
+      expect(panelNote(tester), isNull);
+      expect(find.byType(TaskDetailsSheet), findsOneWidget);
+      await tester.tap(name, buttons: kSecondaryMouseButton);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('task-menu-Show note')));
       await tester.pumpAndSettle();
       expect(panelNote(tester), note.id);
       await tester.pump(const Duration(seconds: 5));
@@ -259,7 +267,7 @@ void main() {
         'Show note',
         'Open in Notes',
         'Do now',
-        'Add to Up next',
+        'Pick',
         'Move to the end',
         'Mark done',
         'Edit',
@@ -526,7 +534,7 @@ void main() {
       expect(title, findsOneWidget);
     }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 
-    testWidgets("a task's note name opens the note at the task", (
+    testWidgets("Open note in a task's menu opens the note at the task", (
       tester,
     ) async {
       await pumpPhone(tester);
@@ -538,9 +546,11 @@ void main() {
       ]);
       final note = _deck.contains(words) ? deck : trip;
       final body = note == deck ? _deck : _trip;
-      await tester.tap(
+      await tester.longPress(
         find.descendant(of: phoneRowOf(words), matching: find.text(note.title)),
       );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('task-menu-Open note')));
       await tester.pumpAndSettle();
       expect(shownNote(tester), note.id);
       expect(prefs.caretIn(note.id), body.indexOf(words) + words.length);

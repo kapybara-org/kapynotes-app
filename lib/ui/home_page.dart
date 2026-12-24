@@ -419,7 +419,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// How far back that list reaches, kept the same way.
   NotesWhen _when = NotesWhen.anyTime;
 
-  /// Whether that list shows every pinned note, after View all.
+  /// Whether that list shows only the pinned notes: a desktop's from the pin
+  /// beside the filter, a phone's and Drawings' from View all. Every launch
+  /// starts on all of them, as the list's other filters do.
   bool _pinnedOnly = false;
 
   /// Whether a phone's filter row is showing. It starts put away, so the list
@@ -568,6 +570,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     widget.engines,
   ]);
 
+  /// Whether the window was kept on top when last looked, and whether the
+  /// change under way is one Settings' switch or More's line makes, which
+  /// say what they do as they are chosen: see [_onTopChanged].
+  late bool _onTopWas;
+  bool _onTopQuiet = false;
+
   /// "Saving…" and "Saved" as the person writes, for the page's bar.
   late final SaveStatus _saveStatus = SaveStatus(widget.notes.writes);
 
@@ -691,8 +699,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     _phoneDayPage = _selectedId == null;
     // Opens on the tab that lists the note it opens on.
     _showTabOf(_selectedId);
-    _pinnedSeen = widget.notes.pinnedNoteIds;
     widget.notes.addListener(_onNotesChanged);
+    _onTopWas = widget.prefs.alwaysOnTop;
+    widget.prefs.addListener(_onTopChanged);
     widget.tags?.addListener(_onTopicsChanged);
     widget.folders?.addListener(_onTopicsChanged);
     if (widget.folders case final folders?) {
@@ -752,6 +761,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     if (_statusBarHidden) unawaited(StatusBar.setHidden(false));
     WidgetsBinding.instance.removeObserver(this);
     widget.notes.removeListener(_onNotesChanged);
+    widget.prefs.removeListener(_onTopChanged);
     widget.folders?.removeListener(_onFoldersChanged);
     widget.tags?.removeListener(_onTopicsChanged);
     widget.folders?.removeListener(_onTopicsChanged);
@@ -1870,15 +1880,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     if (mounted) setState(() {});
   }
 
-  /// The pinned notes as of the last change, to tell a new pin from the rest.
-  Set<String> _pinnedSeen = const {};
-
   void _onNotesChanged() {
-    // A pin, from a row, the menu or Kapy AI, opens the Pinned row once so
-    // the person sees where the note went.
-    final pins = widget.notes.pinnedNoteIds;
-    if (!pins.every(_pinnedSeen.contains)) widget.prefs.pinnedShown = true;
-    _pinnedSeen = pins;
+    // A desktop's Pinned with no pinned note left in its list, as after the
+    // last is unpinned, goes back to All notes, so a later pin opens nothing.
+    if (_pinnedOnly && !_pinnedApart && !_pinnedListed) _pinnedOnly = false;
     if (widget.days case final days?) {
       for (final id in days.unwrittenIds.toList()) {
         final note = widget.notes.byId(id);
@@ -2668,6 +2673,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           tags: widget.tags,
           days: widget.days,
           account: widget.account,
+          signIn: _signInForPro,
         ),
       ),
     );
@@ -2688,6 +2694,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         days: widget.days,
         account: widget.account,
         dropped: dropped,
+        signIn: _signInForPro,
         onShowFolder: (folderId) {
           if (!mounted) return;
           Navigator.of(context).popUntil((route) => route.isFirst);
@@ -2749,12 +2756,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     }
     final today = dayShown(widget.notes.now(), widget.prefs.displayTime);
     if (!waitsForLaterDay(day, today)) return null;
-    final pinned = widget.notes.pinnedNoteIds;
     return (
       day: day,
       notes: [
         for (final note in _visibleNotes)
-          if (!pinned.contains(note.id) && _ownDayOf(note) == day) note,
+          if (!_apart(note) && _ownDayOf(note) == day) note,
       ],
     );
   }
@@ -2769,7 +2775,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   DateTime? _pickedDay;
 
   /// The note a desktop's list opens its folded month and year for: one
-  /// opened from search, a link, a task or a pinned card. A note opened
+  /// opened from search, a link, a task or Pinned. A note opened
   /// any other way leaves them folded, the card holding its day outlined.
   String? _listReveal;
 
@@ -2783,6 +2789,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   void _pickDay(DateTime day, List<Note> notes) {
     if (day == _shownDate && _dayHasTabs) return;
     setState(() {
+      _leavePinned();
       _pickedDay = day;
       _pickedDayReveal = notes.firstOrNull?.id;
     });
@@ -2796,6 +2803,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 
   /// Whether the day shown has tabs of its own, besides the pinned ones.
   bool get _dayHasTabs => _workspace.tabs.any((tab) => !tab.pinned);
+
+  /// Takes a desktop's list from Pinned back to All notes, to show what
+  /// Pinned leaves out: a note just made, or a day picked.
+  void _leavePinned() {
+    if (!_pinnedApart) _pinnedOnly = false;
+  }
 
   /// Why a note can't be given a day, once 20,000 notes have one.
   static const _dayCap =
@@ -2811,6 +2824,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     }
     final folderId = _folderInFront;
     _keepTypingForMade();
+    _leavePinned();
     _changeTabs(_workspace.openNoteIds, () {
       final note = widget.notes.create(
         body: Note.blankBody,
@@ -3009,6 +3023,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       // A new note is the person's own, so it is listed where they can see
       // it being written.
       _sidebarTab = SidebarTab.mine;
+      _leavePinned();
       _setDrawingsOnly(drawing);
       // And it is written on the page, so a list open over the page goes.
       _listOverlaid = false;
@@ -4063,7 +4078,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       canBuy: billing?.canPurchase ?? false,
     );
     if (!mounted || !wantsPro || billing == null) return;
-    unawaited(showProSheet(context, billing: billing));
+    unawaited(showProSheet(context, billing: billing, signIn: _signInForPro));
   }
 
   final DateTime _openedAt = DateTime.now();
@@ -4256,6 +4271,26 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// More rather than leaving it promising a key that does nothing.
   String? get _pinShortcut =>
       widget.shortcuts.hintFor(ShortcutAction.toggleAlwaysOnTop)?.keycapLabel;
+
+  /// Says so when the window starts staying on top of other apps by its keys
+  /// or an assistant, or any way but Settings and More, which otherwise
+  /// leave nothing but the rail's mark to show it.
+  void _onTopChanged() {
+    final on = widget.prefs.alwaysOnTop;
+    if (on == _onTopWas) return;
+    _onTopWas = on;
+    if (!on) return Toast.withdraw(_stopKeepingOnTop);
+    if (_onTopQuiet || _pinToggle == null || !mounted) return;
+    Toast.show(
+      context,
+      'This window now stays on top of other apps',
+      icon: KapyIcons.layersRounded,
+      action: 'Undo',
+      onAction: _stopKeepingOnTop,
+    );
+  }
+
+  void _stopKeepingOnTop() => widget.prefs.alwaysOnTop = false;
 
   /// Keep on top as More offers it on the note's page and a folder's.
   KapyMenuAction? get _onTopAction => _pinToggle == null
@@ -4795,7 +4830,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       : () => _showSettings(section: SettingsSection.account);
 
   VoidCallback? get _kapyUpgrade => switch (widget.account?.billing) {
-    final billing? => () => unawaited(showProSheet(context, billing: billing)),
+    final billing? => () => unawaited(
+      showProSheet(context, billing: billing, signIn: _signInForPro),
+    ),
     null => null,
   };
 
@@ -4858,21 +4895,38 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     SharingStart? sharing,
   }) {
     if (_settingsOpen) return;
-    if (AppPlatform.isMobile) {
-      FocusManager.instance.primaryFocus?.unfocus();
-      setState(() => _settingsOpen = true);
-    }
     unawaited(_openSettings(section, notice, reveal, sharing, page));
   }
+
+  /// Settings › Account for the Pro sheet's sign-in, resolving once it is
+  /// closed: by the person, or by itself once they are signed in. Opens over
+  /// a settings already open beneath an Import, which is where that sheet
+  /// can be.
+  Future<void> _signInForPro() => _openSettings(
+    SettingsSection.account,
+    null,
+    null,
+    null,
+    null,
+    closesOnceSignedIn: true,
+  );
 
   Future<void> _openSettings(
     SettingsSection? section,
     String? notice,
     String? reveal,
     SharingStart? sharing,
-    String? page,
-  ) async {
+    String? page, {
+    bool closesOnceSignedIn = false,
+  }) async {
+    final nested = _settingsOpen;
+    if (AppPlatform.isMobile && !nested) {
+      FocusManager.instance.primaryFocus?.unfocus();
+      setState(() => _settingsOpen = true);
+    }
     var replayIntro = false;
+    final quiet = _onTopQuiet;
+    _onTopQuiet = true;
     try {
       await showSettings(
         context,
@@ -4904,9 +4958,13 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         onOpenNote: _select,
         onImportNotes: _importNotes,
         onReplayIntro: () => replayIntro = true,
+        closesOnceSignedIn: closesOnceSignedIn,
       );
     } finally {
-      if (mounted && _settingsOpen) setState(() => _settingsOpen = false);
+      _onTopQuiet = quiet;
+      if (!nested && mounted && _settingsOpen) {
+        setState(() => _settingsOpen = false);
+      }
     }
     if (replayIntro && mounted) _replayIntro();
   }
@@ -5750,6 +5808,13 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                     extent: PageToolbar.buttonExtent,
                     pageBar: true,
                   );
+            // Pinned from View all, in Drawings and on a phone on its side,
+            // is a list of its own under its own title; the pin's Pinned
+            // keeps the list's title over its bar.
+            final pinFilter = !phoneWindow(context);
+            final pinnedPage =
+                _showingPinnedOnly &&
+                (space == LibrarySpace.drawings || !pinFilter);
             Sidebar sidebar(double width) => Sidebar(
               width: width,
               textScaler: MediaQuery.textScalerOf(context),
@@ -5873,17 +5938,14 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
               pinnedOnly: _showingPinnedOnly,
               onPinnedOnlyChanged: (value) =>
                   setState(() => _pinnedOnly = value),
-              pinnedShown: widget.prefs.pinnedShown,
-              onPinnedShownChanged: phoneWindow(context)
-                  ? null
-                  : (shown) => widget.prefs.pinnedShown = shown,
+              pinFilter: pinFilter,
               pinnedListed: _pinnedListed,
               windowBar: SidebarWindowBar(
-                title: _showingPinnedOnly ? 'Pinned' : _listTitle,
-                count: _showingPinnedOnly
+                title: pinnedPage ? 'Pinned' : _listTitle,
+                count: pinnedPage
                     ? _visibleNotes.length
                     : _matchingCount(phone: false),
-                onBack: _showingPinnedOnly
+                onBack: pinnedPage
                     ? () => setState(() => _pinnedOnly = false)
                     : null,
                 noun: createNoun,
@@ -5920,6 +5982,13 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                   billing: widget.account?.billing,
                   syncStatus: widget.account?.syncStatus,
                   signedOut: _signedOutWords,
+                  onStopKeepingOnTop:
+                      _pinToggle != null && widget.prefs.alwaysOnTop
+                      ? _stopKeepingOnTop
+                      : null,
+                  onTopShortcut: widget.shortcuts.hintFor(
+                    ShortcutAction.toggleAlwaysOnTop,
+                  ),
                 ),
                 Expanded(
                   child: SplitView(
@@ -6497,7 +6566,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       case 'split':
         _splitEditor();
       case 'on-top':
+        _onTopQuiet = true;
         _pinToggle?.call();
+        _onTopQuiet = false;
     }
     if (_folderInFront case final folderId?) {
       if (widget.folders!.tree.byId(folderId) case final folder?) {
@@ -6729,6 +6800,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         onStep: _stepTasks,
         child: TasksScreen(
           key: _tasksPage,
+          prefs: widget.prefs,
           controller: tasks,
           filter: filter,
           addFocus: _taskAddFocus,
@@ -7672,6 +7744,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                 child: TasksScreen(
                   key: _tasksPage,
                   phone: true,
+                  prefs: widget.prefs,
                   scrollController: _tasksScroll,
                   controller: tasks,
                   filter: _taskFilter,
@@ -7775,17 +7848,15 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       : null;
 
   /// [notes] as a list by day shows them, and so as the count over it
-  /// counts them: a note for a later day stays off until its day, though a
-  /// pinned one stays with Pinned. Archived and Hidden Notes list them all.
+  /// counts them: a note for a later day stays off until its day, though on
+  /// a phone a pinned one stays with Pinned. Archived and Hidden Notes list
+  /// them all.
   List<Note> _listedByDay(List<Note> notes) {
     if (_specialMode || widget.days == null) return notes;
     final today = dayShown(widget.notes.now(), widget.prefs.displayTime);
-    final pinned = widget.notes.pinnedNoteIds;
     return [
       for (final note in notes)
-        if (pinned.contains(note.id) ||
-            !waitsForLaterDay(_ownDayOf(note), today))
-          note,
+        if (_apart(note) || !waitsForLaterDay(_ownDayOf(note), today)) note,
     ];
   }
 
@@ -8426,31 +8497,38 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         return started != 0 ? started : a.id.compareTo(b.id);
       });
 
+  /// Whether the list keeps pinned notes apart from their days: a phone's,
+  /// either way up, under its Pinned cards, and Drawings under its Pinned. A
+  /// desktop's notes list, and a tablet's, has each in its day.
+  bool get _pinnedApart => _onPhone || _drawingsOnly;
+
+  /// Whether [note] is pinned and so, on a phone, under Pinned rather than
+  /// its day.
+  bool _apart(Note note) =>
+      _pinnedApart && widget.notes.pinnedNoteIds.contains(note.id);
+
   /// The notes the list shows under their days, which the week's dots count
-  /// and a day's pick opens: a pinned note sits under Pinned instead.
-  List<Note> get _listedOnDays {
-    final pinned = widget.notes.pinnedNoteIds;
-    return [
-      for (final note in _filtered(widget.notes.search(''), anyTime: true))
-        if (!pinned.contains(note.id)) note,
-    ];
-  }
+  /// and a day's pick opens: on a phone a pinned note sits under Pinned
+  /// instead.
+  List<Note> get _listedOnDays => [
+    for (final note in _filtered(widget.notes.search(''), anyTime: true))
+      if (!_apart(note)) note,
+  ];
 
   /// The notes the list shows under [day], earliest started first.
   List<Note> _listedOn(DateTime day) => [
     for (final note in _notesOn(day))
-      if (!widget.notes.pinnedNoteIds.contains(note.id)) note,
+      if (!_apart(note)) note,
   ];
 
   /// Where the list shows [note] when that isn't under the day on screen,
-  /// as its tab names it beside its title: "Pinned" for a pinned note, which
-  /// the list keeps under Pinned, or the day it sits on ("Fri 4"). Null for
-  /// one of the day's own notes, and for a tab pinned to every day.
+  /// as its tab names it beside its title: on a phone "Pinned" for a pinned
+  /// note, which the list keeps under Pinned, or the day it sits on ("Fri
+  /// 4"). Null for one of the day's own notes, and for a tab pinned to every
+  /// day.
   String? _listedUnder(Note note, {required bool pinned}) {
     if (pinned || !_noteDays) return null;
-    if (widget.notes.pinnedNoteIds.contains(note.id)) {
-      return NoteTab.pinnedPlace;
-    }
+    if (_apart(note)) return NoteTab.pinnedPlace;
     final day = _dayOfNote(note);
     return day == _shownDate
         ? null
@@ -8562,6 +8640,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                   Expanded(
                     child: TasksScreen(
                       phone: true,
+                      prefs: widget.prefs,
                       sheet: true,
                       scrollController: scroll,
                       controller: tasks,
