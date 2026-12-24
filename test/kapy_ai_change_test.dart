@@ -301,7 +301,7 @@ void main() {
     );
     expect(
       find.text(
-        'Task: Call Rahul Sharma · 7 Dec 2027, 9:00 · Remind me',
+        'Task: Call Rahul Sharma · 7 Dec 2027, 9:00 · with a reminder',
         findRichText: true,
       ),
       findsOneWidget,
@@ -352,7 +352,10 @@ void main() {
           when: AskWhen(DateTime(2026, 12, 24), minute: 540),
         ),
       ),
-      ['Kapy AI couldn’t set the task’s time. Open the task to set it.'],
+      [
+        'Kapy AI couldn’t set the task’s time, 24 Dec 2026, 9:00. Open the '
+            'task to set it.',
+      ],
     );
     expect(
       KapyAiChange.taskLines(

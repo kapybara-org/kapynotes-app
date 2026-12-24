@@ -594,6 +594,35 @@ void main() {
       expect(entryIn(made.note.id).repeat.v, isNull);
     });
 
+    test('today with no time is the next whole hour once 9:00 has gone, '
+        'never a time already past', () async {
+      final made = await timed(
+        card(when: {'words': 'today', 'date': null, 'time': null}),
+        question: 'Remind me to call him today',
+      );
+      expect(
+        entryIn(made.note.id).time.v,
+        TaskTime(DateTime(2026, 12, 23), 15 * 60, alert: true),
+      );
+      expect(made.task!.when!.minute, 15 * 60);
+      expect(
+        taskNoteMinute(DateTime(2026, 12, 23), DateTime(2026, 12, 23, 8, 59)),
+        540,
+      );
+      expect(
+        taskNoteMinute(DateTime(2026, 12, 23), DateTime(2026, 12, 23, 9)),
+        600,
+      );
+      expect(
+        taskNoteMinute(DateTime(2026, 12, 23), DateTime(2026, 12, 23, 23, 10)),
+        23 * 60 + 59,
+      );
+      expect(
+        taskNoteMinute(DateTime(2026, 12, 24), DateTime(2026, 12, 23, 23, 10)),
+        540,
+      );
+    });
+
     test('a time said is the task’s time', () async {
       final made = await timed(
         card(when: {'words': 'tomorrow at 5', 'date': null, 'time': null}),

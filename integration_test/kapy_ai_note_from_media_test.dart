@@ -206,7 +206,7 @@ void main() {
     expect(taskRow, findsOneWidget);
     expect(
       find.text(
-        'Task: Call Rahul Sharma · ${act.task!.when!.label} · Remind me',
+        'Task: Call Rahul Sharma · ${act.task!.when!.label} · with a reminder',
         findRichText: true,
       ),
       findsOneWidget,

@@ -32,8 +32,19 @@ const String taskNoteAbout =
 typedef TimeTask =
     Future<bool> Function(String noteId, String words, TaskTime time);
 
-/// The minute a task gets when the person named a day and no time: 9:00.
+/// The minute a task gets when the person named a day and no time: 9:00,
+/// or for today once 9:00 has gone, the next whole hour.
 const int taskNoteMorning = 9 * 60;
+
+/// The minute a task on [day] gets with no time said, asked at [now]: never
+/// one that has already gone today.
+int taskNoteMinute(DateTime day, DateTime now) {
+  final today =
+      day.year == now.year && day.month == now.month && day.day == now.day;
+  final minute = now.hour * 60 + now.minute;
+  if (!today || minute < taskNoteMorning) return taskNoteMorning;
+  return now.hour == 23 ? 23 * 60 + 59 : (now.hour + 1) * 60;
+}
 
 /// The most details a note from [taskNoteAction] lists.
 const int taskNoteDetailsMax = 12;
@@ -248,7 +259,8 @@ final _box = RegExp(r'^([ \t]*)(?:[-*+] \[[ xX]\]|[☐☑]) ', multiLine: true);
 /// only list lines unless [question] asks for tasks. [now] is when the
 /// person asked; [markdownNote] whether new notes are written in Markdown,
 /// which decides the task's box. With [timeTask] the task gets its day as
-/// its time, at 9:00 when no time was said, with Remind me on; without it
+/// its time, at [taskNoteMinute] when no time was said, with Remind me on;
+/// without it
 /// the date goes in the task's words. Refused with a sentence the person
 /// can read.
 Future<TaskNoteMade> makeTaskNote(
@@ -274,7 +286,11 @@ Future<TaskNoteMade> makeTaskNote(
   final asked = read.when;
   final at = asked == null || timeTask == null || asked.minute != null
       ? asked
-      : AskWhen(asked.day, minute: taskNoteMorning, nextYear: asked.nextYear);
+      : AskWhen(
+          asked.day,
+          minute: taskNoteMinute(asked.day, now),
+          nextYear: asked.nextYear,
+        );
   final timed = at != null && timeTask != null;
   final title =
       _line(input['title'], taskNoteTitleMax) ??
