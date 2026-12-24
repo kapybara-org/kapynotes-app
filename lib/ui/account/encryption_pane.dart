@@ -91,7 +91,7 @@ String encryptionNote(Account account, {bool readsAnytime = false}) {
         '${readsAnytime ? readAnytimeException : ''}. The recovery key gets '
         'you back in if you forget it.',
     if (account.recoveryKeyUnsaved)
-      "Your new recovery key wasn't saved. Make another."
+      "Your recovery key wasn't saved. Make a new one."
     else if (missing)
       "You haven't set up a recovery key yet.",
     if (changes.passphrase case final change?)

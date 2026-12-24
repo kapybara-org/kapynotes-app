@@ -130,7 +130,9 @@ Future<Account> signedIn(WidgetTester tester, FakeAuth auth) async {
     await app.notes.load();
     await app.account.restore();
     await app.account.signIn(email: 'someone@example.com', password: 'x');
-    await app.account.createPassphrase('a good passphrase');
+    app.account.firstRecoveryKeySaved(
+      (await app.account.createPassphrase('a good passphrase'))!,
+    );
   });
   return app.account;
 }
@@ -748,7 +750,9 @@ void main() {
       await first.notes.load();
       await first.account.restore();
       await first.account.signIn(email: 'a@b.co', password: 'x');
-      await first.account.createPassphrase('a good passphrase');
+      first.account.firstRecoveryKeySaved(
+        (await first.account.createPassphrase('a good passphrase'))!,
+      );
       first.account.dispose();
 
       // A second device against the same server: bundle published, key absent.
@@ -810,7 +814,9 @@ void main() {
       await app.notes.load();
       await app.account.restore();
       await app.account.signIn(email: 'a@b.co', password: 'x');
-      await app.account.createPassphrase('a good passphrase');
+      app.account.firstRecoveryKeySaved(
+        (await app.account.createPassphrase('a good passphrase'))!,
+      );
     });
     await tester.pumpWidget(harness(app.account));
     await tester.pumpAndSettle();
@@ -860,7 +866,9 @@ void main() {
         await app.notes.load();
         await app.account.restore();
         await app.account.signIn(email: 'a@b.co', password: 'x');
-        await app.account.createPassphrase('a good passphrase');
+        app.account.firstRecoveryKeySaved(
+          (await app.account.createPassphrase('a good passphrase'))!,
+        );
       });
       final now = DateTime.now();
       app.server.deviceLists[app.account.user!.id] = [
@@ -1084,7 +1092,9 @@ void main() {
       await app.notes.load();
       await app.account.restore();
       await app.account.signIn(email: 'a@b.co', password: 'x');
-      await app.account.createPassphrase('a good passphrase');
+      app.account.firstRecoveryKeySaved(
+        (await app.account.createPassphrase('a good passphrase'))!,
+      );
       auth.sessionValid = false;
       app.server.failNext = const SyncAuthException('session rejected');
       await app.account.sync!.syncNow();
@@ -1106,7 +1116,9 @@ void main() {
       await app.notes.load();
       await app.account.restore();
       await app.account.signIn(email: 'a@b.co', password: 'x');
-      await app.account.createPassphrase('a good passphrase');
+      app.account.firstRecoveryKeySaved(
+        (await app.account.createPassphrase('a good passphrase'))!,
+      );
       app.notes.create(body: 'Mine');
       auth
         ..sessionValid = false
@@ -1241,7 +1253,9 @@ void main() {
           await app.notes.load();
           await app.account.restore();
           await app.account.signIn(email: 'someone@example.com', password: 'x');
-          await app.account.createPassphrase('a good passphrase');
+          app.account.firstRecoveryKeySaved(
+            (await app.account.createPassphrase('a good passphrase'))!,
+          );
         });
         await tester.pumpWidget(harness(app.account));
         await tester.pumpAndSettle();
