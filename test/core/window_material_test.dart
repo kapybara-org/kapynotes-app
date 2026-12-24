@@ -48,19 +48,20 @@ void main() {
     },
   );
 
-  test('on Windows, each change is sent once', () async {
-    on(TargetPlatform.windows);
-    await WindowMaterial.setTitleBar(Brightness.dark);
-    await WindowMaterial.setTitleBar(Brightness.dark);
-    await WindowMaterial.setTitleBar(Brightness.light);
-    expect(calls.map((c) => c.method), ['setTitleBar', 'setTitleBar']);
-    expect(calls.map((c) => (c.arguments as Map)['dark']), [true, false]);
-  });
+  for (final platform in [TargetPlatform.windows, TargetPlatform.linux]) {
+    test('on ${platform.name}, each change is sent once', () async {
+      on(platform);
+      await WindowMaterial.setTitleBar(Brightness.dark);
+      await WindowMaterial.setTitleBar(Brightness.dark);
+      await WindowMaterial.setTitleBar(Brightness.light);
+      expect(calls.map((c) => c.method), ['setTitleBar', 'setTitleBar']);
+      expect(calls.map((c) => (c.arguments as Map)['dark']), [true, false]);
+    });
+  }
 
   test('elsewhere the title bar is left alone', () async {
     for (final platform in [
       TargetPlatform.macOS,
-      TargetPlatform.linux,
       TargetPlatform.iOS,
       TargetPlatform.android,
     ]) {

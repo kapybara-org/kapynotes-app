@@ -4661,9 +4661,11 @@ void main() {
   });
 
   testWidgets(
-    "the Windows title bar wears the app's light or dark, not Windows'",
+    "the title bar wears the app's light or dark, not the desktop's",
     (tester) async {
-      AppPlatform.debugTargetPlatformOverride = TargetPlatform.windows;
+      // Windows' caption, and the GTK header bar the Linux runner adds under
+      // GNOME.
+      AppPlatform.debugTargetPlatformOverride = defaultTargetPlatform;
       addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
       tester.platformDispatcher.platformBrightnessTestValue = Brightness.light;
       addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
@@ -4673,7 +4675,7 @@ void main() {
       expect(prefs.appearance, AppearanceMode.dark);
       expect(titleBarsRequested, [
         true,
-      ], reason: 'Dark against a light Windows gets a dark title bar');
+      ], reason: 'Dark against a light desktop gets a dark title bar');
 
       prefs.appearance = AppearanceMode.light;
       await tester.pumpAndSettle();
@@ -4684,7 +4686,7 @@ void main() {
       expect(titleBarsRequested, [
         true,
         false,
-      ], reason: 'Auto on a light Windows is still light: nothing to resend');
+      ], reason: 'Auto on a light desktop is still light: nothing to resend');
 
       tester.platformDispatcher.platformBrightnessTestValue = Brightness.dark;
       await tester.pumpAndSettle();
@@ -4692,7 +4694,7 @@ void main() {
         true,
         false,
         true,
-      ], reason: 'Auto follows Windows as it turns dark');
+      ], reason: 'Auto follows the desktop as it turns dark');
 
       await tester.pump(const Duration(seconds: 1));
       expect(titleBarsRequested, [
@@ -4701,7 +4703,10 @@ void main() {
         true,
       ], reason: 'rebuilds that change nothing send nothing');
     },
-    variant: TargetPlatformVariant.only(TargetPlatform.windows),
+    variant: TargetPlatformVariant({
+      TargetPlatform.windows,
+      TargetPlatform.linux,
+    }),
   );
 
   testWidgets('transparency thins the whole window, and persists', (
@@ -6845,8 +6850,14 @@ void main() {
               .data,
           'No sound coming in',
         );
-        expect(find.byKey(const ValueKey('recording-elapsed')), findsOneWidget);
-        expect(find.text('0:05'), findsOneWidget);
+        // The timer's own text: a note's time in the list reads 0:05 too
+        // when the suite gets here five minutes past midnight.
+        expect(
+          tester
+              .widget<Text>(find.byKey(const ValueKey('recording-elapsed')))
+              .data,
+          '0:05',
+        );
 
         await sendShortcut(tester, shortcut);
         final told = find.text('Nothing saved: the microphone was silent');
