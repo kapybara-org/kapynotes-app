@@ -203,6 +203,7 @@ class PhoneCalendar private constructor(
             Instances.RDATE,
             Instances.ORIGINAL_ID,
             Instances.ORIGINAL_INSTANCE_TIME,
+            Instances.UID_2445,
         )
         val instances = mutableListOf<MutableMap<String, Any?>>()
         activity.contentResolver.query(
@@ -229,6 +230,7 @@ class PhoneCalendar private constructor(
                     "repeats" to (row.text(12) != null || row.text(13) != null),
                     "originalId" to row.text(14),
                     "originalBegin" to if (row.isNull(15)) null else row.getLong(15),
+                    "uid" to row.text(16),
                 )
             }
         }

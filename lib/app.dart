@@ -214,7 +214,7 @@ class KapyNotesApp extends StatefulWidget {
   /// platform's stream never completes, so a test that built one would hang.
   final DeepLinks? deepLinks;
 
-  /// The calendars, which the meeting-start reminder shares. Left out, as in
+  /// The calendars, which the meeting reminder shares. Left out, as in
   /// a test, the app makes its own, which reads nothing until something
   /// shows them.
   final CalendarSource? calendars;

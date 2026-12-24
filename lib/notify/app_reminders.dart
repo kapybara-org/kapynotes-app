@@ -27,36 +27,41 @@ ReminderScheduler appReminders({
   MeetingReminders? meetings,
   @visibleForTesting ReminderHost? host,
   @visibleForTesting LocalStore? store,
-}) => ReminderScheduler(
-  host: host ?? PluginReminderHost(),
-  store: store ?? LocalStore(fileName: remindersFileName),
-  ready: () async {
-    await notes.load();
-    await days.load();
-    // Every task time too, so none of them looks new on the next pass and
-    // asks for permission at launch.
-    await tasks?.load();
-    // The first read follows on its own, so slow calendars never hold up
-    // the notes' and tasks' reminders.
-    if (meetings != null) unawaited(meetings.start());
-  },
-  changes: Listenable.merge([notes, days, ?tasks, ?meetings]),
-  read: () {
-    final byId = <String, Note>{
-      for (final note in notes.allNotes) note.id: note,
-    };
-    final library = tasks != null && tasks.isLoaded ? tasks : null;
-    return [
-      ...readReminders(
-        noteTimes: days.times,
-        tasks: library?.index.entries ?? const [],
-        noteOf: (id) => byId[id],
-        docOf: (id) => library?.docs.get(id)?.doc,
-      ),
-      ...?meetings?.reminders,
-    ];
-  },
-);
+}) {
+  final system = host ?? PluginReminderHost();
+  return ReminderScheduler(
+    host: system,
+    store: store ?? LocalStore(fileName: remindersFileName),
+    ready: () async {
+      await notes.load();
+      await days.load();
+      // Every task time too, so none of them looks new on the next pass and
+      // asks for permission at launch.
+      await tasks?.load();
+      // The first read follows on its own, so slow calendars never hold up
+      // the notes' and tasks' reminders.
+      if (meetings != null) {
+        unawaited(meetings.start(heldBySystem: system.holdsSchedule));
+      }
+    },
+    changes: Listenable.merge([notes, days, ?tasks, ?meetings]),
+    read: () {
+      final byId = <String, Note>{
+        for (final note in notes.allNotes) note.id: note,
+      };
+      final library = tasks != null && tasks.isLoaded ? tasks : null;
+      return [
+        ...readReminders(
+          noteTimes: days.times,
+          tasks: library?.index.entries ?? const [],
+          noteOf: (id) => byId[id],
+          docOf: (id) => library?.docs.get(id)?.doc,
+        ),
+        ...?meetings?.reminders,
+      ];
+    },
+  );
+}
 
 /// Hands the system the last plan again in the zone the device is in now,
 /// with the app closed: what Android's time-zone receiver runs. It reads only

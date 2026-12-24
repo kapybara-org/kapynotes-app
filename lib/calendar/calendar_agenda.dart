@@ -168,13 +168,16 @@ class CalendarAgenda {
   List<AgendaTask> openTasksIn(String noteId) =>
       _openByNote[noteId] ?? const [];
 
-  /// The notes made from [event], this occurrence of it, the last edited
-  /// first.
-  List<AgendaNote> notesOfMeeting(CalendarEvent event) =>
-      switch (eventMeetingKey(event)) {
-        final key? => _meetingNotes[key] ?? const [],
-        null => const [],
-      };
+  /// The notes made from [event], this occurrence of it, or from its copy in
+  /// another calendar, the last edited first.
+  List<AgendaNote> notesOfMeeting(CalendarEvent event) {
+    final lists = [
+      for (final key in eventMeetingKeys(event)) ?_meetingNotes[key],
+    ];
+    if (lists.length < 2) return lists.firstOrNull ?? const [];
+    return [for (final list in lists) ...list]
+      ..sort((a, b) => b.note.updatedAt.compareTo(a.note.updatedAt));
+  }
 
   final Map<int, List<AgendaTask>> _tasks = {};
   final Map<int, List<AgendaTask>> _anytime = {};

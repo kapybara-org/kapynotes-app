@@ -251,6 +251,7 @@ CalendarEvent? outlookEvent(Map<String, Object?> json, CalendarInfo calendar) {
     attendees: attendees,
     response: response,
     cancelled: json['isCancelled'] == true,
+    sharedId: _text(json['iCalUId']),
   );
 }
 

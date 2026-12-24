@@ -3,7 +3,7 @@ import 'calendar_model.dart';
 import 'calendar_source.dart';
 import 'meeting_notes.dart';
 
-/// [event]'s meeting-start reminder id: which meeting it is and when it
+/// [event]'s meeting reminder id: which meeting it is and when it
 /// starts, so a tap finds it again by reading that one minute alone. Null
 /// where the meeting can't be linked.
 String? meetingReminderId(CalendarEvent event) =>
@@ -24,7 +24,7 @@ String? meetingReminderId(CalendarEvent event) =>
   );
 }
 
-/// The person's calendars as the meeting-start reminder reads them: the
+/// The person's calendars as the meeting reminder reads them: the
 /// timed meetings on shown calendars, each by its reminder id.
 class CalendarMeetings implements UpcomingMeetings {
   const CalendarMeetings(this.source);

@@ -39,14 +39,24 @@ CalendarInfo? androidCalendarInfo(Map<String, Object?> json) {
     color: hexColor(json['color']),
     group: local ? androidLocalGroup : appleText(json['account']),
     shownByDefault: json['visible'] != false,
+    exchange: _exchangeAccount(json['accountType']),
   );
+}
+
+/// Whether an account of [type] syncs an Exchange or Outlook mailbox to the
+/// phone: Android's own Exchange, Gmail's, Samsung's, or Outlook's app.
+bool _exchangeAccount(Object? type) {
+  if (type is! String) return false;
+  final lower = type.toLowerCase();
+  return lower.contains('exchange') || lower.startsWith('com.microsoft.');
 }
 
 /// One instance from CalendarContract's Instances, with its attendees:
 /// `{calendar, id, originalId, begin, end, originalBegin, repeats, allDay,
-/// title, location, description, status, selfStatus, organizer, owner,
+/// title, location, description, status, selfStatus, organizer, owner, uid,
 /// attendees: [{name, email, status, relationship}]}`, times in
-/// milliseconds since the epoch.
+/// milliseconds since the epoch. `uid` is the event's iCalendar UID, where
+/// the account that synced it kept one.
 ///
 /// Instances already has repeats expanded. An occurrence keeps its series'
 /// id, and the start the series gave it names it; a moved one has its own
@@ -135,6 +145,7 @@ CalendarEvent? androidEvent(Map<String, Object?> json) {
     attendees: attendees,
     response: response,
     cancelled: json['status'] == _cancelledStatus,
+    sharedId: appleText(json['uid']),
   );
 }
 

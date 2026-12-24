@@ -108,6 +108,7 @@ void main() {
 
   tearDown(() {
     AppPlatform.debugTargetPlatformOverride = null;
+    CalendarProvider.debugOffersGoogle = null;
     KeyringStatus.debugReset();
   });
 
@@ -166,15 +167,23 @@ void main() {
         'Meeting notes',
         'Put the time and people in the note',
         'Link earlier notes with the same people',
-        'Remind me to take notes when a meeting starts',
+        'Remind me to take notes',
         "Week start and clock follow this Mac's region.",
         'Kapy Notes only reads your calendars and never changes them.',
       ]) {
         expect(find.text(words), findsWidgets, reason: words);
       }
       expect(find.text('iCloud'), findsOneWidget, reason: 'two groups');
-      expect(find.text('Google Calendar'), findsNWidgets(2));
+      expect(
+        find.text('Google Calendar'),
+        findsOneWidget,
+        reason: 'the account from a test build, with no button to add one',
+      );
       expect(find.text('Outlook'), findsNWidgets(2));
+      expect(
+        find.text('Windows and Linux connect Outlook below.'),
+        findsOneWidget,
+      );
       expect(find.text('Remove'), findsNWidgets(2));
       expect(find.text(KeyringNotice.connect), findsNothing);
     }, variant: _on(TargetPlatform.macOS));
@@ -217,18 +226,14 @@ void main() {
     KeyringStatus.debugReset(available: false);
     final source = make(
       withApple: false,
-      providers: [testProvider(CalendarKind.google)],
+      providers: [testProvider(CalendarKind.outlook)],
     );
     await _open(tester, source);
     expect(find.text('On this Mac'), findsNothing);
     expect(find.text(KeyringNotice.connect), findsOneWidget);
     expect(
-      find.byKey(const ValueKey('calendars-connect-google')),
-      findsOneWidget,
-    );
-    expect(
       find.byKey(const ValueKey('calendars-connect-outlook')),
-      findsNothing,
+      findsOneWidget,
     );
   }, variant: _on(TargetPlatform.linux));
 
@@ -250,11 +255,11 @@ void main() {
     expect(find.text('Open System Settings'), findsOneWidget);
   }, variant: _on(TargetPlatform.macOS));
 
-  testWidgets("an iPhone: On this iPhone with Apple Calendar, then Google "
-      'Calendar and Outlook; refused, Open Settings goes to the app\'s page', (
-    tester,
-  ) async {
+  testWidgets("an iPhone test build: On this iPhone with Apple Calendar, then "
+      'Google Calendar and Outlook; refused, Open Settings goes to the app\'s '
+      'page', (tester) async {
     _follow();
+    CalendarProvider.debugOffersGoogle = true;
     var opened = 0;
     apple = FakeDeviceCalendar(grant: false)..list = [_home];
     final source = fakeSource(
@@ -413,33 +418,56 @@ void main() {
     );
   }, variant: _on(TargetPlatform.macOS));
 
-  testWidgets('an account that needs reconnecting says so and offers it', (
-    tester,
-  ) async {
-    _follow();
-    await connectAccounts(keychain, [googleAccount(needsReconnecting: true)]);
-    signIn.answer = (
-      account: googleAccount(),
-      tokens: CalendarTokens(
-        accessToken: 'a',
-        refreshToken: 'fresh',
-        expiresAt: DateTime.utc(2100),
-      ),
-    );
-    final source = make(
-      withApple: false,
-      providers: [testProvider(CalendarKind.google)],
-    );
-    await _open(tester, source);
-    expect(find.text('sam@rivera.studio · Signed out'), findsOneWidget);
-    await tester.tap(
-      find.byKey(ValueKey('calendars-reconnect-${googleAccount().key}')),
-    );
-    await tester.pumpAndSettle();
-    expect(find.text('sam@rivera.studio'), findsOneWidget);
-    expect(find.text('Work'), findsOneWidget);
-    expect(source.accounts.single.needsReconnecting, isFalse);
-  }, variant: _on(TargetPlatform.windows));
+  testWidgets(
+    'an account that needs reconnecting says so and offers it, '
+    'Google included where a new one isn\'t offered',
+    (tester) async {
+      _follow();
+      await connectAccounts(keychain, [googleAccount(needsReconnecting: true)]);
+      signIn.answer = (
+        account: googleAccount(),
+        tokens: CalendarTokens(
+          accessToken: 'a',
+          refreshToken: 'fresh',
+          expiresAt: DateTime.utc(2100),
+        ),
+      );
+      final source = make(
+        withApple: AppPlatform.isMacOS || AppPlatform.isIOS,
+        providers: [
+          testProvider(CalendarKind.google),
+          testProvider(CalendarKind.outlook),
+        ],
+      );
+      await _open(tester, source);
+      expect(find.text('sam@rivera.studio · Signed out'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('calendars-connect-google')),
+        findsNothing,
+      );
+      expect(
+        [for (final entry in calendarSearchEntries(source)) ...entry.keywords],
+        contains('Google Calendar'),
+        reason: 'search still finds the account that is listed',
+      );
+      await tester.tap(
+        find.byKey(ValueKey('calendars-reconnect-${googleAccount().key}')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('sam@rivera.studio'), findsOneWidget);
+      expect(find.text('Work'), findsOneWidget);
+      expect(source.accounts.single.needsReconnecting, isFalse);
+      expect(
+        find.byKey(const ValueKey('calendars-connect-google')),
+        findsNothing,
+      );
+    },
+    variant: TargetPlatformVariant({
+      TargetPlatform.macOS,
+      TargetPlatform.windows,
+      TargetPlatform.iOS,
+    }),
+  );
 
   testWidgets('connecting waits on the browser, can be cancelled, and says '
       'why one failed', (tester) async {
@@ -514,19 +542,19 @@ void main() {
     expect(prefs.linkEarlierNotes, isFalse);
   }, variant: _on(TargetPlatform.macOS));
 
-  testWidgets('the meeting-start reminder is off until turned on, last in '
-      'Meeting notes', (tester) async {
+  testWidgets('the meeting reminder is off until turned on, last in Meeting '
+      'notes, and once on says when, kept on this device', (tester) async {
     _follow();
     final store = MemoryLocalStore();
     final source = fakeSource(keychain: keychain, store: store);
     addTearDown(source.dispose);
     await _open(tester, source);
     final row = find.byKey(const ValueKey('calendars-meeting-start'));
-    expect(
-      find.text('Remind me to take notes when a meeting starts'),
-      findsOneWidget,
-    );
-    expect(CalendarPrefs(store).meetingStartReminders, isFalse);
+    final when = find.byKey(const ValueKey('calendars-meeting-lead'));
+    expect(find.text('Remind me to take notes'), findsOneWidget);
+    expect(find.textContaining('when a meeting starts'), findsNothing);
+    expect(CalendarPrefs(store).meetingReminders, isFalse);
+    expect(when, findsNothing, reason: 'nothing to choose while it is off');
     expect(
       tester.getTopLeft(row).dy,
       greaterThan(
@@ -537,13 +565,65 @@ void main() {
     );
     await tester.tap(row);
     await tester.pumpAndSettle();
-    expect(CalendarPrefs(store).meetingStartReminders, isTrue);
+    expect(CalendarPrefs(store).meetingReminders, isTrue);
+    expect(when, findsOneWidget);
+    expect(tester.getTopLeft(when).dy, greaterThan(tester.getTopLeft(row).dy));
+    expect(
+      find.descendant(of: when, matching: find.text('At the start')),
+      findsOneWidget,
+    );
+
+    await tester.tap(
+      find.byKey(const ValueKey('calendars-meeting-lead-button')),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      [
+        for (final minutes in [0, 5, 10, 15, 30, 60])
+          tester
+              .widget<Text>(
+                find.descendant(
+                  of: find.byKey(ValueKey('calendars-meeting-lead-$minutes')),
+                  matching: find.byType(Text),
+                ),
+              )
+              .data,
+      ],
+      [
+        'At the start',
+        '5 minutes before',
+        '10 minutes before',
+        '15 minutes before',
+        '30 minutes before',
+        '1 hour before',
+      ],
+    );
+    await tester.tap(find.byKey(const ValueKey('calendars-meeting-lead-10')));
+    await tester.pumpAndSettle();
+    expect(CalendarPrefs(store).meetingLead, const Duration(minutes: 10));
+    expect(
+      find.descendant(of: when, matching: find.text('10 minutes before')),
+      findsOneWidget,
+    );
+    expect(
+      calendarSearchEntries(
+        source,
+      ).firstWhere((entry) => entry.target == 'calendars-meeting-start').value,
+      '10 minutes before',
+    );
+
     await tester.tap(row);
     await tester.pumpAndSettle();
-    expect(CalendarPrefs(store).meetingStartReminders, isFalse);
+    expect(CalendarPrefs(store).meetingReminders, isFalse);
+    expect(when, findsNothing);
+    expect(
+      CalendarPrefs(store).meetingLead,
+      const Duration(minutes: 10),
+      reason: 'the choice stays for next time',
+    );
   }, variant: _on(TargetPlatform.macOS));
 
-  group("the meeting-start reminder when this device can't remind", () {
+  group("the meeting reminder when this device can't remind", () {
     late ReminderScheduler reminders;
 
     setUp(() {
@@ -565,7 +645,7 @@ void main() {
       await reminders.askPermission();
       reminders.canNotify.value = false;
       final source = fakeSource(keychain: keychain)
-        ..prefs.meetingStartReminders = true;
+        ..prefs.meetingReminders = true;
       addTearDown(source.dispose);
       await _open(tester, source, reminders: reminders);
       expect(cantRemind(), findsOneWidget);
@@ -606,7 +686,7 @@ void main() {
       expect(host.asked, 0, reason: 'opening Settings asks nothing');
       await tester.tap(row());
       await tester.pumpAndSettle();
-      expect(source.prefs.meetingStartReminders, isTrue);
+      expect(source.prefs.meetingReminders, isTrue);
       expect(host.asked, 1);
       expect(cantRemind(), findsOneWidget);
       await tester.tap(row());
@@ -626,12 +706,12 @@ void main() {
       );
       addTearDown(asking.dispose);
       final source = fakeSource(keychain: keychain)
-        ..prefs.meetingStartReminders = true;
+        ..prefs.meetingReminders = true;
       addTearDown(source.dispose);
       await _open(tester, source, reminders: asking);
       await tester.tap(row());
       await tester.pumpAndSettle();
-      expect(source.prefs.meetingStartReminders, isFalse);
+      expect(source.prefs.meetingReminders, isFalse);
       expect(host.asked, 0);
     }, variant: _on(TargetPlatform.macOS));
 
@@ -640,7 +720,7 @@ void main() {
       _follow();
       await reminders.askPermission();
       final source = fakeSource(keychain: keychain)
-        ..prefs.meetingStartReminders = true;
+        ..prefs.meetingReminders = true;
       addTearDown(source.dispose);
       await _open(tester, source, reminders: reminders);
       expect(cantRemind(), findsNothing);
@@ -653,7 +733,7 @@ void main() {
         'General', (tester) async {
       _follow();
       final source = fakeSource(keychain: keychain)
-        ..prefs.meetingStartReminders = true;
+        ..prefs.meetingReminders = true;
       addTearDown(source.dispose);
       await _open(tester, source, reminders: reminders, keepsRunning: false);
       expect(
@@ -670,7 +750,12 @@ void main() {
 
   testWidgets('every search entry lands on a row in the pane', (tester) async {
     _follow();
-    final source = make(providers: [testProvider(CalendarKind.google)]);
+    final source = make(
+      providers: [
+        testProvider(CalendarKind.google),
+        testProvider(CalendarKind.outlook),
+      ],
+    );
     await _open(tester, source);
     for (final entry in calendarSearchEntries(source)) {
       expect(
@@ -680,6 +765,93 @@ void main() {
       );
     }
   }, variant: _on(TargetPlatform.macOS));
+
+  group('Google Calendar, until Google approves the app', () {
+    List<CalendarProvider> both() => [
+      testProvider(CalendarKind.google),
+      testProvider(CalendarKind.outlook),
+    ];
+
+    List<String> searchWords(CalendarSource source) => [
+      ...SettingsSection.calendars.keywords,
+      for (final entry in calendarSearchEntries(source)) ...[
+        entry.title,
+        ...entry.keywords,
+      ],
+    ];
+
+    testWidgets(
+      'a public build offers Outlook alone and never names Google '
+      'Calendar',
+      (tester) async {
+        _follow();
+        final source = make(
+          withApple: AppPlatform.isMacOS || AppPlatform.isIOS,
+          providers: both(),
+        );
+        await _open(tester, source);
+        expect(
+          find.byKey(const ValueKey('calendars-connect-google')),
+          findsNothing,
+        );
+        expect(
+          find.byKey(const ValueKey('calendars-connect-outlook')),
+          findsOneWidget,
+        );
+        expect(find.textContaining('Google Calendar'), findsNothing);
+        expect(
+          find.text('Windows and Linux connect Outlook below.'),
+          AppPlatform.isMacOS ? findsOneWidget : findsNothing,
+        );
+        expect(searchWords(source), isNot(contains('Google Calendar')));
+        expect(searchWords(source), contains('Outlook'));
+      },
+      variant: TargetPlatformVariant({
+        TargetPlatform.macOS,
+        TargetPlatform.windows,
+        TargetPlatform.linux,
+        TargetPlatform.iOS,
+      }),
+    );
+
+    testWidgets('a Mac build with no account to connect points nowhere '
+        'below', (tester) async {
+      _follow();
+      final source = make();
+      await _open(tester, source);
+      expect(source.providers, isEmpty);
+      expect(find.textContaining('Windows and Linux connect'), findsNothing);
+    }, variant: _on(TargetPlatform.macOS));
+
+    testWidgets('a test build offers Google Calendar too, and connects it', (
+      tester,
+    ) async {
+      _follow();
+      CalendarProvider.debugOffersGoogle = true;
+      signIn.answer = (
+        account: googleAccount(),
+        tokens: CalendarTokens(
+          accessToken: 'a',
+          refreshToken: 'r',
+          expiresAt: DateTime.utc(2100),
+        ),
+      );
+      final source = make(providers: both());
+      await _open(tester, source);
+      expect(
+        find.text(
+          'Windows and Linux connect Google Calendar or Outlook below.',
+        ),
+        findsOneWidget,
+      );
+      expect(searchWords(source), contains('Google Calendar'));
+      await tester.tap(find.byKey(const ValueKey('calendars-connect-google')));
+      await tester.pumpAndSettle();
+      expect(source.accounts, [googleAccount()]);
+      expect(find.text('sam@rivera.studio'), findsOneWidget);
+      expect(find.text('Work'), findsOneWidget);
+    }, variant: _on(TargetPlatform.macOS));
+  });
 
   testWidgets('settings opens the source for calendars only, and closes it', (
     tester,

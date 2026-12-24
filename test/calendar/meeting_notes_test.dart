@@ -257,6 +257,50 @@ void main() {
       expect(meetingNoteOf(second, days, notes.get), isNull);
     });
 
+    test("a note made from a meeting's copy in another calendar is the "
+        'one shown, and the last edited wins', () {
+      final google = meeting();
+      final apple = CalendarEvent(
+        kind: CalendarKind.apple,
+        accountId: deviceAccountId,
+        calendarId: 'home',
+        eventId: 'A-pricing',
+        title: google.title,
+        start: google.start,
+        end: google.end,
+        attendees: google.attendees,
+      );
+      final shown = google.withCopies([apple]);
+      note('from-apple', at: 1);
+      days.setMeeting('from-apple', meetingCopyOf(apple));
+      expect(meetingNoteOf(shown, days, notes.get), 'from-apple');
+      expect(eventMeetingKeys(shown), {
+        eventMeetingKey(google),
+        eventMeetingKey(apple),
+      });
+      note('from-google', at: 2);
+      days.setMeeting('from-google', meetingCopyOf(google));
+      expect(meetingNoteOf(shown, days, notes.get), 'from-google');
+      expect(meetingNoteOf(google, days, notes.get), 'from-google');
+      expect(meetingNoteOf(apple, days, notes.get), 'from-apple');
+      expect(
+        meetingEventOf(days.meetingOf('from-apple')!, null).kind,
+        CalendarKind.apple,
+        reason: 'with no calendar here, the copy the note kept',
+      );
+      final earlier = meeting(
+        id: 'earlier',
+        start: DateTime.utc(2026, 12, 1, 9),
+      );
+      note('earlier');
+      days.setMeeting('earlier', meetingCopyOf(earlier));
+      expect(
+        earlierNoteWithSamePeople(shown, days, notes.get),
+        'earlier',
+        reason: "neither copy's own note counts as an earlier one",
+      );
+    });
+
     test('a deleted, trashed or hidden note no longer counts', () {
       final event = meeting();
       days.setMeeting('gone', meetingCopyOf(event));

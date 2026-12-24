@@ -187,6 +187,225 @@ void main() {
     source.dispose();
   });
 
+  group('an event in two calendars', () {
+    CalendarEvent shared(
+      CalendarInfo calendar,
+      String id,
+      String uid, {
+      DateTime? at,
+      String title = 'Pricing review',
+    }) {
+      final start = at ?? today.add(const Duration(hours: 14));
+      return CalendarEvent(
+        kind: calendar.kind,
+        accountId: calendar.accountId,
+        calendarId: calendar.id,
+        eventId: id,
+        title: title,
+        start: start.toUtc(),
+        end: start.add(const Duration(minutes: 30)).toUtc(),
+        sharedId: uid,
+      );
+    }
+
+    const home = CalendarInfo(
+      kind: CalendarKind.apple,
+      accountId: deviceAccountId,
+      id: 'home',
+      name: 'sam@rivera.studio',
+    );
+    const exchange = CalendarInfo(
+      kind: CalendarKind.apple,
+      accountId: deviceAccountId,
+      id: 'exchange',
+      name: 'Calendar',
+      group: 'Exchange',
+      exchange: true,
+    );
+
+    test("shows once, as the connected account's, until that calendar is "
+        "hidden or removed, then as the device's", () async {
+      google.byCalendar['work'] = [shared(workCal, 'g-pricing', 'p@google')];
+      apple
+        ..list = [home]
+        ..all = [shared(home, 'A-pricing', 'P@google')];
+      final source = make();
+      await source.setDeviceCalendars(true);
+      source.open();
+      await source.refresh();
+      List<String> pricing() => [
+        for (final e in source.eventsBetween(today, tomorrow))
+          if (e.title == 'Pricing review') e.key,
+      ];
+      final googleKey = 'google:g-1:work:g-pricing:';
+      final appleKey = 'apple:$deviceAccountId:home:A-pricing:';
+      expect(pricing(), [googleKey]);
+      expect(
+        source
+            .eventsBetween(today, tomorrow)
+            .firstWhere((e) => e.key == googleKey)
+            .answersTo(appleKey),
+        isTrue,
+      );
+      source.setShown(workCal, false);
+      expect(pricing(), [appleKey]);
+      source.setShown(workCal, true);
+      await source.refresh();
+      expect(pricing(), [googleKey]);
+      source.setShown(home, false);
+      expect(pricing(), [googleKey]);
+      source.setShown(home, true);
+      await source.refresh();
+      await source.remove(googleAccount());
+      expect(pricing(), [appleKey]);
+      source.close();
+      source.dispose();
+    });
+
+    test('is read once for the meeting reminder', () async {
+      google.byCalendar['work'] = [shared(workCal, 'g-pricing', 'p@google')];
+      apple
+        ..list = [home]
+        ..all = [shared(home, 'A-pricing', 'p@google')];
+      final source = make();
+      await source.setDeviceCalendars(true);
+      final meetings = await source.readMeetings(
+        today,
+        today.add(const Duration(hours: 24)),
+      );
+      expect(
+        [
+          for (final m in meetings)
+            if (m.title == 'Pricing review') m.kind,
+        ],
+        [CalendarKind.google],
+      );
+      source.dispose();
+    });
+
+    test('an Outlook account in Apple Calendar and connected here shows '
+        'once, matched by title and time', () async {
+      outlook.byCalendar['team'] = [
+        shared(teamCal, 'O-pricing', 'graph-id'),
+        shared(teamCal, 'O-retro', 'graph-retro', title: 'Retro'),
+      ];
+      apple
+        ..list = [exchange, home]
+        ..all = [
+          shared(exchange, 'A-pricing', 'apple-id'),
+          shared(home, 'A-other', 'apple-other'),
+          shared(exchange, 'A-retro', 'apple-retro', title: 'Retro'),
+        ];
+      final source = make();
+      await source.setDeviceCalendars(true);
+      source.open();
+      await source.refresh();
+      List<String> titled(String title) => [
+        for (final e in source.eventsBetween(today, tomorrow))
+          if (e.title == title) e.key,
+      ];
+      expect(
+        titled('Pricing review'),
+        unorderedEquals([
+          'outlook:o-1:team:O-pricing:',
+          'apple:$deviceAccountId:home:A-other:',
+        ]),
+        reason: 'a calendar on the device that is not Exchange stays',
+      );
+      expect(titled('Retro'), ['outlook:o-1:team:O-retro:']);
+      final meetings = await source.readMeetings(
+        today,
+        today.add(const Duration(hours: 24)),
+      );
+      expect(
+        [
+          for (final m in meetings)
+            if (m.title == 'Pricing review' || m.title == 'Retro') m.key,
+        ],
+        unorderedEquals([
+          'outlook:o-1:team:O-pricing:',
+          'apple:$deviceAccountId:home:A-other:',
+          'outlook:o-1:team:O-retro:',
+        ]),
+      );
+      source.close();
+      source.dispose();
+    });
+
+    test("a calendar on the device that isn't Exchange never pairs with "
+        "the connected Outlook account's meeting", () async {
+      outlook.byCalendar['team'] = [shared(teamCal, 'O-pricing', 'graph-id')];
+      apple
+        ..list = [exchange, home]
+        ..all = [shared(home, 'A-other', 'apple-other')];
+      final source = make();
+      await source.setDeviceCalendars(true);
+      source.open();
+      await source.refresh();
+      expect(
+        [
+          for (final e in source.eventsBetween(today, tomorrow))
+            if (e.title == 'Pricing review') e.key,
+        ],
+        unorderedEquals([
+          'outlook:o-1:team:O-pricing:',
+          'apple:$deviceAccountId:home:A-other:',
+        ]),
+      );
+      source.close();
+      source.dispose();
+    });
+
+    test("an Exchange calendar named for another address isn't the "
+        "connected Outlook account's", () async {
+      final elsewhere = CalendarInfo(
+        kind: CalendarKind.android,
+        accountId: deviceAccountId,
+        id: '7',
+        name: 'Calendar',
+        group: 'sam@other.org',
+        exchange: true,
+      );
+      final mine = CalendarInfo(
+        kind: CalendarKind.android,
+        accountId: deviceAccountId,
+        id: '8',
+        name: 'Calendar',
+        group: 'Sam@Acme.com',
+        exchange: true,
+      );
+      final phone = FakeDeviceCalendar(
+        access: PermissionState.allowed,
+        kind: CalendarKind.android,
+      );
+      outlook.byCalendar['team'] = [shared(teamCal, 'O-pricing', 'graph')];
+      phone
+        ..list = [elsewhere]
+        ..all = [shared(elsewhere, '12', 'phone')];
+      final source = fakeSource(
+        keychain: keychain,
+        device: phone,
+        readers: {googleAccount().key: google, outlookAccount.key: outlook},
+        now: () => now,
+      );
+      await source.setDeviceCalendars(true);
+      source.open();
+      await source.refresh();
+      int pricing() => source
+          .eventsBetween(today, tomorrow)
+          .where((e) => e.title == 'Pricing review')
+          .length;
+      expect(pricing(), 2);
+      phone
+        ..list = [mine]
+        ..all = [shared(mine, '12', 'phone')];
+      await source.refresh();
+      expect(pricing(), 1);
+      source.close();
+      source.dispose();
+    });
+  });
+
   test('a watched range is kept current and widens the window', () async {
     final source = make();
     final view = source.watchRange(DateTime(2027, 3, 1), DateTime(2027, 3, 8));
@@ -270,6 +489,8 @@ void main() {
   test(
     'connecting stores the tokens in the keychain and reads the account',
     () async {
+      CalendarProvider.debugOffersGoogle = true;
+      addTearDown(() => CalendarProvider.debugOffersGoogle = null);
       keychain = MemorySecureStore();
       final signIn = FakeSignIn(
         answer: (
@@ -298,6 +519,86 @@ void main() {
       source.dispose();
     },
   );
+
+  group('Google Calendar, until Google approves the app', () {
+    ({CalendarAccount account, CalendarTokens tokens}) signedIn(
+      CalendarAccount account,
+    ) => (
+      account: account,
+      tokens: CalendarTokens(
+        accessToken: 'a',
+        refreshToken: 'fresh',
+        expiresAt: DateTime.utc(2100),
+      ),
+    );
+
+    List<CalendarProvider> both() => [
+      testProvider(CalendarKind.google),
+      testProvider(CalendarKind.outlook),
+    ];
+
+    tearDown(() => CalendarProvider.debugOffersGoogle = null);
+
+    test('a public build offers Outlook alone and connects no new Google '
+        'account', () async {
+      keychain = MemorySecureStore();
+      final source = make(
+        signIn: FakeSignIn(answer: signedIn(googleAccount())),
+        providers: both(),
+      );
+      addTearDown(source.dispose);
+      expect(
+        [for (final p in source.providers) p.kind],
+        [CalendarKind.outlook],
+      );
+      await source.connect(CalendarKind.google);
+      expect(source.accounts, isEmpty);
+      expect(source.connectProblem, isNull);
+      expect(keychain.entries, isEmpty);
+    });
+
+    test('a test build offers Google and Outlook', () {
+      CalendarProvider.debugOffersGoogle = true;
+      final source = make(providers: both());
+      addTearDown(source.dispose);
+      expect(
+        [for (final p in source.providers) p.kind],
+        [CalendarKind.google, CalendarKind.outlook],
+      );
+    });
+
+    test('a Google account from a test build keeps reading in a public '
+        'build, and signs in again', () async {
+      final source = make(
+        signIn: FakeSignIn(answer: signedIn(googleAccount())),
+        providers: both(),
+      );
+      addTearDown(source.dispose);
+      source.open(events: false);
+      await source.refresh();
+      expect(source.canReconnect(googleAccount()), isTrue);
+      expect(source.calendarsOf(googleAccount()), [workCal, holidays]);
+      await source.connect(CalendarKind.google);
+      expect(source.connectProblem, isNull);
+      expect(source.accounts.first, googleAccount());
+      expect(source.accounts.first.needsReconnecting, isFalse);
+      final stored = CalendarTokenStore(keychain);
+      expect(
+        (await stored.read())
+            .firstWhere((a) => a.account == googleAccount())
+            .refreshToken,
+        'fresh',
+      );
+      source.close(events: false);
+    });
+
+    test('a build without the client id can\'t sign an account in again', () {
+      final source = make(providers: [testProvider(CalendarKind.outlook)]);
+      addTearDown(source.dispose);
+      expect(source.canReconnect(googleAccount()), isFalse);
+      expect(source.canReconnect(outlookAccount), isTrue);
+    });
+  });
 
   test('a connect that fails says why; a cancelled one says nothing', () async {
     keychain = MemorySecureStore();
@@ -329,7 +630,7 @@ void main() {
       now: () => now,
     );
     await source.setDeviceCalendars(true);
-    source.prefs.meetingStartReminders = true;
+    source.prefs.meetingReminders = true;
     source.open();
     await source.refresh();
     expect(source.eventsBetween(today, tomorrow), isNotEmpty);
@@ -346,7 +647,7 @@ void main() {
     expect(source.calendarsOf(googleAccount()), isEmpty);
     expect(source.deviceCalendars, isEmpty);
     expect(source.eventsBetween(today, tomorrow), isEmpty);
-    expect(source.prefs.meetingStartReminders, isFalse);
+    expect(source.prefs.meetingReminders, isFalse);
     expect(source.prefs.deviceCalendarsOn, isFalse);
 
     await source.refresh();

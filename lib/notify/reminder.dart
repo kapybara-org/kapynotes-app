@@ -25,7 +25,7 @@ const String hiddenReminderTitle = 'Reminder';
 const String hiddenReminderBody = 'From a hidden note';
 
 /// What a reminder reminds of: a note's time, a task's, or a meeting
-/// starting (MeetingReminders), which lives in memory alone and has no note.
+/// (MeetingReminders), which lives in memory alone and has no note.
 enum ReminderKind { note, task, meeting }
 
 /// One reminder: what it reminds of, when on the person's own clock, and the
@@ -41,6 +41,7 @@ class Reminder {
     required this.title,
     required this.body,
     this.repeats = false,
+    this.immediate = false,
   });
 
   final ReminderKind kind;
@@ -64,6 +65,10 @@ class Reminder {
   /// One date of a repeating task's: each date is a reminder of its own,
   /// so a tick or Skip cancels that date alone.
   final bool repeats;
+
+  /// A meeting's reminder found after it was due, which shows as soon as it
+  /// is read rather than at its time. Never written down.
+  final bool immediate;
 
   /// The system's id for it, the same on every pass and every device, so a
   /// pass replaces or cancels what an earlier one handed over.
@@ -138,12 +143,13 @@ class Reminder {
       other is Reminder &&
       other.key == key &&
       other.repeats == repeats &&
+      other.immediate == immediate &&
       other.noteId == noteId &&
       other.title == title &&
       other.body == body;
 
   @override
-  int get hashCode => Object.hash(key, repeats, noteId, title, body);
+  int get hashCode => Object.hash(key, repeats, immediate, noteId, title, body);
 }
 
 /// [kind] and [recordId] as a notification id: FNV-1a over both, kept to 31

@@ -107,8 +107,9 @@ class ReminderScheduler {
   /// the app keeps the schedule.
   List<({Reminder reminder, DateTime at})> _kept = const [];
 
-  /// The meeting reminders this run showed itself: kept in memory, as the
-  /// meetings are, and never written with [_shownKey].
+  /// The meeting reminders this run showed itself, on time or found late:
+  /// kept in memory, as the meetings are, and never written with
+  /// [_shownKey].
   final Set<String> _meetingsShown = {};
 
   String? _zoneSeen;
@@ -188,6 +189,7 @@ class ReminderScheduler {
         });
     final ahead = all.where((p) => p.at.isAfter(now)).toList();
     if (host.holdsSchedule) {
+      await _showFoundLate(all, now);
       await _hand(ahead.take(reminderWindow).toList());
       _lookEachMinute();
     } else {
@@ -263,6 +265,31 @@ class ReminderScheduler {
     ]);
   }
 
+  /// Where the system keeps the schedule: shows each meeting reminder found
+  /// after it was due, once, since the system takes only what's ahead.
+  Future<void> _showFoundLate(
+    List<({Reminder reminder, DateTime at})> all,
+    DateTime now,
+  ) async {
+    for (final (:reminder, :at) in all) {
+      if (!reminder.immediate ||
+          at.isAfter(now) ||
+          !_meetingsShown.add(reminder.key)) {
+        continue;
+      }
+      final ok = await _quietly('show', () async {
+        await host.show(
+          id: reminder.id,
+          title: reminder.title,
+          body: reminder.body,
+          payload: reminder.tap.payload(at: at, exact: true),
+        );
+        return true;
+      });
+      if (ok != true) _meetingsShown.remove(reminder.key);
+    }
+  }
+
   void _lookEachMinute() {
     _clockTimer?.cancel();
     _clockTimer = Timer(_look, () {
@@ -301,7 +328,7 @@ class ReminderScheduler {
         continue;
       }
       if (!meeting) shown[reminder.key] = at.millisecondsSinceEpoch;
-      final late = now.difference(at) > _lateAfter;
+      final late = !meeting && now.difference(at) > _lateAfter;
       final ok = await _quietly('show', () async {
         await host.show(
           id: reminder.id,

@@ -12,6 +12,7 @@ import '../core/permissions.dart';
 import '../core/platform.dart';
 import '../core/theme.dart';
 import '../sync/device_name.dart';
+import 'context_menu.dart';
 import 'reminders/reminder_scope.dart';
 import 'settings/settings_sections.dart';
 import 'settings_rows.dart';
@@ -59,6 +60,18 @@ const String _accounts = 'Accounts';
 const String _show = 'Show';
 const String _meetingNotes = 'Meeting notes';
 
+/// When a meeting reminds, as Settings offers it: "At the start",
+/// "10 minutes before", "1 hour before".
+String meetingLeadLabel(Duration lead) {
+  if (lead == Duration.zero) return 'At the start';
+  final minutes = lead.inMinutes;
+  if (minutes % 60 == 0) {
+    final hours = minutes ~/ 60;
+    return '$hours ${hours == 1 ? 'hour' : 'hours'} before';
+  }
+  return '$minutes ${minutes == 1 ? 'minute' : 'minutes'} before';
+}
+
 /// What settings search finds in Calendars.
 List<SettingsSearchEntry<SettingsSection>> calendarSearchEntries(
   CalendarSource source,
@@ -98,9 +111,9 @@ List<SettingsSearchEntry<SettingsSection>> calendarSearchEntries(
         group: _accounts,
         keywords: [
           for (final provider in source.providers) provider.kind.label,
+          for (final account in source.accounts) account.kind.label,
           'connect',
           'Microsoft',
-          'Google',
         ],
       ),
     entry(
@@ -129,11 +142,20 @@ List<SettingsSearchEntry<SettingsSection>> calendarSearchEntries(
       value: onOff(prefs.linkEarlierNotes),
     ),
     entry(
-      'Remind me to take notes when a meeting starts',
+      'Remind me to take notes',
       target: 'calendars-meeting-start',
       group: _meetingNotes,
-      value: onOff(prefs.meetingStartReminders),
-      keywords: const ['reminder', 'notification'],
+      value: prefs.meetingReminders
+          ? meetingLeadLabel(prefs.meetingLead)
+          : onOff(false),
+      keywords: const [
+        'reminder',
+        'notification',
+        'meeting starts',
+        'before',
+        'minutes',
+        'early',
+      ],
     ),
   ];
 }
@@ -204,9 +226,11 @@ class _CalendarsPaneState extends State<CalendarsPane> {
               linkKey: const ValueKey('calendars-apple-open-settings'),
               onLink: () => unawaited(source.openDeviceSettings()),
             )
-          else if (AppPlatform.isMacOS)
-            const SettingsNote(
-              'Windows and Linux connect Google Calendar or Outlook below.',
+          else if (AppPlatform.isMacOS && source.providers.isNotEmpty)
+            SettingsNote(
+              'Windows and Linux connect '
+              '${source.providers.map((p) => p.kind.label).join(' or ')} '
+              'below.',
             ),
           gap,
         ],
@@ -220,8 +244,7 @@ class _CalendarsPaneState extends State<CalendarsPane> {
                   account: account,
                   problem: source.problemOf(account),
                   onReconnect:
-                      source.connecting == null &&
-                          source.providers.any((p) => p.kind == account.kind)
+                      source.connecting == null && source.canReconnect(account)
                       ? () => unawaited(source.connect(account.kind))
                       : null,
                   onRemove: () => unawaited(source.remove(account)),
@@ -276,16 +299,28 @@ class _CalendarsPaneState extends State<CalendarsPane> {
             ),
             SettingsToggleRow(
               key: const ValueKey('calendars-meeting-start'),
-              title: 'Remind me to take notes when a meeting starts',
-              value: prefs.meetingStartReminders,
+              title: 'Remind me to take notes',
+              value: prefs.meetingReminders,
               onChanged: (on) {
-                prefs.meetingStartReminders = on;
+                prefs.meetingReminders = on;
                 if (on) ReminderScope.maybeOf(context)?.askPermission();
               },
             ),
+            if (prefs.meetingReminders)
+              SettingsRow(
+                key: const ValueKey('calendars-meeting-lead'),
+                title: 'When',
+                trailing: Builder(
+                  builder: (button) => SettingsMenuButton(
+                    key: const ValueKey('calendars-meeting-lead-button'),
+                    label: meetingLeadLabel(prefs.meetingLead),
+                    onPressed: () => unawaited(_chooseLead(button, prefs)),
+                  ),
+                ),
+              ),
           ],
         ),
-        if (prefs.meetingStartReminders)
+        if (prefs.meetingReminders)
           if (ReminderScope.maybeOf(context) case final reminders?
               when reminders.cantRemind)
             Padding(
@@ -302,6 +337,56 @@ class _CalendarsPaneState extends State<CalendarsPane> {
         ),
       ],
     );
+  }
+
+  static const double _leadMenuWidth = 200;
+
+  /// The menu of when a meeting reminds, under its button, lined up with
+  /// its end.
+  Future<void> _chooseLead(BuildContext button, CalendarPrefs prefs) async {
+    final box = button.findRenderObject() as RenderBox?;
+    if (box == null) return;
+    final palette = context.palette;
+    final chosen = await showKapyContextMenu<Duration>(
+      context: button,
+      globalPosition: box.localToGlobal(
+        Offset(box.size.width - _leadMenuWidth, box.size.height + 4),
+      ),
+      minWidth: _leadMenuWidth,
+      items: [
+        for (final lead in meetingLeads)
+          PopupMenuItem(
+            key: ValueKey('calendars-meeting-lead-${lead.inMinutes}'),
+            value: lead,
+            height: 34,
+            child: Row(
+              children: [
+                SizedBox(
+                  width: 14,
+                  child: lead == prefs.meetingLead
+                      ? KapyIcon(
+                          KapyIcons.checkRounded,
+                          size: 14,
+                          color: palette.textPrimary,
+                        )
+                      : null,
+                ),
+                const SizedBox(width: 8),
+                Text(
+                  meetingLeadLabel(lead),
+                  style: chromeStyle(
+                    size: 13,
+                    line: 16,
+                    weight: AppWeight.regular,
+                    color: palette.textPrimary,
+                  ),
+                ),
+              ],
+            ),
+          ),
+      ],
+    );
+    if (chosen != null) prefs.meetingLead = chosen;
   }
 
   bool _deviceRefused(CalendarSource source) =>

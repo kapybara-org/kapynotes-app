@@ -194,8 +194,10 @@ final class AppleCalendar {
 
   /// One event as `{calendar, id, occurrence, title, start, end, allDay,
   /// startDay, endDay, location, url, notes, cancelled, organizer,
-  /// attendees}`. An occurrence of a repeating event shares the series' id,
-  /// and `occurrence` is the start the series gave it. An all-day event also
+  /// attendees, sharedId}`. An occurrence of a repeating event shares the
+  /// series' id, and `occurrence` is the start the series gave it. `sharedId`
+  /// is the id the calendar's server gives the event, which other calendars
+  /// with the same event know it by. An all-day event also
   /// carries its dates as Calendar shows them, `YYYY-MM-DD`, the end
   /// exclusive: Calendar keeps all-day events floating, in the phone's own
   /// calendar, so they're read there and never through an instant.
@@ -218,6 +220,7 @@ final class AppleCalendar {
       "cancelled": event.status == .canceled,
       "organizer": orNull(event.organizer.map(person)),
       "attendees": (event.attendees ?? []).map(person),
+      "sharedId": orNull(event.calendarItemExternalIdentifier),
     ]
   }
 
