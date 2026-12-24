@@ -6,6 +6,7 @@
 // server, so nothing signs in to a real account or reaches the network.
 import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/sync/sharing.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -138,9 +139,9 @@ Color? inkOf(WidgetTester tester, Finder target) {
       ?.color;
 }
 
-/// The app's warning colour.
+/// The colour the app's red words are drawn in.
 Color warningColour(WidgetTester tester, Finder within) =>
-    Theme.of(tester.element(within.first)).colorScheme.error;
+    tester.element(within.first).palette.dangerText;
 
 /// Expects [target] on screen with its words out of the warning colour.
 void expectNeutral(WidgetTester tester, Finder target, String what) {

@@ -263,6 +263,28 @@ void main() {
             Colors.transparent,
           );
         }
+        // Delete's words are the palette's red words; its fill and the wash
+        // under the pointer stay the danger red (KAP-923).
+        final palette = tester.element(find.text('Delete')).palette;
+        final delete = tester.widget<TextButton>(
+          find.ancestor(
+            of: find.text('Delete'),
+            matching: find.byType(TextButton),
+          ),
+        );
+        expect(
+          tester.widget<Text>(find.text('Delete')).style!.color,
+          palette.dangerText,
+        );
+        final red = palette.kapyRed.withValues(alpha: KapyTheme.tintDanger);
+        expect(delete.style!.backgroundColor!.resolve({}), red);
+        expect(
+          delete.style!.backgroundColor!.resolve({WidgetState.hovered}),
+          Color.alphaBlend(
+            palette.kapyRed.withValues(alpha: KapyTheme.fillHover),
+            red,
+          ),
+        );
       }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
 
       testWidgets('on View all by the Pinned heading', (tester) async {

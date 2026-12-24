@@ -218,7 +218,7 @@ extension _PrivacySection on _SettingsDialogState {
               'notes work on $device.',
           after: [
             if (_speechError case final error?)
-              SettingsNote(error, color: Theme.of(context).colorScheme.error),
+              SettingsNote(error, color: context.palette.dangerText),
           ],
         ),
     ];

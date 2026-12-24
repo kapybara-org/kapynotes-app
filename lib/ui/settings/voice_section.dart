@@ -717,7 +717,7 @@ extension _VoiceSection on _SettingsDialogState {
                 error,
                 style: TextStyle(
                   fontSize: AppTypeScale.small,
-                  color: Theme.of(context).colorScheme.error,
+                  color: context.palette.dangerText,
                 ),
               ),
             ),
@@ -1033,7 +1033,7 @@ class _ModelProgress extends StatelessWidget {
         key: const ValueKey('voice-local-model-error'),
         style: TextStyle(
           fontSize: AppPlatform.isWindows ? AppTypeScale.caption : 11,
-          color: scheme.error,
+          color: palette.dangerText,
         ),
       );
     }

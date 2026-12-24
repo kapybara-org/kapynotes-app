@@ -185,7 +185,7 @@ extension _GeneralSection on _SettingsDialogState {
               SettingsNote(
                 error,
                 key: const ValueKey('login-item-error'),
-                color: Theme.of(context).colorScheme.error,
+                color: context.palette.dangerText,
               ),
           ],
         ),

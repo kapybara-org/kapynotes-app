@@ -108,7 +108,7 @@ class _TermsSheetState extends State<_TermsSheet> {
                   error,
                   style: TextStyle(
                     fontSize: AppTypeScale.small,
-                    color: Theme.of(context).colorScheme.error,
+                    color: palette.dangerText,
                   ),
                 ),
               ],
@@ -320,7 +320,7 @@ class _ReportDialogState extends State<_ReportDialog> {
                   error,
                   style: TextStyle(
                     fontSize: AppTypeScale.small,
-                    color: Theme.of(context).colorScheme.error,
+                    color: palette.dangerText,
                   ),
                 ),
               ],

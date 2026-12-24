@@ -903,7 +903,7 @@ class KapyMenuActionRow extends StatelessWidget {
     final foreground = !action.enabled
         ? palette.textTertiary
         : action.destructive
-        ? Theme.of(context).colorScheme.error
+        ? palette.dangerText
         : palette.textPrimary;
     final row = Row(
       children: [

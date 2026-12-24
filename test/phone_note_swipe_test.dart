@@ -175,6 +175,12 @@ void main() {
       );
       expect(find.text('Pin'), findsOneWidget);
       expect(find.text('Delete'), findsOneWidget);
+      // Red words, on the danger red's tint (KAP-923).
+      final palette = tester.element(find.text('Delete')).palette;
+      expect(
+        tester.widget<Text>(find.text('Delete')).style!.color,
+        palette.dangerText,
+      );
       expect(_button('archive', 'groceries'), findsNothing);
       expect(notes.byId('groceries')!.isArchived, isFalse);
     });

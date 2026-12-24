@@ -12062,9 +12062,9 @@ void main() {
         )
         .style
         ?.color;
-    final error = Theme.of(tester.element(archive)).colorScheme.error;
-    expect(colour(archive), isNot(error));
-    expect(colour(delete), error);
+    final red = tester.element(archive).palette.dangerText;
+    expect(colour(archive), isNot(red));
+    expect(colour(delete), red);
   });
 
   testWidgets("the list's note menu offers Export…, which opens the four "
