@@ -113,80 +113,83 @@ void main() {
   for (final brightness in Brightness.values) {
     final look = brightness.name;
 
-    testWidgets('new phone, $look: the choice, the scanner, a code, the typed '
-        'code, waiting, progress and All set', (tester) async {
-      darkField();
-      final store = MemoryStore();
-      final account = signedOutAccount(store, NotesStore(store));
-      await tester.runAsync(account.restore);
-      final flows = FakeLinkFlows();
-      account.links = flows;
-      await show(
-        tester,
-        OnboardingFlow(
-          prefs: LayoutPrefs(store)..load(),
-          account: account,
-          onImport: (_) async => false,
-          onFinish: () {},
-        ),
-        brightness,
-      );
+    testWidgets(
+      'new phone, $look: the sign-in page, the scanner, a code, the typed '
+      'code, waiting, progress and All set',
+      (tester) async {
+        darkField();
+        final store = MemoryStore();
+        final account = signedOutAccount(store, NotesStore(store));
+        await tester.runAsync(account.restore);
+        final flows = FakeLinkFlows();
+        account.links = flows;
+        await show(
+          tester,
+          OnboardingFlow(
+            prefs: LayoutPrefs(store)..load(),
+            account: account,
+            onImport: (_) async => false,
+            onFinish: () {},
+          ),
+          brightness,
+        );
 
-      await tap(tester, find.byKey(const ValueKey('onboarding-sign-in')));
-      expect(find.text('How do you want to sign in?'), findsOneWidget);
-      expect(find.text('With your other device'), findsOneWidget);
-      expect(find.text('With your email'), findsOneWidget);
-      await screenshot('link-choice-$look');
+        await tap(tester, find.byKey(const ValueKey('onboarding-sign-in')));
+        expect(find.text('Your notes, everywhere'), findsOneWidget);
+        expect(find.byKey(const ValueKey('sign-in-email')), findsOneWidget);
+        expect(find.text('Sign in with another device'), findsOneWidget);
+        await screenshot('link-sign-in-$look');
 
-      await tap(tester, find.byKey(const ValueKey('sign-in-with-device')));
-      expect(find.byKey(const ValueKey('link-show-code')), findsOneWidget);
-      await screenshot('link-scanner-$look');
+        await tap(tester, find.byKey(const ValueKey('sign-in-with-device')));
+        expect(find.byKey(const ValueKey('link-show-code')), findsOneWidget);
+        await screenshot('link-scanner-$look');
 
-      await tap(tester, find.byKey(const ValueKey('link-show-code')));
-      expect(find.byType(LinkCodeTile), findsOneWidget);
-      expect(find.byType(LinkTimePie), findsOneWidget);
-      if (Platform.isAndroid) expect(await secure(), isTrue);
-      await screenshot('link-code-$look');
+        await tap(tester, find.byKey(const ValueKey('link-show-code')));
+        expect(find.byType(LinkCodeTile), findsOneWidget);
+        expect(find.byType(LinkTimePie), findsOneWidget);
+        if (Platform.isAndroid) expect(await secure(), isTrue);
+        await screenshot('link-code-$look');
 
-      await tap(tester, find.text('Linking from a computer?'));
-      final code = flows.join.value.code!;
-      expect(find.text(code.typed), findsOneWidget);
-      await screenshot('link-typed-code-$look');
+        await tap(tester, find.text('Linking from a computer?'));
+        final code = flows.join.value.code!;
+        expect(find.text(code.typed), findsOneWidget);
+        await screenshot('link-typed-code-$look');
 
-      flows.join.value = LinkView(
-        phase: LinkPhase.claimed,
-        peer: samsMac,
-        code: code,
-      );
-      await tester.pumpAndSettle();
-      expect(find.text('Waiting for $samsMacShown'), findsOneWidget);
-      await screenshot('link-waiting-$look');
+        flows.join.value = LinkView(
+          phase: LinkPhase.claimed,
+          peer: samsMac,
+          code: code,
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Waiting for $samsMacShown'), findsOneWidget);
+        await screenshot('link-waiting-$look');
 
-      flows.join.value = const LinkView(
-        phase: LinkPhase.progressing,
-        peer: samsMac,
-        steps: steps,
-        step: LinkStep.unlocking,
-      );
-      await pace(tester);
-      expect(find.text('Linking to $samsMacShown'), findsOneWidget);
-      expect(find.text('Unlocking your notes'), findsOneWidget);
-      await screenshot('link-progress-$look');
+        flows.join.value = const LinkView(
+          phase: LinkPhase.progressing,
+          peer: samsMac,
+          steps: steps,
+          step: LinkStep.unlocking,
+        );
+        await pace(tester);
+        expect(find.text('Linking to $samsMacShown'), findsOneWidget);
+        expect(find.text('Unlocking your notes'), findsOneWidget);
+        await screenshot('link-progress-$look');
 
-      flows.join.value = const LinkView(
-        phase: LinkPhase.done,
-        peer: samsMac,
-        steps: steps,
-      );
-      await pace(tester, 16);
-      await tester.pumpAndSettle();
-      expect(find.text('All set'), findsOneWidget);
-      if (Platform.isAndroid) expect(await secure(), isFalse);
-      await screenshot('link-all-set-$look');
+        flows.join.value = const LinkView(
+          phase: LinkPhase.done,
+          peer: samsMac,
+          steps: steps,
+        );
+        await pace(tester, 16);
+        await tester.pumpAndSettle();
+        expect(find.text('All set'), findsOneWidget);
+        if (Platform.isAndroid) expect(await secure(), isFalse);
+        await screenshot('link-all-set-$look');
 
-      await tap(tester, find.byKey(const ValueKey('link-continue')));
-      expect(find.text('Make it yours'), findsOneWidget);
-    });
+        await tap(tester, find.byKey(const ValueKey('link-continue')));
+        expect(find.text('Make it yours'), findsOneWidget);
+      },
+    );
 
     testWidgets('signed-in phone, $look: the scanner, a typed code, the '
         'prompt, the device unlock, Sent and Done', (tester) async {
