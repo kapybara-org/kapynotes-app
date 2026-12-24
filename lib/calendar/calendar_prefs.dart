@@ -111,26 +111,39 @@ class CalendarPrefs extends ChangeNotifier {
   }
 
   /// When the calendars were last read for meeting reminders while the
-  /// switch was on, and how early they reminded then: what an earlier run of
-  /// the app had already handed over. Only the time and the lead, nothing of
-  /// the meetings.
-  ({DateTime at, Duration lead})? get meetingsRead {
+  /// switch was on, how early they reminded then, and the system's ids of
+  /// the meetings that read handed over: what an earlier run of the app had
+  /// already handed over. Only the time, the lead and those numbers, nothing
+  /// of the meetings.
+  ({DateTime at, Duration lead, Set<int> reminded})? get meetingsRead {
     final read = _map(_data['meetingsRead']);
     final at = read['at'];
     final lead = read['lead'];
+    final reminded = read['reminded'];
     if (at is! int || lead is! int) return null;
     return (
       at: DateTime.fromMillisecondsSinceEpoch(at),
       lead: Duration(minutes: lead),
+      reminded: {
+        if (reminded is List)
+          for (final id in reminded)
+            if (id is int) id,
+      },
     );
   }
 
   /// Keeps [meetingsRead] without telling anyone: nothing shown changes.
-  void markMeetingsRead(DateTime at, Duration lead) {
+  void markMeetingsRead(
+    ({DateTime at, Duration lead, Set<int> reminded}) read,
+  ) {
     if (!meetingReminders) return;
     _store.put(storeKey, {
       ..._data,
-      'meetingsRead': {'at': at.millisecondsSinceEpoch, 'lead': lead.inMinutes},
+      'meetingsRead': {
+        'at': read.at.millisecondsSinceEpoch,
+        'lead': read.lead.inMinutes,
+        'reminded': [...read.reminded],
+      },
     });
   }
 

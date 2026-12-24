@@ -417,7 +417,7 @@ void main() {
       lead: () => lead.value,
       switchChanges: Listenable.merge([on, lead]),
       lastRead: () => before,
-      onRead: (at, lead) => marks.add((at: at, lead: lead)),
+      onRead: marks.add,
     );
 
     test('a meeting reminds the chosen time before it starts, saying how '
@@ -538,19 +538,24 @@ void main() {
         calendars.meetings = [
           meeting('m1', 'Pricing review', const Duration(minutes: 5)),
         ];
+        final m1 = {reminderId(ReminderKind.meeting, 'm1')};
         before = (
           at: start.subtract(const Duration(minutes: 20)),
           lead: const Duration(minutes: 10),
+          reminded: m1,
         );
         final reminders = early()..start();
         async.flushMicrotasks();
         expect(reminders.reminders, isEmpty);
-        expect(marks, [(at: start, lead: const Duration(minutes: 10))]);
+        expect(marks.single.at, start);
+        expect(marks.single.lead, const Duration(minutes: 10));
+        expect(marks.single.reminded, m1);
         reminders.dispose();
 
         before = (
           at: start.subtract(const Duration(minutes: 20)),
           lead: const Duration(minutes: 5),
+          reminded: m1,
         );
         final other = early()..start();
         async.flushMicrotasks();
@@ -564,6 +569,7 @@ void main() {
         before = (
           at: start.subtract(const Duration(days: 2)),
           lead: const Duration(minutes: 10),
+          reminded: m1,
         );
         final stale = early()..start();
         async.flushMicrotasks();
@@ -571,6 +577,38 @@ void main() {
         stale.dispose();
       }, initialTime: start);
     });
+
+    for (final added in [true, false]) {
+      test(
+        added
+            ? 'a meeting added after an earlier run last read reminds when '
+                  'found late'
+            : 'a meeting an earlier run read and handed over is not shown '
+                  'again',
+        () {
+          fakeAsync((async) {
+            on.value = true;
+            final meetings = [
+              meeting('m1', 'Pricing review', const Duration(minutes: 5)),
+            ];
+            calendars.meetings = added ? [] : meetings;
+            final earlier = early()..start();
+            async.flushMicrotasks();
+            earlier.dispose();
+            async.elapse(const Duration(minutes: 20));
+
+            calendars.meetings = meetings;
+            before = marks.last;
+            final reminders = early()..start();
+            async.flushMicrotasks();
+            expect([
+              for (final r in reminders.reminders) r.immediate,
+            ], added ? [true] : isEmpty);
+            reminders.dispose();
+          }, initialTime: start.subtract(const Duration(minutes: 20)));
+        },
+      );
+    }
 
     test('where the app keeps the schedule, an earlier run reminded only if '
         'it was still reading when the reminder was due', () {
@@ -583,7 +621,11 @@ void main() {
           (Duration(minutes: 20), true),
           (Duration(minutes: 2), false),
         ]) {
-          before = (at: start.subtract(ago), lead: const Duration(minutes: 10));
+          before = (
+            at: start.subtract(ago),
+            lead: const Duration(minutes: 10),
+            reminded: {reminderId(ReminderKind.meeting, 'm1')},
+          );
           final reminders = early();
           reminders.start(heldBySystem: false);
           async.flushMicrotasks();
@@ -659,17 +701,22 @@ void main() {
         const Duration(minutes: 15),
         reason: 'not offered',
       );
-      prefs.markMeetingsRead(start, const Duration(minutes: 15));
+      final read = (
+        at: start,
+        lead: const Duration(minutes: 15),
+        reminded: {reminderId(ReminderKind.meeting, 'm1')},
+      );
+      prefs.markMeetingsRead(read);
       expect(prefs.meetingsRead, isNull, reason: 'only while on');
       prefs.meetingReminders = true;
       var told = 0;
       prefs.addListener(() => told++);
-      prefs.markMeetingsRead(start, const Duration(minutes: 15));
+      prefs.markMeetingsRead(read);
       expect(told, 0, reason: 'nothing shown changes');
-      expect(CalendarPrefs(store).meetingsRead, (
-        at: start,
-        lead: const Duration(minutes: 15),
-      ));
+      final kept = CalendarPrefs(store).meetingsRead!;
+      expect(kept.at, read.at);
+      expect(kept.lead, read.lead);
+      expect(kept.reminded, read.reminded);
       expect(
         jsonEncode(store.data[CalendarPrefs.storeKey]),
         isNot(contains('Pricing')),

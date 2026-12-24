@@ -20,9 +20,10 @@ abstract interface class UpcomingMeetings {
   Future<List<UpcomingMeeting>> between(DateTime from, DateTime to);
 }
 
-/// When the calendars were last read for meeting reminders, and how early
-/// they reminded then.
-typedef MeetingsRead = ({DateTime at, Duration lead});
+/// When the calendars were last read for meeting reminders, how early they
+/// reminded then, and the system's ids ([Reminder.id]) of the meetings that
+/// read handed over: numbers that name nothing of a meeting.
+typedef MeetingsRead = ({DateTime at, Duration lead, Set<int> reminded});
 
 /// "Remind me to take notes": one reminder per meeting starting in the next
 /// [ahead], [lead] before it starts, for the scheduler to hand over with the
@@ -44,9 +45,9 @@ typedef MeetingsRead = ({DateTime at, Duration lead});
 /// at once, saying how long is really left, and only once: a reminder that
 /// went off stays gone when [lead] changes. One already under way never
 /// reminds, but for a minute's grace at the start. What an earlier run of
-/// the app handed over isn't handed again: [lastRead] says when it last read
-/// and with what lead, and each read is kept with [onRead], only that time
-/// and the lead.
+/// the app handed over isn't handed again: [lastRead] says when it last read,
+/// with what lead and which meetings, and each read is kept with [onRead],
+/// only that time, the lead and the system's ids of the meetings.
 class MeetingReminders extends ChangeNotifier {
   MeetingReminders({
     required this.source,
@@ -54,7 +55,7 @@ class MeetingReminders extends ChangeNotifier {
     Duration Function()? lead,
     Listenable? switchChanges,
     MeetingsRead? Function()? lastRead,
-    void Function(DateTime at, Duration lead)? onRead,
+    void Function(MeetingsRead read)? onRead,
     DateTime Function()? now,
     this.every = const Duration(minutes: 5),
     this.ahead = const Duration(hours: 24),
@@ -70,7 +71,7 @@ class MeetingReminders extends ChangeNotifier {
   final Duration Function() _lead;
   final Listenable? _switchChanges;
   final MeetingsRead? Function()? _lastRead;
-  final void Function(DateTime at, Duration lead)? _onRead;
+  final void Function(MeetingsRead read)? _onRead;
   final DateTime Function() _now;
   final Duration every;
   final Duration ahead;
@@ -167,7 +168,13 @@ class MeetingReminders extends ChangeNotifier {
     _meetings = meetings;
     _plan(now);
     _before = null;
-    _onRead?.call(now, _lead());
+    _onRead?.call((
+      at: now,
+      lead: _lead(),
+      reminded: {
+        for (final id in _planned.keys) reminderId(ReminderKind.meeting, id),
+      },
+    ));
   }
 
   /// Plans each meeting's reminder at [now] from the last read.
@@ -190,7 +197,7 @@ class MeetingReminders extends ChangeNotifier {
           reminder: _reminderOf(meeting, due, lead),
         );
       } else if (start.isAfter(now)) {
-        next[meeting.id] = _remindedBefore(start, due, lead)
+        next[meeting.id] = _remindedBefore(meeting.id, start, due, lead)
             ? (at: due, until: due, reminder: null)
             : (
                 at: now,
@@ -214,14 +221,17 @@ class MeetingReminders extends ChangeNotifier {
     _replace(next);
   }
 
-  /// Whether an earlier run of the app already reminded of a meeting at
-  /// [start] whose reminder was due at [due]: it read the calendars with the
-  /// same [lead] while the meeting was in its window, and either the system
+  /// Whether an earlier run of the app already reminded of meeting [id] at
+  /// [start] whose reminder was due at [due]: its last read, with the same
+  /// [lead], found the meeting and handed it over, and either the system
   /// held the reminder from then on, or that run read again after it was
   /// due.
-  bool _remindedBefore(DateTime start, DateTime due, Duration lead) {
+  bool _remindedBefore(String id, DateTime start, DateTime due, Duration lead) {
     final before = _before;
     if (before == null || before.lead != lead) return false;
+    if (!before.reminded.contains(reminderId(ReminderKind.meeting, id))) {
+      return false;
+    }
     if (start.isAfter(before.at.add(ahead))) return false;
     return _heldBySystem || !before.at.isBefore(due);
   }

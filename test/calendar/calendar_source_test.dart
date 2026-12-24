@@ -332,6 +332,30 @@ void main() {
       source.dispose();
     });
 
+    test("a calendar on the device that isn't Exchange never pairs with "
+        "the connected Outlook account's meeting", () async {
+      outlook.byCalendar['team'] = [shared(teamCal, 'O-pricing', 'graph-id')];
+      apple
+        ..list = [exchange, home]
+        ..all = [shared(home, 'A-other', 'apple-other')];
+      final source = make();
+      await source.setDeviceCalendars(true);
+      source.open();
+      await source.refresh();
+      expect(
+        [
+          for (final e in source.eventsBetween(today, tomorrow))
+            if (e.title == 'Pricing review') e.key,
+        ],
+        unorderedEquals([
+          'outlook:o-1:team:O-pricing:',
+          'apple:$deviceAccountId:home:A-other:',
+        ]),
+      );
+      source.close();
+      source.dispose();
+    });
+
     test("an Exchange calendar named for another address isn't the "
         "connected Outlook account's", () async {
       final elsewhere = CalendarInfo(
