@@ -1,0 +1,7 @@
+Signing in starts with Apple and Google.
+
+- Sign in with Apple, Google or email, with a code first for email.
+- On a tablet, the pin shows only your pinned notes.
+- At least 15 days with notes always show.
+- Up next on Tasks is simpler and easier to tap.
+- Signing in from the Pro page brings you back to it.
