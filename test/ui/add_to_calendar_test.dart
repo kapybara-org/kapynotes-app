@@ -7,6 +7,10 @@ import 'package:kapy_notes/calendar/calendar_source.dart';
 import 'package:kapy_notes/core/iconography.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/region_time.dart';
+import 'package:kapy_notes/data/stamped.dart';
+import 'package:kapy_notes/data/task_board.dart';
+import 'package:kapy_notes/data/task_index.dart';
+import 'package:kapy_notes/data/task_repeat.dart';
 import 'package:kapy_notes/ui/calendar/add_to_calendar.dart';
 import 'package:kapy_notes/ui/calendar/calendar_details.dart';
 import 'package:kapy_notes/ui/calendar/calendar_memory.dart';
@@ -16,6 +20,7 @@ import 'package:kapy_notes/ui/reminders/when_picker.dart';
 import 'package:kapy_notes/ui/reminders/when_route.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../calendar/agenda_fixtures.dart';
 import '../calendar/calendar_fakes.dart';
 import '../calendar/recording_handoff.dart';
 import '../test_fonts.dart';
@@ -146,6 +151,51 @@ void main() {
     expect(draft.title, 'Quote for the deck');
     expect(draft.start, DateTime(2026, 12, 10, 16));
     expect(draft.from, 'From “Quote for the deck” in Kapy Notes');
+  }, variant: onMac);
+
+  testWidgets('a repeating task\'s Details offers Add once to calendar, and '
+      'one that doesn\'t repeat Add to calendar', (tester) async {
+    RecordingHandoff().install();
+    final call = agendaNote(
+      'call',
+      'Call with Arjun\nSend the deck',
+      DateTime(2026, 12, 9, 15),
+    );
+    final item = agendaItem(call, 'Send the deck');
+    final daily = TaskItem(
+      entry: item.entry.copyWith(
+        time: Stamped(TaskTime(calendarToday, 720, alert: false), 1),
+        repeat: Stamped(
+          TaskRepeat(every: RepeatEvery.day, start: calendarToday),
+          1,
+        ),
+      ),
+      note: item.note,
+      words: item.words,
+      line: item.line,
+    );
+    await details(
+      tester,
+      TaskPick(daily.entry.id),
+      agenda: agendaOf(
+        open: [daily],
+        notes: [call],
+        times: FakeCalendarTimes(
+          tasks: {
+            'Send the deck': (day: calendarToday, minute: 720, alert: false),
+          },
+        ),
+      ),
+    );
+    expect(
+      find.descendant(of: add, matching: find.text(addOnceToCalendarLabel)),
+      findsOneWidget,
+    );
+    await details(tester, const TaskPick('call:Send the deck'));
+    expect(
+      find.descendant(of: add, matching: find.text(addToCalendarLabel)),
+      findsOneWidget,
+    );
   }, variant: onMac);
 
   testWidgets('a task or note with no time, or a task done, has no Add to '
@@ -357,6 +407,12 @@ void main() {
         await tester.pumpAndSettle();
         expect(button, findsNothing);
         await tester.tap(find.text('Today'));
+        await tester.pumpAndSettle();
+        expect(button, findsOneWidget);
+        await tester.tap(key('when-remind'));
+        await tester.pumpAndSettle();
+        expect(button, findsNothing);
+        await tester.tap(key('when-remind'));
         await tester.pumpAndSettle();
         expect(button, findsOneWidget);
         await tester.tap(find.text('18:00'));
