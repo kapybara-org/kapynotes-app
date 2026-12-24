@@ -1,0 +1,10 @@
+Kapy Notes 1.35.52
+
+- Adding units keeps the digits you typed: 1 km + 2.345 m is now 1.002345 km.
+- “5 sq in” and “3 cu in” mean square and cubic inches, and “Rs20” counts as money without the space.
+- Names like RS-232 or F-16 are no longer worked out as sums.
+- Two tables you paste into a list a blank line apart stay two tables.
+- Pasting a very long line full of bold text is much faster.
+- A device that signs back in shows its name straight away, not “Unknown device”.
+- In Settings, a confirm button you can’t use yet looks greyed out.
+- On an iPad, typing in Quick find while in Drawings offers New drawing.

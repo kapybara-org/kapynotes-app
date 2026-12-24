@@ -1,0 +1,9 @@
+Sums keep your digits, and pasting gets faster.
+
+- 1 km + 2.345 m is now 1.002345 km.
+- “5 sq in” means square inches, and “Rs20” counts as money.
+- Names like RS-232 are no longer worked out as sums.
+- Two tables pasted into a list a blank line apart stay two.
+- Pasting a long line full of bold text is much faster.
+- A device that signs back in shows its name at once.
+- In Settings, a confirm button you can’t use yet looks greyed out.
