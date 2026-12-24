@@ -23,9 +23,12 @@ abstract final class SystemQuestions {
   }
 
   /// Whether a question went out or came back in the last [quietFor].
-  static bool get recent {
+  static bool get recent => within(quietFor);
+
+  /// Whether a question went out or came back in the last [span].
+  static bool within(Duration span) {
     final last = _last;
-    return last != null && clock.now().difference(last) < quietFor;
+    return last != null && clock.now().difference(last) < span;
   }
 
   /// Forgets the last question, between tests.

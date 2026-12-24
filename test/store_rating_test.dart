@@ -4,12 +4,17 @@ import 'package:clock/clock.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kapy_notes/core/permissions.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/system_questions.dart';
 import 'package:kapy_notes/data/local_store.dart';
 import 'package:kapy_notes/data/onboarding.dart';
 import 'package:kapy_notes/data/store_rating.dart';
 import 'package:kapy_notes/data/store_updates.dart';
+import 'package:kapy_notes/notify/reminder_scheduler.dart';
+
+import 'calendar/calendar_fakes.dart' as calendars;
+import 'notify/fakes.dart' as reminders;
 
 class _Store extends LocalStore {
   _Store() : super(fileName: 'store-rating-test.json');
@@ -91,8 +96,47 @@ void _waitOut(FakeAsync async) {
   async.flushMicrotasks();
 }
 
+/// A good moment waiting as [question] goes out and is answered. When the
+/// system [asks], the moment is let go and nothing comes up for
+/// [StoreRating.quietAfterQuestion] from the answer, after which a new moment
+/// asks again. When it doesn't, the moment asks as usual.
+void _momentAround(Future<void> Function() question, {required bool asks}) {
+  _onPhone((async, phone) {
+    phone.settled(async);
+    phone.rating.recapOpened();
+    expect(phone.rating.waiting, isTrue);
+    unawaited(question());
+    async.flushMicrotasks();
+    final answered = clock.now();
+    _waitOut(async);
+    if (!asks) {
+      expect(phone.requests, hasLength(1));
+      return;
+    }
+    expect(phone.rating.waiting, isFalse, reason: 'the moment is let go');
+    async.elapse(StoreRating.awakeFor);
+    expect(phone.requests, isEmpty);
+
+    async.elapse(
+      answered
+          .add(StoreRating.quietAfterQuestion)
+          .subtract(const Duration(seconds: 1))
+          .difference(clock.now()),
+    );
+    phone.rating.recapOpened();
+    _waitOut(async);
+    expect(phone.requests, isEmpty, reason: 'still within the quiet');
+
+    phone.rating.recapOpened();
+    _waitOut(async);
+    expect(phone.requests, hasLength(1));
+  });
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  setUp(SystemQuestions.debugReset);
+  tearDown(SystemQuestions.debugReset);
 
   group('a good moment', () {
     test('is the third finished summary, and each one after it', () {
@@ -171,6 +215,90 @@ void main() {
         phone.rating.recapOpened();
         _waitOut(async);
         expect(phone.requests, hasLength(1));
+      });
+    });
+  });
+
+  group('after the system asks leave', () {
+    test('for notifications, as a reminder is first set, a waiting moment '
+        'is let go and nothing comes up for ten minutes', () {
+      _momentAround(asks: true, () async {
+        final scheduler = ReminderScheduler(
+          host: reminders.FakeHost(),
+          store: reminders.MemoryStore(),
+          read: () => const [],
+        );
+        await scheduler.askPermission();
+        scheduler.dispose();
+      });
+    });
+
+    test('but once it has asked for notifications, setting another reminder '
+        'asks nothing and leaves the moment', () {
+      final host = reminders.FakeHost();
+      final store = reminders.MemoryStore();
+      _momentAround(asks: false, () async {
+        final scheduler = ReminderScheduler(
+          host: host,
+          store: store,
+          read: () => const [],
+        );
+        await scheduler.askPermission();
+        SystemQuestions.debugReset();
+        await scheduler.askPermission();
+        scheduler.dispose();
+      });
+      expect(host.asked, 1);
+    });
+
+    test("for the device's calendars, as they are turned on, a waiting "
+        'moment is let go and nothing comes up for ten minutes', () {
+      final device = calendars.FakeDeviceCalendar();
+      _momentAround(asks: true, () async {
+        final source = calendars.fakeSource(
+          keychain: calendars.MemorySecureStore(),
+          device: device,
+        );
+        await source.setDeviceCalendars(true);
+        source.dispose();
+      });
+      expect(device.requests, 1);
+    });
+
+    test("but calendars the system already allowed ask nothing, and leave "
+        'the moment', () {
+      final device = calendars.FakeDeviceCalendar(
+        access: PermissionState.allowed,
+      );
+      _momentAround(asks: false, () async {
+        final source = calendars.fakeSource(
+          keychain: calendars.MemorySecureStore(),
+          device: device,
+        );
+        await source.setDeviceCalendars(true);
+        source.dispose();
+      });
+      expect(device.requests, 0);
+    });
+
+    test('that went wrong, the same', () {
+      _momentAround(
+        asks: true,
+        () => SystemQuestions.ask<void>(
+          () async => throw StateError('no'),
+        ).onError<StateError>((error, stack) {}),
+      );
+    });
+
+    test('a moment that comes during the quiet is let go too', () {
+      _onPhone((async, phone) {
+        phone.settled(async);
+        unawaited(SystemQuestions.ask(() async {}));
+        async.elapse(const Duration(minutes: 5));
+        phone.rating.recapOpened();
+        expect(phone.rating.waiting, isFalse);
+        async.elapse(StoreRating.momentLasts);
+        expect(phone.requests, isEmpty);
       });
     });
   });

@@ -24,8 +24,10 @@ import 'store_updates.dart';
 ///
 /// It is kept rare: at most [perYear] in any [year], never twice for one
 /// version, never on the first day or before the first-run steps are done,
-/// and not for [quietAfterTrouble] after an error or a message about paying.
-/// It waits until nothing is in the way, as [calm] says (typing, recording,
+/// not for [quietAfterTrouble] after an error or a message about paying, and
+/// not for [quietAfterQuestion] after the system asked leave for
+/// notifications or the device's calendars, which also lets a waiting moment
+/// go. It waits until nothing is in the way, as [calm] says (typing, recording,
 /// a sheet), and until the app has been in front for [awakeFor], so it never
 /// comes up as the app opens. A moment it can't use within [momentLasts]
 /// is let go.
@@ -55,6 +57,10 @@ class StoreRating {
   static const int perYear = 2;
   static const Duration year = Duration(days: 365);
   static const Duration quietAfterTrouble = Duration(days: 1);
+
+  /// How long no request comes up after one of [SystemQuestions], counted
+  /// from its answer.
+  static const Duration quietAfterQuestion = Duration(minutes: 10);
 
   /// How long the app has been in front before the request may come up.
   static const Duration awakeFor = Duration(seconds: 30);
@@ -186,6 +192,7 @@ class StoreRating {
     if (trouble != null && now.difference(trouble) < quietAfterTrouble) {
       return false;
     }
+    if (SystemQuestions.within(quietAfterQuestion)) return false;
     final lastYear = asked.where((ask) => now.difference(ask.at) < year);
     return lastYear.length < perYear;
   }
