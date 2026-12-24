@@ -8,8 +8,10 @@ import 'package:kapy_notes/billing/entitlements.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/ui/billing/pro_sheet.dart';
+import 'package:kapy_notes/ui/store_rating_scope.dart';
 
 import 'billing_fakes.dart';
+import '../support/store_rating.dart';
 import '../test_fonts.dart';
 
 class _Session extends ChangeNotifier {
@@ -556,6 +558,53 @@ void main() {
         expect(find.byKey(const ValueKey('pro-checking')), findsNothing);
         expect(find.text(r'$24.00'), findsOneWidget);
         expect(buyButton(tester).onPressed, isNotNull);
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.iOS),
+    );
+
+    testWidgets(
+      'on a phone the rating request waits through sign-in and the sheet '
+      'coming back',
+      (tester) async {
+        AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
+        addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+        final rating = ToldRating();
+        addTearDown(rating.dispose);
+        var signIns = 0;
+        await tester.pumpWidget(
+          StoreRatingScope(
+            rating: rating,
+            child: MaterialApp(
+              theme: KapyTheme.dark(),
+              home: Scaffold(
+                body: Builder(
+                  builder: (context) => TextButton(
+                    onPressed: () => showProSheet(
+                      context,
+                      billing: billing,
+                      signIn: () async {
+                        signIns++;
+                        session.signIn('user-1');
+                      },
+                    ),
+                    child: const Text('Where they started'),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.tap(find.text('Where they started'));
+        await tester.pumpAndSettle();
+        expect(rating.told, ['hold']);
+
+        await tester.tap(find.byKey(const ValueKey('pro-sign-in')));
+        await tester.pumpAndSettle();
+
+        expect(signIns, 1);
+        expect(find.byType(ProSheet), findsOneWidget);
+        // Opened twice, about paying both times: each holds the request back.
+        expect(rating.told, ['hold', 'hold']);
       },
       variant: TargetPlatformVariant.only(TargetPlatform.iOS),
     );
