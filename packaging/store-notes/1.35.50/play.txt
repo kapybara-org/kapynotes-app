@@ -1,0 +1,6 @@
+Kapy AI can now read your pictures, videos, audio and files.
+
+- Tap the paperclip in Kapy AI to add pictures, videos, audio or files to a question.
+- With Kapy AI Cloud, attach a business card or a screenshot and ask for a task. You get one note with the files, the task with its date, and the details they show.
+- Tap the microphone to ask out loud. Your question goes only when you tap Send.
+- Red words are easier to read in every theme.

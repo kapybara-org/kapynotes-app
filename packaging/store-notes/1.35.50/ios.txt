@@ -1,0 +1,6 @@
+Kapy Notes 1.35.50
+
+- Kapy AI can now read pictures, videos, audio and files. Tap the paperclip to add them to a question.
+- With Kapy AI Cloud, attach something like a business card or a screenshot and ask for a task, such as “call this client on 7 Jan”. You get one note with the files at the top, the task with its date, and the details they show.
+- Tap the microphone to ask Kapy AI out loud. Your words go into the box, and your question goes only when you tap Send.
+- Red words are easier to read in every theme.
