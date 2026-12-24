@@ -290,8 +290,10 @@ pumpCalendarPage(
   DateTime? day,
   CalendarRegion region = monday24,
   Brightness brightness = Brightness.dark,
+  DateTime Function()? now,
 }) async {
-  final memory = memoryAt(calendarNow);
+  final clock = now ?? () => calendarNow;
+  final memory = CalendarMemory(now: clock);
   memory.showDay(day ?? calendarToday);
   memory.setView(view);
   final log = ActionLog();
@@ -313,7 +315,7 @@ pumpCalendarPage(
               source: source,
               agenda: agenda,
               actions: log.actions,
-              now: () => calendarNow,
+              now: clock,
               windowBar: SidebarWindowBar(
                 title: 'Calendar',
                 count: agenda.toPlan(calendarToday).length,
@@ -341,7 +343,7 @@ pumpCalendarPage(
                       agenda: agenda,
                       times: times,
                       actions: log.actions,
-                      now: () => calendarNow,
+                      now: clock,
                     ),
                   ),
                 ],
@@ -363,8 +365,10 @@ Future<({CalendarMemory memory, ActionLog log})> pumpPhoneCalendar(
   DateTime? day,
   CalendarRegion region = monday24,
   Brightness brightness = Brightness.dark,
+  DateTime Function()? now,
 }) async {
-  final memory = memoryAt(calendarNow);
+  final clock = now ?? () => calendarNow;
+  final memory = CalendarMemory(now: clock);
   if (day != null) memory.showDay(day);
   final log = ActionLog();
   await pumpCalendar(
@@ -377,7 +381,7 @@ Future<({CalendarMemory memory, ActionLog log})> pumpPhoneCalendar(
       source: source,
       agenda: agenda ?? boardAgenda().agenda,
       actions: log.actions,
-      now: () => calendarNow,
+      now: clock,
     ),
   );
   return (memory: memory, log: log);

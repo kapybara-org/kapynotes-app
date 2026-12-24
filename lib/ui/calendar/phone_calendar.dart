@@ -79,125 +79,140 @@ class _PhoneCalendarState extends State<PhoneCalendar> {
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: Listenable.merge([widget.memory, ?widget.source]),
-    builder: (context, _) {
-      final region = CalendarRegion.of(context);
-      final day = widget.memory.day;
-      final now = widget.now();
-      final today = dateOf(now);
-      final week = region.weekOf(day);
-      final grid = _monthGrid(day, region);
-      final from = _monthOpen ? grid.first : week;
-      final to = _monthOpen
-          ? grid.last.add(const Duration(days: 1))
-          : DateTime(week.year, week.month, week.day + 7);
-      return CalendarEvents(
-        source: widget.source,
-        from: from,
-        to: to,
-        foregroundOnly: true,
-        builder: (context, events) {
-          final dayEvents = [
-            for (final event in events)
-              if (event.overlaps(
-                day,
-                DateTime(day.year, day.month, day.day + 1),
-              ))
-                event,
-          ];
-          final source = widget.source;
-          final intro = source != null && offersCalendarIntro(source);
-          if (intro) _introShown = true;
-          final toPlan = widget.agenda.toPlan(today);
-          return Column(
-            key: const ValueKey('phone-calendar'),
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              PhoneListTitle(
-                title: 'Calendar',
-                handwritten: true,
-                trailing: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    _MonthButton(
-                      month: monthName(day),
-                      open: _monthOpen,
-                      onPressed: () => setState(() => _monthOpen = !_monthOpen),
-                    ),
-                    ?widget.account,
-                  ],
-                ),
-              ),
-              if (_monthOpen)
-                _Month(
-                  days: grid,
-                  month: day,
-                  today: today,
-                  picked: day,
-                  region: region,
-                  marks: (date) => _marks(date, events, source),
-                  onPick: _pick,
-                )
-              else
-                _WeekStrip(
-                  week: week,
-                  today: today,
-                  picked: day,
-                  region: region,
-                  marks: (date) => _marks(date, events, source).length,
-                  onPick: _pick,
-                  onSwipe: (weeks) => widget.memory.showDay(
-                    DateTime(day.year, day.month, day.day + 7 * weeks),
-                  ),
-                ),
-              Container(
-                height: AppHairline.of(context),
-                color: context.palette.separator,
-              ),
-              // The day stops at the bar's top and fades out there, as
-              // Notes' and Tasks' lists do, so the bar floats over the
-              // page alone.
-              Expanded(
-                child: SafeArea(
-                  top: false,
-                  left: false,
-                  right: false,
-                  child: FadingFoot(
-                    child: CalendarDay(
-                      key: ValueKey(
-                        'phone-calendar-day-${day.toIso8601String()}',
-                      ),
-                      day: day,
-                      now: now,
-                      events: dayEvents,
-                      source: source,
-                      agenda: widget.agenda,
-                      actions: widget.actions,
-                      style: CalendarDayStyle.phone,
-                      intro: intro
-                          ? CalendarIntro(
-                              source: source,
-                              style: CalendarDayStyle.phone,
-                            )
-                          : null,
-                      onPick: (pick) {
-                        if (pick != null) unawaited(_details(pick, dayEvents));
-                      },
-                      after: toPlan.isEmpty
-                          ? null
-                          : _ToPlanRow(
-                              count: toPlan.length,
-                              onTap: () => unawaited(_showToPlan(today)),
-                            ),
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          );
-        },
-      );
-    },
+    builder: (context, _) => CalendarNow(
+      now: widget.now,
+      showsToday: (now) {
+        final (from, to) = _shown(CalendarRegion.of(context));
+        final today = dateOf(now);
+        return !today.isBefore(from) && today.isBefore(to);
+      },
+      builder: _page,
+    ),
   );
+
+  /// The days on screen: the picked day's week, or its month's grid while
+  /// the month is open.
+  (DateTime, DateTime) _shown(CalendarRegion region) {
+    final day = widget.memory.day;
+    if (_monthOpen) {
+      final grid = _monthGrid(day, region);
+      return (grid.first, grid.last.add(const Duration(days: 1)));
+    }
+    final week = region.weekOf(day);
+    return (week, DateTime(week.year, week.month, week.day + 7));
+  }
+
+  Widget _page(BuildContext context, DateTime now) {
+    final region = CalendarRegion.of(context);
+    final day = widget.memory.day;
+    final today = dateOf(now);
+    final week = region.weekOf(day);
+    final grid = _monthGrid(day, region);
+    final (from, to) = _shown(region);
+    return CalendarEvents(
+      source: widget.source,
+      from: from,
+      to: to,
+      foregroundOnly: true,
+      builder: (context, events) {
+        final dayEvents = [
+          for (final event in events)
+            if (event.overlaps(day, DateTime(day.year, day.month, day.day + 1)))
+              event,
+        ];
+        final source = widget.source;
+        final intro = source != null && offersCalendarIntro(source);
+        if (intro) _introShown = true;
+        final toPlan = widget.agenda.toPlan(today);
+        return Column(
+          key: const ValueKey('phone-calendar'),
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            PhoneListTitle(
+              title: 'Calendar',
+              handwritten: true,
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  _MonthButton(
+                    month: monthName(day),
+                    open: _monthOpen,
+                    onPressed: () => setState(() => _monthOpen = !_monthOpen),
+                  ),
+                  ?widget.account,
+                ],
+              ),
+            ),
+            if (_monthOpen)
+              _Month(
+                days: grid,
+                month: day,
+                today: today,
+                picked: day,
+                region: region,
+                marks: (date) => _marks(date, events, source),
+                onPick: _pick,
+              )
+            else
+              _WeekStrip(
+                week: week,
+                today: today,
+                picked: day,
+                region: region,
+                marks: (date) => _marks(date, events, source).length,
+                onPick: _pick,
+                onSwipe: (weeks) => widget.memory.showDay(
+                  DateTime(day.year, day.month, day.day + 7 * weeks),
+                ),
+              ),
+            Container(
+              height: AppHairline.of(context),
+              color: context.palette.separator,
+            ),
+            // The day stops at the bar's top and fades out there, as
+            // Notes' and Tasks' lists do, so the bar floats over the
+            // page alone.
+            Expanded(
+              child: SafeArea(
+                top: false,
+                left: false,
+                right: false,
+                child: FadingFoot(
+                  child: CalendarDay(
+                    key: ValueKey(
+                      'phone-calendar-day-${day.toIso8601String()}',
+                    ),
+                    day: day,
+                    now: now,
+                    events: dayEvents,
+                    source: source,
+                    agenda: widget.agenda,
+                    actions: widget.actions,
+                    style: CalendarDayStyle.phone,
+                    intro: intro
+                        ? CalendarIntro(
+                            source: source,
+                            style: CalendarDayStyle.phone,
+                          )
+                        : null,
+                    onPick: (pick) {
+                      if (pick != null) unawaited(_details(pick, dayEvents));
+                    },
+                    after: toPlan.isEmpty
+                        ? null
+                        : _ToPlanRow(
+                            count: toPlan.length,
+                            onTap: () => unawaited(_showToPlan(today)),
+                          ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
 
   /// What's on [date], for its dots: each meeting in its calendar's colour,
   /// then the person's own tasks and notes in grey.
@@ -350,23 +365,27 @@ Future<void> showCalendarDetails(
 
     return ListenableBuilder(
       listenable: Listenable.merge([?changes, ?source]),
-      builder: (sheet, _) => CalendarDetails(
-        pick: pick,
-        agenda: agenda,
-        events: events,
-        source: source,
-        now: now(),
-        sheet: true,
-        actions: CalendarActions(
-          openNote: (id) => leave(() => actions.openNote(id)),
-          openTask: (id) => leave(() => actions.openTask(id)),
-          openInCalendar: actions.openInCalendar,
-          setDone: actions.setDone,
-          connect: actions.connect,
-          meetingNote: (event) => leave(() => actions.meetingNote?.call(event)),
-          meetingNoteOf: actions.meetingNoteOf,
-          earlierNoteOf: actions.earlierNoteOf,
-          when: actions.when,
+      builder: (sheet, _) => CalendarNow(
+        now: now,
+        builder: (sheet, now) => CalendarDetails(
+          pick: pick,
+          agenda: agenda,
+          events: events,
+          source: source,
+          now: now,
+          sheet: true,
+          actions: CalendarActions(
+            openNote: (id) => leave(() => actions.openNote(id)),
+            openTask: (id) => leave(() => actions.openTask(id)),
+            openInCalendar: actions.openInCalendar,
+            setDone: actions.setDone,
+            connect: actions.connect,
+            meetingNote: (event) =>
+                leave(() => actions.meetingNote?.call(event)),
+            meetingNoteOf: actions.meetingNoteOf,
+            earlierNoteOf: actions.earlierNoteOf,
+            when: actions.when,
+          ),
         ),
       ),
     );
