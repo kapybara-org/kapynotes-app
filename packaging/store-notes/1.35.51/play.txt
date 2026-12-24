@@ -1,0 +1,5 @@
+Sign in with Google or Apple.
+
+- Sign in with Google or Apple, next to the emailed code, on the first screens and in Settings. It makes an account if you don’t have one yet.
+- If your address already has an account, Google or Apple is added to it as another way in. You may be asked for the emailed code once.
+- Settings › Sign-in and security lists your ways to sign in. You can add Google or Apple there, or remove one. The emailed code always stays.
