@@ -1027,6 +1027,10 @@ void main() {
       await tester.pumpAndSettle();
       expect(pill, findsOneWidget);
       expect(
+        find.descendant(of: pill, matching: find.text('Add to calendar')),
+        findsOneWidget,
+      );
+      expect(
         tester.getTopLeft(pill).dy,
         greaterThan(
           tester.getBottomLeft(find.byKey(const ValueKey('task-time-row'))).dy -
@@ -1120,6 +1124,12 @@ void main() {
           matching: find.byType(RepeatMark),
         ),
         findsNothing,
+      );
+
+      final once = find.byKey(const ValueKey('task-add-to-calendar'));
+      expect(
+        find.descendant(of: once, matching: find.text('Add once to calendar')),
+        findsOneWidget,
       );
 
       await tester.tap(find.byKey(const ValueKey('task-skip')));

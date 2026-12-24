@@ -2,13 +2,21 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../calendar/add_to_calendar.dart';
 import '../../core/platform.dart';
-import '../../core/theme.dart';
 import '../../core/toast.dart';
 import '../calendars_pane.dart';
 import '../context_menu.dart';
 
 /// What Add to calendar's button says, wherever it is.
 const String addToCalendarLabel = 'Add to calendar';
+
+/// What it says for a task that repeats: only the date shown is added, since
+/// no calendar link can carry the repeat.
+const String addOnceToCalendarLabel = 'Add once to calendar';
+
+/// [addToCalendarLabel], or [addOnceToCalendarLabel] for a task that
+/// [repeats].
+String addToCalendarWords({required bool repeats}) =>
+    repeats ? addOnceToCalendarLabel : addToCalendarLabel;
 
 /// What a toast says when no calendar opened.
 const String addToCalendarFailed = "Couldn't open your calendar";
@@ -61,7 +69,6 @@ Future<CalendarChoice?> _pick(
           KapyMenuAction(
             value: '$index',
             label: choice.label,
-            icon: KapyIcons.calendarOutlined,
             hint: twice.contains(choice.app) ? choice.account : null,
           ),
       ],

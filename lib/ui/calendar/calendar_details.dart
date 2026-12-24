@@ -251,6 +251,7 @@ class CalendarDetails extends StatelessWidget {
         if (task.time case final time? when !task.done)
           _AddButton(
             large: sheet,
+            label: addToCalendarWords(repeats: task.repeat != null),
             draft: CalendarDraft(
               title: task.words,
               day: time.day,
@@ -297,6 +298,7 @@ class CalendarDetails extends StatelessWidget {
         if (note.time case final time?)
           _AddButton(
             large: sheet,
+            label: addToCalendarLabel,
             draft: CalendarDraft(
               title: note.note.name,
               day: time.day,
@@ -339,15 +341,20 @@ String? peopleWords(CalendarEvent event) {
 
 /// Add to calendar, beside a timed task's or note's main action.
 class _AddButton extends StatelessWidget {
-  const _AddButton({required this.draft, required this.large});
+  const _AddButton({
+    required this.draft,
+    required this.large,
+    required this.label,
+  });
 
   final CalendarDraft draft;
   final bool large;
+  final String label;
 
   @override
   Widget build(BuildContext context) => CalendarButton(
     key: const ValueKey('calendar-details-add-to-calendar'),
-    label: addToCalendarLabel,
+    label: label,
     icon: KapyIcons.calendarAddOutlined,
     large: large,
     onPressed: () => unawaited(addToCalendar(context, draft)),

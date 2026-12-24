@@ -6,7 +6,7 @@ import '../../core/theme.dart';
 import '../../data/task_index.dart';
 import 'reminder_notices.dart';
 import 'reminder_time.dart';
-import '../calendar/add_to_calendar.dart' show addToCalendarLabel;
+import '../calendar/add_to_calendar.dart' show addToCalendarWords;
 
 /// A task's When row in its sheet or panel: "When", then "Today at 15:00"
 /// with a ✕ that takes the time away, or "Add a time" and a ›. A bell leads
@@ -25,6 +25,7 @@ class TaskTimeRow extends StatelessWidget {
     this.phone,
     this.onShowInCalendar,
     this.onAddToCalendar,
+    this.repeats = false,
   });
 
   final TaskTime? time;
@@ -47,6 +48,9 @@ class TaskTimeRow extends StatelessWidget {
   /// Add to calendar, before Show in Calendar on a line under the row, with
   /// the link's own context for the choice to open under.
   final ValueChanged<BuildContext>? onAddToCalendar;
+
+  /// Whether the task repeats, so Add to calendar adds only this date.
+  final bool repeats;
 
   @override
   Widget build(BuildContext context) => ValueListenableBuilder<RegionTime>(
@@ -202,7 +206,7 @@ class TaskTimeRow extends StatelessWidget {
         : Builder(
             builder: (link) => textLink(
               const ValueKey('task-add-to-calendar'),
-              addToCalendarLabel,
+              addToCalendarWords(repeats: repeats),
               () => add(link),
             ),
           );

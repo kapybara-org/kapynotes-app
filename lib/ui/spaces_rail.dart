@@ -2424,11 +2424,12 @@ class _CreateMenuRoute extends PopupRoute<String> {
                                 child: Row(
                                   spacing: 10,
                                   children: [
-                                    KapyIcon(
-                                      action.icon,
-                                      size: 18,
-                                      color: palette.textSecondary,
-                                    ),
+                                    if (action.icon case final icon?)
+                                      KapyIcon(
+                                        icon,
+                                        size: 18,
+                                        color: palette.textSecondary,
+                                      ),
                                     Expanded(
                                       child: Text(
                                         action.label,

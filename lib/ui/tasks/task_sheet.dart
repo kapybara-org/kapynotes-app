@@ -382,6 +382,7 @@ class _TaskEditorState extends State<TaskEditor> {
           (final time?, final show?) => () => show(time.day),
           _ => null,
         },
+        repeats: rule != null,
         onAddToCalendar: switch (_draft()) {
           final draft? => (link) => unawaited(addToCalendar(link, draft)),
           null => null,

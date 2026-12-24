@@ -4,6 +4,7 @@ import 'package:kapy_notes/calendar/add_to_calendar.dart';
 import 'package:kapy_notes/calendar/calendar_agenda.dart';
 import 'package:kapy_notes/calendar/calendar_model.dart';
 import 'package:kapy_notes/calendar/calendar_source.dart';
+import 'package:kapy_notes/core/iconography.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/region_time.dart';
 import 'package:kapy_notes/ui/calendar/add_to_calendar.dart';
@@ -96,6 +97,15 @@ void main() {
       'Outlook for work',
     ]) {
       expect(find.text(name), findsOneWidget, reason: name);
+    }
+    for (var i = 0; i < 4; i++) {
+      expect(
+        find.descendant(
+          of: key('add-to-calendar-$i'),
+          matching: find.byType(KapyIcon),
+        ),
+        findsNothing,
+      );
     }
     expect(handoff.opened, isEmpty);
     await tester.tap(find.text('Google Calendar'));
@@ -328,6 +338,30 @@ void main() {
         await tester.tap(find.text('Google Calendar'));
         await tester.pumpAndSettle();
         expect(handoff.opened.single.$2, draft);
+      },
+      variant: TargetPlatformVariant({
+        TargetPlatform.macOS,
+        TargetPlatform.iOS,
+      }),
+    );
+
+    testWidgets(
+      'a change not saved yet hides it, and putting the time back shows it '
+      'again',
+      (tester) async {
+        RecordingHandoff().install();
+        await openWhen(tester, current: (day: day, minute: 960, alert: true));
+        final button = key('when-add-to-calendar');
+        expect(button, findsOneWidget);
+        await tester.tap(find.text('Tomorrow'));
+        await tester.pumpAndSettle();
+        expect(button, findsNothing);
+        await tester.tap(find.text('Today'));
+        await tester.pumpAndSettle();
+        expect(button, findsOneWidget);
+        await tester.tap(find.text('18:00'));
+        await tester.pumpAndSettle();
+        expect(button, findsNothing);
       },
       variant: TargetPlatformVariant({
         TargetPlatform.macOS,

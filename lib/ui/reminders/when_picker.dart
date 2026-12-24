@@ -972,10 +972,23 @@ class _WhenPickerState extends State<WhenPicker> {
     );
   }
 
-  /// Add to calendar as a quiet line at the start, for a saved time.
+  /// Whether what's on screen differs from the saved [current]: its day,
+  /// its time, Remind me or Repeat. Add to calendar hides then, since it
+  /// hands over only what's saved.
+  bool _changed(({DateTime day, int minute, bool alert}) current) =>
+      _day != dateOnly(current.day) ||
+      _picked != current.minute ||
+      _alert != current.alert ||
+      _repeat != widget.repeat;
+
+  /// Add to calendar as a quiet line at the start, for a saved time, shown
+  /// only while nothing on screen has changed.
   Widget? _addToCalendar() {
     final add = widget.onAddToCalendar;
-    if (add == null || widget.current == null || _adds) return null;
+    final current = widget.current;
+    if (add == null || current == null || _adds || _changed(current)) {
+      return null;
+    }
     final palette = context.palette;
     return Align(
       alignment: AlignmentDirectional.centerStart,
