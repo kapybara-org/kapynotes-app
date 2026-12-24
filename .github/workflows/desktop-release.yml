@@ -425,12 +425,9 @@ jobs:
             clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev libstdc++-12-dev \
             libayatana-appindicator3-dev libsecret-1-dev \
             libpulse-dev make xz-utils curl zip \
-            patchelf dpkg-dev file desktop-file-utils appstream
-
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
+            patchelf dpkg-dev file desktop-file-utils appstream \
+            openjdk-17-jdk-headless
+          echo "JAVA_HOME=/usr/lib/jvm/java-17-openjdk-$(dpkg --print-architecture)" >> "$GITHUB_ENV"
 
       - if: matrix.arch == 'x86_64'
         uses: subosito/flutter-action@v2
