@@ -27,6 +27,9 @@ class KeyBundle {
   /// request names the one this device's key belongs to.
   final int generation;
 
+  /// When the server last wrote it. Null when it didn't say.
+  final DateTime? updatedAt;
+
   const KeyBundle({
     required this.wrappedMasterKey,
     required this.kdf,
@@ -35,6 +38,7 @@ class KeyBundle {
     this.version = 1,
     this.changes = const KeyChanges(),
     this.generation = 1,
+    this.updatedAt,
   });
 
   /// First-run setup's body. The version and the history are the server's.
@@ -52,6 +56,7 @@ class KeyBundle {
     if (wrapped == null || kdf == null) return null;
     final version = raw['version'];
     final generation = raw['generation'];
+    final updatedAt = raw['updatedAt'];
     return KeyBundle(
       wrappedMasterKey: wrapped,
       kdf: kdf,
@@ -62,6 +67,7 @@ class KeyBundle {
       version: version is int && version >= 1 ? version : 1,
       changes: KeyChanges.fromJson(raw['changes']),
       generation: generation is int && generation >= 1 ? generation : 1,
+      updatedAt: updatedAt is String ? DateTime.tryParse(updatedAt) : null,
     );
   }
 }

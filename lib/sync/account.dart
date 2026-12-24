@@ -966,7 +966,12 @@ class Account extends ChangeNotifier {
   ///
   /// Returned rather than stored because this is the only moment it exists in
   /// the clear, and the caller is expected to make saving it a step the user
-  /// cannot skip past.
+  /// cannot skip past, then say so with [firstRecoveryKeySaved]. Until then
+  /// it counts as unsaved, so an app that stops in between has Settings ask
+  /// for another.
+  ///
+  /// The account is ready, and the pane that asked has gone, before this
+  /// returns: it waits for the first sync.
   Future<RecoveryKey?> createPassphrase(String passphrase) async {
     final api = _syncApiFor(_token!);
     final setup = await Vault.create(passphrase: passphrase);
@@ -983,9 +988,17 @@ class Account extends ChangeNotifier {
       notifyListeners();
       return null;
     }
+    _putForThisAccount(_unsavedEntry, true);
     await _keys.writeMasterKey(setup.vault.masterKeyForKeystore);
     await _start(setup.vault);
     return RecoveryKey(setup.recoveryKey);
+  }
+
+  /// The person has the new account's recovery key somewhere safe.
+  void firstRecoveryKeySaved(RecoveryKey key) {
+    key.bytes.fillRange(0, key.bytes.length, 0);
+    _putForThisAccount(_unsavedEntry, null);
+    notifyListeners();
   }
 
   /// Returns false for a passphrase that does not open the bundle. There is
@@ -1537,12 +1550,32 @@ class Account extends ChangeNotifier {
   /// works, so Settings asks for another.
   bool get recoveryKeyUnsaved => _forThisAccount(_unsavedEntry) == true;
 
-  /// The one quiet suggestion an account from before recovery keys gets.
+  /// The one quiet suggestion an account gets when nobody ever saw its
+  /// recovery key: one from before recovery keys, or one whose only key is
+  /// the one it was made with by a build that never showed it.
   bool get offersRecoveryNudge =>
       _accountState == AccountState.ready &&
       _bundle != null &&
-      !hasRecoveryKey &&
+      (!hasRecoveryKey || _firstKeyNeverShown) &&
+      !recoveryKeyUnsaved &&
       _forThisAccount(_nudgedEntry) != true;
+
+  /// Builds before this date left the account they made at its passphrase:
+  /// the pane that would have shown the recovery key had already given way
+  /// to the signed-in one (KAP-937).
+  static final DateTime firstKeyShownSince = DateTime.utc(2026, 12, 25);
+
+  /// The bundle still holds the key it was made with, never replaced and
+  /// never reset, and it was last written before builds showed that key.
+  bool get _firstKeyNeverShown {
+    final bundle = _bundle;
+    final written = bundle?.updatedAt;
+    return bundle != null &&
+        written != null &&
+        bundle.changes.recoveryKey == null &&
+        bundle.changes.reset == null &&
+        written.isBefore(firstKeyShownSince);
+  }
 
   void recoveryNudgeShown() {
     _putForThisAccount(_nudgedEntry, true);
