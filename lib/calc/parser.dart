@@ -237,8 +237,9 @@ bool isAssignableName(String name, String operator) {
 /// `F-16` and `B-52` do: a unit's word, a dash and a number, written tight
 /// together. A unit's word standing alone is one of the unit, so read as a
 /// sum the name would be one rupee less 232. A word the note defined is the
-/// note's own value, and a unit written right after a number, `5km-2km`,
-/// is that number's.
+/// note's own value. A unit written after a number is that number's,
+/// `5km-2` and `5 km-2` alike, unless a word follows its number, as in
+/// `2 RS-232 cables`.
 bool writesNumberedName(
   List<Token> tokens,
   int at,
@@ -258,9 +259,10 @@ bool writesNumberedName(
     return false;
   }
   final before = at > 0 ? tokens[at - 1] : null;
-  return before == null ||
-      before.type != TokenType.number ||
-      before.end != word.start;
+  if (before == null || before.type != TokenType.number) return true;
+  if (before.end == word.start) return false;
+  final next = at + 3 < tokens.length ? tokens[at + 3] : null;
+  return next != null && next.type == TokenType.identifier;
 }
 
 /// The articles, which stay articles in `3 times a day` and `as a % of` even

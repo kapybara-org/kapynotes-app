@@ -2785,6 +2785,10 @@ void main() {
       expect(line('Rice-5 kg'), '5 kg');
       expect(line('5km-2km'), '3 km');
       expect(line('10 km-2 km'), '8 km');
+      expect(line('5 km-2'), line('5km-2'), reason: 'spaced as tight');
+      expect(line('10 kg-2'), '8 kg');
+      expect(line('100 USD-20'), '80.00 USD');
+      expect(line('10 min-5'), '5 min');
       expect(line('pi-1'), '2.141593');
       expect(doc('km = 5\nkm-2'), {0: '5', 1: '3'});
     });
