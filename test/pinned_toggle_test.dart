@@ -343,6 +343,17 @@ void main() {
     expect(rows(tester).length, greaterThan(before));
   }, variant: macOS);
 
+  testWidgets('the tab row\'s + while Pinned shows goes back to All notes, '
+      'with the new note in today', (tester) async {
+    await home(tester);
+    await pinOn(tester);
+    final before = rows(tester).length;
+    await tester.tap(find.byKey(const ValueKey('note-tabs-new')));
+    await tester.pumpAndSettle();
+    expectAllNotes(tester);
+    expect(rows(tester).length, greaterThan(before));
+  }, variant: macOS);
+
   testWidgets('a day picked while Pinned shows goes back to All notes, with '
       'that day brought to the top', (tester) async {
     final app = await home(tester);
