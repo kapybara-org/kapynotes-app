@@ -43,10 +43,9 @@
 # Internal testing. After the declaration, promote the build with
 # android_promote_only, which checks the site first. A promote made by hand in
 # the Console skips that check; the run summary carries the release notes to
-# paste into one. It is also how
-# the team tries a release before anyone else: it needs no changelog entry yet,
-# and android_promote_only later sends that same build to everyone, once the
-# site lists it.
+# paste into one. It is also how the team tries a release before anyone else:
+# it needs no changelog entry yet, and android_promote_only later sends that
+# same build to everyone, once the site lists it.
 #
 # With android_promote_only, the Android job builds and uploads nothing: it
 # promotes build_number, already on Play's internal testing track, to
