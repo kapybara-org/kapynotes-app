@@ -271,4 +271,23 @@ void main() {
     expect(server.user('user-1').devices.values, contains('Sanjay’s MacBook'));
     a.dispose();
   });
+
+  test(
+    'a device signed in again names its new session, however soon',
+    () async {
+      final a = await unlocked('first passphrase', create: true);
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      final devices = server.user('user-1').devices;
+      expect(devices.values, contains('Sanjay’s MacBook'));
+      // The server names a session from its last report, and a new session
+      // has none.
+      devices.clear();
+      await a.account.signOut();
+      await a.account.signIn(email: 'a@b.co', password: 'x');
+      expect(await a.account.unlock('first passphrase'), isTrue);
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(devices.values, contains('Sanjay’s MacBook'));
+      a.dispose();
+    },
+  );
 }
