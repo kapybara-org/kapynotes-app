@@ -75,6 +75,8 @@ class SpacesRail extends StatelessWidget {
     this.billing,
     this.syncStatus,
     this.signedOut,
+    this.onStopKeepingOnTop,
+    this.onTopShortcut,
   });
 
   /// The space the list is showing.
@@ -121,6 +123,13 @@ class SpacesRail extends StatelessWidget {
   /// What the avatar says while nobody is signed in, or null.
   final String? signedOut;
 
+  /// Set while the window is kept on top of other apps, which puts a mark
+  /// over the streak that stops it. Null leaves the mark out.
+  final VoidCallback? onStopKeepingOnTop;
+
+  /// The keys that keep the window on top, named in the mark's tooltip.
+  final ShortcutBinding? onTopShortcut;
+
   static const double width = 76;
 
   /// The strip macOS draws the traffic lights in. As tall as the bar over the
@@ -133,6 +142,7 @@ class SpacesRail extends StatelessWidget {
     final invitations = this.invitations;
     final streak = this.streak;
     final onAccountPressed = this.onAccountPressed;
+    final onStopKeepingOnTop = this.onStopKeepingOnTop;
 
     Widget destination(
       LibrarySpace destination, {
@@ -233,6 +243,13 @@ class SpacesRail extends StatelessWidget {
                     ),
                   ),
                 ),
+                if (onStopKeepingOnTop != null) ...[
+                  _RailOnTop(
+                    onPressed: onStopKeepingOnTop,
+                    shortcut: onTopShortcut,
+                  ),
+                  const SizedBox(height: 10.5),
+                ],
                 if (streak != null && streak.days > 0) ...[
                   StreakMark(
                     key: const ValueKey('rail-streak'),
@@ -803,6 +820,53 @@ class _RailSettings extends StatelessWidget {
           ),
         );
       },
+    );
+  }
+}
+
+/// The mark the rail carries while the window is kept on top of other apps,
+/// which stops it at a click.
+class _RailOnTop extends StatelessWidget {
+  const _RailOnTop({required this.onPressed, this.shortcut});
+
+  final VoidCallback onPressed;
+  final ShortcutBinding? shortcut;
+
+  static const String label = 'Kept on top of other apps';
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final shortcut = this.shortcut;
+    return Tooltip(
+      message: shortcut == null
+          ? '$label\nClick to stop'
+          : '$label\nClick to stop · ${shortcut.keycapLabel}',
+      child: Semantics(
+        container: true,
+        button: true,
+        label: '$label. Stop keeping on top',
+        child: _RailButton(
+          key: const ValueKey('rail-on-top'),
+          onPressed: onPressed,
+          child: Center(
+            child: Container(
+              width: 24,
+              height: 24,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: palette.selectedBackground,
+                borderRadius: BorderRadius.circular(AppRadii.control),
+              ),
+              child: KapyIcon(
+                KapyIcons.layersRounded,
+                size: 15,
+                color: palette.textPrimary,
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

@@ -570,6 +570,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     widget.engines,
   ]);
 
+  /// Whether the window was kept on top when last looked, and whether the
+  /// change under way is one Settings' switch or More's line makes, which
+  /// say what they do as they are chosen: see [_onTopChanged].
+  late bool _onTopWas;
+  bool _onTopQuiet = false;
+
   /// "Saving…" and "Saved" as the person writes, for the page's bar.
   late final SaveStatus _saveStatus = SaveStatus(widget.notes.writes);
 
@@ -694,6 +700,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     // Opens on the tab that lists the note it opens on.
     _showTabOf(_selectedId);
     widget.notes.addListener(_onNotesChanged);
+    _onTopWas = widget.prefs.alwaysOnTop;
+    widget.prefs.addListener(_onTopChanged);
     widget.tags?.addListener(_onTopicsChanged);
     widget.folders?.addListener(_onTopicsChanged);
     if (widget.folders case final folders?) {
@@ -753,6 +761,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     if (_statusBarHidden) unawaited(StatusBar.setHidden(false));
     WidgetsBinding.instance.removeObserver(this);
     widget.notes.removeListener(_onNotesChanged);
+    widget.prefs.removeListener(_onTopChanged);
     widget.folders?.removeListener(_onFoldersChanged);
     widget.tags?.removeListener(_onTopicsChanged);
     widget.folders?.removeListener(_onTopicsChanged);
@@ -4263,6 +4272,26 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   String? get _pinShortcut =>
       widget.shortcuts.hintFor(ShortcutAction.toggleAlwaysOnTop)?.keycapLabel;
 
+  /// Says so when the window starts staying on top of other apps by its keys
+  /// or an assistant, or any way but Settings and More, which otherwise
+  /// leave nothing but the rail's mark to show it.
+  void _onTopChanged() {
+    final on = widget.prefs.alwaysOnTop;
+    if (on == _onTopWas) return;
+    _onTopWas = on;
+    if (!on) return Toast.withdraw(_stopKeepingOnTop);
+    if (_onTopQuiet || _pinToggle == null || !mounted) return;
+    Toast.show(
+      context,
+      'This window now stays on top of other apps',
+      icon: KapyIcons.layersRounded,
+      action: 'Undo',
+      onAction: _stopKeepingOnTop,
+    );
+  }
+
+  void _stopKeepingOnTop() => widget.prefs.alwaysOnTop = false;
+
   /// Keep on top as More offers it on the note's page and a folder's.
   KapyMenuAction? get _onTopAction => _pinToggle == null
       ? null
@@ -4896,6 +4925,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       setState(() => _settingsOpen = true);
     }
     var replayIntro = false;
+    _onTopQuiet = true;
     try {
       await showSettings(
         context,
@@ -4930,6 +4960,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         closesOnceSignedIn: closesOnceSignedIn,
       );
     } finally {
+      _onTopQuiet = false;
       if (!nested && mounted && _settingsOpen) {
         setState(() => _settingsOpen = false);
       }
@@ -5950,6 +5981,13 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                   billing: widget.account?.billing,
                   syncStatus: widget.account?.syncStatus,
                   signedOut: _signedOutWords,
+                  onStopKeepingOnTop:
+                      _pinToggle != null && widget.prefs.alwaysOnTop
+                      ? _stopKeepingOnTop
+                      : null,
+                  onTopShortcut: widget.shortcuts.hintFor(
+                    ShortcutAction.toggleAlwaysOnTop,
+                  ),
                 ),
                 Expanded(
                   child: SplitView(
@@ -6527,7 +6565,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       case 'split':
         _splitEditor();
       case 'on-top':
+        _onTopQuiet = true;
         _pinToggle?.call();
+        _onTopQuiet = false;
     }
     if (_folderInFront case final folderId?) {
       if (widget.folders!.tree.byId(folderId) case final folder?) {
