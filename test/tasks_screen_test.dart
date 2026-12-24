@@ -1358,6 +1358,57 @@ void main() {
       );
     }
 
+    for (final phone in [false, true]) {
+      testWidgets('a task ticked today shows no time '
+          '(${phone ? 'phone' : 'computer'}, KAP-971)', (tester) async {
+        await setUpTasks(tester, list(3));
+        final timed = item('Errand 3');
+        tasks.setWhen(
+          timed,
+          TaskTime(DateTime(2026, 11, 17), 18 * 60, alert: false),
+          repeat: null,
+        );
+        await pumpScreen(tester, phone: phone);
+        final rowOf = find.byKey(ValueKey(timed.id));
+        Finder time() => find.descendant(
+          of: rowOf,
+          matching: find.byKey(const ValueKey('task-time')),
+        );
+        expect(time(), findsOneWidget);
+        await tasks.setDone(item('Errand 3'), done: true);
+        await settle(tester);
+        if (rowOf.evaluate().isEmpty) {
+          await tester.tap(find.byKey(const ValueKey('tasks-more')));
+          await settle(tester);
+        }
+        expect(rowOf, findsOneWidget);
+        expect(time(), findsNothing);
+      });
+    }
+
+    testWidgets("on a phone, a task's time in its own note's list leads the "
+        'line under it, with no dot before it (KAP-971)', (tester) async {
+      await setUpTasks(tester, list(6));
+      final timed = item('Errand 5');
+      tasks.setWhen(
+        timed,
+        TaskTime(DateTime(2026, 11, 17), 18 * 60, alert: false),
+        repeat: null,
+      );
+      await pumpScreen(
+        tester,
+        phone: true,
+        filter: TaskFilter.note(timed.note.id),
+      );
+      final time = find.descendant(
+        of: find.byKey(ValueKey(timed.id)),
+        matching: find.byKey(const ValueKey('task-time')),
+      );
+      expect(time, findsOneWidget);
+      expect(tester.widget<Text>(time).data, '18:00');
+      await settle(tester);
+    });
+
     testWidgets('where the offer of old tasks stacks, its action lines up '
         'with the words above it, and "weeks old" stays together', (
       tester,
