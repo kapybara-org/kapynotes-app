@@ -320,6 +320,28 @@ void main() {
       expect(await offered(KeyChanges(passphrase: change), before), isTrue);
     });
 
+    test(
+      'is not on the device that just showed it, whatever the date',
+      () async {
+        final a = await unlocked('first passphrase', create: true);
+        final user = server.user('user-1');
+        final bundle = user.bundle!;
+        user.bundle = KeyBundle(
+          wrappedMasterKey: bundle.wrappedMasterKey,
+          kdf: bundle.kdf,
+          recoveryWrappedMasterKey: bundle.recoveryWrappedMasterKey,
+          identity: bundle.identity,
+          updatedAt: before,
+        );
+        await a.account.signOut();
+        await a.account.signIn(email: 'a@b.co', password: 'x');
+        expect(await a.account.unlock('first passphrase'), isTrue);
+        await Future<void>.delayed(Duration.zero);
+        expect(a.account.offersRecoveryNudge, isFalse);
+        a.dispose();
+      },
+    );
+
     test('is not, once a key was made in Settings or by a reset, or when it '
         'was made since', () async {
       expect(await offered(KeyChanges(recoveryKey: change), before), isFalse);

@@ -994,10 +994,12 @@ class Account extends ChangeNotifier {
     return RecoveryKey(setup.recoveryKey);
   }
 
-  /// The person has the new account's recovery key somewhere safe.
+  /// The person has the new account's recovery key somewhere safe, so this
+  /// device never suggests replacing it.
   void firstRecoveryKeySaved(RecoveryKey key) {
     key.bytes.fillRange(0, key.bytes.length, 0);
     _putForThisAccount(_unsavedEntry, null);
+    _putForThisAccount(_firstShownEntry, true);
     notifyListeners();
   }
 
@@ -1517,6 +1519,7 @@ class Account extends ChangeNotifier {
   static const String _seenEntry = 'keys.seen.v1';
   static const String _unsavedEntry = 'keys.recoveryUnsaved.v1';
   static const String _nudgedEntry = 'keys.recoveryNudged.v1';
+  static const String _firstShownEntry = 'keys.firstKeyShown.v1';
   static const String _reportedEntry = 'keys.deviceReported.v1';
   static const String _storageFullEntry = 'storage.fullShown.v1';
 
@@ -1566,12 +1569,14 @@ class Account extends ChangeNotifier {
   static final DateTime firstKeyShownSince = DateTime.utc(2026, 12, 25);
 
   /// The bundle still holds the key it was made with, never replaced and
-  /// never reset, and it was last written before builds showed that key.
+  /// never reset, it was last written before builds showed that key, and
+  /// this device isn't the one that just showed it.
   bool get _firstKeyNeverShown {
     final bundle = _bundle;
     final written = bundle?.updatedAt;
     return bundle != null &&
         written != null &&
+        _forThisAccount(_firstShownEntry) != true &&
         bundle.changes.recoveryKey == null &&
         bundle.changes.reset == null &&
         written.isBefore(firstKeyShownSince);
