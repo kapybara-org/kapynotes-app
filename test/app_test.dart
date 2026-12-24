@@ -32,6 +32,7 @@ import 'package:kapy_notes/core/toast.dart';
 import 'package:kapy_notes/data/usage_counts.dart';
 import 'package:kapy_notes/data/auto_titles.dart';
 import 'package:kapy_notes/data/blob_store.dart';
+import 'package:kapy_notes/data/clean_copies.dart';
 import 'package:kapy_notes/data/layout_prefs.dart';
 import 'package:kapy_notes/data/editor_workspace.dart';
 import 'package:kapy_notes/data/folders.dart';
@@ -21790,6 +21791,42 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   }
+
+  // KAP-453: the app hands its noise-off set to the clean-copy sweep, so a
+  // sweep forgets the recordings no note has any more.
+  testWidgets('a sweep forgets recordings set to play their original that no '
+      'note has', (tester) async {
+    final temp = Directory.systemTemp.createTempSync('kapy-noise-off');
+    addTearDown(() => temp.deleteSync(recursive: true));
+    notes = NotesStore(
+      store,
+      blobs: BlobStore(directory: Directory('${temp.path}/blobs')),
+      cleanCopies: CleanCopies(directory: Directory('${temp.path}/clean')),
+    );
+    final kept = 'aa' * 32, gone = 'dd' * 32;
+    store.data['voice.noiseOff.v1'] = [kept, gone];
+    final note = notes.create();
+    notes.updateDocument(
+      note.id,
+      '${NoteAttachmentRef.placeholder} Standup',
+      const [],
+      [
+        NoteVoiceRef(
+          offset: 0,
+          hash: kept,
+          key: Uint8List(32),
+          bytes: 3,
+          durationMs: 1000,
+        ),
+      ],
+    );
+
+    await pumpApp(tester);
+    expect(store.data['voice.noiseOff.v1'], [kept, gone]);
+    await tester.runAsync(notes.sweepBlobs);
+
+    expect(store.data['voice.noiseOff.v1'], [kept]);
+  });
 
   for (final platform in [TargetPlatform.iOS, TargetPlatform.android]) {
     testWidgets(
