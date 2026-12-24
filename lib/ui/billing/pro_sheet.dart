@@ -9,16 +9,21 @@ import '../../core/platform.dart';
 import '../../core/theme.dart';
 import '../../core/toast.dart';
 import '../safety_dialogs.dart' show unawaitedLaunch;
+import '../store_rating_scope.dart';
 import '../touch_sheet.dart';
 
 /// Opens what Pro is and the way to buy it: a dialog on desktop, a sheet on a
 /// phone, a card on a wide touch screen, the same split every other panel in
 /// the app follows.
-Future<void> showProSheet(BuildContext context, {required Billing billing}) =>
-    showSheetOrDialog<void>(
-      context,
-      builder: (asSheet) => ProSheet(billing: billing, asSheet: asSheet),
-    );
+///
+/// A message about paying: the store's rating request waits a day after it.
+Future<void> showProSheet(BuildContext context, {required Billing billing}) {
+  StoreRatingScope.maybeOf(context)?.holdBack();
+  return showSheetOrDialog<void>(
+    context,
+    builder: (asSheet) => ProSheet(billing: billing, asSheet: asSheet),
+  );
+}
 
 /// Buys [sku] and says how it went. Completed-but-not-arrived and pending
 /// both leave [Billing.notice], which the Pro sheet shows in place and
