@@ -18,6 +18,7 @@ import '../speech/summary_instructions.dart';
 import 'context_menu.dart';
 import 'editor/editor_context_menu.dart';
 import 'editor/voice_chip.dart';
+import 'busy_pie.dart';
 import 'settings_rows.dart' show SettingsPie, SettingsSegmented;
 import 'tag_colours.dart';
 import 'tonal_button.dart';
@@ -2035,7 +2036,7 @@ class _Empty extends StatelessWidget {
             Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                if (busy) ...[const _BusyPie(), const SizedBox(width: 8)],
+                if (busy) ...[const BusyPie(), const SizedBox(width: 8)],
                 Flexible(
                   child: Text(
                     message,
@@ -2061,51 +2062,6 @@ class _Empty extends StatelessWidget {
           ],
         ),
       ),
-    );
-  }
-}
-
-/// The app's 14 px clock face, filling round while the work goes on. Still,
-/// a quarter full, when the system asks for less motion.
-class _BusyPie extends StatefulWidget {
-  const _BusyPie();
-
-  @override
-  State<_BusyPie> createState() => _BusyPieState();
-}
-
-class _BusyPieState extends State<_BusyPie>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _turn = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 1600),
-  );
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    if (MediaQuery.disableAnimationsOf(context)) {
-      _turn.stop();
-    } else if (!_turn.isAnimating) {
-      unawaited(_turn.repeat());
-    }
-  }
-
-  @override
-  void dispose() {
-    _turn.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    if (MediaQuery.disableAnimationsOf(context)) {
-      return const SettingsPie(fraction: 0.25);
-    }
-    // Short of full: a full face is the allowance pie's "used up".
-    return AnimatedBuilder(
-      animation: _turn,
-      builder: (context, _) => SettingsPie(fraction: _turn.value * 0.95),
     );
   }
 }

@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../ai/kapy_ai.dart';
 import '../ai/recording_context.dart';
 import '../ai/recording_translation.dart';
+import '../audio/dictation.dart';
 import '../core/phone_keyboard.dart';
 import '../core/theme.dart';
 import '../data/note_attachment.dart';
@@ -15,6 +16,7 @@ import '../speech/speech_errors.dart';
 import '../speech/summarizer.dart';
 import '../speech/summary_instructions.dart';
 import '../sync/sync_api.dart';
+import 'dictation_button.dart';
 import 'editor/editor_context_menu.dart';
 import 'kapy_ai/kapy_ai_conversation.dart' show KapyAiNotice;
 import 'kapy_ai/kapy_ai_markdown.dart';
@@ -33,9 +35,13 @@ class VoiceAskActions {
     this.onSignIn,
     this.onUpgrade,
     this.recents,
+    this.dictation,
   });
 
   final KapyAi kapyAi;
+
+  /// The ask bar's mic; none without one.
+  final DictationController? dictation;
 
   /// The note the recording is in, which its chats link to.
   final String noteId;
@@ -243,6 +249,7 @@ class _VoiceAskState extends State<VoiceAsk> {
     }
     unawaited(ai.ask(question, recording: _recording));
     _field.clear();
+    unawaited(widget.actions?.dictation?.cancel(_field));
     setState(() {
       _shown = ai.current?.id;
       _post = null;
@@ -304,7 +311,10 @@ class _VoiceAskState extends State<VoiceAsk> {
   Future<void> _write(VoiceTakeKind kind, String? instruction) async {
     final write = widget.onWrite;
     if (write == null || _writing) return;
-    if (kind == VoiceTakeKind.custom) _field.clear();
+    if (kind == VoiceTakeKind.custom) {
+      _field.clear();
+      unawaited(widget.actions?.dictation?.cancel(_field));
+    }
     setState(() {
       _shown = null;
       _post = null;
@@ -608,32 +618,48 @@ class _VoiceAskState extends State<VoiceAsk> {
           ),
           const SizedBox(width: 10),
           Expanded(
-            child: TextField(
-              key: const ValueKey('voice-ask-field'),
-              contextMenuBuilder: kapyTextFieldMenu,
-              controller: _field,
-              focusNode: _focus,
-              enabled: enabled,
-              textInputAction: TextInputAction.send,
-              onSubmitted: _send,
-              // A question and an instruction have the same cap.
-              inputFormatters: [
-                LengthLimitingTextInputFormatter(instructionMaxChars),
-              ],
-              cursorColor: palette.accent,
-              style: kapyText(13.5, 20, palette.textPrimary),
-              decoration: InputDecoration.collapsed(
-                hintText: custom
-                    ? 'What should it create?'
-                    : !_asking
-                    ? widget.unavailable
-                    : following
-                    ? 'Ask a follow-up…'
-                    : 'Ask about this recording',
-                hintStyle: kapyText(13.5, 20, palette.textTertiary),
+            child: DictationKeys(
+              dictation: widget.actions?.dictation,
+              field: _field,
+              child: TextField(
+                key: const ValueKey('voice-ask-field'),
+                contextMenuBuilder: kapyTextFieldMenu,
+                controller: _field,
+                focusNode: _focus,
+                enabled: enabled,
+                textInputAction: TextInputAction.send,
+                onSubmitted: _send,
+                // A question and an instruction have the same cap.
+                inputFormatters: [
+                  LengthLimitingTextInputFormatter(instructionMaxChars),
+                ],
+                cursorColor: palette.accent,
+                style: kapyText(13.5, 20, palette.textPrimary),
+                decoration: InputDecoration.collapsed(
+                  hintText: custom
+                      ? 'What should it create?'
+                      : !_asking
+                      ? widget.unavailable
+                      : following
+                      ? 'Ask a follow-up…'
+                      : 'Ask about this recording',
+                  hintStyle: kapyText(13.5, 20, palette.textTertiary),
+                ),
               ),
             ),
           ),
+          if (widget.actions?.dictation case final dictation?) ...[
+            DictationButton(
+              dictation: dictation,
+              field: _field,
+              focus: _focus,
+              enabled: enabled,
+              maxLength: instructionMaxChars,
+              round: true,
+              extent: 32,
+            ),
+            const SizedBox(width: 8),
+          ],
           KeepsKeyboard(
             child: Tooltip(
               message: 'Ask',

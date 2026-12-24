@@ -3,7 +3,9 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../../ai/kapy_ai.dart';
+import '../../audio/dictation.dart';
 import '../../core/theme.dart';
+import '../dictation_button.dart';
 import '../editor/editor_context_menu.dart';
 import '../phone_home_header.dart';
 import '../sidebar.dart';
@@ -32,10 +34,14 @@ class KapyAiPage extends StatefulWidget {
     required this.onManageAccounts,
     required this.account,
     this.onNewChat,
+    this.dictation,
     this.now = DateTime.now,
   });
 
   final KapyAi kapyAi;
+
+  /// The field's mic; none without one.
+  final DictationController? dictation;
 
   /// A chat was opened, or a question asked: show the conversation.
   final VoidCallback onOpenChat;
@@ -126,6 +132,7 @@ class KapyAiPageState extends State<KapyAiPage> {
       return;
     }
     _field.clear();
+    unawaited(widget.dictation?.cancel(_field));
     setState(() {
       _fresh = false;
       _picking = false;
@@ -494,7 +501,7 @@ class KapyAiPageState extends State<KapyAiPage> {
         behavior: HitTestBehavior.opaque,
         excludeFromSemantics: true,
         onTap: _fieldFocus.requestFocus,
-        child: DecoratedBox(
+        child: DictationArea(
           decoration: kapyCard(palette),
           child: Padding(
             padding: const EdgeInsets.fromLTRB(14, 12, 12, 10),
@@ -502,20 +509,24 @@ class KapyAiPageState extends State<KapyAiPage> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 KapyAttachChips(kapyAi: _ai, draft: _attachments),
-                TextField(
-                  key: const ValueKey('kapy-ai-page-field'),
-                  contextMenuBuilder: kapyTextFieldMenu,
-                  controller: _field,
-                  focusNode: _fieldFocus,
-                  minLines: 1,
-                  maxLines: 4,
-                  textInputAction: TextInputAction.send,
-                  onSubmitted: _ask,
-                  cursorColor: palette.accent,
-                  style: kapyText(15, 20, palette.textPrimary),
-                  decoration: InputDecoration.collapsed(
-                    hintText: 'Ask Kapy AI',
-                    hintStyle: kapyText(15, 20, palette.textTertiary),
+                DictationKeys(
+                  dictation: widget.dictation,
+                  field: _field,
+                  child: TextField(
+                    key: const ValueKey('kapy-ai-page-field'),
+                    contextMenuBuilder: kapyTextFieldMenu,
+                    controller: _field,
+                    focusNode: _fieldFocus,
+                    minLines: 1,
+                    maxLines: 4,
+                    textInputAction: TextInputAction.send,
+                    onSubmitted: _ask,
+                    cursorColor: palette.accent,
+                    style: kapyText(15, 20, palette.textPrimary),
+                    decoration: InputDecoration.collapsed(
+                      hintText: 'Ask Kapy AI',
+                      hintStyle: kapyText(15, 20, palette.textTertiary),
+                    ),
                   ),
                 ),
                 const SizedBox(height: 12),
@@ -549,6 +560,15 @@ class KapyAiPageState extends State<KapyAiPage> {
                         ),
                       ),
                     ),
+                    if (widget.dictation case final dictation?) ...[
+                      DictationButton(
+                        dictation: dictation,
+                        field: _field,
+                        focus: _fieldFocus,
+                        round: true,
+                      ),
+                      const SizedBox(width: 8),
+                    ],
                     Tooltip(
                       message: 'Ask',
                       child: Material(
