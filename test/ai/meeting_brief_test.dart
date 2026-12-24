@@ -139,6 +139,10 @@ void main() {
           'from the calendar on this device.',
         ),
       );
+      expect(
+        text.split('\n').first,
+        contains("Other meetings on the calendar aren't listed here."),
+      );
       expect(text, isNot(contains('Its meeting note')));
     });
 
