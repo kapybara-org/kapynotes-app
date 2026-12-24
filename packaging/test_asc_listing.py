@@ -139,6 +139,19 @@ class FakeAsc:
                     store[parts[1]].update(body["data"]["attributes"])
                 return 200, {}
             return 200, {"data": {"id": parts[1], "attributes": dict(store[parts[1]])}}
+        if path in ("/v1/appStoreVersionLocalizations", "/v1/appInfoLocalizations") and method == "POST":
+            versions = path == "/v1/appStoreVersionLocalizations"
+            attributes = dict(body["data"]["attributes"])
+            relation = body["data"]["relationships"]["appStoreVersion" if versions else "appInfo"]["data"]["id"]
+            if any(data.get("version" if versions else "info") == relation and data["locale"] == attributes["locale"]
+                   for data in (self.localizations if versions else self.info_localizations).values()):
+                return 409, {"errors": [{"code": "ENTITY_ERROR.ATTRIBUTE.INVALID.DUPLICATE"}]}
+            new_id = self.new_id("l" if versions else "il")
+            if versions:
+                self.localizations[new_id] = {"version": relation, **attributes}
+            else:
+                self.info_localizations[new_id] = {"info": relation, **attributes}
+            return 201, {"data": {"id": new_id}}
         if path == "/v1/appScreenshotSets" and method == "POST":
             set_id = self.new_id("s")
             relation = body["data"]["relationships"]["appStoreVersionLocalization"]["data"]["id"]
@@ -403,6 +416,117 @@ class AscListingTest(unittest.TestCase):
         out, failed = self.run_mode("version")
         self.assertIn("uploading a screenshot part failed with 403", failed)
         self.assertNotIn(UPLOAD_HOST, failed + out)
+
+    # other locales
+
+    def locale_files(self, overrides=None, version="1.35.24"):
+        """A copy of the repository's metadata with en-GB beside en-US, as ROOT."""
+        root = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, root)
+        files = {
+            ("app-info", "en-US"): self.info,
+            ("app-info", "en-GB"): {"name": "Kapy Notes: GB", "subtitle": "Diary, to-do list & AI notes",
+                                    "privacyPolicyUrl": "https://kapynotes.com/privacy"},
+            (f"version/{version}", "en-US"): self.copy,
+            (f"version/{version}", "en-GB"): {"description": "GB text", "keywords": "organiser,diary",
+                                              "promotionalText": "GB promo", "marketingUrl": "https://kapynotes.com/app",
+                                              "supportUrl": "https://kapynotes.com/support", "whatsNew": ""},
+        }
+        files.update(overrides or {})
+        for (folder, locale), content in files.items():
+            if content is None:
+                continue
+            os.makedirs(os.path.join(root, "metadata", folder), exist_ok=True)
+            with open(os.path.join(root, "metadata", folder, f"{locale}.json"), "w") as handle:
+                json.dump(content, handle)
+        self.patch(asc_listing, "ROOT", root)
+        self.patch(asc_listing, "APP_INFO_JSON", os.path.join(root, "metadata", "app-info", "en-US.json"))
+        return root
+
+    def held(self, store, parent_key, parent, locale):
+        [(found_id, data)] = [(i, d) for i, d in store.items() if d[parent_key] == parent and d["locale"] == locale]
+        return found_id, data
+
+    def test_version_adds_a_locale_the_version_and_app_info_lack(self):
+        self.locale_files()
+        self.api.localizations["l-fr"] = {"version": "v-new", "locale": "fr-CA", "description": "Texte",
+                                          "keywords": "notes", "promotionalText": "Promo"}
+        before_fr = dict(self.api.localizations["l-fr"])
+        out, failed = self.run_mode("version")
+        self.assertIsNone(failed, failed)
+        _, gb = self.held(self.api.localizations, "version", "v-new", "en-GB")
+        self.assertEqual({k: gb[k] for k in ("description", "keywords", "promotionalText", "marketingUrl",
+                                             "supportUrl")},
+                         {"description": "GB text", "keywords": "organiser,diary", "promotionalText": "GB promo",
+                          "marketingUrl": "https://kapynotes.com/app", "supportUrl": "https://kapynotes.com/support"})
+        self.assertNotIn("whatsNew", gb)
+        _, info = self.held(self.api.info_localizations, "info", "i-new", "en-GB")
+        self.assertEqual((info["name"], info["subtitle"], info["privacyPolicyUrl"]),
+                         ("Kapy Notes: GB", "Diary, to-do list & AI notes", "https://kapynotes.com/privacy"))
+        self.assertEqual(self.api.localizations["l-fr"], before_fr)
+        self.assertFalse(self.held(self.api.info_localizations, "info", "i-live", "en-US")[1].get("privacyPolicyUrl"))
+        self.assertEqual(self.api.localizations["l-new"]["description"], self.copy["description"])
+        self.assertEqual([display for set_id, (loc, display) in self.api.sets.items()
+                          if loc not in ("l-live", "l-new")], [])
+        self.assertIn("version  en-GB is added", out)
+        self.assertIn("(en-US, en-GB)", out)
+
+    def test_version_updates_a_locale_already_there_and_leaves_its_promo(self):
+        self.locale_files()
+        self.api.localizations["l-gb"] = {"version": "v-new", "locale": "en-GB", "description": "Old GB",
+                                          "keywords": "old", "promotionalText": "Old GB promo"}
+        self.api.info_localizations["il-gb"] = {"info": "i-new", "locale": "en-GB", "name": "Kapy Notes",
+                                                "subtitle": "Old"}
+        out, failed = self.run_mode("version")
+        self.assertIsNone(failed, failed)
+        gb = self.api.localizations["l-gb"]
+        self.assertEqual((gb["description"], gb["keywords"], gb["promotionalText"]),
+                         ("GB text", "organiser,diary", "Old GB promo"))
+        self.assertEqual(self.api.info_localizations["il-gb"]["subtitle"], "Diary, to-do list & AI notes")
+        self.assertIn("version  en-GB description", out)
+        self.assertNotIn("POST", [method for method, path in self.api.writes() if "Localizations" in path])
+
+    def test_version_dry_run_names_the_locales_it_would_add_and_writes_nothing(self):
+        self.locale_files()
+        out, failed = self.run_mode("version", dry_run=True)
+        self.assertIsNone(failed, failed)
+        self.assertEqual(self.api.writes(), [])
+        self.assertIn("app info en-GB is added", out)
+        self.assertIn("version  en-GB is added", out)
+
+    def test_version_refuses_a_locale_with_no_app_info_before_any_request(self):
+        self.locale_files({("app-info", "en-GB"): None})
+        _, failed = self.run_mode("version")
+        self.assertIn("no metadata/app-info/en-GB.json", failed)
+        self.assertEqual(self.api.requests, [])
+
+    def test_version_refuses_a_locale_over_apples_limits_before_any_request(self):
+        self.locale_files({("version/1.35.24", "en-GB"): {"description": "GB", "keywords": "k" * 101,
+                                                            "promotionalText": "GB promo"}})
+        _, failed = self.run_mode("version")
+        self.assertIn("keywords is 101 bytes in metadata/version/1.35.24/en-GB.json", failed)
+        self.assertEqual(self.api.requests, [])
+
+    def test_promo_sets_each_locale_on_the_live_version(self):
+        self.locale_files()
+        self.api.localizations["l-live-gb"] = {"version": "v-live", "locale": "en-GB", "promotionalText": "Old"}
+        out, failed = self.run_mode("promo")
+        self.assertIsNone(failed, failed)
+        self.assertEqual(self.api.localizations["l-live-gb"]["promotionalText"], "GB promo")
+        self.assertEqual(self.api.localizations["l-live"]["promotionalText"], self.copy["promotionalText"])
+        self.assertIn("promo en-GB promotionalText", out)
+
+    def test_promo_refuses_when_the_live_version_lacks_a_locale(self):
+        self.locale_files()
+        _, failed = self.run_mode("promo")
+        self.assertIn("the live version has no en-GB localization", failed)
+        self.assertEqual(self.api.writes(), [])
+
+    def test_check_reads_every_locale(self):
+        self.locale_files({("version/1.35.24", "en-GB"): {"description": "GB", "keywords": "gb",
+                                                            "promotionalText": ""}})
+        _, failed = self.run_mode("check")
+        self.assertIn("promotionalText is empty in metadata/version/1.35.24/en-GB.json", failed)
 
     # the repository's art
 
