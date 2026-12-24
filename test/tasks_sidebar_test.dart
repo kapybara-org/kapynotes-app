@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/theme.dart';
+import 'package:kapy_notes/data/layout_prefs.dart';
 import 'package:kapy_notes/data/local_store.dart';
 import 'package:kapy_notes/data/note.dart';
 import 'package:kapy_notes/data/notes_store.dart';
@@ -36,10 +37,12 @@ void main() {
 
   late NotesStore notes;
   late TasksController tasks;
+  late LayoutPrefs prefs;
 
   Future<void> setUpTasks() async {
     var clock = DateTime(2026, 11, 19, 9);
     final store = _MemoryStore();
+    prefs = LayoutPrefs(store)..load();
     notes = NotesStore(store);
     final library = TaskLibrary(
       notes: notes,
@@ -225,9 +228,8 @@ void main() {
     expect(tester.getSize(swatchIn('Lisbon trip')), const Size.square(8));
   });
 
-  testWidgets('the same colours mark the rows and the pair on the page', (
-    tester,
-  ) async {
+  testWidgets('the same colours mark the rows and the pair on the page; a row '
+      'of a note with no colour shows its name alone', (tester) async {
     await setUpTasks();
     final focus = FocusNode();
     addTearDown(focus.dispose);
@@ -240,6 +242,7 @@ void main() {
           body: TagMarks(
             marksOf: marksOf,
             child: TasksScreen(
+              prefs: prefs,
               controller: tasks,
               filter: const TaskFilter.all(),
               addFocus: focus,
@@ -252,6 +255,8 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('tasks-more')));
+    await tester.pumpAndSettle();
     final palette = tester.element(find.byType(TasksScreen)).palette;
     final colours = {
       for (final swatch in tester.widgetList<NoteSwatch>(
@@ -262,7 +267,96 @@ void main() {
     };
     expect(colours['Lisbon trip'], TagColour.sage.dot(palette));
     expect(colours['Quote for the deck'], TagColour.mustard.dot(palette));
-    expect(colours['Call with Arjun'], palette.switchTrackOff);
+    final plain = [
+      for (final words in [
+        'Send the deck',
+        'Renew the domain',
+        'Renew the van insurance',
+      ])
+        ...find
+            .ancestor(
+              of: find.text(words),
+              matching: find.byWidgetPredicate(
+                (widget) => widget.runtimeType.toString() == '_TaskRow',
+              ),
+            )
+            .evaluate(),
+    ];
+    expect(plain, isNotEmpty);
+    for (final row in plain) {
+      expect(
+        find.descendant(
+          of: find.byWidget(row.widget),
+          matching: find.byType(NoteSwatch),
+        ),
+        findsNothing,
+      );
+      expect(
+        find.descendant(
+          of: find.byWidget(row.widget),
+          matching: find.textContaining(
+            RegExp('Call with Arjun|Renewal notes'),
+          ),
+        ),
+        findsOneWidget,
+      );
+    }
     await tester.pump(const Duration(seconds: 3));
   });
+  for (final phone in [false, true]) {
+    testWidgets("a note's own list leaves the note's name off its rows"
+        "${phone ? ' on a phone' : ''}", (tester) async {
+      await setUpTasks();
+      final focus = FocusNode();
+      addTearDown(focus.dispose);
+      await tester.binding.setSurfaceSize(const Size(900, 1000));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: KapyTheme.dark(),
+          home: Scaffold(
+            body: TasksScreen(
+              prefs: prefs,
+              controller: tasks,
+              filter: TaskFilter.note(note('Lisbon trip').id),
+              phone: phone,
+              addFocus: focus,
+              labelOf: (note) => note.title,
+              onOpenNote: (_) {},
+              onOpenDone: () {},
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      Finder rowOf(String words) => find.ancestor(
+        of: find.text(words),
+        matching: find.byWidgetPredicate(
+          (widget) =>
+              widget.runtimeType.toString() ==
+              (phone ? '_PhoneTaskRow' : '_TaskRow'),
+        ),
+      );
+      final rows = [
+        for (final words in [
+          'Ask Ana which Sintra palace to skip',
+          'Renew passport before the trip',
+          'Book the Sintra train tickets',
+        ])
+          if (rowOf(words).evaluate().isNotEmpty) rowOf(words),
+      ];
+      expect(rows, isNotEmpty);
+      for (final row in rows) {
+        expect(
+          find.descendant(of: row, matching: find.text('Lisbon trip')),
+          findsNothing,
+        );
+        expect(
+          find.descendant(of: row, matching: find.text('No note')),
+          findsNothing,
+        );
+      }
+      await tester.pump(const Duration(seconds: 3));
+    });
+  }
 }

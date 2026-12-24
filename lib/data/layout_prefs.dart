@@ -116,6 +116,7 @@ class LayoutPrefs extends ChangeNotifier {
   static const String _sidebarKey = 'sidebar.v1';
   static const String _taskNoteShownKey = 'taskNoteShown.v1';
   static const String _taskNoteWidthKey = 'taskNoteWidth.v1';
+  static const String _oldTasksAskedKey = 'oldTasksAsked.v1';
   static const String _hiddenFolderVisibleKey = 'hiddenFolderVisible.v1';
   static const String _sidebarVisibleKey = 'sidebarVisible.v2';
   static const String _settingsSuggestionsDismissedKey =
@@ -124,7 +125,6 @@ class LayoutPrefs extends ChangeNotifier {
   static const String _shareUsageCountsKey = 'shareUsageCounts.v1';
   static const String _notesGroupingKey = 'notesGrouping.v1';
   static const String _foldersShownKey = 'foldersShown.v1';
-  static const String _pinnedShownKey = 'pinnedShown.v1';
   static const String _openFoldersKey = 'openFolders.v1';
   static const String _addNotesShownKey = 'addNotesShown.v1';
   static const String _signedOutHintShownKey = 'signedOutHintShown.v1';
@@ -193,6 +193,7 @@ class LayoutPrefs extends ChangeNotifier {
   double _sidebarWidth = defaultSidebarWidth;
   bool _taskNoteShown = false;
   double _taskNoteWidth = defaultTaskNoteWidth;
+  int? _oldTasksAsked;
   bool _sidebarVisible = false;
   Set<String> _settingsSuggestionsDismissed = const {};
   bool _hiddenFolderVisible = true;
@@ -200,7 +201,6 @@ class LayoutPrefs extends ChangeNotifier {
   bool _shareUsageCounts = true;
   NotesGrouping _notesGrouping = NotesGrouping.byDate;
   bool _foldersShown = false;
-  bool _pinnedShown = false;
   Set<String> _openFolders = const {};
   bool _addNotesShown = true;
   bool _signedOutHintShown = false;
@@ -275,6 +275,13 @@ class LayoutPrefs extends ChangeNotifier {
 
   /// How wide that note is, as last dragged.
   double get taskNoteWidth => _taskNoteWidth;
+
+  /// When Tasks last went through old tasks on this device, stopped or
+  /// finished, so it offers again only after a quiet spell. Never synced.
+  DateTime? get oldTasksAsked => switch (_oldTasksAsked) {
+    final at? => DateTime.fromMillisecondsSinceEpoch(at),
+    null => null,
+  };
   bool get sidebarVisible => _sidebarVisible;
   bool get hiddenFolderVisible => _hiddenFolderVisible;
 
@@ -295,10 +302,6 @@ class LayoutPrefs extends ChangeNotifier {
   /// Whether the Notes list beside the rail shows the folder tree rather
   /// than the notes by date: the Notes | Folders switch at its foot.
   bool get foldersShown => _foldersShown;
-
-  /// Whether the notes list shows its Pinned row. Put away until the person
-  /// opens it from the pin beside the filter, and kept on this device.
-  bool get pinnedShown => _pinnedShown;
 
   /// The folders open in that tree, so it opens the way it was left.
   Set<String> get openFolders => _openFolders;
@@ -560,6 +563,7 @@ class LayoutPrefs extends ChangeNotifier {
     _taskNoteWidth = _clampTaskNote(
       _readDouble(_taskNoteWidthKey) ?? defaultTaskNoteWidth,
     );
+    _oldTasksAsked = _store.read<int>(_oldTasksAskedKey);
     _sidebarVisible = _store.read<bool>(_sidebarVisibleKey) ?? false;
     _settingsSuggestionsDismissed = Set.unmodifiable(
       _store
@@ -576,7 +580,6 @@ class LayoutPrefs extends ChangeNotifier {
       orElse: () => NotesGrouping.byDate,
     );
     _foldersShown = _store.read<bool>(_foldersShownKey) ?? false;
-    _pinnedShown = _store.read<bool>(_pinnedShownKey) ?? false;
     _addNotesShown = _store.read<bool>(_addNotesShownKey) ?? true;
     _signedOutHintShown = _store.read<bool>(_signedOutHintShownKey) ?? false;
     _wasSignedIn = _store.read<bool>(_wasSignedInKey) ?? false;
@@ -690,6 +693,14 @@ class LayoutPrefs extends ChangeNotifier {
     if (value == _taskNoteShown) return;
     _taskNoteShown = value;
     _store.putNow(_taskNoteShownKey, value);
+    notifyListeners();
+  }
+
+  set oldTasksAsked(DateTime? at) {
+    final value = at?.millisecondsSinceEpoch;
+    if (value == _oldTasksAsked) return;
+    _oldTasksAsked = value;
+    _store.putNow(_oldTasksAskedKey, value);
     notifyListeners();
   }
 
@@ -1214,13 +1225,6 @@ class LayoutPrefs extends ChangeNotifier {
     if (value == _foldersShown) return;
     _foldersShown = value;
     _store.putNow(_foldersShownKey, value);
-    notifyListeners();
-  }
-
-  set pinnedShown(bool value) {
-    if (value == _pinnedShown) return;
-    _pinnedShown = value;
-    _store.putNow(_pinnedShownKey, value);
     notifyListeners();
   }
 

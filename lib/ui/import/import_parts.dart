@@ -10,6 +10,7 @@ import '../../export/importer.dart' as backup;
 import '../../import/import_model.dart';
 import '../../import/import_writer.dart';
 import '../sharing_sheet.dart';
+import '../store_rating_scope.dart';
 
 /// One screen of Import: what the frame shows above, beside and below it.
 class ImportView {
@@ -847,14 +848,16 @@ class ImportSummary extends StatelessWidget {
           const SizedBox(height: 18),
           Text(limit, style: _body(context)),
           if (onUpgrade case final upgrade?)
-            Padding(
-              padding: const EdgeInsets.only(top: 4),
-              child: InkWell(
-                key: const ValueKey('import-upgrade'),
-                onTap: upgrade,
-                child: Text(
-                  'Upgrade to edit them all',
-                  style: _body(context, color: palette.accentText),
+            HoldsRatingBack(
+              child: Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: InkWell(
+                  key: const ValueKey('import-upgrade'),
+                  onTap: upgrade,
+                  child: Text(
+                    'Upgrade to edit them all',
+                    style: _body(context, color: palette.accentText),
+                  ),
                 ),
               ),
             ),

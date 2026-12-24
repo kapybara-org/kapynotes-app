@@ -141,6 +141,7 @@ class TranscriptionQueue extends ChangeNotifier {
     Summarizer? Function()? summarizer,
     Transcriber? Function()? transcriber,
     void Function(String noteId, String hash, String to)? keepTranslation,
+    VoidCallback? onSummarized,
   }) : _store = store,
        _notes = notes,
        _blobs = blobs,
@@ -149,7 +150,8 @@ class TranscriptionQueue extends ChangeNotifier {
        _api = api ?? (() => null),
        _summarizer = summarizer ?? (() => null),
        _transcriber = transcriber ?? _cloudOnly(api ?? (() => null)),
-       _keepTranslation = keepTranslation;
+       _keepTranslation = keepTranslation,
+       _onSummarized = onSummarized;
 
   final LocalStore _store;
   final NotesStore _notes;
@@ -173,6 +175,9 @@ class TranscriptionQueue extends ChangeNotifier {
   /// Saves a finished transcript translated into the live translation's
   /// language, for a person who has live translation on.
   final void Function(String noteId, String hash, String to)? _keepTranslation;
+
+  /// Told each time a voice note's summary has been written.
+  final VoidCallback? _onSummarized;
 
   /// What a queue given only a [SpeechApi] transcribes with.
   ///
@@ -660,6 +665,7 @@ class TranscriptionQueue extends ChangeNotifier {
         touch: true,
       );
       remove(entry.noteId, entry.hash);
+      _onSummarized?.call();
     } on SummaryLanguageUnavailable catch (error) {
       // Nothing on this device writes the language, and waiting will not
       // change that. Said on the recording, rather than dropped: an English

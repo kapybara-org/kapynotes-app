@@ -127,7 +127,7 @@ void main() {
     for (final brightness in Brightness.values) {
       final look = brightness.name;
 
-      testWidgets('$device $look, how do you want to sign in', (tester) async {
+      testWidgets('$device $look, the sign-in page', (tester) async {
         final store = MemoryStore();
         final account = signedOutAccount(store, NotesStore(store));
         await tester.runAsync(account.restore);
@@ -148,7 +148,7 @@ void main() {
         await tester.pumpAndSettle();
         await expectLater(
           shot,
-          matchesGoldenFile('goldens/link_${device}_${look}_choice.png'),
+          matchesGoldenFile('goldens/link_${device}_${look}_sign_in.png'),
         );
       });
 

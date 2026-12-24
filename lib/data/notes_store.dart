@@ -137,6 +137,9 @@ class NotesStore extends ChangeNotifier {
   WritingStreak get streak =>
       WritingStreak.from(_writingDays, today: WritingStreak.dayOf(_now()));
 
+  /// How many different days something has been written on here.
+  int get writingDays => _writingDays.length;
+
   bool get isLoaded => _loaded;
   bool get isEmpty => _activeNotes.isEmpty;
 

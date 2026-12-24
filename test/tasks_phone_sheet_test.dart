@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/data/blob_store.dart';
+import 'package:kapy_notes/data/layout_prefs.dart';
 import 'package:kapy_notes/data/local_store.dart';
 import 'package:kapy_notes/data/note_attachment.dart';
 import 'package:kapy_notes/data/notes_store.dart';
@@ -40,6 +41,7 @@ void main() {
   late NotesStore notes;
   late TaskLibrary library;
   late TasksController tasks;
+  late LayoutPrefs prefs;
   late FocusNode addFocus;
   late List<String> opened;
 
@@ -53,6 +55,7 @@ void main() {
   }) async {
     clock = DateTime(2026, 11, 20, 9);
     final store = _MemoryStore();
+    prefs = LayoutPrefs(store)..load();
     notes = NotesStore(store);
     library = TaskLibrary(
       notes: notes,
@@ -88,6 +91,7 @@ void main() {
         theme: KapyTheme.dark(),
         home: Scaffold(
           body: TasksScreen(
+            prefs: prefs,
             controller: tasks,
             filter: narrowed
                 ? TaskFilter.note(note.id)

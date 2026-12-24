@@ -189,7 +189,10 @@ void main() {
     notes.togglePinned(first.id);
     await tester.pumpAndSettle();
     expect(
-      find.byKey(const ValueKey('sidebar-pinned-heading')),
+      find.descendant(
+        of: _row('First'),
+        matching: find.byKey(const ValueKey('note-row-pin')),
+      ),
       findsOneWidget,
     );
 

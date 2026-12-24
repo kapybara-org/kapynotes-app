@@ -514,8 +514,8 @@ void main() {
     },
   );
 
-  test('the row menu: Do now keeps the old Do now in Up next, Add to Up next '
-      'and Take out of Up next move only the dot, Move to the end sends it '
+  test('the row menu: Do now keeps the old Do now in Up next, Pick and '
+      'Clear pick move only the dot, Move to the end sends it '
       'last', () async {
     await start(six);
     final open = tasks.read().open;

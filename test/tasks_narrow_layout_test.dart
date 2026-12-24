@@ -3,6 +3,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/theme.dart';
+import 'package:kapy_notes/data/layout_prefs.dart';
 import 'package:kapy_notes/data/local_store.dart';
 import 'package:kapy_notes/data/notes_store.dart';
 import 'package:kapy_notes/data/task_library.dart';
@@ -65,12 +66,14 @@ void main() {
   late DateTime clock;
   late NotesStore notes;
   late TasksController tasks;
+  late LayoutPrefs prefs;
 
   DateTime tick() => clock = clock.add(const Duration(milliseconds: 1));
 
   Future<void> setUpTasks(WidgetTester tester, String body) async {
     clock = DateTime(2026, 11, 21, 9);
     final store = _MemoryStore();
+    prefs = LayoutPrefs(store)..load();
     notes = NotesStore(store);
     final library = TaskLibrary(
       notes: notes,
@@ -124,6 +127,7 @@ void main() {
           body: Builder(
             builder: (context) {
               final screen = TasksScreen(
+                prefs: prefs,
                 controller: tasks,
                 filter: filter,
                 addFocus: _focus,
@@ -211,16 +215,17 @@ void main() {
     expect(tester.getRect(finder).right, lessThanOrEqualTo(right + 0.5));
   }
 
-  /// A stale task with a long note name, plain, hovered and picked: nothing
-  /// overflows, its words keep real room, and Keep, Remove and the note name
-  /// stay in the pane. At 1× the row keeps its height and its one line.
-  void staleRowTests({required bool touch}) {
+  /// A task old enough to ask about, with a long note name, plain, hovered
+  /// and picked: nothing overflows, its words keep real room, its note name
+  /// stays in the pane, and the row asks nothing; the offer by Up next does.
+  /// At 1× the row keeps its height and its one line.
+  void oldRowTests({required bool touch}) {
     for (final state in ['plain', 'hovered', 'picked']) {
       for (final width in [320.0, 420.0, 768.0]) {
         for (final scale in [1.0, 2.0, 3.1]) {
-          testWidgets('a $state stale task in a Tasks pane ${width.round()} '
-              'wide at ${scale}x keeps its words, Keep, Remove and its note '
-              'name on screen', (tester) async {
+          testWidgets('a $state old task in a Tasks pane ${width.round()} '
+              'wide at ${scale}x keeps its words and its note name on screen, '
+              'and asks nothing on its row', (tester) async {
             await setUpTasks(
               tester,
               'Errands\n☐ Hide the menu\n☐ Water the plants\n☐ Two',
@@ -260,43 +265,34 @@ void main() {
               expect((box.decoration as BoxDecoration).color, isNotNull);
             }
             expect(tester.takeException(), isNull);
-            Finder button(String label) =>
-                find.descendant(of: row, matching: find.text(label));
             final words = find.descendant(
               of: row,
               matching: find.text('Water the plants'),
             );
-            final others = [
-              button('Keep'),
-              button('Remove'),
-              find.descendant(of: row, matching: find.byType(NoteMark)),
-            ];
+            final note = find.descendant(of: row, matching: find.text(_shared));
             final wordsRect = tester.getRect(words);
             expect(
               wordsRect.width,
               greaterThan(16 * scale * 3),
               reason: 'the task kept only its first letters',
             );
-            for (final other in others) {
-              expectInside(tester, other, width);
-              expect(tester.getRect(other).overlaps(wordsRect), isFalse);
-            }
-            if (scale == 1 && width >= 420) {
-              expect(tester.getSize(row).height, touch ? 44 : 36);
-              var left = wordsRect.right;
-              for (final other in others) {
-                final rect = tester.getRect(other);
-                expect(rect.center.dy, closeTo(wordsRect.center.dy, 4));
-                expect(rect.left, greaterThan(left));
-                left = rect.right;
-              }
+            expectInside(tester, note, width);
+            expect(tester.getRect(note).overlaps(wordsRect), isFalse);
+            for (final asked in ['Still want this?', 'Keep', 'Remove']) {
               expect(
-                find.descendant(
-                  of: row,
-                  matching: find.text('Still want this?'),
-                ),
-                width >= 520 ? findsOneWidget : findsNothing,
+                find.descendant(of: row, matching: find.text(asked)),
+                findsNothing,
               );
+            }
+            expect(
+              find.byKey(const ValueKey('tasks-old-offer')),
+              findsOneWidget,
+            );
+            if (scale == 1 && width >= 420) {
+              expect(tester.getSize(row).height, touch ? 44 : 40);
+              final rect = tester.getRect(note);
+              expect(rect.center.dy, closeTo(wordsRect.center.dy, 4));
+              expect(rect.left, greaterThan(wordsRect.right));
             }
             await tester.pump(const Duration(seconds: 3));
           });
@@ -611,12 +607,12 @@ void main() {
     setUp(() => AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS);
     tearDown(() => AppPlatform.debugTargetPlatformOverride = null);
 
-    staleRowTests(touch: false);
+    oldRowTests(touch: false);
 
     for (final width in [420.0, 560.0, 640.0, 768.0, 1024.0]) {
       testWidgets('in a Tasks pane ${width.round()} wide with Android 14\'s '
-          '200% text, a stale task keeps its words, Keep, Remove and its note '
-          'name on screen', (tester) async {
+          '200% text, an old task keeps its words and its note name on '
+          'screen', (tester) async {
         await setUpTasks(
           tester,
           'Errands\n☐ Hide the menu\n☐ Water the plants\n☐ Two',
@@ -643,14 +639,9 @@ void main() {
           greaterThan(const _Android200().scale(16) * 3),
           reason: 'the task kept only its first letters',
         );
-        for (final other in [
-          find.descendant(of: row, matching: find.text('Keep')),
-          find.descendant(of: row, matching: find.text('Remove')),
-          find.descendant(of: row, matching: find.byType(NoteMark)),
-        ]) {
-          expectInside(tester, other, width);
-          expect(tester.getRect(other).overlaps(words), isFalse);
-        }
+        final note = find.descendant(of: row, matching: find.text(_shared));
+        expectInside(tester, note, width);
+        expect(tester.getRect(note).overlaps(words), isFalse);
         await tester.pump(const Duration(seconds: 3));
       });
     }
@@ -727,10 +718,9 @@ void main() {
         final row = find.text('Send the weekly report');
         expect(row, findsWidgets);
         expect(find.text('Still want this?'), findsNothing);
-        expect(find.text('Keep'), findsWidgets);
         final mark = find.descendant(
-          of: find.ancestor(of: row.last, matching: find.byType(Row)).first,
-          matching: find.byType(NoteMark),
+          of: find.byKey(ValueKey(tasks.read().open[1].id)),
+          matching: find.text(_shared),
         );
         expect(tester.getSize(mark).width, lessThanOrEqualTo(480 * 0.4));
         expect(
@@ -782,10 +772,7 @@ void main() {
             of: row,
             matching: find.text('Water the plants'),
           );
-          final mark = find.descendant(
-            of: row,
-            matching: find.byType(NoteMark),
-          );
+          final mark = find.descendant(of: row, matching: find.text(_shared));
           expect(mark, findsOneWidget);
           final wordsRect = tester.getRect(words);
           final markRect = tester.getRect(mark);
@@ -902,12 +889,9 @@ void main() {
       await tester.pump(const Duration(seconds: 3));
     });
 
-    for (final (width, scale, asks) in [
-      (768.0, 1.0, true),
-      (768.0, 2.0, false),
-    ]) {
-      testWidgets('in a Tasks pane ${width.round()} wide at ${scale}x, a stale '
-          'task ${asks ? 'asks' : 'doesn\'t ask'} "Still want this?"', (
+    for (final scale in [1.0, 2.0]) {
+      testWidgets('in a Tasks pane 768 wide at ${scale}x, the row of an old '
+          'task asks nothing, and Up next offers to go through it', (
         tester,
       ) async {
         await setUpTasks(
@@ -921,7 +905,7 @@ void main() {
         clock = clock.add(const Duration(days: 15));
         await pumpTasks(
           tester,
-          size: Size(width, 1400),
+          size: const Size(768, 1400),
           phone: false,
           label: 'Errands',
           scale: scale,
@@ -930,11 +914,16 @@ void main() {
         final row = find.byKey(ValueKey(item.id));
         expect(
           find.descendant(of: row, matching: find.text('Still want this?')),
-          asks ? findsOneWidget : findsNothing,
+          findsNothing,
         );
         expect(
-          find.descendant(of: row, matching: find.text('Keep')),
+          find.text('2 tasks are more than two weeks old'),
           findsOneWidget,
+        );
+        expectInside(
+          tester,
+          find.byKey(const ValueKey('tasks-old-offer')),
+          768,
         );
         await tester.pump(const Duration(seconds: 3));
       });
@@ -945,7 +934,7 @@ void main() {
     setUp(() => AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS);
     tearDown(() => AppPlatform.debugTargetPlatformOverride = null);
 
-    staleRowTests(touch: true);
+    oldRowTests(touch: true);
   });
 }
 

@@ -67,6 +67,7 @@ import 'data/onboarding.dart';
 import 'ui/onboarding/onboarding_flow.dart';
 import 'data/rates.dart';
 import 'data/shortcut_prefs.dart';
+import 'data/store_rating.dart';
 import 'data/store_updates.dart';
 import 'data/update_checker.dart';
 import 'data/usage_counts.dart';
@@ -87,6 +88,7 @@ import 'ui/hidden_notes_gate.dart';
 import 'ui/join/join_link_listener.dart';
 import 'ui/join/joining_ui.dart';
 import 'ui/sharing_notice_listener.dart';
+import 'ui/store_rating_scope.dart';
 import 'ui/instant_capture.dart';
 import 'ui/calendars_pane.dart';
 import 'ui/mcp_pane.dart';
@@ -335,6 +337,23 @@ class _KapyNotesAppState extends State<KapyNotesApp>
   late final StoreUpdates? _storeUpdates =
       widget.storeUpdates ??
       (AppPlatform.isMobile ? StoreUpdates(widget.store) : null);
+
+  /// The store's own rating request, after a good moment, on a phone only.
+  late final StoreRating? _storeRating = AppPlatform.isMobile
+      ? StoreRating(widget.store, calm: _calmForRating)
+      : null;
+
+  /// The navigator everything over the app opens on: Settings, sheets and
+  /// dialogs, for whether the screen is calm enough for [_storeRating].
+  final GlobalKey<NavigatorState> _navigator = GlobalKey();
+
+  bool _calmForRating() =>
+      WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed &&
+      !_recording.isRecording &&
+      screenIsCalm(_navigator.currentState);
+
+  void _countWritingDays() =>
+      _storeRating?.writingDays(widget.notes.writingDays);
 
   /// The MCP server and its settings, on the Mac and Windows only: the
   /// computers an assistant runs on, and where the app can listen locally.
@@ -633,6 +652,7 @@ class _KapyNotesAppState extends State<KapyNotesApp>
       summarizer: () => _summarizer,
       transcriber: () => _transcriber,
       keepTranslation: kapyAi?.keepTranscriptTranslation,
+      onSummarized: () => _storeRating?.summaryFinished(),
     );
     if (widget.notes.isLoaded) {
       _activateLoadedApp();
@@ -811,6 +831,11 @@ class _KapyNotesAppState extends State<KapyNotesApp>
         _scheduleBackgroundFetches();
         _openReminderTap();
         _countUsage();
+        if (_storeRating case final rating?) {
+          rating.foreground();
+          _countWritingDays();
+          widget.notes.addListener(_countWritingDays);
+        }
       });
       binding.ensureVisualUpdate();
     });
@@ -1068,6 +1093,8 @@ class _KapyNotesAppState extends State<KapyNotesApp>
     if (widget.kapyAi == null) _kapyAi?.dispose();
     if (widget.storeUpdates == null) _storeUpdates?.dispose();
     if (widget.calendars == null) _calendars.dispose();
+    widget.notes.removeListener(_countWritingDays);
+    _storeRating?.dispose();
     _localModels?.dispose();
     _noise?.dispose();
     if (_mcp case final mcp?) {
@@ -1120,6 +1147,7 @@ class _KapyNotesAppState extends State<KapyNotesApp>
       // settings while the app was away.
       unawaited(RegionTime.refresh());
       _countUsage();
+      if (_ready) _storeRating?.foreground();
       // A suspended phone fires no timers, so the night may have begun or
       // ended while nothing was running to notice.
       _followNight();
@@ -1143,6 +1171,7 @@ class _KapyNotesAppState extends State<KapyNotesApp>
           state == AppLifecycleState.paused ||
           state == AppLifecycleState.detached) {
         Toast.giveUpUndo();
+        _storeRating?.background();
         unawaited(
           widget.account?.sharing?.sendHeldRemovalsQuietly() ??
               Future<void>.value(),
@@ -1207,6 +1236,7 @@ class _KapyNotesAppState extends State<KapyNotesApp>
         return MaterialApp(
           title: AppWordmark.name,
           debugShowCheckedModeBanner: false,
+          navigatorKey: _navigator,
           navigatorObservers: [_popupKeyboardObserver],
           actions: _appActions,
           theme: look.light,
@@ -1256,6 +1286,7 @@ class _KapyNotesAppState extends State<KapyNotesApp>
                 child: result,
               );
             }
+            result = StoreRatingScope(rating: _storeRating, child: result);
             final noise = _noise;
             if (noise != null) {
               result = NoiseRemovalScope(notifier: noise, child: result);

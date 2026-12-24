@@ -30,6 +30,7 @@ import 'app_test.dart' show DeferredMemoryStore, MemoryStore, openSettings;
 import 'billing/billing_fakes.dart';
 import 'fake_kapy_ai.dart';
 import 'support/onboarding_account.dart';
+import 'sync/fake_server.dart' show FakeServer;
 import 'test_fonts.dart';
 
 const _iPhone = Size(390, 844);
@@ -296,9 +297,9 @@ void main() {
 
         await _tap(tester, signIn);
         expect(find.text('Your notes, everywhere'), findsOneWidget);
-        expect(find.byKey(const ValueKey('onboarding-email')), findsOneWidget);
+        expect(find.byKey(const ValueKey('sign-in-email')), findsOneWidget);
         expect(find.text('Continue without an account'), findsNothing);
-        await _tap(tester, find.byKey(const ValueKey('onboarding-back')));
+        await _tap(tester, find.byKey(const ValueKey('link-back')));
         expect(find.text('Get started'), findsOneWidget);
         await _tap(tester, _primary);
         expect(find.text('Make it yours'), findsOneWidget);
@@ -479,28 +480,33 @@ void main() {
       expect(_dots(tester), 5, reason: 'Get started goes on without one');
       await _tap(tester, find.byKey(const ValueKey('onboarding-sign-in')));
       expect(find.text('Your notes, everywhere'), findsOneWidget);
-      expect(_dots(tester), 6);
       // Email and password first, filled by the password manager, with the
       // one-time code as the other way.
       final email = tester.widget<TextField>(
-        find.byKey(const ValueKey('onboarding-email')),
+        find.descendant(
+          of: find.byKey(const ValueKey('sign-in-email')),
+          matching: find.byType(TextField),
+        ),
       );
       final password = tester.widget<TextField>(
-        find.byKey(const ValueKey('onboarding-password')),
+        find.descendant(
+          of: find.byKey(const ValueKey('sign-in-password')),
+          matching: find.byType(TextField),
+        ),
       );
       expect(email.autofillHints, [
         AutofillHints.email,
         AutofillHints.username,
       ]);
       expect(password.autofillHints, [AutofillHints.password]);
-      const byCode = 'New here, or no password? Email me a code';
+      const byCode = 'Use a one-time code instead';
       expect(find.text(byCode), findsOneWidget);
       await _tap(tester, find.text(byCode));
       expect(find.text('Email me a code'), findsOneWidget);
-      expect(find.byKey(const ValueKey('onboarding-password')), findsNothing);
+      expect(find.byKey(const ValueKey('sign-in-password')), findsNothing);
       await _tap(tester, find.text('Sign in with your password'));
 
-      await _tap(tester, find.byKey(const ValueKey('onboarding-back')));
+      await _tap(tester, find.byKey(const ValueKey('link-back')));
       await _tap(tester, _primary);
       await _tap(tester, _primary);
       await _tap(tester, find.byKey(const ValueKey('onboarding-not-now')));
@@ -524,7 +530,7 @@ void main() {
         findsOneWidget,
         reason: 'buying on the web needs an account first',
       );
-      await _tap(tester, find.byKey(const ValueKey('onboarding-back')));
+      await _tap(tester, find.byKey(const ValueKey('link-back')));
       expect(find.text('Write without limits'), findsOneWidget);
 
       await _tap(tester, notNow);
@@ -594,15 +600,26 @@ void main() {
       );
     });
 
-    testWidgets('signing in to an account that exists cuts it short', (
-      tester,
-    ) async {
+    testWidgets('signing in to an account that exists goes straight to '
+        'unlocking, and Later cuts the steps short without saying the notes '
+        'are coming', (tester) async {
+      final server = FakeServer();
+      await tester.runAsync(() async {
+        final elsewhere = MemoryStore();
+        final notes = NotesStore(elsewhere);
+        final other = signedOutAccount(elsewhere, notes, server: server);
+        await notes.load();
+        await other.restore();
+        await other.signIn(email: 'someone@example.com', password: 'x');
+        await other.createPassphrase('a good passphrase');
+      });
       final store = MemoryStore();
       late Account account;
       await _launch(
         tester,
         store,
-        account: (notes) => account = _signedOut(store)(notes),
+        account: (notes) =>
+            account = signedOutAccount(store, notes, server: server),
         kapyAi: FakeKapyAi(),
       );
       await _tap(tester, find.byKey(const ValueKey('onboarding-sign-in')));
@@ -611,12 +628,129 @@ void main() {
         () => account.signIn(email: 'someone@example.com', password: 'x'),
       );
       await tester.pumpAndSettle();
-      expect(account.state, isNot(AccountState.needsProfile));
+      expect(account.state, AccountState.locked);
+      // Unlocking, as Settings asks for it, comes straight after.
+      expect(find.text('Your notes, everywhere'), findsNothing);
+      expect(find.byKey(const ValueKey('link-back')), findsNothing);
+      // Closing the account waits in Settings, not the step after signing in.
+      expect(find.byKey(const ValueKey('unlock-sign-out')), findsOneWidget);
+      expect(find.byKey(const ValueKey('delete-account')), findsNothing);
+      await _tap(tester, find.byKey(const ValueKey('sign-in-later')));
       expect(find.text('Make it yours'), findsOneWidget);
-      expect(_dots(tester), 5, reason: 'Import and Kapy AI drop out');
+      expect(
+        _dots(tester),
+        4,
+        reason: 'Import and Kapy AI drop out, and signing in is no step',
+      );
       await _tap(tester, _primary);
       expect(find.text('Write without limits'), findsOneWidget);
-    });
+      await _onward(tester);
+      expect(find.text('Welcome back'), findsOneWidget);
+      expect(
+        find.textContaining('stay locked on this', findRichText: true),
+        findsOneWidget,
+      );
+      expect(find.textContaining('on their way'), findsNothing);
+    }, timeout: const Timeout(Duration(minutes: 2)));
+
+    testWidgets('signing out of the unlock straight after signing in offers '
+        'the ways in again, under Back', (tester) async {
+      final server = FakeServer();
+      await tester.runAsync(() async {
+        final elsewhere = MemoryStore();
+        final notes = NotesStore(elsewhere);
+        final other = signedOutAccount(elsewhere, notes, server: server);
+        await notes.load();
+        await other.restore();
+        await other.signIn(email: 'someone@example.com', password: 'x');
+        await other.createPassphrase('a good passphrase');
+      });
+      final store = MemoryStore();
+      late Account account;
+      await _launch(
+        tester,
+        store,
+        account: (notes) =>
+            account = signedOutAccount(store, notes, server: server),
+        kapyAi: FakeKapyAi(),
+      );
+      await _tap(tester, find.byKey(const ValueKey('onboarding-sign-in')));
+      await tester.runAsync(
+        () => account.signIn(email: 'someone@example.com', password: 'x'),
+      );
+      await tester.pumpAndSettle();
+      expect(account.state, AccountState.locked);
+      await tester.tap(find.byKey(const ValueKey('unlock-sign-out')));
+      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+      await tester.pumpAndSettle();
+      expect(account.state, AccountState.signedOut);
+      expect(find.text('Your notes, everywhere'), findsOneWidget);
+      expect(find.byKey(const ValueKey('link-back')), findsOneWidget);
+      expect(find.byKey(const ValueKey('sign-in-later')), findsNothing);
+    }, timeout: const Timeout(Duration(minutes: 2)));
+
+    testWidgets('Pro pressed while signed out comes back to Pro once signed '
+        'in, and Back from signing in forgets it', (tester) async {
+      final store = MemoryStore();
+      late Account account;
+      await _launch(
+        tester,
+        store,
+        account: (notes) => account = signedOutAccount(store, notes),
+      );
+      for (
+        var i = 0;
+        i < 6 && find.text('Write without limits').evaluate().isEmpty;
+        i++
+      ) {
+        await _onward(tester);
+      }
+      expect(find.text('Write without limits'), findsOneWidget);
+      final buy = find.byKey(const ValueKey('onboarding-buy'));
+
+      // Back from the sign-in it led to, then signing in from the first step,
+      // goes on from there rather than jumping to Pro.
+      await _tap(tester, buy);
+      expect(find.text('Your notes, everywhere'), findsOneWidget);
+      await _tap(tester, find.byKey(const ValueKey('link-back')));
+      expect(find.text('Write without limits'), findsOneWidget);
+      for (
+        var i = 0;
+        i < 6 &&
+            find.byKey(const ValueKey('onboarding-sign-in')).evaluate().isEmpty;
+        i++
+      ) {
+        await _tap(tester, find.byKey(const ValueKey('onboarding-back')));
+      }
+      await _tap(tester, find.byKey(const ValueKey('onboarding-sign-in')));
+      await tester.runAsync(
+        () => account.signIn(email: 'someone@example.com', password: 'x'),
+      );
+      await tester.pumpAndSettle();
+      await _tap(tester, find.byKey(const ValueKey('sign-in-later')));
+      expect(find.text('Write without limits'), findsNothing);
+      expect(find.text('Make it yours'), findsOneWidget);
+
+      // Signing in from Pro's own press comes straight back to Pro.
+      await tester.runAsync(account.signOut);
+      await tester.pumpAndSettle();
+      for (
+        var i = 0;
+        i < 6 && find.text('Write without limits').evaluate().isEmpty;
+        i++
+      ) {
+        await _onward(tester);
+      }
+      expect(find.text('Write without limits'), findsOneWidget);
+      await _tap(tester, buy);
+      expect(find.text('Your notes, everywhere'), findsOneWidget);
+      await tester.runAsync(
+        () => account.signIn(email: 'someone@example.com', password: 'x'),
+      );
+      await tester.pumpAndSettle();
+      await _tap(tester, find.byKey(const ValueKey('sign-in-later')));
+      expect(find.text('Write without limits'), findsOneWidget);
+    }, timeout: const Timeout(Duration(minutes: 2)));
   });
 
   group('motion', () {

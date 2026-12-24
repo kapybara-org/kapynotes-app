@@ -466,10 +466,28 @@ class HttpAuthApi implements AuthApi {
   Future<AuthResult> signIn({
     required String email,
     required String password,
-  }) => _authenticate('api/auth/sign-in/email', {
-    'email': email,
-    'password': password,
-  }, email);
+  }) async {
+    final result = await _authenticate('api/auth/sign-in/email', {
+      'email': email,
+      'password': password,
+    }, email);
+    // Whether the address has an account stays unsaid; a new address, or
+    // one that never had a password, gets in by the emailed code.
+    if (result is AuthRejected && result.code == 'INVALID_EMAIL_OR_PASSWORD') {
+      return AuthRejected(
+        wrongPasswordText,
+        status: result.status,
+        code: result.code,
+      );
+    }
+    return result;
+  }
+
+  /// A password that didn't sign in, said without telling whether the
+  /// address has an account, and pointing to the emailed code.
+  static const wrongPasswordText =
+      'That email and password don’t match. New here, or never set a '
+      'password? Use a one-time code instead.';
 
   @override
   Future<AuthResult> sendCode(String email) async {

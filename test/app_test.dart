@@ -188,6 +188,9 @@ final titleBarsRequested = <bool>[];
 
 const _windowMaterialChannel = MethodChannel('kapynotes/window_material');
 
+/// An iPhone held on its side, which has the desktop layout.
+const _sideways = Size(956, 440);
+
 Future<void> pumpApp(
   WidgetTester tester, {
   Size size = const Size(1100, 760),
@@ -7270,7 +7273,9 @@ void main() {
 
     testWidgets('a card works its money sum out again when the rates land '
         '(KAP-548)', (tester) async {
-      store.data['pinnedShown.v1'] = true;
+      // A pinned card, as a phone on its side shows one over its list.
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
       rates = RatesRepository(
         store,
         client: MockClient(
@@ -7312,7 +7317,7 @@ void main() {
       final pinned = notes.create(body: 'Lisbon budget\n180 EUR + 232 EUR');
       notes.create(body: 'Trip budget\n180 EUR + 232 EUR');
       notes.pinAll([pinned.id], pinned: true);
-      await pumpApp(tester, size: const Size(1400, 800));
+      await pumpApp(tester, size: _sideways);
       Finder reads(Type face, String text) =>
           find.descendant(of: find.byType(face), matching: find.text(text));
       expect(
@@ -7335,8 +7340,9 @@ void main() {
     // What heads the list, top to bottom: a letter's heading, and on Home's
     // timeline each day's date beside its card, a section's heading and each
     // folded card. The whole library on the list: Today, the section over
-    // this month's earlier days and the two days, the section over October's
-    // card, and the card.
+    // this month's earlier days and the two days, and October under its name
+    // with its day, since four days of notes are too few to fold any away
+    // (KAP-960).
     const wholeList = 6;
 
     List<String> headings(WidgetTester tester) => [
@@ -7373,16 +7379,17 @@ void main() {
     ) async {
       await library(tester);
       // Today stands alone, the month's earlier days sit under its section,
-      // and October is folded into a card under the year's.
+      // and October shows its day under its name, with too few days of notes
+      // in view to fold it (KAP-960).
       expect(headings(tester), [
         'Today',
         'November 2026',
         'Wed 18',
         'Tue 17',
-        'Earlier this year',
-        'October',
+        'October 2026',
+        'Tue 20',
       ]);
-      expect(find.text('October plan'), findsNothing);
+      expect(find.text('October plan'), findsOneWidget);
       expect(find.text('By date'), findsNothing, reason: 'in the View menu');
 
       await tester.tap(find.byKey(const ValueKey('notes-view')));
@@ -7559,8 +7566,8 @@ void main() {
         'Today',
         'November 2026',
         'Tue 17',
-        'Earlier this year',
-        'October',
+        'October 2026',
+        'Tue 20',
       ]);
       expect(lit(tester), isEmpty);
       expect(outlined(tester), [19], reason: 'the page shows today');
@@ -7927,9 +7934,9 @@ void main() {
       expect({for (final note in notes.allNotes) note.id}, kept);
     });
 
-    testWidgets("a pinned note sits under Pinned, so its day's dots and its "
-        'pick count and open only the notes the list shows under the day '
-        '(KAP-820)', (tester) async {
+    testWidgets("a pinned note sits in its day, so its day's dots, its pick "
+        "and its page count and open it with the day's other notes "
+        '(KAP-820, KAP-947)', (tester) async {
       final days = NoteDayStore(store);
       await days.load();
       await library(tester, days: days);
@@ -7938,35 +7945,35 @@ void main() {
         ..setDay('Pricing ideas', DateTime(2026, 11, 18));
       notes.pinAll(['Pricing ideas'], pinned: true);
       await tester.pumpAndSettle();
-      final pinnedRow = find.byKey(const ValueKey('desktop-pinned-row'));
-      expect(
-        find.descendant(of: pinnedRow, matching: find.text('Pricing ideas')),
-        findsOneWidget,
-      );
-      // Only there: not under its day too.
+      final pricing = find.widgetWithText(NoteRow, 'Pricing ideas');
+      expect(pricing, findsOneWidget, reason: 'once, in its day');
       expect(
         find.descendant(
-          of: find.byType(Sidebar),
-          matching: find.text('Pricing ideas'),
+          of: pricing,
+          matching: find.byKey(const ValueKey('note-row-pin')),
         ),
         findsOneWidget,
       );
 
-      expect(await marked(tester, 18), 2);
+      expect(await marked(tester, 18), 3);
       expect(
         tester.getSemantics(day(18)),
-        isSemantics(label: 'Wednesday, 18 November, 2 notes'),
+        isSemantics(label: 'Wednesday, 18 November, 3 notes'),
       );
 
       await pick(tester, 18);
-      expect(tabTitles(tester), ['October plan', 'Standup notes']);
+      expect(
+        tabTitles(tester),
+        unorderedEquals(['October plan', 'Standup notes', 'Pricing ideas']),
+      );
 
-      // With its tabs closed, the day's own page lists the same two.
+      // With its tabs closed, the day's own page lists the same three.
+      await closeFrontTab(tester);
       await closeFrontTab(tester);
       await closeFrontTab(tester);
       expect(dayPageNote('October plan'), findsOneWidget);
       expect(dayPageNote('Standup notes'), findsOneWidget);
-      expect(dayPageNote('Pricing ideas'), findsNothing);
+      expect(dayPageNote('Pricing ideas'), findsOneWidget);
     });
 
     testWidgets("a tab whose note now sits on another day stays in its day's "
@@ -8017,9 +8024,8 @@ void main() {
       expect(dayOfTab(), findsNothing);
     });
 
-    // Sanjay's Sun 6 on 1.35.28: two notes listed under the day and two
-    // dots, and a third tab, a pinned note last edited that day, that the
-    // list shows under Pinned.
+    // Sanjay's Sun 6 on 1.35.28: a tab of a pinned note last edited that
+    // day, which the list now shows under the day with the others.
     Finder whyOfTab(String title) => find.descendant(
       of: find
           .ancestor(
@@ -8033,8 +8039,8 @@ void main() {
       matching: find.textContaining(' · '),
     );
 
-    testWidgets("a pinned note's tab on its own day says it is pinned, since "
-        "the list shows it under Pinned and not the day's notes (KAP-820)", (
+    testWidgets("a pinned note's tab on its own day names no other place, "
+        "since the list shows it among the day's notes (KAP-820, KAP-947)", (
       tester,
     ) async {
       final days = NoteDayStore(store);
@@ -8046,13 +8052,7 @@ void main() {
       notes.pinAll(['Pricing ideas'], pinned: true);
       await tester.pumpAndSettle();
 
-      await tap(
-        tester,
-        find.descendant(
-          of: find.byKey(const ValueKey('desktop-pinned-row')),
-          matching: find.text('Pricing ideas'),
-        ),
-      );
+      await tap(tester, find.widgetWithText(NoteRow, 'Pricing ideas'));
       expect(picked(tester), 18);
       await tap(tester, find.widgetWithText(NoteRow, 'Standup notes'));
       await tap(tester, find.widgetWithText(NoteRow, 'October plan'));
@@ -8060,15 +8060,15 @@ void main() {
         tabTitles(tester),
         unorderedEquals(['Pricing ideas', 'Standup notes', 'October plan']),
       );
-      expect(await marked(tester, 18), 2);
-      expect(tester.widget<Text>(whyOfTab('Pricing ideas')).data, ' · Pinned');
+      expect(await marked(tester, 18), 3);
+      expect(whyOfTab('Pricing ideas'), findsNothing);
       expect(whyOfTab('Standup notes'), findsNothing);
       expect(whyOfTab('October plan'), findsNothing);
     });
 
     testWidgets("a day's tabs saved before 1.35.28, which its pick opened with "
-        'a pinned note among them, come back with that tab saying it is '
-        'pinned (KAP-820)', (tester) async {
+        'a pinned note among them, come back with that tab one of the '
+        "day's own (KAP-820, KAP-947)", (tester) async {
       store.data[EditorWorkspace.storeKey] = {
         'shown': WritingStreak.dayOf(DateTime(2026, 11, 18)),
         'tabs': [
@@ -8093,14 +8093,13 @@ void main() {
         'Standup notes',
         'Pricing ideas',
       ]);
-      expect(await marked(tester, 18), 2);
-      expect(tester.widget<Text>(whyOfTab('Pricing ideas')).data, ' · Pinned');
+      expect(await marked(tester, 18), 3);
+      expect(whyOfTab('Pricing ideas'), findsNothing);
     });
 
     testWidgets("once, a pinned note's tab that a day's pick before 1.35.28 "
         'opened on its own, and that was never opened since, leaves the '
         "day's tabs (KAP-820)", (tester) async {
-      store.data['pinnedShown.v1'] = true;
       store.data[EditorWorkspace.storeKey] = {
         'shown': WritingStreak.dayOf(DateTime(2026, 11, 18)),
         'tabs': [
@@ -8128,14 +8127,8 @@ void main() {
       await library(tester, days: days);
       await pick(tester, 18);
       expect(tabTitles(tester), ['October plan', 'Standup notes']);
-      expect(await marked(tester, 18), 2);
-      expect(
-        find.descendant(
-          of: find.byKey(const ValueKey('desktop-pinned-row')),
-          matching: find.text('Pricing ideas'),
-        ),
-        findsOneWidget,
-      );
+      expect(await marked(tester, 18), 3);
+      expect(find.widgetWithText(NoteRow, 'Pricing ideas'), findsOneWidget);
     });
 
     testWidgets("a note opened from the list shows its own day's tabs and "
@@ -8151,11 +8144,8 @@ void main() {
       expect(tabTitles(tester), ['Call with Arjun']);
       expect(picked(tester), 19);
 
-      // October's note sits in its folded month.
-      await tap(
-        tester,
-        find.byKey(const ValueKey('recap-card-month-2026-10-1')),
-      );
+      // October's note sits under its month, which too few days of notes
+      // keep open (KAP-960).
       await tap(tester, find.widgetWithText(NoteRow, 'October plan'));
       expect(openNoteBody(tester), 'October plan');
       expect(tabTitles(tester), ['October plan']);
@@ -8758,31 +8748,22 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        Finder card(String title) => find.byWidgetPredicate(
-          (widget) => widget is NoteCardFace && widget.note.title == title,
-        );
-        String cardDate(String title) =>
-            tester.widget<NoteCardFace>(card(title)).date;
         Finder row(String title) => find.byWidgetPredicate(
           (widget) => widget is NoteListRowFace && widget.note.title == title,
         );
         String rowDate(String title) =>
             tester.widget<NoteListRowFace>(row(title)).date;
 
+        // October's note is under its month, which too few days of notes
+        // keep open (KAP-960).
         expect(headings(tester), [
           'Today',
           'November 2026',
           'Wed 18',
           'Tue 17',
-          'Earlier this year',
-          'October',
+          'October 2026',
+          'Tue 20',
         ]);
-        // October's note is under its folded month.
-        await tap(
-          tester,
-          find.byKey(const ValueKey('recap-card-month-2026-10-1')),
-        );
-        expect(headings(tester).last, 'Tue 20');
         String time(String title) => SidebarTimestamp.clock(
           prefs.displayTime(
             notes.allNotes.firstWhere((n) => n.id == title).updatedAt,
@@ -8809,20 +8790,33 @@ void main() {
           ),
         );
 
+        // Pinned, a note keeps its time in its day, with its pin.
         notes.togglePinned('Call with Arjun');
+        notes.togglePinned('Standup notes');
         await tester.pumpAndSettle();
-        expect(cardDate('Call with Arjun'), 'Today, 12:00');
+        expect(rowDate('Call with Arjun'), '12:00');
+        expect(rowDate('Standup notes'), time('Standup notes'));
         expect(
           find.descendant(
-            of: card('Call with Arjun'),
-            matching: find.byType(ChecklistPie),
+            of: row('Call with Arjun'),
+            matching: find.byKey(const ValueKey('note-row-pin')),
           ),
           findsOneWidget,
         );
 
-        notes.togglePinned('Standup notes');
-        await tester.pumpAndSettle();
-        expect(cardDate('Standup notes'), 'Yesterday');
+        // Under Pinned alone, each gives its day as well as its time.
+        final pin = find.byKey(const ValueKey('notes-pinned-toggle'));
+        await tap(tester, pin);
+        expect(rowDate('Call with Arjun'), '12:00');
+        expect(rowDate('Standup notes'), 'Yesterday');
+        expect(
+          find.descendant(
+            of: row('Call with Arjun'),
+            matching: find.byType(ChecklistPie),
+          ),
+          findsOneWidget,
+        );
+        await tap(tester, pin);
 
         prefs.notesGrouping = NotesGrouping.byTag;
         await tester.pumpAndSettle();
@@ -11648,9 +11642,8 @@ void main() {
     );
   });
 
-  testWidgets('pins notes into a top section and allows unpinning', (
-    tester,
-  ) async {
+  testWidgets('pins a note to the head of its day, with its pin, and allows '
+      'unpinning', (tester) async {
     await pumpApp(tester);
     final reference = notes.create(body: 'Reference');
     notes.create(body: 'Today');
@@ -11666,8 +11659,12 @@ void main() {
         .widgetList<NoteRow>(find.byType(NoteRow))
         .map((row) => row.note.title)
         .toList();
+    final mark = find.byKey(const ValueKey('note-row-pin'));
     expect(
-      find.descendant(of: find.byType(Sidebar), matching: find.text('Pinned')),
+      find.descendant(
+        of: find.widgetWithText(NoteRow, 'Reference'),
+        matching: mark,
+      ),
       findsOneWidget,
     );
     expect(
@@ -11685,7 +11682,7 @@ void main() {
     await tester.tap(find.byKey(ValueKey('pin-note-${reference.id}')));
     await tester.pumpAndSettle();
 
-    expect(find.text('Pinned'), findsNothing);
+    expect(mark, findsNothing);
     // Back in the list, Reference takes its last-edited place again: opening
     // it does not lift it above Today.
     expect(rowTitles(), ['Today', 'Reference']);
@@ -19449,16 +19446,23 @@ void main() {
       },
     );
 
+    // Home's pinned row of cards is a phone's on its side, which has the
+    // desktop layout and no pin beside the filter.
+    void onItsSide() {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+    }
+
     testWidgets('Pinned is one row of cards, and View all opens the rest', (
       tester,
     ) async {
-      store.data['pinnedShown.v1'] = true;
+      onItsSide();
       final semantics = tester.ensureSemantics();
       await notes.load();
       for (var i = 1; i <= 6; i++) {
         notes.togglePinned(notes.create(body: 'Pinned $i').id);
       }
-      await pumpApp(tester);
+      await pumpApp(tester, size: _sideways);
 
       // Two cards fit the list's default width, side by side in one row.
       final row = find.byKey(const ValueKey('desktop-pinned-row'));
@@ -19542,12 +19546,12 @@ void main() {
     testWidgets('View all takes Enter, and Esc goes back to Home', (
       tester,
     ) async {
-      store.data['pinnedShown.v1'] = true;
+      onItsSide();
       await notes.load();
       for (var i = 1; i <= 5; i++) {
         notes.togglePinned(notes.create(body: 'Pinned $i').id);
       }
-      await pumpApp(tester);
+      await pumpApp(tester, size: _sideways);
       final viewAll = find.byKey(const ValueKey('sidebar-view-all-pinned'));
 
       Focus.of(
@@ -19572,13 +19576,13 @@ void main() {
     testWidgets('a row with room for every pinned note has no View all', (
       tester,
     ) async {
-      store.data['pinnedShown.v1'] = true;
+      onItsSide();
       await notes.load();
       for (var i = 1; i <= 2; i++) {
         notes.togglePinned(notes.create(body: 'Pinned $i').id);
       }
       notes.create(body: 'Loose');
-      await pumpApp(tester);
+      await pumpApp(tester, size: _sideways);
 
       expect(find.byKey(const ValueKey('desktop-pinned-row')), findsOneWidget);
       expect(
@@ -19596,7 +19600,7 @@ void main() {
 
     testWidgets('at 2× text the row takes one wide card and its title stays '
         'whole', (tester) async {
-      store.data['pinnedShown.v1'] = true;
+      onItsSide();
       await notes.load();
       for (final body in [
         'Lisbon budget\n412.00 EUR',
@@ -19604,7 +19608,11 @@ void main() {
       ]) {
         notes.togglePinned(notes.create(body: body).id);
       }
-      await pumpApp(tester, textScaler: const TextScaler.linear(2));
+      await pumpApp(
+        tester,
+        size: _sideways,
+        textScaler: const TextScaler.linear(2),
+      );
       expect(tester.takeException(), isNull);
 
       final row = find.byKey(const ValueKey('desktop-pinned-row'));
@@ -19625,13 +19633,13 @@ void main() {
 
     testWidgets('a narrow list shows one pinned card, with View all for the '
         'rest', (tester) async {
-      store.data['pinnedShown.v1'] = true;
+      onItsSide();
       await notes.load();
       for (var i = 1; i <= 3; i++) {
         notes.togglePinned(notes.create(body: 'Pinned $i').id);
       }
       prefs.sidebarWidth = 220;
-      await pumpApp(tester, size: const Size(900, 700));
+      await pumpApp(tester, size: _sideways);
 
       final row = find.byKey(const ValueKey('desktop-pinned-row'));
       expect(row, findsOneWidget);
@@ -20745,7 +20753,7 @@ void main() {
 
     testWidgets("a note for a later day stays off the desktop list's days, "
         "with no Upcoming, and out of the window's count until its day, "
-        'though pinned it stays under Pinned and counts', (tester) async {
+        'pinned too, though the pin shows it under Pinned', (tester) async {
       final days = NoteDayStore(store);
       await days.load();
       final renewal = notes.create(body: 'Renewal notes\nRead the contract');
@@ -20777,9 +20785,18 @@ void main() {
       await tester.pumpAndSettle();
       expect(
         find.descendant(of: list, matching: find.text('Renewal notes')),
+        findsNothing,
+      );
+      expect(count(), before - 1);
+      final pin = find.byKey(const ValueKey('notes-pinned-toggle'));
+      await tester.tap(pin);
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(of: list, matching: find.text('Renewal notes')),
         findsOneWidget,
       );
-      expect(count(), before);
+      await tester.tap(pin);
+      await tester.pumpAndSettle();
 
       notes.togglePinned(renewal.id);
       days.setDay(renewal.id, DateTime(now.year, now.month, now.day));
@@ -20858,9 +20875,8 @@ void main() {
       );
     });
 
-    testWidgets("a pinned note for a later day stays under Pinned, naming "
+    testWidgets("a pinned note for a later day shows under Pinned, naming "
         'its day', (tester) async {
-      store.data['pinnedShown.v1'] = true;
       final days = NoteDayStore(store);
       await days.load();
       final renewal = notes.create(body: 'Renewal notes\nRead the contract');
@@ -20870,6 +20886,9 @@ void main() {
       days.setDay(renewal.id, later);
       await pumpApp(tester, size: const Size(1600, 900), days: days);
       final row = find.widgetWithText(NoteRow, 'Renewal notes');
+      expect(row, findsNothing);
+      await tester.tap(find.byKey(const ValueKey('notes-pinned-toggle')));
+      await tester.pumpAndSettle();
       expect(row, findsOneWidget);
       expect(
         find.descendant(

@@ -135,6 +135,10 @@ dependencies {
     // Play Store, which the page links to.
     implementation("com.google.android.play:app-update:2.1.0")
 
+    // Play's own rating card, asked for after a good moment: see
+    // StoreRating. The card is Play's, shown as it is.
+    implementation("com.google.android.play:review:2.0.2")
+
     // Gemini Nano through AICore, for automatic note titles. Its minSdk is 26
     // against the app's 24: see the overrideLibrary in AndroidManifest.xml.
     implementation("com.google.mlkit:genai-prompt:1.0.0-beta5")

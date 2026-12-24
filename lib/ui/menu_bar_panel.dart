@@ -1509,13 +1509,21 @@ class _TaskRow extends StatelessWidget {
       checked: done,
       enabled: editable,
       label: item.words,
-      child: GestureDetector(
-        key: ValueKey('menu-bar-check-${item.id}'),
-        behavior: HitTestBehavior.opaque,
-        onTap: editable ? () => onCheck(!done) : null,
-        child: Opacity(
-          opacity: editable ? 1 : lockedBoxOpacity,
-          child: TaskTick(done: done),
+      // The gap to the words and a little above and below the circle check
+      // it too.
+      child: MouseRegion(
+        cursor: editable ? SystemMouseCursors.click : MouseCursor.defer,
+        child: GestureDetector(
+          key: ValueKey('menu-bar-check-${item.id}'),
+          behavior: HitTestBehavior.opaque,
+          onTap: editable ? () => onCheck(!done) : null,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(0, 6, 11, 6),
+            child: Opacity(
+              opacity: editable ? 1 : lockedBoxOpacity,
+              child: TaskTick(done: done),
+            ),
+          ),
         ),
       ),
     );
@@ -1529,7 +1537,6 @@ class _TaskRow extends StatelessWidget {
             check
           else
             Tooltip(message: "This note can't be changed here", child: check),
-          const SizedBox(width: 11),
           Expanded(
             child: Text(
               item.words,

@@ -191,8 +191,9 @@ void main() {
 
     await tap('tasks-start');
     expect(find.byKey(const ValueKey('tasks-do-now')), findsOneWidget);
-    final stale = find.textContaining('Still want this?');
+    final stale = find.byKey(const ValueKey('tasks-old-offer'));
     expect(stale, findsOneWidget);
+    expect(find.text('Still want this?'), findsNothing);
     final done = tester.getTopLeft(find.byKey(const ValueKey('tasks-done')));
     final notFinished = tester.getTopLeft(
       find.byKey(const ValueKey('tasks-not-finished')),
@@ -205,7 +206,12 @@ void main() {
     await shot('d3-do-now');
     await scaledShots('d7-do-now');
     await tester.ensureVisible(stale);
-    await shot('d3-stale-row');
+    await shot('d3-old-tasks-offer');
+    await tap('tasks-old-offer');
+    expect(find.byKey(const ValueKey('tasks-review')), findsOneWidget);
+    await shot('d3-old-tasks-card');
+    await tap('tasks-review-stop');
+    expect(find.byKey(const ValueKey('tasks-review')), findsNothing);
 
     // The menu's route cancels the press it opens under, and the live
     // binding hands that cancel to its finder printer unless device pointer

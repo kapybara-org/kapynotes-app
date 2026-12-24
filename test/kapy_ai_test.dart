@@ -20,11 +20,13 @@ import 'package:kapy_notes/ui/kapy_ai/kapy_ai_parts.dart';
 import 'package:kapy_notes/ui/kapy_ai/punycode.dart';
 import 'package:kapy_notes/ui/page_toolbar.dart';
 import 'package:kapy_notes/ui/side_panel.dart';
+import 'package:kapy_notes/ui/store_rating_scope.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'fake_kapy_ai.dart';
 import 'kapy_icon_finder.dart';
 import 'support/back_forward.dart';
+import 'support/store_rating.dart';
 import 'test_fonts.dart';
 
 /// The panel, its picker, its chats, its notices and its answers, one piece
@@ -89,9 +91,14 @@ const _routerConnected = KapyAccountState(
   detail: '4f2a',
 );
 
+/// The store rating the app around the panel keeps, for a test that reads
+/// what it was told.
+ToldRating? _rating;
+
 Widget _harness(Widget child) => MaterialApp(
   theme: KapyTheme.dark(),
   debugShowCheckedModeBanner: false,
+  builder: (context, child) => StoreRatingScope(rating: _rating, child: child!),
   home: Scaffold(
     body: Center(child: SizedBox(width: 360, height: 700, child: child)),
   ),
@@ -2535,6 +2542,16 @@ void main() {
         await tester.tap(find.text('Use your own account'));
         expect(taps, ['upgrade', 'own account']);
         expect(ai.calls, isEmpty);
+      });
+
+      testWidgets('a card about Pro holds back the store rating request', (
+        tester,
+      ) async {
+        _rating = ToldRating();
+        addTearDown(() => _rating = null);
+        await locked(tester, signIn: false, upgrade: true);
+        expect(find.text('Kapy AI Cloud is part of Pro'), findsOneWidget);
+        expect(_rating!.told, ['hold']);
       });
 
       testWidgets('a Pro account signed out here: Sign in again', (

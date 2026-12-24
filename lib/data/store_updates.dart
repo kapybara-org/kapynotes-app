@@ -175,6 +175,15 @@ class StoreUpdates extends ChangeNotifier {
     'https://play.google.com/store/apps/details?id=$bundleId',
   );
 
+  /// Our listing open where a review is written, in the App Store's app
+  /// first, and on the web when that will not open.
+  static final Uri appStoreReview = Uri.parse(
+    'itms-apps://apps.apple.com/app/id6807810082?action=write-review',
+  );
+  static final Uri appStoreReviewPage = Uri.parse(
+    'https://apps.apple.com/app/id6807810082?action=write-review',
+  );
+
   /// The store on the phone: Google Play's answer and its update sheet,
   /// from the Play Core library behind it, and the App Store's page for
   /// Kapy Notes on an iPhone.
@@ -310,6 +319,26 @@ class StoreUpdates extends ChangeNotifier {
     for (final listing
         in AppPlatform.isIOS
             ? [appStoreApp, appStorePage]
+            : [playApp, playPage]) {
+      try {
+        if (await _launch(listing)) return true;
+      } catch (_) {
+        // On to the next way in.
+      }
+    }
+    return false;
+  }
+
+  /// Opens our listing where a rating or review is written: straight at the
+  /// App Store's review page on an iPhone, and Google Play's page, whose
+  /// rating section is on it, on Android. False when nothing opened.
+  ///
+  /// Never the store's in-app request, which only a good moment makes:
+  /// Google Play asks that no button calls it, since it may show nothing.
+  Future<bool> openReviewPage() async {
+    for (final listing
+        in AppPlatform.isIOS
+            ? [appStoreReview, appStoreReviewPage]
             : [playApp, playPage]) {
       try {
         if (await _launch(listing)) return true;
