@@ -19,7 +19,7 @@ import '../../data/notes_store.dart';
 import '../../data/onboarding.dart';
 import '../../data/tags.dart';
 import '../../sync/account.dart' show Account, AccountState;
-import '../account/sync_pane.dart' show SignInPanel, SignInPanelState;
+import '../account/sync_pane.dart' show SignInPanel, SignInPanelState, SyncPane;
 import '../kapy_ai/kapy_ai_parts.dart' show kapyDeviceWord;
 import '../safety_dialogs.dart' show unawaitedLaunch;
 import '../settings_rows.dart' show SettingsSwitch;
@@ -244,12 +244,26 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
   /// Where Sign in has led, or null on the steps.
   _Way? _way;
   final _signIn = GlobalKey<SignInPanelState>();
+
+  /// Signed in from the sign-in page, with the account's name, passphrase
+  /// or unlock still to do: the page shows Settings' own step for it, and
+  /// moves on once the account is ready or the person leaves it for later.
+  bool _settingUp = false;
   JoiningLink? _joining;
 
   /// Signed in by linking: All set already said what Welcome back would,
   /// and Make it yours is left out once settings came across.
   bool _linked = false;
   bool _settingsCame = false;
+
+  /// What Settings › Account asks of a signed-in account before it syncs.
+  static const _unfinished = {
+    AccountState.needsProfile,
+    AccountState.needsPassphrase,
+    AccountState.locked,
+    AccountState.keysChanged,
+    AccountState.needsAccountDecision,
+  };
 
   /// Whether the account was signed out when the steps began. A device signed
   /// in already has nothing to sign in to.
@@ -307,21 +321,48 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
     final state = _account!.state;
     final was = _seen;
     _seen = state;
+    if (!mounted) return;
+    if (_settingUp) {
+      if (state == AccountState.ready) return _leaveSignIn();
+      // Signed out again: the page offers the ways in once more.
+      if (!_unfinished.contains(state)) _settingUp = false;
+      return _refresh();
+    }
     final signedIn =
         (was == AccountState.signedOut || was == AccountState.restoring) &&
         state != AccountState.signedOut &&
         state != AccountState.restoring;
-    if (!signedIn || !mounted) return _refresh();
-    // A new account still has to choose its name; any other state belongs
-    // to an account that was there before this device. Steps already
-    // passed keep the list they were passed with, so a restore that lands
-    // late never pulls the current step out from under the person.
+    if (!signedIn) return _refresh();
+    // A new account still has to choose its name and passphrase; any other
+    // state belongs to an account that was there before this device. Steps
+    // already passed keep the list they were passed with, so a restore that
+    // lands late never pulls the current step out from under the person.
     final fromSignIn = _way == _Way.choice;
     final passed = _step != OnboardingStep.welcome && !fromSignIn;
-    if (!passed) _returning = state != AccountState.needsProfile;
+    if (!passed) {
+      _returning =
+          state != AccountState.needsProfile &&
+          state != AccountState.needsPassphrase;
+    }
     // Linking with the other device finishes on its own All set.
     if (!fromSignIn) return _refresh();
-    setState(() => _way = null);
+    if (_unfinished.contains(state)) {
+      return setState(() => _settingUp = true);
+    }
+    _leaveSignIn();
+  }
+
+  bool get _locked => switch (_account?.state) {
+    AccountState.locked || AccountState.keysChanged => true,
+    _ => false,
+  };
+
+  /// Signed in, and the account set up or left for later: on to the steps.
+  void _leaveSignIn() {
+    setState(() {
+      _settingUp = false;
+      _way = null;
+    });
     if (_proAfterSignIn) {
       _proAfterSignIn = false;
       if (_steps.contains(OnboardingStep.pro)) {
@@ -354,6 +395,7 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
   }
 
   void _back() {
+    if (_settingUp) return _leaveSignIn();
     if (_way == _Way.choice && (_signIn.currentState?.back() ?? false)) return;
     if (_way != null) {
       if (_way == _Way.choice) _proAfterSignIn = false;
@@ -681,6 +723,21 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
       'Free has everything for writing and calculating, for up to '
           '$_freeNoteLimit notes. Pro is paid once and has no limit.',
     ),
+    // Left for later: nothing here says the notes are coming.
+    OnboardingStep.done
+        when _returning &&
+            !_linked &&
+            _account?.state == AccountState.needsAccountDecision =>
+      (
+        'Welcome back',
+        'Nothing syncs until you choose what happens to the notes on this '
+            '$kapyDeviceWord, in Settings › Account.',
+      ),
+    OnboardingStep.done when _returning && !_linked && _locked => (
+      'Welcome back',
+      'Your notes stay locked on this $kapyDeviceWord until you enter your '
+          'passphrase in Settings › Account.',
+    ),
     OnboardingStep.done when _returning => (
       'Welcome back',
       'Your notes are on their way to this $kapyDeviceWord. They’ll appear '
@@ -987,21 +1044,42 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
   // --------------------------------------------------------------- sign in
 
   /// The sign-in page: the same panel Settings shows, under Back. On a
-  /// computer it sits in the first-run window beside its picture.
+  /// computer it sits in the first-run window beside its picture. Signed
+  /// in, it goes on to Settings' own steps for what the account still
+  /// needs, with Later instead of Back.
   Widget _signInPage(BuildContext context, {required bool window}) {
     final p = context.palette;
-    final panel = SignInPanel(
-      key: _signIn,
-      account: _account!,
-      title: 'Your notes, everywhere',
-      // The account's own answer, as the Pro sheet reads it: once plans
-      // apply here and this device's trial is over, sync is part of Pro.
-      line: _account?.planTerms?.limitApplies ?? false
-          ? 'Sign in to use Pro on all your devices.'
-          : 'Sign in to keep your notes on your phone and computer, and to '
-                'share them.',
-      onDevice: _account?.links == null ? null : _withDevice,
-    );
+    final Widget panel = _settingUp
+        ? Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              SyncPane(account: _account!),
+              SizedBox(height: window ? 12 : 16),
+              Center(
+                child: TextButton(
+                  key: const ValueKey('sign-in-later'),
+                  onPressed: _leaveSignIn,
+                  style: TextButton.styleFrom(
+                    foregroundColor: p.textSecondary,
+                    minimumSize: Size(0, window ? 32 : 44),
+                  ),
+                  child: const Text('Later'),
+                ),
+              ),
+            ],
+          )
+        : SignInPanel(
+            key: _signIn,
+            account: _account!,
+            title: 'Your notes, everywhere',
+            // The account's own answer, as the Pro sheet reads it: once plans
+            // apply here and this device's trial is over, sync is part of Pro.
+            line: _account?.planTerms?.limitApplies ?? false
+                ? 'Sign in to use Pro on all your devices.'
+                : 'Sign in to keep your notes on your phone and computer, and to '
+                      'share them.',
+            onDevice: _account?.links == null ? null : _withDevice,
+          );
     if (window) {
       return OnboardingWindow(
         visual: const FittedBox(
@@ -1014,7 +1092,9 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
               height: 28,
               child: Align(
                 alignment: Alignment.centerLeft,
-                child: LinkBackButton(onPressed: _back, phone: false),
+                child: _settingUp
+                    ? null
+                    : LinkBackButton(onPressed: _back, phone: false),
               ),
             ),
             Expanded(
@@ -1039,7 +1119,9 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
               padding: const EdgeInsets.symmetric(horizontal: 8),
               child: Align(
                 alignment: Alignment.centerLeft,
-                child: LinkBackButton(onPressed: _back, phone: true),
+                child: _settingUp
+                    ? const SizedBox(height: 44)
+                    : LinkBackButton(onPressed: _back, phone: true),
               ),
             ),
             Expanded(

@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/theme.dart';
@@ -218,8 +219,9 @@ void main() {
       bool links = true,
       Size? size,
       AuthResult? providerResult,
+      FakeAuth? auth,
     }) async {
-      final app = await _signedOut(tester, on: on);
+      final app = await _signedOut(tester, on: on, auth: auth);
       app.auth.providerResult = providerResult;
       if (links) app.account.links = FakeLinkFlows();
       final store = MemoryStore();
@@ -426,12 +428,83 @@ void main() {
         final app = await flow(tester, phone: phone);
         await tester.tap(_google);
         await tester.pumpAndSettle();
-        expect(app.account.state, isNot(AccountState.signedOut));
+        expect(app.account.state, AccountState.needsPassphrase);
         expect(_google, findsNothing);
+        // Settings' own passphrase step, with Later where Back was.
+        expect(_byKey('passphrase-setup'), findsOneWidget);
+        expect(_byKey('link-back'), findsNothing);
+        await tester.tap(_byKey('sign-in-later'));
+        await tester.pumpAndSettle();
         expect(find.text('Make it yours'), findsWidgets);
         _platformReset();
       });
     }
+
+    testWidgets('a new account chooses its name and passphrase and saves its '
+        'recovery key straight after signing in, then the steps go on', (
+      tester,
+    ) async {
+      _platform(TargetPlatform.iOS);
+      final app = await flow(tester, phone: true, auth: FakeAuth(name: ''));
+      await tester.tap(_apple);
+      await tester.pumpAndSettle();
+      expect(find.text('What should people call you?'), findsOneWidget);
+      expect(_byKey('sign-in-later'), findsOneWidget);
+      await tester.enterText(_byKey('profile-name'), 'Maya');
+      await tester.pump();
+      await tester.tap(_byKey('save-profile'));
+      await tester.pumpAndSettle();
+      expect(_byKey('passphrase-setup'), findsOneWidget);
+      // Argon2id runs in a real isolate, which the fake clock can't advance.
+      await tester.runAsync(() async {
+        await tester.tap(_byKey('confirm-passphrase-saved'));
+        await Future<void>.delayed(const Duration(seconds: 2));
+      });
+      await tester.pumpAndSettle();
+      expect(find.text('Save your recovery key'), findsOneWidget);
+      await tester.tap(find.text("I've saved my recovery key"));
+      await tester.pumpAndSettle();
+      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+      await tester.pumpAndSettle();
+      expect(app.account.state, AccountState.ready);
+      expect(find.text('Make it yours'), findsWidgets);
+      expect(_byKey('sign-in-later'), findsNothing);
+      _platformReset();
+    }, timeout: const Timeout(Duration(minutes: 2)));
+
+    testWidgets('left for later, the last step says nothing about syncing', (
+      tester,
+    ) async {
+      _platform(TargetPlatform.macOS);
+      final app = await flow(tester, phone: false);
+      await tester.tap(_google);
+      await tester.pumpAndSettle();
+      // Esc on the setup step leaves it for later too.
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(find.text('Make it yours'), findsWidgets);
+      expect(app.account.state, AccountState.needsPassphrase);
+      for (
+        var i = 0;
+        i < 8 && find.text('Start writing').evaluate().isEmpty;
+        i++
+      ) {
+        final quiet = _byKey('onboarding-not-now');
+        final notNow = find.text('Not now');
+        await tester.tap(
+          quiet.evaluate().isNotEmpty
+              ? quiet
+              : notNow.evaluate().isNotEmpty
+              ? notNow
+              : _byKey('onboarding-primary'),
+        );
+        await tester.pumpAndSettle();
+      }
+      expect(find.text('You’re all set'), findsOneWidget);
+      expect(find.textContaining('sync'), findsNothing);
+      expect(find.textContaining('on their way'), findsNothing);
+      _platformReset();
+    });
 
     testWidgets('an address with an account goes to the code, with why', (
       tester,
@@ -455,7 +528,7 @@ void main() {
       await tester.tap(_byKey('sign-in-continue'));
       await tester.pumpAndSettle();
       expect(app.auth.links.single.ticket, 't' * 43);
-      expect(find.text('Make it yours'), findsWidgets);
+      expect(_byKey('passphrase-setup'), findsOneWidget);
       await tester.pump(const Duration(seconds: 10));
       await tester.pumpAndSettle();
       _platformReset();

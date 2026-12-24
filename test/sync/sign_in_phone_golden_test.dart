@@ -19,7 +19,8 @@ import 'fake_sign_in_flows.dart';
 /// Sign in on a phone's whole screen, with Google and Apple on: the
 /// first-run sign-in page (Apple first on an iPhone, Google first on
 /// Android), the email form Continue with email opens, Settings' sign-in,
-/// a small phone and the largest text.
+/// the name a new account chooses straight after, a small phone and the
+/// largest text.
 /// Rendered by the Goldens workflow on macOS only.
 void main() {
   setUpAll(loadTestFonts);
@@ -27,13 +28,16 @@ void main() {
   final iPhone = TargetPlatformVariant.only(TargetPlatform.iOS);
   const screen = Size(390, 844);
 
-  Future<Account> signedOut(WidgetTester tester) async {
+  Future<Account> signedOut(
+    WidgetTester tester, {
+    String name = 'Someone',
+  }) async {
     final store = MemoryStore();
     final notes = NotesStore(store);
     final account = signedOutAccount(
       store,
       notes,
-      auth: FakeAuth()
+      auth: FakeAuth(name: name)
         ..providersOn = const SignInProviders(google: true, apple: true),
       signInFlows: FakeSignInFlows(),
     );
@@ -115,6 +119,21 @@ void main() {
       await expectLater(
         find.byKey(const ValueKey('shot')),
         matchesGoldenFile('goldens/sign_in_phone_email_$theme.png'),
+      );
+    }, variant: iPhone);
+
+    testWidgets('a new account names itself straight after signing in, on an '
+        'iPhone golden $theme', (tester) async {
+      await pump(tester, onboarding(await signedOut(tester, name: '')), dark);
+      await tester.tap(find.byKey(const ValueKey('onboarding-sign-in')));
+      await settle(tester);
+      await tester.tap(find.text('Continue with Apple'));
+      await settle(tester);
+      expect(find.text('What should people call you?'), findsOneWidget);
+      expect(find.byKey(const ValueKey('sign-in-later')), findsOneWidget);
+      await expectLater(
+        find.byKey(const ValueKey('shot')),
+        matchesGoldenFile('goldens/sign_in_phone_then_name_$theme.png'),
       );
     }, variant: iPhone);
 

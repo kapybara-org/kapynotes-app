@@ -30,6 +30,7 @@ import 'app_test.dart' show DeferredMemoryStore, MemoryStore, openSettings;
 import 'billing/billing_fakes.dart';
 import 'fake_kapy_ai.dart';
 import 'support/onboarding_account.dart';
+import 'sync/fake_server.dart' show FakeServer;
 import 'test_fonts.dart';
 
 const _iPhone = Size(390, 844);
@@ -599,15 +600,26 @@ void main() {
       );
     });
 
-    testWidgets('signing in to an account that exists cuts it short', (
-      tester,
-    ) async {
+    testWidgets('signing in to an account that exists goes straight to '
+        'unlocking, and Later cuts the steps short without saying the notes '
+        'are coming', (tester) async {
+      final server = FakeServer();
+      await tester.runAsync(() async {
+        final elsewhere = MemoryStore();
+        final notes = NotesStore(elsewhere);
+        final other = signedOutAccount(elsewhere, notes, server: server);
+        await notes.load();
+        await other.restore();
+        await other.signIn(email: 'someone@example.com', password: 'x');
+        await other.createPassphrase('a good passphrase');
+      });
       final store = MemoryStore();
       late Account account;
       await _launch(
         tester,
         store,
-        account: (notes) => account = _signedOut(store)(notes),
+        account: (notes) =>
+            account = signedOutAccount(store, notes, server: server),
         kapyAi: FakeKapyAi(),
       );
       await _tap(tester, find.byKey(const ValueKey('onboarding-sign-in')));
@@ -616,7 +628,11 @@ void main() {
         () => account.signIn(email: 'someone@example.com', password: 'x'),
       );
       await tester.pumpAndSettle();
-      expect(account.state, isNot(AccountState.needsProfile));
+      expect(account.state, AccountState.locked);
+      // Unlocking, as Settings asks for it, comes straight after.
+      expect(find.text('Your notes, everywhere'), findsNothing);
+      expect(find.byKey(const ValueKey('link-back')), findsNothing);
+      await _tap(tester, find.byKey(const ValueKey('sign-in-later')));
       expect(find.text('Make it yours'), findsOneWidget);
       expect(
         _dots(tester),
@@ -625,7 +641,14 @@ void main() {
       );
       await _tap(tester, _primary);
       expect(find.text('Write without limits'), findsOneWidget);
-    });
+      await _onward(tester);
+      expect(find.text('Welcome back'), findsOneWidget);
+      expect(
+        find.textContaining('stay locked on this', findRichText: true),
+        findsOneWidget,
+      );
+      expect(find.textContaining('on their way'), findsNothing);
+    }, timeout: const Timeout(Duration(minutes: 2)));
   });
 
   group('motion', () {
