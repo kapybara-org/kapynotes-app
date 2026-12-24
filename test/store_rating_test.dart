@@ -97,9 +97,9 @@ void _waitOut(FakeAsync async) {
 }
 
 /// A good moment waiting as [question] goes out and is answered. When the
-/// system [asks], the moment is let go and nothing comes up for
-/// [StoreRating.quietAfterQuestion] from the answer, after which a new moment
-/// asks again. When it doesn't, the moment asks as usual.
+/// system [asks], the moment is let go and nothing comes up for ten minutes
+/// from the answer, after which a new moment asks again. When it doesn't, the
+/// moment asks as usual.
 void _momentAround(Future<void> Function() question, {required bool asks}) {
   _onPhone((async, phone) {
     phone.settled(async);
@@ -119,7 +119,7 @@ void _momentAround(Future<void> Function() question, {required bool asks}) {
 
     async.elapse(
       answered
-          .add(StoreRating.quietAfterQuestion)
+          .add(const Duration(minutes: 10))
           .subtract(const Duration(seconds: 1))
           .difference(clock.now()),
     );
