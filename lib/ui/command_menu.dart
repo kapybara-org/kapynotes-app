@@ -1811,7 +1811,7 @@ class _CommandMenuState extends State<CommandMenu> {
                         size: 12,
                         line: 16,
                         weight: AppWeight.regular,
-                        color: Theme.of(context).colorScheme.error,
+                        color: palette.dangerText,
                       ),
                     ),
                   ),

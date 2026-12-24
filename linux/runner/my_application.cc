@@ -10,6 +10,7 @@
 #include "rich_clipboard.h"
 #include "system_region.h"
 #include "system_shutdown.h"
+#include "title_bar.h"
 
 struct _MyApplication {
   GtkApplication parent_instance;
@@ -23,6 +24,7 @@ struct _MyApplication {
   RichClipboard* clipboard;
   SystemRegion* region;
   SystemShutdown* shutdown;
+  TitleBar* title_bar;
 };
 
 G_DEFINE_TYPE(MyApplication, my_application, GTK_TYPE_APPLICATION)
@@ -125,6 +127,7 @@ static void my_application_activate(GApplication* application) {
   self->clipboard = rich_clipboard_new(messenger);
   self->region = system_region_new(messenger);
   self->shutdown = system_shutdown_new(messenger, application, window);
+  self->title_bar = title_bar_new(messenger, use_header_bar);
 
   gtk_widget_grab_focus(GTK_WIDGET(view));
 }
@@ -197,6 +200,7 @@ static void my_application_dispose(GObject* object) {
   g_clear_pointer(&self->session, desktop_session_free);
   g_clear_pointer(&self->clipboard, rich_clipboard_free);
   g_clear_pointer(&self->region, system_region_free);
+  g_clear_pointer(&self->title_bar, title_bar_free);
   g_clear_pointer(&self->shutdown, system_shutdown_free);
   G_OBJECT_CLASS(my_application_parent_class)->dispose(object);
 }

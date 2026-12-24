@@ -66,7 +66,7 @@ class FakeLiveEngine implements LiveTranslationEngine {
   @override
   Future<({LivePairStatus status, int? bytes})> pairStatus(
     String from,
-    String to,
+    String? to,
   ) async {
     calls.add('pairStatus $from $to');
     return (status: status, bytes: bytes);
@@ -90,11 +90,7 @@ class FakeLiveEngine implements LiveTranslationEngine {
   Future<void> remove(String language) async => calls.add('remove $language');
 
   @override
-  Future<void> start({
-    required String from,
-    required String to,
-    String? path,
-  }) async {
+  Future<void> start({required String from, String? to, String? path}) async {
     calls.add(path == null ? 'start $from $to' : 'start $from $to $path');
     if (startError case final error?) throw error;
     if (path != null) await File(path).writeAsBytes(const [0xFF, 0xF1]);

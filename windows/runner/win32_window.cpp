@@ -29,6 +29,12 @@ constexpr const wchar_t kGetPreferredBrightnessRegValue[] = L"AppsUseLightTheme"
 // The number of Win32Window objects that currently exist.
 static int g_active_window_count = 0;
 
+// The title bar's light or dark as the app last asked for it, or none before
+// it has. Windows sends WM_DWMCOLORIZATIONCOLORCHANGED when its own setting
+// or accent changes, and the frame is updated again then: this keeps that
+// from putting Windows' choice back over the app's.
+static std::optional<bool> g_title_bar_dark;
+
 using EnableNonClientDpiScaling = BOOL __stdcall(HWND hwnd);
 
 // Scale helper to convert logical scaler values to physical using passed in
@@ -277,7 +283,23 @@ void Win32Window::OnDestroy() {
   // No-op; provided for subclasses.
 }
 
+void Win32Window::SetTitleBarDark(HWND window, bool dark) {
+  g_title_bar_dark = dark;
+  UpdateTheme(window);
+  // Windows 10 repaints a visible caption with the new attribute only once
+  // the frame is recalculated; Windows 11 does it at once either way.
+  SetWindowPos(window, nullptr, 0, 0, 0, 0,
+               SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER |
+                   SWP_NOACTIVATE);
+}
+
 void Win32Window::UpdateTheme(HWND const window) {
+  if (g_title_bar_dark.has_value()) {
+    BOOL enable_dark_mode = *g_title_bar_dark;
+    DwmSetWindowAttribute(window, DWMWA_USE_IMMERSIVE_DARK_MODE,
+                          &enable_dark_mode, sizeof(enable_dark_mode));
+    return;
+  }
   DWORD light_mode;
   DWORD light_mode_size = sizeof(light_mode);
   LSTATUS result = RegGetValue(HKEY_CURRENT_USER, kGetPreferredBrightnessRegKey,

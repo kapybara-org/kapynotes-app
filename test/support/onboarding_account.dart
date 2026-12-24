@@ -6,6 +6,7 @@ import 'package:kapy_notes/data/task_library.dart';
 import 'package:kapy_notes/sync/account.dart';
 import 'package:kapy_notes/sync/doc_store.dart';
 import 'package:kapy_notes/sync/key_store.dart';
+import 'package:kapy_notes/sync/sign_in/sign_in_flow.dart';
 import 'package:kapy_notes/sync/sync_state.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -13,16 +14,20 @@ import '../billing/billing_fakes.dart';
 import '../sync/fake_server.dart';
 
 /// A device with no session that Pro can be bought on: on the web from a
-/// desktop, or in the store when [purchases] supports it.
+/// desktop, or in the store when [purchases] supports it. With [signInFlows],
+/// Google and Apple as [auth] says the server takes them.
 Account signedOutAccount(
   LocalStore store,
   NotesStore notes, {
   FakePurchaseStore? purchases,
+  FakeAuth? auth,
+  SignInFlows? signInFlows,
 }) {
   final server = FakeServer();
   final state = SyncState(store);
   final account = _OnceAccount(
-    auth: FakeAuth(),
+    auth: auth ?? FakeAuth(),
+    signInFlows: signInFlows,
     syncApi: (_) => FakeApi(server, device: 'device-1', userId: 'user-1'),
     keys: KeyStore(InMemorySecureStore()),
     notes: notes,
@@ -60,6 +65,7 @@ class _OnceAccount extends Account {
     required super.store,
     required super.tasks,
     required super.tags,
+    super.signInFlows,
   });
 
   bool _restored = false;

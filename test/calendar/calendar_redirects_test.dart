@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:fake_async/fake_async.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart' show AppLifecycleState;
 import 'package:flutter_test/flutter_test.dart';
@@ -11,6 +10,10 @@ import 'package:kapy_notes/calendar/calendar_model.dart';
 import 'package:kapy_notes/calendar/calendar_oauth.dart';
 import 'package:kapy_notes/calendar/calendar_redirects.dart';
 import 'package:kapy_notes/core/deep_links.dart';
+import 'package:kapy_notes/core/oauth/app_link_returns.dart';
+import 'package:kapy_notes/core/oauth/oauth_random.dart';
+import 'package:kapy_notes/core/oauth/web_auth_session.dart';
+import 'package:kapy_notes/core/oauth/google_iphone.dart';
 
 import 'calendar_fakes.dart';
 
@@ -53,143 +56,54 @@ void main() {
         'msauth://com.kapybara.kapynotes/qZk%2BNkcGgWq6PiVxeFDCbJzQ2J0%3D';
     Uri answer(String query) => Uri.parse('$redirect?$query');
 
-    test('the awaited answer reaches its sign-in', () async {
-      final redirects = CalendarRedirects();
-      final waiting = redirects.wait(
-        redirect,
-        'st',
-        const Duration(minutes: 5),
+    test(
+      'the calendar waits on the app\'s msauth address and nothing else',
+      () {
+        expect(calendarReturns.isReturn(answer('code=c&state=st')), isTrue);
+        expect(
+          calendarReturns.isReturn(Uri.parse('kapynotes://sign-in?state=st')),
+          isFalse,
+        );
+        expect(
+          calendarReturns.isReturn(
+            Uri.parse('msauth://com.other.app/x?code=c&state=st'),
+          ),
+          isFalse,
+        );
+        expect(
+          calendarReturns.isReturn(Uri.parse('kapynotes://join/abc')),
+          isFalse,
+        );
+      },
+    );
+
+    test('the app\'s links hand a calendar answer to the calendar alone, and '
+        'never take it as a link to open', () async {
+      final calendar = AppLinkReturns(scheme: 'msauth', host: phoneAppId);
+      final account = AppLinkReturns(scheme: 'kapynotes', host: 'sign-in');
+      final links = DeepLinks(
+        const Stream.empty(),
+        returns: account,
+        calendar: calendar,
       );
-      expect(redirects.offer(answer('code=c&state=st')), isTrue);
-      final got = await waiting;
-      expect((got as RedirectCode).code, 'c');
-      expect(redirects.waiting, isFalse);
-    });
-
-    test('a refusal reaches it as one', () async {
-      final redirects = CalendarRedirects();
-      final waiting = redirects.wait(
-        redirect,
-        'st',
-        const Duration(minutes: 5),
-      );
-      redirects.offer(
-        answer('error=access_denied&error_description=no&state=st'),
-      );
-      final got = await waiting as RedirectRefused;
-      expect((got.error, got.description), ('access_denied', 'no'));
-    });
-
-    test('an answer with another state is taken and dropped, and the wait '
-        'goes on', () async {
-      final redirects = CalendarRedirects();
-      final waiting = redirects.wait(
-        redirect,
-        'st',
-        const Duration(minutes: 5),
-      );
-      expect(redirects.offer(answer('code=evil&state=other')), isTrue);
-      expect(redirects.offer(answer('code=evil')), isTrue);
-      expect(redirects.waiting, isTrue);
-      redirects.offer(answer('code=good&state=st'));
-      expect(((await waiting) as RedirectCode).code, 'good');
-    });
-
-    test('an answer to another address is dropped', () async {
-      final redirects = CalendarRedirects();
-      final waiting = redirects.wait(
-        redirect,
-        'st',
-        const Duration(minutes: 5),
-      );
-      expect(
-        redirects.offer(
-          Uri.parse('msauth://com.kapybara.kapynotes/other?code=c&state=st'),
-        ),
-        isTrue,
-      );
-      expect(redirects.waiting, isTrue);
-      redirects.stop('st');
-      expect(await waiting, isA<RedirectClosed>());
-    });
-
-    test('an answer with nothing waiting is taken and dropped', () {
-      final redirects = CalendarRedirects();
-      expect(redirects.offer(answer('code=c&state=st')), isTrue);
-      expect(redirects.waiting, isFalse);
-    });
-
-    test('other links aren\'t sign-in answers', () {
-      final redirects = CalendarRedirects();
-      redirects.wait(redirect, 'st', const Duration(minutes: 5));
-      expect(redirects.offer(Uri.parse('kapynotes://join/abc')), isFalse);
-      expect(
-        redirects.offer(Uri.parse('msauth://com.other.app/x?code=c&state=st')),
-        isFalse,
-      );
-      expect(redirects.waiting, isTrue);
-    });
-
-    test('nobody coming back in time, or coming back to the app without '
-        'an answer, closes the wait', () {
-      fakeAsync((async) {
-        final redirects = CalendarRedirects();
-        RedirectAnswer? got;
-        redirects
-            .wait(redirect, 'st', const Duration(minutes: 5))
-            .then((a) => got = a);
-        async.elapse(const Duration(minutes: 4));
-        expect(got, isNull);
-        async.elapse(const Duration(minutes: 1));
-        expect(got, isA<RedirectClosed>());
-
-        got = null;
-        redirects
-            .wait(redirect, 'st2', const Duration(minutes: 5))
-            .then((a) => got = a);
-        redirects.resumed();
-        async.elapse(const Duration(seconds: 1));
-        expect(got, isNull, reason: 'the answer may still be on its way');
-        async.elapse(const Duration(seconds: 1));
-        expect(got, isA<RedirectClosed>());
-      });
-    });
-
-    test('an answer just after coming back still counts', () {
-      fakeAsync((async) {
-        final redirects = CalendarRedirects();
-        RedirectAnswer? got;
-        redirects
-            .wait(redirect, 'st', const Duration(minutes: 5))
-            .then((a) => got = a);
-        redirects.resumed();
-        async.elapse(const Duration(milliseconds: 300));
-        redirects.offer(answer('code=c&state=st'));
-        async.flushMicrotasks();
-        expect(got, isA<RedirectCode>());
-      });
-    });
-
-    test('a new wait lets the old one go', () async {
-      final redirects = CalendarRedirects();
-      final first = redirects.wait(redirect, 'a', const Duration(minutes: 5));
-      final second = redirects.wait(redirect, 'b', const Duration(minutes: 5));
-      expect(await first, isA<RedirectClosed>());
-      redirects.offer(answer('code=c&state=a'));
-      expect(redirects.waiting, isTrue);
-      redirects.offer(answer('code=c&state=b'));
-      expect(await second, isA<RedirectCode>());
-    });
-
-    test('the app\'s links hand a sign-in answer over and never take it as '
-        'a link to open', () {
-      final redirects = CalendarRedirects();
-      final links = DeepLinks(const Stream.empty(), redirects: redirects);
       var told = 0;
       links.addListener(() => told++);
+      final signingIn = account.wait('st', const Duration(minutes: 5));
+      final connecting = calendar.wait('st', const Duration(minutes: 5));
+
       links.offer(answer('code=c&state=st'));
+      expect(await connecting, {'code': 'c', 'state': 'st'});
+      expect(account.waiting, isTrue, reason: 'a calendar never signs in');
       expect(links.pending, isNull);
       expect(told, 0);
+
+      final again = calendar.wait('st', const Duration(minutes: 5));
+      links.offer(Uri.parse('kapynotes://sign-in?handoff=h&state=st'));
+      expect(await signingIn, {'handoff': 'h', 'state': 'st'});
+      expect(calendar.waiting, isTrue, reason: 'a sign-in never connects one');
+      calendar.stop('st');
+      expect(await again, isNull);
+
       links.offer(Uri.parse('kapynotes://join/AbCdEfGhIjKlMnOpQrStUv'));
       expect(links.pending, isNotNull);
       links.dispose();
@@ -212,11 +126,18 @@ void main() {
       );
     });
     const channel = MethodChannel('kapynotes/calendar_sign_in');
+    const sheetChannel = MethodChannel('kapynotes/web_auth_session');
+    const sheet = WebAuthSession(sheetChannel);
     final messenger =
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    AppLinkReturns msauth() =>
+        AppLinkReturns(scheme: 'msauth', host: phoneAppId);
 
     setUp(() => posted = []);
-    tearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    tearDown(() {
+      messenger.setMockMethodCallHandler(channel, null);
+      messenger.setMockMethodCallHandler(sheetChannel, null);
+    });
 
     test('Android: the page opens in a tab, the answer comes back as a link, '
         'and the code is swapped with the same redirect', () async {
@@ -224,8 +145,8 @@ void main() {
         expect(call.method, 'signingCertificate');
         return Uint8List.fromList(utf8.encode('abc'));
       });
-      final redirects = CalendarRedirects();
-      final links = DeepLinks(const Stream.empty(), redirects: redirects);
+      final redirects = msauth();
+      final links = DeepLinks(const Stream.empty(), calendar: redirects);
       Uri? opened;
       final signIn = CalendarSignIn(
         client: tokenEndpoint(),
@@ -246,12 +167,13 @@ void main() {
             );
             return true;
           },
-          redirects: redirects,
+          returns: redirects,
         ),
       );
       final result = await signIn.signIn(
         testProvider(CalendarKind.outlook),
-        pkce: Pkce.fixed('v' * 64, 'st'),
+        pkce: Pkce.fixed('v' * 64),
+        state: 'st',
       );
       expect(result.account.label, 'sam@acme.com');
       const sent =
@@ -270,13 +192,13 @@ void main() {
         channel,
         (call) async => Uint8List.fromList([1, 2, 3]),
       );
-      final redirects = CalendarRedirects();
+      final redirects = msauth();
       final signIn = CalendarSignIn(
         client: tokenEndpoint(),
         redirects: AppLinkRedirect.opener(
           channel: channel,
           browser: (_) async => false,
-          redirects: redirects,
+          returns: redirects,
         ),
       );
       await expectLater(
@@ -302,7 +224,7 @@ void main() {
         redirects: AppLinkRedirect.opener(
           channel: channel,
           browser: (_) async => opened = true,
-          redirects: CalendarRedirects(),
+          returns: msauth(),
         ),
       );
       await expectLater(
@@ -315,7 +237,7 @@ void main() {
     test('iPhone: iOS\'s sheet hands back the answer on the provider\'s '
         'scheme', () async {
       final asked = <MethodCall>[];
-      messenger.setMockMethodCallHandler(channel, (call) async {
+      messenger.setMockMethodCallHandler(sheetChannel, (call) async {
         asked.add(call);
         final url = Uri.parse((call.arguments as Map)['url'] as String);
         return '${url.queryParameters['redirect_uri']}'
@@ -323,7 +245,7 @@ void main() {
       });
       final signIn = CalendarSignIn(
         client: tokenEndpoint(),
-        redirects: WebAuthRedirect.opener(channel),
+        redirects: WebAuthRedirect.opener(sheet),
       );
       await signIn.signIn(testProvider(CalendarKind.outlook));
       final args = asked.single.arguments as Map;
@@ -339,7 +261,7 @@ void main() {
       'iPhone: Google signs in with the iPhone client\'s own scheme',
       () async {
         final asked = <MethodCall>[];
-        messenger.setMockMethodCallHandler(channel, (call) async {
+        messenger.setMockMethodCallHandler(sheetChannel, (call) async {
           asked.add(call);
           final url = Uri.parse((call.arguments as Map)['url'] as String);
           return '${url.queryParameters['redirect_uri']}'
@@ -356,7 +278,7 @@ void main() {
         );
         final signIn = CalendarSignIn(
           client: tokenEndpoint(),
-          redirects: WebAuthRedirect.opener(channel),
+          redirects: WebAuthRedirect.opener(sheet),
         );
         await signIn.signIn(provider);
         final args = asked.single.arguments as Map;
@@ -374,7 +296,7 @@ void main() {
         'connects nothing', () async {
       final signIn = CalendarSignIn(
         client: tokenEndpoint(),
-        redirects: WebAuthRedirect.opener(channel),
+        redirects: WebAuthRedirect.opener(sheet),
       );
       Matcher cancelled = throwsA(
         isA<CalendarAuthException>().having(
@@ -384,7 +306,7 @@ void main() {
         ),
       );
       messenger.setMockMethodCallHandler(
-        channel,
+        sheetChannel,
         (call) async => throw PlatformException(code: 'cancelled'),
       );
       await expectLater(
@@ -392,7 +314,7 @@ void main() {
         cancelled,
       );
       messenger.setMockMethodCallHandler(
-        channel,
+        sheetChannel,
         (call) async => '$outlookIPhoneRedirect?code=c&state=someone-else',
       );
       await expectLater(
@@ -400,7 +322,7 @@ void main() {
         cancelled,
       );
       messenger.setMockMethodCallHandler(
-        channel,
+        sheetChannel,
         (call) async => 'https://evil.example/?code=c',
       );
       await expectLater(
@@ -408,7 +330,7 @@ void main() {
         cancelled,
       );
       // The right state, on a scheme other than the one the sheet was given.
-      messenger.setMockMethodCallHandler(channel, (call) async {
+      messenger.setMockMethodCallHandler(sheetChannel, (call) async {
         final state = Uri.parse(
           (call.arguments as Map)['url'] as String,
         ).queryParameters['state'];
@@ -429,13 +351,13 @@ void main() {
         channel,
         (call) async => Uint8List.fromList([1, 2, 3]),
       );
-      final redirects = CalendarRedirects();
+      final redirects = msauth();
       final signIn = CalendarSignIn(
         client: tokenEndpoint(),
         redirects: AppLinkRedirect.opener(
           channel: channel,
           browser: (_) async => true,
-          redirects: redirects,
+          returns: redirects,
         ),
       );
       CalendarAuthProblem? problem;

@@ -54,6 +54,7 @@ class MainActivity : FlutterFragmentActivity() {
         VideoShrink.register(flutterEngine.dartExecutor.binaryMessenger, this)
         AiMedia.register(flutterEngine.dartExecutor.binaryMessenger)
         StoreUpdate.register(flutterEngine.dartExecutor.binaryMessenger, this)
+        GoogleSignIn.register(flutterEngine.dartExecutor.binaryMessenger, this)
         contrastSetting = ContrastSetting.register(this, flutterEngine.dartExecutor.binaryMessenger)
         StatusBar.register(flutterEngine.dartExecutor.binaryMessenger, this)
         noteTitles = NoteTitles.register(flutterEngine.dartExecutor.binaryMessenger)

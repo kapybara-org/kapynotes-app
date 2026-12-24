@@ -34,6 +34,7 @@ import 'speech/cloud_transcriber.dart';
 import 'speech/gemma_summarizer.dart';
 import 'speech/runtime_pack.dart';
 import 'speech/sherpa_transcriber.dart';
+import 'speech/speech_api.dart' show speechConsentVersion;
 import 'speech/transcriber.dart';
 import 'speech/local_model_store.dart';
 import 'speech/local_models.dart';
@@ -95,6 +96,7 @@ import 'ui/notes_grouping.dart' show firstWeekday;
 import 'recaps/recap_maker.dart';
 import 'data/task_board.dart';
 import 'speech/live_translation.dart';
+import 'audio/dictation.dart';
 import 'audio/live_text.dart';
 
 /// Flutter's own actions, with a finger outside a text field putting a
@@ -366,6 +368,10 @@ class _KapyNotesAppState extends State<KapyNotesApp>
   /// settings has to say whether this machine can do it, and why not.
   DeviceTranscriber? _deviceTranscriber;
 
+  /// Online speech to text, which Settings routes voice notes to and Kapy AI
+  /// writes an attached audio file out with while Settings has it on.
+  CloudTranscriber? _cloudTranscriber;
+
   /// Which of the two engines the plan lets each saved choice use. Read by
   /// both routers and the queue, so the free plan runs here without the
   /// setting itself ever changing.
@@ -563,6 +569,7 @@ class _KapyNotesAppState extends State<KapyNotesApp>
         memories: widget.memories,
         token: () => widget.account?.token,
         transcriber: () => _deviceTranscriber,
+        cloudAudio: _cloudAudio,
         library: _library,
         markdownNote: () => widget.prefs.markdownEnabled,
         calculator: () => _engines?.engine,
@@ -612,7 +619,7 @@ class _KapyNotesAppState extends State<KapyNotesApp>
     _transcriber = RoutingTranscriber(
       engineOf: () =>
           _cloudAccess?.transcription.engine ?? TranscriptEngine.cloud,
-      cloud: CloudTranscriber(() => widget.account?.speech),
+      cloud: _cloudTranscriber = CloudTranscriber(() => widget.account?.speech),
       device: _deviceTranscriber!,
     );
     _transcriptions = TranscriptionQueue(
@@ -631,6 +638,19 @@ class _KapyNotesAppState extends State<KapyNotesApp>
     } else {
       _hydration = _hydrateInBackground();
     }
+  }
+
+  /// Online speech to text for an audio file attached to a Kapy AI question,
+  /// only while Settings has it on and the plan allows it, and the person
+  /// hasn't turned down sending recordings: it counts toward that month's
+  /// minutes as a voice note does. Null otherwise, which reads it here.
+  Transcriber? _cloudAudio() {
+    final access = _cloudAccess;
+    final prefs = _voicePrefs;
+    if (access == null || prefs == null) return null;
+    if (access.transcription.engine != TranscriptEngine.cloud) return null;
+    if (prefs.transcriptionDeclinedVersion == speechConsentVersion) return null;
+    return _cloudTranscriber;
   }
 
   /// The tasks as Tasks reads them, for the recap of a period.
@@ -860,10 +880,10 @@ class _KapyNotesAppState extends State<KapyNotesApp>
     // ever clean them up. A walk of the whole temp directory, so it waits its
     // turn behind the frames that matter.
     _tempSweepTimer?.cancel();
-    _tempSweepTimer = Timer(
-      _tempSweepDelay,
-      () => unawaited(VoiceRecordingController.sweepTempFiles()),
-    );
+    _tempSweepTimer = Timer(_tempSweepDelay, () {
+      unawaited(VoiceRecordingController.sweepTempFiles());
+      unawaited(DictationController.sweep());
+    });
 
     // A phone wakes no timers while it is away, so a resume a day or more
     // after the last check of Recently deleted is the time for the next.
@@ -1202,8 +1222,10 @@ class _KapyNotesAppState extends State<KapyNotesApp>
             _weekStart = firstWeekday(context);
             final asks = _systemAsksForContrast;
             final solid = !_glassBehindWindow || asks;
-            Widget result = FocusRing(
-              child: FocusReveal(child: child ?? const SizedBox.shrink()),
+            Widget result = TitleBarBrightness(
+              child: FocusRing(
+                child: FocusReveal(child: child ?? const SizedBox.shrink()),
+              ),
             );
             if (widget.prefs.transparencyEnabled && solid) {
               final theme = Theme.of(context);

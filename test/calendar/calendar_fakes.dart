@@ -11,6 +11,7 @@ import 'package:kapy_notes/calendar/calendar_prefs.dart';
 import 'package:kapy_notes/calendar/calendar_source.dart';
 import 'package:kapy_notes/calendar/calendar_times.dart';
 import 'package:kapy_notes/calendar/calendar_tokens.dart';
+import 'package:kapy_notes/core/oauth/oauth_random.dart';
 import 'package:kapy_notes/core/permissions.dart';
 import 'package:kapy_notes/data/local_store.dart';
 import 'package:kapy_notes/data/task_board.dart';
@@ -247,6 +248,7 @@ class FakeSignIn extends CalendarSignIn {
   Future<({CalendarAccount account, CalendarTokens tokens})> signIn(
     CalendarProvider provider, {
     Pkce? pkce,
+    String? state,
   }) async {
     await hold?.future;
     final failure = this.failure;

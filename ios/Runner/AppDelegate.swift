@@ -21,8 +21,9 @@ import UserNotifications
   private var storeUpdateChannel: FlutterMethodChannel?
   private var permissionsChannel: FlutterMethodChannel?
   private var appleCalendar: AppleCalendar?
-  private var calendarSignInChannel: FlutterMethodChannel?
   private var screenCaptureChannel: FlutterMethodChannel?
+  private var webAuthSessionChannel: FlutterMethodChannel?
+  private var appleSignInChannel: FlutterMethodChannel?
 
   override func application(
     _ application: UIApplication,
@@ -85,10 +86,13 @@ import UserNotifications
     appleCalendar = AppleCalendar.register(
       with: engineBridge.applicationRegistrar.messenger()
     )
-    calendarSignInChannel = CalendarSignIn.register(
+    screenCaptureChannel = ScreenCapture.register(
       with: engineBridge.applicationRegistrar.messenger()
     )
-    screenCaptureChannel = ScreenCapture.register(
+    webAuthSessionChannel = WebAuthSession.register(
+      with: engineBridge.applicationRegistrar.messenger()
+    )
+    appleSignInChannel = AppleSignIn.register(
       with: engineBridge.applicationRegistrar.messenger()
     )
     RecordingActivity.shared.register(with: engineBridge.applicationRegistrar.messenger())

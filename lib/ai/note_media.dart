@@ -81,17 +81,31 @@ class NoteMediaReader {
     required MediaNative native,
     required Future<Directory> Function() cache,
     Transcriber? Function()? transcriber,
+    Transcriber? Function()? cloudAudio,
+    BlobStore? attachments,
     PdfPager? pdfPages,
   }) : _blobs = blobs,
        _native = native,
        _cache = cache,
        _transcriber = transcriber ?? (() => null),
+       _cloudAudio = cloudAudio ?? (() => null),
+       _attachments = attachments,
        _pdfPages = pdfPages ?? _rasterPdf;
 
   final BlobStore _blobs;
   final MediaNative _native;
   final Future<Directory> Function() _cache;
+
+  /// This device's own transcriber, for the words in a video or an audio
+  /// file.
   final Transcriber? Function() _transcriber;
+
+  /// The person's online speech to text, only while Settings has it on, for
+  /// an attached audio file: it counts toward that month's minutes.
+  final Transcriber? Function() _cloudAudio;
+
+  /// Where the files attached to questions are kept.
+  final BlobStore? _attachments;
   final PdfPager _pdfPages;
 
   /// The words kept for each attachment, by hash, for retrieval to score.
@@ -106,6 +120,25 @@ class NoteMediaReader {
   void forget() {
     _words.clear();
     _warmed = null;
+  }
+
+  /// Lets go of the words made from [hashes], in memory and on disk: the
+  /// files attached to a chat that was deleted.
+  Future<void> forgetWords(Iterable<String> hashes) async {
+    final gone = hashes.toSet();
+    if (gone.isEmpty) return;
+    _words.removeWhere((hash, _) => gone.contains(hash));
+    try {
+      final dir = await _cache();
+      for (final hash in gone) {
+        final file = File('${dir.path}/$hash$_kept');
+        if (await file.exists()) await file.delete();
+      }
+    } catch (error) {
+      debugPrint(
+        'KapyNotes: Kapy AI could not forget its words: ${error.runtimeType}',
+      );
+    }
   }
 
   Future<void> _warm() async {
@@ -164,12 +197,20 @@ class NoteMediaReader {
   /// [notes], best first, with what they hold beyond typed words: their
   /// pictures when [pictures], else a line saying they weren't read. The
   /// notes in [wordsOnly] go as their typed words alone.
+  ///
+  /// The files [attached] to the question come first, each as a note of its
+  /// own titled [attachedTitle], read as a note's would be: a picture looked
+  /// at, a video's stills and speech, an audio file's speech, a document's
+  /// text, and anything else by its name and type. Never a video or a sound
+  /// itself.
   Future<GatheredMedia> gather({
     required List<ReadNote> notes,
     required NotesStore store,
     required RetrievalBudget budget,
     required bool pictures,
     Set<String> wordsOnly = const {},
+    List<KapyAttachment> attached = const [],
+    DateTime? attachedAt,
   }) async {
     final byId = {for (final note in store.allNotes) note.id: note};
     final images = <AnswerImage>[];
@@ -181,7 +222,137 @@ class NoteMediaReader {
     var videos = 0, files = 0;
     var over = 0, missing = 0, unwritten = 0, unheard = 0, unread = 0;
     var crowded = 0, videosOver = 0, filesOver = 0;
-    var unseen = false;
+    var unseen = false, unheardAudio = 0, cramped = 0;
+
+    for (final file in attached) {
+      final index = out.length;
+      int free(int wanted) {
+        if (!pictures) {
+          unseen = true;
+          return 0;
+        }
+        final room = min(wanted, NoteMediaCaps.pictures - images.length);
+        over += wanted - room;
+        return room;
+      }
+
+      void show(Uint8List jpeg, KapyMediaKind kind) {
+        images.add(AnswerImage(note: index, kind: kind, jpeg: jpeg));
+      }
+
+      final words = StringBuffer();
+      final stored = await _attachments?.fileFor(file.hash);
+      final name = file.name.replaceAll('"', "'");
+      switch (file.kind) {
+        case KapyAttachmentKind.picture:
+          words.write('[Picture "$name"]');
+          if (stored == null) {
+            missing++;
+          } else if (free(1) == 1) {
+            final jpeg = file.bytes > NoteMediaCaps.readBytes
+                ? null
+                : await shrinkPicture(
+                    await stored.readAsBytes(),
+                    NoteMediaCaps.pictureSide,
+                  );
+            if (jpeg == null) {
+              unread++;
+            } else {
+              show(jpeg, KapyMediaKind.picture);
+            }
+          }
+        case KapyAttachmentKind.video:
+          words.write('[Video "$name"]');
+          if (stored == null) {
+            missing++;
+          } else if (videos >= NoteMediaCaps.videos) {
+            videosOver++;
+          } else {
+            videos++;
+            final heard = await _heard(file.hash, stored);
+            if (heard == null) {
+              unheard++;
+            } else if (heard.isNotEmpty) {
+              words
+                ..clear()
+                ..write('[Video "$name", what\'s said]\n$heard');
+            }
+            final fractions = file.durationMs > 0 && file.durationMs < 10000
+                ? const [0.25, 0.75]
+                : const [0.10, 0.35, 0.60, 0.85];
+            final taken = free(fractions.length);
+            if (taken > 0) {
+              for (final still in await _native.videoFrames(
+                stored.path,
+                fractions.sublist(0, taken),
+                NoteMediaCaps.stillSide,
+              )) {
+                final jpeg = still.length <= NoteMediaCaps.pictureBytes
+                    ? still
+                    : await shrinkPicture(still, NoteMediaCaps.stillSide);
+                if (jpeg != null) show(jpeg, KapyMediaKind.video);
+              }
+            }
+          }
+        case KapyAttachmentKind.audio:
+          words.write('[Audio "$name"]');
+          if (stored == null) {
+            missing++;
+          } else {
+            final heard = await _heardAudio(file, stored);
+            if (heard == null) {
+              unheardAudio++;
+            } else if (heard.isNotEmpty) {
+              words
+                ..clear()
+                ..write('[Audio "$name", what\'s said]\n$heard');
+            }
+          }
+        case KapyAttachmentKind.file:
+          final extension = fileExtensionOf(file.name).replaceFirst('.', '');
+          final text = stored == null || files >= NoteMediaCaps.files
+              ? null
+              : await _fileText(file.hash, stored, extension);
+          words.write(
+            text == null
+                ? '[File "$name", ${file.mime}]'
+                : '[File "$name"]\n$text',
+          );
+          if (stored == null) {
+            missing++;
+          } else if (files >= NoteMediaCaps.files) {
+            filesOver++;
+          } else {
+            files++;
+            if (text == null) {
+              final pages = extension == 'pdf'
+                  ? await _pages(stored)
+                  : const <Uint8List>[];
+              if (pages.isEmpty) unread++;
+              final taken = free(pages.length);
+              for (final page in pages.take(taken)) {
+                final jpeg = await shrinkPicture(page, NoteMediaCaps.stillSide);
+                if (jpeg != null) show(jpeg, KapyMediaKind.file);
+              }
+            }
+          }
+      }
+      var text = words.toString();
+      final fits = max(0, min(room, budget.charsPerNote));
+      if (fits < text.length) {
+        cramped++;
+        text = text.substring(0, fits);
+      }
+      room -= text.length;
+      out.add(
+        ReadNote(
+          id: '',
+          title: attachedTitle(file.name),
+          text: text,
+          edited: attachedAt ?? DateTime.now(),
+        ),
+      );
+    }
 
     for (final readNote in notes) {
       final note = readNote.id.isEmpty ? null : byId[readNote.id];
@@ -377,6 +548,9 @@ class NoteMediaReader {
       if (unheard > 0)
         "Left out the sound in ${n(unheard, 'video')}. It can't be written "
             'out on this device yet.',
+      if (unheardAudio > 0)
+        "Left out what's said in ${n(unheardAudio, 'audio file')}. It can't "
+            'be written out on this device yet.',
       if (videosOver > 0)
         'Left out ${n(videosOver, 'video')}. Kapy AI looks at up to '
             '${NoteMediaCaps.videos} in one answer.',
@@ -386,6 +560,9 @@ class NoteMediaReader {
       if (unread > 0)
         'Left out ${n(unread, 'file or picture', 'files or pictures')} Kapy '
             "AI can't read.",
+      if (cramped > 0)
+        "Left out part of what's in ${n(cramped, 'attached file')}. There "
+            "wasn't room for all of it.",
       if (crowded > 0)
         "Left out part of what's in ${n(crowded, 'note')}. There wasn't room "
             'for all of it.',
@@ -418,15 +595,7 @@ class NoteMediaReader {
         audio: audio,
         requestId: 'kapy-ai-video-$hash',
       );
-      var said = [
-        for (final segment in draft.segments)
-          if (segment.s < NoteMediaCaps.heard.inMilliseconds &&
-              segment.t.trim().isNotEmpty)
-            segment.t.trim(),
-      ].join(' ');
-      if (said.length > NoteMediaCaps.videoChars) {
-        said = said.substring(0, NoteMediaCaps.videoChars);
-      }
+      final said = _said(draft);
       await _keep(hash, said);
       return said;
     } catch (error) {
@@ -439,6 +608,56 @@ class NoteMediaReader {
         await temp?.delete(recursive: true);
       } catch (_) {}
     }
+  }
+
+  /// The words said in the first [NoteMediaCaps.heard] of an attached audio
+  /// file, made once and kept: empty when nobody speaks, null when nothing
+  /// here can write it out. The person's online speech to text writes it
+  /// when Settings has that on and the file is one it takes (an MPEG-4
+  /// recording known to be no longer than that), counting toward that
+  /// month's minutes; this device's transcriber does otherwise, or when the
+  /// online one can't.
+  Future<String?> _heardAudio(KapyAttachment file, File audio) async {
+    if (_words[file.hash] case final kept?) return kept;
+    final cloud = _cloudAudio();
+    final candidates = [
+      if (cloud != null && cloudHearsAudio(file)) cloud,
+      ?_transcriber(),
+    ];
+    for (final transcriber in candidates) {
+      try {
+        if (await transcriber.readiness() != TranscriberReadiness.ready) {
+          continue;
+        }
+        final draft = await transcriber.transcribe(
+          audio: audio,
+          requestId: 'kapy-ai-audio-${file.hash}',
+        );
+        final said = _said(draft);
+        await _keep(file.hash, said);
+        return said;
+      } catch (error) {
+        debugPrint(
+          'KapyNotes: Kapy AI could not hear an audio file: '
+          '${error.runtimeType}',
+        );
+      }
+    }
+    return null;
+  }
+
+  /// What [draft] says in its first [NoteMediaCaps.heard], within
+  /// [NoteMediaCaps.videoChars].
+  static String _said(TranscriptDraft draft) {
+    final said = [
+      for (final segment in draft.segments)
+        if (segment.s < NoteMediaCaps.heard.inMilliseconds &&
+            segment.t.trim().isNotEmpty)
+          segment.t.trim(),
+    ].join(' ');
+    return said.length > NoteMediaCaps.videoChars
+        ? said.substring(0, NoteMediaCaps.videoChars)
+        : said;
   }
 
   /// A file's words, made once and kept, or null when it has none this
@@ -501,6 +720,17 @@ class NoteMediaReader {
     }
   }
 }
+
+/// The title an attached file is read under, as a note of its own.
+String attachedTitle(String name) => 'Attached: $name';
+
+/// Whether online speech to text takes [file]: an MPEG-4 recording whose
+/// length is known and within [NoteMediaCaps.heard], since it is sent whole
+/// and each minute counts.
+bool cloudHearsAudio(KapyAttachment file) =>
+    file.durationMs > 0 &&
+    file.durationMs <= NoteMediaCaps.heard.inMilliseconds &&
+    const {'.m4a', '.m4b', '.mp4'}.contains(fileExtensionOf(file.name));
 
 String? _fileWords((Uint8List, String) args) =>
     fileWords(args.$1, args.$2, NoteMediaCaps.fileChars);

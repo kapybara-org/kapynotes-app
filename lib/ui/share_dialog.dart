@@ -2996,6 +2996,7 @@ class _Message extends StatelessWidget {
     final color = isError
         ? Theme.of(context).colorScheme.error
         : Theme.of(context).colorScheme.primary;
+    final mark = isError ? palette.dangerText : color;
     return Semantics(
       liveRegion: true,
       child: KapyControlSurface(
@@ -3012,7 +3013,7 @@ class _Message extends StatelessWidget {
                     ? KapyIcons.errorOutlined
                     : KapyIcons.checkCircleRounded,
                 size: AppControlMetrics.iconAdornment,
-                color: color,
+                color: mark,
               ),
             ),
             const SizedBox(width: 8),
@@ -3023,7 +3024,7 @@ class _Message extends StatelessWidget {
                   size: AppTypeScale.small,
                   line: AppTypeScale.small * 1.4,
                   weight: AppWeight.regular,
-                  color: isError ? color : palette.textSecondary,
+                  color: isError ? mark : palette.textSecondary,
                 ),
               ),
             ),

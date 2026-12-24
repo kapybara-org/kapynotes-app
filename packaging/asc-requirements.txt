@@ -1,5 +1,7 @@
 # asc_submit.py's dependencies for the ios job of .github/workflows/store-release.yml,
-# hash-pinned for Python 3.15 (the xcode-27 runner's python3) on macOS arm64.
+# hash-pinned for Python 3.15 (the xcode-27 runner's python3) on macOS arm64. The
+# hashes cover every wheel of these versions, so the same file also installs on the
+# ubuntu-26.04 runner that ios_submit_only uses (Python 3.14, x86_64).
 # Install with: pip install --require-hashes --only-binary=:all: -r packaging/asc-requirements.txt
 # Regenerate with:
 #   printf 'PyJWT==2.15.1\ncryptography==50.0.2\n' | uv pip compile - --python-version 3.15 \

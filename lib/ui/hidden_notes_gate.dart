@@ -587,7 +587,7 @@ class _CreatePinDialogState extends State<_CreatePinDialog> {
             Text(
               _error!,
               key: const ValueKey('hidden-pin-error'),
-              style: TextStyle(color: Theme.of(context).colorScheme.error),
+              style: TextStyle(color: context.palette.dangerText),
             ),
           ],
         ],
@@ -703,7 +703,7 @@ class _UnlockPinDialogState extends State<_UnlockPinDialog> {
               Text(
                 message,
                 key: const ValueKey('hidden-pin-error'),
-                style: TextStyle(color: Theme.of(context).colorScheme.error),
+                style: TextStyle(color: context.palette.dangerText),
               ),
             ],
           ],

@@ -2,26 +2,26 @@ import AuthenticationServices
 import Flutter
 import UIKit
 
-/// Backs the `kapynotes/calendar_sign_in` channel on the iPhone: a Google or
-/// Outlook sign-in in iOS's own sign-in sheet (ASWebAuthenticationSession),
-/// for lib/calendar/calendar_redirects.dart.
+/// Backs the `kapynotes/web_auth_session` channel on the iPhone
+/// (lib/core/oauth/web_auth_session.dart): a sign-in in iOS's own sign-in
+/// sheet (ASWebAuthenticationSession).
 ///
-/// `start` takes `{url, scheme}`, shows the provider's page at `url`, and
-/// answers the address the page was sent back to on `scheme`. The sheet
-/// catches that scheme itself, so it needs no entry in Info.plist and no
-/// other app can take the answer. It shares Safari's sign-ins, so a person
-/// already signed in to Google there needn't type a password again. Closing
-/// the sheet answers the error `cancelled`; `cancel` closes it from Dart.
-/// Dart checks the answer's state; nothing is kept here.
-final class CalendarSignIn: NSObject, ASWebAuthenticationPresentationContextProviding {
-  static let channelName = "kapynotes/calendar_sign_in"
+/// `start` takes `{url, scheme}`, shows the page at `url`, and answers the
+/// address the page was sent back to on `scheme`. The sheet catches that
+/// scheme itself, so it needs no entry in Info.plist and no other app can
+/// take the answer. It shares Safari's sign-ins, so a person already signed
+/// in there needn't type a password again. Closing the sheet answers the
+/// error `cancelled`; `cancel` closes it from Dart. Dart checks the
+/// answer's state; nothing is kept here.
+final class WebAuthSession: NSObject, ASWebAuthenticationPresentationContextProviding {
+  static let channelName = "kapynotes/web_auth_session"
 
   private var session: ASWebAuthenticationSession?
 
   static func register(with messenger: FlutterBinaryMessenger) -> FlutterMethodChannel {
     let channel = FlutterMethodChannel(name: channelName, binaryMessenger: messenger)
-    let signIn = CalendarSignIn()
-    channel.setMethodCallHandler { call, result in signIn.handle(call, result) }
+    let webAuth = WebAuthSession()
+    channel.setMethodCallHandler { call, result in webAuth.handle(call, result) }
     return channel
   }
 
@@ -78,10 +78,16 @@ final class CalendarSignIn: NSObject, ASWebAuthenticationPresentationContextProv
   }
 
   func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor {
-    let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-    let scene =
-      scenes.first { $0.activationState == .foregroundActive } ?? scenes.first
-    return scene?.windows.first { $0.isKeyWindow } ?? scene?.windows.first
-      ?? ASPresentationAnchor()
+    keyWindowAnchor()
   }
+}
+
+/// The window a sign-in sheet shows over: the key window of the scene in
+/// front.
+func keyWindowAnchor() -> ASPresentationAnchor {
+  let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+  let scene =
+    scenes.first { $0.activationState == .foregroundActive } ?? scenes.first
+  return scene?.windows.first { $0.isKeyWindow } ?? scene?.windows.first
+    ?? ASPresentationAnchor()
 }

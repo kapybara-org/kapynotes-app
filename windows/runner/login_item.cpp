@@ -1,5 +1,7 @@
 #include "login_item.h"
 
+#include "startup_task.h"
+
 #include <windows.h>
 
 #include <memory>
@@ -106,13 +108,20 @@ void HandleMethodCall(
     std::unique_ptr<flutter::MethodResult<EncodableValue>> result) {
   const std::string& method = call.method_name();
 
+  // The Microsoft Store's copy starts at login through its package's
+  // startup task, and never writes a Run entry.
+  const bool packaged = startup_task::HasPackageIdentity();
+
   if (method == "isSupported") {
-    result->Success(EncodableValue(true));
+    result->Success(
+        EncodableValue(!packaged || startup_task::IsEnabled().has_value()));
     return;
   }
 
   if (method == "isEnabled") {
-    result->Success(EncodableValue(IsLoginItemEnabled()));
+    result->Success(EncodableValue(packaged
+                                       ? startup_task::IsEnabled().value_or(false)
+                                       : IsLoginItemEnabled()));
     return;
   }
 
@@ -126,6 +135,14 @@ void HandleMethodCall(
     }
     if (enabled == nullptr) {
       result->Error("bad-arguments", "Expected an enabled flag.");
+      return;
+    }
+    if (packaged) {
+      if (const char* problem = startup_task::SetEnabled(*enabled)) {
+        result->Error("login-item", problem);
+        return;
+      }
+      result->Success();
       return;
     }
     if (!WriteLoginItem(*enabled)) {

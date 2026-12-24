@@ -874,6 +874,11 @@ void main() {
       await pumpScreen(tester);
       await tester.tap(nameIn(tasks.read().open.first.id, 'Book flights'));
       await tester.pumpAndSettle();
+      final red = tester
+          .element(find.byKey(const ValueKey('task-remove')))
+          .palette
+          .dangerText;
+      expect(tester.widget<Text>(find.text('Remove')).style?.color, red);
       await tester.tap(find.byKey(const ValueKey('task-remove')));
       await tester.pumpAndSettle();
       expect(find.byType(AlertDialog), findsNothing);

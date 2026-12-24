@@ -160,7 +160,7 @@ class _FolderTile extends StatelessWidget {
                   size: 11,
                   line: 12,
                   weight: AppWeight.regular,
-                  color: Theme.of(context).colorScheme.error,
+                  color: palette.dangerText,
                   tabular: true,
                 ),
               ),

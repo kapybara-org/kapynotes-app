@@ -22,6 +22,7 @@ import '../kapy_cursor_peek.dart';
 import '../../recaps/recap_period.dart';
 import '../mobile_data_sheet.dart';
 import '../settings_rows.dart' show SettingsPie;
+import 'kapy_ai_attach.dart' show KapyAttachedChip;
 import 'kapy_ai_change.dart';
 import 'kapy_ai_links.dart';
 import 'kapy_ai_markdown.dart';
@@ -359,7 +360,12 @@ class KapyAiConversation extends StatefulWidget {
 
   /// Puts a question back in the field with its picks, to change and ask
   /// again; null where there is no field to put it in.
-  final void Function(String text, List<KapyMention> mentions)? onEditQuestion;
+  final void Function(
+    String text,
+    List<KapyMention> mentions,
+    List<KapyAttachment> attached,
+  )?
+  onEditQuestion;
 
   /// Adds an answer, its Markdown as written, to the open note; null when
   /// no note is open that can take it.
@@ -480,7 +486,9 @@ class _KapyAiConversationState extends State<KapyAiConversation> {
       child: _Question(
         message.text,
         compact: compact,
+        kapyAi: kapyAi,
         mentions: message.mentions,
+        attached: message.attached,
         noteOf: widget.noteOf,
         onOpenNote: widget.onOpenNote,
         last: message.id == lastQuestion,
@@ -683,7 +691,9 @@ class _Question extends StatefulWidget {
   const _Question(
     this.text, {
     required this.compact,
+    required this.kapyAi,
     required this.mentions,
+    required this.attached,
     required this.noteOf,
     required this.onOpenNote,
     required this.last,
@@ -693,15 +703,25 @@ class _Question extends StatefulWidget {
   final String text;
   final bool compact;
 
+  final KapyAi kapyAi;
+
   /// What was picked for it to read, shown as chips under it.
   final List<KapyMention> mentions;
+
+  /// The files attached to it, shown as chips under it before the picks.
+  final List<KapyAttachment> attached;
   final KapyNoteOf noteOf;
   final ValueChanged<String> onOpenNote;
 
   /// The chat's latest question, whose Copy and Edit stay in view where
   /// there's no pointer to hover with.
   final bool last;
-  final void Function(String text, List<KapyMention> mentions)? onEdit;
+  final void Function(
+    String text,
+    List<KapyMention> mentions,
+    List<KapyAttachment> attached,
+  )?
+  onEdit;
 
   @override
   State<_Question> createState() => _QuestionState();
@@ -716,14 +736,14 @@ class _QuestionState extends State<_Question> {
 
   @override
   Widget build(BuildContext context) {
-    final bubble = _bubble(context);
+    final bubble = widget.text.isEmpty ? null : _bubble(context);
     final mentions = widget.mentions;
-    if (mentions.isEmpty) return bubble;
+    final attached = widget.attached;
+    if (mentions.isEmpty && attached.isEmpty) return bubble!;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.end,
       children: [
-        bubble,
-        const SizedBox(height: 6),
+        if (bubble != null) ...[bubble, const SizedBox(height: 6)],
         Padding(
           padding: const EdgeInsets.only(left: 40),
           child: SelectionContainer.disabled(
@@ -732,6 +752,8 @@ class _QuestionState extends State<_Question> {
               spacing: 6,
               runSpacing: 6,
               children: [
+                for (final file in attached)
+                  KapyAttachedChip(kapyAi: widget.kapyAi, file: file),
                 for (final mention in mentions)
                   _MentionChip(
                     mention: mention,
@@ -814,7 +836,7 @@ class _QuestionState extends State<_Question> {
                         'edit',
                         KapyIcons.editOutlined,
                         'Edit and ask again',
-                        () => edit(text, widget.mentions),
+                        () => edit(text, widget.mentions, widget.attached),
                       ),
                   ],
                 ),

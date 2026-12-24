@@ -4,8 +4,10 @@ import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hugeicons/hugeicons.dart';
+import 'package:kapy_notes/ai/ask_dates.dart';
 import 'package:kapy_notes/ai/kapy_actions.dart';
 import 'package:kapy_notes/ai/kapy_ai.dart';
+import 'package:kapy_notes/ai/task_note.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/recaps/recap_period.dart';
@@ -3353,6 +3355,82 @@ void main() {
         );
       });
 
+      testWidgets('a question that came with files, and more waiting to '
+          'go, $suffix', (tester) async {
+        const receipt = KapyAttachment(
+          kind: KapyAttachmentKind.picture,
+          hash:
+              'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+          name: 'IMG_2041.jpg',
+          mime: 'image/jpeg',
+          bytes: 210000,
+        );
+        const lease = KapyAttachment(
+          kind: KapyAttachmentKind.file,
+          hash:
+              'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',
+          name: 'Lease agreement, flat 4B.pdf',
+          mime: 'application/pdf',
+          bytes: 820000,
+        );
+        const call = KapyAttachment(
+          kind: KapyAttachmentKind.audio,
+          hash:
+              'cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc',
+          name: 'Call with Rahul.m4a',
+          mime: 'audio/mp4',
+          bytes: 1200000,
+        );
+        const site = KapyAttachment(
+          kind: KapyAttachmentKind.video,
+          hash:
+              'dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd',
+          name: 'Site visit.mov',
+          mime: 'video/quicktime',
+          bytes: 9000000,
+        );
+        final ai =
+            FakeKapyAi(
+              pro: true,
+              usage: CloudUsage(
+                remaining: 412,
+                limit: 500,
+                resetsAt: DateTime(2026, 12),
+              ),
+            )..set(
+              model: KapyModel.cloud,
+              current: _chat(
+                'c1',
+                'Rent and the pharmacy',
+                messages: [
+                  KapyMessage(
+                    id: 'q',
+                    role: KapyRole.user,
+                    text:
+                        'How much is the deposit, and what did the '
+                        'pharmacy cost?',
+                    at: _now,
+                    attached: const [lease, receipt],
+                  ),
+                  _answer(
+                    'The deposit is **₹64,000**, refundable within 30 days '
+                    'of moving out. The pharmacy came to **₹287**.',
+                    model: KapyModel.cloud,
+                  ),
+                ],
+              ),
+            );
+        final controller = KapyAiPanelController()..open();
+        addTearDown(controller.dispose);
+        controller.attachments.restore(ai, const [call, site]);
+        await shoot(
+          tester,
+          'panel_attached_$suffix',
+          _panel(ai, controller),
+          brightness: brightness,
+        );
+      });
+
       testWidgets('the composer\'s cost on a phone-wide panel, $suffix', (
         tester,
       ) async {
@@ -3606,7 +3684,11 @@ void main() {
     });
 
     group('a change', () {
-      const kyoto = {'n1': 'Kyoto in April', 'n4': 'Kyoto packing'};
+      const kyoto = {
+        'n1': 'Kyoto in April',
+        'n4': 'Kyoto packing',
+        'n5': 'Rahul Sharma, Acme Corp',
+      };
       const tasks = KapyAct(
         status: KapyActStatus.applied,
         changed: 2,
@@ -3803,6 +3885,30 @@ void main() {
               brightness: brightness,
               phone: phone,
               undoable: true,
+            );
+          });
+
+          testWidgets('a note made from what was sent, with its task and '
+              'a date that has passed this year, $where', (tester) async {
+            await change(
+              tester,
+              'change_task_note_$where',
+              'Remind me to call this client on 7th Dec',
+              answer(
+                'Made a note for Rahul Sharma with a task to call him.',
+                act: KapyAct(
+                  status: KapyActStatus.applied,
+                  taskNoteId: 'n5',
+                  task: KapyTaskMade(
+                    text: 'Call Rahul Sharma · 7 Dec 2027',
+                    when: AskWhen(DateTime(2027, 12, 7), nextYear: true),
+                  ),
+                ),
+              ),
+              brightness: brightness,
+              phone: phone,
+              undoable: true,
+              attached: false,
             );
           });
 
