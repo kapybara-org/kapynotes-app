@@ -1016,8 +1016,8 @@ class _Benefits extends StatelessWidget {
                   icon: KapyIcons.sparklesOutlined,
                   title: 'Kapy AI Cloud, $proAiCreditsPerMonth credits a month',
                   detail:
-                      'Ask about your notes from any device. Most questions '
-                      'take one credit.',
+                      'Ask about your notes on your phone, tablet or '
+                      'computer. Most questions take one credit.',
                 ),
                 const _BenefitRow(
                   icon: KapyIcons.recapOutlined,
