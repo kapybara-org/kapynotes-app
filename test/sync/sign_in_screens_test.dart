@@ -358,8 +358,26 @@ void main() {
       expect(_apple, findsNothing);
       // Chosen, it needs typing: the keyboard comes up.
       expect(tester.testTextInput.isVisible, isTrue);
+      // The code first, then Forgot password, then the way back to Apple,
+      // Google and another device, which waits there and not here.
+      expect(device, findsNothing);
+      final rows = [
+        _byKey('sign-in-use-code'),
+        _byKey('sign-in-forgot'),
+        _byKey('sign-in-other-ways'),
+      ];
+      for (var i = 1; i < rows.length; i++) {
+        expect(
+          tester.getTopLeft(rows[i - 1]).dy,
+          lessThan(tester.getTopLeft(rows[i]).dy),
+        );
+      }
+      await tester.tap(_byKey('sign-in-other-ways'));
+      await tester.pumpAndSettle();
+      expect(_apple, findsOneWidget);
       expect(device, findsOneWidget);
-      expect(find.text('Forgot password?'), findsOneWidget);
+      await tester.tap(email);
+      await tester.pumpAndSettle();
       await tester.tap(_byKey('sign-in-use-code'));
       await tester.pumpAndSettle();
       expect(find.text('Email me a code'), findsOneWidget);

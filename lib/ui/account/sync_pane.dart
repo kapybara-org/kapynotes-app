@@ -800,8 +800,9 @@ class SignInPanelState extends State<SignInPanel> {
         key: const ValueKey('sign-in-with-email'),
         label: 'Continue with email',
         phone: true,
-        fill: p.controlBackground,
+        fill: p.cardBackground,
         words: p.textPrimary,
+        edge: p.separator,
         mark: KapyIcon(KapyIcons.mailOutlined, size: 22, color: p.textPrimary),
         onPressed: _occupied ? null : () => _goTo(_SignInStep.password),
       ),
@@ -995,31 +996,36 @@ class SignInPanelState extends State<SignInPanel> {
             onTap: go(_SignInStep.choices),
           )
         : null;
+    // A phone's email page leads with the code, the way a new person makes
+    // an account; another device is one step back, with Apple and Google.
+    final useCode = _Way(
+      'Use a one-time code instead',
+      key: const ValueKey('sign-in-use-code'),
+      subtitle: _phone || widget.account.signInProviders.isEmpty
+          ? 'We email you a 6-digit code. New to Kapy Notes? Start here.'
+          : 'We email you a 6-digit code. New to Kapy Notes? Any of '
+                'these makes an account.',
+      onTap: go(_SignInStep.email),
+    );
+    final forgot = _Way(
+      'Forgot password?',
+      key: const ValueKey('sign-in-forgot'),
+      onTap: go(_SignInStep.resetRequest),
+    );
+    final byPassword = _Way(
+      'Sign in with your password',
+      onTap: go(_SignInStep.password),
+    );
     return switch (_step) {
       _SignInStep.choices => [?withDevice],
-      _SignInStep.password => [
-        ?withDevice,
-        _Way(
-          'Use a one-time code instead',
-          key: const ValueKey('sign-in-use-code'),
-          subtitle: _phone || widget.account.signInProviders.isEmpty
-              ? 'We email you a 6-digit code. New to Kapy Notes? Start here.'
-              : 'We email you a 6-digit code. New to Kapy Notes? Any of '
-                    'these makes an account.',
-          onTap: go(_SignInStep.email),
-        ),
-        _Way(
-          'Forgot password?',
-          key: const ValueKey('sign-in-forgot'),
-          onTap: go(_SignInStep.resetRequest),
-        ),
-        ?otherWays,
+      _SignInStep.password when otherWays != null => [
+        useCode,
+        forgot,
+        otherWays,
       ],
-      _SignInStep.email => [
-        ?withDevice,
-        _Way('Sign in with your password', onTap: go(_SignInStep.password)),
-        ?otherWays,
-      ],
+      _SignInStep.password => [?withDevice, useCode, forgot],
+      _SignInStep.email when otherWays != null => [byPassword, otherWays],
+      _SignInStep.email => [?withDevice, byPassword],
       _SignInStep.code || _SignInStep.resetCode => [
         _Way(
           'Send another code',
