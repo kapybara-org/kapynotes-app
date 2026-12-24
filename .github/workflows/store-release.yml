@@ -40,8 +40,10 @@
 # Console, and until the form is filled in it refuses even an internal
 # release made through the API. If Play refuses the upload, the signed bundle
 # is kept as a run artifact for 3 days, to upload by hand under Testing ->
-# Internal testing. After the declaration, promote the build from the Console;
-# the run summary carries the release notes to paste into it. It is also how
+# Internal testing. After the declaration, promote the build with
+# android_promote_only, which checks the site first. A promote made by hand in
+# the Console skips that check; the run summary carries the release notes to
+# paste into one. It is also how
 # the team tries a release before anyone else: it needs no changelog entry yet,
 # and android_promote_only later sends that same build to everyone, once the
 # site lists it.
@@ -631,7 +633,7 @@ jobs:
             else
               echo "### $VERSION ($BUILD) is on internal testing only"
               echo
-              echo "Nothing was sent to production. Once the Play Console declaration is in, promote version code $BUILD to production for all users from Release -> Testing -> Internal testing."
+              echo "Nothing was sent to production. Once kapynotes.com/changelog.json lists $VERSION as build $BUILD (and any Play Console declaration is in), run Store release again with stores \`android\` and \`android_promote_only\`, which checks the site first. A promote made by hand in the Console skips that check."
             fi
             echo
             echo "Release notes to paste into the promoted release, from $PLAY_NOTES:"
