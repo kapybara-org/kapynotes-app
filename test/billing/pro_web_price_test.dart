@@ -146,6 +146,19 @@ void main() {
     expect(termsApi.calls, 0);
   });
 
+  testWidgets('an account whose plan is not known yet is asked nothing', (
+    tester,
+  ) async {
+    api.answer = () => entitlementsFor(pro: true);
+    api.entitlementsFailure = Exception('offline');
+    api.adoptFailure = Exception('offline');
+    session.signIn('user-1');
+    await pumpSheet(tester);
+    expect(billing.entitlements, isNull);
+    expect(termsApi.calls, 0, reason: 'it may own Pro');
+    expect(price(tester).data, 'Price shown\nat checkout');
+  });
+
   testWidgets('a phone shows the store’s price, never the server’s', (
     tester,
   ) async {

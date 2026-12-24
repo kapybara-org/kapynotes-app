@@ -365,6 +365,22 @@ void main() {
       expect(termsApi.calls, signedOutAsks);
     });
 
+    test(
+      'a computer does not ask while the account\'s plan is unknown',
+      () async {
+        on(TargetPlatform.macOS);
+        billingApi.entitlementsFailure = Exception('offline');
+        billingApi.adoptFailure = Exception('offline');
+        await signInWith(afterTrial);
+        expect(account.billing!.entitlements, isNull);
+        final signedOutAsks = termsApi.calls;
+        clock = clock.add(const Duration(days: 2));
+        await account.billing!.refresh();
+        await Future<void>.delayed(Duration.zero);
+        expect(termsApi.calls, signedOutAsks, reason: 'it may own Pro');
+      },
+    );
+
     test('a phone signed in never asks', () async {
       on(TargetPlatform.iOS);
       await signInWith(afterTrial);

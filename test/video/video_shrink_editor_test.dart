@@ -369,10 +369,12 @@ void main() {
             bytes: 312 * mb,
           ),
         ],
+        onSeePro: () {},
       );
       await pick(tester, desk);
 
       expect(find.text(tooBig), findsOneWidget);
+      expect(find.text('See Pro'), findsNothing, reason: 'Pro would not help');
       await tester.pump(const Duration(seconds: 7));
     });
 

@@ -1021,9 +1021,59 @@ void main() {
       },
     );
 
-    testWidgets('outside the steps there is no steps’ Sign in', (
-      tester,
-    ) async {
+    testWidgets(
+      'signed in from Import’s Pro page, Import opens again over the steps',
+      (tester) async {
+        tester.view.physicalSize = const Size(1200, 800);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        final store = MemoryStore();
+        final notes = NotesStore(store);
+        await notes.load();
+        final account = signedOutAccount(store, notes);
+        await tester.runAsync(account.restore);
+        Future<void> Function()? signIn;
+        var opened = 0;
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: KapyTheme.dark(),
+            home: OnboardingFlow(
+              prefs: LayoutPrefs(store),
+              account: account,
+              onFinish: () {},
+              onImport: (context) async {
+                opened++;
+                signIn = OnboardingFlow.signInFrom(context);
+                await showDialog<void>(
+                  context: context,
+                  builder: (_) => const Text('Importing'),
+                );
+                return false;
+              },
+            ),
+          ),
+        );
+        await _tap(tester, _primary);
+        await _tap(tester, _primary);
+        await _tap(tester, find.text('Choose an app…'));
+        var done = false;
+        unawaited(signIn!().then((_) => done = true));
+        await tester.pumpAndSettle();
+        expect(find.text('Your notes, everywhere'), findsOneWidget);
+
+        await tester.runAsync(
+          () => account.signIn(email: 'someone@example.com', password: 'x'),
+        );
+        await tester.pumpAndSettle();
+        await _tap(tester, find.byKey(const ValueKey('sign-in-later')));
+        expect(done, isTrue);
+        expect(opened, 2, reason: 'signed in now, so Import opens again');
+        expect(find.text('Importing'), findsOneWidget);
+      },
+      timeout: const Timeout(Duration(minutes: 2)),
+    );
+
+    testWidgets('outside the steps there is no steps’ Sign in', (tester) async {
       late BuildContext context;
       await tester.pumpWidget(
         MaterialApp(

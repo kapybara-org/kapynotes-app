@@ -273,6 +273,36 @@ void main() {
       expect(trial.waiting, isFalse);
     });
 
+    test('nothing for a device that bought Pro in its store', () async {
+      store.data['billing.device.v1'] = {'pro': true};
+      account.billing = Billing(
+        session: account,
+        userId: () => account.user?.id,
+        token: () => account.token,
+        api: (_) => billingApi,
+        store: FakePurchaseStore()..ownsPro = true,
+        cache: store,
+        now: () => clock,
+      );
+      final trial = await signedOut(26);
+      expect(account.billing!.proOnThisDevice, isTrue);
+      expect(trial.showing, isNull);
+      expect(trial.waiting, isFalse);
+    });
+
+    test('goes once the server stops enforcing plans', () async {
+      final api = _TermsApi();
+      terms = PlanTerms(store: store, api: api, now: () => clock);
+      account.planTerms = terms;
+      final trial = await signedOut(26);
+      expect(trial.showing, isNotNull);
+      api.enforced = false;
+      await terms.refreshIfStale();
+      trial.look();
+      expect(terms.enforced, isFalse);
+      expect(trial.showing, isNull);
+    });
+
     test('says how many', () async {
       final trial = await signedOut(26);
       expect(trial.showing?.signedIn, isFalse);

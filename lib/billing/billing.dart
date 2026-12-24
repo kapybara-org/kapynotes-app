@@ -289,6 +289,7 @@ class Billing extends ChangeNotifier {
         'entitlements': adopted.entitlements.toJson(),
       });
       _armTrialEnd();
+      _askWebPrice();
       if (adopted.heldByAnother) {
         _notice =
             'A purchase on this $storeAccountName belongs to a different '
@@ -380,6 +381,7 @@ class Billing extends ChangeNotifier {
       }
       _cache?.put(_cacheKey, {'userId': id, 'entitlements': fresh.toJson()});
       _armTrialEnd();
+      _askWebPrice();
       _notifyListeners();
       return fresh;
     } catch (error) {
@@ -394,15 +396,20 @@ class Billing extends ChangeNotifier {
     }
   }
 
+  /// A computer's price is the server's, asked at most once a day: signed
+  /// out, or for an account known not to own Pro. Not while the account's
+  /// plan is unknown, which may be Pro, and is shown no price.
+  void _askWebPrice() {
+    if (!usesWebCheckout) return;
+    if (isSignedIn && _entitlements?.isPro != false) return;
+    unawaited(_terms?.refreshIfStale());
+  }
+
   /// Fetches prices, which only the store can give. Works signed out: the
   /// store keeps an id of its own until an account claims what it sold.
   Future<void> loadOffers() async {
     final id = _userId;
-    // A computer's price is the server's, asked at most once a day, and not
-    // for an account that already owns Pro, which is shown no price.
-    if (usesWebCheckout && !(_entitlements?.isPro ?? false)) {
-      unawaited(_terms?.refreshIfStale());
-    }
+    _askWebPrice();
     if (!_store.isSupported || _offersLoading) return;
     _offersLoading = true;
     _offersFailed = false;
