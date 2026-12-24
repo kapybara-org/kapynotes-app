@@ -7,6 +7,7 @@ import 'package:kapy_notes/data/tags.dart' show TagStore;
 import 'package:kapy_notes/ui/hugged_text.dart';
 import 'package:kapy_notes/ui/notes_list.dart';
 import 'package:kapy_notes/ui/sidebar.dart';
+import 'package:kapy_notes/ui/sidebar_days.dart';
 import 'package:kapy_notes/ui/tag_colours.dart';
 import 'package:kapy_notes/ui/tag_ui.dart' show TagDot;
 import 'package:material_ui/material_ui.dart';
@@ -388,5 +389,47 @@ void main() {
         NoteListRowFace.textStart,
       );
     },
+  );
+
+  testWidgets(
+    "a list too narrow for the dates beside the cards puts each day's date "
+    "over its card on the rows' text edge, with the month's and the week's "
+    'labels, and every day the same 6 over its card (KAP-958)',
+    (tester) async {
+      await home(tester, width: 290);
+      final dates = find.byType(SidebarDateBlock);
+      expect(dates, findsWidgets);
+      final rows = find.byType(NoteListRowFace);
+      final firstRow = tester.widget<NoteListRowFace>(rows.first);
+      final edge = tester
+          .getRect(inside(rows.first, find.text(firstRow.note.title)))
+          .left;
+      final cards = [
+        for (final element in rows.evaluate())
+          tester.getRect(find.byWidget(element.widget)),
+      ];
+      for (final element in dates.evaluate()) {
+        final date = find.byWidget(element.widget);
+        final words = tester.getRect(inside(date, find.byType(Text)).first);
+        expect(words.left, edge);
+        final block = tester.getRect(date);
+        expect(block.height, 20);
+        final below = cards
+            .where((card) => card.top > block.bottom)
+            .map((card) => card.top)
+            .reduce((a, b) => a < b ? a : b);
+        // The card's top is 4 over its first row's.
+        expect(below - 4 - block.bottom, 6);
+      }
+      final labels = find.byType(SidebarSectionLabel);
+      expect(labels, findsWidgets);
+      for (final element in labels.evaluate()) {
+        final words = tester.getRect(
+          inside(find.byWidget(element.widget), find.byType(Text)).first,
+        );
+        expect(words.left, edge);
+      }
+    },
+    variant: macOS,
   );
 }

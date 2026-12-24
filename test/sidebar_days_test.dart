@@ -324,37 +324,49 @@ void main() {
     Rect rect(WidgetTester tester, String text) =>
         tester.getRect(find.text(text));
 
-    testWidgets('reads the weekday, the number and the month left to right on '
-        'one baseline', (tester) async {
+    testWidgets('reads the weekday, the number and the month left to right as '
+        "one label in the list's heading size, no larger than a note's title, "
+        "on the rows' text edge", (tester) async {
       await _pump(tester, line(day: DateTime(2026, 12, 31), withMonth: true));
       final weekday = rect(tester, 'Thu');
-      final number = tester.getRect(_circleFinder);
+      final number = rect(tester, '31');
       final month = rect(tester, 'Dec');
-      expect(number.left - weekday.right, 2);
-      expect(month.left - number.right, 2);
-      expect(number.height, 28);
-      expect(weekday.left, 4, reason: "on the section labels' edge");
-      final baseline = tester.getSize(find.byType(SidebarDateBlock)).height;
-      expect(baseline, lessThan(32), reason: 'one line, not a column');
-      expect(weekday.bottom, closeTo(month.bottom, 0.5));
-      expect(
-        tester.getSize(find.byType(SidebarDateBlock)).width,
-        greaterThan(SidebarDateBlock.widthOf(tester.element(find.text('31')))),
-      );
+      expect(weekday.left, 0, reason: 'the list sets the edge');
+      expect(number.left - weekday.right, 5);
+      expect(month.left - number.right, 5);
+      expect(tester.getSize(find.byType(SidebarDateBlock)).height, 20);
+      for (final text in ['Thu', '31', 'Dec']) {
+        final style = tester.widget<Text>(find.text(text)).style!;
+        expect(style.fontSize, AppTypeScale.body, reason: text);
+        expect(style.fontSize, lessThan(14), reason: text);
+        expect(rect(tester, text).center.dy, 10, reason: text);
+      }
     });
 
-    testWidgets('keeps Today in bold, the open day\'s circle, the hover fill '
-        'and what a screen reader hears', (tester) async {
+    testWidgets("marks today in the accent's ink and the open day's number in "
+        'a small circle, as tall as any other day, with what a screen reader '
+        'hears', (tester) async {
       final semantics = tester.ensureSemantics();
       final palette = await _pump(
         tester,
         line(day: DateTime(2026, 12, 6), today: true, open: true, onTap: () {}),
       );
+      final today = tester.widget<Text>(find.text('Today')).style!;
+      expect(today.color, palette.accentText);
       expect(
-        tester.widget<Text>(find.text('Today')).style!.fontVariations,
+        today.fontVariations,
         contains(const FontVariation('wght', AppWeight.semibold)),
       );
       expect(_circle(tester).color, palette.accentFill);
+      expect(
+        tester.widget<Text>(find.text('6')).style!.color,
+        palette.onAccent,
+      );
+      final circle = tester.getRect(_circleFinder);
+      expect(circle.height, 20);
+      expect(circle.width, greaterThanOrEqualTo(20));
+      expect(circle.left - rect(tester, 'Today').right, 5);
+      expect(tester.getSize(find.byType(SidebarDateBlock)).height, 20);
       expect(
         tester.getSemantics(find.byType(SidebarDateBlock)),
         isSemantics(
@@ -367,13 +379,68 @@ void main() {
       );
       semantics.dispose();
 
+      await _pump(
+        tester,
+        line(day: DateTime(2026, 12, 7), today: true, onTap: () {}),
+      );
+      expect(
+        tester.widget<Text>(find.text('7')).style!.color,
+        palette.accentText,
+        reason: "today's number is in the accent while another day is open",
+      );
+      expect(tester.widget<Container>(_circleFinder).decoration, isNull);
+
       await _pump(tester, line(day: DateTime(2026, 12, 5), onTap: () {}));
+      expect(
+        tester.widget<Text>(find.text('Sat')).style!.color,
+        palette.textPrimary,
+      );
+      expect(tester.getSize(find.byType(SidebarDateBlock)).height, 20);
+    });
+
+    testWidgets('the pointer fills the whole label and the keyboard rings it, '
+        'reaching past its words', (tester) async {
+      final palette = await _pump(
+        tester,
+        line(day: DateTime(2026, 12, 5), onTap: () {}),
+      );
+      final label = find.descendant(
+        of: find.byType(SidebarDateBlock),
+        matching: find.byType(CustomPaint),
+      );
+      final size = tester.getSize(find.byType(SidebarDateBlock));
+      expect(tester.renderObject(label.first), isNot(paints..rrect()));
       final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
       await mouse.addPointer(location: Offset.zero);
-      addTearDown(mouse.removePointer);
       await mouse.moveTo(tester.getCenter(find.byType(SidebarDateBlock)));
       await tester.pump();
-      expect(_circle(tester).color, palette.dayHover);
+      expect(
+        tester.renderObject(label.first),
+        paints..rrect(
+          rrect: RRect.fromRectAndRadius(
+            Rect.fromLTRB(-6, 0, size.width + 6, 20),
+            const Radius.circular(10),
+          ),
+          color: palette.dayHover,
+        ),
+      );
+      await mouse.moveTo(const Offset(400, 400));
+      await tester.pump();
+      expect(tester.renderObject(label.first), isNot(paints..rrect()));
+      await mouse.removePointer();
+      await _pump(tester, line(day: DateTime(2026, 12, 5), onTap: () {}));
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pump();
+      expect(
+        tester.renderObject(label.first),
+        paints..rrect(
+          rrect: RRect.fromRectAndRadius(
+            Rect.fromLTRB(-9, -3, size.width + 9, 23),
+            const Radius.circular(13),
+          ),
+          color: palette.dayOutline,
+        ),
+      );
     });
 
     testWidgets('picks its day on a click, as the column does', (tester) async {

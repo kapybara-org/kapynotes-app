@@ -2042,11 +2042,15 @@ extension on Sidebar {
               notes,
             );
             if (over) {
+              // On the rows' text edge, as the list's other headings are.
               rows.add(
-                (_) => padded(Align(alignment: .centerLeft, child: date)),
+                (_) => Padding(
+                  padding: EdgeInsets.only(left: axis, right: end),
+                  child: Align(alignment: .centerLeft, child: date),
+                ),
               );
               if (date is RevealAtTop) revealAt = rows.length - 1;
-              gap(4);
+              gap(6);
             }
             section(
               notes,
@@ -2117,6 +2121,7 @@ extension on Sidebar {
                         : _recapKey(period)}',
                   ),
                   row: row,
+                  start: over ? NoteListRowFace.textStart : 4,
                   icon: period == null
                       ? null
                       : _recapIcon(timeline, period, state, ground),
