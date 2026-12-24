@@ -1,5 +1,7 @@
 import 'package:flutter/foundation.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kapy_notes/core/appearance.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/ui/settings_rows.dart';
@@ -106,4 +108,107 @@ void main() {
       debugDefaultTargetPlatformOverride = null;
     });
   }
+
+  // A main button that waits on its field looks as quiet as Settings' own
+  // disabled buttons (KAP-920, after KAP-833), in every theme and with more
+  // contrast, and turns red with white words once the field is filled.
+  group("a confirm's disabled main button", () {
+    Color label(WidgetTester tester, String text) => tester
+        .renderObject<RenderParagraph>(find.text(text))
+        .text
+        .style!
+        .color!;
+    Color fill(WidgetTester tester, String text) => tester
+        .widget<Material>(
+          find
+              .ancestor(of: find.text(text), matching: find.byType(Material))
+              .first,
+        )
+        .color!;
+
+    for (final platform in const [
+      TargetPlatform.macOS,
+      TargetPlatform.iOS,
+      TargetPlatform.android,
+    ]) {
+      for (final theme in AppTheme.values) {
+        for (final dark in const [false, true]) {
+          for (final contrast in const [false, true]) {
+            for (final destructive in const [true, false]) {
+              final side = dark ? 'dark' : 'light';
+              testWidgets('on ${platform.name}, ${theme.name} $side'
+                  '${contrast ? ' with more contrast' : ''}'
+                  '${destructive ? '' : ', not destructive'}', (tester) async {
+                AppPlatform.debugTargetPlatformOverride = platform;
+                addTearDown(
+                  () => AppPlatform.debugTargetPlatformOverride = null,
+                );
+                final ready = ValueNotifier(false);
+                addTearDown(ready.dispose);
+                await tester.pumpWidget(
+                  MaterialApp(
+                    theme: dark
+                        ? KapyTheme.dark(
+                            theme: theme,
+                            increaseContrast: contrast,
+                          )
+                        : KapyTheme.light(
+                            theme: theme,
+                            increaseContrast: contrast,
+                          ),
+                    home: Scaffold(
+                      body: Builder(
+                        builder: (context) => TextButton(
+                          onPressed: () => showSettingsConfirm(
+                            context,
+                            title: 'Delete this account?',
+                            body: 'Type your email to confirm.',
+                            action: 'Delete account',
+                            destructive: destructive,
+                            ready: ready,
+                          ),
+                          child: const Text('Open'),
+                        ),
+                      ),
+                    ),
+                  ),
+                );
+                await tester.tap(find.text('Open'));
+                await tester.pumpAndSettle();
+
+                final palette = tester
+                    .element(find.text('Delete account'))
+                    .palette;
+                final action = find.byKey(
+                  const ValueKey('settings-confirm-action'),
+                );
+                expect(tester.widget<TextButton>(action).onPressed, isNull);
+                final (offFill, offWords) = SettingsRowButton.disabledColors(
+                  palette,
+                );
+                expect(label(tester, 'Delete account'), palette.textTertiary);
+                expect(label(tester, 'Delete account'), offWords);
+                expect(
+                  fill(tester, 'Delete account'),
+                  palette.controlBackground.withValues(alpha: 0.55),
+                );
+                expect(fill(tester, 'Delete account'), offFill);
+                expect(label(tester, 'Cancel'), palette.textPrimary);
+                expect(fill(tester, 'Cancel'), palette.controlBackground);
+
+                ready.value = true;
+                await tester.pumpAndSettle();
+                expect(tester.widget<TextButton>(action).onPressed, isNotNull);
+                expect(label(tester, 'Delete account'), Colors.white);
+                expect(
+                  fill(tester, 'Delete account'),
+                  destructive ? const Color(0xFFC93B36) : palette.accentFill,
+                );
+              });
+            }
+          }
+        }
+      }
+    }
+  });
 }

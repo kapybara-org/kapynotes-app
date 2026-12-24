@@ -559,6 +559,43 @@ void main() {
     );
   });
 
+  // KAP-854: a name is whatever that device says, so it shows as Link a
+  // device shows one: without control characters or direction marks, inside
+  // an isolate, and by its kind when nothing is left.
+  test("a device's name shows cleaned, as Link a device shows it", () {
+    final now = DateTime(2026, 11, 18, 12);
+    expect(
+      resetDeviceName(
+        ResetDevice(
+          lastSeenAt: now,
+          name: '\u202Ecaм\u200F’s Mac\u202C\u0007\u2066',
+          platform: 'macos',
+        ),
+      ),
+      '\u2068caм’s Mac\u2069',
+    );
+    expect(
+      resetDeviceName(
+        ResetDevice(lastSeenAt: now, name: ' Sam’s iPhone ', platform: 'ios'),
+      ),
+      '\u2068Sam’s iPhone\u2069',
+    );
+    expect(
+      resetDeviceName(
+        ResetDevice(
+          lastSeenAt: now,
+          name: '\u200E\u200F\u061C\n',
+          platform: 'android',
+        ),
+      ),
+      'An Android device',
+    );
+    expect(
+      resetDeviceName(ResetDevice(lastSeenAt: now, name: '', platform: null)),
+      'Another device',
+    );
+  });
+
   for (final dark in [false, true]) {
     final theme = dark ? 'dark' : 'light';
     testWidgets('what a reset does golden $theme', (tester) async {

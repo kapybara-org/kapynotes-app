@@ -768,6 +768,9 @@ class Account extends ChangeNotifier {
     _endedRetry?.cancel();
     _endedRetry = null;
     await _keys.forgetEndedToken();
+    // A new session has no name on the server until this device reports one,
+    // however recently it reported for the last session.
+    _store.put(_reportedEntry, null);
     _token = token;
     _user = user;
     await _keys.writeToken(token);

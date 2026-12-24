@@ -32,6 +32,7 @@ import 'package:kapy_notes/core/toast.dart';
 import 'package:kapy_notes/data/usage_counts.dart';
 import 'package:kapy_notes/data/auto_titles.dart';
 import 'package:kapy_notes/data/blob_store.dart';
+import 'package:kapy_notes/data/clean_copies.dart';
 import 'package:kapy_notes/data/layout_prefs.dart';
 import 'package:kapy_notes/data/editor_workspace.dart';
 import 'package:kapy_notes/data/folders.dart';
@@ -21947,6 +21948,105 @@ void main() {
       await tester.pumpAndSettle();
     });
   }
+
+  // KAP-469: on the narrowest phone at twice the text size, the search well
+  // on Notes, Folders, Drawings and Tasks says its whole placeholder.
+  for (final platform in [TargetPlatform.iOS, TargetPlatform.android]) {
+    testWidgets('on ${platform.name}, on a 320 pt phone at 2× text, every '
+        'search well shows its whole placeholder', (tester) async {
+      AppPlatform.debugTargetPlatformOverride = platform;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      tester.platformDispatcher.textScaleFactorTestValue = 2.0;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await notes.load();
+      notes.create(body: 'Trip\n- [ ] Book the train');
+      final folders = FolderStore(store);
+      await folders.load();
+      folders.create('Work');
+      await pumpApp(
+        tester,
+        size: const Size(320, 568),
+        folders: folders,
+        tasks: TaskLibrary(
+          notes: notes,
+          store: store,
+          storage: MemoryDocStorage(),
+        ),
+      );
+      await showNotesList(tester);
+
+      void expectWhole(String page) {
+        final box = find.byKey(const ValueKey('sidebar-search-box'));
+        expect(box, findsOneWidget, reason: page);
+        final words = find.descendant(of: box, matching: find.byType(Text));
+        final paragraph = tester.renderObject<RenderParagraph>(words.first);
+        final text = paragraph.text.toPlainText();
+        expect(text, isNotEmpty, reason: page);
+        expect(paragraph.didExceedMaxLines, isFalse, reason: '$page: $text');
+        expect(
+          paragraph.getMaxIntrinsicWidth(double.infinity),
+          lessThanOrEqualTo(paragraph.size.width + 0.5),
+          reason: '$page: $text',
+        );
+        final rect = tester.getRect(words.first);
+        expect(
+          tester.getRect(box).inflate(0.5).contains(rect.bottomRight),
+          isTrue,
+          reason: '$page: $text',
+        );
+      }
+
+      expectWhole('Notes');
+      await tester.tap(find.byKey(const ValueKey('home-title-folders')));
+      await tester.pumpAndSettle();
+      expectWhole('Folders');
+      await tester.tap(find.byKey(const ValueKey('folders-drawings-tile')));
+      await tester.pumpAndSettle();
+      expectWhole('Drawings');
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('bar-tasks')));
+      await tester.pumpAndSettle();
+      expectWhole('Tasks');
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  // KAP-453: the app hands its noise-off set to the clean-copy sweep, so a
+  // sweep forgets the recordings no note has any more.
+  testWidgets('a sweep forgets recordings set to play their original that no '
+      'note has', (tester) async {
+    final temp = Directory.systemTemp.createTempSync('kapy-noise-off');
+    addTearDown(() => temp.deleteSync(recursive: true));
+    notes = NotesStore(
+      store,
+      blobs: BlobStore(directory: Directory('${temp.path}/blobs')),
+      cleanCopies: CleanCopies(directory: Directory('${temp.path}/clean')),
+    );
+    final kept = 'aa' * 32, gone = 'dd' * 32;
+    store.data['voice.noiseOff.v1'] = [kept, gone];
+    final note = notes.create();
+    notes.updateDocument(
+      note.id,
+      '${NoteAttachmentRef.placeholder} Standup',
+      const [],
+      [
+        NoteVoiceRef(
+          offset: 0,
+          hash: kept,
+          key: Uint8List(32),
+          bytes: 3,
+          durationMs: 1000,
+        ),
+      ],
+    );
+
+    await pumpApp(tester);
+    expect(store.data['voice.noiseOff.v1'], [kept, gone]);
+    await tester.runAsync(notes.sweepBlobs);
+
+    expect(store.data['voice.noiseOff.v1'], [kept]);
+  });
 
   for (final platform in [TargetPlatform.iOS, TargetPlatform.android]) {
     testWidgets(
