@@ -7,6 +7,10 @@ struct _TitleBar {
   gboolean header_bar;
   GtkSettings* settings;
   gulong theme_handler;
+  // GNOME's own record of the desktop theme. Once the app has set the theme
+  // name, GTK stops passing the desktop's later changes to |settings|, so a
+  // switch to another theme is seen here.
+  GSettings* desktop;
   // The theme the desktop chose, kept so the app can go back to it.
   gchar* desktop_theme;
   // What the app last asked for: -1 before it has asked, else 0 or 1.
@@ -47,12 +51,34 @@ static void apply(TitleBar* self) {
 
 // The desktop switched theme, light to dark or to another theme altogether.
 // Remember its choice and put the app's light or dark back over it.
+static void desktop_theme_is(TitleBar* self, gchar* theme) {
+  g_free(self->desktop_theme);
+  self->desktop_theme = theme;
+  apply(self);
+}
+
 static void theme_changed_cb(GtkSettings* settings, GParamSpec* pspec,
                              TitleBar* self) {
   if (self->applying) return;
-  g_free(self->desktop_theme);
-  g_object_get(settings, "gtk-theme-name", &self->desktop_theme, nullptr);
-  apply(self);
+  gchar* theme = nullptr;
+  g_object_get(settings, "gtk-theme-name", &theme, nullptr);
+  desktop_theme_is(self, theme);
+}
+
+static void desktop_changed_cb(GSettings* desktop, const gchar* key,
+                               TitleBar* self) {
+  desktop_theme_is(self, g_settings_get_string(desktop, "gtk-theme"));
+}
+
+static GSettings* gnome_desktop_interface() {
+  GSettingsSchemaSource* source = g_settings_schema_source_get_default();
+  if (source == nullptr) return nullptr;
+  g_autoptr(GSettingsSchema) schema = g_settings_schema_source_lookup(
+      source, "org.gnome.desktop.interface", TRUE);
+  if (schema == nullptr || !g_settings_schema_has_key(schema, "gtk-theme")) {
+    return nullptr;
+  }
+  return g_settings_new_full(schema, nullptr, nullptr);
 }
 
 static void method_call_cb(FlMethodChannel* channel, FlMethodCall* method_call,
@@ -88,6 +114,11 @@ TitleBar* title_bar_new(FlBinaryMessenger* messenger, gboolean header_bar) {
     self->theme_handler =
         g_signal_connect(self->settings, "notify::gtk-theme-name",
                          G_CALLBACK(theme_changed_cb), self);
+    self->desktop = gnome_desktop_interface();
+    if (self->desktop != nullptr) {
+      g_signal_connect(self->desktop, "changed::gtk-theme",
+                       G_CALLBACK(desktop_changed_cb), self);
+    }
   } else {
     self->header_bar = FALSE;
     self->settings = nullptr;
@@ -102,6 +133,10 @@ TitleBar* title_bar_new(FlBinaryMessenger* messenger, gboolean header_bar) {
 
 void title_bar_free(TitleBar* self) {
   g_clear_object(&self->channel);
+  if (self->desktop != nullptr) {
+    g_signal_handlers_disconnect_by_data(self->desktop, self);
+    g_clear_object(&self->desktop);
+  }
   if (self->settings != nullptr) {
     g_clear_signal_handler(&self->theme_handler, self->settings);
     g_clear_object(&self->settings);
