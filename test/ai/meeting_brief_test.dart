@@ -135,8 +135,8 @@ void main() {
       expect(
         text.split('\n').first,
         startsWith(
-          "A meeting on the person's calendar, not one of their notes. Kapy "
-          'Notes read it from the calendar just now, so it is up to date.',
+          "A meeting on the person's calendar, not one of their notes, read "
+          'from the calendar just now.',
         ),
       );
       expect(text, isNot(contains('Its meeting note')));
