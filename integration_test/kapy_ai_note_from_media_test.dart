@@ -8,10 +8,11 @@
 //     --target integration_test/kapy_ai_note_from_media_test.dart -d linux
 //
 // It attaches a business card drawn by the test, asks, checks the card names
-// the note and its task, then opens the task and checks the note: the picture
-// on top, the task under it and the details below, shown at the washed task
-// and then from the note's title. Screenshots go to build/screenshots for a
-// person to look at.
+// the note and its task with its time and Remind me, and that the task has
+// that time in the task list, then opens the task and checks the note: the
+// picture on top, the task under it and the details below, shown at the
+// washed task and then from the note's title. Screenshots go to
+// build/screenshots for a person to look at.
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -37,7 +38,10 @@ import 'package:kapy_notes/data/notes_store.dart';
 import 'package:kapy_notes/data/onboarding.dart';
 import 'package:kapy_notes/data/shortcut_prefs.dart';
 import 'package:kapy_notes/data/tags.dart';
+import 'package:kapy_notes/data/task_index.dart';
+import 'package:kapy_notes/data/task_library.dart';
 import 'package:kapy_notes/mcp/mcp_library.dart';
+import 'package:kapy_notes/sync/doc_store.dart';
 import 'package:kapy_notes/sync/key_store.dart';
 import 'package:kapy_notes/ui/editor/note_field.dart';
 import 'package:material_ui/material_ui.dart';
@@ -76,7 +80,13 @@ void main() {
     final tags = TagStore(store);
     final prefs = LayoutPrefs(store)..load();
     prefs.appearance = AppearanceMode.dark;
+    final tasks = TaskLibrary(
+      notes: notes,
+      store: store,
+      storage: MemoryDocStorage(),
+    );
     await notes.load();
+    await tasks.load();
     await tags.load();
     final today = DateTime.now();
     final due = DateTime(today.year, today.month, today.day + 14);
@@ -148,6 +158,7 @@ void main() {
         prefs: prefs,
         shortcuts: ShortcutPrefs(store)..load(),
         tags: tags,
+        tasks: tasks,
         kapyAi: ai,
       ),
     );
@@ -180,13 +191,26 @@ void main() {
     final lines = note.body.split('\n');
     expect(lines[0], 'Rahul Sharma, Acme Corp');
     expect(lines[1], NoteAttachmentRef.placeholder);
-    expect(lines[2], startsWith('☐ Call Rahul Sharma · '));
+    expect(lines[2], '☐ Call Rahul Sharma');
     expect(lines.sublist(3), [
       'Phone: +91 98200 12345',
       'Email: rahul@acme.example',
     ]);
+    expect(act.task!.reminds, isTrue);
+    await tasks.reconcileNow();
+    expect(
+      tasks.index.entries.singleWhere((entry) => entry.noteId == noteId).time.v,
+      TaskTime(due, taskNoteMorning, alert: true),
+    );
     final taskRow = find.byKey(ValueKey('kapy-ai-new-task-$noteId'));
     expect(taskRow, findsOneWidget);
+    expect(
+      find.text(
+        'Task: Call Rahul Sharma · ${act.task!.when!.label} · Remind me',
+        findRichText: true,
+      ),
+      findsOneWidget,
+    );
     expect(tester.takeException(), isNull);
     await screenshot('kapy-ai-note-from-media-card');
 
