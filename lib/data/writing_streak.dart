@@ -16,6 +16,7 @@ class WritingStreak {
     required this.days,
     required this.wroteToday,
     this.week = const [],
+    this.today,
   });
 
   /// The run in [written], a set of [dayOf] numbers, as of [today].
@@ -33,6 +34,7 @@ class WritingStreak {
       week: [
         for (var back = 6; back >= 0; back--) written.contains(today - back),
       ],
+      today: today,
     );
   }
 
@@ -48,6 +50,11 @@ class WritingStreak {
   /// first and today last. Empty where the days weren't read, as in a streak
   /// made by hand. Two streaks of the same run are equal whatever it says.
   final List<bool> week;
+
+  /// The [dayOf] number of the day the run was counted on, the last of
+  /// [week]: what the streak card names its days from, so they fall on the
+  /// same clock as the days it fills. Null in a streak made by hand.
+  final int? today;
 
   /// [week], or where it is empty, the days the run itself covers.
   List<bool> get lastSeven => week.length == 7
@@ -72,6 +79,9 @@ class WritingStreak {
         ).millisecondsSinceEpoch ~/
         Duration.millisecondsPerDay;
   }
+
+  /// The calendar date of a [dayOf] number, at midnight UTC.
+  static DateTime dateOf(int day) => DateTime.utc(1970, 1, 1 + day);
 
   /// The days a note's own timestamps show somebody writing in it: the day it
   /// was started and the day it last changed.
