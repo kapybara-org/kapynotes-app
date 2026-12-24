@@ -1024,7 +1024,8 @@ class _Benefits extends StatelessWidget {
                   title: 'Monthly and yearly recaps',
                   detail:
                       'A look back at what you wrote and got done, made with '
-                      'your Kapy AI Cloud credits.',
+                      'Kapy AI Cloud credits, or your own AI account if you '
+                      'use one.',
                 ),
               ],
             ),
