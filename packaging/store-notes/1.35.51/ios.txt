@@ -3,3 +3,4 @@ Kapy Notes 1.35.51
 - Sign in with Apple or Google, next to the emailed code, on the first screens and in Settings. It makes an account if you don’t have one yet.
 - If your address already has an account, Apple or Google is added to it as another way in. You may be asked for the emailed code once.
 - Settings › Sign-in and security lists your ways to sign in. You can add Apple or Google there, or remove one. The emailed code always stays.
+- A new account now shows you its recovery key to save, and Settings says Pro trial while your trial runs.
