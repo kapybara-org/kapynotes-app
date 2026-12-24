@@ -5171,9 +5171,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     final ownId = _meetingNoteOf(event);
     final agenda = _calendarAgenda();
     final own = ownId == null ? null : agenda.note(ownId);
-    final earlier = earlierId == null || earlierId == ownId
-        ? null
-        : agenda.note(earlierId);
+    final earlier = earlierId == null ? null : agenda.note(earlierId);
     final open = earlier == null
         ? const <AgendaTask>[]
         : agenda.openTasksIn(earlier.note.id);

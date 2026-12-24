@@ -1,4 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kapy_notes/ai/kapy_ai.dart';
+import 'package:kapy_notes/ai/meeting_brief.dart' show KapyLinkKind;
 import 'package:kapy_notes/calendar/calendar_model.dart';
 import 'package:kapy_notes/calendar/calendar_region.dart';
 import 'package:kapy_notes/calendar/calendar_source.dart';
@@ -15,6 +17,7 @@ import 'package:kapy_notes/ui/editor/note_field.dart';
 import 'package:kapy_notes/ui/editor/note_header.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../fake_kapy_ai.dart';
 import '../golden_test.dart'
     show goldenDays, goldenNotes, goldenTasks, pumpForGolden;
 import '../notify/fakes.dart' as notify;
@@ -69,6 +72,7 @@ void main() {
     Size size = const Size(1440, 900),
     bool withTasks = false,
     Brightness brightness = Brightness.dark,
+    KapyAi? kapyAi,
   }) async {
     final source = await boardSource(tester, events: events ?? [pricing()]);
     source.prefs.panelIntroSeen = true;
@@ -80,6 +84,7 @@ void main() {
       calendars: source,
       withDays: true,
       withTasks: withTasks,
+      kapyAi: kapyAi,
     );
     await tester.pumpAndSettle();
     return source;
@@ -151,6 +156,36 @@ void main() {
       await tester.pumpAndSettle();
       expect(key('calendar-meeting-note-${note.id}'), findsOneWidget);
     }, variant: onMac);
+
+    // KAP-939: Kapy AI reads a meeting's own note as that meeting, never as
+    // an earlier one with the same people, and reads it as a note.
+    testWidgets("Get me ready reads the meeting's own note as the same "
+        'meeting', (tester) async {
+      final wasAvailable = kapyAiAvailable;
+      kapyAiAvailable = true;
+      addTearDown(() => kapyAiAvailable = wasAvailable);
+      final kapyAi = FakeKapyAi();
+      final event = pricing();
+      await app(tester, kapyAi: kapyAi);
+      await openPanel(tester);
+      await meetingNote(tester, event);
+      final note = madeFrom(event)!;
+
+      final brief = kapyAi.meetings!('Get me ready for the pricing review')!;
+      expect(
+        brief.text,
+        contains('Its meeting note, the same meeting: ${note.title}'),
+      );
+      expect(brief.text, isNot(contains('Last note with the same people')));
+      expect(brief.noteIds, [note.id]);
+      expect(
+        [
+          for (final link in brief.links)
+            if (link.kind == KapyLinkKind.note) link.id,
+        ],
+        [note.id],
+      );
+    });
 
     testWidgets('a meeting note nobody named, its first words the meeting\'s '
         'title, still names the meeting by its time and people in its row', (
