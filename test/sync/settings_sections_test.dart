@@ -37,6 +37,8 @@ import 'package:kapy_notes/ui/settings_search.dart';
 import '../mcp/mcp_test_helpers.dart';
 import '../support/store_updates.dart';
 import '../test_fonts.dart';
+import '../billing/billing_fakes.dart'
+    show afterTrial, entitlementsFor, trialFor;
 import 'fake_server.dart';
 
 class _Store extends LocalStore {
@@ -86,7 +88,7 @@ class _ReadyDevice implements Transcriber {
 /// Settings, opened with an account that has been signed in and unlocked —
 /// the only state where both halves of an account have anything to show —
 /// and invited into a space by each of [invitedBy].
-Future<void> pumpSettings(
+Future<Account> pumpSettings(
   WidgetTester tester, {
   required Size size,
   required bool asSheet,
@@ -101,6 +103,7 @@ Future<void> pumpSettings(
   bool signIn = true,
   Brightness brightness = Brightness.dark,
   McpService? mcp,
+  bool personalNeedsPro = false,
 }) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
@@ -164,6 +167,13 @@ Future<void> pumpSettings(
     await account.signIn(email: 'a@b.co', password: 'x');
     await account.createPassphrase('a good passphrase');
     if (invitedBy.isNotEmpty) await account.sharing!.refresh();
+    if (personalNeedsPro) {
+      server.needsPro.add(server.personal('user-1').id);
+      notes.create(body: 'Written while sync is paused');
+      await account.sync!.syncNow();
+      await settle(server);
+      expect(account.sync!.personalNeedsPro, isTrue);
+    }
   });
   final cloudAccess = withCloudAccess
       ? CloudAccess(
@@ -202,6 +212,7 @@ Future<void> pumpSettings(
     ),
   );
   await tester.pumpAndSettle();
+  return account;
 }
 
 /// What the server sends a Free account: 100 MB, fifteen cloud minutes for a
@@ -218,6 +229,76 @@ const _freePlan = Entitlements(
 );
 
 void main() {
+  group('the account line says the plan and whether sync is paused', () {
+    /// A trial's end is a timer in Billing; it goes before the test ends.
+    Future<void> releaseBilling(WidgetTester tester, Account account) async {
+      await tester.pumpWidget(const SizedBox());
+      final billing = account.billing!;
+      account.billing = null;
+      billing.dispose();
+    }
+
+    final now = DateTime.now();
+    final cases = <(String, Entitlements, bool, String)>[
+      ('Pro', entitlementsFor(pro: true), false, 'Pro · Synced'),
+      (
+        'a running trial',
+        trialFor(const Duration(days: 10), from: now),
+        false,
+        'Pro trial · Synced',
+      ),
+      (
+        'an ended trial',
+        afterTrial(endedAt: now.subtract(const Duration(days: 1))),
+        true,
+        'Free · Sync paused',
+      ),
+      ('Free', _freePlan, true, 'Free · Sync paused'),
+      ('Free with nothing held back', _freePlan, false, 'Free · Synced'),
+    ];
+    for (final (name, plan, paused, words) in cases) {
+      testWidgets('$name, on a desktop', (tester) async {
+        final account = await pumpSettings(
+          tester,
+          size: const Size(880, 640),
+          asSheet: false,
+          entitlements: plan,
+          personalNeedsPro: paused,
+        );
+        final head = find.byKey(const ValueKey('settings-section-account'));
+        expect(
+          find.descendant(
+            of: head,
+            matching: find.text(words, findRichText: true),
+          ),
+          findsOneWidget,
+        );
+        await releaseBilling(tester, account);
+      });
+
+      testWidgets('$name, on a phone', (tester) async {
+        AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
+        addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+        final account = await pumpSettings(
+          tester,
+          size: const Size(390, 844),
+          asSheet: true,
+          entitlements: plan,
+          personalNeedsPro: paused,
+        );
+        final card = find.byKey(const ValueKey('settings-section-account'));
+        expect(
+          find.descendant(
+            of: card,
+            matching: find.text('Account & sync · $words', findRichText: true),
+          ),
+          findsOneWidget,
+        );
+        await releaseBilling(tester, account);
+      });
+    }
+  });
+
   testWidgets('a free plan shows only the allowance it can use', (
     tester,
   ) async {
