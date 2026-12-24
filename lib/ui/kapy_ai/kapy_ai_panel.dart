@@ -9,6 +9,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../ai/kapy_ai.dart';
 import '../../ai/period_scope.dart';
+import '../../audio/dictation.dart';
 import '../../core/phone_keyboard.dart';
 import '../../core/platform.dart';
 import '../../core/popup_keyboard.dart';
@@ -16,6 +17,7 @@ import '../../core/theme.dart';
 import '../../recaps/recap_period.dart';
 import '../compact_icon_button.dart';
 import '../context_menu.dart';
+import '../dictation_button.dart';
 import '../editor/change_wash.dart';
 import '../editor/editor_context_menu.dart';
 import '../editor_panes.dart' show NoteDragData;
@@ -218,9 +220,13 @@ class KapyAiPanel extends StatefulWidget {
     this.mentionPlace,
     this.onAddToNote,
     this.addToNoteTitle,
+    this.dictation,
   });
 
   final bool compact;
+
+  /// The composer's mic; none without one.
+  final DictationController? dictation;
 
   /// Where the person is, for what @ and Add offer; null offers nothing.
   final KapyMentionPlace Function()? mentionPlace;
@@ -475,7 +481,10 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
     if ((question.isEmpty && files.isEmpty) || draft.adding || _ai.answering) {
       return;
     }
-    if (!keepField) _field.clear();
+    if (!keepField) {
+      _field.clear();
+      unawaited(widget.dictation?.cancel(_field));
+    }
     setState(() {
       _chats = false;
       _picking = false;
@@ -908,19 +917,23 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
                       padding: const EdgeInsets.symmetric(vertical: 12),
                       child: Focus(
                         onKeyEvent: _onFieldKey,
-                        child: TextField(
-                          key: const ValueKey('kapy-ai-field'),
-                          contextMenuBuilder: kapyTextFieldMenu,
-                          controller: _field,
-                          focusNode: _fieldFocus,
-                          minLines: 1,
-                          maxLines: 4,
-                          keyboardType: TextInputType.multiline,
-                          cursorColor: palette.accent,
-                          style: kapyText(15, 20, palette.textPrimary),
-                          decoration: InputDecoration.collapsed(
-                            hintText: 'Ask, or ask for a change',
-                            hintStyle: kapyText(15, 20, palette.textTertiary),
+                        child: DictationKeys(
+                          dictation: widget.dictation,
+                          field: _field,
+                          child: TextField(
+                            key: const ValueKey('kapy-ai-field'),
+                            contextMenuBuilder: kapyTextFieldMenu,
+                            controller: _field,
+                            focusNode: _fieldFocus,
+                            minLines: 1,
+                            maxLines: 4,
+                            keyboardType: TextInputType.multiline,
+                            cursorColor: palette.accent,
+                            style: kapyText(15, 20, palette.textPrimary),
+                            decoration: InputDecoration.collapsed(
+                              hintText: 'Ask, or ask for a change',
+                              hintStyle: kapyText(15, 20, palette.textTertiary),
+                            ),
                           ),
                         ),
                       ),
@@ -932,6 +945,15 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
                     KapyAttachButton(kapyAi: _ai, draft: draft, iconSize: 17),
                   ),
                   const SizedBox(width: 8),
+                  if (widget.dictation case final dictation?) ...[
+                    DictationButton(
+                      dictation: dictation,
+                      field: _field,
+                      focus: _fieldFocus,
+                      round: true,
+                    ),
+                    const SizedBox(width: 8),
+                  ],
                   if (_ai.streamed != null)
                     _stopButton(
                       fill: palette.hover,
@@ -1439,7 +1461,7 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
         children: [
           ?_mentionOffers(),
           KeepsKeyboard(
-            child: DecoratedBox(
+            child: DictationArea(
               decoration: kapyCard(palette),
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(12, 10, 0, 0),
@@ -1486,22 +1508,26 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
                           KapyAttachChips(kapyAi: _ai, draft: draft),
                           Focus(
                             onKeyEvent: _onFieldKey,
-                            child: TextField(
-                              key: const ValueKey('kapy-ai-field'),
-                              contextMenuBuilder: kapyTextFieldMenu,
-                              controller: _field,
-                              focusNode: _fieldFocus,
-                              minLines: 1,
-                              maxLines: 6,
-                              keyboardType: TextInputType.multiline,
-                              cursorColor: palette.accent,
-                              style: kapyText(13.5, 20, palette.textPrimary),
-                              decoration: InputDecoration.collapsed(
-                                hintText: hint,
-                                hintStyle: kapyText(
-                                  13.5,
-                                  20,
-                                  palette.textTertiary,
+                            child: DictationKeys(
+                              dictation: widget.dictation,
+                              field: _field,
+                              child: TextField(
+                                key: const ValueKey('kapy-ai-field'),
+                                contextMenuBuilder: kapyTextFieldMenu,
+                                controller: _field,
+                                focusNode: _fieldFocus,
+                                minLines: 1,
+                                maxLines: 6,
+                                keyboardType: TextInputType.multiline,
+                                cursorColor: palette.accent,
+                                style: kapyText(13.5, 20, palette.textPrimary),
+                                decoration: InputDecoration.collapsed(
+                                  hintText: hint,
+                                  hintStyle: kapyText(
+                                    13.5,
+                                    20,
+                                    palette.textTertiary,
+                                  ),
                                 ),
                               ),
                             ),
@@ -1522,7 +1548,12 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
                                 constraints: BoxConstraints(
                                   maxWidth: math.max(
                                     0,
-                                    row.maxWidth - (adds ? 72 : 32) - _sendRoom,
+                                    row.maxWidth -
+                                        (adds ? 72 : 32) -
+                                        _sendRoom -
+                                        (widget.dictation == null
+                                            ? 0
+                                            : _micRoom),
                                   ),
                                 ),
                                 child: KapyAiModelButton(
@@ -1606,6 +1637,17 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
                                       ),
                                     ),
                             ),
+                            if (widget.dictation case final dictation?)
+                              _reach(
+                                const EdgeInsets.fromLTRB(8, 8, 2, 8),
+                                DictationButton(
+                                  dictation: dictation,
+                                  field: _field,
+                                  focus: _fieldFocus,
+                                ),
+                              ),
+                            if (widget.dictation != null)
+                              const SizedBox(width: 8),
                             _reach(
                               const EdgeInsets.all(8),
                               _ai.streamed != null
@@ -1676,6 +1718,9 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
 
 /// The composer row's room for Ask, or Stop, and the space after it.
 const double _sendRoom = 28 + 8;
+
+/// The composer row's room for the mic and the space after it.
+const double _micRoom = 28 + 8;
 
 /// What the next question reads, "This note · Trip budget" or "17–23 Nov",
 /// and its ✕, which searches all notes instead.
