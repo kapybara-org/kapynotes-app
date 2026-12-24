@@ -80,7 +80,16 @@ class SignInWayButton extends StatelessWidget {
   final bool phone;
   final bool waiting;
 
-  static double heightFor({required bool phone}) => phone ? 50 : 36;
+  /// Apple's proportions for its button: the title 43% of the height.
+  static double heightFor({required bool phone}) => phone ? 44 : 33;
+
+  /// On a phone the press reaches into the gap around the button, so a
+  /// finger has 48 points to land on.
+  static const double phoneTouch = 48;
+
+  /// The space between two ways in, less what their touch areas take.
+  static double gapFor({required bool phone}) =>
+      phone ? 10 - (phoneTouch - heightFor(phone: true)) : 8;
 
   /// The left inset and the mark's slot.
   static ({double inset, double slot}) metricsFor({required bool phone}) =>
@@ -96,7 +105,7 @@ class SignInWayButton extends StatelessWidget {
       dimension: phone ? 18 : 14,
       child: CircularProgressIndicator(strokeWidth: 2, color: words),
     );
-    return Semantics(
+    final button = Semantics(
       button: true,
       enabled: onPressed != null,
       label: label,
@@ -138,8 +147,8 @@ class SignInWayButton extends StatelessWidget {
                           maxLines: phone ? 2 : 1,
                           overflow: TextOverflow.ellipsis,
                           style: chromeStyle(
-                            size: phone ? 17 : 14,
-                            line: phone ? 22 : 20,
+                            size: phone ? 19 : 14,
+                            line: phone ? 24 : 20,
                             weight: AppWeight.medium,
                             color: words,
                           ),
@@ -153,6 +162,15 @@ class SignInWayButton extends StatelessWidget {
             ),
           ),
         ),
+      ),
+    );
+    if (!phone) return button;
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: onPressed,
+      child: Padding(
+        padding: EdgeInsets.symmetric(vertical: (phoneTouch - height) / 2),
+        child: button,
       ),
     );
   }
@@ -240,7 +258,7 @@ class ProviderButtons extends StatelessWidget {
   Widget build(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     mainAxisSize: MainAxisSize.min,
-    spacing: phone ? 10 : 8,
+    spacing: SignInWayButton.gapFor(phone: phone),
     children: [
       for (final provider in providers)
         ProviderButton(

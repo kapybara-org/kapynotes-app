@@ -319,6 +319,37 @@ void main() {
       });
     }
 
+    for (final phone in [true, false]) {
+      testWidgets("Apple's proportions on ${phone ? 'a phone' : 'a computer'}: "
+          "the button 233% of its title${phone ? ', with 48 to press' : ''}", (
+        tester,
+      ) async {
+        _platform(phone ? TargetPlatform.iOS : TargetPlatform.macOS);
+        final app = await flow(tester, phone: phone);
+        final height = phone ? 44.0 : 33.0;
+        for (final way in [_apple, _google, if (phone) email]) {
+          final face = find.descendant(
+            of: way,
+            matching: find.byType(Material),
+          );
+          expect(tester.getSize(face.first).height, height);
+          if (phone) expect(tester.getSize(way).height, 48);
+        }
+        final title = tester.widget<Text>(find.text('Continue with Apple'));
+        // Apple's rule: the height is 233% of the title, to the nearest
+        // point, which makes the title 43% of it.
+        expect((title.style!.fontSize! * 2.33).round(), height);
+        if (phone) {
+          // The edge of the touch area, outside the button, still presses it.
+          final rect = tester.getRect(_google);
+          await tester.tapAt(Offset(rect.center.dx, rect.top + 1));
+          await tester.pumpAndSettle();
+          expect(app.flows.runs, [SignInProvider.google]);
+        }
+        _platformReset();
+      });
+    }
+
     testWidgets('a small phone shows all three ways and another device '
         'without scrolling', (tester) async {
       _platform(TargetPlatform.iOS);
@@ -858,7 +889,8 @@ void main() {
           brightness: brightness,
         );
         expect(tester.getSize(_apple), tester.getSize(_google));
-        expect(tester.getSize(_apple).height, 50);
+        // 44 to see, and 48 to press.
+        expect(tester.getSize(_apple).height, 48);
         Color fill(Finder way) => tester
             .widget<Material>(
               find.descendant(of: way, matching: find.byType(Material)),

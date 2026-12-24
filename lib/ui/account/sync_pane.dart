@@ -795,7 +795,7 @@ class SignInPanelState extends State<SignInPanel> {
             ? null
             : (provider) => unawaited(_signInWith(provider)),
       ),
-      const SizedBox(height: 10),
+      SizedBox(height: SignInWayButton.gapFor(phone: true)),
       SignInWayButton(
         key: const ValueKey('sign-in-with-email'),
         label: 'Continue with email',
