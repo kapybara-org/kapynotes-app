@@ -199,6 +199,20 @@ void main() {
     expect((LayoutPrefs(store)..load()).sidebarVisible, isFalse);
   });
 
+  test('when old tasks were last gone through survives a launch, and '
+      'clears', () {
+    final store = _MemoryStore();
+    final prefs = LayoutPrefs(store)..load();
+    expect(prefs.oldTasksAsked, isNull);
+
+    final at = DateTime(2026, 11, 20, 9, 30);
+    prefs.oldTasksAsked = at;
+    expect((LayoutPrefs(store)..load()).oldTasksAsked, at);
+
+    prefs.oldTasksAsked = null;
+    expect((LayoutPrefs(store)..load()).oldTasksAsked, isNull);
+  });
+
   test('the Hidden Notes folder visibility survives a launch', () {
     final store = _MemoryStore();
     final prefs = LayoutPrefs(store)..load();

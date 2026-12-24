@@ -1156,8 +1156,11 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
     final answer = _Answer(item.id, at, removed: true)
       ..noteId = item.note.id
       ..words = item.words;
+    // Undo is there at once, even before the line has gone.
+    final removing = _tasks.remove(item);
+    answer.undo = () async => (await removing)?.call();
     _answered(answer);
-    answer.undo = await _tasks.remove(item);
+    await removing;
   }
 
   void _answered(_Answer answer) {
@@ -1200,14 +1203,22 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
     if (review == null) return;
     final removed = review.past.where((answer) => answer.removed).length;
     final kept = review.past.length - removed;
+    // The card goes with the last answer, so the toast takes its Undo.
+    final last = review.past.lastOrNull;
+    final undo = last != null && last.removed ? last.undo : null;
     widget.prefs.oldTasksAsked = _tasks.now();
     setState(() => _review = null);
-    Toast.show(context, switch ((kept, removed)) {
-      (0, 0) => 'That’s all of them',
-      (_, 0) => 'That’s all of them. You kept $kept.',
-      (0, _) => 'That’s all of them. You removed $removed.',
-      _ => 'That’s all of them. You kept $kept and removed $removed.',
-    });
+    Toast.show(
+      context,
+      switch ((kept, removed)) {
+        (0, 0) => 'That’s all of them',
+        (_, 0) => 'That’s all of them. You kept $kept.',
+        (0, _) => 'That’s all of them. You removed $removed.',
+        _ => 'That’s all of them. You kept $kept and removed $removed.',
+      },
+      action: undo == null ? null : 'Undo',
+      onAction: undo == null ? null : () => unawaited(undo()),
+    );
   }
 
   /// A phone's Tasks page with nothing on it: no Today line, only "No tasks
@@ -1438,13 +1449,7 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
                 phone: phone,
                 rows: [
                   for (final (part, index, item) in coming.skip(shownRows))
-                    _row(
-                      board,
-                      item,
-                      part: part,
-                      index: index,
-                      marks: marks,
-                    ),
+                    _row(board, item, part: part, index: index, marks: marks),
                 ],
               ),
           ],

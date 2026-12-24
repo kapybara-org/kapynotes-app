@@ -1389,6 +1389,87 @@ void main() {
       );
     });
 
+    testWidgets('a round whose last answer removed a task still lets it be '
+        'undone, from the toast that ends the round', (tester) async {
+      await setUpTasks(tester, list(3));
+      clock = clock.add(const Duration(days: 15));
+      await pumpScreen(tester);
+      await tester.tap(find.byKey(const ValueKey('tasks-old-offer')));
+      await settle(tester);
+      for (var i = 0; i < 2; i++) {
+        await tester.tap(find.byKey(const ValueKey('tasks-review-keep')));
+        await settle(tester);
+      }
+      await tester.tap(find.byKey(const ValueKey('tasks-review-remove')));
+      await settle(tester);
+      expect(find.byKey(const ValueKey('tasks-review')), findsNothing);
+      expect(notes.allNotes.first.body, isNot(contains('Errand 3')));
+      await tester.tap(find.text('Undo'));
+      await settle(tester);
+      expect(notes.allNotes.first.body, contains('☐ Errand 3'));
+      Toast.debugTimeUp();
+      await settle(tester);
+    });
+
+    testWidgets('the round passes over a task finished meanwhile, and keeps '
+        'its place when a line is added above', (tester) async {
+      await setUpTasks(tester, list(4));
+      clock = clock.add(const Duration(days: 15));
+      await pumpScreen(tester);
+      await tester.tap(find.byKey(const ValueKey('tasks-old-offer')));
+      await settle(tester);
+      final card = find.byKey(const ValueKey('tasks-review'));
+      Finder onCard(String text) =>
+          find.descendant(of: card, matching: find.text(text));
+      expect(onCard('Errand 1'), findsOneWidget);
+
+      await tasks.setDone(item('Errand 2'), done: true);
+      await tasks.reconcileNow();
+      await tester.tap(find.byKey(const ValueKey('tasks-review-keep')));
+      await settle(tester);
+      expect(onCard('Errand 3'), findsOneWidget);
+      expect(onCard('3 of 4'), findsOneWidget);
+
+      final note = notes.allNotes.first;
+      notes.updateBody(
+        note.id,
+        note.body.replaceFirst('Errands\n', 'Errands\nShops first\n'),
+      );
+      await tasks.reconcileNow();
+      await settle(tester);
+      expect(onCard('Errand 3'), findsOneWidget);
+      expect(onCard('3 of 4'), findsOneWidget);
+    });
+
+    testWidgets('only ⌘Z steps back an answer: Z alone and ⇧⌘Z do not', (
+      tester,
+    ) async {
+      await setUpTasks(tester, list(4));
+      clock = clock.add(const Duration(days: 15));
+      await pumpScreen(tester);
+      await tester.tap(find.byKey(const ValueKey('tasks-old-offer')));
+      await settle(tester);
+      expect(screen(tester).takeNext(), isTrue);
+      await settle(tester);
+      final count = find.descendant(
+        of: find.byKey(const ValueKey('tasks-review')),
+        matching: find.text('2 of 4'),
+      );
+      expect(count, findsOneWidget);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyZ);
+      await settle(tester);
+      expect(count, findsOneWidget);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyZ);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
+      await settle(tester);
+      expect(count, findsOneWidget);
+      expect(notes.allNotes.first.body, isNot(contains('Errand 1')));
+    });
+
     testWidgets('esc stops going through old tasks', (tester) async {
       await setUpTasks(tester, list(4));
       clock = clock.add(const Duration(days: 15));
