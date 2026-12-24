@@ -4,11 +4,13 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/data/blob_store.dart';
+import 'package:kapy_notes/data/clean_copies.dart';
 import 'package:kapy_notes/data/local_store.dart';
 import 'package:kapy_notes/data/note.dart';
 import 'package:kapy_notes/data/note_attachment.dart';
 import 'package:kapy_notes/data/note_format.dart';
 import 'package:kapy_notes/data/notes_store.dart';
+import 'package:kapy_notes/data/voice_prefs.dart';
 import 'package:kapy_notes/ui/notes_grouping.dart';
 
 class _MemoryStore extends LocalStore {
@@ -729,5 +731,65 @@ void main() {
         expect(await blobs.has(hash), isFalse);
       },
     );
+  });
+
+  // KAP-453: which recordings play their original after their noise was
+  // removed is kept on this device only, and goes with the recording, in the
+  // sweep that deletes its clean copy.
+  test('a sweep forgets which recordings play their original once no note '
+      'has them, and changes nothing that syncs', () async {
+    final dir = Directory.systemTemp.createTempSync('noise-off-sweep-');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final storage = _MemoryStore();
+    final copies = CleanCopies(directory: Directory('${dir.path}/voice-clean'));
+    final notes = NotesStore(
+      storage,
+      blobs: BlobStore(directory: Directory('${dir.path}/blobs')),
+      cleanCopies: copies,
+    );
+    await notes.load();
+    final prefs = VoicePrefs(storage)..load();
+    copies.onSweep = prefs.keepNoiseOff;
+
+    NoteVoiceRef voice(String hash) => NoteVoiceRef(
+      offset: 0,
+      hash: hash,
+      key: Uint8List(32),
+      bytes: 3,
+      durationMs: 1000,
+    );
+    final kept = 'aa' * 32, gone = 'dd' * 32, never = 'ee' * 32;
+    final standup = notes.create();
+    notes.updateDocument(
+      standup.id,
+      '${NoteAttachmentRef.placeholder} Standup',
+      const [],
+      [voice(kept)],
+    );
+    final call = notes.create();
+    notes.updateDocument(
+      call.id,
+      '${NoteAttachmentRef.placeholder} Call',
+      const [],
+      [voice(gone)],
+    );
+    for (final hash in [kept, gone, never]) {
+      prefs.setNoiseOff(hash, true);
+    }
+
+    await notes.sweepBlobs();
+    expect(prefs.isNoiseOff(kept), isTrue);
+    expect(prefs.isNoiseOff(gone), isTrue, reason: 'its note is still here');
+    expect(prefs.isNoiseOff(never), isFalse, reason: 'no note ever had it');
+
+    notes.delete(call.id);
+    final synced = jsonEncode(storage.data['notes.v2']);
+    await notes.sweepBlobs();
+    expect(prefs.isNoiseOff(kept), isTrue);
+    expect(prefs.isNoiseOff(gone), isFalse);
+    expect(storage.data['voice.noiseOff.v1'], [kept]);
+    expect((VoicePrefs(storage)..load()).isNoiseOff(gone), isFalse);
+    expect(jsonEncode(storage.data['notes.v2']), synced);
+    expect(notes.byId(standup.id)!.attachments.single.hash, kept);
   });
 }

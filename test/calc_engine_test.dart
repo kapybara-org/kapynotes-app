@@ -2752,6 +2752,25 @@ void main() {
       expect(shown('budget 3 crore'), isEmpty, reason: 'prose (KAP-122)');
     });
 
+    // KAP-864: a scale word scales the number before it, so one before its
+    // number, or with none, is a word like any other and shows nothing.
+    test('a lakh or crore scales only a number it follows', () {
+      expect(shown('5 lakh'), {0: '500,000.00 INR'});
+      expect(shown('2 crore'), {0: '20,000,000.00 INR'});
+      for (final line in [
+        'lakh 5',
+        'crore 2',
+        'Crore 2',
+        'lakh: 5',
+        'lakh 5 INR',
+        'crore + 5',
+        'lakh',
+        'a crore',
+      ]) {
+        expect(shown(line), isEmpty, reason: line);
+      }
+    });
+
     // KAPY-216: an amount written in words counts as a figure that is not
     // written, so it shows it, in English, Hindi and Hindi in Latin letters.
     // A label and a bare number is prose outside a block a total closes.
