@@ -52,6 +52,14 @@ final RegExp _unsafeInName = RegExp(
 /// server refuses in a name sent and which could reorder a name shown.
 String cleanLinkName(String name) => name.replaceAll(_unsafeInName, '').trim();
 
+/// Text another device chose, as words show it: cleaned, and set in a
+/// first-strong isolate so it reads in its own direction without moving the
+/// words around it. Empty when nothing is left of it.
+String shownDeviceText(String text) => switch (cleanLinkName(text)) {
+  '' => '',
+  final clean => '\u2068$clean\u2069',
+};
+
 /// base64url with the padding dropped, as every byte field on the wire is.
 String b64u(List<int> bytes) => base64Url.encode(bytes).replaceAll('=', '');
 
