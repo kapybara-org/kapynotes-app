@@ -47,7 +47,8 @@ class PasteInsertion {
 /// list become more items of it, as Return would make them, and lines pasted
 /// into a quote stay in the quote. A block that can't share a line (a
 /// fence, a table, a picture) gets a line of its own, and a table's rows
-/// stay rows of it rather than becoming items. A caret in front of
+/// stay rows of it rather than becoming items. A blank line a list would
+/// drop stays where it parts a table from the next block. A caret in front of
 /// a line's structure, such as before a heading's hidden #, pastes as it would
 /// at the start of the line's words; a selection that takes in the structure
 /// is replaced by the paste as written.
@@ -155,7 +156,7 @@ PasteInsertion planPaste({
     } else if (inFence || tableRows.contains(index)) {
       added = line.continuation;
     } else if (source.trim().isEmpty) {
-      if (line.isItem) {
+      if (line.isItem && !_separatesTable(pasted, index, tableRows)) {
         moves.add((from: lineFrom, to: -1, cut: 0, added: 0));
         continue;
       }
@@ -237,6 +238,23 @@ Set<int> _tableRows(String text) {
     lineStart = newline + 1;
   }
   return rows;
+}
+
+/// Whether the blank line at [index] of [pasted] stands between a table and
+/// another block. A reader of the note's markdown runs a table on to the next
+/// blank line, so without it two pasted tables would read as one.
+bool _separatesTable(List<String> pasted, int index, Set<int> tableRows) {
+  var before = index - 1;
+  while (before >= 0 && pasted[before].trim().isEmpty) {
+    before--;
+  }
+  var after = index + 1;
+  while (after < pasted.length && pasted[after].trim().isEmpty) {
+    after++;
+  }
+  return before >= 0 &&
+      after < pasted.length &&
+      (tableRows.contains(before) || tableRows.contains(after));
 }
 
 /// A line that can't share its line with other words: a fence, a line

@@ -405,6 +405,11 @@ void main() {
       expect(line('5 m to km'), '0.005 km');
       expect(line('10 m / 3 to km'), '0.00333 km', reason: 'a quotient');
       expect(line('2.345 km to m'), '2,345 m', reason: 'a smaller unit');
+      expect(
+        line('1.111 ft to inches'),
+        '13.332 in',
+        reason: 'a smaller unit keeps the decimals it was written with',
+      );
       expect(line('20.5 degC to degF'), '68.9 °F');
       expect(line('12.3456 m to km'), '0.012346 km', reason: 'six at most');
       expect(line('9 km in miles'), '5.59 mi');
@@ -430,9 +435,35 @@ void main() {
       expect(line('5 min in s'), '300 s');
       expect(line('5m'), '5 m');
       expect(line('1 nautical mile in km'), '1.85 km');
-      // Square and cubic inches read as inches, on main as here.
-      expect(line('5 sq in'), '5 in');
-      expect(line('3 cu in'), '3 in');
+    });
+
+    // KAP-918: a sum of mixed units keeps the digits each amount was typed
+    // with, by the rule a conversion keeps them.
+    test(
+      'a sum of mixed units keeps the digits each amount was typed with',
+      () {
+        expect(line('1 km + 2.345 m'), '1.002345 km');
+        expect(line('1 km - 2.345 m'), '0.997655 km');
+        expect(line('1.2 km + 345 m'), '1.545 km');
+        expect(line('1 kg + 250 g'), '1.25 kg');
+        expect(line('1 l + 330 ml'), '1.33 L');
+        expect(line('5 ft + 2.5 in'), '5.21 ft');
+        expect(line('1 km 234 m'), '1.234 km');
+        expect(doc('Walk 1 km\nRun 2.345 m\ntotal')[2], '1.002345 km');
+      },
+    );
+
+    test('a sum of mixed units grows no digits that were not typed', () {
+      expect(line('2.345 m + 1 km'), '1,002.345 m', reason: 'a smaller unit');
+      expect(line('100 m + 1 km'), '1,100 m');
+      expect(line('1 km + 1 m'), '1.001 km');
+      expect(line('10 kg + 500 g'), '10.5 kg');
+      expect(line('1 h + 30 min'), '1.5 h');
+      expect(line('1 h + 25 min'), '1.42 h');
+      expect(line('2 ft + 6 in'), '2.5 ft');
+      expect(line('20 degC + 9 degF'), '25 °C');
+      expect(line('1 km + 2 km'), '3 km');
+      expect(line('€10 + \$2.345'), '11.17 EUR', reason: 'money keeps two');
     });
 
     test(
@@ -530,6 +561,33 @@ void main() {
       expect(line('30 cubic inches'), '30 in³');
       expect(line('2 m * 3 m'), '6 m²');
       expect(line('11 cbm'), '11 m³');
+    });
+
+    // KAP-918: the in after sq or cu is inches, not the word that converts.
+    test('reads sq in and cu in as square and cubic inches', () {
+      expect(line('5 sq in'), '5 in²');
+      expect(line('3 cu in'), '3 in³');
+      expect(line('5 square in'), '5 in²');
+      expect(line('3 cubic in'), '3 in³');
+      expect(line('3 cb in'), '3 in³');
+      expect(line('Tile: 36 sq in'), '36 in²');
+      expect(line('5 sq in + 2 sq in'), '7 in²');
+      expect(line('12 sq in in sq cm'), '77.42 cm²');
+      expect(line('1 sq ft in sq in'), '144 in²');
+      expect(line('10 cu in to ml'), '163.87 mL');
+      expect(line('10 in'), '10 in');
+      for (final unit in ['ft', 'yd', 'mi', 'm', 'cm', 'mm', 'km']) {
+        expect(line('5 sq $unit'), '5 $unit²', reason: unit);
+        expect(line('3 cu $unit'), '3 $unit³', reason: unit);
+      }
+      for (final prose in [
+        'Times Square in New York',
+        'Meet at the square in town',
+        '5 square in the garden',
+        'cubic in shape',
+      ]) {
+        expect(line(prose), isNull, reason: prose);
+      }
     });
 
     test('supports screen and print units at familiar defaults', () {
@@ -2656,7 +2714,15 @@ void main() {
 
     // KAP-612: Rs before an amount is the rupee sign, as ₹ is.
     test('Rs, Rs. or INR before an amount is rupees', () {
-      for (final amount in ['Rs 20', 'Rs. 20', 'rs 20', 'RS 20', 'Rs.20']) {
+      for (final amount in [
+        'Rs 20',
+        'Rs. 20',
+        'rs 20',
+        'RS 20',
+        'Rs.20',
+        'Rs20',
+        'rs20',
+      ]) {
         expect(line(amount), '20.00 INR', reason: amount);
       }
       expect(line('INR 20'), line('₹20'));
@@ -2666,6 +2732,9 @@ void main() {
       expect(line('Rs 20 + 5'), '25.00 INR');
       expect(line('Rs 20 in usd'), '0.25 USD');
       expect(line('Lunch: Rs. 200'), '200.00 INR');
+      expect(line('Tea Rs20'), '20.00 INR');
+      expect(line('Rs20 + 5'), '25.00 INR');
+      expect(line('Rs20,000'), '20,000.00 INR');
       expect(doc('Rent: Rs 20000\nFood: Rs. 500\ntotal'), {
         0: '20,000.00 INR',
         1: '500.00 INR',
@@ -2681,6 +2750,9 @@ void main() {
         'Hrs. 4',
         'Drs 3',
         'rsvp 20',
+        'Mrs20',
+        'Yrs20',
+        'RS20',
         'RS232',
         'RS232 + 5',
         'covers 20',
@@ -2690,6 +2762,31 @@ void main() {
       }
       expect(line('Mrs 20 + 5'), '25');
       expect(line('10rs'), '10.00 INR');
+    });
+
+    // KAP-918: RS-232 is a name. Read as a sum it was one rupee less 232.
+    test("a unit's word with a dash and a number names something", () {
+      for (final name in [
+        'RS-232',
+        'RS-485',
+        'Rs-20',
+        'RS-232 cable',
+        'Buy an RS-232 cable',
+        '2 RS-232 cables',
+        '5 + RS-232',
+        'F-16',
+        'B-52',
+        'KB-1',
+      ]) {
+        expect(line(name), isNull, reason: name);
+      }
+      expect(line('RS-232 adapter Rs 450'), '450.00 INR');
+      expect(doc('Milk-40\nRS-232\ntotal'), {0: '40', 2: '40'});
+      expect(line('Rice-5 kg'), '5 kg');
+      expect(line('5km-2km'), '3 km');
+      expect(line('10 km-2 km'), '8 km');
+      expect(line('pi-1'), '2.141593');
+      expect(doc('km = 5\nkm-2'), {0: '5', 1: '3'});
     });
 
     test('the header total counts millions written as money as money', () {

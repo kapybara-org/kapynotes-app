@@ -8,6 +8,7 @@ import 'package:dart_markdown/src/block_syntaxes/html_block_syntax.dart'
 import 'package:dart_markdown/src/block_syntaxes/table_syntax.dart' as md_table;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart' show TextRange, TextSelection;
+import 'package:source_span/source_span.dart';
 
 import '../../core/note_link.dart';
 
@@ -1623,6 +1624,8 @@ _Parts _parse(String source) {
       const _DisplayMathSyntax(),
       const NoteTableSyntax(),
       _InlineMathSyntax(),
+      PlainStrongSyntax(),
+      TextBeforeStrongSyntax(),
       _WordRun(),
     ],
   );
@@ -1783,6 +1786,208 @@ class _WordRun extends md.InlineSyntax {
   md.InlineObject? parse(md.InlineParser parser, Match match) {
     parser.advanceBy(match[0]!.length);
     return null;
+  }
+}
+
+/// A strong span of plain words, `**like this**` or `__like this__`, read
+/// whole, as the parser would read it.
+///
+/// The parser keeps every `**` on a stack it searches and cuts from, and
+/// places each piece it cuts by counting from the start of its line, so a
+/// line holding thousands of them takes time in the square of its length:
+/// ten thousand took about 20 seconds to paste. Only a span the parser could
+/// read no other way is taken here. Its first marker can only open, after a
+/// space, punctuation or the start, before a letter or digit; its last can
+/// only close, after a letter or digit, before a space, punctuation or the
+/// end; no other syntax can start among the words between them; and no
+/// address such as `__a__.b@c.de` runs on from its words. The parser's own
+/// pairing also looks further than the span: a `*` before a `**` span, a `_`
+/// before a `__` one, or a `[` anywhere after either, can change how it
+/// pairs them, so those lines are left to the parser whole, as is every
+/// other span.
+class PlainStrongSyntax extends md.InlineSyntax {
+  PlainStrongSyntax() : super(RegExp(_strong, unicode: true));
+
+  static const _edge = r'[ \t\n!-)+-/:-@\[\]^{-~]';
+  static const _letter = r'[\p{L}\p{N}]';
+  static const _inner = r'(?:[^\s\\*_<`~\[\]@!:|$&\p{Co}]|!(?!\[)|:(?!/))';
+  static const _strong =
+      '(?<=^|$_edge)(\\*\\*|__)$_letter(?:(?:$_inner|[ \\t])*$_letter)?\\1'
+      '(?=\$|$_edge|[\\\\`])(?![-_.+a-zA-Z0-9]*@)';
+  static final _address = RegExp(r'www\.', caseSensitive: false);
+
+  @override
+  md.InlineObject? parse(md.InlineParser parser, Match match) {
+    final span = match[0]!;
+    if (span.contains(_address)) return null;
+    final cuts = _Cuts.of(parser);
+    final at = parser.position;
+    if (!cuts.alone(span[0], at)) return null;
+    final open = cuts.text(parser, at, at + 2);
+    final words = cuts.text(parser, at + 2, at + span.length - 2);
+    final close = cuts.text(parser, at + span.length - 2, at + span.length);
+    if (open == null || words == null || close == null) return null;
+    parser.advanceBy(span.length);
+    cuts.read(parser.position);
+    return md.InlineElement(
+      'strongEmphasis',
+      markers: [open, close],
+      children: [words],
+      start: open.start,
+      end: close.end,
+    );
+  }
+}
+
+/// The plain words and spaces before a [PlainStrongSyntax] span, as the
+/// text the parser would have made of them. Left to the parser, each run
+/// between two spans would be placed by counting from the start of its line.
+/// No run takes in an `&`, or starts after one, so an entity such as `&amp;`
+/// stays in one piece of text, which is where it is read.
+class TextBeforeStrongSyntax extends md.InlineSyntax {
+  TextBeforeStrongSyntax()
+    : super(
+        RegExp(
+          '(?=[^*_\\n]{0,64}(?:\\*\\*|__))(?<!&[#a-zA-Z0-9]*)'
+          '(?:${PlainStrongSyntax._inner}|[ \\t]){1,64}'
+          '(?=${PlainStrongSyntax._strong})',
+          unicode: true,
+        ),
+      );
+
+  @override
+  md.InlineObject? parse(md.InlineParser parser, Match match) {
+    final words = match[0]!;
+    if (words.contains(PlainStrongSyntax._address)) return null;
+    final at = parser.position;
+    final text = _Cuts.of(parser).text(parser, at, at + words.length);
+    if (text == null) return null;
+    parser.advanceBy(words.length);
+    return text;
+  }
+}
+
+/// Pieces of an inline parser's source, cut as the parser cuts them, but
+/// placed from an index of each segment's line breaks rather than by
+/// counting every character from the segment's start again.
+class _Cuts {
+  _Cuts(md.InlineParser parser) : _text = parser.substring(0) {
+    var at = 0;
+    for (final segment in parser.source) {
+      at += segment.length;
+      _ends.add(at);
+    }
+  }
+
+  static final _ofParser = Expando<_Cuts>();
+
+  static _Cuts of(md.InlineParser parser) =>
+      _ofParser[parser] ??= _Cuts(parser);
+
+  final String _text;
+  late final _lastBracket = _text.lastIndexOf('[');
+
+  /// Where each segment ends in the parser's source.
+  final _ends = <int>[];
+  final _breaks = <int, List<int>>{};
+
+  /// How far [alone] has looked for markers, and the markers it has seen.
+  var _read = 0;
+  final _seen = <String>{};
+
+  /// Whether a span of [marker]s at [at] is all the parser would pair them
+  /// with: no [marker] before it outside the spans taken whole, and no `[`
+  /// after it.
+  bool alone(String marker, int at) {
+    if (_lastBracket > at) return false;
+    for (; _read < at; _read++) {
+      final char = _text[_read];
+      if (char == '*' || char == '_') _seen.add(char);
+    }
+    return !_seen.contains(marker);
+  }
+
+  /// Marks the text before [at] as looked at, a span taken whole.
+  void read(int at) => _read = at;
+
+  /// The text from [start] to [end] as the parser would cut it, or null
+  /// where that is more than one piece.
+  md.Text? text(md.InlineParser parser, int start, int end) {
+    final source = parser.source;
+    final from = _coordinate(source, start);
+    final to = _coordinate(source, end);
+    final int cut;
+    if (from.index == to.index) {
+      cut = to.offset;
+    } else if (to.index == from.index + 1 && to.offset == 0) {
+      cut = source[from.index].length;
+    } else {
+      return null;
+    }
+    final segment = source[from.index];
+    return md.Text(
+      segment.text.substring(from.offset, cut),
+      start: _location(from.index, segment, from.offset),
+      end: cut == segment.length
+          ? segment.end
+          : _location(from.index, segment, cut),
+    );
+  }
+
+  ({int index, int offset}) _coordinate(List<SourceSpan> source, int at) {
+    if (at == _ends.last) {
+      return source.last.text.endsWith('\n')
+          ? (index: source.length, offset: 0)
+          : (index: source.length - 1, offset: source.last.length);
+    }
+    var low = 0;
+    var high = _ends.length - 1;
+    while (low < high) {
+      final middle = (low + high) >> 1;
+      if (_ends[middle] >= at) {
+        high = middle;
+      } else {
+        low = middle + 1;
+      }
+    }
+    if (_ends[low] == at) return (index: low + 1, offset: 0);
+    final segmentStart = low == 0 ? 0 : _ends[low - 1];
+    return (index: low, offset: at - segmentStart);
+  }
+
+  /// Where [offset] into [segment] sits, as `SourceSpan.subspan` reckons it:
+  /// a line feed, or a carriage return without one after it, starts a line.
+  SourceLocation _location(int index, SourceSpan segment, int offset) {
+    final breaks = _breaks[index] ??= [
+      for (var i = 0; i < segment.text.length; i++)
+        if (_breaksLine(segment.text, i)) i,
+    ];
+    var before = 0;
+    var high = breaks.length;
+    while (before < high) {
+      final middle = (before + high) >> 1;
+      if (breaks[middle] < offset) {
+        before = middle + 1;
+      } else {
+        high = middle;
+      }
+    }
+    final start = segment.start;
+    return SourceLocation(
+      start.offset + offset,
+      sourceUrl: segment.sourceUrl,
+      line: start.line + before,
+      column: before == 0
+          ? start.column + offset
+          : offset - breaks[before - 1] - 1,
+    );
+  }
+
+  static bool _breaksLine(String text, int i) {
+    final unit = text.codeUnitAt(i);
+    return unit == 0x0A ||
+        (unit == 0x0D &&
+            (i + 1 == text.length || text.codeUnitAt(i + 1) != 0x0A));
   }
 }
 
