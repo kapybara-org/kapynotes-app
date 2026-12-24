@@ -1,4 +1,5 @@
 import 'package:kapy_notes/billing/billing.dart';
+import 'package:kapy_notes/billing/plan_terms.dart';
 import 'package:kapy_notes/data/local_store.dart';
 import 'package:kapy_notes/data/notes_store.dart';
 import 'package:kapy_notes/data/tags.dart';
@@ -24,6 +25,7 @@ Account signedOutAccount(
   FakeAuth? auth,
   SignInFlows? signInFlows,
   FakeServer? server,
+  PlanTerms? terms,
 }) {
   server ??= FakeServer();
   final state = SyncState(store);
@@ -50,6 +52,7 @@ Account signedOutAccount(
     api: (_) => FakeBillingApi(),
     store: purchases ?? FakePurchaseStore(supported: false),
     cache: store,
+    terms: terms,
   );
   addTearDown(account.dispose);
   return account;

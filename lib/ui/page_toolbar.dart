@@ -70,6 +70,7 @@ class PageToolbar extends StatelessWidget {
     required this.listVisible,
     required this.onShowList,
     this.showListShortcut,
+    this.listNoticeWaiting = false,
     this.create,
     this.underList = false,
     this.onOpenFolder,
@@ -111,6 +112,10 @@ class PageToolbar extends StatelessWidget {
   final bool listVisible;
   final VoidCallback onShowList;
   final String? showListShortcut;
+
+  /// Whether a notice waits at the top of the hidden list, such as the one
+  /// before a Pro trial ends: the way back to the list wears a dot.
+  final bool listNoticeWaiting;
 
   /// The list's New, as a + beside the way back to the list while the list
   /// and its New are hidden: [label] is what a screen reader hears. Left out
@@ -256,14 +261,20 @@ class PageToolbar extends StatelessWidget {
                               child: Row(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
-                                  CapsuleButton(
-                                    key: const ValueKey('page-show-list'),
-                                    tooltip: [
-                                      'Show notes',
-                                      ?showListShortcut,
-                                    ].join('  '),
-                                    icon: KapyIcons.menuOpenRounded,
-                                    onPressed: onShowList,
+                                  _dotted(
+                                    context,
+                                    CapsuleButton(
+                                      key: const ValueKey('page-show-list'),
+                                      tooltip: [
+                                        'Show notes',
+                                        ?showListShortcut,
+                                      ].join('  '),
+                                      icon: KapyIcons.menuOpenRounded,
+                                      onPressed: onShowList,
+                                    ),
+                                    dotKey: listNoticeWaiting
+                                        ? const ValueKey('page-show-list-dot')
+                                        : null,
                                   ),
                                   if (create != null) ...[
                                     const SizedBox(width: 2),
@@ -518,30 +529,44 @@ class PageToolbar extends StatelessWidget {
                 tools: [for (final tool in tools) tool()],
               ),
       );
-      if (update == null) return button;
-      return Stack(
-        clipBehavior: Clip.none,
-        children: [
-          button,
-          Positioned(
-            key: const ValueKey('page-more-update-dot'),
-            top: 5,
-            right: 6,
-            child: IgnorePointer(
-              child: Container(
-                width: 6,
-                height: 6,
-                decoration: BoxDecoration(
-                  color: buttonContext.palette.accent,
-                  shape: BoxShape.circle,
-                ),
-              ),
-            ),
-          ),
-        ],
+      return _dotted(
+        buttonContext,
+        button,
+        dotKey: update == null ? null : const ValueKey('page-more-update-dot'),
       );
     },
   );
+
+  /// A capsule [button] with the accent dot at its top right while something
+  /// waits behind it: an update in More, or a notice in the hidden list.
+  static Widget _dotted(
+    BuildContext context,
+    Widget button, {
+    required Key? dotKey,
+  }) {
+    if (dotKey == null) return button;
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        button,
+        Positioned(
+          key: dotKey,
+          top: 5,
+          right: 6,
+          child: IgnorePointer(
+            child: Container(
+              width: 6,
+              height: 6,
+              decoration: BoxDecoration(
+                color: context.palette.accent,
+                shape: BoxShape.circle,
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
 
   /// Opens under More, its right edge on the button's. A choice that opens
   /// a list of its own opens it there too. With [update], "Update and
