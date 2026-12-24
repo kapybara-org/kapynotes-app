@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'platform.dart';
 import '../ui/compact_icon_button.dart';
 import '../ui/floating_surface.dart';
+import '../ui/store_rating_scope.dart';
 import 'theme.dart';
 
 /// A small, transient confirmation that floats above the app.
@@ -147,6 +148,8 @@ class Toast {
     bool long = false,
   }) {
     if (!overlay.mounted) return;
+    // After an error, the store's rating request waits a day.
+    if (isError) StoreRatingScope.maybeOf(overlay.context)?.holdBack();
     _showOn(
       overlay,
       message,

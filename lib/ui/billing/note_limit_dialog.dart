@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/theme.dart';
+import '../store_rating_scope.dart';
 
 /// Says why a note will not change, or why a new one will not start, and
 /// what can be done about it. True if the answer was to go and get Pro.
@@ -16,6 +17,7 @@ Future<bool> showNoteLimitDialog(
   required bool creating,
   required bool canBuy,
 }) async {
+  StoreRatingScope.maybeOf(context)?.holdBack();
   final number = _spelled(limit);
   final title = creating
       ? 'Free keeps up to $number notes'

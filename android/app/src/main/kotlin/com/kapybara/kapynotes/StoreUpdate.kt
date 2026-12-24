@@ -1,12 +1,16 @@
 package com.kapybara.kapynotes
 
 import android.app.Activity
+import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Build
 import com.google.android.play.core.appupdate.AppUpdateManagerFactory
 import com.google.android.play.core.appupdate.AppUpdateOptions
 import com.google.android.play.core.install.InstallStateUpdatedListener
 import com.google.android.play.core.install.model.AppUpdateType
 import com.google.android.play.core.install.model.InstallStatus
 import com.google.android.play.core.install.model.UpdateAvailability
+import com.google.android.play.core.review.ReviewManagerFactory
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodChannel
 
@@ -28,6 +32,11 @@ import io.flutter.plugin.common.MethodChannel
  * `downloaded` when the update already waits for a restart, and null when
  * Play can't run it here. A download's end comes back to Dart as
  * `installState`: `downloaded`, or `failed` when it stopped.
+ *
+ * `review` shows Play's own rating card, untouched, and answers once it has
+ * gone: true when Play ran the flow, which says nothing of whether the card
+ * showed, and false when Play couldn't. `reviewable` says whether Play
+ * installed this copy, the only kind its card can rate.
  */
 object StoreUpdate {
     private const val CHANNEL = "kapynotes/store_update"
@@ -102,11 +111,36 @@ object StoreUpdate {
                         }
                     }
                     .addOnFailureListener { result.success(null) }
+                "reviewable" -> result.success(installedByPlay(activity))
+                "review" -> {
+                    val reviews = ReviewManagerFactory.create(activity.applicationContext)
+                    reviews.requestReviewFlow()
+                        .addOnSuccessListener { info ->
+                            reviews.launchReviewFlow(activity, info)
+                                .addOnCompleteListener { result.success(true) }
+                        }
+                        .addOnFailureListener { result.success(false) }
+                }
                 "restart" -> manager.completeUpdate()
                     .addOnSuccessListener { result.success(null) }
                     .addOnFailureListener { error -> result.error("restart", error.message, null) }
                 else -> result.notImplemented()
             }
         }
+    }
+
+    private fun installedByPlay(context: Context): Boolean {
+        val name = context.packageName
+        val installer = try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                context.packageManager.getInstallSourceInfo(name).installingPackageName
+            } else {
+                @Suppress("DEPRECATION")
+                context.packageManager.getInstallerPackageName(name)
+            }
+        } catch (error: PackageManager.NameNotFoundException) {
+            null
+        }
+        return installer == "com.android.vending"
     }
 }

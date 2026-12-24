@@ -9,6 +9,11 @@ import UIKit
 /// simulator, which has no App Store), it goes away again and the answer is
 /// `failed`, or `no-screen` when there was nothing to show it over, so Dart
 /// opens the store's page in its own app instead.
+///
+/// `review` asks for a rating with the App Store's own request, which the
+/// system shows at most three times a year and says nothing back about.
+/// `reviewable` says whether a request here could reach a real rating: not
+/// on a simulator, nor in a TestFlight build, where the request never shows.
 final class StoreUpdate: NSObject, SKStoreProductViewControllerDelegate {
   static let shared = StoreUpdate()
   static let channelName = "kapynotes/store_update"
@@ -18,13 +23,20 @@ final class StoreUpdate: NSObject, SKStoreProductViewControllerDelegate {
   func register(with messenger: FlutterBinaryMessenger) -> FlutterMethodChannel {
     let channel = FlutterMethodChannel(name: StoreUpdate.channelName, binaryMessenger: messenger)
     channel.setMethodCallHandler { [weak self] call, result in
-      guard call.method == "open",
-        let id = (call.arguments as? [String: Any])?["id"] as? NSNumber
-      else {
+      switch call.method {
+      case "open":
+        guard let id = (call.arguments as? [String: Any])?["id"] as? NSNumber else {
+          result(FlutterMethodNotImplemented)
+          return
+        }
+        self?.open(id, result)
+      case "reviewable":
+        result(StoreUpdate.fromAppStore)
+      case "review":
+        StoreUpdate.review(result)
+      default:
         result(FlutterMethodNotImplemented)
-        return
       }
-      self?.open(id, result)
     }
     return channel
   }
@@ -62,6 +74,37 @@ final class StoreUpdate: NSObject, SKStoreProductViewControllerDelegate {
   private func finish(_ answer: String) {
     pending?(answer)
     pending = nil
+  }
+
+  /// Whether the App Store installed this copy: a TestFlight build's receipt
+  /// is a sandbox one, and a simulator has no App Store at all.
+  private static var fromAppStore: Bool {
+    #if targetEnvironment(simulator)
+      return false
+    #else
+      return Bundle.main.appStoreReceiptURL?.lastPathComponent != "sandboxReceipt"
+    #endif
+  }
+
+  /// The App Store's rating request, over the scene in front. Answers once
+  /// asked: whether it showed, the system doesn't say.
+  private static func review(_ result: @escaping FlutterResult) {
+    guard
+      let scene = UIApplication.shared.connectedScenes
+        .compactMap({ $0 as? UIWindowScene })
+        .first(where: { $0.activationState == .foregroundActive })
+    else {
+      result(false)
+      return
+    }
+    Task { @MainActor in
+      if #available(iOS 16.0, *) {
+        AppStore.requestReview(in: scene)
+      } else {
+        SKStoreReviewController.requestReview(in: scene)
+      }
+      result(true)
+    }
   }
 
   /// Whatever is on screen, so the page opens over a sheet the app has up.

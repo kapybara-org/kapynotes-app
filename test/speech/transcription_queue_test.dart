@@ -263,6 +263,50 @@ void main() {
     },
   );
 
+  TranscriptionQueue toldQueue(void Function() onSummarized) =>
+      TranscriptionQueue(
+        store: _MemoryStore(),
+        notes: notes,
+        blobs: blobs,
+        prefs: prefs,
+        api: () => api,
+        summarizer: () => CloudSummarizer(() => api),
+        onSummarized: onSummarized,
+      );
+
+  test('a finished summary is told', () async {
+    var summaries = 0;
+    final told = toldQueue(() => summaries++);
+    told.enqueue(noteId, 'v1');
+    await told.drain();
+    await told.drain();
+    expect(current()!.summary, isNotNull);
+    expect(summaries, 1);
+  });
+
+  test('a transcript alone is not told', () async {
+    prefs.summarize = false;
+    var summaries = 0;
+    final told = toldQueue(() => summaries++);
+    told.enqueue(noteId, 'v1');
+    await told.drain();
+    await told.drain();
+    expect(current()!.transcript, isNotNull);
+    expect(current()!.summary, isNull);
+    expect(summaries, 0);
+  });
+
+  test('a summary that fails is not told', () async {
+    var summaries = 0;
+    api.summarizeScript.add(() => throw StateError('the summary failed'));
+    final told = toldQueue(() => summaries++);
+    told.enqueue(noteId, 'v1');
+    await told.drain();
+    await told.drain();
+    expect(current()!.summary, isNull);
+    expect(summaries, 0);
+  });
+
   test('a transcript bumps updatedAt, so other devices receive it', () async {
     final before = notes.byId(noteId)!.updatedAt;
     queue.enqueue(noteId, 'v1');

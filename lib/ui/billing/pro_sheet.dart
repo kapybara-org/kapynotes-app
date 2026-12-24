@@ -9,6 +9,7 @@ import '../../core/platform.dart';
 import '../../core/theme.dart';
 import '../../core/toast.dart';
 import '../safety_dialogs.dart' show unawaitedLaunch;
+import '../store_rating_scope.dart';
 import '../touch_sheet.dart';
 
 /// Opens what Pro is and the way to buy it: a dialog on desktop, a sheet on a
@@ -20,11 +21,14 @@ import '../touch_sheet.dart';
 /// person is back at the sheet with buying one tap away; otherwise they are
 /// back where they started. Without [signIn] the sheet just closes, for the
 /// one place the sign-in form is already behind it: Settings.
+///
+/// A message about paying: the store's rating request waits a day after it.
 Future<void> showProSheet(
   BuildContext context, {
   required Billing billing,
   Future<void> Function()? signIn,
 }) async {
+  StoreRatingScope.maybeOf(context)?.holdBack();
   final toSignIn = await showSheetOrDialog<bool>(
     context,
     builder: (asSheet) => ProSheet(billing: billing, asSheet: asSheet),

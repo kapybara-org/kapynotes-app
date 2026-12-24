@@ -24,6 +24,7 @@ import '../safety_dialogs.dart';
 import '../settings_rows.dart';
 import '../sharing_sheet.dart';
 import '../sidebar_timestamp.dart';
+import '../store_rating_scope.dart';
 
 /// Settings → Sharing: the people this account shares notes with, and what
 /// each of them can see.
@@ -825,21 +826,23 @@ class _SharingSectionBodyState extends State<SharingSectionBody> {
     final faceSize = AppPlatform.hasPointer ? 26.0 : 30.0;
     return [
       if (!_mayStart) ...[
-        SettingsGroup(
-          key: const ValueKey('sharing-pro'),
-          children: [
-            SettingsRow(
-              title: 'Sharing comes with Pro',
-              trailing: onShowPlan == null
-                  ? null
-                  : SettingsRowButton(
-                      key: const ValueKey('sharing-see-plans'),
-                      label: 'See plans',
-                      prominent: true,
-                      onPressed: onShowPlan,
-                    ),
-            ),
-          ],
+        HoldsRatingBack(
+          child: SettingsGroup(
+            key: const ValueKey('sharing-pro'),
+            children: [
+              SettingsRow(
+                title: 'Sharing comes with Pro',
+                trailing: onShowPlan == null
+                    ? null
+                    : SettingsRowButton(
+                        key: const ValueKey('sharing-see-plans'),
+                        label: 'See plans',
+                        prominent: true,
+                        onPressed: onShowPlan,
+                      ),
+              ),
+            ],
+          ),
         ),
         const SettingsNote(
           "Share a note with anyone and edit it together. People you invite "
