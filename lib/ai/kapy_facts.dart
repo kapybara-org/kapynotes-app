@@ -1,5 +1,6 @@
 import '../data/note.dart';
 import '../mcp/mcp_library.dart';
+import 'model_day.dart';
 
 /// What a question asks about the person's own Kapy Notes beyond the words
 /// of their notes.
@@ -227,7 +228,7 @@ String? kapyFacts({
   final lines = <String>[
     'What the Kapy Notes app knows about the person\'s own notes and setup, '
         'worked out on their device just now. It is no note they wrote, so '
-        'it is never named as one. Today is ${_iso(today)}.',
+        'it is never named as one. Today is ${modelDay(today)}.',
   ];
   void section(String heading, Iterable<String> items) {
     final list = items.toList();

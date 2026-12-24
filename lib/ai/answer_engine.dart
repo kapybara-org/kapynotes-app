@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import '../core/network.dart';
 import 'kapy_actions.dart';
+import 'model_day.dart';
 import 'kapy_ai.dart';
 import 'note_actions.dart';
 import 'retrieval.dart';
@@ -262,7 +263,7 @@ String answerInstructions(
     'that the notes do not say. '
     '${pictures ? '$_picturesRule ' : ''}'
     '${memories ? '$_memoriesRule ' : ''}'
-    'Today is ${_day(today)}.';
+    'Today is ${modelDay(today)}.';
 
 /// What [request]'s model is told: [answerInstructions], or for a question
 /// that asks for a change [actInstructions], each with [pictures] said when

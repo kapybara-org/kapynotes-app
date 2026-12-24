@@ -27,6 +27,17 @@ void main() {
       ) ??
       '';
 
+  test("the facts say today's weekday with its date", () {
+    final text = kapyFacts(
+      topics: const {KapyFactTopic.counts},
+      question: 'How many notes?',
+      library: f.library,
+      today: DateTime(2026, 12, 25),
+      streak: 0,
+    )!;
+    expect(text, contains('Today is Friday 25 December 2026.'));
+  });
+
   test('a question picks only what it asks about', () {
     expect(kapyFactTopics('What did I write about Kyoto?'), isEmpty);
     expect(

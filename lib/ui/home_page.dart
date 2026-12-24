@@ -5168,7 +5168,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     final earlierId = days == null
         ? null
         : earlierNoteWithSamePeople(event, days, widget.notes.byId);
+    final ownId = _meetingNoteOf(event);
     final agenda = _calendarAgenda();
+    final own = ownId == null ? null : agenda.note(ownId);
     final earlier = earlierId == null ? null : agenda.note(earlierId);
     final open = earlier == null
         ? const <AgendaTask>[]
@@ -5179,6 +5181,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         now: now,
         region: CalendarRegion.of(context),
         place: eventPlace(event),
+        own: own?.note.title,
         earlier: earlier == null
             ? null
             : (title: earlier.note.title, day: earlier.day),
@@ -5193,9 +5196,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             ),
         ],
       ),
-      noteIds: [?earlier?.note.id],
+      noteIds: [?own?.note.id, ?earlier?.note.id],
       links: [
         KapyLink(KapyLinkKind.meeting, event.key, event.title.trim()),
+        if (own != null)
+          KapyLink(KapyLinkKind.note, own.note.id, own.note.title),
         if (earlier != null)
           KapyLink(KapyLinkKind.note, earlier.note.id, earlier.note.title),
         for (final task in open)
