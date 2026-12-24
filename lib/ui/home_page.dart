@@ -537,6 +537,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   bool _hiddenAuthBusy = false;
   int _hiddenSystemUiDepth = 0;
   bool _voiceActionBusy = false;
+
+  /// The note [_startVoiceRecording] made because none was open, and the tab
+  /// in front it was made from, while its recording may still end with
+  /// nothing in it.
+  _MadeToRecordInto? _madeToRecordInto;
   int _selectionRequest = 0;
 
   /// The note on screen when the arrows began walking the list, which ⌘↵
@@ -1581,17 +1586,26 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   }
 
   /// Starts recording into the selected note, or stops one already running.
+  /// With no note open, as on a folder's tab, it records into a new note
+  /// made where New note puts one, which goes again if nothing reaches it.
   ///
   /// The single place every entry point lands: the widget's Dictate tap, the
   /// toolbar mic, the footer button, the shortcut and the context menu.
   Future<void> _startVoiceRecording({String? noteId}) async {
     if (_voiceActionBusy) return;
     final recording = widget.recording;
+    if (recording == null) return;
     final id = noteId ?? _selectedId;
-    if (recording == null || id == null) return;
-
     final stopping = recording.isRecording;
-    if (!stopping && !_canWriteNote(widget.notes.byId(id))) return;
+    if (id == null) {
+      if (stopping) return;
+      if (!(_noteLimit?.canCreate ?? true)) {
+        unawaited(_explainNoteLimit(creating: true));
+        return;
+      }
+    } else if (!stopping && !_canWriteNote(widget.notes.byId(id))) {
+      return;
+    }
     // A drawing has nowhere to show a recording, or play it, or let it go:
     // one delivered into it would only become part of its title.
     if (!stopping && (widget.notes.byId(id)?.isDrawing ?? false)) {
@@ -1607,11 +1621,18 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       context,
       stopping ? 'Saving voice note…' : 'Starting recording…',
     );
+    _MadeToRecordInto? made;
     try {
       if (stopping) {
+        final madeEarlier = _madeToRecordInto;
+        _madeToRecordInto = null;
+        final into = recording.session?.noteId;
         final silent = await recording.finishRecordingAndFlush(
           discardSilent: true,
         );
+        if (silent && madeEarlier != null && madeEarlier.noteId == into) {
+          _dropMade(madeEarlier);
+        }
         if (!mounted) {
           progress.dismiss();
         } else if (silent) {
@@ -1629,7 +1650,15 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         }
         return;
       }
-      final started = await recording.start(noteId: id);
+      if (id == null) {
+        if (mounted) made = _newNoteToRecordInto();
+        if (made == null) {
+          progress.dismiss();
+          return;
+        }
+        _madeToRecordInto = made;
+      }
+      final started = await recording.start(noteId: id ?? made!.noteId);
       if (!mounted) {
         progress.dismiss();
         return;
@@ -1659,8 +1688,32 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         progress.dismiss();
       }
     } finally {
+      if (made != null && recording.session?.noteId != made.noteId) {
+        if (_madeToRecordInto == made) _madeToRecordInto = null;
+        _dropMade(made);
+      }
       if (mounted) setState(() => _voiceActionBusy = false);
     }
+  }
+
+  /// A new note to record into, made where New note makes one, or null when
+  /// none could be.
+  _MadeToRecordInto? _newNoteToRecordInto() {
+    final from = _ownPage || _touchLayout ? null : _workspace.frontTab?.id;
+    String? made;
+    _createNoteNow(onMade: (id) => made = id);
+    final noteId = made;
+    if (noteId == null) return null;
+    return (noteId: noteId, tabId: from == null ? null : '$from');
+  }
+
+  /// Deletes [made] again while it holds nothing, and puts the tab it was
+  /// made from back in front.
+  void _dropMade(_MadeToRecordInto made) {
+    if (!_isUnwrittenNote(made.noteId)) return;
+    widget.notes.deleteAll([made.noteId]);
+    final tabId = made.tabId;
+    if (mounted && tabId != null) _activateTab(tabId);
   }
 
   /// Delivers a finished recording into the note it was started in.
@@ -4231,7 +4284,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     account.recoveryNudgeShown();
     Toast.show(
       context,
-      'Add a recovery key, so a forgotten passphrase never locks you out.',
+      'Save a recovery key, so a forgotten passphrase never locks you out.',
       action: 'Set up',
       onAction: () =>
           showKeyChangeDialog(context, account, KeyProofAction.recoveryKey),
@@ -10243,3 +10296,6 @@ class _HomeKapyHost implements KapyHost {
     ];
   }
 }
+
+/// A note made to record into, and the tab in front it was made from.
+typedef _MadeToRecordInto = ({String noteId, String? tabId});

@@ -233,6 +233,38 @@ bool isAssignableName(String name, String operator) {
   return !calcKeywords.contains(word) && !functionNames.contains(word);
 }
 
+/// Whether [tokens] write a name with a number in it at [at], as `RS-232`,
+/// `F-16` and `B-52` do: a unit's word, a dash and a number, written tight
+/// together. A unit's word standing alone is one of the unit, so read as a
+/// sum the name would be one rupee less 232. A word the note defined is the
+/// note's own value. A unit written after a number is that number's,
+/// `5km-2` and `5 km-2` alike, unless a word follows its number, as in
+/// `2 RS-232 cables`.
+bool writesNumberedName(
+  List<Token> tokens,
+  int at,
+  UnitRegistry registry,
+  bool Function(String name) isBound,
+) {
+  if (at < 0 || at + 2 >= tokens.length) return false;
+  final (word, dash, number) = (tokens[at], tokens[at + 1], tokens[at + 2]);
+  if (word.type != TokenType.identifier ||
+      dash.type != TokenType.operator ||
+      !const ['-', '−'].contains(dash.text) ||
+      number.type != TokenType.number ||
+      word.end != dash.start ||
+      dash.end != number.start ||
+      isBound(word.text) ||
+      !registry.isUnit(word.text)) {
+    return false;
+  }
+  final before = at > 0 ? tokens[at - 1] : null;
+  if (before == null || before.type != TokenType.number) return true;
+  if (before.end == word.start) return false;
+  final next = at + 3 < tokens.length ? tokens[at + 3] : null;
+  return next != null && next.type == TokenType.identifier;
+}
+
 /// The articles, which stay articles in `3 times a day` and `as a % of` even
 /// once a note has made `a` a variable.
 const Set<String> _articles = {'a', 'an'};
@@ -602,7 +634,8 @@ class Parser {
   /// aliases share one registry entry. A keyword after the first word ends
   /// the name, so `m in km` is metres to convert, not `min`. `square`/`sq`
   /// and `cubic`/`cu` are grammatical prefixes rather than hundreds of
-  /// duplicated unit records.
+  /// duplicated unit records, and the `in` right after one is inches, as in
+  /// `5 sq in`.
   ({UnitDef def, int tokens, int exponent})? _writtenUnitAt(
     int offset, {
     bool allowIn = false,
@@ -633,9 +666,8 @@ class Parser {
     final unitFirst = _peek(unitOffset);
     if (unitFirst.type != TokenType.identifier) return null;
     final unitWord = unitFirst.text.toLowerCase();
-    if (calcKeywords.contains(unitWord) && !(allowIn && unitWord == 'in')) {
-      return null;
-    }
+    final inches = unitWord == 'in' && (allowIn || prefixTokens > 0);
+    if (calcKeywords.contains(unitWord) && !inches) return null;
     if (_isBound(unitFirst.text)) return null;
 
     var available = 0;
@@ -939,6 +971,10 @@ class Parser {
     }
     // An identifier immediately followed by "(" is a call, never a unit.
     if (_peek().type == TokenType.lparen) return null;
+    if (writesNumberedName(_tokens, _index, _registry, _isBound) &&
+        !_subtractsSameKind()) {
+      return null;
+    }
 
     final save = _index;
     final unit = _parseUnitSpec(allowIn: isInch);
@@ -947,6 +983,18 @@ class Parser {
       return null;
     }
     return unit;
+  }
+
+  /// Whether the unit's word at the cursor, with a dash and a number tight
+  /// after it, takes away an amount of its own kind, as `10 km-2 km` does,
+  /// rather than naming something, as `2 RS-232 cables` does.
+  bool _subtractsSameKind() {
+    final dimension = _registry.lookup(_current.text)?.dimension;
+    final after = _writtenUnitAt(3);
+    return dimension != null &&
+        after != null &&
+        after.exponent == 1 &&
+        after.def.dimension == dimension;
   }
 
   static Dimension? _nodeDimension(Node node) => switch (node) {
@@ -1016,6 +1064,9 @@ class Parser {
         }
         _advance();
         return CallNode(word, args);
+      }
+      if (writesNumberedName(_tokens, _index, _registry, _isBound)) {
+        throw CalcError('"${token.text}" names something');
       }
       _advance();
       return IdentifierNode(token.text);

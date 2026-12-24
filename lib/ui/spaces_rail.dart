@@ -577,7 +577,7 @@ Future<void> showStreakCard(BuildContext context, WritingStreak streak) {
     barrierLabel: 'Close the streak',
     pageBuilder: (context, _, _) => CustomSingleChildLayout(
       delegate: _BesideAnchor(anchor),
-      child: StreakCard(streak: streak, today: DateTime.now()),
+      child: StreakCard(streak: streak),
     ),
   );
 }
@@ -612,12 +612,12 @@ class _BesideAnchor extends SingleChildLayoutDelegate {
 }
 
 /// The streak in plain words, and the last 7 days, those written on filled
-/// and today ringed.
+/// and today ringed. The days are named from the day [streak] was counted
+/// on, so a card opened across midnight names the days it fills.
 class StreakCard extends StatelessWidget {
-  const StreakCard({super.key, required this.streak, required this.today});
+  const StreakCard({super.key, required this.streak});
 
   final WritingStreak streak;
-  final DateTime today;
 
   /// The headline: "5 days in a row".
   static String headline(WritingStreak streak) =>
@@ -636,9 +636,9 @@ class StreakCard extends StatelessWidget {
     final palette = context.palette;
     final flame = Theme.of(context).colorScheme.error;
     final week = streak.lastSeven;
+    final today = streak.today ?? WritingStreak.dayOf(DateTime.now());
     final days = [
-      for (var back = 6; back >= 0; back--)
-        DateTime(today.year, today.month, today.day - back),
+      for (var back = 6; back >= 0; back--) WritingStreak.dateOf(today - back),
     ];
     final wrote = [
       for (final (index, day) in days.indexed)

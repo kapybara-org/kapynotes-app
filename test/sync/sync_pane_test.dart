@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image_picker_platform_interface/image_picker_platform_interface.dart';
@@ -19,6 +21,7 @@ import 'package:kapy_notes/sync/doc_store.dart';
 import 'package:kapy_notes/sync/key_bundle.dart';
 import 'package:kapy_notes/sync/key_store.dart';
 import 'package:kapy_notes/sync/sync_api.dart';
+import 'package:kapy_notes/sync/spaces.dart' show Space;
 import 'package:kapy_notes/sync/sync_state.dart';
 import 'package:kapy_notes/ui/account/password_row.dart';
 import 'package:kapy_notes/ui/account/recovery_key_dialog.dart';
@@ -51,6 +54,7 @@ class MemoryStore extends LocalStore {
 
 ({Account account, NotesStore notes, FakeServer server}) build({
   FakeAuth? auth,
+  SyncApi Function(FakeServer server)? api,
 }) {
   final server = FakeServer();
   final store = MemoryStore();
@@ -59,7 +63,7 @@ class MemoryStore extends LocalStore {
   return (
     account: Account(
       auth: auth ?? FakeAuth(),
-      syncApi: (_) => FakeApi(server),
+      syncApi: (_) => api?.call(server) ?? FakeApi(server),
       keys: KeyStore(InMemorySecureStore()),
       notes: notes,
       state: state,
@@ -75,6 +79,21 @@ class MemoryStore extends LocalStore {
     notes: notes,
     server: server,
   );
+}
+
+/// A server whose space list waits at [gate] while it is set, as every sync
+/// pass's first request does on a real network: long enough for the app to
+/// draw frames.
+class _SlowSync extends FakeApi {
+  _SlowSync(super.server);
+
+  Completer<void>? gate;
+
+  @override
+  Future<List<Space>> fetchSpaces() async {
+    await gate?.future;
+    return super.fetchSpaces();
+  }
 }
 
 /// The pane, and once the account is ready, the rows Settings keeps one
@@ -111,7 +130,9 @@ Future<Account> signedIn(WidgetTester tester, FakeAuth auth) async {
     await app.notes.load();
     await app.account.restore();
     await app.account.signIn(email: 'someone@example.com', password: 'x');
-    await app.account.createPassphrase('a good passphrase');
+    app.account.firstRecoveryKeySaved(
+      (await app.account.createPassphrase('a good passphrase'))!,
+    );
   });
   return app.account;
 }
@@ -667,8 +688,58 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Save your recovery key'), findsNothing);
+    // The pane hears the dialog close on the real clock it started on.
+    await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+    expect(app.account.recoveryKeyUnsaved, isFalse);
     app.account.dispose();
   }, timeout: const Timeout(Duration(minutes: 2)));
+
+  testWidgets(
+    'the recovery key still comes up when frames are drawn during the first sync',
+    (tester) async {
+      final gate = Completer<void>();
+      _SlowSync? api;
+      final app = build(api: (server) => api ??= _SlowSync(server));
+      await tester.runAsync(() async {
+        await app.notes.load();
+        await app.account.restore();
+        await app.account.signIn(email: 'a@b.co', password: 'x');
+      });
+      api!.gate = gate;
+      await tester.pumpWidget(harness(app.account));
+      await tester.pumpAndSettle();
+
+      await tester.runAsync(() async {
+        await tester.tap(
+          find.byKey(const ValueKey('confirm-passphrase-saved')),
+        );
+        for (var i = 0; i < 100; i++) {
+          if (app.account.state == AccountState.ready) break;
+          await Future<void>.delayed(const Duration(milliseconds: 50));
+        }
+      });
+      expect(app.account.state, AccountState.ready);
+      // The first sync is still going, and the app draws what it has.
+      await tester.pump();
+      expect(find.byKey(const ValueKey('passphrase-setup')), findsNothing);
+      expect(app.account.recoveryKeyUnsaved, isTrue);
+
+      gate.complete();
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 200)),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Save your recovery key'), findsOneWidget);
+      await tester.tap(find.text("I've saved my recovery key"));
+      await tester.pumpAndSettle();
+      expect(find.text('Save your recovery key'), findsNothing);
+      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+      expect(app.account.recoveryKeyUnsaved, isFalse);
+      app.account.dispose();
+    },
+    timeout: const Timeout(Duration(minutes: 2)),
+  );
 
   testWidgets('a locked device offers both ways back in', (tester) async {
     final first = build();
@@ -679,7 +750,9 @@ void main() {
       await first.notes.load();
       await first.account.restore();
       await first.account.signIn(email: 'a@b.co', password: 'x');
-      await first.account.createPassphrase('a good passphrase');
+      first.account.firstRecoveryKeySaved(
+        (await first.account.createPassphrase('a good passphrase'))!,
+      );
       first.account.dispose();
 
       // A second device against the same server: bundle published, key absent.
@@ -741,7 +814,9 @@ void main() {
       await app.notes.load();
       await app.account.restore();
       await app.account.signIn(email: 'a@b.co', password: 'x');
-      await app.account.createPassphrase('a good passphrase');
+      app.account.firstRecoveryKeySaved(
+        (await app.account.createPassphrase('a good passphrase'))!,
+      );
     });
     await tester.pumpWidget(harness(app.account));
     await tester.pumpAndSettle();
@@ -791,7 +866,9 @@ void main() {
         await app.notes.load();
         await app.account.restore();
         await app.account.signIn(email: 'a@b.co', password: 'x');
-        await app.account.createPassphrase('a good passphrase');
+        app.account.firstRecoveryKeySaved(
+          (await app.account.createPassphrase('a good passphrase'))!,
+        );
       });
       final now = DateTime.now();
       app.server.deviceLists[app.account.user!.id] = [
@@ -1015,7 +1092,9 @@ void main() {
       await app.notes.load();
       await app.account.restore();
       await app.account.signIn(email: 'a@b.co', password: 'x');
-      await app.account.createPassphrase('a good passphrase');
+      app.account.firstRecoveryKeySaved(
+        (await app.account.createPassphrase('a good passphrase'))!,
+      );
       auth.sessionValid = false;
       app.server.failNext = const SyncAuthException('session rejected');
       await app.account.sync!.syncNow();
@@ -1037,7 +1116,9 @@ void main() {
       await app.notes.load();
       await app.account.restore();
       await app.account.signIn(email: 'a@b.co', password: 'x');
-      await app.account.createPassphrase('a good passphrase');
+      app.account.firstRecoveryKeySaved(
+        (await app.account.createPassphrase('a good passphrase'))!,
+      );
       app.notes.create(body: 'Mine');
       auth
         ..sessionValid = false
@@ -1172,7 +1253,9 @@ void main() {
           await app.notes.load();
           await app.account.restore();
           await app.account.signIn(email: 'someone@example.com', password: 'x');
-          await app.account.createPassphrase('a good passphrase');
+          app.account.firstRecoveryKeySaved(
+            (await app.account.createPassphrase('a good passphrase'))!,
+          );
         });
         await tester.pumpWidget(harness(app.account));
         await tester.pumpAndSettle();

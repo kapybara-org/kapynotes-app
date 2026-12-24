@@ -196,6 +196,9 @@ dependencies:
   # passes the CommonMark and GFM spec suites, and it is pure Dart, so it runs
   # the same on every platform and inside a widget test.
   dart_markdown: ^3.1.7
+  # Where each piece of a long line sits, worked out from an index of its
+  # line breaks. Already in the build through dart_markdown.
+  source_span: ^1.10.2
   # Drawing a note's `$…$` and `$$…$$` as the formulas they write. Pure Dart
   # and Flutter's own text engine, with KaTeX's fonts bundled (about 660 KB),
   # so it lays a formula out offline, the same on every platform and inside a

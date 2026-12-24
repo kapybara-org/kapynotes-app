@@ -8,7 +8,7 @@ import 'package:qr/qr.dart';
 
 import '../../core/screen_capture.dart';
 import '../../core/theme.dart';
-import '../../sync/link_api.dart' show cleanLinkName;
+import '../../sync/link_api.dart' show shownDeviceText;
 import '../../sync/link_flow.dart';
 import '../app_logo.dart';
 import '../checklist_pie.dart';
@@ -21,16 +21,9 @@ String linkPeerName(LinkPeer? peer) => _named(peer) ?? 'your other device';
 /// Capitalised for the start of a title.
 String linkPeerTitle(LinkPeer? peer) => _named(peer) ?? 'Your other device';
 
-String? _named(LinkPeer? peer) => switch (_isolated(peer?.name ?? '')) {
+String? _named(LinkPeer? peer) => switch (shownDeviceText(peer?.name ?? '')) {
   '' => null,
   final name => name,
-};
-
-/// Text another device chose, cleaned and set in a first-strong isolate so
-/// it reads in its own direction without moving the words around it.
-String _isolated(String text) => switch (cleanLinkName(text)) {
-  '' => '',
-  final clean => '\u2068$clean\u2069',
 };
 
 /// The prompt's question. It names the device by the code the person just
@@ -46,7 +39,7 @@ String linkPromptTitle(LinkVia? via) => switch (via) {
 String? linkPromptSays(LinkPeer? peer) {
   final name = _named(peer);
   if (name == null) return null;
-  final platform = _isolated(peer!.platform);
+  final platform = shownDeviceText(peer!.platform);
   return platform.isEmpty ? 'Says it’s $name' : 'Says it’s $name · $platform';
 }
 

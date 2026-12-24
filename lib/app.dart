@@ -511,6 +511,7 @@ class _KapyNotesAppState extends State<KapyNotesApp>
         _recording.finishRecordingAndFlush;
     _recording.onFlush = _flushAfterHydration;
     _voicePrefs = VoicePrefs(widget.store);
+    widget.notes.cleanCopies.onSweep = _voicePrefs!.keepNoiseOff;
     // Only where the OS has its own engines. Nothing behind it is created
     // until live translation is turned on in Settings.
     if (PlatformLiveTranslation.isPossibleHere) {
@@ -1060,6 +1061,7 @@ class _KapyNotesAppState extends State<KapyNotesApp>
     _trashCheckTimer?.cancel();
     _transcriptions?.dispose();
     _cloudAccess?.dispose();
+    widget.notes.cleanCopies.onSweep = null;
     _voicePrefs?.dispose();
     // Not the injected one: whoever passed it in owns it.
     _recaps?.dispose();

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:kapy_notes/app.dart';
+import 'package:kapy_notes/audio/voice_recording_controller.dart';
 import 'package:kapy_notes/billing/note_limit.dart';
 import 'package:kapy_notes/billing/plan_terms.dart';
 import 'package:kapy_notes/core/platform.dart';
@@ -28,6 +29,8 @@ import 'package:kapy_notes/import/import_model.dart';
 
 import '../app_test.dart' show pickDay;
 import 'billing_fakes.dart';
+import '../app_test.dart' show pressShortcut;
+import '../audio/voice_recording_controller_test.dart' show FakeVoiceRecorder;
 import '../sync/fake_server.dart';
 import '../kapy_icon_finder.dart';
 
@@ -68,6 +71,7 @@ void main() {
     WidgetTester tester, {
     Size size = const Size(1100, 760),
     NoteDayStore? days,
+    VoiceRecordingController? recording,
   }) async {
     AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
     addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
@@ -128,6 +132,7 @@ void main() {
         shortcuts: ShortcutPrefs(store)..load(),
         account: account,
         days: days,
+        recording: recording,
       ),
     );
     await tester.pumpAndSettle();
@@ -227,6 +232,39 @@ void main() {
       find.textContaining('delete a note you no longer need'),
       findsOneWidget,
     );
+    await tester.tap(find.text('OK'));
+    await tester.pumpAndSettle();
+  }, variant: onMac);
+
+  testWidgets('Record a voice note with no note open says what New note '
+      'says over the limit, and records nothing (KAP-941)', (tester) async {
+    // No microphone either: the limit is said before the microphone is
+    // looked for, so it is the limit that is said.
+    final recorder = FakeVoiceRecorder(writesFile: false, microphone: false);
+    final recording = VoiceRecordingController(recorder: recorder);
+    addTearDown(recording.dispose);
+    await pumpOverTheLimit(tester, recording: recording);
+    for (var tab = 0; tab < 10; tab++) {
+      if (find.byType(NoteEditor).evaluate().isEmpty) break;
+      await pressShortcut(
+        tester,
+        ShortcutPrefs.defaultFor(ShortcutAction.closeTab)!,
+      );
+    }
+    expect(find.byType(NoteEditor), findsNothing, reason: 'no note is open');
+    final before = notes.allNotes.length;
+
+    await pressShortcut(
+      tester,
+      ShortcutPrefs.defaultFor(ShortcutAction.recordVoiceNote)!,
+    );
+
+    expect(find.text('Free keeps up to five notes'), findsOneWidget);
+    expect(find.text('No microphone found'), findsNothing);
+    expect(notes.allNotes, hasLength(before));
+    expect(recorder.startedAt, isNull, reason: 'nothing may record');
+    expect(recording.isRecording, isFalse);
+    expect(find.text('Starting recording…'), findsNothing);
     await tester.tap(find.text('OK'));
     await tester.pumpAndSettle();
   }, variant: onMac);

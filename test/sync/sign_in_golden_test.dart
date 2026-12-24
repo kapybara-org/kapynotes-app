@@ -53,7 +53,9 @@ void main() {
       await account.restore();
       if (ready) {
         await account.signIn(email: 'someone@example.com', password: 'x');
-        await account.createPassphrase('a good passphrase');
+        account.firstRecoveryKeySaved(
+          (await account.createPassphrase('a good passphrase'))!,
+        );
       }
     });
     return account;
