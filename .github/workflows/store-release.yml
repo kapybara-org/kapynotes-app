@@ -19,7 +19,9 @@
 # "Submission deferred" warning and summary, and the build stays uploaded. Once
 # the earlier version is released, run this workflow again with stores ios and
 # ios_submit_only, which skips the build and upload (a build number can be
-# uploaded only once) and prepares and submits the build already there.
+# uploaded only once) and prepares and submits the build already there. That
+# needs no Mac, only packaging/asc_submit.py, so it runs on Linux and doesn't
+# wait for a macOS runner.
 #
 # With ios_hold_submit, the iOS job prepares the version (build attached,
 # What's New set, no phased release) and stops before review, leaving it in
@@ -274,11 +276,13 @@ jobs:
     needs: verify
     if: inputs.stores != 'android'
     environment: store-release
-    # The macos-* images stop at Xcode 26; this one carries Xcode 27.
-    runs-on: xcode-27
+    # Building and uploading need a Mac: the macos-* images stop at Xcode 26,
+    # and xcode-27 carries Xcode 27. ios_submit_only skips every build step and
+    # only talks to App Store Connect through asc_submit.py, so it runs on Linux.
+    runs-on: ${{ inputs.ios_submit_only && 'ubuntu-26.04' || 'xcode-27' }}
     timeout-minutes: 150
     env:
-      KEY_DIR: /Users/runner/.appstoreconnect/private_keys
+      KEY_DIR: ${{ inputs.ios_submit_only && '/home/runner/.appstoreconnect/private_keys' || '/Users/runner/.appstoreconnect/private_keys' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
