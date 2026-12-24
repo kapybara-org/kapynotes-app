@@ -762,6 +762,15 @@ void main() {
       }),
     );
 
+    testWidgets('a Mac build with no account to connect points nowhere '
+        'below', (tester) async {
+      _follow();
+      final source = make();
+      await _open(tester, source);
+      expect(source.providers, isEmpty);
+      expect(find.textContaining('Windows and Linux connect'), findsNothing);
+    }, variant: _on(TargetPlatform.macOS));
+
     testWidgets('a test build offers Google Calendar too, and connects it', (
       tester,
     ) async {
