@@ -21728,6 +21728,69 @@ void main() {
     });
   }
 
+  // KAP-469: on the narrowest phone at twice the text size, the search well
+  // on Notes, Folders, Drawings and Tasks says its whole placeholder.
+  for (final platform in [TargetPlatform.iOS, TargetPlatform.android]) {
+    testWidgets('on ${platform.name}, on a 320 pt phone at 2× text, every '
+        'search well shows its whole placeholder', (tester) async {
+      AppPlatform.debugTargetPlatformOverride = platform;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      tester.platformDispatcher.textScaleFactorTestValue = 2.0;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await notes.load();
+      notes.create(body: 'Trip\n- [ ] Book the train');
+      final folders = FolderStore(store);
+      await folders.load();
+      folders.create('Work');
+      await pumpApp(
+        tester,
+        size: const Size(320, 568),
+        folders: folders,
+        tasks: TaskLibrary(
+          notes: notes,
+          store: store,
+          storage: MemoryDocStorage(),
+        ),
+      );
+      await showNotesList(tester);
+
+      void expectWhole(String page) {
+        final box = find.byKey(const ValueKey('sidebar-search-box'));
+        expect(box, findsOneWidget, reason: page);
+        final words = find.descendant(of: box, matching: find.byType(Text));
+        final paragraph = tester.renderObject<RenderParagraph>(words.first);
+        final text = paragraph.text.toPlainText();
+        expect(text, isNotEmpty, reason: page);
+        expect(paragraph.didExceedMaxLines, isFalse, reason: '$page: $text');
+        expect(
+          paragraph.getMaxIntrinsicWidth(double.infinity),
+          lessThanOrEqualTo(paragraph.size.width + 0.5),
+          reason: '$page: $text',
+        );
+        final rect = tester.getRect(words.first);
+        expect(
+          tester.getRect(box).inflate(0.5).contains(rect.bottomRight),
+          isTrue,
+          reason: '$page: $text',
+        );
+      }
+
+      expectWhole('Notes');
+      await tester.tap(find.byKey(const ValueKey('home-title-folders')));
+      await tester.pumpAndSettle();
+      expectWhole('Folders');
+      await tester.tap(find.byKey(const ValueKey('folders-drawings-tile')));
+      await tester.pumpAndSettle();
+      expectWhole('Drawings');
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('bar-tasks')));
+      await tester.pumpAndSettle();
+      expectWhole('Tasks');
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   for (final platform in [TargetPlatform.iOS, TargetPlatform.android]) {
     testWidgets(
       'on ${platform.name}, on a 320 pt phone, a copied result that takes '
