@@ -95,4 +95,37 @@ void main() {
     expect(await receiver.answer, isNull);
     expect(receiver.timedOut, isFalse);
   });
+
+  test('localhost, as Microsoft names this computer, is answered too, and '
+      'then it closes', () async {
+    final receiver = await LoopbackReceiver.start(state: 's');
+    final answer = Uri.parse(
+      receiver.redirectUri,
+    ).replace(path: '/', queryParameters: {'code': 'c', 'state': 's'});
+    expect(await _get(answer, host: 'localhost'), HttpStatus.ok);
+    expect(await receiver.answer, {'code': 'c', 'state': 's'});
+    await expectLater(_get(answer), throwsA(isA<SocketException>()));
+  });
+
+  test('it listens on the loopback address alone', () async {
+    final receiver = await LoopbackReceiver.start(state: 's');
+    addTearDown(receiver.close);
+    final outside = [
+      for (final interface in await NetworkInterface.list(
+        type: InternetAddressType.IPv4,
+      ))
+        for (final address in interface.addresses)
+          if (!address.isLoopback) address,
+    ];
+    for (final address in outside) {
+      await expectLater(
+        Socket.connect(
+          address,
+          receiver.port,
+          timeout: const Duration(seconds: 2),
+        ),
+        throwsA(isA<SocketException>()),
+      );
+    }
+  });
 }

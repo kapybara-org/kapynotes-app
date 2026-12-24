@@ -21,7 +21,6 @@ import UserNotifications
   private var storeUpdateChannel: FlutterMethodChannel?
   private var permissionsChannel: FlutterMethodChannel?
   private var appleCalendar: AppleCalendar?
-  private var calendarSignInChannel: FlutterMethodChannel?
   private var screenCaptureChannel: FlutterMethodChannel?
   private var webAuthSessionChannel: FlutterMethodChannel?
   private var appleSignInChannel: FlutterMethodChannel?
@@ -85,9 +84,6 @@ import UserNotifications
       with: engineBridge.applicationRegistrar.messenger()
     )
     appleCalendar = AppleCalendar.register(
-      with: engineBridge.applicationRegistrar.messenger()
-    )
-    calendarSignInChannel = CalendarSignIn.register(
       with: engineBridge.applicationRegistrar.messenger()
     )
     screenCaptureChannel = ScreenCapture.register(

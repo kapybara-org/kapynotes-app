@@ -11,7 +11,6 @@
 		A1B2C0D000000000000000C2 /* QuickCapture.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C0D000000000000000C1 /* QuickCapture.swift */; };
 		C1A0B0010000000000000002 /* RichClipboard.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1A0B0010000000000000001 /* RichClipboard.swift */; };
 		C1A0CA1E0000000000000002 /* AppleCalendar.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1A0CA1E0000000000000001 /* AppleCalendar.swift */; };
-		C1A0CA1E0000000000000004 /* CalendarSignIn.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1A0CA1E0000000000000003 /* CalendarSignIn.swift */; };
 		C1A0516E0000000000000002 /* WebAuthSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1A0516E0000000000000001 /* WebAuthSession.swift */; };
 		C1A0516E0000000000000004 /* AppleSignIn.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1A0516E0000000000000003 /* AppleSignIn.swift */; };
 		C1A0B00B0000000000000002 /* SystemRegion.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1A0B00B0000000000000001 /* SystemRegion.swift */; };
@@ -115,7 +114,6 @@
 		A1B2C0D000000000000000C1 /* QuickCapture.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuickCapture.swift; sourceTree = "<group>"; };
 		C1A0B0010000000000000001 /* RichClipboard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RichClipboard.swift; sourceTree = "<group>"; };
 		C1A0CA1E0000000000000001 /* AppleCalendar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppleCalendar.swift; sourceTree = "<group>"; };
-		C1A0CA1E0000000000000003 /* CalendarSignIn.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CalendarSignIn.swift; sourceTree = "<group>"; };
 		C1A0516E0000000000000001 /* WebAuthSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebAuthSession.swift; sourceTree = "<group>"; };
 		C1A0516E0000000000000003 /* AppleSignIn.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppleSignIn.swift; sourceTree = "<group>"; };
 		C1A0516E0000000000000005 /* Runner.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Runner.entitlements; sourceTree = "<group>"; };
@@ -222,7 +220,6 @@
 				D3C0A0B00000000000000006 /* RecordingActivity.swift */,
 				C1A0B0010000000000000001 /* RichClipboard.swift */,
 				C1A0CA1E0000000000000001 /* AppleCalendar.swift */,
-				C1A0CA1E0000000000000003 /* CalendarSignIn.swift */,
 				C1A0516E0000000000000001 /* WebAuthSession.swift */,
 				C1A0516E0000000000000003 /* AppleSignIn.swift */,
 				C1A0516E0000000000000005 /* Runner.entitlements */,
@@ -470,7 +467,6 @@
 				A1B2C0D000000000000000C2 /* QuickCapture.swift in Sources */,
 				C1A0B0010000000000000002 /* RichClipboard.swift in Sources */,
 				C1A0CA1E0000000000000002 /* AppleCalendar.swift in Sources */,
-				C1A0CA1E0000000000000004 /* CalendarSignIn.swift in Sources */,
 				C1A0516E0000000000000002 /* WebAuthSession.swift in Sources */,
 				C1A0516E0000000000000004 /* AppleSignIn.swift in Sources */,
 				C1A0B00B0000000000000002 /* SystemRegion.swift in Sources */,

@@ -1,13 +1,13 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:math';
 
-import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
-import 'package:url_launcher/url_launcher.dart';
 
+import '../core/oauth/browser.dart';
+import '../core/oauth/loopback_receiver.dart';
+import '../core/oauth/oauth_random.dart';
 import '../core/platform.dart';
 import 'calendar_model.dart';
 import 'calendar_redirects.dart';
@@ -164,39 +164,6 @@ class CalendarProvider {
   static bool _saidMissing = false;
 }
 
-/// A verifier and its S256 challenge, plus the state that ties a browser's
-/// answer to the request this app made (RFC 7636, RFC 6749 §10.12).
-class Pkce {
-  Pkce._(this.verifier, this.state);
-
-  factory Pkce.generate([Random? random]) {
-    final source = random ?? Random.secure();
-    return Pkce._(_randomText(source, 64), _randomText(source, 32));
-  }
-
-  @visibleForTesting
-  factory Pkce.fixed(String verifier, String state) => Pkce._(verifier, state);
-
-  final String verifier;
-  final String state;
-
-  String get challenge => challengeFor(verifier);
-
-  static String challengeFor(String verifier) => base64Url
-      .encode(sha256.convert(ascii.encode(verifier)).bytes)
-      .replaceAll('=', '');
-
-  static const String _unreserved =
-      'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~';
-
-  static String _randomText(Random random, int length) => String.fromCharCodes(
-    List.generate(
-      length,
-      (_) => _unreserved.codeUnitAt(random.nextInt(_unreserved.length)),
-    ),
-  );
-}
-
 /// What came back to the redirect: the loopback address on a computer, or
 /// the app's own address on a phone.
 sealed class RedirectAnswer {
@@ -254,130 +221,41 @@ typedef SignInRedirects =
       Duration timeout,
     );
 
-/// A computer's redirect: the system browser, answering to a [LoopbackReceiver].
+/// A computer's redirect: the system browser, answering to a
+/// [LoopbackReceiver] on 127.0.0.1. The redirect names this computer as the
+/// provider has it registered ([CalendarProvider.loopbackHost]); the browser
+/// reaches the listener either way.
 class LoopbackRedirect implements SignInRedirect {
-  LoopbackRedirect._(this._receiver, this._browser);
+  LoopbackRedirect._(this._receiver, this._host, this._state, this._browser);
 
   static SignInRedirects opener(BrowserLauncher browser) =>
       (provider, state, timeout) async => LoopbackRedirect._(
-        await LoopbackReceiver.start(
-          host: provider.loopbackHost,
-          state: state,
-          timeout: timeout,
-        ),
+        await LoopbackReceiver.start(state: state, timeout: timeout),
+        provider.loopbackHost,
+        state,
         browser,
       );
 
   final LoopbackReceiver _receiver;
+  final String _host;
+  final String _state;
   final BrowserLauncher _browser;
 
   @override
-  String get redirectUri => _receiver.redirectUri;
+  String get redirectUri => 'http://$_host:${_receiver.port}';
 
   @override
   Future<RedirectAnswer> answer(Uri authorize) async {
     if (!await _browser(authorize)) {
       throw const CalendarAuthException(CalendarAuthProblem.failed);
     }
-    return _receiver.answer;
+    final query = await _receiver.answer;
+    if (query == null) return const RedirectClosed();
+    return redirectAnswer(query, _state) ?? const RedirectClosed();
   }
 
   @override
   Future<void> close() => _receiver.close();
-}
-
-/// A one-shot listener on 127.0.0.1 for the browser's redirect.
-///
-/// Bound to the IPv4 loopback address alone, on a port the system picks.
-/// Only a GET to `/` from a loopback address, naming this computer and
-/// carrying the expected state, is taken as the answer; anything else is
-/// turned away and the wait goes on. It closes after the answer, the
-/// timeout, or [close].
-class LoopbackReceiver {
-  LoopbackReceiver._(this._server, this.host, this._state, Duration timeout)
-    : port = _server.port {
-    _timer = Timer(timeout, close);
-    _server.listen(_handle, onError: (_) {}, cancelOnError: false);
-  }
-
-  static Future<LoopbackReceiver> start({
-    required String host,
-    required String state,
-    Duration timeout = const Duration(minutes: 5),
-  }) async {
-    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
-    server.autoCompress = false;
-    server.serverHeader = null;
-    return LoopbackReceiver._(server, host, state, timeout);
-  }
-
-  final HttpServer _server;
-  final String host;
-  final String _state;
-  late final Timer _timer;
-  final Completer<RedirectAnswer> _answer = Completer();
-
-  final int port;
-
-  /// The redirect to hand the provider: no path, as both have it registered.
-  String get redirectUri => 'http://$host:$port';
-
-  Future<RedirectAnswer> get answer => _answer.future;
-
-  static const String _closePage =
-      '<!doctype html><html><head><meta charset="utf-8">'
-      '<title>Kapy Notes</title></head>'
-      '<body style="font-family:system-ui,sans-serif;margin:48px">'
-      '<p>You can close this tab and go back to Kapy Notes.</p>'
-      '</body></html>';
-
-  Future<void> _handle(HttpRequest request) async {
-    final response = request.response;
-    response.headers
-      ..set(HttpHeaders.cacheControlHeader, 'no-store')
-      ..set('Referrer-Policy', 'no-referrer')
-      ..set(HttpHeaders.connectionHeader, 'close');
-    final hostHeader = request.headers.host;
-    final fromHere = request.connectionInfo?.remoteAddress.isLoopback ?? false;
-    final namedHere =
-        hostHeader == host ||
-        hostHeader == InternetAddress.loopbackIPv4.address ||
-        hostHeader == 'localhost';
-    final query = request.uri.queryParameters;
-    final answers =
-        request.method == 'GET' &&
-        request.uri.path == '/' &&
-        fromHere &&
-        namedHere &&
-        !_answer.isCompleted &&
-        query['state'] == _state;
-    if (!answers) {
-      response.statusCode = request.uri.path == '/'
-          ? HttpStatus.badRequest
-          : HttpStatus.notFound;
-      await _finish(response);
-      return;
-    }
-    _answer.complete(redirectAnswer(query, _state)!);
-    response
-      ..statusCode = HttpStatus.ok
-      ..headers.contentType = ContentType.html
-      ..write(_closePage);
-    await _finish(response);
-    await close();
-  }
-
-  Future<void> _finish(HttpResponse response) async {
-    try {
-      await response.close();
-    } catch (_) {}
-  }
-
-  Future<void> close() async {
-    _timer.cancel();
-    if (!_answer.isCompleted) _answer.complete(const RedirectClosed());
-    await _server.close(force: true);
-  }
 }
 
 /// What a token endpoint gave back.
@@ -450,12 +328,6 @@ class CalendarAuthException implements Exception {
   }
 }
 
-/// Opens [uri] in the system browser, answering whether it opened.
-typedef BrowserLauncher = Future<bool> Function(Uri uri);
-
-Future<bool> _openInBrowser(Uri uri) =>
-    launchUrl(uri, mode: LaunchMode.externalApplication);
-
 /// Signs in to Google or Microsoft in the browser, and keeps the sign-in
 /// working: authorization code with PKCE, refreshes, and Google's revoke.
 /// The answer comes back to a loopback address on a computer, to iOS's own
@@ -464,7 +336,7 @@ Future<bool> _openInBrowser(Uri uri) =>
 class CalendarSignIn {
   CalendarSignIn({
     http.Client? client,
-    this.browser = _openInBrowser,
+    this.browser = openInSystemBrowser,
     SignInRedirects? redirects,
     this.timeout = const Duration(minutes: 5),
     DateTime Function()? now,
@@ -488,16 +360,19 @@ class CalendarSignIn {
   Future<void> cancel() async => _waiting?.close();
 
   /// Runs the whole sign-in for [provider], answering the account it
-  /// connected and its tokens.
+  /// connected and its tokens. [state] ties the browser's answer to this
+  /// request (RFC 6749 §10.12).
   Future<({CalendarAccount account, CalendarTokens tokens})> signIn(
     CalendarProvider provider, {
     Pkce? pkce,
+    String? state,
   }) async {
     final keys = pkce ?? Pkce.generate();
-    final redirect = await _redirects(provider, keys.state, timeout);
+    final tie = state ?? randomUrlSafe();
+    final redirect = await _redirects(provider, tie, timeout);
     _waiting = redirect;
     try {
-      final uri = authorizeUri(provider, keys, redirect.redirectUri);
+      final uri = authorizeUri(provider, keys, tie, redirect.redirectUri);
       final answer = await redirect.answer(uri);
       final code = switch (answer) {
         RedirectCode(:final code) => code,
@@ -544,6 +419,7 @@ class CalendarSignIn {
   static Uri authorizeUri(
     CalendarProvider provider,
     Pkce pkce,
+    String state,
     String redirectUri,
   ) => provider.authorizeUrl.replace(
     queryParameters: {
@@ -551,7 +427,7 @@ class CalendarSignIn {
       'response_type': 'code',
       'redirect_uri': redirectUri,
       'scope': provider.scopes.join(' '),
-      'state': pkce.state,
+      'state': state,
       'code_challenge': pkce.challenge,
       'code_challenge_method': 'S256',
       ...provider.extraParameters,
