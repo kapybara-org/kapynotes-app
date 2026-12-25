@@ -1311,6 +1311,34 @@ void main() {
       expect(hover(body, 5), '3 amounts\nCoffee 4, Lunch 12, Coffee 4');
     });
 
+    test('a total names what it added when it was read, and takes the '
+        "default currency only where all of that is still in the note's "
+        'total', () {
+      const set = 'rent = 1200\ntotal\nrent = 1300\ntotal';
+      expect(hover(set, 1), '1 amount\nrent 1,200');
+      expect(hover(set, 3), '1 amount\nrent 1,300');
+
+      const before = 'rent = 12\nrent = 15\ntotal\nRs20';
+      expect(text(before, 2, inr()), '15.00 INR');
+      expect(hover(before, 2, inr()), '1 amount · INR\nrent 15.00 INR');
+
+      const after = 'y = 3\nx = 5\ntotal\nx = 6\nRs20';
+      expect(text(after, 2, inr()), '8', reason: 'x = 5 left the total');
+      expect(text(after, 3, inr()), '6.00 INR');
+
+      const unread = 'Rs10\ntotal\npachpan thousand rupees\ntotal';
+      expect(
+        hover(unread, 1, inr()),
+        '1 amount · INR\nline 1 10.00 INR',
+        reason: 'the line it cannot read is below it',
+      );
+      expect(hover(unread, 3, inr()), contains('“pachpan thousand”'));
+
+      const mixed = '\$3\nCoffee: 4\ntotal\n5 km\ntotal';
+      expect(text(mixed, 4, inr()), endsWith(' INR'));
+      expect(hover(mixed, 4, inr()), contains("km doesn't add to INR"));
+    });
+
     test("Sanjay's note on 1.35.53 adds up to 22.89 INR, then 884.29 INR", () {
       const note =
           'Welcome to Kapy Notes\n\nThis note is also a calculator.\n\n'
