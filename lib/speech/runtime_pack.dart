@@ -4,6 +4,7 @@ import 'dart:ffi';
 import 'package:flutter/services.dart';
 
 import '../core/platform.dart';
+import '../sync/device_name.dart' show thisDeviceWord;
 
 /// The native code the local engines run on, where the app does not carry it.
 ///
@@ -104,6 +105,9 @@ class PlayRuntimePack implements RuntimePack {
   /// Android only. Everywhere else the runtimes are bundled or absent.
   static bool get isPossibleHere => AppPlatform.isAndroid;
 
+  /// What the runner's words call this device: "phone" or "tablet".
+  static Map<String, String> get _device => {'device': thisDeviceWord};
+
   final MethodChannel _channel;
   void Function(int received, int total)? _onProgress;
 
@@ -135,7 +139,7 @@ class PlayRuntimePack implements RuntimePack {
     }
     _onProgress = onProgress;
     try {
-      await _channel.invokeMethod<void>('install');
+      await _channel.invokeMethod<void>('install', _device);
     } on PlatformException catch (error) {
       throw RuntimePackException(
         error.message ?? 'The on-device engine could not be added.',
@@ -171,7 +175,7 @@ class PlayRuntimePack implements RuntimePack {
   Future<void> remove() async {
     if (!isPossibleHere) return;
     try {
-      await _channel.invokeMethod<void>('remove');
+      await _channel.invokeMethod<void>('remove', _device);
     } on PlatformException {
       // Play declined. The module stays until it decides otherwise; it is
       // Play's disk to manage and nothing of ours depends on it going.

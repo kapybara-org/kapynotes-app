@@ -114,7 +114,7 @@ class SyncPane extends StatelessWidget {
 
 /// "this Mac", "this PC", "this iPhone": the device a sentence is shown on.
 String get _thisDevice =>
-    'this ${AppPlatform.isWindows ? 'PC' : thisDeviceKind}';
+    'this ${AppPlatform.isWindows ? 'PC' : thisDeviceWord}';
 
 class _Busy extends StatelessWidget {
   const _Busy();
@@ -1387,7 +1387,7 @@ class _UnlockFormState extends State<_UnlockForm> {
     });
     final afterReset = widget.account.state == AccountState.keysChanged;
     final unlocked = afterReset
-        ? 'Unlocked. Adding this $thisDeviceKind’s notes back…'
+        ? 'Unlocked. Adding this $thisDeviceWord’s notes back…'
         : 'Notes unlocked';
     final progress = Toast.showProgress(context, 'Unlocking notes…');
     final opened = _usingRecoveryKey
@@ -1466,16 +1466,16 @@ class _UnlockFormState extends State<_UnlockForm> {
       title: reset != null ? 'Enter your new passphrase' : 'Unlock your notes',
       blurb: reset != null
           ? 'Encryption was reset on ${changeDate(reset.at)} from '
-                '${changeDevice(reset)}. The notes on this $thisDeviceKind are '
+                '${changeDevice(reset)}. The notes on this $thisDeviceWord are '
                 'safe and stay here. Enter the new passphrase or recovery key, '
-                'and this $thisDeviceKind adds its notes back.'
+                'and this $thisDeviceWord adds its notes back.'
           : _usingRecoveryKey
           ? 'Paste the recovery key saved for this account.'
           : switch (widget.account.passphraseChangedSinceUnlock) {
               final change? =>
                 'Your passphrase was changed on ${changeDate(change.at)} from '
                     '${changeDevice(change)}. The notes on this '
-                    '$thisDeviceKind are safe. Enter the new passphrase to '
+                    '$thisDeviceWord are safe. Enter the new passphrase to '
                     'keep syncing.',
               null => 'Enter your passphrase to unlock notes on this device.',
             },
@@ -2132,7 +2132,7 @@ class DevicesGroup extends StatelessWidget {
   Widget _row(BuildContext context, int index, SyncDevice device) {
     final seen = SettingsValue(
       device.current
-          ? 'This ${AppPlatform.isWindows ? 'PC' : thisDeviceKind}'
+          ? 'This ${AppPlatform.isWindows ? 'PC' : thisDeviceWord}'
           : seenAgo(device.lastSeenAt, now: now),
       chevron: false,
     );

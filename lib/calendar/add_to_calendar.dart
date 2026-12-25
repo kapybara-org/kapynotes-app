@@ -8,6 +8,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../core/platform.dart';
+import '../sync/device_name.dart' show thisPhoneWord;
 import 'calendar_model.dart';
 import 'device_calendar.dart';
 
@@ -131,7 +132,9 @@ class CalendarChoice {
   /// What the choice is called on this device.
   String get label => switch (app) {
     CalendarApp.device =>
-      AppPlatform.isAndroid ? "This phone's calendar" : 'Apple Calendar',
+      AppPlatform.isAndroid
+          ? "This $thisPhoneWord's calendar"
+          : 'Apple Calendar',
     CalendarApp.google => 'Google Calendar',
     CalendarApp.outlook => 'Outlook',
     CalendarApp.outlookWork => 'Outlook for work',

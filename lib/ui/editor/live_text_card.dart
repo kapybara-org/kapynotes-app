@@ -5,6 +5,7 @@ import '../../core/platform.dart';
 import '../../core/theme.dart';
 import '../../data/voice_prefs.dart';
 import '../../speech/live_translation.dart';
+import '../../sync/device_name.dart' show thisDeviceWord;
 
 /// What a recording with live translation on has heard, above the recording
 /// bar: each phrase's translation first, the words as said under it (beside
@@ -210,8 +211,8 @@ abstract final class LiveTextLines {
           child: Text(
             switch (stopped) {
               LiveTranslationStop.denied when AppPlatform.isIOS =>
-                'Live text stopped. Allow the microphone in iPhone '
-                    'Settings.',
+                'Live text stopped. Allow the microphone in '
+                    '$thisDeviceWord Settings.',
               LiveTranslationStop.denied =>
                 'Live text stopped. Allow the microphone in System '
                     'Settings.',

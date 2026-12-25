@@ -5,6 +5,7 @@ import '../../calendar/calendar_model.dart';
 import '../../calendar/calendar_region.dart';
 import '../../calendar/calendar_source.dart';
 import '../../core/theme.dart';
+import '../../sync/device_name.dart';
 import 'calendar_memory.dart';
 import 'calendar_page.dart';
 import 'calendar_parts.dart';
@@ -165,7 +166,7 @@ class _Calendars extends StatelessWidget {
               source.calendarsOf(account),
             ),
         if (source.prefs.deviceCalendarsOn && source.deviceCalendars.isNotEmpty)
-          ('On this Mac', source.deviceCalendars),
+          (onThisDevice, source.deviceCalendars),
       ],
     ];
     return Column(

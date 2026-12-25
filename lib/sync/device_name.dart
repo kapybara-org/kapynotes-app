@@ -1,6 +1,7 @@
 import 'dart:io' as io;
 
 import 'package:device_info_plus/device_info_plus.dart';
+import 'package:flutter/widgets.dart' show WidgetsBinding;
 
 import '../core/platform.dart';
 
@@ -46,7 +47,9 @@ String get thisDevicePlatform => AppPlatform.isMacOS
     ? 'android'
     : 'linux';
 
-/// "this Mac", "this iPhone": how a sentence names the device it is shown on.
+/// "Mac", "iPhone", "phone": the platform's own word, which a link sends as
+/// this device's name when it has none. Sentences on screen say
+/// [thisDeviceWord], which knows tablets.
 String get thisDeviceKind => AppPlatform.isMacOS
     ? 'Mac'
     : AppPlatform.isIOS
@@ -54,6 +57,45 @@ String get thisDeviceKind => AppPlatform.isMacOS
     : AppPlatform.isAndroid
     ? 'phone'
     : 'computer';
+
+/// "this Mac", "this iPhone", "this iPad", "this phone", "this tablet": how a
+/// sentence names the device it is shown on.
+String get thisDeviceWord => switch (thisDeviceKind) {
+  'iPhone' when hasTabletScreen => 'iPad',
+  'phone' when hasTabletScreen => 'tablet',
+  final kind => kind,
+};
+
+/// "phone", or [thisDeviceWord] on a tablet, "iPad" or "tablet": for a
+/// sentence only a phone or tablet shows, which has always said "phone" on
+/// an iPhone too.
+String get thisPhoneWord => hasTabletScreen ? thisDeviceWord : 'phone';
+
+/// Whether this phone or tablet is a tablet: its screen's shortest side is
+/// 600 points or more, Android's smallest width for a tablet. It goes by the
+/// screen, never the window, so a tablet in split screen is still a tablet.
+/// On Android the screen is the largest window the device can show, so a
+/// closed foldable, on its outer screen, is a phone. Where no screen is
+/// known, before the app's binding is up or in a background isolate, it
+/// reads as a phone.
+bool get hasTabletScreen {
+  if (!AppPlatform.isMobile) return false;
+  final WidgetsBinding binding;
+  try {
+    binding = WidgetsBinding.instance;
+  } catch (_) {
+    return false;
+  }
+  final dispatcher = binding.platformDispatcher;
+  final display =
+      dispatcher.implicitView?.display ?? dispatcher.displays.firstOrNull;
+  if (display == null || display.devicePixelRatio <= 0) return false;
+  return display.size.shortestSide / display.devicePixelRatio >= 600;
+}
+
+/// "On this Mac", "On this iPad", "On this phone": the group the device's
+/// own calendars are under, in Settings and beside the Calendar page.
+String get onThisDevice => 'On this $thisDeviceWord';
 
 /// The host name, or the system's own name ("Ubuntu 26.04 LTS") when the
 /// host name is a placeholder. Asked through the plugin first, as the other
