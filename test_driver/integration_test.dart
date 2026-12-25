@@ -737,13 +737,17 @@ Future<String?> _shareFromPhotos(
     'com.apple.mobileslideshow',
   ]);
   if (opened != null) return opened;
-  // Photos' first launch says what's new over the library, until Continue.
-  for (var attempt = 0; attempt < 8; attempt++) {
+  // Photos' first launch says what's new over the library, until Continue,
+  // and asks to send notifications.
+  for (var attempt = 0; attempt < 12; attempt++) {
     await Future<void>.delayed(const Duration(seconds: 2));
-    final screen = await Process.run('axe', ['describe-ui', '--udid', device]);
-    if ('${screen.stdout}'.contains('What’s New')) {
+    final screen =
+        '${(await Process.run('axe', ['describe-ui', '--udid', device])).stdout}';
+    if (screen.contains('Would Like to Send You Notifications')) {
+      await answer('Don’t Allow');
+    } else if (screen.contains('What’s New')) {
       await answer('Continue');
-    } else if ('${screen.stdout}'.contains('"Photo, ')) {
+    } else if (screen.contains('"Photo, ')) {
       break;
     }
   }
@@ -755,6 +759,8 @@ Future<String?> _shareFromPhotos(
         await Future<void>.delayed(const Duration(seconds: 2));
         return null;
       }
+      // A system question that came up late is answered, as a person would.
+      await answer('Don’t Allow');
       await Future<void>.delayed(const Duration(seconds: 2));
     }
     final screen = await Process.run('axe', ['describe-ui', '--udid', device]);

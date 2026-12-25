@@ -231,7 +231,10 @@ void main() {
       // typed into Kapy Notes' own sheet, then Kapy Notes opened again.
       expect(await deviceAction('record:share-photo-iphone'), isNull);
       expect(
-        await deviceAction('share-sheet:beach.jpg|Where was this taken'),
+        await deviceAction(
+          'share-sheet:beach.jpg|Where was this taken',
+          timeout: const Duration(minutes: 4),
+        ),
         isNull,
       );
       final got = await handed(['a photo from Photos'], 5);
