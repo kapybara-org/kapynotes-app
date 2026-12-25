@@ -256,6 +256,34 @@ void main() {
     expect(notes.byId(made.id), isNull);
   });
 
+  testWidgets('Undo leaves a new note written in since, and says so', (
+    tester,
+  ) async {
+    await _pump(tester);
+    final before = {for (final note in notes.allNotes) note.id};
+    await _attach(tester, [_photo]);
+    await tester.tap(find.byKey(const ValueKey('kapy-ai-quick-1')));
+    await tester.pumpAndSettle();
+    final made = [
+      for (final note in notes.allNotes)
+        if (!before.contains(note.id)) note,
+    ].single;
+    notes.updateDocument(
+      made.id,
+      '${made.body}Receipt for the bike',
+      made.formats,
+      made.attachments,
+    );
+
+    await tester.tap(find.text('Undo'));
+    await tester.pumpAndSettle();
+    expect(notes.byId(made.id)?.body, endsWith('Receipt for the bike'));
+    expect(
+      find.text('The note has changed since, so this can’t be undone'),
+      findsOneWidget,
+    );
+  });
+
   testWidgets('a file that is no longer on the device says so, and stays in '
       'the composer', (tester) async {
     ai.noteMediaRefusal = '“IMG_2041.jpg” isn’t on this device any more.';

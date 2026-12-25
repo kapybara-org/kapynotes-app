@@ -485,6 +485,21 @@ void main() {
       Toast.debugTimeUp();
     }, variant: _mac);
 
+    testWidgets('a file attached again before the toast goes stays in the '
+        'composer, and its copy is kept', (tester) async {
+      final (ai, controller, _, _) = await _pumpPanel(tester);
+      await _attachFiles(tester, ai, [_photo]);
+      await tester.tap(find.text('Add to a note'));
+      await tester.pump();
+      expect(controller.attachments.files, isEmpty);
+      await _attachFiles(tester, ai, [_photo]);
+      expect(controller.attachments.files, [_photo]);
+      Toast.debugTimeUp();
+      await tester.pump();
+      expect(ai.letGoOf, isEmpty);
+      expect(controller.attachments.files, [_photo]);
+    }, variant: _mac);
+
     testWidgets('once the toast goes, the copies Kapy AI kept are let go', (
       tester,
     ) async {
