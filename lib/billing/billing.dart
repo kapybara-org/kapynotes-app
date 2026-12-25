@@ -197,8 +197,13 @@ class Billing extends ChangeNotifier {
   /// says what it has; with Pro bought on this device, which signing in hands
   /// to whichever account it is; and until this device has heard that plans
   /// are enforced, because before then a new account has nothing to try.
+  ///
+  /// Never on an iPhone or iPad: App Review asks for a free trial of
+  /// something sold once to be a free purchase of its own, named for its
+  /// length, and this one is the server's.
   int? get newAccountTrialDays {
     final terms = _terms;
+    if (AppPlatform.isIOS) return null;
     if (_userId != null || _proOnThisDevice) return null;
     if (terms == null || !terms.enforced) return null;
     return terms.trialDays;

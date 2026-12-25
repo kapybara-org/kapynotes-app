@@ -170,7 +170,7 @@ void main() {
 
   // KAP-988.
   testWidgets('Settings sign-in form with a new account\'s days of Pro on an '
-      'iPhone golden', (tester) async {
+      'Android phone golden', (tester) async {
     final terms = (await tester.runAsync(
       () => termsHeard(FakePlanTermsApi()),
     ))!;
@@ -189,6 +189,7 @@ void main() {
         ),
       ),
       false,
+      platform: TargetPlatform.android,
     );
     final offer = find.byKey(const ValueKey('sign-in-trial-offer'));
     expect(
@@ -203,9 +204,9 @@ void main() {
     );
     await expectLater(
       find.byKey(const ValueKey('shot')),
-      matchesGoldenFile('goldens/sign_in_phone_trial_offer_light.png'),
+      matchesGoldenFile('goldens/sign_in_phone_trial_offer_android_light.png'),
     );
-  }, variant: iPhone);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
   testWidgets('first-run sign-in page on Android golden', (tester) async {
     await pump(

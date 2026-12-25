@@ -61,16 +61,20 @@ void main() {
     ),
   );
 
-  /// Opens the drawer on [period] from a page, on a phone unless [desktop],
+  /// Opens the drawer on [period] from a page, on an iPhone unless [desktop]
+  /// or [android],
   /// in an app whose store rating is [rating].
   Future<_Calls> open(
     WidgetTester tester,
     RecapPeriod period, {
     bool desktop = false,
+    bool android = false,
     ToldRating? rating,
   }) async {
     AppPlatform.debugTargetPlatformOverride = desktop
         ? TargetPlatform.macOS
+        : android
+        ? TargetPlatform.android
         : TargetPlatform.iOS;
     tester.view
       ..physicalSize = desktop ? const Size(1440, 900) : const Size(393, 852)
@@ -449,11 +453,12 @@ void main() {
       w.ai
         ..held = const KapyCloudLocked(signIn: true, upgrade: true)
         ..trialOffer = 14;
-      await open(tester, w.month, desktop: desktop);
+      // Never offered on an iPhone, so the phone is an Android one.
+      await open(tester, w.month, desktop: desktop, android: !desktop);
       await expectLater(
         key('recap-drawer'),
         matchesGoldenFile(
-          'goldens/recap_drawer_trial_offer_${desktop ? 'desktop' : 'phone'}'
+          'goldens/recap_drawer_trial_offer_${desktop ? 'desktop' : 'android'}'
           '_dark.png',
         ),
       );

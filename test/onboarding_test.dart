@@ -791,8 +791,9 @@ void main() {
       expect(proSignIn, findsNothing);
     }, timeout: const Timeout(Duration(minutes: 2)));
 
-    testWidgets('Back from the sign-in Pro led to is Pro again, still '
-        'offering the days', (tester) async {
+    testWidgets('on an iPhone, Pro offers no days and no Sign in', (
+      tester,
+    ) async {
       final store = MemoryStore();
       final terms = enforcedTerms(store);
       await _launch(
@@ -800,6 +801,28 @@ void main() {
         store,
         size: _iPhone,
         platform: TargetPlatform.iOS,
+        account: (notes) => signedOutAccount(
+          store,
+          notes,
+          terms: terms,
+          purchases: FakePurchaseStore(),
+        ),
+      );
+      await toPro(tester);
+      expect(offerLine, findsNothing);
+      expect(proSignIn, findsNothing);
+      expect(find.byKey(const ValueKey('onboarding-restore')), findsOneWidget);
+    });
+
+    testWidgets('Back from the sign-in Pro led to on Android is Pro again, '
+        'still offering the days', (tester) async {
+      final store = MemoryStore();
+      final terms = enforcedTerms(store);
+      await _launch(
+        tester,
+        store,
+        size: _iPhone,
+        platform: TargetPlatform.android,
         account: (notes) => signedOutAccount(
           store,
           notes,

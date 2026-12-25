@@ -748,7 +748,7 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
     'Pro is on',
     'Your account has Pro until ${ends.day} '
         '${SidebarTimestamp.monthName(ends)}, with no card and nothing to '
-        'cancel. Pro Lifetime keeps it, paid once.',
+        'cancel. To keep it after that, get Pro Lifetime.',
   );
 
   int get _freeNoteLimit =>

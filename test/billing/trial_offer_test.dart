@@ -109,6 +109,16 @@ void main() {
       }
     });
 
+    test('nobody on an iPhone or iPad, and Android is told', () {
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
+      expect(billing.newAccountTrialDays, isNull);
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.android;
+      expect(billing.newAccountTrialDays, 14);
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
+      expect(billing.newAccountTrialDays, 14);
+    });
+
     test('nobody with Pro bought on this device', () {
       billing.dispose();
       billing = build(proBoughtHere: true);
@@ -120,16 +130,16 @@ void main() {
   group('the Pro page', () {
     Future<void> pumpSheet(
       WidgetTester tester, {
-      TargetPlatform platform = TargetPlatform.iOS,
+      TargetPlatform platform = TargetPlatform.android,
       Size size = const Size(390, 844),
     }) async {
       AppPlatform.debugTargetPlatformOverride = platform;
-      store.supported = platform == TargetPlatform.iOS;
+      store.supported = platform != TargetPlatform.macOS;
       tester.view
         ..physicalSize = size
         ..devicePixelRatio = 1;
       addTearDown(tester.view.reset);
-      final phone = platform == TargetPlatform.iOS;
+      final phone = platform != TargetPlatform.macOS;
       await tester.pumpWidget(
         MaterialApp(
           debugShowCheckedModeBanner: false,
@@ -145,8 +155,8 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    for (final platform in [TargetPlatform.iOS, TargetPlatform.macOS]) {
-      final where = platform == TargetPlatform.iOS ? 'phone' : 'computer';
+    for (final platform in [TargetPlatform.android, TargetPlatform.macOS]) {
+      final where = platform == TargetPlatform.android ? 'phone' : 'computer';
 
       testWidgets('signed out on a $where, the line sits under the offer and '
           'its words', (tester) async {
@@ -159,7 +169,7 @@ void main() {
             tester.getBottomLeft(find.byKey(const ValueKey('pro-offer'))).dy,
           ),
         );
-        if (platform == TargetPlatform.iOS) {
+        if (platform == TargetPlatform.android) {
           expect(
             tester.getBottomLeft(line).dy,
             lessThanOrEqualTo(
@@ -202,6 +212,14 @@ void main() {
       }
     });
 
+    testWidgets('on an iPhone, the page is as it was: no line, and no trial '
+        'credits', (tester) async {
+      await pumpSheet(tester, platform: TargetPlatform.iOS);
+      expect(find.text(offer), findsNothing);
+      expect(find.textContaining('The trial has'), findsNothing);
+      expect(find.byKey(const ValueKey('pro-sign-in')), findsOneWidget);
+    });
+
     testWidgets('no line with Pro bought on this device', (tester) async {
       billing.dispose();
       billing = build(proBoughtHere: true);
@@ -224,11 +242,11 @@ void main() {
       );
     });
 
-    testWidgets('signed out on a phone golden', (tester) async {
+    testWidgets('signed out on an Android phone golden', (tester) async {
       await pumpSheet(tester);
       await expectLater(
         find.byKey(const ValueKey('shot')),
-        matchesGoldenFile('goldens/pro_sheet_trial_offer_phone_light.png'),
+        matchesGoldenFile('goldens/pro_sheet_trial_offer_android_light.png'),
       );
     });
 
@@ -249,10 +267,10 @@ void main() {
     Future<void> openDialog(
       WidgetTester tester, {
       int? trialDays,
-      TargetPlatform platform = TargetPlatform.iOS,
+      TargetPlatform platform = TargetPlatform.android,
     }) async {
       AppPlatform.debugTargetPlatformOverride = platform;
-      final phone = platform == TargetPlatform.iOS;
+      final phone = platform == TargetPlatform.android;
       tester.view
         ..physicalSize = phone ? const Size(390, 844) : const Size(900, 640)
         ..devicePixelRatio = 1;
@@ -309,8 +327,8 @@ void main() {
       );
     });
 
-    for (final platform in [TargetPlatform.iOS, TargetPlatform.macOS]) {
-      final where = platform == TargetPlatform.iOS ? 'phone' : 'computer';
+    for (final platform in [TargetPlatform.android, TargetPlatform.macOS]) {
+      final where = platform == TargetPlatform.android ? 'android' : 'computer';
       testWidgets('signed out on a $where golden', (tester) async {
         await openDialog(tester, trialDays: 14, platform: platform);
         await expectLater(
@@ -345,7 +363,7 @@ void main() {
     Future<void> pumpPane(
       WidgetTester tester,
       Account account, {
-      TargetPlatform platform = TargetPlatform.iOS,
+      TargetPlatform platform = TargetPlatform.android,
     }) async {
       AppPlatform.debugTargetPlatformOverride = platform;
       tester.view
@@ -384,6 +402,19 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('sign-in-forgot')));
       await tester.pumpAndSettle();
       expect(line, findsNothing, reason: 'a password reset is its own task');
+    });
+
+    testWidgets('nothing on an iPhone', (tester) async {
+      await pumpPane(
+        tester,
+        await signedOut(tester, with_: terms),
+        platform: TargetPlatform.iOS,
+      );
+      expect(
+        find.text('New here? The same buttons make your account.'),
+        findsOneWidget,
+      );
+      expect(line, findsNothing);
     });
 
     testWidgets('nothing before plans are enforced', (tester) async {

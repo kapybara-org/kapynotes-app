@@ -153,7 +153,7 @@ void main() {
       if (brightness == Brightness.light) {
         // The desktop's step 6 already draws Pro signed out with the days.
         for (final signIn in [if (platform != null) false, true]) {
-          final name = signIn ? 'pro_is_on' : 'pro_trial_offer';
+          final name = signIn ? 'pro_is_on' : 'pro_trial_offer_android';
           testWidgets('$device $look, $name', (tester) async {
             final now = DateTime.now();
             var ends = DateTime(now.year, 1, 8, 12);
@@ -161,11 +161,16 @@ void main() {
             final api = FakeBillingApi()
               ..answer = () => entitlementsFor(trialEndsAt: ends);
             late Account account;
+            // The days are never offered on an iPhone (App Review 3.1.1),
+            // so the phone that offers them is an Android one.
+            final shown = platform != null && !signIn
+                ? TargetPlatform.android
+                : platform;
             await pumpForGolden(
               tester,
               size: size,
               brightness: brightness,
-              platform: platform,
+              platform: shown,
               withNote: false,
               firstRun: true,
               onboarding: true,
