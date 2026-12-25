@@ -165,11 +165,15 @@ object ShareInbox {
         if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
         val id = intent.getStringExtra(EXTRA_ID) ?: return
         if (!id.matches(Regex("[0-9a-f-]{36}"))) return
-        val uris =
+        val listed =
             IntentCompat.getParcelableArrayListExtra(intent, EXTRA_URIS, Uri::class.java)
                 ?: return
+        // MainActivity is exported, so any app can send this action: what it
+        // names is held to the same rule as a share [forward] passed on.
+        val uris = listed.filter { isOthers(context, it) }
         val type = intent.getStringExtra(EXTRA_TYPE)
-        val unread = intent.getIntExtra(EXTRA_UNREAD, 0).coerceAtLeast(0)
+        val unread =
+            intent.getIntExtra(EXTRA_UNREAD, 0).coerceAtLeast(0) + (listed.size - uris.size)
         val app = context.applicationContext
         copier.execute {
             val copied =

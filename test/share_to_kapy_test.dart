@@ -221,6 +221,24 @@ void main() {
     expect(_attached, ['attachFiles:Memo.m4a:8']);
   });
 
+  testWidgets('a share is taken when the app comes back', (tester) async {
+    notes.create(body: 'Groceries');
+    await _pump(tester);
+    await _settle(tester);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    _share('a', [('Memo.m4a', 'audio/mp4')]);
+    await _settle(tester);
+    expect(_attached, isEmpty);
+
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await _settle(tester);
+    expect(_attached, ['attachFiles:Memo.m4a:8']);
+  });
+
   testWidgets('two shares waiting go on one question', (tester) async {
     notes.create(body: 'Groceries');
     _share('a', [('IMG_1.jpg', 'image/jpeg')]);
@@ -381,6 +399,53 @@ void main() {
       find.text('A question takes up to 8 files, so 4 were left out.'),
       findsOneWidget,
     );
+  });
+
+  testWidgets('files past the room the question has left are counted too', (
+    tester,
+  ) async {
+    notes.create(body: 'Groceries');
+    ai.attachBatches.add(
+      KapyAttachBatch(
+        attached: [
+          for (var i = 1; i <= 3; i++)
+            KapyAttachment(
+              kind: KapyAttachmentKind.picture,
+              hash: 'h$i',
+              name: 'IMG_$i.jpg',
+              mime: 'image/jpeg',
+              bytes: 3,
+            ),
+        ],
+      ),
+    );
+    _share('a', [for (var i = 1; i <= 3; i++) ('IMG_$i.jpg', 'image/jpeg')]);
+    await _pump(tester);
+    await _settle(tester);
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+
+    _share('b', [for (var i = 4; i <= 9; i++) ('IMG_$i.jpg', 'image/jpeg')]);
+    inbox.debugArrived();
+    await _settle(tester);
+    expect(_attached.last, endsWith(':5'));
+    expect(
+      find.text('A question takes up to 8 files, so 1 was left out.'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('a share with nothing that could be read only says so', (
+    tester,
+  ) async {
+    notes.create(body: 'Groceries');
+    _share('a', const [], unread: 2);
+    await _pump(tester);
+    await _settle(tester);
+    expect(find.text('2 files couldn’t be read.'), findsOneWidget);
+    expect(ai.calls, isNot(contains('newChat')));
+    expect(_panel, findsNothing);
+    expect(_waiting, isFalse);
   });
 
   testWidgets('a file too big for any plan is named', (tester) async {

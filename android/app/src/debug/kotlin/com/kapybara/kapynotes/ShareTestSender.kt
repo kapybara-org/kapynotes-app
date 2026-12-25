@@ -8,6 +8,8 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import java.io.File
+import java.util.UUID
 
 /**
  * Debug builds only: another app sharing files, for the phone share test
@@ -24,6 +26,10 @@ import android.os.Looper
  *
  * It stays a few seconds after sharing, so its grants outlast the share's
  * hand-over.
+ *
+ * With `--ez forge true` it plays an app that skips the share sheet and
+ * sends MainActivity a share of one of Kapy Notes' own private files, as
+ * any installed app can, since MainActivity is exported.
  */
 class ShareTestSender : Activity() {
     private val files = mutableListOf<Uri>()
@@ -43,6 +49,10 @@ class ShareTestSender : Activity() {
     }
 
     private fun take(intent: Intent) {
+        if (intent.getBooleanExtra("forge", false)) {
+            forge()
+            return
+        }
         intent.data?.let(files::add)
         if (!intent.getBooleanExtra("send", false) || files.isEmpty()) return
         val clip = ClipData.newRawUri(null, files.first())
@@ -62,5 +72,23 @@ class ShareTestSender : Activity() {
             }
         startActivity(share)
         Handler(Looper.getMainLooper()).postDelayed(::finish, 10_000)
+    }
+
+    private fun forge() {
+        val private = File(filesDir, "forged.jpg")
+        private.writeBytes(ByteArray(4096) { it.toByte() })
+        startActivity(
+            Intent(this, MainActivity::class.java).apply {
+                action = ShareInbox.ACTION_SHARED
+                putExtra("com.kapybara.kapynotes.SHARE_ID", UUID.randomUUID().toString())
+                putParcelableArrayListExtra(
+                    "com.kapybara.kapynotes.SHARE_URIS",
+                    arrayListOf(Uri.fromFile(private)),
+                )
+                putExtra("com.kapybara.kapynotes.SHARE_TYPE", "image/jpeg")
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            },
+        )
+        finish()
     }
 }

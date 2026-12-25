@@ -1430,8 +1430,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   Future<void> _receiveShared(SharedItems items) async {
     final ai = _kapyAi;
     if (ai == null) return;
-    if (!ai.enabled) {
-      _sayWhatShareLeft(ai, items, over: items.over, question: false);
+    if (!ai.enabled || items.files.isEmpty) {
+      _sayWhatShareLeft(ai, items, over: items.over, question: ai.enabled);
       if (items.files.isNotEmpty) await _addSharedToNote(items.files);
       return;
     }

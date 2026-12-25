@@ -12,9 +12,10 @@
 // Kapy Notes' home has opened, then with it open several photos, a video
 // while another app is in front, an audio file, and all three kinds at once.
 // Each time Kapy AI opens on a new question with the files in its composer,
-// as copies the app reads in full. A share that starts the app from nothing,
-// and waits through the first run, is checked on the release build by
-// tool/ci/android_release_check.sh.
+// as copies the app reads in full. An app that skips the share sheet and
+// sends Kapy Notes one of its own private files gets nothing copied. A
+// share that starts the app from nothing, and waits through the first run,
+// is checked on the release build by tool/ci/android_release_check.sh.
 import 'dart:io';
 
 import 'package:file_selector/file_selector.dart' show XFile;
@@ -213,8 +214,22 @@ void main() {
       'memo.m4a': 'audio/mp4',
     });
     await screenshot('share-mixed', device: true);
+    await close();
 
-    // Every share was taken once, and its copies let go of.
+    // Every share was taken once.
     expect(ai.handed, hasLength(5));
+
+    // An app that skips the share sheet and names one of Kapy Notes' own
+    // files, straight to its exported activity: nothing is copied, and the
+    // toast says a file couldn't be read.
+    expect(await deviceAction('forged-share'), isNull);
+    final refused = find.text('1 file couldn’t be read.');
+    final deadline = DateTime.now().add(const Duration(seconds: 30));
+    while (refused.evaluate().isEmpty && DateTime.now().isBefore(deadline)) {
+      await tester.pump(const Duration(milliseconds: 200));
+    }
+    expect(refused, findsOneWidget);
+    expect(ai.handed, hasLength(5));
+    expect(find.byKey(const ValueKey('kapy-ai-panel')), findsNothing);
   });
 }

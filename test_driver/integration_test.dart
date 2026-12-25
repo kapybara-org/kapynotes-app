@@ -315,6 +315,15 @@ Future<String?> _act(String device, String action) async {
   }
   return switch (action) {
     'keyboard-shown' => _keyboardShown(device),
+    'forged-share' => adb([
+      'am',
+      'start',
+      '-n',
+      '$_app/.ShareTestSender',
+      '--ez',
+      'forge',
+      'true',
+    ]),
     'grant' => adbBoth(
       ['pm', 'grant', _app, 'android.permission.RECORD_AUDIO'],
       ['pm', 'grant', _app, 'android.permission.POST_NOTIFICATIONS'],
