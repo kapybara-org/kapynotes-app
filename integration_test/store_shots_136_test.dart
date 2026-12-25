@@ -36,6 +36,7 @@ import 'package:kapy_notes/data/onboarding.dart';
 import 'package:kapy_notes/data/shortcut_prefs.dart';
 import 'package:kapy_notes/data/task_index.dart';
 import 'package:kapy_notes/data/task_library.dart';
+import 'package:kapy_notes/data/writing_streak.dart';
 import 'package:kapy_notes/sync/doc_store.dart';
 import 'package:kapy_notes/ui/tasks/tasks_controller.dart';
 import 'package:material_ui/material_ui.dart';
@@ -229,7 +230,7 @@ class _Day {
   final TaskLibrary library;
   final CalendarSource calendars;
 
-  static Future<_Day> create() async {
+  static Future<_Day> create({String openNote = 'trip'}) async {
     final store = _MemoryStore();
     store.data[Onboarding.storeKey] = Onboarding.welcomeRevision;
     store.data[Onboarding.setupKey] = true;
@@ -247,9 +248,17 @@ class _Day {
       'tombstones': <Object?>[],
     };
     store.data['pinnedNoteIds.v1'] = _pinned;
-    // The phone opens on its notes, with no note's tab left from before.
+    // The phone opens on its notes, with the trip the one note open before,
+    // so a note opened next has whole tab names beside it.
     store.data['phoneNoteOpen.v1'] = false;
-    store.data['recentlyOpenedNotes.v1'] = <String>[];
+    store.data['selectedNote.v1'] = openNote;
+    store.data['recentlyOpenedNotes.v1'] = [openNote];
+    // Twelve days of writing in a row, as the recaps count them.
+    store.data['writingDays.v1'] = [
+      for (var day = -11; day <= 0; day++) WritingStreak.dayOf(_at(day, 9)),
+    ];
+    store.data['howTasksWorks.v1'] = true;
+    store.data['taskDetailsHint.v1'] = true;
     final prefs = LayoutPrefs(store)
       ..load()
       ..appearance = AppearanceMode.dark
@@ -299,6 +308,12 @@ class _Day {
     final tasks = _tasks;
     final item = tasks.openIn(noteId).firstWhere((t) => t.words == words);
     tasks.setTime(item, TaskTime(_at(0, 0), minute, alert: true));
+  }
+
+  /// Makes the open task [words] in [noteId] Do now.
+  void doNow(String noteId, String words) {
+    final tasks = _tasks;
+    tasks.doNow(tasks.openIn(noteId).firstWhere((t) => t.words == words));
   }
 
   /// Ticks the open task [words] in [noteId], now.
@@ -352,9 +367,15 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  Future<_Day> open(WidgetTester tester, {bool meetingNote = false}) async {
-    final day = await _Day.create();
-    day.timeTask('trip', 'Book the Sintra train tickets', 16 * 60);
+  Future<_Day> open(
+    WidgetTester tester, {
+    bool meetingNote = false,
+    bool timed = true,
+    String openNote = 'trip',
+  }) async {
+    final day = await _Day.create(openNote: openNote);
+    if (timed) day.timeTask('trip', 'Book the Sintra train tickets', 16 * 60);
+    day.doNow('trip', 'Ask Ana which Sintra palace to skip');
     if (meetingNote) await day.seedMeetingNote();
     await tester.pumpWidget(day.app());
     await tester.pumpAndSettle(const Duration(seconds: 1));
@@ -406,6 +427,61 @@ void main() {
     expect(key('note-meeting-line'), findsOneWidget);
     await shot(tester, 'phone-meeting-note');
   }, skip: _shot != 'phone-meeting-note');
+
+  /// Out of any note, onto the bar's [tab].
+  Future<void> onTab(WidgetTester tester, String tab) async {
+    if (key('note-back').evaluate().isNotEmpty) {
+      await tap(tester, key('note-back'));
+    }
+    await tap(tester, key('bar-$tab'));
+  }
+
+  testWidgets('phone 3: When on a to-do', (tester) async {
+    await open(tester, meetingNote: true, timed: false);
+    await onTab(tester, 'tasks');
+    await tap(tester, find.text('Book the Sintra train tickets'));
+    await tap(tester, key('task-time-row'));
+    expect(key('when-sheet'), findsOneWidget);
+    // 16:00 isn't one of the quick times: Other…'s wheel to 16, then
+    // Other… again to fold the wheel, leaving 16:00 lit in its place.
+    await tap(tester, key('when-time-other'));
+    final hours = tester
+        .widget<ListWheelScrollView>(key('when-wheel-hour'))
+        .controller! as FixedExtentScrollController;
+    hours.jumpToItem(16);
+    await tester.pumpAndSettle();
+    final minutes = tester
+        .widget<ListWheelScrollView>(key('when-wheel-minute'))
+        .controller! as FixedExtentScrollController;
+    minutes.jumpToItem(0);
+    await tester.pumpAndSettle();
+    await tap(tester, key('when-time-other'));
+    expect(find.textContaining('Remind me today at 16:00'), findsOneWidget);
+    await shot(tester, 'phone-when');
+  }, skip: _shot != 'phone-when');
+
+  testWidgets('phone 4: the notes, by day', (tester) async {
+    await open(tester, meetingNote: true);
+    await onTab(tester, 'notes');
+    expect(find.text('Yesterday'), findsOneWidget);
+    await shot(tester, 'phone-notes');
+  }, skip: _shot != 'phone-notes');
+
+  testWidgets('phone 5: Tasks', (tester) async {
+    await open(tester, meetingNote: true);
+    await onTab(tester, 'tasks');
+    await shot(tester, 'phone-tasks');
+  }, skip: _shot != 'phone-tasks');
+
+  testWidgets('phone 8: the trip budget adding up', (tester) async {
+    await open(tester, openNote: 'budget');
+    await onTab(tester, 'notes');
+    await tap(tester, find.text('Lisbon trip budget').first);
+    FocusManager.instance.primaryFocus?.unfocus();
+    await settleKeyboard(tester, up: false);
+    expect(find.textContaining('USD'), findsWidgets);
+    await shot(tester, 'phone-calculator');
+  }, skip: _shot != 'phone-calculator');
 
   for (final size in ['tab10', 'tab7']) {
     testWidgets('$size 1: the Calendar page in Week', (tester) async {
