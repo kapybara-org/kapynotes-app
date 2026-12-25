@@ -64,9 +64,10 @@ for n, spec in PHONE.items():
     BOARDS[f"play-phone-{n}"] = ("play-store/phone", n, "phone", (1080, 1920), spec)
 for n, spec in PHONE.items():
     BOARDS[f"ios-iphone-{n}"] = ("app-store/iphone-6.9", n, "iphone", (1320, 2868), spec)
-# The iPad's own five, in the order the Captain set: Tasks third.
+# The iPad's own five, in the order the Captain set: Tasks third. On its
+# side, as the tablets' are, so the panels sit beside the note.
 for n, (eyebrow, headline, capture, pro) in TABLET.items():
-    BOARDS[f"ios-ipad-{n}"] = ("app-store/ipad-13", n, "ipad", (2064, 2752),
+    BOARDS[f"ios-ipad-{n}"] = ("app-store/ipad-13", n, "ipad", (2752, 2064),
                                (eyebrow, headline, capture, pro))
 for n, spec in TABLET.items():
     BOARDS[f"play-tab10-{n}"] = ("play-store/tablet-10", n, "tablet", (1920, 1080), spec)
