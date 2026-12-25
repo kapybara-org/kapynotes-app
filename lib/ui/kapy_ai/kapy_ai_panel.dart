@@ -1333,7 +1333,10 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
                 onSignIn: widget.onSignIn,
                 onUpgrade: widget.onUpgrade,
               ),
-        suggestions: noteId == null
+        // The files' own options stand in for questions about the notes.
+        suggestions: _offersQuick
+            ? const []
+            : noteId == null
             ? kapyAiExamples
             : [
                 'Summarise this note',
@@ -1472,14 +1475,17 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
 
   /// The quick options for the files waiting in the composer, while
   /// nothing is typed and @ offers nothing.
-  Widget? _quickOptions() {
+  bool get _offersQuick {
     final draft = widget.controller.attachments;
-    if (_at != null ||
-        draft.adding ||
-        draft.files.isEmpty ||
-        _field.text.trim().isNotEmpty) {
-      return null;
-    }
+    return _at == null &&
+        !draft.adding &&
+        draft.files.isNotEmpty &&
+        _field.text.trim().isEmpty;
+  }
+
+  Widget? _quickOptions() {
+    if (!_offersQuick) return null;
+    final draft = widget.controller.attachments;
     return KapyQuickOptions(
       options: kapyQuickOptions(
         draft.files,

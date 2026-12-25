@@ -84,7 +84,7 @@ List<KapyQuickOption> kapyQuickOptions(
   KapyQuickOption ask(String words) =>
       KapyQuickOption(words, KapyQuickAction.ask, words: words);
   final sumUp = ask(one ? 'Sum it up' : 'Sum them up');
-  final todos = ask('Make to-dos from $it');
+  final todos = ask('Make tasks from $it');
   return [
     if (notes) ...const [
       KapyQuickOption('Add to a note', KapyQuickAction.addToNote),
@@ -159,7 +159,7 @@ void showKapyFilesPut(
       onSettled?.call();
       Toast.showOn(
         overlay,
-        'The note has changed since, so it stays as it is',
+        'The note has changed since, so this can’t be undone',
         icon: KapyIcons.noteOutlined,
       );
     },
@@ -212,7 +212,14 @@ Future<void> kapyUseQuickOption(
         context,
         put,
         onOpen: () => onOpen(put.noteId),
-        onUndone: () => draft.putBack(kapyAi, files),
+        // Back in the composer while it is still there; with it gone, as on
+        // a phone's page left since, they go.
+        onUndone: () {
+          if (context.mounted) return draft.putBack(kapyAi, files);
+          for (final file in files) {
+            kapyAi.letGo(file);
+          }
+        },
         onSettled: () {
           if (settled) return;
           settled = true;
@@ -560,6 +567,7 @@ class _KapyNotePickerState extends State<KapyNotePicker> {
       onKeyEvent: (node, event) => _onKey(node, event, rows.length),
       child: Column(
         key: const ValueKey('kapy-ai-note-picker'),
+        mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Padding(
