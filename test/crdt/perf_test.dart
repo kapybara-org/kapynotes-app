@@ -98,12 +98,12 @@ double growth(Duration Function(int size) cost, int size, {int rounds = 7}) {
   final fastest = List<int>.filled(4, 1 << 62);
   _linearWork(size * 8);
   for (var round = 0; round < rounds; round++) {
-    final times = [
-      cost(size),
-      cost(size * 8),
-      _linearWork(size),
-      _linearWork(size * 8),
-    ];
+    // The larger size first, so the smaller ones, which a pause of the
+    // garbage collector would swing most, follow the smaller garbage.
+    final large = cost(size * 8);
+    final linearLarge = _linearWork(size * 8);
+    final small = cost(size);
+    final times = [small, large, _linearWork(size), linearLarge];
     for (var i = 0; i < 4; i++) {
       final micros = times[i].inMicroseconds.clamp(1, 1 << 62);
       if (micros < fastest[i]) fastest[i] = micros;
