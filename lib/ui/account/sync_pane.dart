@@ -18,6 +18,7 @@ import '../../sync/key_bundle.dart';
 import '../../sync/link_api.dart' show cleanLinkName;
 import '../../sync/recovery_key.dart';
 import '../../sync/sync_service.dart';
+import '../billing/trial_offer.dart';
 import '../editor/editor_context_menu.dart';
 import '../link/link_join.dart' show showJoinLink;
 import '../link/link_parts.dart' show linkNoteStyle, linkTitleStyle;
@@ -670,12 +671,30 @@ class SignInPanelState extends State<SignInPanel> {
     };
   }
 
+  /// A new account's trial, said beside the ways in, since they make an
+  /// account as well as sign in to one; not over a code or a new password.
+  String? get _trialOffer {
+    final days = switch (_step) {
+      _SignInStep.choices ||
+      _SignInStep.password ||
+      _SignInStep.email => widget.account.billing?.newAccountTrialDays,
+      _ => null,
+    };
+    return days == null ? null : newAccountTrialLine(days);
+  }
+
   @override
   Widget build(BuildContext context) {
     // Saved only on a sign-in that worked: leaving the form offers nothing.
-    return AutofillGroup(
+    Widget panel(BuildContext context) => AutofillGroup(
       onDisposeAction: AutofillContextAction.cancel,
       child: _phone ? _phoneLayout(context) : _computerLayout(),
+    );
+    final billing = widget.account.billing;
+    if (billing == null) return panel(context);
+    return ListenableBuilder(
+      listenable: billing,
+      builder: (context, _) => panel(context),
     );
   }
 
@@ -734,6 +753,8 @@ class SignInPanelState extends State<SignInPanel> {
   List<Widget> _messages() => [
     if (_step == _SignInStep.email)
       const _Message('We email you a 6-digit code. No password needed.'),
+    if (_trialOffer case final offer?)
+      _Message(offer, key: const ValueKey('sign-in-trial-offer')),
     if (!KeyringStatus.instance.available) const _Message(KeyringNotice.signIn),
     if (_note != null) _Message(_note!),
     if (widget.account.lastError != null)
@@ -827,6 +848,15 @@ class SignInPanelState extends State<SignInPanel> {
         textAlign: TextAlign.center,
         style: small.copyWith(color: p.textTertiary),
       ),
+      if (_trialOffer case final offer?) ...[
+        const SizedBox(height: 4),
+        Text(
+          offer,
+          key: const ValueKey('sign-in-trial-offer'),
+          textAlign: TextAlign.center,
+          style: small.copyWith(color: p.textTertiary),
+        ),
+      ],
     ];
   }
 

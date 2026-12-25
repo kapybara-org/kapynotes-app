@@ -4388,6 +4388,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       limit: limit,
       creating: creating,
       canBuy: billing?.canPurchase ?? false,
+      trialDays: billing?.newAccountTrialDays,
     );
     if (!mounted || !wantsPro || billing == null) return;
     unawaited(_seePro());

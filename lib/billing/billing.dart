@@ -192,6 +192,18 @@ class Billing extends ChangeNotifier {
     return (left.inMinutes / Duration.minutesPerDay).ceil().clamp(1, 1 << 16);
   }
 
+  /// How many days of Pro a new account starts with, for telling somebody
+  /// who is not signed in. Null signed in, where the account's own answer
+  /// says what it has; with Pro bought on this device, which signing in hands
+  /// to whichever account it is; and until this device has heard that plans
+  /// are enforced, because before then a new account has nothing to try.
+  int? get newAccountTrialDays {
+    final terms = _terms;
+    if (_userId != null || _proOnThisDevice) return null;
+    if (terms == null || !terms.enforced) return null;
+    return terms.trialDays;
+  }
+
   /// What the store will sell here, with its prices. Empty until asked.
   List<StoreOffer> get offers => _offers;
   bool get offersLoading => _offersLoading;

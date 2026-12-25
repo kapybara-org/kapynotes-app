@@ -17,6 +17,7 @@ import '../../core/platform.dart';
 import '../../core/theme.dart';
 import '../../core/toast.dart';
 import '../../sync/device_name.dart';
+import '../billing/trial_offer.dart';
 import '../context_menu.dart';
 import '../editor/editor_context_menu.dart' show kapySelectionMenu;
 import '../kapy_cursor_peek.dart';
@@ -2170,6 +2171,9 @@ class KapyAiNotice extends StatelessWidget {
   ) {
     final signIn = locked.signIn ? onSignIn : null;
     final upgrade = locked.upgrade ? onUpgrade : null;
+    final trialDays = signIn != null && upgrade != null
+        ? kapyAi.newAccountTrialDays
+        : null;
     final (title, line) = switch ((signIn != null, upgrade != null)) {
       (true, true) => (
         'Kapy AI Cloud is part of Pro',
@@ -2194,7 +2198,7 @@ class KapyAiNotice extends StatelessWidget {
     return (
       KapyIcons.cloudRounded,
       title,
-      [line],
+      [line, if (trialDays != null) newAccountTrialLine(trialDays)],
       [
         if (signIn != null)
           KapyAiButton('Sign in', filled: true, onPressed: signIn),

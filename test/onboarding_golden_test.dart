@@ -4,6 +4,7 @@ import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/app.dart';
 import 'package:kapy_notes/billing/plan_terms.dart';
+import 'package:kapy_notes/sync/account.dart';
 import 'package:kapy_notes/ui/app_logo.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -145,6 +146,85 @@ void main() {
             ),
           );
         });
+      }
+
+      // KAP-988: Pro signed out with plans enforced, then Pro once its Sign in
+      // has started a new account's trial.
+      if (brightness == Brightness.light) {
+        // The desktop's step 6 already draws Pro signed out with the days.
+        for (final signIn in [if (platform != null) false, true]) {
+          final name = signIn ? 'pro_is_on' : 'pro_trial_offer';
+          testWidgets('$device $look, $name', (tester) async {
+            final now = DateTime.now();
+            var ends = DateTime(now.year, 1, 8, 12);
+            if (!ends.isAfter(now)) ends = DateTime(now.year + 1, 1, 8, 12);
+            final api = FakeBillingApi()
+              ..answer = () => entitlementsFor(trialEndsAt: ends);
+            late Account account;
+            await pumpForGolden(
+              tester,
+              size: size,
+              brightness: brightness,
+              platform: platform,
+              withNote: false,
+              firstRun: true,
+              onboarding: true,
+              sidebarVisible: false,
+              accountFor: (store, notes) {
+                store.data['plans.v1'] = {
+                  'enforced': true,
+                  'checkedAt': DateTime.now().millisecondsSinceEpoch,
+                  'trialDays': 14,
+                  'freeNoteLimit': 20,
+                  'proWebPrice': {'amount': 2400, 'currency': 'USD'},
+                };
+                final terms = PlanTerms(store: store, api: _NoAnswer())
+                  ..loadCache();
+                addTearDown(terms.dispose);
+                return account = signedOutAccount(
+                  store,
+                  notes,
+                  purchases: FakePurchaseStore(supported: platform != null),
+                  terms: terms,
+                  billingApi: api,
+                );
+              },
+              kapyAi: FakeKapyAi(),
+            );
+            while (find.text('Write without limits').evaluate().isEmpty) {
+              await forward(tester);
+            }
+            if (signIn) {
+              await tester.tap(
+                find.byKey(const ValueKey('onboarding-pro-sign-in')),
+              );
+              await tester.pumpAndSettle();
+              await tester.runAsync(() async {
+                await account.signIn(
+                  email: 'someone@example.com',
+                  password: 'x',
+                );
+                await account.billing!.refresh();
+              });
+              await tester.pumpAndSettle();
+              await tester.tap(find.byKey(const ValueKey('sign-in-later')));
+              await tester.pumpAndSettle();
+              expect(find.text('Pro is on'), findsOneWidget);
+            } else {
+              expect(
+                find.byKey(const ValueKey('onboarding-trial-offer')),
+                findsOneWidget,
+              );
+            }
+            await warmMarks(tester);
+            await expectLater(
+              shot,
+              matchesGoldenFile(
+                'goldens/onboarding_${device}_${look}_$name.png',
+              ),
+            );
+          });
+        }
       }
 
       testWidgets('$device $look, the short version ends with Welcome back', (

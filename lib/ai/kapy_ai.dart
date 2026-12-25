@@ -950,6 +950,11 @@ abstract class KapyAi extends ChangeNotifier {
   /// Upgrade.
   bool get onTrial => false;
 
+  /// The days of Pro a new account starts with, said on the locked card to
+  /// somebody who is not signed in; null where that isn't theirs to start,
+  /// as billing decides it.
+  int? get newAccountTrialDays => null;
+
   /// What stops [model] from making a recap now: Kapy AI Cloud locked, or an
   /// account of the person's own that can't answer. Null when nothing does.
   /// Consent is never among them, because the recap drawer shows its own
