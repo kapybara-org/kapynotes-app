@@ -18,6 +18,7 @@
 // and Home, under "On this phone". No meeting carries a video link, so no
 // other app's name is on screen, and the build offers no Google calendar,
 // as a public build doesn't.
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -54,6 +55,7 @@ import 'package:kapy_notes/ui/editor/voice_chip.dart';
 import 'package:kapy_notes/ui/tasks/tasks_controller.dart';
 import 'package:kapy_notes/ui/voice_note_dialog.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:window_manager/window_manager.dart';
 
 import '../test/calendar/calendar_fakes.dart';
 import '../test/fake_kapy_ai.dart';
@@ -66,8 +68,9 @@ import 'screenshot.dart';
 
 const _shot = String.fromEnvironment('KAPYNOTES_STORE_SHOT');
 
-/// On an iPhone or an iPad, where the Phones workflow runs every shot in one
-/// file: `iphone` takes the phone shots, `ipad` the iPad's.
+/// Where a run takes every shot of a set in one file: `iphone` takes the
+/// phone shots, `ipad` the iPad's, and `mac` the Mac window for the
+/// sign-off, in light.
 const _set = String.fromEnvironment('KAPYNOTES_STORE_SET');
 
 const _ipad = {
@@ -84,6 +87,7 @@ bool _skip(String name) =>
     !switch (_set) {
       'iphone' => name.startsWith('phone-'),
       'ipad' => _ipad.contains(name),
+      'mac' => name.startsWith('mac-'),
       _ => false,
     };
 
@@ -492,7 +496,9 @@ class _Day {
     store.data['taskDetailsHint.v1'] = true;
     final prefs = LayoutPrefs(store)
       ..load()
-      ..appearance = AppearanceMode.dark
+      ..appearance = _set == 'mac' || _shot.startsWith('mac-')
+          ? AppearanceMode.light
+          : AppearanceMode.dark
       ..spellCheckEnabled = false;
     final notes = NotesStore(store, now: () => _now);
     final days = NoteDayStore(store, now: () => _now);
@@ -884,6 +890,24 @@ void main() {
     await tester.pumpAndSettle();
     await shot(tester, 'phone-voice');
   }, skip: _skip('phone-voice'));
+
+  /// The sign-off's Mac window: the Calendar page in Week, 1280 by 800, in
+  /// light, beside the iPhone's Calendar day.
+  testWidgets('mac: the Calendar page in Week, in light', (tester) async {
+    if (Platform.isMacOS) {
+      await windowManager.ensureInitialized();
+      await windowManager.setSize(const Size(1280, 800));
+      await windowManager.center();
+      await windowManager.focus();
+    }
+    await open(tester, meetingNote: true, meetingTabOnly: true);
+    await tap(tester, key('rail-calendar'));
+    if (key('calendar-view-week').evaluate().isNotEmpty) {
+      await tap(tester, key('calendar-view-week'));
+    }
+    expect(find.text('Lunch with Priya'), findsWidgets);
+    await shot(tester, 'mac-calendar');
+  }, skip: _skip('mac-calendar'));
 
   /// [story] opened over a bare page, moved on to its card [card] (from
   /// zero) by a tap on the right of the card, as a person moves on.

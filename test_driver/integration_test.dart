@@ -9,7 +9,8 @@
 // simulator or Android emulator in the environment, as
 // tool/ci/phone_screenshots.sh does, each one taken with `device: true` is
 // also read off that device's own screen into
-// build/screenshots/<name>-device.png.
+// build/screenshots/<name>-device.png. With `macos` there, under
+// `flutter drive -d macos`, it is the app's own window that is read.
 import 'dart:async';
 import 'dart:io';
 
@@ -634,6 +635,7 @@ Future<String?> _readScreen(
 }) async {
   final file = File('build/screenshots/$name-device.png');
   await file.parent.create(recursive: true);
+  if (device == 'macos') return _readMacWindow(file);
   if (_isSimulator(device)) {
     final simctl = ['simctl', 'io', device, 'screenshot', file.path];
     ProcessResult read;
@@ -662,4 +664,33 @@ Future<String?> _readScreen(
   if (read.exitCode != 0) return '${read.stderr}'.trim();
   await file.writeAsBytes(read.stdout as List<int>);
   return null;
+}
+
+/// The app's own window on a Mac, as the screen shows it, title bar and
+/// all, without its shadow: what `screencapture -l` reads, given the window's
+/// number, which only CoreGraphics knows.
+Future<String?> _readMacWindow(File file) async {
+  final script = File('${Directory.systemTemp.path}/kapynotes_window.swift');
+  await script.writeAsString(r'''
+import CoreGraphics
+let windows = CGWindowListCopyWindowInfo(
+  [.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+for window in windows where (window[kCGWindowLayer as String] as? Int) == 0
+  && (window[kCGWindowOwnerName as String] as? String) == "Kapy Notes" {
+  print(window[kCGWindowNumber as String]!)
+  break
+}
+''');
+  final found = await Process.run('xcrun', ['swift', script.path]);
+  final number = '${found.stdout}'.trim();
+  if (found.exitCode != 0 || number.isEmpty) {
+    return 'no Kapy Notes window on screen: ${found.stderr}'.trim();
+  }
+  final read = await Process.run('screencapture', [
+    '-x',
+    '-o',
+    '-l$number',
+    file.path,
+  ]);
+  return read.exitCode == 0 ? null : '${read.stderr}'.trim();
 }
