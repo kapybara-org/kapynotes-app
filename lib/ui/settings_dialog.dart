@@ -54,6 +54,7 @@ import 'account/sign_out_others_row.dart';
 import 'account/sync_pane.dart';
 import 'app_logo.dart';
 import 'back_forward.dart';
+import 'billing/pro_sheet.dart';
 import 'calendars_pane.dart';
 import 'control_surface.dart';
 import 'editor/editor_context_menu.dart';

@@ -1,10 +1,9 @@
-import 'dart:async';
-
 import 'package:material_ui/material_ui.dart';
 
 import '../../ai/kapy_ai.dart';
 import '../../core/phone_keyboard.dart';
 import '../../core/theme.dart';
+import '../billing/pro_sheet.dart';
 import 'kapy_ai_parts.dart';
 
 /// The model picker over the composer (kapy-ai-5/6): On this device, Kapy AI
@@ -218,28 +217,16 @@ Future<void> upgradeToCloud(
   ValueChanged<KapyModel> pick, {
   required bool Function() mounted,
   Duration planArrives = const Duration(minutes: 1),
-}) async {
+}) {
   final before = kapyAi.model;
-  await upgrade();
-  if (!mounted() || kapyAi.model != before) return;
-  if (kapyAi.isPro) {
-    pick(KapyModel.cloud);
-    return;
-  }
-  final settled = Completer<void>();
-  void check() {
-    if (settled.isCompleted) return;
-    if (!mounted() || kapyAi.model != before) {
-      settled.complete();
-    } else if (kapyAi.isPro) {
-      settled.complete();
-      pick(KapyModel.cloud);
-    }
-  }
-
-  kapyAi.addListener(check);
-  await settled.future.timeout(planArrives, onTimeout: () {});
-  kapyAi.removeListener(check);
+  return afterProPage(
+    upgrade,
+    plan: kapyAi,
+    hasPro: () => kapyAi.isPro,
+    still: () => mounted() && kapyAi.model == before,
+    then: () => pick(KapyModel.cloud),
+    planArrives: planArrives,
+  );
 }
 
 /// One row: a model to pick, a dimmed one that cannot be, or a way in.
