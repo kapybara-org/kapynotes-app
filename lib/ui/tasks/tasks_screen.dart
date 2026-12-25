@@ -36,6 +36,7 @@ import '../side_panel.dart';
 import '../tag_colours.dart' show TagMarks;
 import '../sidebar_timestamp.dart';
 import '../touch_sheet.dart';
+import '../window_pane.dart';
 import 'task_choice.dart';
 import 'task_choice_cards.dart';
 import 'task_sheet.dart';
@@ -218,6 +219,16 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
   /// The row whose words are being changed in place, on a window.
   String? _editingId;
 
+  /// Whether a task's Details, open, take the whole page over it.
+  bool _detailsFill = false;
+
+  /// Running from the click on a row that opened its task's Details over
+  /// the page, as long as a second click would make it a double-click. One
+  /// that lands on the Details as they slide in over the row edits the
+  /// row's words, as it would have on the row.
+  Timer? _opening;
+  String? _openedBy;
+
   /// The composer's description and time, kept until the task is added.
   final _description = TextEditingController();
   final _descriptionFocus = FocusNode(debugLabel: 'New task description');
@@ -377,6 +388,7 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    _opening?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     FocusManager.instance.removeListener(_typingChanged);
     widget.controller.sheetRequest.removeListener(_takeSheetRequest);
@@ -845,12 +857,9 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
       final page = LayoutBuilder(
         builder: (context, constraints) {
           final phone = widget.phone;
-          final width = math.max(
-            0.0,
-            phone
-                ? constraints.maxWidth - 42
-                : math.min(680.0, constraints.maxWidth - 48),
-          );
+          final width = phone
+              ? math.max(0.0, constraints.maxWidth - 42)
+              : _columnIn(constraints.maxWidth);
           final list = SingleChildScrollView(
             controller: widget.scrollController,
             padding: EdgeInsets.only(
@@ -955,94 +964,158 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
       if (widget.phone) return page;
       final panel = widget.notePanel;
       final note = _panelNote(board);
-      // One panel holds the right edge at a time. A task's Details or Kapy
-      // AI, opened over the note, take it while they are open, and the note
-      // comes back as they close.
-      final noteShown =
-          panel != null &&
-          note != null &&
-          panel.shown &&
-          details == null &&
-          !KapyAiDock.isOpenBeside(context);
-      final main = KeyedSubtree(
-        key: _mainKey,
-        child: TaskNoteScope(
-          available: note != null,
-          shown: noteShown,
-          onShow: () => _showNote(),
-          onToggle: noteShown ? _hideNote : () => _showNote(),
-          child: widget.toolbar == null
-              ? page
-              : Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    widget.toolbar!,
-                    Expanded(child: page),
-                  ],
-                ),
-        ),
-      );
-      final Widget body;
-      if (details != null) {
-        body = Row(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Expanded(child: main),
-            SizedBox(
-              width: 300,
-              child: TaskEditor(
-                key: ValueKey(details.id),
-                item: details,
-                tasks: _tasks,
-                images: widget.images,
-                onRenamed: (id) => setState(() => _sheetId = id),
-                actions: _actionsFor(
-                  details,
-                  close: () => setState(() => _sheetId = null),
-                  follow: (id) => setState(() => _sheetId = id),
-                ),
-              ),
+      return LayoutBuilder(
+        builder: (context, box) {
+          final noteAsked =
+              panel != null &&
+              note != null &&
+              panel.shown &&
+              !KapyAiDock.isOpenBeside(context);
+          final noteBeside =
+              panel != null &&
+              noteAsked &&
+              box.maxWidth - panel.width >= _listBesideNote;
+          // One panel holds the right edge at a time. A task's Details or Kapy
+          // AI, opened over the note, take it while they are open, and the
+          // note comes back as they close.
+          final noteShown = noteAsked && details == null;
+          // A task opened never moves the list. Its Details stand in a column
+          // at the right edge in the note's place, as wide, or where the
+          // page's column ends short of them, over the page's empty side;
+          // elsewhere they lie over the page's right side, as the note does
+          // in a narrow window.
+          final inNotesPlace = details != null && noteBeside;
+          final column =
+              inNotesPlace ||
+              details != null && _pageRoomBeside(box.maxWidth, _detailsWidth);
+          final columnWidth = panel != null && inNotesPlace
+              ? panel.width
+              : _detailsWidth;
+          final toolbar = widget.toolbar;
+          final main = KeyedSubtree(
+            key: _mainKey,
+            child: TaskNoteScope(
+              available: note != null,
+              shown: noteShown,
+              onShow: () => _showNote(),
+              onToggle: noteShown ? _hideNote : () => _showNote(),
+              child: toolbar == null
+                  ? page
+                  : Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Padding(
+                          padding: EdgeInsets.only(
+                            right: column && !inNotesPlace ? columnWidth : 0,
+                          ),
+                          child: toolbar,
+                        ),
+                        Expanded(child: page),
+                      ],
+                    ),
             ),
-          ],
-        );
-      } else if (noteShown) {
-        body = LayoutBuilder(
-          builder: (context, box) => SidePanelDock(
-            beside: box.maxWidth - panel.width >= _listBesideNote,
-            width: panel.width,
-            minWidth: LayoutPrefs.minTaskNoteWidth,
-            maxWidth: LayoutPrefs.maxTaskNoteWidth,
-            onWidthChanged: (width) => panel.width = width,
-            resizeLabel: 'Resize note',
-            onDismiss: _hideNote,
-            overlayKey: const ValueKey('task-note-overlay'),
-            panel: TaskNotePanel(
-              note: note,
-              editor: widget.noteEditor!(note, panel.editorKey(note.id)),
-              onOpenInNotes: () => widget.onOpenNote(note.id),
-              onClose: _hideNote,
-            ),
-            child: main,
-          ),
-        );
-      } else {
-        body = main;
-      }
-      // Escape anywhere in the page or the note puts the note away, once
-      // whatever had the key first, a menu or Details, has let it go.
-      return Focus(
-        canRequestFocus: false,
-        skipTraversal: true,
-        onKeyEvent: (node, event) {
-          if (!noteShown ||
-              event is! KeyDownEvent ||
-              event.logicalKey != LogicalKeyboardKey.escape) {
-            return KeyEventResult.ignored;
+          );
+          // The page is read first and the task after it, wherever its
+          // panel stands.
+          final editor = details == null
+              ? null
+              : Semantics(
+                  container: true,
+                  sortKey: const OrdinalSortKey(1),
+                  child: TaskEditor(
+                    key: ValueKey(details.id),
+                    item: details,
+                    tasks: _tasks,
+                    images: widget.images,
+                    onRenamed: (id) => setState(() => _sheetId = id),
+                    actions: _actionsFor(
+                      details,
+                      close: () => setState(() => _sheetId = null),
+                      follow: (id) => setState(() => _sheetId = id),
+                    ),
+                  ),
+                );
+          final listed = panel != null && note != null && noteShown
+              ? SidePanelDock(
+                  beside: noteBeside,
+                  width: panel.width,
+                  minWidth: LayoutPrefs.minTaskNoteWidth,
+                  maxWidth: LayoutPrefs.maxTaskNoteWidth,
+                  onWidthChanged: (width) => panel.width = width,
+                  resizeLabel: 'Resize note',
+                  onDismiss: _hideNote,
+                  overlayKey: const ValueKey('task-note-overlay'),
+                  panel: TaskNotePanel(
+                    note: note,
+                    editor: widget.noteEditor!(note, panel.editorKey(note.id)),
+                    onOpenInNotes: () => widget.onOpenNote(note.id),
+                    onClose: _hideNote,
+                  ),
+                  child: main,
+                )
+              : main;
+          // Over the page, nothing dims it: a click on a task still in view
+          // opens that one, and a second click on it changes its words.
+          // Where only a sliver would show beside them, they take it all.
+          // Given all the height it asks for, as inside a scroll view, the
+          // page has no edge to hold a panel at, and stands alone.
+          if (!box.hasBoundedHeight) {
+            _detailsFill = false;
+            return listed;
           }
-          _hideNote();
-          return KeyEventResult.handled;
+          final fill =
+              box.maxWidth - _detailsWidth - 2 * WindowPane.inset <
+              _leastBesideDetails;
+          _detailsFill = details != null && !column && fill;
+          final body = SidePanelDock(
+            beside: false,
+            width: fill ? box.maxWidth : _detailsWidth + WindowPane.inset,
+            overlayKey: const ValueKey('task-panel-overlay'),
+            hidesUnder: true,
+            panel: column ? null : _takesSecondClick(editor),
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                Semantics(
+                  container: true,
+                  sortKey: const OrdinalSortKey(0),
+                  child: !column
+                      ? listed
+                      : inNotesPlace
+                      ? Padding(
+                          padding: EdgeInsets.only(right: columnWidth),
+                          child: listed,
+                        )
+                      : ClipRect(clipper: RightCut(columnWidth), child: listed),
+                ),
+                if (column && editor != null)
+                  Positioned(
+                    top: 0,
+                    right: 0,
+                    bottom: 0,
+                    width: columnWidth,
+                    child: editor,
+                  ),
+              ],
+            ),
+          );
+          // Escape anywhere in the page or the note puts the note away, once
+          // whatever had the key first, a menu or Details, has let it go.
+          return Focus(
+            canRequestFocus: false,
+            skipTraversal: true,
+            onKeyEvent: (node, event) {
+              if (!noteShown ||
+                  event is! KeyDownEvent ||
+                  event.logicalKey != LogicalKeyboardKey.escape) {
+                return KeyEventResult.ignored;
+              }
+              _hideNote();
+              return KeyEventResult.handled;
+            },
+            child: body,
+          );
         },
-        child: body,
       );
     },
   );
@@ -1256,11 +1329,42 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
       menu: menu,
       onTick: onTick,
       editing: item.id == _editingId,
-      onEdit: onTick == null
-          ? null
-          : () => setState(() => _editingId = item.id),
+      // Over the whole page, the Details a double-click's first click
+      // opened put themselves away, so the words change in view.
+      onEdit: onTick == null ? null : () => _editInPlace(item.id),
       onEdited: (words) => _endEdit(item, words),
-      onOpen: () => _openSheet(item),
+      onOpen: () {
+        _openSheet(item);
+        if (onTick == null) return;
+        _openedBy = item.id;
+        _opening?.cancel();
+        _opening = Timer(kDoubleTapTimeout, () {
+          if (mounted) setState(() {});
+        });
+      },
+    );
+  }
+
+  /// Changes a row's words where they are. Over the whole page, the Details
+  /// a double-click's first click opened put themselves away, so the words
+  /// change in view.
+  void _editInPlace(String id) {
+    _opening?.cancel();
+    setState(() {
+      _editingId = id;
+      if (_detailsFill && _sheetId == id) _sheetId = null;
+    });
+  }
+
+  /// [editor] over the page, where a click that lands on it as it slides in
+  /// is a double-click's second on the row that opened it.
+  Widget? _takesSecondClick(Widget? editor) {
+    if (editor == null) return null;
+    final opening = _opening?.isActive ?? false;
+    final id = _openedBy;
+    return Listener(
+      onPointerDown: opening && id != null ? (_) => _editInPlace(id) : null,
+      child: AbsorbPointer(absorbing: opening, child: editor),
     );
   }
 
@@ -4140,6 +4244,21 @@ class TasksBandActions extends StatelessWidget {
 /// The least of the page the list keeps beside the note; narrower, the
 /// note lies over the list instead of squeezing it.
 const double _listBesideNote = 560;
+
+/// How wide a task's Details are at the window's right edge.
+const double _detailsWidth = 300;
+
+/// The least of the page left in view beside Details over it; narrower,
+/// they take the page's whole width.
+const double _leastBesideDetails = 120;
+
+/// The width of a computer's page column, centred in a page [width] wide.
+double _columnIn(double width) => math.max(0.0, math.min(680.0, width - 48));
+
+/// Whether a panel [panelWidth] wide stands at the right of a page [width]
+/// wide clear of its column, with the page's margin between them.
+bool _pageRoomBeside(double width, double panelWidth) =>
+    (width + _columnIn(width)) / 2 + 24 <= width - panelWidth;
 
 /// How wide a row must be at 1× for a task's note to sit beside its words;
 /// a narrower one puts the note under them.

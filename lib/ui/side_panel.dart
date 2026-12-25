@@ -37,6 +37,7 @@ class SidePanelDock extends StatefulWidget {
     this.resizeLabel,
     this.onDismiss,
     this.overlayKey,
+    this.hidesUnder = false,
   });
 
   final Widget? panel;
@@ -53,6 +54,10 @@ class SidePanelDock extends StatefulWidget {
   final String? resizeLabel;
   final VoidCallback? onDismiss;
   final Key? overlayKey;
+
+  /// Over the page, whether the page paints nothing under the pane and its
+  /// margins, so none of it shows around a pane that leaves it undimmed.
+  final bool hidesUnder;
 
   /// Whether a pane stands beside the page that holds [context], between it
   /// and the window's right edge.
@@ -266,10 +271,21 @@ class _SidePanelDockState extends State<SidePanelDock>
           widget.width - WindowPane.inset,
           math.max(0.0, box.maxWidth - 2 * WindowPane.inset),
         );
+        // Where the pane stands now, sliding in or out, from the right.
+        final slid =
+            (1 - math.max(0.0, _open.value)) * (paneWidth + WindowPane.inset);
         return Stack(
           fit: StackFit.expand,
           children: [
-            widget.child,
+            if (widget.hidesUnder)
+              ClipRect(
+                clipper: RightCut(
+                  math.max(0.0, paneWidth + WindowPane.inset - slid),
+                ),
+                child: widget.child,
+              )
+            else
+              widget.child,
             if (onDismiss != null)
               Positioned.fill(
                 child: IgnorePointer(
@@ -291,11 +307,7 @@ class _SidePanelDockState extends State<SidePanelDock>
               // Over the page, it slides in from the window's edge, and may
               // pass its mark a little.
               child: Transform.translate(
-                offset: Offset(
-                  (1 - math.max(0.0, _open.value)) *
-                      (paneWidth + WindowPane.inset),
-                  0,
-                ),
+                offset: Offset(slid, 0),
                 child: ToastClearance.beside(
                   child: WindowPane(
                     key: widget.overlayKey,
@@ -312,6 +324,21 @@ class _SidePanelDockState extends State<SidePanelDock>
       },
     );
   }
+}
+
+/// All of what it clips but the last [right] of its width, so a page under
+/// a panel at its right edge paints nothing there and takes no click.
+class RightCut extends CustomClipper<Rect> {
+  const RightCut(this.right);
+
+  final double right;
+
+  @override
+  Rect getClip(Size size) =>
+      Rect.fromLTRB(0, 0, math.max(0.0, size.width - right), size.height);
+
+  @override
+  bool shouldReclip(RightCut oldClipper) => right != oldClipper.right;
 }
 
 class _PaneBeside extends InheritedWidget {
