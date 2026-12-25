@@ -213,6 +213,10 @@ Future<void> pumpForGolden(
   }
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
+  // The app fills the screen, so a shot the size of a tablet is a tablet's,
+  // and names it so.
+  tester.view.display.size = size;
+  addTearDown(tester.view.display.reset);
   tester.platformDispatcher.platformBrightnessTestValue = brightness;
   addTearDown(tester.view.reset);
   addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);

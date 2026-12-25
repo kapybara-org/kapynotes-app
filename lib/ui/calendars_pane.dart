@@ -44,10 +44,10 @@ String get _deviceSources => AppPlatform.isAndroid
     : 'iCloud and the accounts in System Settings';
 
 /// The region line under Show (F12): "Week start and clock follow this
-/// Mac's region.", or this PC's, this iPhone's, this phone's or this
-/// computer's.
+/// Mac's region.", or this PC's, this iPhone's, this iPad's, this phone's,
+/// this tablet's or this computer's.
 String get regionCaption =>
-    "Week start and clock follow this ${AppPlatform.isWindows ? 'PC' : thisDeviceKind}'s region.";
+    "Week start and clock follow this ${AppPlatform.isWindows ? 'PC' : thisDeviceWord}'s region.";
 
 const String _accounts = 'Accounts';
 const String _show = 'Show';
@@ -95,7 +95,15 @@ List<SettingsSearchEntry<SettingsSection>> calendarSearchEntries(
         target: 'calendars-apple',
         group: onThisDevice,
         value: onOff(prefs.deviceCalendarsOn),
-        keywords: const ['iCloud', 'Mac', 'iPhone', 'phone', 'Google'],
+        keywords: const [
+          'iCloud',
+          'Mac',
+          'iPhone',
+          'iPad',
+          'phone',
+          'tablet',
+          'Google',
+        ],
       ),
     if (source.providers.isNotEmpty || source.accounts.isNotEmpty)
       entry(

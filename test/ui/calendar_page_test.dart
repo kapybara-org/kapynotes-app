@@ -535,14 +535,31 @@ void main() {
       expect(find.text('Hiring panel'), findsNothing);
     }, variant: onMac);
 
-    for (final (platform, kind, words) in [
-      (TargetPlatform.macOS, CalendarKind.apple, 'On this Mac'),
-      (TargetPlatform.iOS, CalendarKind.apple, 'On this iPhone'),
-      (TargetPlatform.android, CalendarKind.android, 'On this phone'),
+    for (final (platform, kind, words, screen) in [
+      (TargetPlatform.macOS, CalendarKind.apple, 'On this Mac', null),
+      (TargetPlatform.iOS, CalendarKind.apple, 'On this iPhone', null),
+      (
+        TargetPlatform.iOS,
+        CalendarKind.apple,
+        'On this iPad',
+        const Size(2048, 2732),
+      ),
+      (TargetPlatform.android, CalendarKind.android, 'On this phone', null),
+      (
+        TargetPlatform.android,
+        CalendarKind.android,
+        'On this tablet',
+        const Size(2560, 1600),
+      ),
     ]) {
       testWidgets('the device\'s own calendars are under "$words"', (
         tester,
       ) async {
+        if (screen != null) {
+          tester.view.display.size = screen;
+          tester.view.display.devicePixelRatio = 2;
+          addTearDown(tester.view.display.reset);
+        }
         final home = CalendarInfo(
           kind: kind,
           accountId: deviceAccountId,
@@ -566,7 +583,9 @@ void main() {
         for (final other in {
           'On this Mac',
           'On this iPhone',
+          'On this iPad',
           'On this phone',
+          'On this tablet',
         }.difference({words})) {
           expect(find.text(other), findsNothing);
         }

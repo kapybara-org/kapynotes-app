@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../ai/kapy_ai.dart';
 import '../../core/phone_keyboard.dart';
 import '../../core/theme.dart';
+import '../../sync/device_name.dart';
 import '../billing/pro_sheet.dart';
 import 'kapy_ai_parts.dart';
 
@@ -33,7 +34,7 @@ class KapyAiPicker extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = context.palette;
     final ai = kapyAi;
-    final word = kapyDeviceWord;
+    final word = thisDeviceWord;
     final selected = ai.model;
     final device = ai.device;
     final deviceModel = device.model;

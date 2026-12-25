@@ -341,13 +341,11 @@ extension _GeneralSection on _SettingsDialogState {
       'For note dates and times. Follows t${_here.substring(1)} unless you '
       'pick one.';
 
-  /// The device the time zone follows by default, in the words a phone uses
-  /// for itself: This iPhone, This phone, or This device on a computer.
-  String get _here => AppPlatform.isIOS
-      ? 'This iPhone'
-      : AppPlatform.isAndroid
-      ? 'This phone'
-      : 'This device';
+  /// The device the time zone follows by default, in the words a phone or
+  /// tablet uses for itself: This iPhone, This iPad, This phone, This
+  /// tablet, or This device on a computer.
+  String get _here =>
+      AppPlatform.isMobile ? 'This $thisDeviceWord' : 'This device';
 
   _Setting _timeZoneSetting() {
     final prefs = widget.layoutPrefs;

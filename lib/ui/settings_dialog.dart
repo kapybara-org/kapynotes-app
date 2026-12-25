@@ -45,6 +45,7 @@ import '../speech/summary_instructions.dart';
 import '../speech/transcriber.dart';
 import '../sync/account.dart';
 import '../sync/config.dart';
+import '../sync/device_name.dart';
 import 'account/encryption_pane.dart';
 import 'account/password_row.dart';
 import 'account/add_ons_group.dart';
