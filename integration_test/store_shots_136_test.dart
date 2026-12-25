@@ -18,7 +18,11 @@
 // and Home, under "On this phone". No meeting carries a video link, so no
 // other app's name is on screen, and the build offers no Google calendar,
 // as a public build doesn't.
+import 'dart:typed_data';
+
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kapy_notes/ai/kapy_ai.dart';
+import 'package:kapy_notes/ai/meeting_brief.dart';
 import 'package:kapy_notes/app.dart';
 import 'package:kapy_notes/calendar/calendar_model.dart';
 import 'package:kapy_notes/calendar/calendar_prefs.dart';
@@ -30,6 +34,7 @@ import 'package:kapy_notes/core/appearance.dart';
 import 'package:kapy_notes/core/permissions.dart';
 import 'package:kapy_notes/data/layout_prefs.dart';
 import 'package:kapy_notes/data/local_store.dart';
+import 'package:kapy_notes/data/note_attachment.dart';
 import 'package:kapy_notes/data/note_days.dart';
 import 'package:kapy_notes/data/notes_store.dart';
 import 'package:kapy_notes/data/onboarding.dart';
@@ -37,11 +42,21 @@ import 'package:kapy_notes/data/shortcut_prefs.dart';
 import 'package:kapy_notes/data/task_index.dart';
 import 'package:kapy_notes/data/task_library.dart';
 import 'package:kapy_notes/data/writing_streak.dart';
+import 'package:kapy_notes/core/theme.dart';
+import 'package:kapy_notes/recaps/recap_digest.dart';
+import 'package:kapy_notes/recaps/recap_period.dart';
+import 'package:kapy_notes/recaps/recap_record.dart';
+import 'package:kapy_notes/recaps/recap_story.dart';
+import 'package:kapy_notes/ui/recaps/recap_story_view.dart';
 import 'package:kapy_notes/sync/doc_store.dart';
+import 'package:kapy_notes/ui/editor/voice_chip.dart';
 import 'package:kapy_notes/ui/tasks/tasks_controller.dart';
+import 'package:kapy_notes/ui/voice_note_dialog.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../test/calendar/calendar_fakes.dart';
+import '../test/fake_kapy_ai.dart';
+import '../test/recaps/recap_story_samples.dart';
 import '../test/support/store_updates.dart';
 import 'keyboard_support.dart';
 import 'offline_binding.dart';
@@ -83,14 +98,16 @@ DateTime _workday(int count, int hour, [int minute = 0]) {
 }
 
 // seed.py's library, its dates worked out for Fri 8 Jan by dated().
-const _budget = 'Lisbon trip budget\n'
+const _budget =
+    'Lisbon trip budget\n'
     'Flights for two: €412\n'
     'Hotel: 9 nights × €128\n'
     'Food: €55 × 9\n'
     '\n'
     'Total\n'
     'Total in USD';
-const _trip = 'Lisbon trip\n'
+const _trip =
+    'Lisbon trip\n'
     'Fri 15 to Sun 24 Jan. Four nights in Alfama, then five by the sea in '
     'Cascais.\n'
     'Sintra on Tuesday, the 9:10 train from Rossio.\n'
@@ -103,7 +120,8 @@ const _trip = 'Lisbon trip\n'
     'Flights: €412\n'
     'Hotel: 9 nights × €128\n'
     'Total';
-const _arjunNote = 'Call with Arjun\n'
+const _arjunNote =
+    'Call with Arjun\n'
     'Pricing page by Friday. He wants the annual plan shown first, and the '
     'invoice split across two months so the first one is smaller.\n'
     '☐ Send the deck\n'
@@ -113,26 +131,103 @@ const _arjunNote = 'Call with Arjun\n'
 final List<(String, String, DateTime, bool)> _library = [
   ('budget', _budget, _at(0, 10, 8), false),
   ('trip', _trip, _at(0, 9, 15), false),
-  ('quote', 'Quote for the deck\nMonthly: 40 seats × \$12\n☐ Book the room',
-      _at(-1, 16, 40), false),
+  (
+    'quote',
+    'Quote for the deck\nMonthly: 40 seats × \$12\n☐ Book the room',
+    _at(-1, 16, 40),
+    false,
+  ),
   ('keys', 'Spare keys\nNadia has the spare set', _at(-1, 12, 5), false),
-  ('pages', 'Morning pages\nThree things: the deck, the renewal, the gym',
-      _at(-1, 7, 30), false),
-  ('renewal', 'Renewal notes\nFor the call with Acme on Friday.\n'
-      '☐ Renew the domain\n☐ Renew the van insurance', _at(-2, 9), false),
+  (
+    'pages',
+    'Morning pages\nThree things: the deck, the renewal, the gym',
+    _at(-1, 7, 30),
+    false,
+  ),
+  (
+    'renewal',
+    'Renewal notes\nFor the call with Acme on Friday.\n'
+        '☐ Renew the domain\n☐ Renew the van insurance',
+    _at(-2, 9),
+    false,
+  ),
   ('pricing', 'Pricing ideas\n1,799 INR a seat', _at(-2, 15, 20), false),
-  ('reading', 'Reading list\nThe Overstory, Piranesi, Journey to Portugal',
-      _at(-4, 21, 30), false),
-  ('door', 'Alfama flat\nDoor code 4821\nFlat 3B, keys in the lockbox\n'
-      'by the tram stop', _at(-3, 20), true),
-  ('gift', 'Birthday surprise for Ana\nFado dinner at Tasca do Chico on the '
-      '18th, and the azulejo tile she liked in Sintra.', _at(-3, 20, 10),
-      true),
-  ('insurance', 'Travel insurance\nPolicy TRV-55-0193, emergency line '
-      '+351 21 000 0000.', _at(-3, 20, 20), true),
+  (
+    'reading',
+    'Reading list\nThe Overstory, Piranesi, Journey to Portugal',
+    _at(-4, 21, 30),
+    false,
+  ),
+  (
+    'door',
+    'Alfama flat\nDoor code 4821\nFlat 3B, keys in the lockbox\n'
+        'by the tram stop',
+    _at(-3, 20),
+    true,
+  ),
+  (
+    'gift',
+    'Birthday surprise for Ana\nFado dinner at Tasca do Chico on the '
+        '18th, and the azulejo tile she liked in Sintra.',
+    _at(-3, 20, 10),
+    true,
+  ),
+  (
+    'insurance',
+    'Travel insurance\nPolicy TRV-55-0193, emergency line '
+        '+351 21 000 0000.',
+    _at(-3, 20, 20),
+    true,
+  ),
 ];
 
 const _pinned = ['budget', 'reading'];
+
+const _readyAnswer =
+    'Your **Call with Arjun** is at 11:00, in 45 minutes. He wants the annual '
+    'plan shown first on the pricing page, which is due Friday, and the first '
+    'invoice split across two months.\n\n'
+    'You sent the deck this morning. Still open: Ask billing about splitting '
+    'the first invoice. The seat numbers are in Quote for the deck: 40 seats '
+    'at \$12 a month.';
+
+// seed.py's voice note: a 31 s call with Ana about the Sintra day, written
+// down and summed up on this phone.
+const _voiceSegments = [
+  (0, 4400, 'Okay, quick notes from the call with Ana about the Sintra day.'),
+  (
+    6200,
+    9600,
+    'She says do Pena Palace first thing, before the tour buses '
+        'get there.',
+  ),
+  (11400, 13600, "And skip Monserrate if we're short on time."),
+  (
+    15400,
+    20300,
+    'The train from Rossio takes about forty minutes, so the '
+        'nine ten gets us in before ten.',
+  ),
+  (
+    22100,
+    26600,
+    'Lunch in the old town, then Quinta da Regaleira in the '
+        'afternoon, and back in Lisbon by six.',
+  ),
+  (
+    28400,
+    31000,
+    'Oh, and book the train tickets tonight. They sell out at '
+        'weekends.',
+  ),
+];
+const _voiceTitle = 'Sintra day plan with Ana';
+const _voicePoints = [
+  'Pena Palace first, before the tour buses',
+  'Skip Monserrate if short on time',
+  '9:10 train from Rossio, about 40 minutes',
+  'Book the train tickets tonight',
+];
 
 final _work = CalendarInfo(
   kind: CalendarKind.android,
@@ -199,29 +294,143 @@ CalendarEvent _event(
 List<CalendarEvent> _meetings() => [
   for (var day = -7; day <= 14; day++)
     if (_at(day, 0).weekday <= DateTime.friday)
-      _event(_work, 'standup-$day', 'Standup', _at(day, 9, 30),
-          const Duration(minutes: 15), people: const [_arjun, _priya, _maya]),
-  _event(_work, 'arjun', 'Call with Arjun', _at(0, 11),
-      const Duration(minutes: 45), people: const [_arjun]),
-  _event(_work, 'design', 'Design review', _workday(1, 15),
-      const Duration(hours: 1), people: const [_maya, _priya]),
-  _event(_work, 'maya', '1:1 with Maya', _workday(2, 10),
-      const Duration(minutes: 30), people: const [_maya]),
-  _event(_work, 'planning', 'Quarterly planning', _workday(-1, 14),
-      const Duration(hours: 2), people: const [_arjun, _priya, _maya],
-      location: 'Room 4'),
-  _event(_home, 'priya', 'Lunch with Priya', _at(0, 13),
-      const Duration(hours: 1), people: const [_priya],
-      location: 'Time Out Market'),
-  _event(_home, 'dentist', 'Dentist', _workday(3, 17, 30),
-      const Duration(minutes: 45)),
-  _event(_home, 'flight', 'Flight to Lisbon', _at(7, 8, 5),
-      const Duration(hours: 3)),
+      _event(
+        _work,
+        'standup-$day',
+        'Standup',
+        _at(day, 9, 30),
+        const Duration(minutes: 15),
+        people: const [_arjun, _priya, _maya],
+      ),
+  _event(
+    _work,
+    'arjun',
+    'Call with Arjun',
+    _at(0, 11),
+    const Duration(minutes: 45),
+    people: const [_arjun],
+  ),
+  _event(
+    _work,
+    'design',
+    'Design review',
+    _workday(1, 15),
+    const Duration(hours: 1),
+    people: const [_maya, _priya],
+  ),
+  _event(
+    _work,
+    'maya',
+    '1:1 with Maya',
+    _workday(2, 10),
+    const Duration(minutes: 30),
+    people: const [_maya],
+  ),
+  _event(
+    _work,
+    'planning',
+    'Quarterly planning',
+    _workday(-1, 14),
+    const Duration(hours: 2),
+    people: const [_arjun, _priya, _maya],
+    location: 'Room 4',
+  ),
+  _event(
+    _home,
+    'priya',
+    'Lunch with Priya',
+    _at(0, 13),
+    const Duration(hours: 1),
+    people: const [_priya],
+    location: 'Time Out Market',
+  ),
+  _event(
+    _home,
+    'dentist',
+    'Dentist',
+    _workday(3, 17, 30),
+    const Duration(minutes: 45),
+  ),
+  _event(
+    _home,
+    'flight',
+    'Flight to Lisbon',
+    _at(7, 8, 5),
+    const Duration(hours: 3),
+  ),
 ];
 
+/// [base] with [chart] and [longestRun] for its days or months, so what its
+/// cards count agrees with its chart.
+RecapStory _withChart(
+  RecapStory base,
+  List<int> chart,
+  int longestRun, {
+  RecapPeriod? period,
+  RecapCounts? counts,
+}) {
+  final record = base.record;
+  final numbers = record.numbers;
+  return RecapStory(
+    record: RecapRecord(
+      period: period ?? record.period,
+      timeZone: 'Europe/Lisbon',
+      firstWeekday: DateTime.monday,
+      madeAt: _at(-7, 9),
+      numbers: RecapNumbers(
+        counts: counts ?? numbers.counts,
+        done: numbers.done,
+        open: numbers.open,
+        chart: chart,
+        longestRun: longestRun,
+        topics: numbers.topics,
+        previous: numbers.previous,
+      ),
+      fingerprint: record.fingerprint,
+    ),
+    lines: base.lines,
+    open: base.open,
+    colours: base.colours,
+  );
+}
+
+/// December 2026: 98 notes over 29 of its 31 days, the 13th and the 26th
+/// left out, so the longest run is 12 days.
+final _december = _withChart(
+  sampleMonth(),
+  const [
+    3, 4, 3, 3, 2, 3, 3, 4, 3, 5, 3, 3, 0, 3, 4, 3, 6, 3, 3, 4, 3, 5, //
+    3, 2, 2, 0, 3, 4, 3, 4, 4,
+  ],
+  12,
+  period: RecapPeriod.containing(
+    DateTime(2026, 12, 15),
+    RecapKind.month,
+    firstWeekday: DateTime.monday,
+  ),
+  counts: const RecapCounts(
+    notes: 98,
+    tasksDone: 74,
+    voiceNotes: 9,
+    voiceMinutes: 200,
+  ),
+);
+
+/// 2026: 412 notes over the twelve months, March the busiest and August the
+/// quietest.
+final _year = _withChart(sampleYear(), const [
+  28, 31, 54, 36, 30, 44, 26, 22, 35, 33, 49, 24, //
+], 23);
+
 class _Day {
-  _Day._(this.store, this.notes, this.days, this.prefs, this.library,
-      this.calendars);
+  _Day._(
+    this.store,
+    this.notes,
+    this.days,
+    this.prefs,
+    this.library,
+    this.calendars,
+  );
 
   final _MemoryStore store;
   final NotesStore notes;
@@ -276,12 +485,13 @@ class _Day {
     await library.load();
     await library.reconcileNow();
 
-    final device = FakeDeviceCalendar(
-      kind: CalendarKind.android,
-      access: PermissionState.allowed,
-    )
-      ..list = [_work, _home]
-      ..all = _meetings();
+    final device =
+        FakeDeviceCalendar(
+            kind: CalendarKind.android,
+            access: PermissionState.allowed,
+          )
+          ..list = [_work, _home]
+          ..all = _meetings();
     final calendarPrefs = CalendarPrefs(store)..deviceCalendarsOn = true;
     final calendars = CalendarSource(
       prefs: calendarPrefs,
@@ -336,6 +546,44 @@ class _Day {
     return note.id;
   }
 
+  /// seed.py's voice note, the newest note, two minutes ago.
+  String seedVoiceNote() {
+    const anchor = NoteAttachmentRef.placeholder;
+    const body = 'Call with Ana about Sintra\n$anchor';
+    final at = _now.millisecondsSinceEpoch;
+    final note = notes.create();
+    notes.updateDocument(note.id, body, const [], [
+      NoteVoiceRef(
+        offset: body.indexOf(anchor),
+        hash: 'sintra-call',
+        key: Uint8List(32),
+        bytes: 93000,
+        durationMs: 31000,
+        peaks: Uint8List.fromList([
+          for (var i = 0; i < 100; i++) 40 + (i * 53 + i * i * 7) % 180,
+        ]),
+        transcript: VoiceTranscript(
+          lang: 'en',
+          engine: 'device',
+          at: at,
+          segments: [
+            for (final (start, end, words) in _voiceSegments)
+              TranscriptSegment(s: start, e: end, t: words),
+          ],
+        ),
+        summary: VoiceSummary(
+          engine: 'device',
+          at: at,
+          title: _voiceTitle,
+          points: _voicePoints,
+        ),
+      ),
+    ]);
+    return note.id;
+  }
+
+  FakeKapyAi? kapyAi;
+
   Widget app() => KapyNotesApp(
     store: store,
     storeUpdates: quietStoreUpdates(store),
@@ -346,16 +594,19 @@ class _Day {
     tasks: library,
     days: days,
     calendars: calendars,
+    kapyAi: kapyAi,
   );
 }
 
 void main() {
   offlineBinding();
 
-  setUp(() => CalendarRegion.debugOverride = const CalendarRegion(
-    firstWeekday: DateTime.monday,
-    use24Hour: true,
-  ));
+  setUp(
+    () => CalendarRegion.debugOverride = const CalendarRegion(
+      firstWeekday: DateTime.monday,
+      use24Hour: true,
+    ),
+  );
   tearDown(() => CalendarRegion.debugOverride = null);
 
   Finder key(String name) => find.byKey(ValueKey(name));
@@ -445,14 +696,14 @@ void main() {
     // 16:00 isn't one of the quick times: Other…'s wheel to 16, then
     // Other… again to fold the wheel, leaving 16:00 lit in its place.
     await tap(tester, key('when-time-other'));
-    final hours = tester
-        .widget<ListWheelScrollView>(key('when-wheel-hour'))
-        .controller! as FixedExtentScrollController;
+    final hours =
+        tester.widget<ListWheelScrollView>(key('when-wheel-hour')).controller!
+            as FixedExtentScrollController;
     hours.jumpToItem(16);
     await tester.pumpAndSettle();
-    final minutes = tester
-        .widget<ListWheelScrollView>(key('when-wheel-minute'))
-        .controller! as FixedExtentScrollController;
+    final minutes =
+        tester.widget<ListWheelScrollView>(key('when-wheel-minute')).controller!
+            as FixedExtentScrollController;
     minutes.jumpToItem(0);
     await tester.pumpAndSettle();
     await tap(tester, key('when-time-other'));
@@ -482,6 +733,161 @@ void main() {
     expect(find.textContaining('USD'), findsWidgets);
     await shot(tester, 'phone-calculator');
   }, skip: _shot != 'phone-calculator');
+
+  testWidgets('phone 6: Kapy AI gets you ready for the call', (tester) async {
+    kapyAiAvailable = true;
+    addTearDown(() => kapyAiAvailable = false);
+    final day = await _Day.create();
+    day.timeTask('trip', 'Book the Sintra train tickets', 16 * 60);
+    day.doNow('trip', 'Ask Ana which Sintra palace to skip');
+    final noteId = await day.seedMeetingNote();
+    final call = _meetings().firstWhere((e) => e.eventId == 'arjun');
+    final billing = day._tasks
+        .openIn(noteId)
+        .firstWhere((t) => t.words.startsWith('Ask billing'));
+    final answer = KapyMessage(
+      id: 'ready',
+      role: KapyRole.assistant,
+      text: _readyAnswer,
+      at: _now,
+      model: KapyModel.cloud,
+      matching: 2,
+      read: [
+        KapyNoteRef(noteId: noteId, title: 'Call with Arjun', edited: _now),
+        KapyNoteRef(
+          noteId: 'quote',
+          title: 'Quote for the deck',
+          edited: _at(-1, 16, 40),
+        ),
+      ],
+    );
+    final chat = KapyChat(
+      id: 'ready',
+      title: 'Call with Arjun',
+      createdAt: _now,
+      updatedAt: _now,
+      model: KapyModel.cloud,
+      messages: [
+        KapyMessage(
+          id: 'ask',
+          role: KapyRole.user,
+          text: 'Get me ready for my call with Arjun',
+          at: _now,
+        ),
+        answer,
+      ],
+    );
+    day.kapyAi = FakeKapyAi(pro: true)
+      ..set(model: KapyModel.cloud, chats: [chat], current: chat)
+      ..links['ready'] = [
+        KapyLink(
+          KapyLinkKind.meeting,
+          meetingKey(meetingCopyOf(call)!),
+          'Call with Arjun',
+        ),
+        KapyLink(KapyLinkKind.task, billing.id, billing.words),
+        const KapyLink(KapyLinkKind.note, 'quote', 'Quote for the deck'),
+      ];
+    await tester.pumpWidget(day.app());
+    await tester.pumpAndSettle(const Duration(seconds: 1));
+    // Kapy AI reads only meetings a calendar view has read, as after a look
+    // at the day.
+    await onTab(tester, 'calendar');
+    await onTab(tester, 'kapyAi');
+    // The tab lists the chats; the one about the call opens as a person
+    // opens it.
+    await tap(tester, key('kapy-ai-page-chat-ready'));
+    FocusManager.instance.primaryFocus?.unfocus();
+    await settleKeyboard(tester, up: false);
+    expect(
+      find.textContaining('in 45 minutes', findRichText: true),
+      findsOneWidget,
+    );
+    await shot(tester, 'phone-kapy-ai');
+  }, skip: _shot != 'phone-kapy-ai');
+
+  testWidgets('phone 7: a voice note, written down and summed up', (
+    tester,
+  ) async {
+    final day = await _Day.create();
+    day.timeTask('trip', 'Book the Sintra train tickets', 16 * 60);
+    day.doNow('trip', 'Ask Ana which Sintra palace to skip');
+    day.seedVoiceNote();
+    await tester.pumpWidget(day.app());
+    await tester.pumpAndSettle(const Duration(seconds: 1));
+    await onTab(tester, 'notes');
+    await tap(tester, find.text('Call with Ana about Sintra').first);
+    FocusManager.instance.primaryFocus?.unfocus();
+    await settleKeyboard(tester, up: false);
+    await tap(
+      tester,
+      find.descendant(
+        of: find.byType(NoteVoiceChip),
+        matching: find.text(_voiceTitle),
+      ),
+    );
+    expect(find.byType(VoiceNoteView), findsOneWidget);
+    // The starters lead with posts for other apps by name; along to the
+    // ones that are the app's own.
+    await tester.drag(key('voice-ask-starters'), const Offset(-1500, 0));
+    await tester.pumpAndSettle();
+    await shot(tester, 'phone-voice');
+  }, skip: _shot != 'phone-voice');
+
+  /// [story] opened over a bare page, moved on to its card [card] (from
+  /// zero) by a tap on the right of the card, as a person moves on.
+  Future<void> recap(WidgetTester tester, RecapStory story, int card) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        debugShowCheckedModeBanner: false,
+        theme: KapyTheme.dark(),
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: Center(
+              child: TextButton(
+                onPressed: () => showRecapStory(
+                  context,
+                  story: story,
+                  actions: RecapStoryActions(
+                    saveAsNote: (_) {},
+                    shareImage: (_, _) async {},
+                    onRemake: () {},
+                    remakeCredits: 0,
+                  ),
+                ),
+                child: const Text('Open'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Open'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 900));
+    for (var i = 0; i < card; i++) {
+      final rect = tester.getRect(find.byType(RecapStoryView));
+      await tester.tapAt(
+        Offset(rect.left + rect.width * 0.8, rect.top + rect.height * 0.19),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 900));
+    }
+    expect(tester.takeException(), isNull);
+  }
+
+  testWidgets('phone 9: December, the days written', (tester) async {
+    await recap(tester, _december, 1);
+    expect(find.text('Days you wrote'), findsOneWidget);
+    await screenshot('phone-recap-month', device: true);
+  }, skip: _shot != 'phone-recap-month');
+
+  testWidgets('phone 9: 2026 in numbers', (tester) async {
+    await recap(tester, _year, 1);
+    expect(find.text('Your year in numbers'), findsOneWidget);
+    await screenshot('phone-recap-year', device: true);
+  }, skip: _shot != 'phone-recap-year');
 
   for (final size in ['tab10', 'tab7']) {
     testWidgets('$size 1: the Calendar page in Week', (tester) async {

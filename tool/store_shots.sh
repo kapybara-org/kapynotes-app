@@ -44,7 +44,9 @@ demo enter
 demo clock -e hhmm 1015
 demo battery -e level 100 -e plugged false
 demo network -e wifi show -e level 4 -e fully true
-demo network -e mobile hide
+demo network -e mobile hide -e sims 0
+demo network -e ethernet hide
+demo network -e airplane hide
 demo notifications -e visible false
 demo status -e volume hide -e bluetooth hide -e location hide -e alarm hide -e mute hide
 

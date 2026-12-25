@@ -19,6 +19,7 @@ from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
 ROOT = Path(__file__).resolve().parent.parent
 FONTS = ROOT / "assets" / "fonts"
 GROUND = (13, 13, 13)
+QUIET = (163, 163, 163)
 ORANGE = (232, 119, 45)
 WHITE = (255, 255, 255)
 BORDER = (57, 50, 45)
@@ -27,10 +28,22 @@ BORDER = (57, 50, 45)
 PHONE = {
     "01": ("Calendar", "Notes, to-dos and your calendar, in one app", "phone-calendar", False),
     "02": ("Meeting notes", "A note for every meeting, in one tap", "phone-meeting-note", False),
+    "03": ("Reminders", "Give any to-do a time", "phone-when", False),
+    "04": ("Daily notes", "A page for every day", "phone-notes", False),
+    "05": ("Tasks", "Every to-do, from every note", "phone-tasks", False),
+    "06": ("Kapy AI", "Ready for every meeting", "phone-kapy-ai", False),
+    "07": ("Voice notes", "Say it, and it's written down", "phone-voice", False),
+    "08": ("Live calculator", "Lines that add up as you type", "phone-calculator", False),
+    "09": ("Monthly and yearly recaps", "Look back on your month and your year",
+           ("phone-recap-month", "phone-recap-year"), True),
 }
 TABLET = {
     "01": ("Calendar", "Notes, to-dos and your calendar, in one app", "tab10-calendar", False),
 }
+
+# Captures whose point is at the foot of the screen (a sheet, a chat), shown
+# as the whole phone, smaller, instead of cut off at the bottom.
+WHOLE = {"phone-when", "phone-kapy-ai"}
 
 BOARDS = {}
 for n, spec in PHONE.items():
@@ -120,8 +133,11 @@ def framed(board, capture, box, radius, glow):
 
 def compose(key):
     folder, number, layout, size, (eyebrow, headline, capture, pro) = BOARDS[key]
-    source = ROOT / "build" / "screenshots" / f"{capture}-device.png"
-    shot = Image.open(source).convert("RGB")
+    def read(name):
+        return Image.open(ROOT / "build" / "screenshots" / f"{name}-device.png").convert("RGB")
+
+    shots = [read(name) for name in (capture if isinstance(capture, tuple) else (capture,))]
+    shot = shots[0]
     board = Image.new("RGB", size, GROUND)
     draw = ImageDraw.Draw(board)
     if layout == "phone":
@@ -133,10 +149,23 @@ def compose(key):
             draw.text((size[0] / 2, y), line, font=head, fill=WHITE, anchor="mt")
             y += round(px * 98 / 84)
         if pro:
-            draw.text((size[0] / 2, y + 4), "With Pro", font=brow, fill=ORANGE, anchor="mt")
-            y += 48
+            draw.text((size[0] / 2, y + 13), "With Pro", font=font("Geist-Variable.ttf", 28, 400),
+                      fill=QUIET, anchor="mt")
+            y += 57
         top = max(420, y + 68 - 98 + 87)
-        framed(board, shot, (148, top, 931, size[1] + 200), 64, 45)
+        if len(shots) == 2:
+            # Two phones side by side, the second lower, each whole.
+            for (left, drop), image in zip(((27, 0), (551, 120)), shots):
+                width = 501
+                height = round(image.height * (width - 4) / image.width) + 4
+                framed(board, image, (left, top + drop, left + width, top + drop + height), 48, 45)
+        elif capture in WHOLE:
+            bottom = size[1] - 60
+            width = round((bottom - top - 4) * shot.width / shot.height) + 4
+            left = (size[0] - width) // 2
+            framed(board, shot, (left, top, left + width, bottom), 56, 45)
+        else:
+            framed(board, shot, (148, top, 931, size[1] + 200), 64, 45)
     else:
         brow = font("Geist-Variable.ttf", 31, 500)
         head, px, lines = headline_lines(draw, headline, 66, 620)
@@ -149,7 +178,8 @@ def compose(key):
             draw.text((98, y), line, font=head, fill=WHITE, anchor="lt")
             y += pitch
         if pro:
-            draw.text((99, y + 4), "With Pro", font=brow, fill=ORANGE, anchor="lt")
+            draw.text((99, y + 4), "With Pro", font=font("Geist-Variable.ttf", 26, 400),
+                      fill=QUIET, anchor="lt")
         framed(board, shot, (778, 198, 1869, 881), 32, 45)
     out = ROOT / "build" / "store-assets" / folder / f"{number}.png"
     out.parent.mkdir(parents=True, exist_ok=True)
