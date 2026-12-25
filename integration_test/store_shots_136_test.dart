@@ -924,12 +924,13 @@ void main() {
       if (key('calendar-view-week').evaluate().isNotEmpty) {
         await tap(tester, key('calendar-view-week'));
       }
-      // The list beside the page: shown on a Mac, hidden on Windows.
-      if (computer == 'mac' && key('page-show-list').evaluate().isNotEmpty) {
-        await tap(tester, key('page-show-list'));
-      }
-      if (computer == 'windows' && key('sidebar-hide').evaluate().isNotEmpty) {
-        await tap(tester, key('sidebar-hide'));
+      // The list beside the page: shown on a Mac, hidden on Windows. Its
+      // buttons sit in the toolbar row, which is the window's title bar, so
+      // they are pressed rather than tapped through the window's drag area.
+      final toggle = computer == 'mac' ? 'page-show-list' : 'sidebar-hide';
+      if (key(toggle).evaluate().isNotEmpty) {
+        (tester.widget(key(toggle)) as dynamic).onPressed();
+        await tester.pumpAndSettle();
       }
       expect(find.text('Lunch with Priya'), findsWidgets);
       if (computer == 'windows') {

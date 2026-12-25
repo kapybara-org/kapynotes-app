@@ -8,7 +8,9 @@ the bottom on a phone and whole on a tablet.
   tool/store_board.py <board>...      e.g. play-phone-01, play-feature
   tool/store_board.py --list
 
-reads build/screenshots/<capture>-device.png and writes
+reads build/screenshots/<capture>-device.png (an iPhone's, iPad's or Mac's
+under build/screenshots/apple/<set>/, Windows' under build/screenshots/windows/)
+and writes
 build/store-assets/<folder>/<nn>.png, an opaque sRGB PNG at the slot's size.
 """
 import sys
@@ -65,7 +67,7 @@ for n, spec in PHONE.items():
 # The iPad's own five, in the order the Captain set: Tasks third.
 for n, (eyebrow, headline, capture, pro) in TABLET.items():
     BOARDS[f"ios-ipad-{n}"] = ("app-store/ipad-13", n, "ipad", (2064, 2752),
-                               (eyebrow, headline, capture.replace("tab10", "ipad"), pro))
+                               (eyebrow, headline, capture, pro))
 for n, spec in TABLET.items():
     BOARDS[f"play-tab10-{n}"] = ("play-store/tablet-10", n, "tablet", (1920, 1080), spec)
 for n, spec in TAB7.items():
@@ -147,10 +149,19 @@ def framed(board, capture, box, radius, glow):
     ImageDraw.Draw(board).rounded_rectangle(box, radius, outline=BORDER, width=2)
 
 
+def shots_for(folder):
+    """Where a board's captures are: the Android emulators' in
+    build/screenshots, the iPhone's and the iPad's, which share their names,
+    as the Apple run's artifact unpacks them, in build/screenshots/apple/."""
+    root = ROOT / "build" / "screenshots"
+    return {"app-store/iphone-6.9": root / "apple" / "iphone",
+            "app-store/ipad-13": root / "apple" / "ipad"}.get(folder, root)
+
+
 def compose(key):
     folder, number, layout, size, (eyebrow, headline, capture, pro) = BOARDS[key]
     def read(name):
-        return Image.open(ROOT / "build" / "screenshots" / f"{name}-device.png").convert("RGB")
+        return Image.open(shots_for(folder) / f"{name}-device.png").convert("RGB")
 
     shots = [read(name) for name in (capture if isinstance(capture, tuple) else (capture,))]
     shot = shots[0]
@@ -176,6 +187,10 @@ def compose(key):
                       fill=QUIET, anchor="mt")
             y += at(57, t)
         top = max(at(420, t), y + at(68 - 98 + 87, t))
+        if layout == "iphone":
+            # Every iPhone board's frame starts here, low enough that the
+            # voice note's starters, which name other apps, fall under the cut.
+            top = max(top, 610)
         if len(shots) == 2:
             # Two phones side by side, the second lower, each whole.
             for (left, drop), image in zip(((27, 0), (551, 120)), shots):
@@ -191,6 +206,12 @@ def compose(key):
             width = round((bottom - top - 4) * shot.width / shot.height) + 4
             left = (size[0] - width) // 2
             framed(board, shot, (left, top, left + width, bottom), at(56), at(45))
+        elif layout == "iphone":
+            # The iPhone's board is taller for its width than Play's, so its
+            # frame is wider, to be cut at the foot as much: the voice
+            # note's starters, which name other apps, fall under the cut.
+            margin = at(40)
+            framed(board, shot, (margin, top, size[0] - margin, size[1] + 400), at(64), at(45))
         else:
             framed(board, shot, (at(148), top, at(931), size[1] + 200), at(64), at(45))
     else:
@@ -226,8 +247,10 @@ SIGNOFF_HEADLINE = "Your whole day, in one app"
 SIGNOFF_LINE = "Free for 20 notes, or pay once for Pro"
 
 
-def signoff(key, shots=ROOT / "build" / "screenshots"):
+def signoff(key):
     folder, number, size, eyebrow, phone, computer = SIGNOFF[key]
+    shots = shots_for(folder)
+    desk = ROOT / "build" / "screenshots" / ("apple/mac" if computer == "mac-calendar" else "windows")
     k = size[0] / 1080
     def at(value):
         return round(value * k)
@@ -243,7 +266,10 @@ def signoff(key, shots=ROOT / "build" / "screenshots"):
     draw.text((size[0] / 2, y + at(13)), SIGNOFF_LINE, font=font("Geist-Variable.ttf", at(30), 400),
               fill=QUIET, anchor="mt")
     top = y + at(110)
-    window = Image.open(shots / f"{computer}-device.png").convert("RGB")
+    window = Image.open(desk / f"{computer}-device.png").convert("RGBA")
+    # The window's own rounded corners are clear: on the board's ground.
+    ground = Image.new("RGBA", window.size, (*GROUND, 255))
+    window = Image.alpha_composite(ground, window).convert("RGB")
     width = at(1000)
     height = round(window.height * (width - 4) / window.width) + 4
     left = (size[0] - width) // 2
