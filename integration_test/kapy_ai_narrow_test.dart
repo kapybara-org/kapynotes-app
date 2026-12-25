@@ -6,9 +6,9 @@
 //     --target integration_test/kapy_ai_narrow_test.dart -d macos \
 //     --dart-define=KAPYNOTES_SYNC=false
 //
-// The panel opens from the page's sparkle, or at 400, where the toolbar
-// keeps Kapy AI under More (KAP-900), from More. Under 760 it lies over the
-// note:
+// The panel opens from the page's sparkle, which stays in the toolbar's row
+// at every width here: at 400 the tabs take a row of their own (KAP-972), so
+// the row keeps Kapy AI out of More. Under 760 it lies over the note:
 // it checks that the panel sits inside the page with its margins and leads
 // with the way back to the note. At 860 it stands beside the narrowed page,
 // with the toolbar's sparkle and × in sight. Everywhere nothing overflows and
@@ -123,14 +123,8 @@ void main() {
         await tester.pumpAndSettle(const Duration(seconds: 1));
 
         final sparkle = find.byKey(const ValueKey('page-kapy-ai'));
-        if (width == 400) {
-          expect(sparkle, findsNothing, reason: 'Kapy AI waits in More');
-          await tester.tap(find.byKey(const ValueKey('page-more')));
-          await tester.pumpAndSettle();
-          await tester.tap(find.byKey(const ValueKey('page-more-kapy-ai')));
-        } else {
-          await tester.tap(sparkle);
-        }
+        expect(sparkle, findsOneWidget, reason: 'Kapy AI stays in the row');
+        await tester.tap(sparkle);
         await tester.pumpAndSettle();
         final panel = find.byKey(const ValueKey('kapy-ai-panel'));
         expect(panel, findsOneWidget);
