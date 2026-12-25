@@ -24,6 +24,7 @@ import '../reminders/task_time_row.dart';
 import '../reminders/when_picker.dart' show WhenFor;
 import '../reminders/when_route.dart';
 import '../sheet_grabber.dart';
+import '../side_panel.dart';
 import '../window_drag_area.dart';
 import 'task_marks.dart';
 import 'tasks_controller.dart';
@@ -822,9 +823,11 @@ class _TaskEditorState extends State<TaskEditor> {
   Widget _panel(BuildContext context) {
     final palette = context.palette;
     final edge = BorderSide(color: palette.railBorder);
+    // Over the page, in a pane of its own, its edge is the pane's.
+    final floats = SidePanelDock.floats(context);
     return DecoratedBox(
       key: const ValueKey('task-panel'),
-      decoration: BoxDecoration(border: Border(left: edge)),
+      decoration: BoxDecoration(border: floats ? null : Border(left: edge)),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
