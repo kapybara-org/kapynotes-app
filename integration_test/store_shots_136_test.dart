@@ -66,6 +66,27 @@ import 'screenshot.dart';
 
 const _shot = String.fromEnvironment('KAPYNOTES_STORE_SHOT');
 
+/// On an iPhone or an iPad, where the Phones workflow runs every shot in one
+/// file: `iphone` takes the phone shots, `ipad` the iPad's.
+const _set = String.fromEnvironment('KAPYNOTES_STORE_SET');
+
+const _ipad = {
+  'tab10-calendar',
+  'tab10-meeting-note',
+  'tab10-kapy-ai',
+  'tab10-calculator',
+  'tab10-voice',
+};
+
+/// Whether [name] is left out of this run.
+bool _skip(String name) =>
+    _shot != name &&
+    !switch (_set) {
+      'iphone' => name.startsWith('phone-'),
+      'ipad' => _ipad.contains(name),
+      _ => false,
+    };
+
 class _MemoryStore extends LocalStore {
   _MemoryStore() : super(fileName: 'store-shots-136-integration.json');
 
@@ -688,14 +709,14 @@ void main() {
     expect(find.text('Standup'), findsWidgets);
     expect(find.text('Lunch with Priya'), findsOneWidget);
     await shot(tester, 'phone-calendar');
-  }, skip: _shot != 'phone-calendar');
+  }, skip: _skip('phone-calendar'));
 
   testWidgets('phone 2: the meeting note', (tester) async {
     final day = await open(tester);
     await meetingNote(tester, day);
     expect(key('note-meeting-line'), findsOneWidget);
     await shot(tester, 'phone-meeting-note');
-  }, skip: _shot != 'phone-meeting-note');
+  }, skip: _skip('phone-meeting-note'));
 
   /// Out of any note, onto the bar's [tab].
   Future<void> onTab(WidgetTester tester, String tab) async {
@@ -730,20 +751,20 @@ void main() {
     await tap(tester, key('when-time-other'));
     expect(find.textContaining('Remind me today at 16:00'), findsOneWidget);
     await shot(tester, 'phone-when');
-  }, skip: _shot != 'phone-when');
+  }, skip: _skip('phone-when'));
 
   testWidgets('phone 4: the notes, by day', (tester) async {
     await open(tester, meetingNote: true);
     await onTab(tester, 'notes');
     expect(find.text('Yesterday'), findsOneWidget);
     await shot(tester, 'phone-notes');
-  }, skip: _shot != 'phone-notes');
+  }, skip: _skip('phone-notes'));
 
   testWidgets('phone 5: Tasks', (tester) async {
     await open(tester, meetingNote: true);
     await onTab(tester, 'tasks');
     await shot(tester, 'phone-tasks');
-  }, skip: _shot != 'phone-tasks');
+  }, skip: _skip('phone-tasks'));
 
   testWidgets('phone 8: the trip budget adding up', (tester) async {
     await open(tester, openNote: 'budget');
@@ -753,7 +774,7 @@ void main() {
     await settleKeyboard(tester, up: false);
     expect(find.textContaining('USD'), findsWidgets);
     await shot(tester, 'phone-calculator');
-  }, skip: _shot != 'phone-calculator');
+  }, skip: _skip('phone-calculator'));
 
   /// The day with Kapy AI's "Get me ready" chat about Arjun's call, its
   /// meeting, open to-do and the quote linked as the answer names them.
@@ -834,7 +855,7 @@ void main() {
     // The meeting already has its note, so the answer offers to open it.
     expect(find.text('Open note'), findsOneWidget);
     await shot(tester, 'phone-kapy-ai');
-  }, skip: _shot != 'phone-kapy-ai');
+  }, skip: _skip('phone-kapy-ai'));
 
   testWidgets('phone 7: a voice note, written down and summed up', (
     tester,
@@ -862,7 +883,7 @@ void main() {
     await tester.drag(key('voice-ask-starters'), const Offset(-1500, 0));
     await tester.pumpAndSettle();
     await shot(tester, 'phone-voice');
-  }, skip: _shot != 'phone-voice');
+  }, skip: _skip('phone-voice'));
 
   /// [story] opened over a bare page, moved on to its card [card] (from
   /// zero) by a tap on the right of the card, as a person moves on.
@@ -911,13 +932,13 @@ void main() {
     await recap(tester, _december, 1);
     expect(find.text('Days you wrote'), findsOneWidget);
     await screenshot('phone-recap-month', device: true);
-  }, skip: _shot != 'phone-recap-month');
+  }, skip: _skip('phone-recap-month'));
 
   testWidgets('phone 9: 2026 in numbers', (tester) async {
     await recap(tester, _year, 1);
     expect(find.text('Your year in numbers'), findsOneWidget);
     await screenshot('phone-recap-year', device: true);
-  }, skip: _shot != 'phone-recap-year');
+  }, skip: _skip('phone-recap-year'));
 
   /// The rail's [space] on the 10", or the touch rail's on the 7".
   Future<void> onRail(WidgetTester tester, String space) => tap(
@@ -963,7 +984,7 @@ void main() {
       }
       expect(key('note-meeting-line'), findsOneWidget);
       await shot(tester, '$size-meeting-note');
-    }, skip: _shot != '$size-meeting-note');
+    }, skip: _skip('$size-meeting-note'));
 
     testWidgets('$size 3: Kapy AI beside the note', (tester) async {
       await readyDay(tester, meetingTabOnly: true);
@@ -979,14 +1000,35 @@ void main() {
       );
       expect(find.text('Open note'), findsOneWidget);
       await shot(tester, '$size-kapy-ai');
-    }, skip: _shot != '$size-kapy-ai');
+    }, skip: _skip('$size-kapy-ai'));
 
     testWidgets('$size 4: the trip budget adding up', (tester) async {
       await open(tester, openNote: 'budget');
       await openNote(tester, 'Lisbon trip budget');
       expect(find.textContaining('USD'), findsWidgets);
       await shot(tester, '$size-calculator');
-    }, skip: _shot != '$size-calculator');
+    }, skip: _skip('$size-calculator'));
+
+    testWidgets('$size 5: a voice note, written down and summed up', (
+      tester,
+    ) async {
+      final day = await _Day.create();
+      day.timeTask('trip', 'Book the Sintra train tickets', 16 * 60);
+      day.doNow('trip', 'Ask Ana which Sintra palace to skip');
+      day.onlyTab(day.seedVoiceNote());
+      await tester.pumpWidget(day.app());
+      await tester.pumpAndSettle(const Duration(seconds: 1));
+      await openNote(tester, 'Call with Ana about Sintra');
+      await tap(
+        tester,
+        find.descendant(
+          of: find.byType(NoteVoiceChip),
+          matching: find.text(_voiceTitle),
+        ),
+      );
+      expect(find.byType(VoiceNoteView), findsOneWidget);
+      await shot(tester, '$size-voice');
+    }, skip: _skip('$size-voice'));
 
     testWidgets('$size 1: the Calendar page in Week', (tester) async {
       await open(tester, meetingNote: true);
@@ -1016,6 +1058,6 @@ void main() {
       }
       expect(find.text('Lunch with Priya'), findsOneWidget);
       await shot(tester, '$size-calendar');
-    }, skip: _shot != '$size-calendar');
+    }, skip: _skip('$size-calendar'));
   }
 }
