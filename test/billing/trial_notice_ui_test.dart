@@ -1,3 +1,4 @@
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/app.dart';
 import 'package:kapy_notes/billing/billing.dart';
@@ -175,7 +176,7 @@ void main() {
     expect(card, findsOneWidget);
     expect(find.text('Your Pro trial ends in 3 days'), findsOneWidget);
     expect(
-      find.textContaining('2 of your 7 notes turn read-only.'),
+      find.textContaining('2 of your 7 notes turn read\u2060-\u2060only.'),
       findsOneWidget,
     );
 
@@ -327,6 +328,25 @@ void main() {
           );
           await tester.pumpAndSettle();
           expect(card, findsOneWidget);
+          // "read-only" stays on one line.
+          const readOnly = 'read\u2060-\u2060only';
+          final body = tester.renderObject<RenderParagraph>(
+            find.descendant(
+              of: find.textContaining(readOnly),
+              matching: find.byType(RichText),
+            ),
+          );
+          final start = body.text.toPlainText().indexOf(readOnly);
+          final lines = {
+            for (final box in body.getBoxesForSelection(
+              TextSelection(
+                baseOffset: start,
+                extentOffset: start + readOnly.length,
+              ),
+            ))
+              box.top,
+          };
+          expect(lines, hasLength(1), reason: '"read-only" breaks');
           await expectLater(
             find.byKey(const ValueKey('trial-notice-look')),
             matchesGoldenFile('goldens/trial_notice_$look.png'),

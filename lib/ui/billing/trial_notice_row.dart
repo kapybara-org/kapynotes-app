@@ -36,9 +36,11 @@ const _months = [
     _ => 'On ${ends.day} ${_months[ends.month - 1]}',
   };
   final locking = ending.notesLocking;
+  // Word joiners keep "read-only" on one line; the fonts have no
+  // non-breaking hyphen.
   final notes =
       '$locking of your ${ending.ownNotes} notes '
-      '${locking == 1 ? 'turns' : 'turn'} read-only';
+      '${locking == 1 ? 'turns' : 'turn'} read\u2060-\u2060only';
   final what = switch ((ending.signedIn, locking)) {
     (true, > 0) => '$notes and sync pauses.',
     (true, _) => 'sync pauses, and sharing and Kapy AI Cloud stop.',
