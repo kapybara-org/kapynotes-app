@@ -5,7 +5,7 @@ them: a #0D0D0D ground, a Geist eyebrow in #E8772D, a Shantell Sans headline,
 and the capture in a thin rounded frame with a faint warm glow, cut off at
 the bottom on a phone and whole on a tablet.
 
-  tool/store_board.py <board>...      e.g. play-phone-01
+  tool/store_board.py <board>...      e.g. play-phone-01, play-feature
   tool/store_board.py --list
 
 reads build/screenshots/<capture>-device.png and writes
@@ -194,12 +194,49 @@ def compose(key):
     print(out.relative_to(ROOT))
 
 
+FEATURE = ("Notes, to-dos and your calendar, in one app",
+           "A page for every day, with your calendar, to-dos and voice notes.",
+           "phone-calendar")
+SOFT = (237, 237, 237)
+
+
+def feature():
+    """Play's feature graphic, 1024 x 500 with no alpha, laid out as the
+    approved one: the icon and name, the headline and a line under it in the
+    left half, and the phone on the right, cut off at the bottom."""
+    headline, line, capture = FEATURE
+    board = Image.new("RGB", (1024, 500), GROUND)
+    draw = ImageDraw.Draw(board)
+    icon = Image.open(ROOT / "assets" / "branding" / "kapynotes_app_icon.png").convert("RGB")
+    board.paste(icon.resize((64, 64), Image.LANCZOS), (64, 72), rounded_mask((64, 64), 14))
+    draw.text((145, 104), "Kapy Notes", font=font("Geist-Variable.ttf", 31, 500), fill=SOFT, anchor="lm")
+    width = 520
+    size = 52
+    head = font("ShantellSans-Variable.ttf", size, 520)
+    lines = balanced(draw, headline, head, width, 3)
+    y = 168
+    for text in lines:
+        draw.text((64, y), text, font=head, fill=SOFT, anchor="lt")
+        y += 62
+    small = font("Geist-Variable.ttf", 20, 400)
+    y += 14
+    for text in balanced(draw, line, small, width, 2) or wrap(draw, line, small, width):
+        draw.text((65, y), text, font=small, fill=QUIET, anchor="lt")
+        y += 30
+    shot = Image.open(ROOT / "build" / "screenshots" / f"{capture}-device.png").convert("RGB")
+    framed(board, shot, (658, 54, 961, 700), 38, 40)
+    out = ROOT / "build" / "store-assets" / "play-store" / "feature-graphic.png"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    board.save(out, optimize=True)
+    print(out.relative_to(ROOT))
+
+
 def main(args):
     if not args or args == ["--list"]:
-        print("\n".join(sorted(BOARDS)))
+        print("\n".join(sorted([*BOARDS, "play-feature"])))
         return
     for key in args:
-        compose(key)
+        feature() if key == "play-feature" else compose(key)
 
 
 if __name__ == "__main__":
