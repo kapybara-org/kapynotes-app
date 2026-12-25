@@ -8,6 +8,7 @@ import '../../calendar/calendar_region.dart';
 import '../../calendar/calendar_source.dart';
 import '../../core/permissions.dart';
 import '../../core/theme.dart';
+import '../../sync/device_name.dart' show thisPhoneWord;
 import '../notes_list.dart' show NoteGlance, listCardEdge;
 import 'calendar_memory.dart';
 import 'calendar_parts.dart';
@@ -874,7 +875,7 @@ class CalendarIntro extends StatelessWidget {
 
   static String useLabel(CalendarKind kind) => switch (kind) {
     CalendarKind.apple => 'Use Apple Calendar',
-    CalendarKind.android => "Use this phone's calendars",
+    CalendarKind.android => "Use this $thisPhoneWord's calendars",
     _ => kind.label,
   };
 

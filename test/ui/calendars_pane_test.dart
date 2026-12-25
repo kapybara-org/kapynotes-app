@@ -766,6 +766,68 @@ void main() {
     }
   }, variant: _on(TargetPlatform.macOS));
 
+  for (final (platform, kind, group, title, screen) in [
+    (
+      TargetPlatform.macOS,
+      CalendarKind.apple,
+      'On this Mac',
+      'Apple Calendar',
+      null,
+    ),
+    (
+      TargetPlatform.iOS,
+      CalendarKind.apple,
+      'On this iPhone',
+      'Apple Calendar',
+      null,
+    ),
+    (
+      TargetPlatform.iOS,
+      CalendarKind.apple,
+      'On this iPad',
+      'Apple Calendar',
+      const Size(2048, 2732),
+    ),
+    (
+      TargetPlatform.android,
+      CalendarKind.android,
+      'On this phone',
+      "This phone's calendars",
+      null,
+    ),
+    (
+      TargetPlatform.android,
+      CalendarKind.android,
+      'On this tablet',
+      "This tablet's calendars",
+      const Size(2560, 1600),
+    ),
+  ]) {
+    testWidgets('search finds "$title" under "$group", as the pane heads it '
+        '(KAP-981)', (tester) async {
+      _follow();
+      if (screen != null) {
+        tester.view.display.size = screen;
+        tester.view.display.devicePixelRatio = 2;
+        addTearDown(tester.view.display.reset);
+      }
+      final source = fakeSource(
+        keychain: keychain,
+        device: FakeDeviceCalendar(kind: kind),
+        signIn: signIn,
+      );
+      addTearDown(source.dispose);
+      await _open(tester, source);
+      expect(find.text(group), findsOneWidget);
+      final entry = calendarSearchEntries(
+        source,
+      ).singleWhere((entry) => entry.target == 'calendars-apple');
+      expect(entry.group, group);
+      expect(entry.title, title);
+      expect(entry.keywords, containsAll(['iPad', 'tablet']));
+    }, variant: _on(platform));
+  }
+
   group('Google Calendar, until Google approves the app', () {
     List<CalendarProvider> both() => [
       testProvider(CalendarKind.google),

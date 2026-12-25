@@ -1,18 +1,24 @@
 import 'package:flutter/painting.dart' show Color;
 
+import '../sync/device_name.dart' show thisPhoneWord;
+
 /// Where a calendar comes from: Apple Calendar on a Mac or an iPhone through
 /// EventKit, an Android phone's own calendars through CalendarContract, or an
 /// account connected straight to Google or Microsoft.
 enum CalendarKind {
-  apple('Apple Calendar'),
-  android("This phone's calendars"),
-  google('Google Calendar'),
-  outlook('Outlook');
+  apple,
+  android,
+  google,
+  outlook;
 
-  const CalendarKind(this.label);
-
-  /// The name a person knows it by, kept as its maker writes it.
-  final String label;
+  /// The name a person knows it by, kept as its maker writes it, or for
+  /// Android's own calendars the device's: "This tablet's calendars".
+  String get label => switch (this) {
+    apple => 'Apple Calendar',
+    android => "This $thisPhoneWord's calendars",
+    google => 'Google Calendar',
+    outlook => 'Outlook',
+  };
 
   static CalendarKind? named(Object? name) {
     for (final kind in values) {

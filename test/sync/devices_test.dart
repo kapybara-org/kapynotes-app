@@ -296,7 +296,7 @@ void main() {
 
     expect(find.text('Devices'), findsOneWidget);
     expect(find.text('MacBook Pro'), findsOneWidget);
-    expect(find.text('This $thisDeviceKind'), findsOneWidget);
+    expect(find.text('This $thisDeviceWord'), findsOneWidget);
     expect(find.text('<b>iPhone</b> evil'), findsOneWidget);
     expect(find.textContaining('\u202E'), findsNothing);
     expect(find.text('2 hr ago'), findsOneWidget);

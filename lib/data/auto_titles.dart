@@ -7,6 +7,7 @@ import '../core/note_link.dart';
 import '../core/platform.dart';
 import '../speech/apple_summarizer.dart';
 import '../speech/summarizer.dart';
+import '../sync/device_name.dart' show thisPhoneWord;
 import 'layout_prefs.dart';
 import 'note.dart';
 import 'note_attachment.dart';
@@ -63,7 +64,8 @@ class GeminiNanoTitleModel implements TitleModel {
   }) : _channel = channel;
 
   static const String channelName = 'kapynotes/titles';
-  static const String _missing = 'This phone can’t name notes on its own';
+  static String get _missing =>
+      'This $thisPhoneWord can’t name notes on its own';
 
   final MethodChannel _channel;
 
@@ -73,7 +75,7 @@ class GeminiNanoTitleModel implements TitleModel {
       return switch (await _channel.invokeMethod<String>('availability')) {
         'available' => null,
         'downloadable' ||
-        'downloading' => 'This phone isn’t ready to name notes yet',
+        'downloading' => 'This $thisPhoneWord isn’t ready to name notes yet',
         _ => _missing,
       };
     } on PlatformException {

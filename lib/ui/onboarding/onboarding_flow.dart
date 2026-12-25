@@ -20,7 +20,7 @@ import '../../data/onboarding.dart';
 import '../../data/tags.dart';
 import '../../sync/account.dart' show Account, AccountState;
 import '../account/sync_pane.dart' show SignInPanel, SignInPanelState, SyncPane;
-import '../kapy_ai/kapy_ai_parts.dart' show kapyDeviceWord;
+import '../../sync/device_name.dart' show thisDeviceWord;
 import '../safety_dialogs.dart' show unawaitedLaunch;
 import '../settings_rows.dart' show SettingsSwitch;
 import '../import/import_notes.dart' show showImportNotes;
@@ -772,16 +772,16 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
       (
         'Welcome back',
         'Nothing syncs until you choose what happens to the notes on this '
-            '$kapyDeviceWord, in Settings\u00A0›\u00A0Account.',
+            '$thisDeviceWord, in Settings\u00A0›\u00A0Account.',
       ),
     OnboardingStep.done when _returning && !_linked && _locked => (
       'Welcome back',
-      'Your notes stay locked on this $kapyDeviceWord until you enter your '
+      'Your notes stay locked on this $thisDeviceWord until you enter your '
           'passphrase in Settings\u00A0›\u00A0Account.',
     ),
     OnboardingStep.done when _returning => (
       'Welcome back',
-      'Your notes are on their way to this $kapyDeviceWord. They’ll appear '
+      'Your notes are on their way to this $thisDeviceWord. They’ll appear '
           'as they arrive.',
     ),
     OnboardingStep.done when widget.replay => (
