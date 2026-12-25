@@ -1673,6 +1673,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         }
         return;
       }
+      _madeToRecordInto = null;
       if (id == null) {
         if (mounted) made = _newNoteToRecordInto();
         if (made == null) {
@@ -1717,6 +1718,18 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       }
       if (mounted) setState(() => _voiceActionBusy = false);
     }
+  }
+
+  /// Throws the running recording away, from Discard on its bar, and with it
+  /// the note [_startVoiceRecording] made for it while nothing reached that.
+  Future<void> _discardVoiceRecording() async {
+    final recording = widget.recording;
+    if (recording == null) return;
+    final made = _madeToRecordInto;
+    final madeForIt = made != null && made.noteId == recording.session?.noteId;
+    if (madeForIt) _madeToRecordInto = null;
+    await recording.cancel();
+    if (madeForIt) _dropMade(made);
   }
 
   /// A new note to record into, made where New note makes one, or null when
@@ -9636,6 +9649,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           onRecordVoice: _canWriteNote(note)
               ? () => unawaited(_startVoiceRecording())
               : null,
+          onDiscardRecording: () => unawaited(_discardVoiceRecording()),
           voiceActionBusy: _voiceActionBusy,
           imageAcquirer: (context) => _acquireImages(context, note.id),
           mediaAcquirer: (_) => _acquireMedia(note.id),
@@ -9758,6 +9772,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                   unawaited(_startVoiceRecording(noteId: note.id));
                 }
               : null,
+          onDiscardRecording: () => unawaited(_discardVoiceRecording()),
           voiceActionBusy: _voiceActionBusy,
           imageAcquirer: (context) => _acquireImages(context, note.id),
           mediaAcquirer: (_) => _acquireMedia(note.id),

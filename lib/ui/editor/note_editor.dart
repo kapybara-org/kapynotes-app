@@ -209,6 +209,7 @@ class NoteEditor extends StatefulWidget {
     this.onOpenVoiceNote,
     this.recording,
     this.onRecordVoice,
+    this.onDiscardRecording,
     this.lastSlashCommand,
     this.onSlashCommandChosen,
     this.voiceActionBusy = false,
@@ -307,6 +308,9 @@ class NoteEditor extends StatefulWidget {
 
   /// Starts a recording, or stops the one running.
   final VoidCallback? onRecordVoice;
+
+  /// Throws the running recording away, from Discard on its bar.
+  final VoidCallback? onDiscardRecording;
 
   /// The command chosen last, highlighted when Commands opens.
   final SlashCommandType? lastSlashCommand;
@@ -11070,7 +11074,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
               onPause: widget.recording?.pause,
               onResume: widget.recording?.resume,
               onStop: widget.onRecordVoice,
-              onCancel: () => unawaited(widget.recording!.cancel()),
+              onCancel: widget.onDiscardRecording,
               onKeep: widget.recording?.keepThroughSilence,
               onChooseMicrophone: () => unawaited(_chooseMicrophone()),
             ),

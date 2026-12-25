@@ -667,6 +667,40 @@ void main() {
       expect(notes.byId(id)?.body, 'Typed in the main window');
     });
 
+    testWidgets('Discard keeps the note when someone wrote in it meanwhile '
+        '(KAP-978)', (tester) async {
+      await pumpPanel(tester);
+      await tester.tap(find.byKey(const ValueKey('menu-bar-mic')));
+      await tester.pump();
+      for (var tenth = 0; tenth < 60; tenth++) {
+        recorder._amplitude.add(-160);
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      final id = notes.notes.single.id;
+      notes.updateBody(id, 'Typed in the main window');
+
+      // Thrown away once the marker beside the clip has gone.
+      final clip = recorder.startedAt!;
+      final marker = File('${clip.substring(0, clip.lastIndexOf('.'))}.json');
+      expect(marker.existsSync(), isTrue);
+      await tester.tap(find.byKey(const ValueKey('menu-bar-discard-silent')));
+      for (var wait = 0; wait < 100 && marker.existsSync(); wait++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        await tester.pump();
+      }
+      for (var settle = 0; settle < 3; settle++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        await tester.pump();
+      }
+
+      expect(recording.isRecording, isFalse);
+      expect(notes.byId(id)?.body, 'Typed in the main window');
+    });
+
     testWidgets('on the Free plan at its limit, no note is made', (
       tester,
     ) async {
