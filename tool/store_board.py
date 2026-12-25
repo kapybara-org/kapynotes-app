@@ -1,0 +1,169 @@
+#!/usr/bin/env python3
+"""Store boards for 1.36.0 (KAPY-264): puts a device capture under its eyebrow
+and headline, as the approved Paper boards in packaging/store-assets draw
+them: a #0D0D0D ground, a Geist eyebrow in #E8772D, a Shantell Sans headline,
+and the capture in a thin rounded frame with a faint warm glow, cut off at
+the bottom on a phone and whole on a tablet.
+
+  tool/store_board.py <board>...      e.g. play-phone-01
+  tool/store_board.py --list
+
+reads build/screenshots/<capture>-device.png and writes
+build/store-assets/<folder>/<nn>.png, an opaque sRGB PNG at the slot's size.
+"""
+import sys
+from pathlib import Path
+
+from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
+
+ROOT = Path(__file__).resolve().parent.parent
+FONTS = ROOT / "assets" / "fonts"
+GROUND = (13, 13, 13)
+ORANGE = (232, 119, 45)
+WHITE = (255, 255, 255)
+BORDER = (57, 50, 45)
+
+# What each board says and shows: (eyebrow, headline, capture, with Pro).
+PHONE = {
+    "01": ("Calendar", "Notes, to-dos and your calendar, in one app", "phone-calendar", False),
+    "02": ("Meeting notes", "A note for every meeting, in one tap", "phone-meeting-note", False),
+}
+TABLET = {
+    "01": ("Calendar", "Notes, to-dos and your calendar, in one app", "tab10-calendar", False),
+}
+
+BOARDS = {}
+for n, spec in PHONE.items():
+    BOARDS[f"play-phone-{n}"] = ("play-store/phone", n, "phone", (1080, 1920), spec)
+for n, (eyebrow, headline, capture, pro) in TABLET.items():
+    BOARDS[f"play-tab10-{n}"] = ("play-store/tablet-10", n, "tablet", (1920, 1080),
+                                 (eyebrow, headline, capture, pro))
+    BOARDS[f"play-tab7-{n}"] = ("play-store/tablet-7", n, "tablet", (1920, 1080),
+                                (eyebrow, headline, capture.replace("tab10", "tab7"), pro))
+
+
+def font(name, size, weight):
+    f = ImageFont.truetype(str(FONTS / name), size)
+    f.set_variation_by_axes([weight])
+    return f
+
+
+def wrap(draw, text, f, width):
+    lines, line = [], ""
+    for word in text.split():
+        trial = f"{line} {word}".strip()
+        if line and draw.textlength(trial, font=f) > width:
+            lines.append(line)
+            line = word
+        else:
+            line = trial
+    return lines + [line]
+
+
+def balanced(draw, text, f, width, count):
+    """[text] in [count] lines whose longest is as short as it can be, or
+    None when they can't all fit in [width]."""
+    words = text.split()
+    best = None
+    def splits(start, left):
+        if left == 1:
+            yield [" ".join(words[start:])]
+            return
+        for end in range(start + 1, len(words) - left + 2):
+            for rest in splits(end, left - 1):
+                yield [" ".join(words[start:end])] + rest
+    for lines in splits(0, count):
+        longest = max(draw.textlength(line, font=f) for line in lines)
+        if longest <= width and (best is None or longest < best[0]):
+            best = (longest, lines)
+    return best and best[1]
+
+
+def headline_lines(draw, text, size, width, weight=520, smallest=0.86):
+    """The headline at [size] in as few lines as fit, down to [smallest] of
+    [size] to keep it to two lines, as the Paper boards' headlines are."""
+    for count in (1, 2):
+        step = size
+        while step >= round(size * smallest):
+            f = font("ShantellSans-Variable.ttf", step, weight)
+            lines = balanced(draw, text, f, width, count)
+            if lines and (count == 2 or step == size):
+                return f, step, lines
+            step -= 2
+    f = font("ShantellSans-Variable.ttf", size, weight)
+    return f, size, balanced(draw, text, f, width, 3) or wrap(draw, text, f, width)
+
+
+def rounded_mask(size, radius):
+    mask = Image.new("L", size, 0)
+    ImageDraw.Draw(mask).rounded_rectangle((0, 0, size[0] - 1, size[1] - 1), radius, fill=255)
+    return mask
+
+
+def framed(board, capture, box, radius, glow):
+    """[capture] scaled to the frame's inside width, in a frame at [box]
+    (left, top, right, bottom; bottom past the board cuts it off)."""
+    left, top, right, bottom = box
+    halo = Image.new("RGB", board.size, (0, 0, 0))
+    ImageDraw.Draw(halo).rounded_rectangle(box, radius, fill=(32, 18, 7))
+    halo = halo.filter(ImageFilter.GaussianBlur(glow))
+    board.paste(ImageChops.add(board, halo))
+    inner = (right - left - 4, bottom - top - 4)
+    scale = inner[0] / capture.width
+    shot = capture.resize((inner[0], round(capture.height * scale)), Image.LANCZOS)
+    shot = shot.crop((0, 0, inner[0], min(inner[1], shot.height)))
+    face = Image.new("RGB", inner, GROUND)
+    face.paste(shot, (0, 0))
+    board.paste(face, (left + 2, top + 2), rounded_mask(inner, radius - 2))
+    ImageDraw.Draw(board).rounded_rectangle(box, radius, outline=BORDER, width=2)
+
+
+def compose(key):
+    folder, number, layout, size, (eyebrow, headline, capture, pro) = BOARDS[key]
+    source = ROOT / "build" / "screenshots" / f"{capture}-device.png"
+    shot = Image.open(source).convert("RGB")
+    board = Image.new("RGB", size, GROUND)
+    draw = ImageDraw.Draw(board)
+    if layout == "phone":
+        brow = font("Geist-Variable.ttf", 35, 500)
+        head, px, lines = headline_lines(draw, headline, 84, 920)
+        draw.text((size[0] / 2, 103), eyebrow, font=brow, fill=ORANGE, anchor="mt")
+        y = 167
+        for line in lines:
+            draw.text((size[0] / 2, y), line, font=head, fill=WHITE, anchor="mt")
+            y += round(px * 98 / 84)
+        if pro:
+            draw.text((size[0] / 2, y + 4), "With Pro", font=brow, fill=ORANGE, anchor="mt")
+            y += 48
+        top = max(420, y + 68 - 98 + 87)
+        framed(board, shot, (148, top, 931, size[1] + 200), 64, 45)
+    else:
+        brow = font("Geist-Variable.ttf", 31, 500)
+        head, px, lines = headline_lines(draw, headline, 66, 620)
+        pitch = round(px * 80 / 66)
+        block = 58 + pitch * len(lines) + (40 if pro else 0)
+        y = 540 - block // 2 - 10
+        draw.text((99, y), eyebrow, font=brow, fill=ORANGE, anchor="lt")
+        y += 58
+        for line in lines:
+            draw.text((98, y), line, font=head, fill=WHITE, anchor="lt")
+            y += pitch
+        if pro:
+            draw.text((99, y + 4), "With Pro", font=brow, fill=ORANGE, anchor="lt")
+        framed(board, shot, (778, 198, 1869, 881), 32, 45)
+    out = ROOT / "build" / "store-assets" / folder / f"{number}.png"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    board.save(out, optimize=True)
+    print(out.relative_to(ROOT))
+
+
+def main(args):
+    if not args or args == ["--list"]:
+        print("\n".join(sorted(BOARDS)))
+        return
+    for key in args:
+        compose(key)
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])
