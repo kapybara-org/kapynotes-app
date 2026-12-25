@@ -338,7 +338,7 @@ void main() {
     test('over the limit, the notes come first', () {
       expect(
         trialNoticeWords(ending(own: 32), now).$2,
-        'On 4 Sep, 12 of your 32 notes turn read-only and sync pauses. You '
+        'On 4 Sep, 12 of your 32 notes turn read\u2060-\u2060only and sync pauses. You '
         'will not be charged, and nothing is deleted.',
       );
     });
@@ -362,18 +362,22 @@ void main() {
     test('one note over the limit turns, singular', () {
       expect(
         trialNoticeWords(ending(own: 21), now).$2,
-        startsWith('On 4 Sep, 1 of your 21 notes turns read-only and sync '),
+        startsWith(
+          'On 4 Sep, 1 of your 21 notes turns read\u2060-\u2060only and sync ',
+        ),
       );
       expect(
         trialNoticeWords(ending(signedIn: false, own: 21), now).$2,
-        startsWith('On 4 Sep, 1 of your 21 notes turns read-only. '),
+        startsWith(
+          'On 4 Sep, 1 of your 21 notes turns read\u2060-\u2060only. ',
+        ),
       );
     });
 
     test('signed out, only the notes', () {
       expect(
         trialNoticeWords(ending(signedIn: false, own: 26), now).$2,
-        'On 4 Sep, 6 of your 26 notes turn read-only. You will not be '
+        'On 4 Sep, 6 of your 26 notes turn read\u2060-\u2060only. You will not be '
         'charged, and nothing is deleted.',
       );
     });
@@ -431,7 +435,7 @@ void main() {
       expect(find.text('Your Pro trial ends in 3 days'), findsOneWidget);
       expect(
         find.text(
-          'On 8 Oct, 12 of your 32 notes turn read-only and sync pauses. You '
+          'On 8 Oct, 12 of your 32 notes turn read\u2060-\u2060only and sync pauses. You '
           'will not be charged, and nothing is deleted.',
         ),
         findsOneWidget,

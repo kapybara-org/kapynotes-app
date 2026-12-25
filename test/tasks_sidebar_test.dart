@@ -8,6 +8,7 @@ import 'package:kapy_notes/data/notes_store.dart';
 import 'package:kapy_notes/data/task_library.dart';
 import 'package:kapy_notes/sync/doc_store.dart';
 import 'package:kapy_notes/ui/tag_colours.dart';
+import 'package:kapy_notes/ui/tasks/task_choice_cards.dart' show TaskCardMeta;
 import 'package:kapy_notes/ui/tasks/task_marks.dart';
 import 'package:kapy_notes/ui/tasks/tasks_controller.dart';
 import 'package:kapy_notes/ui/tasks/tasks_screen.dart';
@@ -303,6 +304,80 @@ void main() {
     }
     await tester.pump(const Duration(seconds: 3));
   });
+  for (final coloured in [false, true]) {
+    testWidgets(
+      'on "Which is more important?" a note '
+      '${coloured ? 'with a colour has its swatch before its name' : 'without a colour starts its name flush with the task'}',
+      (tester) async {
+        await setUpTasks();
+        final focus = FocusNode();
+        addTearDown(focus.dispose);
+        await tester.binding.setSurfaceSize(const Size(900, 1000));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: KapyTheme.dark(),
+            home: Scaffold(
+              body: TagMarks(
+                marksOf: (_) => coloured
+                    ? const [(name: 'Travel', colour: TagColour.sage)]
+                    : const [(name: 'Travel', colour: null)],
+                child: TasksScreen(
+                  prefs: prefs,
+                  controller: tasks,
+                  filter: const TaskFilter.all(),
+                  addFocus: focus,
+                  labelOf: (note) => note.title,
+                  onOpenNote: (_) {},
+                  onOpenDone: () {},
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        var named = 0;
+        for (final side in ['left', 'right']) {
+          final card = find.byKey(ValueKey('tasks-pair-$side'));
+          expect(card, findsOneWidget);
+          final swatch = find.descendant(
+            of: card,
+            matching: find.byType(NoteSwatch),
+          );
+          final meta = tester.widget<TaskCardMeta>(
+            find.descendant(of: card, matching: find.byType(TaskCardMeta)),
+          );
+          // Which two tasks the pair shows is up to the order they were
+          // stamped in, and a task in Tasks' own note has no name to show.
+          if (meta.label == null) {
+            expect(swatch, findsNothing);
+            continue;
+          }
+          named++;
+          expect(swatch, coloured ? findsOneWidget : findsNothing);
+          final words = tester.getRect(
+            find.descendant(of: card, matching: find.text(meta.item.words)),
+          );
+          final name = tester.getRect(
+            find.descendant(
+              of: find.descendant(
+                of: card,
+                matching: find.byType(TaskCardMeta),
+              ),
+              matching: find.textContaining(meta.label!),
+            ),
+          );
+          if (coloured) {
+            expect(name.left, greaterThan(words.left + 8));
+          } else {
+            expect(name.left, words.left, reason: 'a gap before the name');
+          }
+        }
+        expect(named, greaterThan(0));
+        await tester.pump(const Duration(seconds: 3));
+      },
+    );
+  }
   for (final phone in [false, true]) {
     testWidgets("a note's own list leaves the note's name off its rows"
         "${phone ? ' on a phone' : ''}", (tester) async {

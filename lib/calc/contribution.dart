@@ -42,6 +42,9 @@ class CountedAmount {
   /// False once a later line took the amount's place.
   bool live = true;
 
+  /// The line that took the amount's place, once one has.
+  int? retiredBy;
+
   /// False when the amount is of another kind than the total.
   bool joined = true;
 
@@ -72,7 +75,8 @@ class Contribution {
   final String? defines;
 
   /// Whether the line takes the place of the amount an earlier line counted
-  /// under [defines].
+  /// under [defines]: a line that gives it with `=`. An item in a list,
+  /// `Coffee: 4`, never does, however often its word comes back (KAP-975).
   final bool replaces;
 
   /// The names of earlier amounts the line takes as its input, each with the
@@ -115,12 +119,14 @@ class Contribution {
   }) {
     var expression = node;
     String? name;
+    final item = node is AssignNode && node.item;
     while (expression is AssignNode) {
       name ??= expression.name;
       expression = expression.value;
     }
     final replaces =
         name != null &&
+        !item &&
         expression != null &&
         !_names(expression).contains(name);
     final operands = value is QuantityValue && expression != null

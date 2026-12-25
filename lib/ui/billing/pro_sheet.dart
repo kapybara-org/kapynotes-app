@@ -46,8 +46,45 @@ Future<void> showProSheet(
 
 /// Which of "Everything included" goes first. Notes, sync and sharing are
 /// one row, and the first already, so the note limit, sharing and sync all
-/// come here as [notes].
-enum ProFocus { notes, kapyAi, recaps }
+/// come here as [notes]. [voice], online speech to text and summaries, has a
+/// row only when somebody came for it: the transcription allowance under the
+/// list already says what Pro gives everyone.
+enum ProFocus { notes, kapyAi, recaps, voice }
+
+/// Waits for the page that sells Pro, opened by [show], to close, then calls
+/// [then] if [hasPro] says the account has it. Closed while the account's
+/// plan was still on its way, it waits up to [planArrives] for the plan,
+/// listening on [plan], as long as [still] holds: whoever opened the page is
+/// still there, and nothing else was chosen meanwhile.
+Future<void> afterProPage(
+  Future<void> Function() show, {
+  required Listenable plan,
+  required bool Function() hasPro,
+  required bool Function() still,
+  required VoidCallback then,
+  Duration planArrives = const Duration(minutes: 1),
+}) async {
+  await show();
+  if (!still()) return;
+  if (hasPro()) {
+    then();
+    return;
+  }
+  final settled = Completer<void>();
+  void check() {
+    if (settled.isCompleted) return;
+    if (!still()) {
+      settled.complete();
+    } else if (hasPro()) {
+      settled.complete();
+      then();
+    }
+  }
+
+  plan.addListener(check);
+  await settled.future.timeout(planArrives, onTimeout: () {});
+  plan.removeListener(check);
+}
 
 /// Buys [sku] and says how it went. Completed-but-not-arrived and pending
 /// both leave [Billing.notice], which the Pro sheet shows in place and
@@ -1034,7 +1071,7 @@ class _Benefits extends StatelessWidget {
                 for (final feature in [
                   focus,
                   for (final other in ProFocus.values)
-                    if (other != focus) other,
+                    if (other != focus && other != ProFocus.voice) other,
                 ])
                   switch (feature) {
                     ProFocus.notes => _BenefitRow(
@@ -1051,6 +1088,14 @@ class _Benefits extends StatelessWidget {
                       detail:
                           'Ask about your notes on your phone, tablet or '
                           'computer. Most questions take one credit.',
+                    ),
+                    ProFocus.voice => const _BenefitRow(
+                      key: ValueKey('pro-benefit-voice'),
+                      icon: KapyIcons.micRounded,
+                      title: 'Online speech to text and summaries',
+                      detail:
+                          'Quicker than on your device, with 2 hours of '
+                          'transcription a month.',
                     ),
                     ProFocus.recaps => const _BenefitRow(
                       key: ValueKey('pro-benefit-recaps'),

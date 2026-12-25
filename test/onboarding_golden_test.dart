@@ -1,5 +1,9 @@
+import 'dart:async';
+
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/app.dart';
+import 'package:kapy_notes/billing/plan_terms.dart';
 import 'package:kapy_notes/ui/app_logo.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -8,6 +12,12 @@ import 'fake_kapy_ai.dart';
 import 'golden_test.dart' show pumpForGolden;
 import 'support/onboarding_account.dart';
 import 'test_fonts.dart';
+
+/// A server that never answers: the price already kept is the one shown.
+class _NoAnswer implements PlanTermsApi {
+  @override
+  Future<PlanTermsAnswer> fetch() => Completer<PlanTermsAnswer>().future;
+}
 
 /// The first-run steps as the KAPY-137 boards draw them: the desktop window
 /// at 960 x 600 and an iPhone's whole screen, dark and light, each step at
@@ -60,6 +70,8 @@ void main() {
       final look = brightness.name;
       for (final (index, step) in steps.indexed) {
         testWidgets('$device $look, step ${index + 1}: $step', (tester) async {
+          // A computer's Pro step says the web price the server last gave.
+          PlanTerms? terms;
           await pumpForGolden(
             tester,
             size: size,
@@ -69,11 +81,25 @@ void main() {
             firstRun: true,
             onboarding: true,
             sidebarVisible: false,
-            accountFor: (store, notes) => signedOutAccount(
-              store,
-              notes,
-              purchases: FakePurchaseStore(supported: platform != null),
-            ),
+            accountFor: (store, notes) {
+              if (platform == null && step == 'pro') {
+                store.data['plans.v1'] = {
+                  'enforced': true,
+                  'checkedAt': DateTime.now().millisecondsSinceEpoch,
+                  'trialDays': 14,
+                  'freeNoteLimit': 20,
+                  'proWebPrice': {'amount': 2400, 'currency': 'USD'},
+                };
+                terms = PlanTerms(store: store, api: _NoAnswer())..loadCache();
+                addTearDown(terms!.dispose);
+              }
+              return signedOutAccount(
+                store,
+                notes,
+                purchases: FakePurchaseStore(supported: platform != null),
+                terms: terms,
+              );
+            },
             kapyAi: FakeKapyAi(),
           );
           // Sign in leads to the sign-in page; Get started goes on past it.
@@ -85,6 +111,33 @@ void main() {
             await forward(tester);
           }
           await warmMarks(tester);
+          if (terms != null) {
+            expect(find.text(r'US$24 once'), findsOneWidget);
+            expect(find.text(r'US$0'), findsOneWidget);
+          } else if (step == 'pro') {
+            expect(find.text(r'$0'), findsOneWidget);
+          }
+          if (step == 'kapy_ai') {
+            // "Hidden Notes" stays on one line.
+            const name = 'Hidden\u00A0Notes';
+            final body = tester.renderObject<RenderParagraph>(
+              find.descendant(
+                of: find.textContaining(name),
+                matching: find.byType(RichText),
+              ),
+            );
+            final start = body.text.toPlainText().indexOf(name);
+            final lines = {
+              for (final box in body.getBoxesForSelection(
+                TextSelection(
+                  baseOffset: start,
+                  extentOffset: start + name.length,
+                ),
+              ))
+                box.top,
+            };
+            expect(lines, hasLength(1), reason: '"Hidden Notes" breaks');
+          }
           await expectLater(
             shot,
             matchesGoldenFile(

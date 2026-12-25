@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../ai/kapy_ai.dart';
 import '../../core/phone_keyboard.dart';
 import '../../core/theme.dart';
+import '../billing/pro_sheet.dart';
 import 'kapy_ai_parts.dart';
 
 /// The model picker over the composer (kapy-ai-5/6): On this device, Kapy AI
@@ -13,10 +14,16 @@ class KapyAiPicker extends StatelessWidget {
     required this.kapyAi,
     required this.onPick,
     required this.onManageAccounts,
+    this.onUpgrade,
   });
 
   final KapyAi kapyAi;
   final ValueChanged<KapyModel> onPick;
+
+  /// Kapy AI Cloud chosen without Pro: the page that sells Pro, as Upgrade on
+  /// the panel's card opens it. Null where there is none to open, which
+  /// leaves the row dimmed.
+  final VoidCallback? onUpgrade;
 
   /// Settings › Kapy AI at Your accounts: where a key goes in, and where
   /// every account is looked after.
@@ -122,6 +129,7 @@ class KapyAiPicker extends StatelessWidget {
                 icon: KapyIcons.cloudRounded,
                 title: KapyModel.cloud.label,
                 trailing: 'Part of Pro',
+                onTap: onUpgrade,
               ),
       ],
       if (accountRows.isNotEmpty)
@@ -197,6 +205,30 @@ class _Label extends StatelessWidget {
   );
 }
 
+/// Opens the page that sells Pro with [upgrade], from the picker's Kapy AI
+/// Cloud row, and picks Kapy AI Cloud with [pick] if the account has it once
+/// that page is closed: bought, or signed in to an account that has Pro.
+/// Closed while the account's plan was still on its way, it waits up to
+/// [planArrives] for the plan, unless another model is picked first.
+/// [mounted] says whether whoever showed the picker is still there to pick.
+Future<void> upgradeToCloud(
+  KapyAi kapyAi,
+  Future<void> Function() upgrade,
+  ValueChanged<KapyModel> pick, {
+  required bool Function() mounted,
+  Duration planArrives = const Duration(minutes: 1),
+}) {
+  final before = kapyAi.model;
+  return afterProPage(
+    upgrade,
+    plan: kapyAi,
+    hasPro: () => kapyAi.isPro,
+    still: () => mounted() && kapyAi.model == before,
+    then: () => pick(KapyModel.cloud),
+    planArrives: planArrives,
+  );
+}
+
 /// One row: a model to pick, a dimmed one that cannot be, or a way in.
 class _Row extends StatelessWidget {
   const _Row({
@@ -215,7 +247,7 @@ class _Row extends StatelessWidget {
   final String title;
   final String? subline;
 
-  /// Said quietly at the end of a dimmed row: "Part of Pro".
+  /// Said quietly at the row's end: "Part of Pro".
   final String? trailing;
   final bool selected;
   final bool chevron;

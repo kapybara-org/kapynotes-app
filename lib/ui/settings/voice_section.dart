@@ -52,6 +52,27 @@ extension _VoiceSection on _SettingsDialogState {
     widget.onTranscriptionReady?.call();
   }
 
+  /// Online chosen without Pro, for speech to text or for summaries: the page
+  /// that sells Pro, with them first, and back here. If the account has Pro
+  /// once it closes, [choose] makes Online the choice, unless [unchanged]
+  /// says another was made meanwhile.
+  Future<void> _onlineWithPro({
+    required bool Function() allowed,
+    required bool Function() unchanged,
+    required VoidCallback choose,
+  }) async {
+    final billing = widget.account?.billing;
+    final access = widget.cloudAccess;
+    if (billing == null || access == null) return;
+    await afterProPage(
+      () => showProSheet(context, billing: billing, focus: ProFocus.voice),
+      plan: access,
+      hasPro: allowed,
+      still: () => mounted && unchanged(),
+      then: choose,
+    );
+  }
+
   static String _languageName(String? code) =>
       speechLanguages[code] ?? 'Detect automatically';
 
@@ -543,6 +564,9 @@ extension _VoiceSection on _SettingsDialogState {
     final consented = _speechConsent?.isAccepted ?? false;
     final transcription = access?.transcription;
     final summaries = access?.summaries;
+    // Online without Pro still reads as a choice where the page that sells
+    // Pro can open: choosing it opens that page.
+    final sellsPro = widget.account?.billing != null && access != null;
     // What runs, said as the choice: the plan's answer where there is one,
     // and the device wherever the cloud cannot run yet — signed out, or
     // before consent.
@@ -634,9 +658,22 @@ extension _VoiceSection on _SettingsDialogState {
               enabledFor: (engine) => engine == TranscriptEngine.cloud
                   ? signedIn &&
                         !_speechBusy &&
-                        (transcription?.cloudSelectable ?? true)
+                        ((transcription?.cloudSelectable ?? true) || sellsPro)
                   : _deviceReady(speechModel, builtIn: builtInSpeech),
               onSelected: (engine) {
+                if (engine == TranscriptEngine.cloud &&
+                    transcription?.cloudSelectable == false) {
+                  final before = prefs.transcriptEngine;
+                  unawaited(
+                    _onlineWithPro(
+                      allowed: () =>
+                          access?.transcription.cloudSelectable ?? false,
+                      unchanged: () => prefs.transcriptEngine == before,
+                      choose: () => unawaited(_selectCloudTranscription(prefs)),
+                    ),
+                  );
+                  return;
+                }
                 if (engine == TranscriptEngine.cloud) {
                   unawaited(_selectCloudTranscription(prefs));
                   return;
@@ -741,9 +778,25 @@ extension _VoiceSection on _SettingsDialogState {
                 enabledFor: (engine) =>
                     prefs.summarize &&
                     (engine == SummaryEngine.cloud
-                        ? signedIn && (summaries?.cloudSelectable ?? true)
+                        ? signedIn &&
+                              ((summaries?.cloudSelectable ?? true) || sellsPro)
                         : _deviceReady(summaryModel, builtIn: builtInSummary)),
-                onSelected: (engine) => prefs.summaryEngine = engine,
+                onSelected: (engine) {
+                  if (engine == SummaryEngine.cloud &&
+                      summaries?.cloudSelectable == false) {
+                    final before = prefs.summaryEngine;
+                    unawaited(
+                      _onlineWithPro(
+                        allowed: () =>
+                            access?.summaries.cloudSelectable ?? false,
+                        unchanged: () => prefs.summaryEngine == before,
+                        choose: () => prefs.summaryEngine = SummaryEngine.cloud,
+                      ),
+                    );
+                    return;
+                  }
+                  prefs.summaryEngine = engine;
+                },
               ),
             )
           else

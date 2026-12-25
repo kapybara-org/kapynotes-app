@@ -120,19 +120,28 @@ class NoteTabRow extends StatefulWidget {
   /// count and ⌄, with the title cut to nothing.
   static const double foldedMinWidth = 4 + 8 + 14 + 6 + 6 + 18 + 6 + 14 + 6 + 4;
 
+  /// How much of the open note's title a folded row keeps before the right
+  /// end gives up any more, as "Today" or "Lisbo…".
+  static const double foldedTitle = 40;
+
   /// The room the row keeps for its tabs as the right end gives way:
-  /// folded, the open note with its count and ⌄; else the open tab with a
-  /// [title] that wide, its × unless [close] is false, and +.
+  /// folded, the open note's icon, [foldedTitle] of its title, the count
+  /// and ⌄; else the open tab with a [title] that wide, "+N" while [others]
+  /// are open, and +.
   static double leastWidth({
     required bool folded,
     double title = minLabelWidth,
-    bool close = true,
+    bool others = false,
   }) => folded
-      ? foldedMinWidth
+      ? foldedMinWidth + foldedTitle
       : 2 * _inset +
-            _TabChip.widthFor(title, close: close) +
+            _TabChip.widthFor(title) +
+            (others ? _gap + _MoreButton.widthFor(_countWidth) : 0) +
             _newGap +
             CapsuleButton.width;
+
+  /// About as wide as "+N" is for a count under ten.
+  static const double _countWidth = 24;
 
   /// The narrowest the other tabs' titles shorten to before they fold into
   /// "+N", as "Launch…".
@@ -277,7 +286,7 @@ class _NoteTabRowState extends State<NoteTabRow> {
   Widget build(BuildContext context) {
     final palette = context.palette;
     final tabs = widget.tabs;
-    if (RowFold.of(context) && tabs.isNotEmpty) {
+    Widget foldedRow() {
       final activeId = widget.activeId;
       return Align(
         alignment: Alignment.centerLeft,
@@ -299,6 +308,8 @@ class _NoteTabRowState extends State<NoteTabRow> {
         ),
       );
     }
+
+    if (RowFold.of(context) && tabs.isNotEmpty) return foldedRow();
     final base = DefaultTextStyle.of(context).style;
     final scaler = MediaQuery.textScalerOf(context);
 
@@ -387,7 +398,7 @@ class _NoteTabRowState extends State<NoteTabRow> {
             }
           }
         }
-        var folded = [
+        final folded = [
           for (final tab in tabs)
             if (!shown.contains(tab)) tab,
         ];
@@ -401,17 +412,18 @@ class _NoteTabRowState extends State<NoteTabRow> {
                       NoteTabRow._moreStyle(palette.textSecondary),
                     ),
                   );
+        // Short even of "Launch…" and the count, the row folds as a
+        // scrolled one does: the open note's name, the count and ⌄.
         final over = used(shown) + moreWidth() - room;
-        // Short even of a tab with no title, the open tab gives up its ×,
-        // closing still on its menu and the keyboard.
-        var closes = true;
         if (over > 0 && shown.length == 1) {
-          openCap = math.max(0, label(shown.single) - over);
-          if (used(shown) + moreWidth() > room) folded = const [];
-          closes = used(shown) <= room;
+          final whole = titles[shown.single.id]!;
+          openCap = math.max(
+            math.min(whole, NoteTabRow.minLabelWidth),
+            math.min(whole, openCap) - over,
+          );
+          if (used(shown) + moreWidth() > room) return foldedRow();
         }
-        double chip(NoteTab tab) =>
-            _TabChip.widthFor(label(tab), close: closes);
+        double chip(NoteTab tab) => _TabChip.widthFor(label(tab));
 
         // Pinned tabs come first, and a tab stays among its own.
         int rank(NoteTab tab) => tab.pinned == true ? 0 : 1;
@@ -594,7 +606,6 @@ class _NoteTabRowState extends State<NoteTabRow> {
                                       key: ValueKey('note-tab-${tab.id}'),
                                       tab: tab,
                                       labelWidth: label(tab),
-                                      closes: closes,
                                       short: short,
                                       cut:
                                           titles[tab.id]! >
@@ -723,7 +734,6 @@ class _TabChip extends StatefulWidget {
     super.key,
     required this.tab,
     required this.labelWidth,
-    this.closes = true,
     required this.short,
     required this.cut,
     required this.active,
@@ -746,10 +756,6 @@ class _TabChip extends StatefulWidget {
 
   final NoteTab tab;
   final double labelWidth;
-
-  /// Whether it shows its ×: a row short even of a tab with no title has
-  /// the open tab's icon alone.
-  final bool closes;
 
   /// Whether the row is short of room, so "· Pinned" is a pin.
   final bool short;
@@ -793,10 +799,8 @@ class _TabChip extends StatefulWidget {
   final VoidCallback? onMoveRight;
 
   /// 10 · icon 14 · 6 · the label · the × in its 24 · 4, so the × sits 6
-  /// after the label and 10 in from the edge, as 1Q0K-0 draws a tab. With
-  /// no × and no label, 10 · icon 14 · 10.
-  static double widthFor(double labelWidth, {bool close = true}) =>
-      close ? labelWidth + 58 : labelWidth + 34;
+  /// after the label and 10 in from the edge, as 1Q0K-0 draws a tab.
+  static double widthFor(double labelWidth) => labelWidth + 58;
 
   /// How tall the active tab's chip is, in the middle of the row.
   static double get chipHeight => ChromeCapsule.inner;
@@ -922,10 +926,7 @@ class _TabChipState extends State<_TabChip> {
             return NoteDragFeedback(title: widget.tab.title);
           }
           final palette = context.palette;
-          final width = _TabChip.widthFor(
-            widget.labelWidth,
-            close: widget.closes,
-          );
+          final width = _TabChip.widthFor(widget.labelWidth);
           final left = (pointer.dx - _grab.dx).clamp(
             bounds.left,
             math.max(bounds.left, bounds.right - width),
@@ -1102,10 +1103,7 @@ class _TabChipState extends State<_TabChip> {
               onExit: (_) => setState(() => _hovered = false),
               child: _lifted(
                 ({required held}) => SizedBox(
-                  width: _TabChip.widthFor(
-                    widget.labelWidth,
-                    close: widget.closes,
-                  ),
+                  width: _TabChip.widthFor(widget.labelWidth),
                   child: Stack(
                     fit: StackFit.expand,
                     children: [
@@ -1124,10 +1122,7 @@ class _TabChipState extends State<_TabChip> {
                           ),
                         ),
                       Padding(
-                        padding: EdgeInsets.only(
-                          left: 10,
-                          right: widget.closes ? 4 : 10,
-                        ),
+                        padding: const EdgeInsets.only(left: 10, right: 4),
                         child: Row(
                           children: [
                             KapyIcon(
@@ -1141,63 +1136,60 @@ class _TabChipState extends State<_TabChip> {
                                   ? palette.textSecondary
                                   : palette.textTertiary,
                             ),
-                            if (widget.closes) ...[
-                              const SizedBox(width: 6),
-                              SizedBox(
-                                width: widget.labelWidth,
-                                child: _withDay(
-                                  widget.cut
-                                      ? Tooltip(
-                                          message: widget.tab.title,
-                                          child: title,
-                                        )
-                                      : title,
-                                  palette,
-                                ),
+                            const SizedBox(width: 6),
+                            SizedBox(
+                              width: widget.labelWidth,
+                              child: _withDay(
+                                widget.cut
+                                    ? Tooltip(
+                                        message: widget.tab.title,
+                                        child: title,
+                                      )
+                                    : title,
+                                palette,
                               ),
-                              Tooltip(
-                                message: [
-                                  'Close tab',
-                                  ?widget.closeShortcut,
-                                ].join('  '),
-                                child: MouseRegion(
-                                  onEnter: (_) =>
-                                      setState(() => _closeHovered = true),
-                                  onExit: (_) =>
-                                      setState(() => _closeHovered = false),
-                                  child: GestureDetector(
-                                    key: ValueKey('close-tab-${widget.tab.id}'),
-                                    behavior: HitTestBehavior.opaque,
-                                    onTap: widget.onClose,
-                                    child: SizedBox.square(
-                                      dimension: 24,
-                                      child: Center(
-                                        child: Container(
-                                          width: 20,
-                                          height: 20,
-                                          alignment: Alignment.center,
-                                          decoration: BoxDecoration(
-                                            color:
-                                                _closeHovered &&
-                                                    !widget.dragging
-                                                ? palette.hoverWash
-                                                : null,
-                                            shape: BoxShape.circle,
-                                          ),
-                                          child: KapyIcon(
-                                            KapyIcons.closeRounded,
-                                            size: 12,
-                                            color: active
-                                                ? palette.textSecondary
-                                                : palette.textTertiary,
-                                          ),
+                            ),
+                            Tooltip(
+                              message: [
+                                'Close tab',
+                                ?widget.closeShortcut,
+                              ].join('  '),
+                              child: MouseRegion(
+                                onEnter: (_) =>
+                                    setState(() => _closeHovered = true),
+                                onExit: (_) =>
+                                    setState(() => _closeHovered = false),
+                                child: GestureDetector(
+                                  key: ValueKey('close-tab-${widget.tab.id}'),
+                                  behavior: HitTestBehavior.opaque,
+                                  onTap: widget.onClose,
+                                  child: SizedBox.square(
+                                    dimension: 24,
+                                    child: Center(
+                                      child: Container(
+                                        width: 20,
+                                        height: 20,
+                                        alignment: Alignment.center,
+                                        decoration: BoxDecoration(
+                                          color:
+                                              _closeHovered && !widget.dragging
+                                              ? palette.hoverWash
+                                              : null,
+                                          shape: BoxShape.circle,
+                                        ),
+                                        child: KapyIcon(
+                                          KapyIcons.closeRounded,
+                                          size: 12,
+                                          color: active
+                                              ? palette.textSecondary
+                                              : palette.textTertiary,
                                         ),
                                       ),
                                     ),
                                   ),
                                 ),
                               ),
-                            ],
+                            ),
                           ],
                         ),
                       ),

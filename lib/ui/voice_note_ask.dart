@@ -57,7 +57,7 @@ class VoiceAskActions {
   final VoidCallback? onSignIn;
 
   /// The Pro sheet. Null where there's no plan to show.
-  final VoidCallback? onUpgrade;
+  final Future<void> Function()? onUpgrade;
 
   /// The languages last picked in Translate to…, kept on this device.
   final RecentLanguages? recents;
@@ -753,6 +753,20 @@ class _VoiceAskState extends State<VoiceAsk> {
         onPick: (model) {
           setState(() => _picking = false);
           unawaited(ai.answerWith(model));
+        },
+        onUpgrade: switch (actions.onUpgrade) {
+          final upgrade? => () {
+            setState(() => _picking = false);
+            unawaited(
+              upgradeToCloud(
+                ai,
+                upgrade,
+                (model) => unawaited(ai.answerWith(model)),
+                mounted: () => mounted,
+              ),
+            );
+          },
+          null => null,
         },
         onManageAccounts: actions.onManageAccounts,
       );

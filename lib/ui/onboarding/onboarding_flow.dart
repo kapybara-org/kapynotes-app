@@ -756,8 +756,8 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
     OnboardingStep.kapyAi => (
       'Ask your notes',
       'Ask a question and Kapy AI answers from what you’ve written. It’s '
-          'optional, and it reads hidden notes only while you have Hidden '
-          'Notes open.',
+          'optional, and it reads hidden notes only while you have '
+          'Hidden\u00A0Notes open.',
     ),
     OnboardingStep.pro => (
       'Write without limits',
@@ -967,7 +967,10 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
     final cards = [
       _PlanCard(
         name: 'Free',
-        price: r'$0',
+        // Named in the same currency as the web price beside it.
+        price: web && webPrice != null
+            ? WebPrice(amount: 0, currency: webPrice.currency).label
+            : r'$0',
         points: [
           'Up to $_freeNoteLimit notes',
           'Every writing and calculation feature',

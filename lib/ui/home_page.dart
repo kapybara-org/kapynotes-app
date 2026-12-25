@@ -4332,16 +4332,15 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   }
 
   /// The page that sells Pro, with what somebody came for first, and back.
-  void _seePro([ProFocus focus = ProFocus.notes]) {
+  /// The future ends when the page closes.
+  Future<void> _seePro([ProFocus focus = ProFocus.notes]) async {
     final billing = widget.account?.billing;
     if (billing == null) return;
-    unawaited(
-      showProSheet(
-        context,
-        billing: billing,
-        signIn: _signInForPro,
-        focus: focus,
-      ),
+    await showProSheet(
+      context,
+      billing: billing,
+      signIn: _signInForPro,
+      focus: focus,
     );
   }
 
@@ -4375,7 +4374,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       canBuy: billing?.canPurchase ?? false,
     );
     if (!mounted || !wantsPro || billing == null) return;
-    _seePro();
+    unawaited(_seePro());
   }
 
   final DateTime _openedAt = DateTime.now();
@@ -5132,9 +5131,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       ? null
       : () => _showSettings(section: SettingsSection.account);
 
-  VoidCallback? get _kapyUpgrade => _upgradeFor(ProFocus.kapyAi);
+  /// The page that sells Pro, from Kapy AI, with Kapy AI first; the future
+  /// ends when it closes.
+  Future<void> Function()? get _kapyUpgrade => _upgradeFor(ProFocus.kapyAi);
 
-  VoidCallback? _upgradeFor(ProFocus focus) =>
+  Future<void> Function()? _upgradeFor(ProFocus focus) =>
       widget.account?.billing == null ? null : () => _seePro(focus);
 
   /// The page with Kapy AI's panel beside it or over it, while it is open.
@@ -6494,6 +6495,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                     ),
                     onPressed: _createInSpace,
                   );
+                  final ToolbarLayout toolbarLayout = (
+                    tabs: !_ownPage && _workspace.tabs.isNotEmpty,
+                    listVisible: listFits && listShown,
+                    underList: !listFits && listShown,
+                    offersNew: true,
+                  );
                   // The list header always asks, as the board draws it. The page bar
                   // asks beside it once a note is open, as the board draws it too,
                   // and says nothing while the page is empty, where two would
@@ -6849,13 +6856,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                                         child: Stack(
                                           children: [
                                             Positioned.fill(
-                                              child: RowInset(
-                                                top: cramped
-                                                    ? 0
-                                                    : AppControlMetrics.scaleBar(
-                                                        context,
-                                                        PageToolbar.height,
-                                                      ),
+                                              child: RowInset.under(
+                                                cramped ? null : toolbarLayout,
                                                 child: BackForwardSlide(
                                                   child: LayoutBuilder(
                                                     builder: (context, page) => DateLineSaved(
@@ -6904,11 +6906,13 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                                                 child: Stack(
                                                   clipBehavior: Clip.none,
                                                   children: [
-                                                    const Positioned(
+                                                    Positioned(
                                                       left: 0,
                                                       top: 0,
                                                       right: 0,
-                                                      child: RowEdge(),
+                                                      child: RowEdge(
+                                                        toolbar: toolbarLayout,
+                                                      ),
                                                     ),
                                                     PageToolbar(
                                                       tabs:
@@ -6923,6 +6927,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                                                               child:
                                                                   _buildTabRow(),
                                                             ),
+                                                      openTabs: _workspace
+                                                          .tabs
+                                                          .length,
                                                       path: _pagePath(selected),
                                                       date: pageDate,
                                                       onOpenFolder:
@@ -8625,6 +8632,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     onManageAccounts: () => _manageKapyAccounts(ai),
     account: _phoneAccount(),
     dictation: _dictation,
+    onUpgrade: _kapyUpgrade,
     onNewChat: _windowLayout == WindowLayout.regular
         ? () {
             ai.newChat();

@@ -349,10 +349,11 @@ class Parser {
           isAssignableName(_current.text, next.text);
       if (isAssign) {
         final name = _current.text;
+        final item = next.text == ':';
         _advance();
         _advance();
         if (_atEnd) throw const CalcError('assignment has no value');
-        return AssignNode(name, _parseLogicalOr());
+        return AssignNode(name, _parseLogicalOr(), item: item);
       }
     }
     return _parseLogicalOr();

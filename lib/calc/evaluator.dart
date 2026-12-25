@@ -53,6 +53,9 @@ class CalcScope {
   CalcValue? _plainSum;
   int _plainCount = 0;
 
+  /// How many live amounts the total could not join.
+  int _unjoined = 0;
+
   /// The currencies of the amounts in [_unitSum], by symbol.
   final Set<String> _currencies = {};
 
@@ -181,7 +184,7 @@ class CalcScope {
   /// total in euros is.
   bool get leavesOut {
     if (_stale) _addUp();
-    return _entries.any((entry) => entry.live && !entry.joined);
+    return _unjoined > 0;
   }
 
   /// Whether the line being traced read `prev`, `sum`, `total` or `avg`:
@@ -218,12 +221,16 @@ class CalcScope {
       final entries = liveOwner(consumed);
       final part = entries.length > 1 ? 'base' : role;
       for (final entry in entries) {
-        _retire(entry, 'used as a $part by ${name ?? 'line ${line + 1}'}');
+        _retire(
+          entry,
+          line,
+          'used as a $part by ${name ?? 'line ${line + 1}'}',
+        );
       }
     });
     if (name != null && claim.replaces) {
       for (final entry in liveOwner(name)) {
-        _retire(entry, '$name is set again below');
+        _retire(entry, line, '$name is set again below');
       }
     }
     for (final operand in claim.operands) {
@@ -279,8 +286,10 @@ class CalcScope {
     _stale = true;
   }
 
-  void _retire(CountedAmount entry, String reason) {
-    entry.live = false;
+  void _retire(CountedAmount entry, int line, String reason) {
+    entry
+      ..live = false
+      ..retiredBy = line;
     entry.note = CountNote('Not in the total: $reason');
     _stale = true;
   }
@@ -296,6 +305,7 @@ class CalcScope {
     _bareCount = 0;
     _plainSum = null;
     _plainCount = 0;
+    _unjoined = 0;
     _currencies.clear();
     // Money first: the total is in the first currency amount, and only a
     // note with no money totals in the first unit it has.
@@ -316,6 +326,7 @@ class CalcScope {
       if (amount is QuantityValue &&
           amount.unit.dimension != first!.unit.dimension) {
         entry.joined = false;
+        _unjoined++;
         continue;
       }
       _join(entry);
@@ -346,6 +357,7 @@ class CalcScope {
       _stale = true;
     } else {
       entry.joined = false;
+      _unjoined++;
     }
   }
 
@@ -375,6 +387,92 @@ class CalcScope {
       }
     }
     return notes;
+  }
+
+  /// What a total line on [line] added up when it was read: the amounts
+  /// above it that were in the total then, in line order, and what it said
+  /// of the lines above it that it left out. Worked out from what the note
+  /// holds now, only when a total's hover is read, so that reading a total
+  /// line costs nothing more on a keystroke. [shownIn] is the unit the
+  /// total line shows, which a total of money may be in rather than that of
+  /// its first amount.
+  ({List<CountedAmount> counted, Map<int, CountNote> notes}) countedAbove(
+    int line, {
+    Unit? shownIn,
+  }) {
+    if (_stale) _addUp();
+    bool liveThen(CountedAmount entry) =>
+        entry.retiredBy == null || entry.retiredBy! > line;
+    QuantityValue? first;
+    for (final entry in _entries) {
+      final amount = entry.amount;
+      if (entry.line >= line) break;
+      if (!liveThen(entry) || amount is! QuantityValue) continue;
+      first ??= amount;
+      if (amount.unit.isCurrency) {
+        first = amount;
+        break;
+      }
+    }
+    final into = first?.unit;
+    final name = (into != null && into.isCurrency ? shownIn : null) ?? into;
+    final counted = <CountedAmount>[];
+    final notes = {
+      for (final MapEntry(key: at, value: note) in _skipped.entries)
+        if (at < line) at: note,
+    };
+    for (final entry in _entries) {
+      final amount = entry.amount;
+      if (entry.line >= line) break;
+      if (!liveThen(entry)) {
+        notes[entry.line] = entry.note!;
+      } else if (amount is QuantityValue &&
+          amount.unit.dimension != into!.dimension) {
+        notes[entry.line] = CountNote(
+          "Not in the total: ${amount.unit.format()} doesn't add to "
+          '${name!.format()}',
+          mark: true,
+          into: name.format(),
+        );
+      } else if (into != null &&
+          amount is! QuantityValue &&
+          (!into.isCurrency || entry.counts)) {
+        notes[entry.line] = CountNote(
+          "Not in the total: it has no unit, so it doesn't add to "
+          '${name!.format()}',
+          mark: true,
+          into: name.format(),
+        );
+      } else {
+        counted.add(entry);
+      }
+    }
+    return (counted: counted, notes: notes);
+  }
+
+  /// Whether a total line on a given line of a note of [lines] lines, read
+  /// while every amount above it was a plain number, added up amounts that
+  /// are all still in [inTotal], the total as the note ends. Worked out in
+  /// one pass over the amounts, however many total lines are asked about.
+  bool Function(int line) addedOnly(Set<CountedAmount> inTotal, int lines) {
+    final outside = List<int>.filled(lines + 1, 0);
+    var first = lines;
+    for (final entry in _entries) {
+      if (inTotal.contains(entry)) {
+        if (entry.line < first) first = entry.line;
+        continue;
+      }
+      // Out of the total now, it was in it for the total lines below it
+      // and above the line that took its place, if one did.
+      final until = math.min(entry.retiredBy ?? lines, lines);
+      if (until <= entry.line + 1) continue;
+      outside[entry.line + 1]++;
+      outside[until]--;
+    }
+    for (var i = 1; i <= lines; i++) {
+      outside[i] += outside[i - 1];
+    }
+    return (line) => line > first && outside[line] == 0;
   }
 
   /// The amounts in the total, in line order.

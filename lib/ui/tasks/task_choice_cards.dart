@@ -216,7 +216,11 @@ class TaskCardMeta extends StatelessWidget {
     final words = [?label, ?added].join(' · ');
     return Row(
       children: [
-        if (label != null && !phone) ...[
+        // A note without a colour has no swatch, so its name starts flush
+        // with the task's words.
+        if (label != null &&
+            !phone &&
+            NoteSwatch.coloured(context, item.note)) ...[
           NoteSwatch(note: item.note, size: 8),
           const SizedBox(width: 6),
         ],
