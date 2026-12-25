@@ -270,16 +270,19 @@ def signoff(key):
     # The window's own rounded corners are clear: on the board's ground.
     ground = Image.new("RGBA", window.size, (*GROUND, 255))
     window = Image.alpha_composite(ground, window).convert("RGB")
+    hand = Image.open(shots / f"{phone}-device.png").convert("RGB")
     width = at(1000)
     height = round(window.height * (width - 4) / window.width) + 4
     left = (size[0] - width) // 2
-    framed(board, window, (left, top, left + width, top + height), at(18), at(45))
-    hand = Image.open(shots / f"{phone}-device.png").convert("RGB")
-    pw = at(470)
+    # The phone from under the window's middle, no wider than half the
+    # board, and the two together in the middle of the room under the words.
+    drop = round(height * 0.42)
+    pw = min(at(540), round((size[1] - at(60) - top - drop - 4) * hand.width / hand.height) + 4)
     ph = round(hand.height * (pw - 4) / hand.width) + 4
+    top += max(0, (size[1] - at(60) - top - drop - ph) // 2)
+    framed(board, window, (left, top, left + width, top + height), at(18), at(45))
     pleft = size[0] - at(60) - pw
-    ptop = top + round(height * 0.42)
-    framed(board, hand, (pleft, ptop, pleft + pw, ptop + ph), at(48), at(45))
+    framed(board, hand, (pleft, top + drop, pleft + pw, top + drop + ph), at(48), at(45))
     out = ROOT / "build" / "store-assets" / folder / f"{number}.png"
     out.parent.mkdir(parents=True, exist_ok=True)
     board.save(out, optimize=True)
