@@ -81,6 +81,13 @@ class WantedTest(Tree):
         with self.assertRaisesRegex(ie.Refused, r"a.entitlements uses \$\(KAPY_GROUP\)"):
             ie.wanted_from([target("Runner", APP_ID, self.dir, entitlements="a.entitlements")])
 
+    def test_the_team_prefix_without_a_team_stops_it(self):
+        write_plist(self.path("a.entitlements"), {"keychain-access-groups": ["$(AppIdentifierPrefix)shared"]})
+        entry = target("Runner", APP_ID, self.dir, entitlements="a.entitlements")
+        del entry["buildSettings"]["DEVELOPMENT_TEAM"]
+        with self.assertRaisesRegex(ie.Refused, r"uses \$\(AppIdentifierPrefix\), but its target sets no DEVELOPMENT_TEAM"):
+            ie.wanted_from([entry])
+
     def test_a_missing_file_and_a_shared_bundle_id_stop_it(self):
         with self.assertRaisesRegex(ie.Refused, "names Runner/Gone.entitlements, which does not exist"):
             ie.wanted_from([target("Runner", APP_ID, self.dir, entitlements="Runner/Gone.entitlements")])
