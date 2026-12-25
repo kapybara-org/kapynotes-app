@@ -1057,6 +1057,12 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
           // Over the page, nothing dims it: a click on a task still in view
           // opens that one, and a second click on it changes its words.
           // Where only a sliver would show beside them, they take it all.
+          // Given all the height it asks for, as inside a scroll view, the
+          // page has no edge to hold a panel at, and stands alone.
+          if (!box.hasBoundedHeight) {
+            _detailsFill = false;
+            return listed;
+          }
           final fill =
               box.maxWidth - _detailsWidth - 2 * WindowPane.inset <
               _leastBesideDetails;
