@@ -720,7 +720,15 @@ public static class KapyWindow {
 "@
 [KapyWindow]::SetProcessDpiAwarenessContext([IntPtr](-4)) | Out-Null
 $window = [KapyWindow]::FindWindow($null, 'Kapy Notes')
-if ($window -eq [IntPtr]::Zero) { throw 'no Kapy Notes window' }
+if ($window -eq [IntPtr]::Zero) {
+  $app = Get-Process -Name kapy_notes -ErrorAction SilentlyContinue |
+    Where-Object { $_.MainWindowHandle -ne [IntPtr]::Zero } | Select-Object -First 1
+  if ($app) { $window = $app.MainWindowHandle }
+}
+if ($window -eq [IntPtr]::Zero) {
+  $names = Get-Process | Where-Object { $_.MainWindowTitle } | ForEach-Object { "$($_.ProcessName): $($_.MainWindowTitle)" }
+  throw "no Kapy Notes window among: $($names -join '; ')"
+}
 [KapyWindow]::SetForegroundWindow($window) | Out-Null
 Start-Sleep -Milliseconds 500
 $rect = New-Object KapyWindow+Rect
