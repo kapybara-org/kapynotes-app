@@ -37,11 +37,24 @@ final _boldLine = () {
   return line.toString().substring(0, 100000);
 }();
 
+/// The fastest of three reads, in milliseconds. A busy runner only ever adds
+/// time: GitHub's Linux runner took 1,317 ms over a read capy-dock does in a
+/// fraction of that (KAP-851), and the fastest read is the one it slowed
+/// least.
 int _milliseconds(void Function() read) {
-  final watch = Stopwatch()..start();
-  read();
-  return watch.elapsedMilliseconds;
+  var fastest = 1 << 62;
+  for (var run = 0; run < 3; run++) {
+    final watch = Stopwatch()..start();
+    read();
+    fastest = min(fastest, watch.elapsedMilliseconds);
+  }
+  printOnFailure('fastest of 3 reads: $fastest ms');
+  return fastest;
 }
+
+/// Well above a busy runner's slowest read and well below the 10 to 20
+/// seconds KAP-711 took.
+const _limit = 3000;
 
 void main() {
   // KAP-711: the parser placed every piece of a line by counting from the
@@ -60,7 +73,7 @@ void main() {
       final took = _milliseconds(() => pasted = convertPaste(snapshot));
       expect(pasted.kind, PasteKind.markdown);
       expect(pasted.output.text, _boldLine);
-      expect(took, lessThan(1000));
+      expect(took, lessThan(_limit));
     });
 
     test('reads fast into the plain format, every bold word kept', () {
@@ -71,7 +84,7 @@ void main() {
       );
       expect(read.text, _boldLine.replaceAll('**', ''));
       expect(read.formats, hasLength(10000));
-      expect(took, lessThan(1000));
+      expect(took, lessThan(_limit));
     });
 
     test("reads fast as a note's own markdown", () {
@@ -81,7 +94,7 @@ void main() {
         () => written = writeMarkdownPaste(readNoteMarkdown(_boldLine)).text,
       );
       expect(written, _boldLine);
-      expect(took, lessThan(1000));
+      expect(took, lessThan(_limit));
     });
 
     test('is styled fast in the editor', () {
@@ -94,7 +107,7 @@ void main() {
         analysis.spans.where((span) => span.style == MarkdownStyle.strong),
         hasLength(10000),
       );
-      expect(took, lessThan(1000));
+      expect(took, lessThan(_limit));
     });
   });
 
