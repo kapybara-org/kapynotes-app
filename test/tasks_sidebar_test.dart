@@ -336,6 +336,7 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
+        var named = 0;
         for (final side in ['left', 'right']) {
           final card = find.byKey(ValueKey('tasks-pair-$side'));
           expect(card, findsOneWidget);
@@ -343,10 +344,17 @@ void main() {
             of: card,
             matching: find.byType(NoteSwatch),
           );
-          expect(swatch, coloured ? findsOneWidget : findsNothing);
           final meta = tester.widget<TaskCardMeta>(
             find.descendant(of: card, matching: find.byType(TaskCardMeta)),
           );
+          // Which two tasks the pair shows is up to the order they were
+          // stamped in, and a task in Tasks' own note has no name to show.
+          if (meta.label == null) {
+            expect(swatch, findsNothing);
+            continue;
+          }
+          named++;
+          expect(swatch, coloured ? findsOneWidget : findsNothing);
           final words = tester.getRect(
             find.descendant(of: card, matching: find.text(meta.item.words)),
           );
@@ -365,6 +373,7 @@ void main() {
             expect(name.left, words.left, reason: 'a gap before the name');
           }
         }
+        expect(named, greaterThan(0));
         await tester.pump(const Duration(seconds: 3));
       },
     );
