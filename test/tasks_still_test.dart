@@ -108,6 +108,56 @@ void main() {
           await settle(tester);
         });
 
+        testWidgets('a slow double-click, its second click late in '
+            "the double-click's time, still changes the words of the task, "
+            'wherever on its row, $where', (tester) async {
+          await openTasks(
+            tester,
+            size: Size(width, 720),
+            platform: platform,
+            list: list,
+          );
+          final words = find.text('Water the plants').first;
+          Rect row() => tester.getRect(
+            find
+                .ancestor(
+                  of: words,
+                  matching: find.byWidgetPredicate(
+                    (widget) => widget.runtimeType.toString() == '_TaskRow',
+                  ),
+                )
+                .first,
+          );
+          for (final at in <Offset Function()>[
+            () => tester.getCenter(words),
+            () => Offset(row().right - 16, row().center.dy),
+          ]) {
+            final spot = at();
+            await tester.tapAt(spot);
+            // Frame by frame, as a screen draws, to late in the time a
+            // second click makes a double-click.
+            for (var ms = 0; ms < 260; ms += 20) {
+              await tester.pump(const Duration(milliseconds: 20));
+            }
+            await tester.tapAt(spot);
+            await tester.pumpAndSettle();
+            expect(
+              _field,
+              findsOneWidget,
+              reason: 'the second click at $spot went to the panel',
+            );
+            await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+            await tester.pumpAndSettle();
+            if (_panel.evaluate().isNotEmpty) {
+              await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+              await tester.pumpAndSettle();
+            }
+            expect(_panel, findsNothing);
+            await tester.pump(const Duration(seconds: 1));
+          }
+          await settle(tester);
+        });
+
         testWidgets('a double-click changes the words of the task that got '
             'the first click, $where', (tester) async {
           await openTasks(

@@ -222,6 +222,13 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
   /// Whether a task's Details, open, take the whole page over it.
   bool _detailsFill = false;
 
+  /// Running from the click on a row that opened its task's Details over
+  /// the page, as long as a second click would make it a double-click. One
+  /// that lands on the Details as they slide in over the row edits the
+  /// row's words, as it would have on the row.
+  Timer? _opening;
+  String? _openedBy;
+
   /// The composer's description and time, kept until the task is added.
   final _description = TextEditingController();
   final _descriptionFocus = FocusNode(debugLabel: 'New task description');
@@ -381,6 +388,7 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    _opening?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     FocusManager.instance.removeListener(_typingChanged);
     widget.controller.sheetRequest.removeListener(_takeSheetRequest);
@@ -1058,7 +1066,7 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
             width: fill ? box.maxWidth : _detailsWidth + WindowPane.inset,
             overlayKey: const ValueKey('task-panel-overlay'),
             hidesUnder: true,
-            panel: column ? null : editor,
+            panel: column ? null : _takesSecondClick(editor),
             child: Stack(
               fit: StackFit.expand,
               children: [
@@ -1317,14 +1325,40 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
       editing: item.id == _editingId,
       // Over the whole page, the Details a double-click's first click
       // opened put themselves away, so the words change in view.
-      onEdit: onTick == null
-          ? null
-          : () => setState(() {
-              _editingId = item.id;
-              if (_detailsFill && _sheetId == item.id) _sheetId = null;
-            }),
+      onEdit: onTick == null ? null : () => _editInPlace(item.id),
       onEdited: (words) => _endEdit(item, words),
-      onOpen: () => _openSheet(item),
+      onOpen: () {
+        _openSheet(item);
+        if (onTick == null) return;
+        _openedBy = item.id;
+        _opening?.cancel();
+        _opening = Timer(kDoubleTapTimeout, () {
+          if (mounted) setState(() {});
+        });
+      },
+    );
+  }
+
+  /// Changes a row's words where they are. Over the whole page, the Details
+  /// a double-click's first click opened put themselves away, so the words
+  /// change in view.
+  void _editInPlace(String id) {
+    _opening?.cancel();
+    setState(() {
+      _editingId = id;
+      if (_detailsFill && _sheetId == id) _sheetId = null;
+    });
+  }
+
+  /// [editor] over the page, where a click that lands on it as it slides in
+  /// is a double-click's second on the row that opened it.
+  Widget? _takesSecondClick(Widget? editor) {
+    if (editor == null) return null;
+    final opening = _opening?.isActive ?? false;
+    final id = _openedBy;
+    return Listener(
+      onPointerDown: opening && id != null ? (_) => _editInPlace(id) : null,
+      child: AbsorbPointer(absorbing: opening, child: editor),
     );
   }
 
