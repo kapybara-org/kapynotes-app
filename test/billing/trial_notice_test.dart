@@ -362,11 +362,15 @@ void main() {
     test('one note over the limit turns, singular', () {
       expect(
         trialNoticeWords(ending(own: 21), now).$2,
-        startsWith('On 4 Sep, 1 of your 21 notes turns read\u2060-\u2060only and sync '),
+        startsWith(
+          'On 4 Sep, 1 of your 21 notes turns read\u2060-\u2060only and sync ',
+        ),
       );
       expect(
         trialNoticeWords(ending(signedIn: false, own: 21), now).$2,
-        startsWith('On 4 Sep, 1 of your 21 notes turns read\u2060-\u2060only. '),
+        startsWith(
+          'On 4 Sep, 1 of your 21 notes turns read\u2060-\u2060only. ',
+        ),
       );
     });
 

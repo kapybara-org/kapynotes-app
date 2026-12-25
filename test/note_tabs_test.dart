@@ -321,6 +321,44 @@ void main() {
     semantics.dispose();
   });
 
+  group('short of room (KAP-972)', () {
+    const long = 'Quarterly planning with the whole design team';
+    final three = ['Groceries', 'Reading list'];
+
+    testWidgets('the open tab keeps its × and "Launch…" of its name, and '
+        'the others go into "+N"', (tester) async {
+      await pumpRow(tester, tabsOf([long, ...three]), width: 200);
+      expect(tab('t0'), findsOneWidget);
+      expect(find.byKey(const ValueKey('close-tab-t0')), findsOneWidget);
+      final name = find.descendant(of: tab('t0'), matching: find.text(long));
+      expect(
+        tester.getSize(name).width,
+        greaterThanOrEqualTo(NoteTabRow.minLabelWidth),
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('note-tabs-more')),
+          matching: find.text('+2'),
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('short even of that, the row folds to the open note\'s '
+        'name and the count, as a scrolled one does', (tester) async {
+      await pumpRow(tester, tabsOf([long, ...three]), width: 160);
+      expect(find.byKey(const ValueKey('note-tabs-folded')), findsOneWidget);
+      expect(tab('t0'), findsNothing);
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('note-tabs-folded')),
+          matching: find.text(long),
+        ),
+        findsOneWidget,
+      );
+    });
+  });
+
   testWidgets('without onNew there is no +', (tester) async {
     tester.view.physicalSize = const Size(600, 200);
     tester.view.devicePixelRatio = 1;

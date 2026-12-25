@@ -3,8 +3,10 @@ import 'dart:math' as math;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kapy_notes/data/layout_prefs.dart' show LayoutPrefs;
 import 'package:kapy_notes/ui/chrome_capsule.dart' show ChromeCapsule;
 import 'package:kapy_notes/ui/note_tabs.dart' show NoteTabRow;
+import 'package:kapy_notes/ui/page_toolbar.dart' show RowInset;
 import 'package:kapy_notes/ui/sidebar.dart' show NoteRow;
 import 'package:material_ui/material_ui.dart';
 
@@ -256,6 +258,57 @@ void main() {
       expect(row(tester).activeId, pick.id);
       expectNamed(tester, count: 5);
     });
+  });
+
+  group('at every width (KAP-972)', () {
+    for (final listOpen in [true, false]) {
+      testWidgets('the page starts under the toolbar, its tabs\' own row '
+          'too, and the way back to the list stays (list '
+          '${listOpen ? 'open' : 'hidden'})', (tester) async {
+        await pump(
+          tester,
+          size: const Size(1200, 760),
+          platform: TargetPlatform.macOS,
+          front: long,
+          five: true,
+          listOpen: listOpen,
+        );
+        var below = 0;
+        for (
+          var width = 1200.0;
+          width >= LayoutPrefs.minimumWindowSize.width;
+          width -= 10
+        ) {
+          tester.view.physicalSize = Size(width, 760);
+          await tester.pumpAndSettle();
+          final toolbar = tester.getRect(key('page-toolbar'));
+          final inset = tester
+              .widgetList<RowInset>(find.byType(RowInset))
+              .map((inset) => inset.top)
+              .reduce(math.max);
+          expect(
+            inset,
+            closeTo(toolbar.bottom, 0.5),
+            reason:
+                'at $width the page starts at $inset, not under the '
+                'toolbar at ${toolbar.bottom}',
+          );
+          if (key('page-tabs-row').evaluate().isNotEmpty) below++;
+          // Beside the right end or in a row of their own, the tabs
+          // keep the open one's name, the count and +, unfolded.
+          expect(
+            key('note-tabs-folded'),
+            findsNothing,
+            reason: 'at $width the tabs fold',
+          );
+          if (!listOpen) {
+            expect(key('page-show-list'), findsOneWidget, reason: '$width');
+            expect(key('page-new'), findsOneWidget, reason: '$width');
+          }
+        }
+        expect(below, greaterThan(0), reason: 'the tabs never took a row');
+      });
+    }
   });
 
   group('in a narrow window', () {
