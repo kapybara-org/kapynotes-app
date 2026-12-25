@@ -872,6 +872,15 @@ class KapyAiController extends KapyAi {
     return outcome == FileHandoffOutcome.done;
   }
 
+  @override
+  Future<List<NoteAttachmentRef>> noteMedia(List<KapyAttachment> attached) =>
+      noteMediaOf(
+        attached,
+        from: _attachments.blobs,
+        to: _notes.blobs,
+        decoder: const AudioDecoder(),
+      );
+
   /// Deletes the attached files no chat or composer holds any more, and the
   /// words made from them, once the chats have been read.
   Future<void> _sweepAttachments() async {

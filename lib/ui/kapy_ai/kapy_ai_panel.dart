@@ -33,6 +33,7 @@ import 'kapy_ai_credits.dart';
 import 'kapy_ai_mentions.dart';
 import 'kapy_ai_parts.dart';
 import 'kapy_ai_picker.dart';
+import 'kapy_ai_quick.dart';
 
 /// Whether the panel is open, and what its chip carries: the note of "This
 /// note", or a period.
@@ -226,6 +227,7 @@ class KapyAiPanel extends StatefulWidget {
     this.mentionPlace,
     this.onAddToNote,
     this.addToNoteTitle,
+    this.onFilesToNote,
     this.dictation,
   });
 
@@ -256,6 +258,10 @@ class KapyAiPanel extends StatefulWidget {
 
   /// The title of the note [onAddToNote] writes into.
   final String? addToNoteTitle;
+
+  /// Puts the files waiting in the composer into a note, for the quick
+  /// options Add to a note and New note; null offers neither.
+  final KapyFilesToNote? onFilesToNote;
 
   final KapyAi kapyAi;
   final KapyAiPanelController controller;
@@ -920,6 +926,7 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           ?_mentionOffers(),
+          ?_quickOptions(),
           if (widget.controller.period == null &&
               widget.controller.mentions.isNotEmpty) ...[
             Wrap(spacing: 6, runSpacing: 6, children: _pickedChips()),
@@ -1463,6 +1470,38 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
     );
   }
 
+  /// The quick options for the files waiting in the composer, while
+  /// nothing is typed and @ offers nothing.
+  Widget? _quickOptions() {
+    final draft = widget.controller.attachments;
+    if (_at != null ||
+        draft.adding ||
+        draft.files.isEmpty ||
+        _field.text.trim().isNotEmpty) {
+      return null;
+    }
+    return KapyQuickOptions(
+      options: kapyQuickOptions(
+        draft.files,
+        notes: widget.onFilesToNote != null,
+      ),
+      canAsk: !_ai.answering,
+      onPick: (option) => unawaited(
+        kapyUseQuickOption(
+          context,
+          option: option,
+          kapyAi: _ai,
+          draft: draft,
+          field: _field,
+          focus: _fieldFocus,
+          ask: _ask,
+          toNote: widget.onFilesToNote,
+          onOpen: (id) => mounted ? _openNote(id) : widget.onOpenNote(id),
+        ),
+      ),
+    );
+  }
+
   /// The composer's card: in the pane, thick glass inset 8 from its edges
   /// (Final M3); in the phone's sheet, a card.
   Widget _composerShell({required bool docked, required Widget child}) => docked
@@ -1510,6 +1549,7 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           ?_mentionOffers(),
+          ?_quickOptions(),
           KeepsKeyboard(
             child: DictationArea(
               decoration: const BoxDecoration(),
