@@ -48,34 +48,28 @@ void main() {
     clock = DateTime.utc(2026, 10, 1, 9);
   });
 
-  test(
-    'before launch nothing applies, however long the app has been here',
-    () async {
-      final terms = build();
-      await terms.refreshIfStale();
-      clock = clock.add(const Duration(days: 90));
-      expect(terms.enforced, isFalse);
-      expect(terms.deviceTrialEndsAt, isNull);
-      expect(terms.limitApplies, isFalse);
-    },
-  );
+  test('before launch nothing applies, however long the app has been here', () async {
+    final terms = build();
+    await terms.refreshIfStale();
+    clock = clock.add(const Duration(days: 90));
+    expect(terms.enforced, isFalse);
+    expect(terms.deviceTrialEndsAt, isNull);
+    expect(terms.limitApplies, isFalse);
+  });
 
-  test(
-    'the fortnight starts when this device hears plans are enforced',
-    () async {
-      final terms = build();
-      await terms.refreshIfStale();
-      clock = clock.add(const Duration(days: 40));
-      api.enforced = true;
-      await terms.refreshIfStale();
-      final heard = clock;
+  test('the fortnight starts when this device hears plans are enforced', () async {
+    final terms = build();
+    await terms.refreshIfStale();
+    clock = clock.add(const Duration(days: 40));
+    api.enforced = true;
+    await terms.refreshIfStale();
+    final heard = clock;
 
-      expect(terms.deviceTrialEndsAt, heard.add(const Duration(days: 14)));
-      expect(terms.limitApplies, isFalse);
-      clock = heard.add(const Duration(days: 14));
-      expect(terms.limitApplies, isTrue);
-    },
-  );
+    expect(terms.deviceTrialEndsAt, heard.add(const Duration(days: 14)));
+    expect(terms.limitApplies, isFalse);
+    clock = heard.add(const Duration(days: 14));
+    expect(terms.limitApplies, isTrue);
+  });
 
   test('it asks about once a day, and never twice at once', () async {
     final terms = build();
@@ -88,23 +82,20 @@ void main() {
     expect(api.calls, 2);
   });
 
-  test(
-    'a failed check keeps what was known, and tries again next time',
-    () async {
-      api.enforced = true;
-      final terms = build();
-      await terms.refreshIfStale();
-      final ends = terms.deviceTrialEndsAt;
+  test('a failed check keeps what was known, and tries again next time', () async {
+    api.enforced = true;
+    final terms = build();
+    await terms.refreshIfStale();
+    final ends = terms.deviceTrialEndsAt;
 
-      api.fail = true;
-      clock = clock.add(const Duration(days: 2));
-      await terms.refreshIfStale();
-      expect(terms.enforced, isTrue);
-      expect(terms.deviceTrialEndsAt, ends);
-      await terms.refreshIfStale();
-      expect(api.calls, 3, reason: 'a failure is not a check');
-    },
-  );
+    api.fail = true;
+    clock = clock.add(const Duration(days: 2));
+    await terms.refreshIfStale();
+    expect(terms.enforced, isTrue);
+    expect(terms.deviceTrialEndsAt, ends);
+    await terms.refreshIfStale();
+    expect(api.calls, 3, reason: 'a failure is not a check');
+  });
 
   test('an account showing plans are enforced starts the clock once', () {
     final terms = build();

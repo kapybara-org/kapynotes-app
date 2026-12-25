@@ -179,10 +179,8 @@ void main() {
 // Everything that reads a line already skips that whitespace, so a sub-list
 // stays plain text and cannot change what the note calculates.
 void _nestingTests() {
-  TextEditingValue at(String text, int offset) => TextEditingValue(
-    text: text,
-    selection: TextSelection.collapsed(offset: offset),
-  );
+  TextEditingValue at(String text, int offset) =>
+      TextEditingValue(text: text, selection: TextSelection.collapsed(offset: offset));
 
   group('bullet levels', () {
     test('cycle through the glyph set as they nest', () {
@@ -307,18 +305,14 @@ void _plainTextTests() {
   group('plainTextFrom', () {
     test('turns the drawn list glyphs into ASCII markers', () {
       expect(
-        plainTextFrom(
-          '${bulletPrefix}one\n${uncheckedPrefix}two\n${checkedPrefix}three',
-        ),
+        plainTextFrom('${bulletPrefix}one\n${uncheckedPrefix}two\n${checkedPrefix}three'),
         '- one\n- [ ] two\n- [x] three',
       );
     });
 
     test('keeps the indentation that carries a nested list', () {
       expect(
-        plainTextFrom(
-          '${bulletPrefix}top\n$listIndentUnit${uncheckedPrefix}under',
-        ),
+        plainTextFrom('${bulletPrefix}top\n$listIndentUnit${uncheckedPrefix}under'),
         '- top\n$listIndentUnit- [ ] under',
       );
     });
