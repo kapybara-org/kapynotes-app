@@ -43,21 +43,24 @@ void main() {
   });
 
   test('the linearity check fails a quadratic cost', () {
-    // The same linear work, done again for every 32 lines: eight times the
+    // The same linear work, done again for every 128 lines: eight times the
     // lines is sixty-four times the work, slowed by the machine just as a
-    // quadratic paste would be.
+    // quadratic paste would be. From 1,000 lines, so that even the smaller
+    // size takes long enough that a collector's pause can't swing it: from
+    // 250, one pause on a runner turned 0.8 ms into 6.9 and read 2.4. It
+    // takes some 8 s on capy-dock, and a busy runner may take twice that.
     Duration quadratic(int lines) {
       final watch = Stopwatch()..start();
-      for (var i = 0; i < lines ~/ 32; i++) {
+      for (var i = 0; i < lines ~/ 128; i++) {
         _linearWork(lines);
       }
       watch.stop();
       return watch.elapsed;
     }
 
-    quadratic(250);
-    expect(growth(quadratic, 250), greaterThanOrEqualTo(4));
-  });
+    quadratic(1000);
+    expect(growth(quadratic, 1000), greaterThanOrEqualTo(4));
+  }, timeout: const Timeout(Duration(minutes: 1)));
 }
 
 String _text(int lines) =>
@@ -88,9 +91,13 @@ Duration _linearWork(int lines) {
 /// times [size]: near 1 for a linear cost, near 8 for a quadratic one.
 ///
 /// A busy runner slows the larger size more than the smaller one by itself,
-/// through memory and garbage collection rather than the code: GitHub's
+/// through memory and garbage collection rather than the code. GitHub's
 /// Linux runner measured a linear paste at up to 9.9 times on four times the
-/// text (KAP-851). So the growth is taken against [_linearWork] on the same
+/// text, and nothing in lib/crdt is to blame (KAP-851): on capy-dock the paste
+/// grows as plain linear work of the same shape does, 5.15 times against
+/// 4.98, and on the runner, under the suite's load, the two swing together,
+/// from 3.9 to 8.8 times and from 4.3 to 7.7, both a little faster than
+/// linear there. So the growth is taken against [_linearWork] on the same
 /// two sizes, all four measured in turn in each of [rounds] rounds, and the
 /// fastest of each counts: a busy runner only ever adds time, so the fastest
 /// is the one it slowed least (KAP-600).
