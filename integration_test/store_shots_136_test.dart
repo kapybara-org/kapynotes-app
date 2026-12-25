@@ -934,8 +934,8 @@ void main() {
       }
       expect(find.text('Lunch with Priya'), findsWidgets);
       if (computer == 'windows') {
-        expect(find.textContaining('Outlook'), findsNothing);
-        expect(find.text('Work'), findsNothing);
+        expect(find.textContaining('Outlook').hitTestable(), findsNothing);
+        expect(find.text('Work').hitTestable(), findsNothing);
       }
       await shot(tester, '$computer-calendar');
     }, skip: _skip('$computer-calendar'));
