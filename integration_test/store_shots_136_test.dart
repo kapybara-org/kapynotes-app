@@ -939,19 +939,29 @@ void main() {
     if (key('page-show-list').evaluate().isNotEmpty) {
       await tap(tester, key('page-show-list'));
     }
-    await tap(tester, find.text(title).first);
+    // Tapped where it is, so the list stays at its top.
+    await tester.tap(find.text(title).first);
+    await tester.pumpAndSettle();
     await keyboardDown(tester);
   }
 
   for (final size in ['tab10', 'tab7']) {
+    // The 10" has the meeting's note beside the day in the calendar panel.
+    // The 7", a phone to the app, has no panel: its notes, by day, beside
+    // the meeting's note.
     testWidgets('$size 2: the meeting note beside the day', (tester) async {
-      await open(tester, meetingNote: true, meetingTabOnly: true);
+      final tablet = size == 'tab10';
+      await open(tester, meetingNote: true, meetingTabOnly: tablet);
       await openNote(tester, 'Call with Arjun');
-      await tap(tester, key('page-calendar'));
-      await keyboardDown(tester);
+      if (tablet) {
+        await tap(tester, key('page-calendar'));
+        await keyboardDown(tester);
+        expect(key('calendar-panel-now'), findsOneWidget);
+        expect(find.text('Lunch with Priya'), findsOneWidget);
+      } else {
+        expect(find.text('Yesterday'), findsOneWidget);
+      }
       expect(key('note-meeting-line'), findsOneWidget);
-      expect(key('calendar-panel-now'), findsOneWidget);
-      expect(find.text('Lunch with Priya'), findsOneWidget);
       await shot(tester, '$size-meeting-note');
     }, skip: _shot != '$size-meeting-note');
 
