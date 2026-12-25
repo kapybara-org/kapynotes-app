@@ -13,11 +13,11 @@ A page for every day, with its notes, to-dos and voice notes together.
 
 - **Mac:** [download](https://kapynotes.com/download/mac)
 - **Windows:** [download](https://kapynotes.com/download/windows)
-- **Linux:** [AppImage](https://kapynotes.com/download/linux-appimage) or [.deb](https://kapynotes.com/download/linux-deb)
+- **Linux:** [AppImage](https://kapynotes.com/download/linux-appimage) or [.deb](https://kapynotes.com/download/linux-deb), or for Arm, [AppImage](https://kapynotes.com/download/linux-appimage-arm64) or [.deb](https://kapynotes.com/download/linux-deb-arm64)
 - **iPhone and iPad:** [App Store](https://apps.apple.com/app/id6807810082)
 - **Android:** [Google Play](https://play.google.com/store/apps/details?id=com.kapybara.kapynotes)
 
-[kapynotes.com/download](https://kapynotes.com/download) picks the right one for your device, and [kapynotes.com](https://kapynotes.com) has the rest.
+[kapynotes.com/download](https://kapynotes.com/download) picks the right one on a Mac, a Windows PC or a phone, and [kapynotes.com](https://kapynotes.com) has the rest.
 
 ## What it does
 
