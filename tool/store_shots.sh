@@ -22,7 +22,10 @@ if [ "$(adb shell getprop persist.sys.locale | tr -d '\r')" != en-GB ]; then
   sleep 20
   adb wait-for-device
   until adb shell cmd package list packages android >/dev/null 2>&1; do sleep 2; done
-  sleep 10
+  # The system's own screens take a while longer after a restart; until
+  # then they ask whether to wait for System UI.
+  sleep 60
+  adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS >/dev/null
 fi
 adb shell "settings put global auto_time 0; settings put global auto_time_zone 0;
   cmd alarm set-timezone Europe/Lisbon; settings put system time_12_24 24;
@@ -40,13 +43,14 @@ adb shell "settings put system accelerometer_rotation 0; settings put system use
 
 demo() { adb shell am broadcast -a com.android.systemui.demo -e command "$@" >/dev/null; }
 adb shell settings put global sysui_demo_allowed 1
+# Out of demo mode and in again, so nothing a run before set stays on.
+demo exit
+sleep 1
 demo enter
 demo clock -e hhmm 1015
 demo battery -e level 100 -e plugged false
 demo network -e wifi show -e level 4 -e fully true
-demo network -e mobile hide -e sims 0
-demo network -e ethernet hide
-demo network -e airplane hide
+demo network -e mobile hide
 demo notifications -e visible false
 demo status -e volume hide -e bluetooth hide -e location hide -e alarm hide -e mute hide
 
