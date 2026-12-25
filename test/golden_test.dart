@@ -3787,11 +3787,6 @@ void main() {
       await seedBoardTasks(tester, days);
       await tester.tap(find.byKey(const ValueKey('rail-tasks')));
       await tester.pumpAndSettle();
-      final gotIt = find.byKey(const ValueKey('tasks-got-it'));
-      if (gotIt.evaluate().isNotEmpty) {
-        await tester.tap(gotIt);
-        await tester.pumpAndSettle();
-      }
       await tester.tap(find.byKey(const ValueKey('tasks-pair-right')));
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('tasks-choose-again')), findsOneWidget);

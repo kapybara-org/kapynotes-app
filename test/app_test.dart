@@ -10740,7 +10740,19 @@ void main() {
           tester.view.physicalSize = Size(width, 760);
           await tester.pumpAndSettle();
           // Narrower, Windows' caption buttons leave no room for it.
-          forms.add(countShown(tester, withChooseAgain: width >= 500));
+          final shown = countShown(tester, withChooseAgain: width >= 500);
+          forms.add(shown);
+          // From "0 of 6" on, Choose again is its icon alone.
+          expect(
+            find.descendant(
+              of: find.byKey(chooseAgain),
+              matching: find.text('Choose again'),
+            ),
+            shown.endsWith('done') || shown.endsWith('today')
+                ? findsOneWidget
+                : findsNothing,
+            reason: 'beside "$shown" in a window $width wide',
+          );
         }
         expect(
           forms,
