@@ -756,8 +756,8 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
     OnboardingStep.kapyAi => (
       'Ask your notes',
       'Ask a question and Kapy AI answers from what you’ve written. It’s '
-          'optional, and it reads hidden notes only while you have Hidden '
-          'Notes open.',
+          'optional, and it reads hidden notes only while you have '
+          'Hidden\u00A0Notes open.',
     ),
     OnboardingStep.pro => (
       'Write without limits',

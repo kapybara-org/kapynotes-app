@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/app.dart';
 import 'package:kapy_notes/billing/plan_terms.dart';
@@ -111,6 +112,27 @@ void main() {
           }
           await warmMarks(tester);
           if (terms != null) expect(find.text(r'US$24 once'), findsOneWidget);
+          if (step == 'kapy_ai') {
+            // "Hidden Notes" stays on one line.
+            const name = 'Hidden\u00A0Notes';
+            final body = tester.renderObject<RenderParagraph>(
+              find.descendant(
+                of: find.textContaining(name),
+                matching: find.byType(RichText),
+              ),
+            );
+            final start = body.text.toPlainText().indexOf(name);
+            final lines = {
+              for (final box in body.getBoxesForSelection(
+                TextSelection(
+                  baseOffset: start,
+                  extentOffset: start + name.length,
+                ),
+              ))
+                box.top,
+            };
+            expect(lines, hasLength(1), reason: '"Hidden Notes" breaks');
+          }
           await expectLater(
             shot,
             matchesGoldenFile(
