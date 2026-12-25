@@ -59,10 +59,42 @@ def build_settings():
          "-sdk", "iphoneos", "-showBuildSettings", "-json"],
         check=True, capture_output=True, text=True,
     ).stdout
-    start = re.search(r"^\[", out, re.M)
-    if not start:
+    return parse_settings(out)
+
+
+def parse_settings(out):
+    """Every target entry in xcodebuild's output, from as many top-level JSON
+    arrays as it printed, skipping any other line around them."""
+    decoder, entries, done = json.JSONDecoder(), [], 0
+    for start in re.finditer(r"^\[", out, re.M):
+        if start.start() < done:
+            continue
+        try:
+            value, end = decoder.raw_decode(out, start.start())
+        except ValueError:
+            continue
+        if isinstance(value, list) and value and all(
+                isinstance(entry, dict) and isinstance(entry.get("buildSettings"), dict) for entry in value):
+            entries += value
+            done = end
+    if not entries:
         raise Refused("xcodebuild -showBuildSettings -json printed no build settings")
-    return json.loads(out[start.start():])
+    return entries
+
+
+def target_name(entry):
+    return entry.get("target") or entry["buildSettings"].get("TARGET_NAME") or "?"
+
+
+def listing(targets):
+    """One line per entry xcodebuild listed: name, wrapper, bundle id, entitlements file."""
+    lines = []
+    for entry in targets:
+        settings = entry["buildSettings"]
+        lines.append(f"  {target_name(entry)}: {settings.get('WRAPPER_EXTENSION') or 'no wrapper'}, "
+                     f"{settings.get('PRODUCT_BUNDLE_IDENTIFIER') or 'no bundle id'}, "
+                     f"{settings.get('CODE_SIGN_ENTITLEMENTS') or 'no entitlements file'}")
+    return "\n".join(lines)
 
 
 def expand(value, settings, where):
@@ -86,32 +118,41 @@ def expand(value, settings, where):
 
 
 def wanted_from(targets):
-    """{bundle id: {target, product, file, entitlements}} from -showBuildSettings -json."""
+    """{bundle id: {target, product, file, entitlements}} from -showBuildSettings -json.
+
+    xcodebuild may list one target more than once (it lists Runner twice on
+    Xcode 27). Entries that agree count once; any difference stops it."""
     wanted = {}
     for entry in targets:
         settings = entry["buildSettings"]
         if settings.get("WRAPPER_EXTENSION") not in SIGNED_WRAPPERS:
             continue
         bundle_id = settings.get("PRODUCT_BUNDLE_IDENTIFIER")
-        target = entry.get("target") or settings.get("TARGET_NAME")
+        target = target_name(entry)
         if not bundle_id:
-            raise Refused(f"target {target} sets no PRODUCT_BUNDLE_IDENTIFIER")
-        if bundle_id in wanted:
-            raise Refused(f"targets {wanted[bundle_id]['target']} and {target} both build {bundle_id}")
+            raise Refused(f"target {target} builds an .{settings['WRAPPER_EXTENSION']} but sets no "
+                          "PRODUCT_BUNDLE_IDENTIFIER")
         relative = settings.get("CODE_SIGN_ENTITLEMENTS", "").strip()
         entitlements = {}
         if relative:
-            path = relative if os.path.isabs(relative) else os.path.join(settings["SRCROOT"], relative)
+            path = relative if os.path.isabs(relative) else os.path.join(settings.get("SRCROOT", ""), relative)
             if not os.path.isfile(path):
                 raise Refused(f"target {target} names {relative}, which does not exist")
             with open(path, "rb") as handle:
                 entitlements = expand(plistlib.load(handle), settings, relative)
-        wanted[bundle_id] = {
+        found = {
             "target": target,
             "product": settings.get("FULL_PRODUCT_NAME", target),
             "file": relative or None,
             "entitlements": entitlements,
         }
+        earlier = wanted.get(bundle_id)
+        if earlier is None:
+            wanted[bundle_id] = found
+        elif earlier != found:
+            differs = ", ".join(f"{key} {earlier[key]!r} against {found[key]!r}"
+                                for key in found if earlier[key] != found[key])
+            raise Refused(f"two entries build {bundle_id} differently: {differs}")
     if not wanted:
         raise Refused("no app or extension target found in ios/Runner.xcodeproj")
     return wanted
@@ -231,7 +272,10 @@ def main(argv):
     if mode not in ("sign", "check", "wanted") or len(argv) != (1 if mode == "wanted" else 2):
         raise SystemExit("usage: packaging/ios_entitlements.py sign <xcarchive> | check <ipa> | wanted")
     try:
-        wanted = wanted_from(build_settings())
+        targets = build_settings()
+        print("Targets xcodebuild lists for Release on iphoneos (name: wrapper, bundle id, entitlements file):")
+        print(listing(targets))
+        wanted = wanted_from(targets)
         if mode == "wanted":
             print(json.dumps(wanted, indent=2, sort_keys=True, default=str))
         elif mode == "sign":

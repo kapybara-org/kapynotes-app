@@ -1,5 +1,6 @@
 import contextlib
 import io
+import json
 import os
 import plistlib
 import sys
@@ -88,13 +89,59 @@ class WantedTest(Tree):
         with self.assertRaisesRegex(ie.Refused, r"uses \$\(AppIdentifierPrefix\), but its target sets no DEVELOPMENT_TEAM"):
             ie.wanted_from([entry])
 
+    def test_a_target_xcodebuild_lists_twice_counts_once(self):
+        ios = os.path.join(ie.ROOT, "ios")
+        runner = target("Runner", APP_ID, ios, entitlements="Runner/Runner.entitlements")
+        widget = target("WriteNoteWidgetExtension", WIDGET_ID, ios, wrapper="appex")
+        wanted = ie.wanted_from([runner, widget, dict(runner), dict(widget)])
+        self.assertEqual(set(wanted), {APP_ID, WIDGET_ID})
+        self.assertEqual(wanted[APP_ID]["entitlements"], {APPLE: ["Default"]})
+
+    def test_the_same_target_listed_with_another_entitlements_file_stops_it(self):
+        write_plist(self.path("a.entitlements"), {APPLE: ["Default"]})
+        write_plist(self.path("b.entitlements"), {})
+        with self.assertRaisesRegex(ie.Refused, f"two entries build {APP_ID} differently: file 'a.entitlements' "
+                                                "against 'b.entitlements', entitlements "):
+            ie.wanted_from([target("Runner", APP_ID, self.dir, entitlements="a.entitlements"),
+                            target("Runner", APP_ID, self.dir, entitlements="b.entitlements")])
+
+    def test_an_app_target_without_a_bundle_id_stops_it_but_other_targets_need_none(self):
+        aggregate = {"target": "Flutter Assemble", "buildSettings": {"TARGET_NAME": "Flutter Assemble"}}
+        bare = target("Runner", "", self.dir)
+        with self.assertRaisesRegex(ie.Refused, "target Runner builds an .app but sets no PRODUCT_BUNDLE_IDENTIFIER"):
+            ie.wanted_from([aggregate, bare])
+        self.assertEqual(set(ie.wanted_from([aggregate, target("Runner", APP_ID, self.dir)])), {APP_ID})
+
     def test_a_missing_file_and_a_shared_bundle_id_stop_it(self):
         with self.assertRaisesRegex(ie.Refused, "names Runner/Gone.entitlements, which does not exist"):
             ie.wanted_from([target("Runner", APP_ID, self.dir, entitlements="Runner/Gone.entitlements")])
-        with self.assertRaisesRegex(ie.Refused, f"targets Runner and Other both build {APP_ID}"):
+        with self.assertRaisesRegex(ie.Refused, f"two entries build {APP_ID} differently: target 'Runner' against "
+                                                "'Other', product 'Runner.app' against 'Other.app'"):
             ie.wanted_from([target("Runner", APP_ID, self.dir), target("Other", APP_ID, self.dir)])
         with self.assertRaisesRegex(ie.Refused, "no app or extension target"):
             ie.wanted_from([target("RunnerTests", "x", self.dir, wrapper="xctest")])
+
+
+class ParseSettingsTest(unittest.TestCase):
+    def test_skips_lines_around_the_json_and_joins_every_array(self):
+        first = json.dumps([target("Runner", APP_ID, "/ios")], indent=2)
+        second = json.dumps([target("WriteNoteWidgetExtension", WIDGET_ID, "/ios", wrapper="appex")], indent=2)
+        out = ("Command line invocation:\n    xcodebuild -showBuildSettings -json\n"
+               "[MT] DVTPlugInManager: a plug-in was skipped\n"
+               "Resolve Package Graph\n" + first + "\nnote: something\n" + second + "\n")
+        self.assertEqual([ie.target_name(e) for e in ie.parse_settings(out)], ["Runner", "WriteNoteWidgetExtension"])
+
+    def test_an_array_of_something_else_is_not_build_settings(self):
+        with self.assertRaisesRegex(ie.Refused, "printed no build settings"):
+            ie.parse_settings('[1, 2]\n["a"]\nnothing here\n')
+        with self.assertRaisesRegex(ie.Refused, "printed no build settings"):
+            ie.parse_settings("")
+
+    def test_listing_names_each_entry_with_its_bundle_id_and_file(self):
+        lines = ie.listing([target("Runner", APP_ID, "/ios", entitlements="Runner/Runner.entitlements"),
+                            {"target": "Flutter Assemble", "buildSettings": {}}]).splitlines()
+        self.assertEqual(lines, [f"  Runner: app, {APP_ID}, Runner/Runner.entitlements",
+                                 "  Flutter Assemble: no wrapper, no bundle id, no entitlements file"])
 
 
 def three_bundles():
@@ -257,6 +304,17 @@ class CheckTest(Tree):
         self.assertIn("nothing was uploaded", str(stop.exception))
         self.assertIn(f"error: Runner.app is missing {APPLE}, which Runner/Runner.entitlements asks for",
                       err.getvalue())
+
+    def test_main_prints_the_targets_it_saw_before_a_refusal(self):
+        original = ie.build_settings
+        self.addCleanup(setattr, ie, "build_settings", original)
+        ie.build_settings = lambda: [target("Runner", APP_ID, self.dir), target("Other", APP_ID, self.dir)]
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            with self.assertRaisesRegex(SystemExit, f"error: two entries build {APP_ID} differently"):
+                ie.main(["sign", self.path("Runner.xcarchive")])
+        self.assertIn(f"  Runner: app, {APP_ID}, no entitlements file\n  Other: app, {APP_ID}, no entitlements file",
+                      out.getvalue())
 
     def test_main_refuses_a_wrong_mode(self):
         with self.assertRaisesRegex(SystemExit, "usage"):
