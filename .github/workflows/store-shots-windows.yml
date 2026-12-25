@@ -1,0 +1,69 @@
+# KAPY-264 trial branch only, never merged: the sign-off's Windows window,
+# the Calendar page in Week in light, from the 1.36.0 store shots test under
+# flutter drive on a Windows runner, read off its 150% screen.
+name: Store shots (Windows)
+
+on:
+  push:
+    branches: [kapy264/windows-shots-trial]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: store-shots-windows-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  FLUTTER_VERSION: '3.47.2'
+
+jobs:
+  shots:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: ./.github/actions/flutter
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+
+      - run: flutter pub get --enforce-lockfile
+
+      - shell: bash
+        run: bash tool/ci/gemma_natives.sh
+
+      - name: A 150% screen, in light
+        run: |
+          .\tool\ci\windows_mixed_scale.ps1
+          $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize'
+          New-Item -Path $key -Force | Out-Null
+          Set-ItemProperty -Path $key -Name AppsUseLightTheme -Value 1 -Type DWord
+          Set-ItemProperty -Path $key -Name SystemUsesLightTheme -Value 1 -Type DWord
+
+      - name: The Windows window
+        shell: bash
+        env:
+          KAPYNOTES_DEVICE_SHOTS: windows
+        run: >-
+          flutter drive --no-pub -d windows
+          --driver test_driver/integration_test.dart
+          --target integration_test/store_shots_136_test.dart
+          --dart-define=KAPYNOTES_SYNC=false
+          --dart-define=KAPYNOTES_DEVICE_SHOTS=windows
+          --dart-define=KAPYNOTES_STORE_SET=windows
+          --timeout=600
+
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-store-shots
+          path: build/screenshots/
+          if-no-files-found: error
