@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:file_selector/file_selector.dart' show XFile;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/ai/kapy_ai.dart';
@@ -136,6 +137,20 @@ const _photo = KapyAttachBatch(
 
 Finder get _panel => find.byKey(const ValueKey('kapy-ai-panel'));
 
+/// Kapy AI that holds files being attached until [done] completes.
+class _SlowAi extends FakeKapyAi {
+  final done = Completer<void>();
+
+  @override
+  Future<KapyAttachBatch> attachFiles(
+    List<XFile> files, {
+    int room = KapyAttachment.perQuestion,
+  }) async {
+    await done.future;
+    return super.attachFiles(files, room: room);
+  }
+}
+
 void main() {
   setUpAll(loadTestFonts);
 
@@ -176,6 +191,33 @@ void main() {
     expect(find.textContaining('This note'), findsNothing);
     expect(_waiting, isFalse);
     expect(root.listSync(), isEmpty);
+  });
+
+  testWidgets('a share opens Kapy AI with no caret in its field while the '
+      'files are added', (tester) async {
+    ai.dispose();
+    final slow = ai = _SlowAi();
+    notes.create(body: 'Groceries');
+    _share('a', [('IMG_1.jpg', 'image/jpeg')]);
+    await _pump(tester);
+    for (var i = 0; i < 40 && _panel.evaluate().isEmpty; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 5)),
+      );
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(_panel, findsOneWidget);
+    final field = find.byKey(const ValueKey('kapy-ai-field'));
+    FocusNode focusOf(Finder field) =>
+        tester.widget<TextField>(field).focusNode!;
+    for (var i = 0; i < 8; i++) {
+      expect(focusOf(field).hasFocus, isFalse, reason: 'frame $i');
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+
+    slow.done.complete();
+    await _settle(tester);
+    expect(focusOf(field).hasFocus, isFalse);
   });
 
   testWidgets('a share that arrives while the app is open opens a new '

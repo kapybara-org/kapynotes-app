@@ -5149,6 +5149,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     final ai = _kapyAi;
     if (ai == null || !ai.enabled) return;
     ai.newChat();
+    // Without the caret in Kapy AI's field, so no keyboard comes up over
+    // the files while they are being added; a tap on the field brings it.
+    _kapyPanel.openQuietly = true;
     _openKapyAi(aboutNote: false);
     // Opened on the note on screen with its chip already taken off, so the
     // panel, following that note, doesn't put it back: what was shared is
@@ -5157,6 +5160,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       ..open(noteId: _kapyNoteOnScreen, draft: words)
       ..detachNote();
     await kapyAttachFiles(context, ai, _kapyPanel.attachments, files);
+    // Where Kapy AI was already open, no panel opened to take it.
+    _kapyPanel.openQuietly = false;
   }
 
   /// Kapy AI's sheet over a phone, while it is up. It is the only place
