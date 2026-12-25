@@ -1556,6 +1556,22 @@ void main() {
       expect(ai.calls, ['pickModel:cloud']);
     });
 
+    testWidgets('Free: another model picked after the page closes keeps a '
+        'plan that arrives later from picking Kapy AI Cloud (KAP-976)', (
+      tester,
+    ) async {
+      final page = Completer<void>();
+      final ai = await openSellingPro(tester, FakeKapyAi(), () => page.future);
+      await tester.tap(find.byKey(const ValueKey('kapy-ai-model-cloud-cloud')));
+      await tester.pump();
+      page.complete();
+      await tester.pump(const Duration(seconds: 2));
+      ai.pickModel(FakeKapyAi.gemma);
+      ai.pro = true;
+      await tester.pump();
+      expect(ai.calls, ['pickModel:${FakeKapyAi.gemma.id}']);
+    });
+
     testWidgets('Free: Pro bought on that page makes Kapy AI Cloud the '
         'picked model once it closes (KAP-976)', (tester) async {
       final page = Completer<void>();

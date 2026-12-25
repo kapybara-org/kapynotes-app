@@ -129,6 +129,11 @@ void main() {
     expect(find.text('Monthly and yearly recaps'), findsOneWidget);
     expect(find.text('1 GB'), findsOneWidget);
     expect(find.text('2 hours'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('pro-benefit-voice')),
+      findsNothing,
+      reason: 'online voice has a row only when somebody came for it',
+    );
   });
 
   testWidgets('bought with no account, it says where the purchase is', (

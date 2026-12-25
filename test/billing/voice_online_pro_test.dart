@@ -65,13 +65,27 @@ class _Device implements Transcriber {
   }) async => throw UnimplementedError();
 }
 
+/// The online voice service, not agreed to yet: choosing Online asks first.
+class _UnagreedSpeech implements SpeechApi {
+  @override
+  Future<SpeechConsentStatus> consent() async =>
+      const SpeechConsentStatus(acceptedVersion: 0, currentVersion: 2);
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
 late FakeBillingApi api;
 late FakePurchaseStore purchases;
 late VoicePrefs voice;
 
 /// Settings open on Voice for a signed-in Free account, as main wires it:
 /// billing following the account, and Online saved as neither choice.
-Future<void> pumpVoice(WidgetTester tester, {required bool phone}) async {
+Future<void> pumpVoice(
+  WidgetTester tester, {
+  required bool phone,
+  bool agreed = true,
+}) async {
   AppPlatform.debugTargetPlatformOverride = phone
       ? TargetPlatform.android
       : TargetPlatform.macOS;
@@ -107,7 +121,7 @@ Future<void> pumpVoice(WidgetTester tester, {required bool phone}) async {
       state: syncState,
       storage: MemoryDocStorage(),
     ),
-  )..speechApiFor = (_) => _Speech();
+  )..speechApiFor = (_) => agreed ? _Speech() : _UnagreedSpeech();
   account.billing = Billing(
     session: account,
     userId: () => account.user?.id,
@@ -280,5 +294,30 @@ void main() {
     await closePro(tester);
     expect(voice.summaryEngine, SummaryEngine.cloud);
     expect(segment(tester, 'summarise-with-cloud').selected, isTrue);
+  });
+
+  testWidgets('on a computer, Online speech to text closed without buying '
+      'stays on the device', (tester) async {
+    await pumpVoice(tester, phone: false);
+    await tester.tap(find.byKey(const ValueKey('transcribe-with-cloud')));
+    await tester.pumpAndSettle();
+    expect(find.byType(ProSheet), findsOneWidget);
+    await closePro(tester);
+    await tester.pump(const Duration(minutes: 1));
+    expect(voice.transcriptEngine, TranscriptEngine.device);
+  });
+
+  testWidgets('Pro bought for Online speech to text still asks before any '
+      'audio goes online, and "Not now" keeps the device', (tester) async {
+    await pumpVoice(tester, phone: false, agreed: false);
+    await tester.tap(find.byKey(const ValueKey('transcribe-with-cloud')));
+    await tester.pumpAndSettle();
+    await buyPro(tester);
+    await closePro(tester);
+    expect(find.text('Turn on transcription?'), findsOneWidget);
+    expect(voice.transcriptEngine, TranscriptEngine.device);
+    await tester.tap(find.text('Not now'));
+    await tester.pumpAndSettle();
+    expect(voice.transcriptEngine, TranscriptEngine.device);
   });
 }
