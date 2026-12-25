@@ -911,16 +911,26 @@ void main() {
           computer == 'mac' ? const Size(1280, 800) : const Size(1200, 680),
         );
         await windowManager.center();
+        // As the app's own start sets it (main.dart's _configureWindow): the
+        // toolbar row is the title bar.
+        await windowManager.setTitleBarStyle(
+          TitleBarStyle.hidden,
+          windowButtonVisibility: true,
+        );
         await windowManager.focus();
       }
-      final day = await open(tester, meetingNote: true, meetingTabOnly: true);
+      await open(tester, meetingNote: true, meetingTabOnly: true);
       await tap(tester, key('rail-calendar'));
       if (key('calendar-view-week').evaluate().isNotEmpty) {
         await tap(tester, key('calendar-view-week'));
       }
-      final list = day.prefs.sidebarVisible;
-      if (list != (computer == 'mac')) day.prefs.toggleSidebar();
-      await tester.pumpAndSettle();
+      // The list beside the page: shown on a Mac, hidden on Windows.
+      if (computer == 'mac' && key('page-show-list').evaluate().isNotEmpty) {
+        await tap(tester, key('page-show-list'));
+      }
+      if (computer == 'windows' && key('sidebar-hide').evaluate().isNotEmpty) {
+        await tap(tester, key('sidebar-hide'));
+      }
       expect(find.text('Lunch with Priya'), findsWidgets);
       if (computer == 'windows') {
         expect(find.textContaining('Outlook'), findsNothing);

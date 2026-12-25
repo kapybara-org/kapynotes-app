@@ -214,6 +214,52 @@ def compose(key):
     print(out.relative_to(ROOT))
 
 
+# The sign-off, last on each phone set: the phone's Calendar day in front of
+# a computer's Calendar page in light, the price line under the headline.
+SIGNOFF = {
+    "play-phone-10": ("play-store/phone", "10", (1080, 1920),
+                      "iPhone, iPad, Mac, Windows, Linux and Android", "phone-calendar", "windows-calendar"),
+    "ios-iphone-10": ("app-store/iphone-6.9", "10", (1320, 2868),
+                      "iPhone, iPad, Mac, Windows and Linux", "phone-calendar", "mac-calendar"),
+}
+SIGNOFF_HEADLINE = "Your whole day, in one app"
+SIGNOFF_LINE = "Free for 20 notes, or pay once for Pro"
+
+
+def signoff(key, shots=ROOT / "build" / "screenshots"):
+    folder, number, size, eyebrow, phone, computer = SIGNOFF[key]
+    k = size[0] / 1080
+    def at(value):
+        return round(value * k)
+    board = Image.new("RGB", size, GROUND)
+    draw = ImageDraw.Draw(board)
+    brow = font("Geist-Variable.ttf", at(35), 500)
+    head, px, lines = headline_lines(draw, SIGNOFF_HEADLINE, at(84), at(920))
+    draw.text((size[0] / 2, at(103)), eyebrow, font=brow, fill=ORANGE, anchor="mt")
+    y = at(167)
+    for line in lines:
+        draw.text((size[0] / 2, y), line, font=head, fill=WHITE, anchor="mt")
+        y += round(px * 98 / 84)
+    draw.text((size[0] / 2, y + at(13)), SIGNOFF_LINE, font=font("Geist-Variable.ttf", at(30), 400),
+              fill=QUIET, anchor="mt")
+    top = y + at(110)
+    window = Image.open(shots / f"{computer}-device.png").convert("RGB")
+    width = at(1000)
+    height = round(window.height * (width - 4) / window.width) + 4
+    left = (size[0] - width) // 2
+    framed(board, window, (left, top, left + width, top + height), at(18), at(45))
+    hand = Image.open(shots / f"{phone}-device.png").convert("RGB")
+    pw = at(470)
+    ph = round(hand.height * (pw - 4) / hand.width) + 4
+    pleft = size[0] - at(60) - pw
+    ptop = top + round(height * 0.42)
+    framed(board, hand, (pleft, ptop, pleft + pw, ptop + ph), at(48), at(45))
+    out = ROOT / "build" / "store-assets" / folder / f"{number}.png"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    board.save(out, optimize=True)
+    print(out.relative_to(ROOT))
+
+
 FEATURE = ("Notes, to-dos and your calendar, in one app",
            "A page for every day, with your calendar, to-dos and voice notes.",
            "phone-calendar")
@@ -253,10 +299,15 @@ def feature():
 
 def main(args):
     if not args or args == ["--list"]:
-        print("\n".join(sorted([*BOARDS, "play-feature"])))
+        print("\n".join(sorted([*BOARDS, *SIGNOFF, "play-feature"])))
         return
     for key in args:
-        feature() if key == "play-feature" else compose(key)
+        if key == "play-feature":
+            feature()
+        elif key in SIGNOFF:
+            signoff(key)
+        else:
+            compose(key)
 
 
 if __name__ == "__main__":
