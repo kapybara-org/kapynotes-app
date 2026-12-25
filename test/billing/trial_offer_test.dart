@@ -329,15 +329,18 @@ void main() {
 
     for (final platform in [TargetPlatform.android, TargetPlatform.macOS]) {
       final where = platform == TargetPlatform.android ? 'android' : 'computer';
-      testWidgets('signed out on \${platform == TargetPlatform.android ? 'an Android phone' : 'a computer'} golden', (tester) async {
-        await openDialog(tester, trialDays: 14, platform: platform);
-        await expectLater(
-          find.byKey(const ValueKey('shot')),
-          matchesGoldenFile(
-            'goldens/note_limit_trial_offer_${where}_light.png',
-          ),
-        );
-      });
+      testWidgets(
+        'signed out on ${platform == TargetPlatform.android ? 'an Android phone' : 'a computer'} golden',
+        (tester) async {
+          await openDialog(tester, trialDays: 14, platform: platform);
+          await expectLater(
+            find.byKey(const ValueKey('shot')),
+            matchesGoldenFile(
+              'goldens/note_limit_trial_offer_${where}_light.png',
+            ),
+          );
+        },
+      );
     }
   });
 
