@@ -1,0 +1,559 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:kapy_notes/app.dart';
+import 'package:kapy_notes/core/platform.dart';
+import 'package:kapy_notes/core/window_chrome.dart';
+import 'package:kapy_notes/data/layout_prefs.dart';
+import 'package:kapy_notes/data/local_store.dart';
+import 'package:kapy_notes/data/notes_store.dart';
+import 'package:kapy_notes/data/onboarding.dart';
+import 'package:kapy_notes/data/rates.dart';
+import 'package:kapy_notes/data/shortcut_prefs.dart';
+import 'package:kapy_notes/ui/editor/note_field.dart';
+import 'package:kapy_notes/ui/just_the_note.dart';
+import 'package:kapy_notes/ui/sidebar.dart';
+import 'package:kapy_notes/ui/spaces_rail.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'test_fonts.dart';
+
+class _MemoryStore extends LocalStore {
+  _MemoryStore() : super(fileName: 'just-the-note-test.json');
+
+  @override
+  Future<void> load() async {}
+
+  @override
+  Future<void> flush() async {}
+
+  @override
+  void put(String key, Object? value) => data[key] = value;
+
+  @override
+  void putNow(String key, Object? value) {
+    data[key] = value;
+    unawaited(flush());
+  }
+}
+
+/// Just the note (KAP-990): one command puts away the rail, the notes list
+/// and the row over the note, and brings back exactly what was there. The
+/// rail and the list come back over the note from the window's left edge,
+/// the row from its top, and both leave again on their own.
+void main() {
+  setUpAll(loadTestFonts);
+
+  late _MemoryStore store;
+  late NotesStore notes;
+  late LayoutPrefs prefs;
+  late ShortcutPrefs shortcuts;
+
+  final rail = find.byType(SpacesRail);
+  final list = find.byType(Sidebar);
+  final row = find.byKey(const ValueKey('page-toolbar'));
+  final barrier = find.byKey(const ValueKey('sidebar-overlay-barrier'));
+
+  setUp(() {
+    store = _MemoryStore();
+    notes = NotesStore(store);
+    prefs = LayoutPrefs(store);
+    shortcuts = ShortcutPrefs(store);
+    WindowChrome.debugReset();
+  });
+
+  Future<void> pump(
+    WidgetTester tester, {
+    Size size = const Size(1100, 760),
+    bool listShown = true,
+    bool fresh = true,
+  }) async {
+    AppPlatform.debugTargetPlatformOverride = defaultTargetPlatform;
+    addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+    store.data[Onboarding.storeKey] = Onboarding.welcomeRevision;
+    store.data[Onboarding.setupKey] = true;
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = size;
+    addTearDown(tester.view.reset);
+    if (fresh) {
+      await notes.load();
+      notes.create(body: 'Groceries\nMilk and bread');
+    }
+    prefs.load();
+    if (fresh && prefs.sidebarVisible != listShown) prefs.toggleSidebar();
+    shortcuts.load();
+    await tester.pumpWidget(
+      KapyNotesApp(
+        store: store,
+        notes: notes,
+        rates: RatesRepository(store),
+        prefs: prefs,
+        shortcuts: shortcuts,
+      ),
+    );
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> press(WidgetTester tester, ShortcutAction action) async {
+    final binding = shortcuts.bindingFor(action)!;
+    final held = [
+      if (binding.meta) LogicalKeyboardKey.metaLeft,
+      if (binding.control) LogicalKeyboardKey.controlLeft,
+      if (binding.alt) LogicalKeyboardKey.altLeft,
+      if (binding.shift) LogicalKeyboardKey.shiftLeft,
+    ];
+    for (final key in held) {
+      await tester.sendKeyDownEvent(key);
+    }
+    await tester.sendKeyDownEvent(binding.logicalKey);
+    await tester.sendKeyUpEvent(binding.logicalKey);
+    for (final key in held.reversed) {
+      await tester.sendKeyUpEvent(key);
+    }
+    await tester.pumpAndSettle();
+  }
+
+  /// Whether the row over the note is on screen and takes clicks.
+  bool rowShown(WidgetTester tester) {
+    final part = find.ancestor(of: row, matching: find.byType(HidingPart));
+    if (part.evaluate().isEmpty) return row.evaluate().isNotEmpty;
+    final fade = tester.widget<AnimatedOpacity>(
+      find
+          .descendant(of: part.first, matching: find.byType(AnimatedOpacity))
+          .first,
+    );
+    return fade.opacity == 1;
+  }
+
+  /// Where the open note's words are.
+  Rect words(WidgetTester tester) =>
+      tester.getRect(find.byType(NoteField).first);
+
+  String openNote(WidgetTester tester) =>
+      tester.widget<NoteField>(find.byType(NoteField).first).controller.text;
+
+  /// Whether the notes list is on screen, beside the page or over it.
+  bool listOnScreen(WidgetTester tester) =>
+      list.evaluate().isNotEmpty &&
+      tester
+              .getSize(
+                find
+                    .ancestor(of: list.first, matching: find.byType(ClipRect))
+                    .first,
+              )
+              .width >
+          1;
+
+  bool noteHasKeyboard() =>
+      FocusManager.instance.primaryFocus?.context
+          ?.findAncestorStateOfType<NoteFieldState>() !=
+      null;
+
+  Future<TestGesture> mouseAt(WidgetTester tester, Offset at) async {
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: at);
+    addTearDown(mouse.removePointer);
+    await tester.pump();
+    return mouse;
+  }
+
+  testWidgets(
+    'its keys put away the rail, the list and the row, and bring back '
+    'exactly what was there',
+    (tester) async {
+      await pump(tester);
+      expect(rail, findsOneWidget);
+      expect(listOnScreen(tester), isTrue);
+      expect(rowShown(tester), isTrue);
+
+      await press(tester, ShortcutAction.justTheNote);
+      expect(prefs.justTheNote, isTrue);
+      expect(rail, findsNothing);
+      expect(listOnScreen(tester), isFalse);
+      expect(rowShown(tester), isFalse);
+      // The list beside the page is still the person's choice underneath.
+      expect(prefs.sidebarVisible, isTrue);
+
+      await press(tester, ShortcutAction.justTheNote);
+      expect(prefs.justTheNote, isFalse);
+      expect(rail, findsOneWidget);
+      expect(listOnScreen(tester), isTrue);
+      expect(rowShown(tester), isTrue);
+    },
+    variant: TargetPlatformVariant.desktop(),
+  );
+
+  testWidgets(
+    'a list that was hidden stays hidden when everything comes back',
+    (tester) async {
+      await pump(tester, listShown: false);
+      expect(listOnScreen(tester), isFalse);
+
+      await press(tester, ShortcutAction.justTheNote);
+      await press(tester, ShortcutAction.justTheNote);
+      expect(rail, findsOneWidget);
+      expect(listOnScreen(tester), isFalse);
+      expect(prefs.sidebarVisible, isFalse);
+    },
+    variant: TargetPlatformVariant.desktop(),
+  );
+
+  testWidgets(
+    'the words move once, as it starts, and the keyboard stays in the note',
+    (tester) async {
+      await pump(tester);
+      final before = words(tester);
+      expect(noteHasKeyboard(), isTrue);
+
+      await press(tester, ShortcutAction.justTheNote);
+      final alone = words(tester);
+      expect(alone.left, lessThan(before.left));
+      expect(alone.top, before.top);
+      expect(noteHasKeyboard(), isTrue);
+
+      await press(tester, ShortcutAction.justTheNote);
+      expect(words(tester), before);
+      expect(noteHasKeyboard(), isTrue);
+    },
+    variant: TargetPlatformVariant.desktop(),
+  );
+
+  testWidgets(
+    'resting at the left edge slides the rail and the list in over the note, '
+    'which does not move, and they leave after the pointer does',
+    (tester) async {
+      await pump(tester);
+      await press(tester, ShortcutAction.justTheNote);
+      final alone = words(tester);
+
+      final mouse = await mouseAt(tester, const Offset(600, 400));
+      await mouse.moveTo(const Offset(4, 400));
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(rail, findsNothing, reason: 'passing the edge brings nothing');
+      await tester.pump(const Duration(milliseconds: 150));
+      await tester.pumpAndSettle();
+      expect(rail, findsOneWidget);
+      expect(listOnScreen(tester), isTrue);
+      expect(barrier, findsNothing, reason: 'the note stays undimmed');
+      expect(words(tester), alone);
+      expect(noteHasKeyboard(), isTrue);
+
+      // Over the list it stays.
+      await mouse.moveTo(const Offset(200, 400));
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pumpAndSettle();
+      expect(rail, findsOneWidget);
+
+      await mouse.moveTo(const Offset(900, 400));
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(rail, findsOneWidget, reason: 'it leaves shortly after');
+      await tester.pump(EdgeReveal.leaveAfter);
+      await tester.pumpAndSettle();
+      expect(rail, findsNothing);
+      expect(words(tester), alone);
+      expect(prefs.justTheNote, isTrue);
+    },
+    variant: TargetPlatformVariant.desktop(),
+  );
+
+  testWidgets('a button held at the edge, as in a selection, brings nothing', (
+    tester,
+  ) async {
+    await pump(tester);
+    await press(tester, ShortcutAction.justTheNote);
+    final mouse = await mouseAt(tester, const Offset(600, 400));
+    await mouse.down(const Offset(600, 400));
+    await mouse.moveTo(const Offset(4, 400));
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pumpAndSettle();
+    expect(rail, findsNothing);
+    await mouse.up();
+  }, variant: TargetPlatformVariant.desktop());
+
+  testWidgets(
+    'pointing at the top brings back the row over the note, which leaves '
+    'after the pointer does',
+    (tester) async {
+      await pump(tester);
+      await press(tester, ShortcutAction.justTheNote);
+      final alone = words(tester);
+
+      final mouse = await mouseAt(tester, const Offset(600, 400));
+      await mouse.moveTo(const Offset(600, 20));
+      await tester.pumpAndSettle();
+      expect(rowShown(tester), isTrue);
+      expect(rail, findsNothing);
+      expect(words(tester), alone);
+      expect(noteHasKeyboard(), isTrue);
+
+      await mouse.moveTo(const Offset(600, 400));
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(rowShown(tester), isTrue);
+      await tester.pump(EdgeReveal.leaveAfter);
+      await tester.pumpAndSettle();
+      expect(rowShown(tester), isFalse);
+    },
+    variant: TargetPlatformVariant.desktop(),
+  );
+
+  testWidgets(
+    'typing sends them away and goes on in the note; Escape does too',
+    (tester) async {
+      await pump(tester);
+      await press(tester, ShortcutAction.justTheNote);
+      final mouse = await mouseAt(tester, const Offset(600, 400));
+      await mouse.moveTo(const Offset(600, 20));
+      await tester.pumpAndSettle();
+      expect(rowShown(tester), isTrue);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyA);
+      await tester.pumpAndSettle();
+      expect(rowShown(tester), isFalse);
+      expect(noteHasKeyboard(), isTrue);
+
+      await mouse.moveTo(const Offset(4, 400));
+      await tester.pump(RevealEdges.rest);
+      await tester.pumpAndSettle();
+      expect(rail, findsOneWidget);
+      // Shift alone and shortcuts aren't typing.
+      await tester.sendKeyEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.pumpAndSettle();
+      expect(rail, findsOneWidget);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(rail, findsNothing);
+      expect(noteHasKeyboard(), isTrue);
+    },
+    variant: TargetPlatformVariant.desktop(),
+  );
+
+  testWidgets('picking a note in the list that came in puts it away, with the '
+      'keyboard in the note picked', (tester) async {
+    await pump(tester);
+    notes.create(body: 'Trip\nPack the tent');
+    await tester.pumpAndSettle();
+    await press(tester, ShortcutAction.justTheNote);
+    final mouse = await mouseAt(tester, const Offset(600, 400));
+    await mouse.moveTo(const Offset(4, 400));
+    await tester.pump(RevealEdges.rest);
+    await tester.pumpAndSettle();
+    final groceries = find.descendant(
+      of: list,
+      matching: find.text('Groceries', findRichText: true),
+    );
+    await mouse.moveTo(tester.getCenter(groceries.first));
+    await tester.pump();
+    await tester.tap(groceries.first, kind: PointerDeviceKind.mouse);
+    await tester.pumpAndSettle();
+    expect(rail, findsNothing);
+    expect(noteHasKeyboard(), isTrue);
+    expect(openNote(tester), contains('Milk and bread'));
+  }, variant: TargetPlatformVariant.desktop());
+
+  testWidgets('an open menu keeps the row on screen until it closes', (
+    tester,
+  ) async {
+    await pump(tester);
+    await press(tester, ShortcutAction.justTheNote);
+    final mouse = await mouseAt(tester, const Offset(600, 400));
+    await mouse.moveTo(const Offset(600, 20));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('page-more')));
+    await tester.pumpAndSettle();
+    expect(find.text('Just the note'), findsOneWidget);
+
+    await mouse.moveTo(const Offset(600, 600));
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pumpAndSettle();
+    expect(rowShown(tester), isTrue);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(find.text('Just the note'), findsNothing);
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pumpAndSettle();
+    expect(rowShown(tester), isFalse);
+  }, variant: TargetPlatformVariant.desktop());
+
+  testWidgets(
+    "More offers it with its keys and a tick, and the row's first button "
+    'turns it off',
+    (tester) async {
+      await pump(tester);
+      final keys = shortcuts.bindingFor(ShortcutAction.justTheNote)!;
+      await tester.tap(find.byKey(const ValueKey('page-more')));
+      await tester.pumpAndSettle();
+      expect(find.text(keys.keycapLabel), findsOneWidget);
+      await tester.tap(find.text('Just the note'));
+      await tester.pumpAndSettle();
+      expect(prefs.justTheNote, isTrue);
+
+      final mouse = await mouseAt(tester, const Offset(600, 400));
+      await mouse.moveTo(const Offset(600, 20));
+      await tester.pumpAndSettle();
+      final first = find.byKey(const ValueKey('page-show-list'));
+      final tooltip = tester.widget<Tooltip>(
+        find.descendant(of: first, matching: find.byType(Tooltip)).first,
+      );
+      expect(tooltip.message, 'Show everything  ${keys.keycapLabel}');
+      await tester.tap(first);
+      await tester.pumpAndSettle();
+      expect(prefs.justTheNote, isFalse);
+      expect(rail, findsOneWidget);
+      expect(listOnScreen(tester), isTrue);
+    },
+    variant: TargetPlatformVariant.desktop(),
+  );
+
+  testWidgets('the first two times a toast says how to come back, with Undo', (
+    tester,
+  ) async {
+    await pump(tester);
+    final keys = shortcuts.bindingFor(ShortcutAction.justTheNote)!;
+    final toast = find.text(
+      'Just the note. Press ${keys.keycapLabel} to bring everything back',
+    );
+
+    await press(tester, ShortcutAction.justTheNote);
+    expect(toast, findsOneWidget);
+    await tester.tap(find.text('Undo'));
+    await tester.pumpAndSettle();
+    expect(prefs.justTheNote, isFalse);
+    expect(toast, findsNothing);
+
+    await press(tester, ShortcutAction.justTheNote);
+    expect(toast, findsOneWidget);
+    await press(tester, ShortcutAction.justTheNote);
+    expect(toast, findsNothing, reason: 'coming back withdraws it');
+
+    await press(tester, ShortcutAction.justTheNote);
+    expect(toast, findsNothing, reason: 'only the first two times');
+    expect(prefs.justTheNote, isTrue);
+  }, variant: TargetPlatformVariant.desktop());
+
+  testWidgets(
+    'the notes list key opens the list over the note and closes it again',
+    (tester) async {
+      await pump(tester);
+      await press(tester, ShortcutAction.justTheNote);
+
+      await press(tester, ShortcutAction.toggleSidebar);
+      expect(listOnScreen(tester), isTrue);
+      expect(rail, findsOneWidget);
+      expect(barrier, findsOneWidget);
+      expect(FocusManager.instance.primaryFocus?.debugLabel, 'sidebar-overlay');
+
+      await press(tester, ShortcutAction.toggleSidebar);
+      expect(listOnScreen(tester), isFalse);
+      expect(rail, findsNothing);
+      expect(noteHasKeyboard(), isTrue);
+      expect(prefs.justTheNote, isTrue);
+      expect(prefs.sidebarVisible, isTrue);
+    },
+    variant: TargetPlatformVariant.desktop(),
+  );
+
+  testWidgets('it is remembered: the next launch opens on just the note', (
+    tester,
+  ) async {
+    await pump(tester);
+    await press(tester, ShortcutAction.justTheNote);
+    expect(store.data['justTheNote.v1'], isTrue);
+
+    prefs = LayoutPrefs(store);
+    await tester.pumpWidget(const SizedBox());
+    await pump(tester, fresh: false);
+    expect(prefs.justTheNote, isTrue);
+    expect(rail, findsNothing);
+    expect(listOnScreen(tester), isFalse);
+    expect(rowShown(tester), isFalse);
+
+    await press(tester, ShortcutAction.justTheNote);
+    expect(rail, findsOneWidget);
+    expect(listOnScreen(tester), isTrue);
+  }, variant: TargetPlatformVariant.desktop());
+
+  testWidgets(
+    'turned on from anywhere else, the window follows, edges and all',
+    (tester) async {
+      await pump(tester);
+      prefs.justTheNote = true;
+      await tester.pumpAndSettle();
+      expect(rail, findsNothing);
+      expect(rowShown(tester), isFalse);
+      final mouse = await mouseAt(tester, const Offset(600, 400));
+      await mouse.moveTo(const Offset(4, 400));
+      await tester.pump(RevealEdges.rest);
+      await tester.pumpAndSettle();
+      expect(rail, findsOneWidget);
+      prefs.justTheNote = false;
+      await tester.pumpAndSettle();
+      expect(rail, findsOneWidget);
+      expect(listOnScreen(tester), isTrue);
+      expect(rowShown(tester), isTrue);
+    },
+    variant: TargetPlatformVariant.desktop(),
+  );
+
+  testWidgets('Drawings keep their own row', (tester) async {
+    await pump(tester);
+    await press(tester, ShortcutAction.justTheNote);
+    await press(tester, ShortcutAction.showDrawings);
+    expect(rail, findsNothing);
+    expect(rowShown(tester), isTrue);
+    await press(tester, ShortcutAction.showNotes);
+    expect(rowShown(tester), isFalse);
+  }, variant: TargetPlatformVariant.desktop());
+
+  testWidgets('it works in the smallest window', (tester) async {
+    await pump(tester, size: LayoutPrefs.minimumWindowSize);
+    await press(tester, ShortcutAction.justTheNote);
+    expect(rail, findsNothing);
+    final mouse = await mouseAt(tester, const Offset(200, 300));
+    await mouse.moveTo(const Offset(3, 300));
+    await tester.pump(RevealEdges.rest);
+    await tester.pumpAndSettle();
+    expect(rail, findsOneWidget);
+    expect(listOnScreen(tester), isTrue);
+    // Off the list, at the top: the rail leaves and the row comes.
+    await mouse.moveTo(const Offset(390, 10));
+    await tester.pump(EdgeReveal.leaveAfter);
+    await tester.pumpAndSettle();
+    expect(rail, findsNothing);
+    expect(rowShown(tester), isTrue);
+    await press(tester, ShortcutAction.justTheNote);
+    expect(rail, findsOneWidget);
+    expect(tester.takeException(), isNull);
+  }, variant: TargetPlatformVariant.desktop());
+
+  testWidgets(
+    "on a Mac the window's own buttons go with the row and come back with it",
+    (tester) async {
+      final calls = <Object?>[];
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        const MethodChannel('kapynotes/window_buttons'),
+        (call) async => calls.add(call.arguments),
+      );
+      await pump(tester);
+      await press(tester, ShortcutAction.justTheNote);
+      expect(calls, [false]);
+
+      final mouse = await mouseAt(tester, const Offset(600, 400));
+      await mouse.moveTo(const Offset(600, 20));
+      await tester.pumpAndSettle();
+      expect(calls, [false, true]);
+      await mouse.moveTo(const Offset(600, 400));
+      await tester.pump(EdgeReveal.leaveAfter);
+      await tester.pumpAndSettle();
+      expect(calls, [false, true, false]);
+
+      await press(tester, ShortcutAction.justTheNote);
+      expect(calls, [false, true, false, true]);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.macOS),
+  );
+}

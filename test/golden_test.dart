@@ -42,6 +42,7 @@ import 'package:kapy_notes/data/note_attachment.dart';
 import 'package:kapy_notes/data/update_checker.dart';
 import 'package:kapy_notes/data/blob_store.dart';
 import 'package:kapy_notes/images/note_image_provider.dart';
+import 'package:kapy_notes/ui/just_the_note.dart';
 import 'package:kapy_notes/ui/phone_tab_row.dart';
 import 'package:kapy_notes/ui/app_logo.dart';
 import 'package:kapy_notes/ui/editor/note_editor.dart';
@@ -1019,10 +1020,7 @@ void main() {
       platform: TargetPlatform.windows,
       updateReady: true,
     );
-    expect(
-      find.byKey(const ValueKey('page-more-update-dot')),
-      findsOneWidget,
-    );
+    expect(find.byKey(const ValueKey('page-more-update-dot')), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('page-more')));
     await tester.pumpAndSettle();
     await expectLater(
@@ -1090,6 +1088,50 @@ void main() {
       matchesGoldenFile('goldens/desktop_dark_pinned.png'),
     );
   });
+
+  for (final brightness in Brightness.values) {
+    // Just the note (KAP-990): the window with only the note, then the rail
+    // and the list slid in over it from the left edge, then the row back
+    // over it from the top. The note's words stay where they are.
+    testWidgets('desktop ${brightness.name} just the note', (tester) async {
+      await pumpForGolden(
+        tester,
+        size: const Size(1000, 640),
+        brightness: brightness,
+      );
+      goldenPrefs.justTheNote = true;
+      await tester.pumpAndSettle();
+      await expectLater(
+        find.byType(KapyNotesApp),
+        matchesGoldenFile(
+          'goldens/desktop_${brightness.name}_just_the_note.png',
+        ),
+      );
+
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: const Offset(600, 400));
+      addTearDown(mouse.removePointer);
+      await mouse.moveTo(const Offset(4, 400));
+      await tester.pump(RevealEdges.rest);
+      await tester.pumpAndSettle();
+      await expectLater(
+        find.byType(KapyNotesApp),
+        matchesGoldenFile(
+          'goldens/desktop_${brightness.name}_just_the_note_rail.png',
+        ),
+      );
+
+      await mouse.moveTo(const Offset(700, 20));
+      await tester.pump(EdgeReveal.leaveAfter);
+      await tester.pumpAndSettle();
+      await expectLater(
+        find.byType(KapyNotesApp),
+        matchesGoldenFile(
+          'goldens/desktop_${brightness.name}_just_the_note_row.png',
+        ),
+      );
+    });
+  }
 
   for (final brightness in Brightness.values) {
     testWidgets('desktop ${brightness.name} kept on top by its keys', (

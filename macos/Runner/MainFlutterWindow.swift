@@ -133,7 +133,8 @@ class MainFlutterWindow: NSWindow {
       window: self
     )
 
-    windowButtons = WindowButtons(window: self)
+    windowButtons = WindowButtons(
+      window: self, messenger: flutterViewController.engine.binaryMessenger)
     #if DEBUG
       testClicksChannel = TestClicks.register(
         window: self, messenger: flutterViewController.engine.binaryMessenger)
@@ -213,9 +214,17 @@ final class WindowRootView: NSVisualEffectView {
 /// and all three centred on the toolbar row's middle line, 32 down. AppKit
 /// lays the title bar out again on a resize, a full-screen change or a style
 /// change, so they are placed again after each.
+///
+/// While only the note shows, they go with the row over it and come back
+/// with it, on the `kapynotes/window_buttons` channel. In full screen they
+/// stay where AppKit keeps them, in the menu bar that slides down.
 final class WindowButtons {
   private weak var window: NSWindow?
   private var observers: [NSObjectProtocol] = []
+  private let channel: FlutterMethodChannel
+
+  /// Whether Flutter wants them shown.
+  private var shown = true
 
   /// From the window's left edge to the close button's.
   static let left: CGFloat = 26
@@ -223,8 +232,12 @@ final class WindowButtons {
   /// From the window's top edge to the buttons' middle line.
   static let middle: CGFloat = 32
 
-  init(window: NSWindow) {
+  /// How long they take to fade, as the row does.
+  static let fade: TimeInterval = 0.18
+
+  init(window: NSWindow, messenger: FlutterBinaryMessenger) {
     self.window = window
+    channel = FlutterMethodChannel(name: "kapynotes/window_buttons", binaryMessenger: messenger)
     let names: [Notification.Name] = [
       NSWindow.didResizeNotification,
       NSWindow.didEndLiveResizeNotification,
@@ -241,12 +254,56 @@ final class WindowButtons {
           DispatchQueue.main.async { self?.place() }
         })
     }
+    observers.append(
+      NotificationCenter.default.addObserver(
+        forName: NSWindow.willEnterFullScreenNotification, object: window, queue: .main
+      ) { [weak self] _ in self?.show(animated: false, always: true) })
+    channel.setMethodCallHandler { [weak self] call, result in
+      guard call.method == "setShown", let shown = call.arguments as? Bool else {
+        result(FlutterMethodNotImplemented)
+        return
+      }
+      self?.shown = shown
+      self?.show(animated: true)
+      result(nil)
+    }
   }
 
   deinit {
+    channel.setMethodCallHandler(nil)
     for observer in observers {
       NotificationCenter.default.removeObserver(observer)
     }
+  }
+
+  private var buttons: [NSButton] {
+    guard let window else { return [] }
+    let types: [NSWindow.ButtonType] = [.closeButton, .miniaturizeButton, .zoomButton]
+    return types.compactMap { window.standardWindowButton($0) }
+  }
+
+  /// Fades them in or out as [shown] says, or in whatever it says with
+  /// [always], and takes hidden ones out of the way of clicks once they have
+  /// faded.
+  private func show(animated: Bool, always: Bool = false) {
+    guard let window else { return }
+    let visible = always || shown || window.styleMask.contains(.fullScreen)
+    let buttons = self.buttons
+    if visible {
+      for button in buttons where button.isHidden {
+        button.alphaValue = 0
+        button.isHidden = false
+      }
+    }
+    NSAnimationContext.runAnimationGroup(
+      { context in
+        context.duration = animated ? WindowButtons.fade : 0
+        for button in buttons { button.animator().alphaValue = visible ? 1 : 0 }
+      },
+      completionHandler: { [weak self] in
+        guard let self, !visible, !self.shown else { return }
+        for button in buttons { button.isHidden = true }
+      })
   }
 
   func place() {
@@ -272,6 +329,7 @@ final class WindowButtons {
       )
       if button.frame.origin != origin { button.setFrameOrigin(origin) }
     }
+    if !shown { show(animated: false) }
   }
 }
 

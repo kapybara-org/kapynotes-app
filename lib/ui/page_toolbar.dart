@@ -80,6 +80,7 @@ class PageToolbar extends StatelessWidget {
     required this.listVisible,
     required this.onShowList,
     this.showListShortcut,
+    this.showListLabel = 'Show notes',
     this.listNoticeWaiting = false,
     this.create,
     this.underList = false,
@@ -126,6 +127,10 @@ class PageToolbar extends StatelessWidget {
   final bool listVisible;
   final VoidCallback onShowList;
   final String? showListShortcut;
+
+  /// What the way back to the list says it does: Show everything while only
+  /// the note shows, where it brings back the rail and the row too.
+  final String showListLabel;
 
   /// Whether a notice waits at the top of the hidden list, such as the one
   /// before a Pro trial ends: the way back to the list wears a dot.
@@ -552,7 +557,7 @@ class PageToolbar extends StatelessWidget {
               context,
               CapsuleButton(
                 key: const ValueKey('page-show-list'),
-                tooltip: ['Show notes', ?showListShortcut].join('  '),
+                tooltip: [showListLabel, ?showListShortcut].join('  '),
                 icon: KapyIcons.menuOpenRounded,
                 onPressed: onShowList,
               ),

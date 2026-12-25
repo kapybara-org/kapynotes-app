@@ -1,0 +1,276 @@
+import 'dart:async';
+
+import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
+
+/// One part of the window that Just the note hides, brought back over the
+/// note for a while, as the Dock comes back when it hides: the rail with the
+/// notes list at the window's left edge, or the row over the note at its top.
+///
+/// It never takes the keyboard. It leaves shortly after the pointer does, at
+/// Escape and as soon as the person types into the note, and stays while a
+/// menu or a dialog is open over the window or the keyboard is inside it.
+class EdgeReveal extends ChangeNotifier {
+  EdgeReveal();
+
+  /// How long it stays once the pointer has left it.
+  static const leaveAfter = Duration(milliseconds: 300);
+
+  bool _shown = false;
+
+  /// Whether it is over the note now.
+  bool get shown => _shown;
+
+  /// Whether something holds it on screen past the pointer and keeps keys
+  /// from sending it away: a menu or a dialog over the window.
+  bool Function() holds = _never;
+
+  /// Whether the keyboard is inside it, so what is typed is meant for it.
+  bool Function() focused = _never;
+
+  /// How far it reaches into the window from its edge, in logical pixels.
+  double extent = 0;
+
+  static bool _never() => false;
+
+  Timer? _leaving;
+
+  /// Brings it over the note, or keeps it there.
+  void show() {
+    stay();
+    if (_shown) return;
+    _shown = true;
+    HardwareKeyboard.instance.addHandler(_onKey);
+    notifyListeners();
+  }
+
+  /// Sends it away at once.
+  void hide() {
+    stay();
+    if (!_shown) return;
+    _shown = false;
+    HardwareKeyboard.instance.removeHandler(_onKey);
+    notifyListeners();
+  }
+
+  /// Keeps it, if it was about to leave.
+  void stay() {
+    _leaving?.cancel();
+    _leaving = null;
+  }
+
+  /// Sends it away after [leaveAfter], unless the pointer comes back first,
+  /// or later still while something holds it.
+  void leave() {
+    if (!_shown || _leaving != null) return;
+    _leaving = Timer(leaveAfter, () {
+      _leaving = null;
+      if (holds() || focused()) return leave();
+      hide();
+    });
+  }
+
+  bool _onKey(KeyEvent event) {
+    if (event is! KeyDownEvent || holds()) return false;
+    if (event.logicalKey == LogicalKeyboardKey.escape) {
+      hide();
+      return true;
+    }
+    final keyboard = HardwareKeyboard.instance;
+    if (_modifiers.contains(event.logicalKey) ||
+        keyboard.isMetaPressed ||
+        keyboard.isControlPressed ||
+        focused()) {
+      return false;
+    }
+    hide();
+    return false;
+  }
+
+  static final _modifiers = {
+    LogicalKeyboardKey.shiftLeft,
+    LogicalKeyboardKey.shiftRight,
+    LogicalKeyboardKey.controlLeft,
+    LogicalKeyboardKey.controlRight,
+    LogicalKeyboardKey.altLeft,
+    LogicalKeyboardKey.altRight,
+    LogicalKeyboardKey.metaLeft,
+    LogicalKeyboardKey.metaRight,
+    LogicalKeyboardKey.capsLock,
+    LogicalKeyboardKey.fn,
+  };
+
+  @override
+  void dispose() {
+    stay();
+    if (_shown) HardwareKeyboard.instance.removeHandler(_onKey);
+    super.dispose();
+  }
+}
+
+/// A part of the window put away while only the note shows, such as the row
+/// over the note, and brought back over the note by [reveal]. It fades and
+/// drops in, or with Reduce Motion only fades, and takes no clicks or keys
+/// while away.
+class HidingPart extends StatelessWidget {
+  const HidingPart({
+    super.key,
+    required this.hides,
+    required this.reveal,
+    required this.child,
+  });
+
+  /// Whether it is put away, unless [reveal] brings it back.
+  final bool hides;
+  final EdgeReveal reveal;
+  final Widget child;
+
+  static const duration = Duration(milliseconds: 180);
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: reveal,
+    builder: (context, child) {
+      final shown = !hides || reveal.shown;
+      final still = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+      return IgnorePointer(
+        ignoring: !shown,
+        child: ExcludeFocus(
+          excluding: !shown,
+          child: AnimatedOpacity(
+            opacity: shown ? 1 : 0,
+            duration: duration,
+            curve: Curves.easeOutCubic,
+            child: AnimatedSlide(
+              offset: shown || still ? Offset.zero : const Offset(0, -0.2),
+              duration: still ? Duration.zero : duration,
+              curve: Curves.easeOutCubic,
+              child: child,
+            ),
+          ),
+        ),
+      );
+    },
+    child: child,
+  );
+}
+
+/// Watches the pointer over the whole window for Just the note: resting at
+/// the left edge brings back [rail], coming into the row's height at the top
+/// brings back [row], and moving away or pressing elsewhere sends them off.
+/// A part that is null stays as it is.
+class RevealEdges extends StatefulWidget {
+  const RevealEdges({
+    super.key,
+    this.rail,
+    this.row,
+    this.rowHeight = 0,
+    this.rowExtent = 0,
+    required this.child,
+  });
+
+  final EdgeReveal? rail;
+  final EdgeReveal? row;
+
+  /// How far down the top edge that brings the row back reaches.
+  final double rowHeight;
+
+  /// How far down the row reaches once it is back, its tabs' own row too.
+  final double rowExtent;
+  final Widget child;
+
+  /// How far in from the window's left the edge that brings the rail back
+  /// reaches.
+  static const double edge = 10;
+
+  /// How long the pointer rests at that edge before the rail comes.
+  static const rest = Duration(milliseconds: 200);
+
+  /// How far past a part the pointer may stray before it starts to leave.
+  static const double slack = 16;
+
+  @override
+  State<RevealEdges> createState() => _RevealEdgesState();
+}
+
+class _RevealEdgesState extends State<RevealEdges> {
+  Timer? _resting;
+
+  @override
+  void didUpdateWidget(RevealEdges oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.rail == null) _stopResting();
+  }
+
+  @override
+  void dispose() {
+    _stopResting();
+    super.dispose();
+  }
+
+  void _stopResting() {
+    _resting?.cancel();
+    _resting = null;
+  }
+
+  void _pointed(PointerEvent event) {
+    final at = event.localPosition;
+    final rail = widget.rail;
+    final row = widget.row;
+    if (rail != null) {
+      if (rail.shown) {
+        _stopResting();
+        if (at.dx > rail.extent + RevealEdges.slack) {
+          rail.leave();
+        } else {
+          rail.stay();
+          return;
+        }
+      } else if (at.dx <= RevealEdges.edge) {
+        _resting ??= Timer(RevealEdges.rest, () {
+          _resting = null;
+          if (!mounted) return;
+          widget.row?.hide();
+          widget.rail?.show();
+        });
+      } else {
+        _stopResting();
+      }
+    }
+    if (row == null) return;
+    if (at.dy <= widget.rowHeight) {
+      row.show();
+    } else if (row.shown) {
+      at.dy > widget.rowExtent + RevealEdges.slack ? row.leave() : row.stay();
+    }
+  }
+
+  void _left(PointerExitEvent event) {
+    _stopResting();
+    widget.rail?.leave();
+    widget.row?.leave();
+  }
+
+  void _pressed(PointerDownEvent event) {
+    _stopResting();
+    final at = event.localPosition;
+    final rail = widget.rail;
+    if (rail != null && rail.shown && at.dx > rail.extent) rail.hide();
+    final row = widget.row;
+    if (row != null && row.shown && at.dy > widget.rowExtent) row.hide();
+  }
+
+  @override
+  Widget build(BuildContext context) => Listener(
+    behavior: HitTestBehavior.translucent,
+    onPointerDown: _pressed,
+    child: MouseRegion(
+      opaque: false,
+      hitTestBehavior: HitTestBehavior.translucent,
+      onEnter: _pointed,
+      onHover: _pointed,
+      onExit: _left,
+      child: widget.child,
+    ),
+  );
+}

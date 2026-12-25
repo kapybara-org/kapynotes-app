@@ -31,6 +31,7 @@ enum ShortcutAction {
   focusSecondPane,
   focusThirdPane,
   toggleSidebar,
+  justTheNote,
   toggleHiddenFolder,
   toggleResults,
   toggleAlwaysOnTop,
@@ -88,6 +89,7 @@ extension ShortcutActionCopy on ShortcutAction {
     ShortcutAction.focusSecondPane => 'Focus pane 2',
     ShortcutAction.focusThirdPane => 'Focus pane 3',
     ShortcutAction.toggleSidebar => 'Toggle notes list',
+    ShortcutAction.justTheNote => 'Just the note',
     ShortcutAction.toggleHiddenFolder => 'Show Hidden Notes',
     ShortcutAction.toggleResults => 'Toggle results',
     ShortcutAction.toggleAlwaysOnTop => 'Keep window on top',
@@ -151,6 +153,8 @@ extension ShortcutActionCopy on ShortcutAction {
     ShortcutAction.focusSecondPane => 'Move the keyboard to the second pane',
     ShortcutAction.focusThirdPane => 'Move the keyboard to the third pane',
     ShortcutAction.toggleSidebar => 'Show or hide the notes list on the left',
+    ShortcutAction.justTheNote =>
+      'Hide everything around the note, or bring it all back',
     ShortcutAction.toggleHiddenFolder =>
       'Open Notes with the Hidden filter on, asking for the PIN or '
           'system lock first',
@@ -897,6 +901,15 @@ class ShortcutPrefs extends ChangeNotifier {
         physicalKey: PhysicalKeyboardKey.keyS,
         meta: useMeta,
         control: !useMeta,
+      ),
+      // Shift on the notes list's own key: the list, then everything around
+      // the note. Every note saves itself, so no Save As is displaced.
+      ShortcutAction.justTheNote => ShortcutBinding(
+        logicalKey: LogicalKeyboardKey.keyS,
+        physicalKey: PhysicalKeyboardKey.keyS,
+        meta: useMeta,
+        control: !useMeta,
+        shift: true,
       ),
       ShortcutAction.toggleHiddenFolder => ShortcutBinding(
         logicalKey: LogicalKeyboardKey.keyH,
