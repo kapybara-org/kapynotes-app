@@ -847,7 +847,14 @@ Future<String?> _sendFromPhotos(
   // The sheet's field and Save by their labels, or where the sheet puts
   // them on CI's iPhone 17 when AXe can't see into the extension.
   return await step('open the photo', () => _tapNewestPhoto(device)) ??
-      await step('press Share', () => answer('Share')) ??
+      // Photos can let the first tap on the photo go while its grid settles,
+      // so a photo that didn't open is tapped again.
+      await step('press Share', () async {
+        if (await answer('Share') == null) return null;
+        await _tapNewestPhoto(device);
+        await Future<void>.delayed(const Duration(seconds: 2));
+        return answer('Share');
+      }) ??
       await step('choose Kapy Notes', () => answer('Kapy Notes')) ??
       await sheetUp() ??
       await _readScreen(device, 'share-sheet-iphone') ??
