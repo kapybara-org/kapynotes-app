@@ -96,6 +96,7 @@ import UserNotifications
       with: engineBridge.applicationRegistrar.messenger()
     )
     RecordingActivity.shared.register(with: engineBridge.applicationRegistrar.messenger())
+    ShareInbox.shared.register(with: engineBridge.applicationRegistrar.messenger())
     reminderClock = ReminderClock(messenger: engineBridge.applicationRegistrar.messenger())
   }
 

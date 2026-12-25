@@ -229,8 +229,12 @@ void main() {
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
     _share('a', [('Memo.m4a', 'audio/mp4')]);
+    // Word of it, as the Share extension sends while the app runs behind
+    // another, leaves it for the app's return.
+    inbox.debugArrived();
     await _settle(tester);
     expect(_attached, isEmpty);
+    expect(_waiting, isTrue);
 
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);

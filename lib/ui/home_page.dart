@@ -1377,7 +1377,14 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// must finish first is over it.
   Timer? _shareWait;
 
-  void _onShareArrived() => unawaited(_takeShares());
+  /// A share that came in while the app is in front. One the Share
+  /// extension leaves while Kapy Notes runs behind another app waits for the
+  /// app to come back, rather than closing what the person left open.
+  void _onShareArrived() {
+    final state = WidgetsBinding.instance.lifecycleState;
+    if (state != null && state != AppLifecycleState.resumed) return;
+    unawaited(_takeShares());
+  }
 
   /// Takes the photos, videos and audio other apps shared and opens Kapy AI
   /// on a new question with them, once nothing the person must finish
