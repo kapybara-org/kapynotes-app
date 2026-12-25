@@ -270,6 +270,10 @@ def signoff(key):
     # The window's own rounded corners are clear: on the board's ground.
     ground = Image.new("RGBA", window.size, (*GROUND, 255))
     window = Image.alpha_composite(ground, window).convert("RGB")
+    if computer == "windows-calendar":
+        # DWM's frame bounds at 150% reach 2 px past the window's sides and
+        # foot, onto the desktop, and 6 px over its top, past the screen.
+        window = window.crop((2, 6, window.width - 2, window.height - 2))
     hand = Image.open(shots / f"{phone}-device.png").convert("RGB")
     width = at(1000)
     height = round(window.height * (width - 4) / window.width) + 4
