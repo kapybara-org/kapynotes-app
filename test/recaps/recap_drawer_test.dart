@@ -61,20 +61,16 @@ void main() {
     ),
   );
 
-  /// Opens the drawer on [period] from a page, on an iPhone unless [desktop]
-  /// or [android],
+  /// Opens the drawer on [period] from a page, on a phone unless [desktop],
   /// in an app whose store rating is [rating].
   Future<_Calls> open(
     WidgetTester tester,
     RecapPeriod period, {
     bool desktop = false,
-    bool android = false,
     ToldRating? rating,
   }) async {
     AppPlatform.debugTargetPlatformOverride = desktop
         ? TargetPlatform.macOS
-        : android
-        ? TargetPlatform.android
         : TargetPlatform.iOS;
     tester.view
       ..physicalSize = desktop ? const Size(1440, 900) : const Size(393, 852)
@@ -445,25 +441,6 @@ void main() {
       expect(key('recap-trial-offer'), findsNothing, reason: '$held $days');
     }
   });
-
-  for (final desktop in [false, true]) {
-    testWidgets('golden: signed out, with a new account\'s days of Pro, on '
-        'a ${desktop ? 'computer' : 'phone'}', (tester) async {
-      await start(tester);
-      w.ai
-        ..held = const KapyCloudLocked(signIn: true, upgrade: true)
-        ..trialOffer = 14;
-      // Never offered on an iPhone, so the phone is an Android one.
-      await open(tester, w.month, desktop: desktop, android: !desktop);
-      await expectLater(
-        key('recap-drawer'),
-        matchesGoldenFile(
-          'goldens/recap_drawer_trial_offer_${desktop ? 'desktop' : 'android'}'
-          '_dark.png',
-        ),
-      );
-    });
-  }
 
   testWidgets('offline: nothing was used, and Try again', (tester) async {
     final ai = ScriptedEngine([

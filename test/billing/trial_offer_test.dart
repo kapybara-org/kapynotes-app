@@ -279,21 +279,21 @@ void main() {
         MaterialApp(
           debugShowCheckedModeBanner: false,
           theme: KapyTheme.light(),
-          home: RepaintBoundary(
-            key: const ValueKey('shot'),
-            child: Builder(
-              builder: (context) => Scaffold(
-                body: Center(
-                  child: TextButton(
-                    onPressed: () => showNoteLimitDialog(
-                      context,
-                      limit: 20,
-                      creating: true,
-                      canBuy: true,
-                      trialDays: trialDays,
-                    ),
-                    child: const Text('New note'),
+          // Around the navigator, so the dialog is in the picture.
+          builder: (context, child) =>
+              RepaintBoundary(key: const ValueKey('shot'), child: child),
+          home: Builder(
+            builder: (context) => Scaffold(
+              body: Center(
+                child: TextButton(
+                  onPressed: () => showNoteLimitDialog(
+                    context,
+                    limit: 20,
+                    creating: true,
+                    canBuy: true,
+                    trialDays: trialDays,
                   ),
+                  child: const Text('New note'),
                 ),
               ),
             ),
@@ -329,7 +329,7 @@ void main() {
 
     for (final platform in [TargetPlatform.android, TargetPlatform.macOS]) {
       final where = platform == TargetPlatform.android ? 'android' : 'computer';
-      testWidgets('signed out on a $where golden', (tester) async {
+      testWidgets('signed out on \${platform == TargetPlatform.android ? 'an Android phone' : 'a computer'} golden', (tester) async {
         await openDialog(tester, trialDays: 14, platform: platform);
         await expectLater(
           find.byKey(const ValueKey('shot')),
