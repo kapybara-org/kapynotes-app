@@ -442,6 +442,9 @@ build_ios() {
       --export-options-plist="$ROOT/packaging/ExportOptions-ios-appstore.plist"
   fi
   cp "$ROOT/build/ios/ipa/"*.ipa "$OUT/kapy-ios.ipa"
+  # Before anything uploads it: every app and extension in the IPA must be
+  # signed with each entitlement its target asks for (KAP-982).
+  python3 "$ROOT/packaging/ios_entitlements.py" check "$OUT/kapy-ios.ipa"
   echo "  → $OUT/kapy-ios.ipa"
 }
 
@@ -452,6 +455,11 @@ build_ios() {
 # Development certificate every time until the team hits Apple's limit. The
 # export then signs everything for the App Store with the cloud-managed
 # distribution certificate and the profiles Xcode creates through the key.
+#
+# The export keeps only the entitlements already in a signature, and an
+# unsigned archive has none, so Sign in with Apple never reached a store build
+# (KAP-982). ios_entitlements.py sign gives each bundle in the archive an ad
+# hoc signature with its own entitlements first, which needs no certificate.
 build_ios_cloud_signed() {
   local archive="$ROOT/build/ios/archive/Runner.xcarchive"
   # shellcheck disable=SC2046
@@ -464,6 +472,7 @@ build_ios_cloud_signed() {
     -destination 'generic/platform=iOS' \
     -archivePath "$archive" \
     CODE_SIGNING_ALLOWED=NO
+  python3 "$ROOT/packaging/ios_entitlements.py" sign "$archive"
   xcodebuild -exportArchive \
     -archivePath "$archive" \
     -exportOptionsPlist "$ROOT/packaging/ExportOptions-ios-appstore.plist" \

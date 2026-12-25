@@ -459,10 +459,14 @@ class _MenuBarPanelState extends State<MenuBarPanel> {
     _say(const _NoSoundSettings());
   }
 
+  /// The note made for the recording goes with it, unless someone has
+  /// written in it meanwhile from the main window.
   Future<void> _discardRecording() async {
     final id = _recordingNoteId;
     await widget.recording?.cancel();
-    if (id != null) widget.notes.delete(id);
+    if (id != null && widget.notes.byId(id)?.body == Note.blankBody) {
+      widget.notes.delete(id);
+    }
   }
 
   // ---------------------------------------------------------------------------

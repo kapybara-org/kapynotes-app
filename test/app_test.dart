@@ -7217,6 +7217,166 @@ void main() {
       expect(notes.allNotes, hasLength(before));
       await tester.pump(const Duration(seconds: 5));
     }, variant: onLinux);
+
+    /// Starts recording with the shortcut and waits until it runs, and
+    /// returns the note it records into.
+    Future<String> startRecording(WidgetTester tester) async {
+      await press(tester);
+      await until(tester, () => recording.isRecording);
+      expect(recording.isRecording, isTrue);
+      return recording.session!.noteId;
+    }
+
+    /// Lets a muted microphone run until the bar asks about it.
+    Future<void> goSilent(WidgetTester tester) async {
+      for (var tenth = 0; tenth < 55; tenth++) {
+        recorder.amplitudes.add(-160);
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(find.byKey(const ValueKey('recording-discard-silent')), findsOne);
+    }
+
+    /// Taps [button] and waits for the recording to be thrown away, which
+    /// ends once its clip and marker are off the disk.
+    Future<void> discard(WidgetTester tester, Finder button) async {
+      await tester.tap(button);
+      await until(
+        tester,
+        () =>
+            !recording.isRecording && temp.listSync().whereType<File>().isEmpty,
+      );
+      for (var settle = 0; settle < 3; settle++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        await tester.pump();
+      }
+      await tester.pumpAndSettle();
+      expect(recording.isRecording, isFalse);
+      expect(temp.listSync().whereType<File>(), isEmpty);
+    }
+
+    final discardButton = find.byTooltip('Discard recording');
+    final discardSilent = find.byKey(
+      const ValueKey('recording-discard-silent'),
+    );
+
+    group('Discard (KAP-978)', () {
+      for (final silent in [false, true]) {
+        final from = silent ? '"No sound coming in"' : 'the bar';
+        testWidgets("on a folder's tab, Discard from $from takes the note it "
+            "made away again and puts the folder's tab back in front", (
+          tester,
+        ) async {
+          await pumpOnFolderTab(tester);
+          final tabs = tabTitles(tester);
+          final before = notes.allNotes.length;
+
+          final made = await startRecording(tester);
+          expect(notes.allNotes, hasLength(before + 1));
+          expect(folders.tree.folderOf(made), work.id);
+          expect(tabTitles(tester), [...tabs, notes.byId(made)!.title]);
+          if (silent) await goSilent(tester);
+          await discard(tester, silent ? discardSilent : discardButton);
+
+          expect(notes.byId(made), isNull);
+          expect(notes.allNotes, hasLength(before));
+          expect(tabTitles(tester), tabs);
+          expect(find.byType(FolderPage), findsOneWidget, reason: 'on Work');
+          expect(notes.byId(standup.id)!.body, 'Standup');
+          expect(temp.listSync().whereType<File>(), isEmpty);
+          await tester.pump(const Duration(seconds: 5));
+        }, variant: onLinux);
+      }
+
+      testWidgets('on a day with no note open, Discard takes the note it made '
+          "away again and leaves the day's own page", (tester) async {
+        await pumpOnFolderTab(tester, openFolder: false);
+        final today = DateTime.now();
+        final empty = DateTime(today.year, today.month, today.day - 3);
+        await pickDay(tester, empty);
+        expect(find.byType(NoteEditor), findsNothing, reason: 'no note open');
+        final row = find.byType(NoteTabRow);
+        bool noTabs() =>
+            row.evaluate().isEmpty ||
+            tester.widget<NoteTabRow>(row).tabs.isEmpty;
+        expect(noTabs(), isTrue);
+        final before = notes.allNotes.length;
+
+        final made = await startRecording(tester);
+        expect(notes.allNotes, hasLength(before + 1));
+        expect(find.byType(NoteEditor), findsOneWidget);
+        await discard(tester, discardButton);
+
+        expect(notes.byId(made), isNull);
+        expect(notes.allNotes, hasLength(before));
+        expect(noTabs(), isTrue);
+        expect(find.byType(NoteEditor), findsNothing, reason: "the day's page");
+        await tester.pump(const Duration(seconds: 5));
+      }, variant: onLinux);
+
+      testWidgets('a note recording made keeps what was typed into it, and '
+          'its tab', (tester) async {
+        await pumpOnFolderTab(tester);
+        final made = await startRecording(tester);
+        final tabs = tabTitles(tester);
+        notes.updateBody(made, 'Typed while it recorded');
+        await tester.pump();
+        await discard(tester, discardButton);
+
+        expect(notes.byId(made)!.body, 'Typed while it recorded');
+        expect(tabTitles(tester), hasLength(tabs.length));
+        expect(find.byType(FolderPage), findsNothing);
+        expect(openNoteBody(tester), 'Typed while it recorded');
+        await tester.pump(const Duration(seconds: 5));
+      }, variant: onLinux);
+
+      testWidgets('a note an earlier recording made stays when it is open as '
+          'the next one starts', (tester) async {
+        await pumpOnFolderTab(tester);
+        final made = await startRecording(tester);
+        // Ended as switching notes or closing the window ends it, too short
+        // to keep, so the note it made is still empty.
+        await tester.runAsync(recording.finishRecordingAndFlush);
+        await tester.pumpAndSettle();
+        expect(recording.isRecording, isFalse);
+        expect(notes.byId(made)!.isEmpty, isTrue);
+        final tabs = tabTitles(tester);
+
+        expect(await startRecording(tester), made);
+        await discard(tester, discardButton);
+
+        expect(notes.byId(made), isNotNull);
+        expect(tabTitles(tester), tabs);
+        await tester.pump(const Duration(seconds: 5));
+      }, variant: onLinux);
+
+      testWidgets('a note open before recording stays, empty as it is', (
+        tester,
+      ) async {
+        await pumpOnFolderTab(tester);
+        await pressShortcut(
+          tester,
+          ShortcutPrefs.defaultFor(ShortcutAction.newNoteInNewTab)!,
+        );
+        final row = tester.widget<NoteTabRow>(find.byType(NoteTabRow));
+        final blank = row.tabs.last.noteId!;
+        expect(notes.byId(blank)!.isEmpty, isTrue);
+        final tabs = tabTitles(tester);
+        final before = notes.allNotes.length;
+
+        expect(await startRecording(tester), blank);
+        expect(notes.allNotes, hasLength(before));
+        await goSilent(tester);
+        await discard(tester, discardSilent);
+
+        expect(notes.byId(blank), isNotNull);
+        expect(notes.allNotes, hasLength(before));
+        expect(tabTitles(tester), tabs);
+        expect(find.byType(FolderPage), findsNothing);
+        await tester.pump(const Duration(seconds: 5));
+      }, variant: onLinux);
+    });
   });
 
   group('notes list', () {
