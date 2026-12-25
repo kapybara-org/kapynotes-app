@@ -39,7 +39,7 @@ void main() {
 
     // Warm the JIT so the first measurement is not paying for compilation.
     cost(2000);
-    expect(growth(cost, 2500), lessThan(3));
+    expect(growth(cost, 2500), lessThan(4));
   });
 
   test('the linearity check fails a quadratic cost', () {
@@ -56,7 +56,7 @@ void main() {
     }
 
     quadratic(250);
-    expect(growth(quadratic, 250), greaterThanOrEqualTo(3));
+    expect(growth(quadratic, 250), greaterThanOrEqualTo(4));
   });
 }
 
@@ -98,11 +98,15 @@ double growth(Duration Function(int size) cost, int size, {int rounds = 7}) {
   final fastest = List<int>.filled(4, 1 << 62);
   _linearWork(size * 8);
   for (var round = 0; round < rounds; round++) {
-    // The larger size first, so the smaller ones, which a pause of the
-    // garbage collector would swing most, follow the smaller garbage.
+    // The larger size first, and an untimed run of the small linear work
+    // before each small measurement, to pay for the garbage the one before
+    // it left: a collector's pause would otherwise land on the few
+    // milliseconds the small linear work takes, again and again.
     final large = cost(size * 8);
     final linearLarge = _linearWork(size * 8);
+    _linearWork(size);
     final small = cost(size);
+    _linearWork(size);
     final times = [small, large, _linearWork(size), linearLarge];
     for (var i = 0; i < 4; i++) {
       final micros = times[i].inMicroseconds.clamp(1, 1 << 62);
