@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/audio/voice_player.dart';
@@ -932,5 +933,80 @@ void main() {
     expect(find.byTooltip('Search transcript'), findsOneWidget);
     expect(tester.takeException(), isNull);
     player.dispose();
+  });
+
+  group('on a phone the switch keeps its words whole', () {
+    Future<VoicePlayer> phone(
+      WidgetTester tester,
+      TargetPlatform platform,
+      double width,
+    ) async {
+      AppPlatform.debugTargetPlatformOverride = platform;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      tester.view
+        ..physicalSize = Size(width, 720)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final player = VoicePlayer(backend: _FakeBackend(), files: _alreadyHere);
+      addTearDown(player.dispose);
+      await tester.pumpWidget(
+        harness(
+          recording(transcript: twoLines(), summary: aSummary()),
+          player,
+          actions: VoiceNoteActions(onInsert: (_) {}),
+        ),
+      );
+      await tester.pumpAndSettle();
+      return player;
+    }
+
+    bool cut(WidgetTester tester, String label) => tester
+        .renderObject<RenderParagraph>(find.text(label))
+        .didExceedMaxLines;
+
+    /// Insert, and search beside the transcript, on the switch's line and
+    /// inside the window.
+    void onTheLine(WidgetTester tester, double width) {
+      final line = tester.getCenter(find.text('Summary')).dy;
+      for (final control in [
+        find.textContaining('Insert '),
+        if (find.byTooltip('Search transcript').evaluate().isNotEmpty)
+          find.byTooltip('Search transcript'),
+      ]) {
+        expect(tester.getCenter(control).dy, closeTo(line, 2));
+        expect(tester.getRect(control).right, lessThanOrEqualTo(width));
+      }
+    }
+
+    for (final platform in [TargetPlatform.android, TargetPlatform.iOS]) {
+      for (final width in [360.0, 411.0]) {
+        testWidgets('on ${platform.name}, $width wide', (tester) async {
+          await phone(tester, platform, width);
+          for (final side in ['Transcript', 'Summary']) {
+            await tester.tap(find.text(side));
+            await tester.pumpAndSettle();
+            expect(cut(tester, 'Summary'), isFalse, reason: 'on $side');
+            expect(cut(tester, 'Transcript'), isFalse, reason: 'on $side');
+            onTheLine(tester, width);
+          }
+          expect(tester.takeException(), isNull);
+        });
+      }
+    }
+
+    testWidgets('at the largest text size, smaller but whole, with nothing '
+        'over the edge', (tester) async {
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await phone(tester, TargetPlatform.android, 360);
+      for (final side in ['Transcript', 'Summary']) {
+        await tester.tap(find.text(side));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull, reason: 'on $side');
+        expect(cut(tester, 'Summary'), isFalse, reason: 'on $side');
+        expect(cut(tester, 'Transcript'), isFalse, reason: 'on $side');
+        onTheLine(tester, 360);
+      }
+    });
   });
 }
