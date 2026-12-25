@@ -209,6 +209,10 @@ class PageToolbar extends StatelessWidget {
   static const double _fullWidth = 720;
   static const double _shortWidth = 560;
 
+  /// The least of the row a page with a [crumb] and no tabs keeps at the
+  /// left for it: Tasks' "Today", its date shortening first.
+  static const double _leastCrumb = 64;
+
   /// More's line for an update moved into it.
   static const String _updateValue = 'update-and-restart';
 
@@ -495,6 +499,8 @@ class PageToolbar extends StatelessWidget {
                 // count, and only then does the calendar.
                 reserve: (stage) => below
                     ? 0
+                    : tabs == null && crumb != null
+                    ? _leastCrumb
                     : NoteTabRow.leastWidth(
                         folded:
                             folded || stage >= _TrailingStage.tabsFolded.index,
@@ -607,7 +613,13 @@ class PageToolbar extends StatelessWidget {
         : stage.index >= _TrailingStage.assistantInMore.index
         ? this.assistantInMore
         : null;
-    final toolsInMore = onMore != null && stage == _TrailingStage.toolsInMore;
+    final toolsInMore =
+        onMore != null && stage.index >= _TrailingStage.toolsInMore.index;
+    final room = stage == _TrailingStage.actionsLeast
+        ? ActionsRoom.least
+        : stage == _TrailingStage.actionsShort
+        ? ActionsRoom.short
+        : ActionsRoom.whole;
     final calendarInMore = toolsInMore && calendar != null
         ? this.calendarInMore
         : null;
@@ -650,7 +662,9 @@ class PageToolbar extends StatelessWidget {
           ),
         ),
       for (final action in actions ?? const <Widget>[]) ...[
-        FadesUnder(child: action),
+        FadesUnder(
+          child: ToolbarActionsRoom(room: room, child: action),
+        ),
         const SizedBox(width: 8),
       ],
       if (!folded) ?date,
@@ -1315,8 +1329,9 @@ class RowEdge extends StatelessWidget {
 /// How far the right end of the row has given way, in the order it does:
 /// the open tab shortens (the room [FirstFit] keeps for it), the date folds
 /// into the actions' capsule, Update moves into More, then Kapy AI; the
-/// tabs fold to the open note's name and the count, and last of all the
-/// calculations switch and the calendar move into More.
+/// tabs fold to the open note's name and the count, then the calculations
+/// switch and the calendar move into More, and last of all a page's own
+/// actions say less, then the least.
 enum _TrailingStage {
   whole,
   tabShort,
@@ -1325,4 +1340,30 @@ enum _TrailingStage {
   assistantInMore,
   tabsFolded,
   toolsInMore,
+  actionsShort,
+  actionsLeast,
+}
+
+/// How much a page's own [PageToolbar.actions] may say: all of it, a
+/// shorter form, or the least, as the row runs out of room.
+enum ActionsRoom { whole, short, least }
+
+/// The room [PageToolbar] gives each of a page's own actions.
+class ToolbarActionsRoom extends InheritedWidget {
+  const ToolbarActionsRoom({
+    super.key,
+    required this.room,
+    required super.child,
+  });
+
+  final ActionsRoom room;
+
+  /// All of it outside a toolbar.
+  static ActionsRoom of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<ToolbarActionsRoom>()?.room ??
+      ActionsRoom.whole;
+
+  @override
+  bool updateShouldNotify(ToolbarActionsRoom oldWidget) =>
+      room != oldWidget.room;
 }
