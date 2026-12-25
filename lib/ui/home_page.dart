@@ -6840,8 +6840,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                     final moreActions = _folderInFront == null
                         ? _pageActions(selected)
                         : [
-                            ?_onTopAction,
                             ?_justTheNoteAction,
+                            ?_onTopAction,
                             for (final group in folderActions()) ...group,
                           ];
                     final unloaded = [
@@ -7604,8 +7604,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             : null,
         enabled: canSplit,
       ),
-      ?_onTopAction,
       ?_justTheNoteAction,
+      ?_onTopAction,
       ?_calculationsAction(note, phone: false),
       if (note != null && !_specialMode)
         KapyMenuAction(

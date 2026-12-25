@@ -331,6 +331,129 @@ void main() {
     variant: TargetPlatformVariant.desktop(),
   );
 
+  Future<void> railBack(WidgetTester tester, TestGesture mouse) async {
+    await mouse.moveTo(const Offset(4, 400));
+    await tester.pump(RevealEdges.rest);
+    await tester.pumpAndSettle();
+    expect(rail.hitTestable(), findsOneWidget);
+  }
+
+  testWidgets(
+    'a press on the note sends them away at once, a press on them keeps them',
+    (tester) async {
+      await pump(tester);
+      await press(tester, ShortcutAction.justTheNote);
+      final mouse = await mouseAt(tester, const Offset(600, 400));
+      await railBack(tester, mouse);
+
+      await mouse.moveTo(const Offset(150, 300));
+      await mouse.down(const Offset(150, 300));
+      await mouse.up();
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(rail.hitTestable(), findsOneWidget);
+
+      await mouse.moveTo(const Offset(900, 400));
+      await mouse.down(const Offset(900, 400));
+      await mouse.up();
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(rail.hitTestable(), findsNothing, reason: 'before it would leave');
+      await tester.pumpAndSettle();
+
+      await mouse.moveTo(const Offset(600, 20));
+      await tester.pumpAndSettle();
+      expect(rowShown(tester), isTrue);
+      await mouse.moveTo(const Offset(600, 400));
+      await mouse.down(const Offset(600, 400));
+      await mouse.up();
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(rowShown(tester), isFalse, reason: 'before it would leave');
+    },
+    variant: TargetPlatformVariant.desktop(),
+  );
+
+  testWidgets('the pointer leaving the window sends them away too', (
+    tester,
+  ) async {
+    await pump(tester);
+    await press(tester, ShortcutAction.justTheNote);
+    final mouse = await mouseAt(tester, const Offset(600, 400));
+    await mouse.moveTo(const Offset(600, 20));
+    await tester.pumpAndSettle();
+    expect(rowShown(tester), isTrue);
+    await mouse.moveTo(const Offset(600, -20));
+    await tester.pump(EdgeReveal.leaveAfter);
+    await tester.pumpAndSettle();
+    expect(rowShown(tester), isFalse);
+  }, variant: TargetPlatformVariant.desktop());
+
+  testWidgets(
+    'Escape that sends them away goes no further; keys held with Cmd or '
+    'Ctrl, and typing inside them, leave them where they are',
+    (tester) async {
+      await pump(tester);
+      await press(tester, ShortcutAction.justTheNote);
+      final mouse = await mouseAt(tester, const Offset(600, 400));
+      await railBack(tester, mouse);
+
+      final command = defaultTargetPlatform == TargetPlatform.macOS
+          ? LogicalKeyboardKey.metaLeft
+          : LogicalKeyboardKey.controlLeft;
+      await tester.sendKeyDownEvent(command);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyC);
+      await tester.sendKeyUpEvent(command);
+      await tester.pumpAndSettle();
+      expect(rail.hitTestable(), findsOneWidget);
+
+      // The keyboard inside them, where typing is meant for them.
+      final inRail = find
+          .descendant(of: rail, matching: find.byWidgetPredicate((_) => true))
+          .evaluate()
+          .toList();
+      final node = inRail
+          .map((element) => Focus.maybeOf(element, createDependency: false))
+          .firstWhere(
+            (node) =>
+                node != null &&
+                node.canRequestFocus &&
+                inRail.contains(node.context),
+          )!;
+      node.requestFocus();
+      await tester.pump();
+      expect(noteHasKeyboard(), isFalse);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyA);
+      await tester.pumpAndSettle();
+      expect(rail.hitTestable(), findsOneWidget);
+
+      expect(await tester.sendKeyEvent(LogicalKeyboardKey.escape), isTrue);
+      await tester.pumpAndSettle();
+      expect(rail.hitTestable(), findsNothing);
+      expect(noteHasKeyboard(), isTrue, reason: 'given back to the note');
+    },
+    variant: TargetPlatformVariant.desktop(),
+  );
+
+  testWidgets('keys pressed in a menu over the window leave the row be', (
+    tester,
+  ) async {
+    await pump(tester);
+    await press(tester, ShortcutAction.justTheNote);
+    final mouse = await mouseAt(tester, const Offset(600, 400));
+    await mouse.moveTo(const Offset(600, 20));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('page-more')));
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await tester.pumpAndSettle();
+    expect(rowShown(tester), isTrue);
+    expect(find.text('Just the note'), findsOneWidget);
+  }, variant: TargetPlatformVariant.desktop());
+
+  testWidgets('the row put away takes no clicks', (tester) async {
+    await pump(tester);
+    await press(tester, ShortcutAction.justTheNote);
+    expect(find.byKey(const ValueKey('page-more')).hitTestable(), findsNothing);
+  }, variant: TargetPlatformVariant.desktop());
+
   testWidgets('picking a note in the list that came in puts it away, with the '
       'keyboard in the note picked', (tester) async {
     await pump(tester);
@@ -551,6 +674,13 @@ void main() {
 
       await press(tester, ShortcutAction.justTheNote);
       expect(calls, [false, true, false, true]);
+
+      // And with the rail that comes in at the left edge, which they sit on.
+      await press(tester, ShortcutAction.justTheNote);
+      await mouse.moveTo(const Offset(4, 400));
+      await tester.pump(RevealEdges.rest);
+      await tester.pumpAndSettle();
+      expect(calls, [false, true, false, true, false, true]);
     },
     variant: TargetPlatformVariant.only(TargetPlatform.macOS),
   );
