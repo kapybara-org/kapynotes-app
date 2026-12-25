@@ -256,15 +256,25 @@ jobs:
           if [ "$STORES" != ios ]; then check_notes play_notes_file "$PLAY_NOTES" 500; fi
           echo "Releasing $VERSION ($BUILD) to $STORES"
 
+      - name: Tests of the release scripts
+        run: |
+          set -euo pipefail
+          python3 packaging/test_ios_entitlements.py
+          python3 packaging/test_changelog_build.py
+
       # Android names the update Play offers by finding Play's version code
       # among the changelog's builds (KAP-310). If the site lists this version
       # with another build, Android says "A new version is out" with no notes.
+      # An iPhone finds its notes by version, so stores ios also takes a listed
+      # version under a higher build (packaging/changelog_build.py).
       # A TestFlight beta and an android_upload_only build need no entry yet:
       # only the team's testers get them, so a release can be tried before the
       # site names it. The submit and the promote that reach everyone still
       # check.
       - name: The changelog must list this version with this build
         if: ${{ !inputs.ios_testflight_only && !inputs.android_upload_only }}
+        env:
+          STORES: ${{ inputs.stores }}
         run: |
           set -euo pipefail
           url=https://kapynotes.com/changelog.json
@@ -273,12 +283,7 @@ jobs:
             echo "::error::could not read $url"
             exit 1
           fi
-          listed="$(python3 -c 'import json, sys; print(" ".join(str(r.get("build")) for r in json.load(open(sys.argv[1]))["releases"] if r.get("version") == sys.argv[2]))' "$file" "$VERSION")"
-          if [ "$listed" != "$BUILD" ]; then
-            echo "::error::$url lists $VERSION with build ${listed:-none}, not $BUILD. Fix the entry in kapynotes' website/src/data/releases.ts and deploy the site before releasing."
-            exit 1
-          fi
-          echo "$url lists $VERSION as build $BUILD"
+          python3 packaging/changelog_build.py "$file" "$VERSION" "$BUILD" "$STORES"
 
   ios:
     needs: verify
