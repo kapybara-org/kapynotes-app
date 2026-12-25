@@ -1,6 +1,8 @@
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kapy_notes/calendar/calendar_model.dart';
+import 'package:kapy_notes/core/permissions.dart';
 import 'package:kapy_notes/data/note.dart';
 import 'package:kapy_notes/ui/calendar/calendar_memory.dart';
 import 'package:kapy_notes/ui/calendar/calendar_page.dart';
@@ -532,6 +534,44 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Hiring panel'), findsNothing);
     }, variant: onMac);
+
+    for (final (platform, kind, words) in [
+      (TargetPlatform.macOS, CalendarKind.apple, 'On this Mac'),
+      (TargetPlatform.iOS, CalendarKind.apple, 'On this iPhone'),
+      (TargetPlatform.android, CalendarKind.android, 'On this phone'),
+    ]) {
+      testWidgets('the device\'s own calendars are under "$words"', (
+        tester,
+      ) async {
+        final home = CalendarInfo(
+          kind: kind,
+          accountId: deviceAccountId,
+          id: 'home',
+          name: 'Home',
+          color: const Color(0xFF5FA071),
+        );
+        final device = FakeDeviceCalendar(
+          kind: kind,
+          access: PermissionState.allowed,
+        )..list = [home];
+        final source = fakeSource(
+          keychain: MemorySecureStore(),
+          device: device,
+          now: () => calendarNow,
+        )..prefs.deviceCalendarsOn = true;
+        addTearDown(source.dispose);
+        await pumpCalendarPage(tester, source: source);
+        expect(find.text(words), findsOneWidget);
+        expect(key('calendar-show-home'), findsOneWidget);
+        for (final other in {
+          'On this Mac',
+          'On this iPhone',
+          'On this phone',
+        }.difference({words})) {
+          expect(find.text(other), findsNothing);
+        }
+      }, variant: TargetPlatformVariant.only(platform));
+    }
 
     testWidgets('the small month moves the page to the day picked', (
       tester,

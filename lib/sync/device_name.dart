@@ -55,6 +55,10 @@ String get thisDeviceKind => AppPlatform.isMacOS
     ? 'phone'
     : 'computer';
 
+/// "On this Mac", "On this iPhone", "On this phone": the group the device's
+/// own calendars are under, in Settings and beside the Calendar page.
+String get onThisDevice => 'On this $thisDeviceKind';
+
 /// The host name, or the system's own name ("Ubuntu 26.04 LTS") when the
 /// host name is a placeholder. Asked through the plugin first, as the other
 /// computers are, so a run without it reads as unnamed.
