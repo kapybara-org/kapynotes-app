@@ -967,7 +967,10 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
     final cards = [
       _PlanCard(
         name: 'Free',
-        price: r'$0',
+        // Named in the same currency as the web price beside it.
+        price: web && webPrice != null
+            ? WebPrice(amount: 0, currency: webPrice.currency).label
+            : r'$0',
         points: [
           'Up to $_freeNoteLimit notes',
           'Every writing and calculation feature',

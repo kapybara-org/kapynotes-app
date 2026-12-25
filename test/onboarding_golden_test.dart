@@ -111,7 +111,12 @@ void main() {
             await forward(tester);
           }
           await warmMarks(tester);
-          if (terms != null) expect(find.text(r'US$24 once'), findsOneWidget);
+          if (terms != null) {
+            expect(find.text(r'US$24 once'), findsOneWidget);
+            expect(find.text(r'US$0'), findsOneWidget);
+          } else if (step == 'pro') {
+            expect(find.text(r'$0'), findsOneWidget);
+          }
           if (step == 'kapy_ai') {
             // "Hidden Notes" stays on one line.
             const name = 'Hidden\u00A0Notes';
