@@ -1,0 +1,34 @@
+Calendars in Kapy Notes (beta 5)
+
+Please try these first, and tell us what breaks or feels wrong:
+
+1. Tabs on an iPad: hold it upright with the notes list open and open a few notes. The tabs should get a row of their own under the toolbar and keep their names.
+2. Opening tasks on the Mac: on the Tasks page, click a task to open it. The list shouldn't move. Where there's no room beside the list, its details lie over the page's right side, and a double-click on a task edits the one you clicked.
+3. Outlook with a personal Microsoft account: in Settings › Calendars, if Outlook is still there from an older beta, tap Remove on it, then tap Outlook under Add an account and sign in again. Its calendars should show, and hiding one should hide its events.
+4. Meeting reminders: in Settings › Calendars › Meeting notes, turn on Remind me to take notes and allow notifications. Then pick When: at the start, or 5 minutes to 1 hour before. The reminder should come then and say how long is left, like "Starts in 10 minutes". It needs Kapy Notes opened at least once a day.
+
+New since beta 4:
+- On an iPad held upright and in narrow windows, open notes' tabs get a row of their own, so they keep their names.
+- On the Mac, opening a task no longer moves the list. Where there's no room beside it, the task's details lie over the page's right side, and a double-click edits the task you clicked. On an iPad, a task still opens in its sheet.
+- An item written twice in a list, like "Coffee: 4" on two lines, counts both times in the total, and a total shows its lines' currency.
+- Choosing Kapy AI Cloud in the model picker, or Online in Settings › Voice, without Pro opens the Pro page. Once you have Pro and close that page, it's chosen for you.
+
+Also new since beta 3:
+- Everything in Kapy Notes 1.35.50 to 1.35.54:
+  - Kapy AI reads pictures, videos, audio and files you add with the paperclip, and you can ask it out loud with the microphone.
+  - Sign in with Apple or Google, next to the emailed code. Settings › Sign-in and security lists your ways to sign in.
+  - Adding units keeps your digits, "5 sq in" and "Rs20" work, and names like RS-232 aren't worked out as sums.
+  - Pasted tables stay tables, and red words and greyed-out buttons are easier to read.
+  - The notes list always shows at least 15 days that have notes, and on an iPad its pin shows only your pinned notes.
+  - Up next is simpler and easier to tap, and old tasks are asked about one at a time.
+- Up next shows a task's time and repeat, and Show in Calendar › in a task opens its day.
+- One meeting in two of your calendars shows once and reminds once.
+- A quiet notice tells you before your Pro trial ends: about three days before, and on its last day.
+- Add to calendar: a task or note with a time can go into your own calendar. Your calendar opens with the event filled in, and you save it there.
+- With Kapy AI Cloud, attach something and ask Kapy AI to remind you, like "call this client on 7 Jan", and the task it makes gets that time with a reminder.
+- When you ask Kapy AI to get you ready for a meeting, it names the right weekday and treats the meeting's own note as the same meeting.
+
+Good to know:
+- Google Calendar: this test build still lets you connect it, but 1.36.0 won't offer it until Google approves the app. Meetings from a Google account that's already in your iPhone's or iPad's Calendar show either way.
+- Your calendars are only read, never changed. Add to calendar opens your calendar app for you to save the event yourself.
+- Known and being fixed: if you discard a voice note you started with no note open, an empty New Note is left behind.
