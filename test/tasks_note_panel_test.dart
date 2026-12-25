@@ -472,17 +472,21 @@ void main() {
       await pick(tester, trip);
       await tester.tap(_toggle);
       await tester.pumpAndSettle();
-      await rowMenu(
-        tester,
-        inRow(['Buy euros', 'Pack the adapters', 'Book the train']),
-      );
+      final words = inRow(['Buy euros', 'Pack the adapters', 'Book the train']);
+      final row = tester.getRect(rowOf(words));
+      final note = tester.getRect(_panel);
+      await rowMenu(tester, words);
       await tester.tap(find.byKey(const ValueKey('task-menu-Open task')));
       await tester.pumpAndSettle();
-      expect(find.byKey(const ValueKey('task-panel')), findsOneWidget);
+      final details = find.byKey(const ValueKey('task-panel'));
+      expect(details, findsOneWidget);
       expect(panelNote(tester), isNull);
+      expect(tester.getRect(details).left, lessThanOrEqualTo(note.left));
+      expect(tester.getRect(rowOf(words)), row, reason: 'the list stays put');
       await tester.tap(find.byKey(const ValueKey('task-done')));
       await tester.pumpAndSettle();
       expect(panelNote(tester), trip.id);
+      expect(tester.getRect(rowOf(words)), row);
     }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
   });
 

@@ -98,8 +98,9 @@ void main() {
     String? noteId,
     ValueChanged<String>? onOpenNote,
     Widget? toolbar,
+    Size size = const Size(1200, 1000),
   }) async {
-    await tester.binding.setSurfaceSize(const Size(1200, 1000));
+    await tester.binding.setSurfaceSize(size);
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpWidget(
       MaterialApp(
@@ -193,28 +194,34 @@ void main() {
   });
 
   testWidgets('Desktop 3: the panel is a column the page\'s full height at '
-      'its right edge, with its header in the bar\'s row, a hairline on its '
-      'left, the words flush and When under them', (tester) async {
+      'its right edge where the page\'s column ends short of it, with its '
+      'header in the bar\'s row, a hairline on its left, the words flush and '
+      'When under them', (tester) async {
     await setUpTasks(
       tester,
       'Errands\n☐ Hide the menu\n    It shrinks to a pill.\n      Then fades.\n'
       '☐ Book flights',
     );
     const bar = ValueKey('test-bar');
-    await pumpScreen(tester, toolbar: const SizedBox(key: bar, height: 51));
+    await pumpScreen(
+      tester,
+      toolbar: const SizedBox(key: bar, height: 51),
+      size: const Size(1400, 1000),
+    );
     final hide = tasks.read().open.first;
+    final second = tester.getRect(rowOf(tasks.read().open[1].id));
     await tester.tap(nameIn(hide.id, 'Hide the menu'));
     await tester.pumpAndSettle();
 
     final column = find.byKey(const ValueKey('task-panel'));
-    expect(tester.getRect(column), const Rect.fromLTRB(900, 0, 1200, 1000));
+    expect(tester.getRect(column), const Rect.fromLTRB(1100, 0, 1400, 1000));
     final palette = tester.element(column).palette;
     expect(
       (tester.widget<DecoratedBox>(column).decoration as BoxDecoration).border,
       Border(left: BorderSide(color: palette.railBorder)),
     );
     final toolbar = tester.getRect(find.byKey(bar));
-    expect(toolbar.right, 900, reason: 'the bar narrows with the list');
+    expect(toolbar.right, 1100, reason: 'the bar narrows beside it');
     for (final words in ['Task', 'Done']) {
       final at = tester.getCenter(
         find.descendant(of: column, matching: find.text(words)),
@@ -230,9 +237,11 @@ void main() {
       when.bottom,
     );
     expect(
-      tester.getRect(rowOf(tasks.read().open[1].id)).right,
-      lessThanOrEqualTo(900),
+      tester.getRect(rowOf(tasks.read().open[1].id)),
+      second,
+      reason: 'the list stays where it was',
     );
+    expect(second.right, lessThanOrEqualTo(1100));
     await settle(tester);
   });
 
