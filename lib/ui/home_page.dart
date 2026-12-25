@@ -911,6 +911,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     _kapyPanel.removeListener(_onKapyPanel);
     _shares.arrivals.removeListener(_onShareArrived);
     _shareWait?.cancel();
+    _shareCopying?.cancel();
     _calendarMemory.removeListener(_onCalendarPanel);
     _kapyPanel.dispose();
     _calendarMemory.dispose();
@@ -1384,8 +1385,14 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// list between.
   late bool _shareCover = widget.launchIntent == LaunchIntent.share;
 
+  /// How long the cover waits for a share that started the app, which
+  /// Android may still be copying as Dart starts, before the page shows.
+  static const _shareCopyWait = Duration(seconds: 3);
+  Timer? _shareCopying;
+
   /// Takes the cover away, as Kapy AI comes up or once nothing will.
   void _uncoverShare() {
+    _shareCopying?.cancel();
     if (!_shareCover) return;
     _shareCover = false;
     if (mounted) setState(() {});
@@ -1413,17 +1420,20 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   Future<void> _takeShares({bool sweep = false}) async {
     if (_takingShares || !mounted) return;
     _takingShares = true;
+    var settled = false;
     try {
       if (sweep) await _shares.sweep();
       while (mounted && await _shares.hasWaiting) {
         if (!mounted) return;
         if (!await _readyForShare()) {
+          settled = true;
           _waitToTakeShares();
           return;
         }
         final batch = await _shares.take();
         if (batch == null) return;
         if (!mounted) return;
+        settled = true;
         try {
           await _receiveShared(batch.items);
         } finally {
@@ -1432,7 +1442,13 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       }
     } finally {
       _takingShares = false;
-      _uncoverShare();
+      // Nothing yet from a share that started the app: Android may still be
+      // copying it, and its arrival takes the cover away with Kapy AI.
+      if (settled || !_shareCover || !mounted) {
+        _uncoverShare();
+      } else {
+        _shareCopying ??= Timer(_shareCopyWait, _uncoverShare);
+      }
     }
   }
 

@@ -277,6 +277,31 @@ void main() {
       expect(list, findsOneWidget);
     });
 
+    testWidgets('still being copied as it starts, keeps the page covered '
+        'until it arrives, then goes to Kapy AI', (tester) async {
+      notes.create(body: 'Groceries');
+      QuickCapture.startedWith(['share']);
+      await _pump(tester, settle: false);
+      // Android copies a big video on a thread of its own, which can end
+      // after Dart's first look at the inbox.
+      for (var i = 0; i < 10; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 5)),
+        );
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(list, findsNothing, reason: 'frame $i');
+      }
+      _share('a', [('IMG_1.jpg', 'image/jpeg')]);
+      inbox.debugArrived();
+      expect(await watchFrames(tester), isNotNull);
+      await _settle(tester);
+      expect(cover, findsNothing);
+      expect(
+        ai.calls,
+        containsAllInOrder(['newChat', 'attachFiles:IMG_1.jpg:8']),
+      );
+    });
+
     testWidgets('with nothing left to take, shows the page', (tester) async {
       notes.create(body: 'Groceries');
       QuickCapture.startedWith(['share']);
