@@ -1227,6 +1227,163 @@ void main() {
     });
   });
 
+  group('an item written twice (KAP-975)', () {
+    CalcEngine inr() => CalcEngine(ratesPerUsd: _rates, defaultCurrency: 'INR');
+
+    DocumentEvaluation read(String body, [CalcEngine? using]) =>
+        (using ?? engine).evaluateDocumentWithSummary(body);
+
+    String? text(String body, int index, [CalcEngine? using]) =>
+        read(body, using).results[index]?.text;
+
+    String? hover(String body, int index, [CalcEngine? using]) =>
+        read(body, using).results[index]?.count?.text;
+
+    test('counts every line with a colon, however often its word comes '
+        'back', () {
+      const trip = 'Coffee: \$4\nLunch: \$12\nCoffee: \$4';
+      expect(read(trip).totalText, '20.00 USD');
+      expect(hover(trip, 0), isNull);
+      expect(
+        read('coffee: \$4\nCoffee: \$4\ncoffee: \$4').totalText,
+        '12.00 USD',
+      );
+      const listed = '$trip\ntotal';
+      expect(text(listed, 3), '20.00 USD');
+      expect(
+        hover(listed, 3),
+        '3 amounts · USD\nCoffee 4.00 USD, Lunch 12.00 USD, Coffee 4.00 USD',
+      );
+      for (final line in [0, 1, 2]) {
+        expect(read(listed).results[line]!.shows, isTrue, reason: 'line $line');
+        expect(hover(listed, line), isNull, reason: 'line $line');
+      }
+      expect(text('Coffee: 4\nLunch: 12\nCoffee: 4\ntotal', 3), '20');
+      expect(
+        read('fee: \$2 * 3\nfee: \$2 * 3').totalText,
+        '12.00 USD',
+        reason: 'a colon item that works its amount out counts each time too',
+      );
+    });
+
+    test('still lets "=" give a name a new value in place of the old', () {
+      const rent = 'rent = 1200\nrent = 1300';
+      expect(read(rent).totalText, '1,300');
+      expect(hover(rent, 0), 'Not in the total: rent is set again below');
+      const after = 'rent: 1200 eur\nrent: 1300 eur\nrent = 1500 eur';
+      expect(read(after).totalText, '2,700.00 EUR');
+      expect(hover(after, 0), isNull);
+      expect(hover(after, 1), 'Not in the total: rent is set again below');
+    });
+
+    test('a line below reads the latest value and takes the place of that '
+        'line alone', () {
+      const nightly = 'nightly: 128 eur\nnightly: 90 eur\nnightly * 2';
+      expect(text(nightly, 2), '180.00 EUR');
+      expect(read(nightly).totalText, '308.00 EUR');
+      expect(hover(nightly, 0), isNull);
+      expect(hover(nightly, 1), 'Not in the total: used as a rate by line 3');
+      const listed = 'Coffee: \$4\nCoffee: \$5\nCoffee * 2\ntotal';
+      expect(text(listed, 2), '10.00 USD');
+      expect(text(listed, 3), '14.00 USD');
+    });
+
+    test('a total shows the currency its lines show', () {
+      const body = 'Coffee: 12.40\nOats: 3.99\ntotal\n\nRs20\ntotal';
+      expect(text(body, 0, inr()), '12.40 INR');
+      expect(text(body, 2, inr()), '16.39 INR');
+      expect(
+        hover(body, 2, inr()),
+        '2 amounts · INR\nCoffee 12.40 INR, Oats 3.99 INR',
+      );
+      expect(text(body, 5, inr()), '36.39 INR');
+      expect(text(body, 0), '12.40', reason: 'no default currency');
+      expect(text(body, 2), '16.39');
+      const nights = '3 nights\ntotal\n\nRs20\ntotal';
+      expect(text(nights, 1, inr()), '3', reason: 'its line shows no currency');
+    });
+
+    test('a total adds up everything above it in the note', () {
+      const body = 'Coffee: 4\nLunch: 12\ntotal\n\nCoffee: 4\ntotal';
+      expect(text(body, 2), '16');
+      expect(hover(body, 2), '2 amounts\nCoffee 4, Lunch 12');
+      expect(text(body, 5), '20');
+      expect(hover(body, 5), '3 amounts\nCoffee 4, Lunch 12, Coffee 4');
+    });
+
+    test('a total names what it added when it was read, and takes the '
+        "default currency only where all of that is still in the note's "
+        'total', () {
+      const set = 'rent = 1200\ntotal\nrent = 1300\ntotal';
+      expect(hover(set, 1), '1 amount\nrent 1,200');
+      expect(hover(set, 3), '1 amount\nrent 1,300');
+
+      const before = 'rent = 12\nrent = 15\ntotal\nRs20';
+      expect(text(before, 2, inr()), '15.00 INR');
+      expect(hover(before, 2, inr()), '1 amount · INR\nrent 15.00 INR');
+
+      const after = 'y = 3\nx = 5\ntotal\nx = 6\nRs20';
+      expect(text(after, 2, inr()), '8', reason: 'x = 5 left the total');
+      expect(text(after, 3, inr()), '6.00 INR');
+
+      const unread = 'Rs10\ntotal\npachpan thousand rupees\ntotal';
+      expect(
+        hover(unread, 1, inr()),
+        '1 amount · INR\nline 1 10.00 INR',
+        reason: 'the line it cannot read is below it',
+      );
+      expect(hover(unread, 3, inr()), contains('“pachpan thousand”'));
+
+      const mixed = '\$3\nCoffee: 4\ntotal\n5 km\ntotal';
+      expect(text(mixed, 4, inr()), endsWith(' INR'));
+      expect(hover(mixed, 4, inr()), contains("km doesn't add to INR"));
+    });
+
+    test("Sanjay's note on 1.35.53 adds up to 22.89 INR, then 884.29 INR", () {
+      const note =
+          'Welcome to Kapy Notes\n\nThis note is also a calculator.\n\n'
+          'Coffee: 12.40\nOats: 3.99\nPastries: 6.50\n\ntotal\n\n'
+          'Edit any number above and the results keep up. Everything else '
+          'stays exactly as you wrote it.\n\n'
+          'Now try 20% of 60, or 9 km in miles.\n'
+          'Coffee: 12.40\nRs20 + Rs30\n100 m + 50 cm\n10 sq in in sq cm\n'
+          'iPhone 16: 799\ntotal';
+      final read = inr().evaluateDocumentWithSummary(note, titled: true);
+      final shown = {
+        for (final MapEntry(key: line, value: result) in read.results.entries)
+          if (result.shows) line: result.text,
+      };
+      expect(shown, {
+        4: '12.40 INR',
+        5: '3.99 INR',
+        6: '6.50 INR',
+        8: '22.89 INR',
+        13: '12.40 INR',
+        14: '50.00 INR',
+        15: '100.5 m',
+        16: '64.52 cm²',
+        17: '799.00 INR',
+        18: '884.29 INR',
+      });
+      expect(read.results[4]!.count, isNull, reason: 'the first Coffee counts');
+      expect(read.results[13]!.count, isNull);
+      expect(
+        read.results[8]!.count!.text,
+        '3 amounts · INR\nCoffee 12.40 INR, Oats 3.99 INR, Pastries 6.50 INR',
+      );
+      expect(
+        read.results[18]!.count!.text,
+        '6 amounts · INR\n'
+        'Coffee 12.40 INR, Oats 3.99 INR, Pastries 6.50 INR, Coffee 12.40 INR, '
+        'line 15 50.00 INR, line 18 799.00 INR\n'
+        "Not in the total: line 16 (m doesn't add to INR), "
+        "line 17 (cm² doesn't add to INR)",
+      );
+      expect(read.results[8]!.count!.mark, isFalse);
+      expect(read.results[18]!.count!.mark, isTrue);
+    });
+  });
+
   group('a total in money', () {
     DocumentEvaluation read(String body) =>
         engine.evaluateDocumentWithSummary(body);

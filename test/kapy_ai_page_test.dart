@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/semantics.dart' show SemanticsNode;
 import 'package:file_selector/file_selector.dart' show XFile;
 import 'package:flutter_test/flutter_test.dart';
@@ -90,6 +92,7 @@ Future<void> _pump(
   FakeKapyAi ai, {
   Key? key,
   VoidCallback? onOpenChat,
+  Future<void> Function()? onUpgrade,
   double textScale = 1,
   Size size = const Size(393, 852),
 }) async {
@@ -113,6 +116,7 @@ Future<void> _pump(
             kapyAi: ai,
             onOpenChat: onOpenChat ?? () {},
             onManageAccounts: () {},
+            onUpgrade: onUpgrade,
             account: _account,
             now: () => _now,
           ),
@@ -497,6 +501,32 @@ void main() {
       await tester.pumpAndSettle();
       expect(ai.calls, ['pickModel:${KapyModel.cloud.id}']);
       expect(find.byKey(const ValueKey('kapy-ai-picker')), findsNothing);
+    });
+
+    testWidgets('on Free, Kapy AI Cloud opens the page that sells Pro, and '
+        'is the next model once Pro is bought there (KAP-976)', (tester) async {
+      final ai = FakeKapyAi(chatList: _chats);
+      final page = Completer<void>();
+      var opened = 0;
+      await _pump(
+        tester,
+        ai,
+        onUpgrade: () {
+          opened++;
+          return page.future;
+        },
+      );
+      await tester.tap(find.byKey(const ValueKey('kapy-ai-model-button')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('kapy-ai-model-cloud-cloud')));
+      await tester.pump();
+      expect(opened, 1);
+      expect(find.byKey(const ValueKey('kapy-ai-picker')), findsNothing);
+
+      ai.pro = true;
+      page.complete();
+      await tester.pumpAndSettle();
+      expect(ai.calls, ['pickModel:${KapyModel.cloud.id}']);
     });
 
     testWidgets('sits above the bar, as 2MVR-0 does', (tester) async {

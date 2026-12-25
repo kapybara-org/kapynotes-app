@@ -193,6 +193,39 @@ void main() {
     expect(lines.map((line) => line.result?.text), [null, '896', null]);
   });
 
+  test('an item written twice prints its answer, and each total the '
+      "currency its lines show, as Sanjay's note does in the app (KAP-975)", () {
+    final print = NotePrint.read(
+      _note(
+        'Welcome to Kapy Notes\n\nCoffee: 12.40\nOats: 3.99\nPastries: 6.50\n\n'
+        'total\n\nCoffee: 12.40\nRs20 + Rs30\niPhone 16: 799\ntotal',
+      ),
+      markdown: true,
+      showResults: true,
+      calculationsHidden: false,
+      engine: CalcEngine(
+        ratesPerUsd: const {'INR': 85},
+        defaultCurrency: 'INR',
+      ),
+    );
+    expect(
+      [
+        for (final line in _lines(print))
+          if (line.result case final result?) result.text,
+      ],
+      [
+        '12.40 INR',
+        '3.99 INR',
+        '6.50 INR',
+        '22.89 INR',
+        '12.40 INR',
+        '50.00 INR',
+        '799.00 INR',
+        '884.29 INR',
+      ],
+    );
+  });
+
   test('a formula set apart prints as one, inline ones stay in the line', () {
     final blocks = _read('T\n\$\$x^2\$\$\nArea \$\\pi r^2\$ here').blocks;
     expect((blocks[0] as PrintFormula).tex, 'x^2');
