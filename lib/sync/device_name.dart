@@ -75,10 +75,18 @@ String get thisPhoneWord => hasTabletScreen ? thisDeviceWord : 'phone';
 /// 600 points or more, Android's smallest width for a tablet. It goes by the
 /// screen, never the window, so a tablet in split screen is still a tablet.
 /// On Android the screen is the largest window the device can show, so a
-/// closed foldable, on its outer screen, is a phone.
+/// closed foldable, on its outer screen, is a phone. Where no screen is
+/// known, before the app's binding is up or in a background isolate, it
+/// reads as a phone.
 bool get hasTabletScreen {
   if (!AppPlatform.isMobile) return false;
-  final dispatcher = WidgetsBinding.instance.platformDispatcher;
+  final WidgetsBinding binding;
+  try {
+    binding = WidgetsBinding.instance;
+  } catch (_) {
+    return false;
+  }
+  final dispatcher = binding.platformDispatcher;
   final display =
       dispatcher.implicitView?.display ?? dispatcher.displays.firstOrNull;
   if (display == null || display.devicePixelRatio <= 0) return false;
