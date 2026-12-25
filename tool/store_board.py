@@ -39,6 +39,13 @@ PHONE = {
 }
 TABLET = {
     "01": ("Calendar", "Notes, to-dos and your calendar, in one app", "tab10-calendar", False),
+    "02": ("Meeting notes", "Your day beside your writing", "tab10-meeting-note", False),
+    "03": ("Kapy AI", "Ready for every meeting", "tab10-kapy-ai", False),
+    "04": ("Live calculator", "Lines that add up as you type", "tab10-calculator", False),
+}
+# The 7" has no calendar panel: its shot 2 is its notes beside the meeting note.
+TAB7 = {
+    "02": ("Daily notes", "A page for every day", "tab7-meeting-note", False),
 }
 
 # Captures whose point is at the foot of the screen (a sheet, a chat), shown
@@ -52,7 +59,7 @@ for n, (eyebrow, headline, capture, pro) in TABLET.items():
     BOARDS[f"play-tab10-{n}"] = ("play-store/tablet-10", n, "tablet", (1920, 1080),
                                  (eyebrow, headline, capture, pro))
     BOARDS[f"play-tab7-{n}"] = ("play-store/tablet-7", n, "tablet", (1920, 1080),
-                                (eyebrow, headline, capture.replace("tab10", "tab7"), pro))
+                                TAB7.get(n, (eyebrow, headline, capture.replace("tab10", "tab7"), pro)))
 
 
 def font(name, size, weight):
