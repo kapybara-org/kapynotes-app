@@ -68,6 +68,7 @@ import 'phone_video_test.dart' as phone_video;
 import 'phone_video_shrink_test.dart' as phone_video_shrink;
 import 'phone_voice_chip_test.dart' as phone_voice_chip;
 import 'phone_voice_window_test.dart' as phone_voice_window;
+import 'store_shots_136_test.dart' as store_shots_136;
 import 'phone_when_test.dart' as phone_when;
 
 const _tests = <String, void Function()>{
@@ -109,6 +110,7 @@ const _tests = <String, void Function()>{
   'phone_video_shrink': phone_video_shrink.main,
   'phone_voice_chip': phone_voice_chip.main,
   'phone_voice_window': phone_voice_window.main,
+  'store_shots_136': store_shots_136.main,
   'phone_when': phone_when.main,
 };
 

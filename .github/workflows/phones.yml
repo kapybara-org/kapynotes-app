@@ -18,7 +18,7 @@
 name: Phones
 # A dispatch that names its tests says so in its title, so a run of some
 # tests is never taken for the run of them all at the same head.
-run-name: "${{ inputs.release_check && 'Phones (release check)' || inputs.tests && format('Phones (tests: {0})', inputs.tests) || github.event.pull_request.title || 'Phones' }}"
+run-name: "${{ inputs.store_set && format('Store shots trial ({0})', inputs.store_set) || inputs.release_check && 'Phones (release check)' || inputs.tests && format('Phones (tests: {0})', inputs.tests) || github.event.pull_request.title || 'Phones' }}"
 
 on:
   pull_request:
@@ -27,6 +27,10 @@ on:
     inputs:
       tests:
         description: The only tests to run, such as phone_recording_away; empty runs them all. A run of some tests names them in its title, fails on a name that isn't one of the phone tests, and runs beside a run of them all on the same branch instead of cancelling it
+        required: false
+        default: ''
+      store_set:
+        description: 'KAPY-264 trial, never merged: iphone or ipad runs only store_shots_136 on an iPhone 17 Pro Max or an iPad Pro 13-inch'
         required: false
         default: ''
       release_check:
@@ -41,7 +45,7 @@ permissions:
 # for another label, which skips its jobs, never cancels a phones run. It
 # names a dispatch's tests too, so a run of some never cancels one of them all.
 concurrency:
-  group: phones-${{ github.ref }}-${{ github.event.label.name }}-${{ inputs.tests }}${{ inputs.release_check && '-release' || '' }}
+  group: phones-${{ github.ref }}-${{ github.event.label.name }}-${{ inputs.tests }}-${{ inputs.store_set }}${{ inputs.release_check && '-release' || '' }}
   cancel-in-progress: true
 
 env:
@@ -75,7 +79,7 @@ jobs:
 
   android:
     needs: names
-    if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'phones'
+    if: (github.event_name == 'workflow_dispatch' && !inputs.store_set) || github.event.label.name == 'phones'
     runs-on: ubuntu-26.04
     # The two steps with limits of their own add up to 75 minutes, which
     # leaves room around them for the setup, and for the steps after them to
@@ -301,9 +305,11 @@ jobs:
       # keyboard is connected.
       - name: Create an iOS 27.2 iPhone
         id: simulator
+        env:
+          DEVICE_TYPE: ${{ inputs.store_set == 'ipad' && 'iPad Pro 13-inch (M5)' || inputs.store_set == 'iphone' && 'iPhone 17 Pro Max' || 'iPhone 17' }}
         run: |
           defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
-          udid=$(xcrun simctl create phones "iPhone 17" com.apple.CoreSimulator.SimRuntime.iOS-27-2)
+          udid=$(xcrun simctl create phones "$DEVICE_TYPE" com.apple.CoreSimulator.SimRuntime.iOS-27-2)
           xcrun simctl boot "$udid" >/dev/null 2>&1 &
           echo "udid=$udid" >> "$GITHUB_OUTPUT"
 
@@ -329,6 +335,7 @@ jobs:
           --dart-define=KAPYNOTES_SYNC=false
           --dart-define=KAPYNOTES_DEVICE_SHOTS="$UDID"
           --dart-define=KAPYNOTES_PHONE_TEST_FILE="$RUNNER_TEMP/phone-test"
+          --dart-define=KAPYNOTES_STORE_SET="${{ inputs.store_set }}"
 
       # Waits out the boot, or boots the iPhone if that failed, then turns
       # Slide to Type off, which only a booted iPhone accepts, so its
@@ -339,6 +346,23 @@ jobs:
         run: |
           xcrun simctl bootstatus "$UDID" -b
           xcrun simctl spawn "$UDID" defaults write com.apple.keyboard.ContinuousPath KeyboardContinuousPathEnabled -bool false
+
+      # The store shots' day: English as in Britain (Monday weeks, a 24-hour
+      # clock), dark, and a status bar at 10:15 with full Wi-Fi and battery.
+      - name: Set the iPhone up for the store shots
+        if: inputs.store_set != ''
+        env:
+          UDID: ${{ steps.simulator.outputs.udid }}
+        run: |
+          xcrun simctl spawn "$UDID" defaults write -g AppleLanguages -array en-GB
+          xcrun simctl spawn "$UDID" defaults write -g AppleLocale -string en_GB
+          xcrun simctl spawn "$UDID" defaults write -g AppleICUForce24HourTime -bool true
+          xcrun simctl shutdown "$UDID"
+          xcrun simctl boot "$UDID"
+          xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl ui "$UDID" appearance dark
+          xcrun simctl status_bar "$UDID" override --time "10:15" --dataNetwork wifi --wifiMode active \
+            --wifiBars 3 --cellularMode notSupported --batteryState discharging --batteryLevel 100
 
       # AXe presses the iPhone's Lock and Home buttons for
       # phone_recording_away: from Xcode 27 a simulator takes button presses
@@ -367,8 +391,9 @@ jobs:
           UDID: ${{ steps.simulator.outputs.udid }}
           PHONE_APP: build/ios/iphonesimulator/Runner.app
           PHONE_TEST_FILE: ${{ runner.temp }}/phone-test
-          PHONE_FIRST_FILE_MINUTES: 15
+          PHONE_FIRST_FILE_MINUTES: ${{ inputs.store_set && 40 || 15 }}
           PHONE_FILE_MINUTES: 12
+          PHONE_TESTS: ${{ inputs.store_set && 'store_shots_136' || inputs.tests }}
         run: bash tool/ci/phone_screenshots.sh "$UDID"
 
       - name: List the screenshots
@@ -384,6 +409,6 @@ jobs:
       - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4
         with:
-          name: ios-screenshots
+          name: ${{ inputs.store_set && format('{0}-store-shots', inputs.store_set) || 'ios-screenshots' }}
           path: build/screenshots/
           if-no-files-found: error
