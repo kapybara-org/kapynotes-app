@@ -780,11 +780,7 @@ void main() {
     day.kapyAi = FakeKapyAi(pro: true)
       ..set(model: KapyModel.cloud, chats: [chat], current: chat)
       ..links['ready'] = [
-        KapyLink(
-          KapyLinkKind.meeting,
-          meetingKey(meetingCopyOf(call)!),
-          'Call with Arjun',
-        ),
+        KapyLink(KapyLinkKind.meeting, call.key, 'Call with Arjun'),
         KapyLink(KapyLinkKind.task, billing.id, billing.words),
         const KapyLink(KapyLinkKind.note, 'quote', 'Quote for the deck'),
       ];
@@ -803,6 +799,8 @@ void main() {
       find.textContaining('in 45 minutes', findRichText: true),
       findsOneWidget,
     );
+    // The meeting already has its note, so the answer offers to open it.
+    expect(find.text('Open note'), findsOneWidget);
     await shot(tester, 'phone-kapy-ai');
   }, skip: _shot != 'phone-kapy-ai');
 
