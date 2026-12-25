@@ -4165,7 +4165,7 @@ class TasksTodayCrumb extends StatelessWidget {
 
 /// The band's right side over Today: how much of today is done, and Choose
 /// again while anything is chosen. As the toolbar runs out of room the
-/// count says "0 of 6", then goes, and Choose again is its icon alone.
+/// count says "0 of 6 done", then "0 of 6", then goes, and Choose again is its icon alone.
 class TasksBandActions extends StatelessWidget {
   const TasksBandActions({
     super.key,
@@ -4209,9 +4209,11 @@ class TasksBandActions extends StatelessWidget {
             const SizedBox(width: 6),
             ExcludeSemantics(
               child: Text(
-                room == ActionsRoom.short
-                    ? '$done of $total'
-                    : '$done of $total done today',
+                switch (room) {
+                  ActionsRoom.whole => '$done of $total done today',
+                  ActionsRoom.short => '$done of $total done',
+                  _ => '$done of $total',
+                },
                 key: const ValueKey('tasks-done-today'),
                 style: taskText(
                   12,

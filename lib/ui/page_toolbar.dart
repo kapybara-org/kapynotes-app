@@ -615,11 +615,12 @@ class PageToolbar extends StatelessWidget {
         : null;
     final toolsInMore =
         onMore != null && stage.index >= _TrailingStage.toolsInMore.index;
-    final room = stage == _TrailingStage.actionsLeast
-        ? ActionsRoom.least
-        : stage == _TrailingStage.actionsShort
-        ? ActionsRoom.short
-        : ActionsRoom.whole;
+    final room = switch (stage) {
+      _TrailingStage.actionsShort => ActionsRoom.short,
+      _TrailingStage.actionsShorter => ActionsRoom.shorter,
+      _TrailingStage.actionsLeast => ActionsRoom.least,
+      _ => ActionsRoom.whole,
+    };
     final calendarInMore = toolsInMore && calendar != null
         ? this.calendarInMore
         : null;
@@ -1331,7 +1332,7 @@ class RowEdge extends StatelessWidget {
 /// into the actions' capsule, Update moves into More, then Kapy AI; the
 /// tabs fold to the open note's name and the count, then the calculations
 /// switch and the calendar move into More, and last of all a page's own
-/// actions say less, then the least.
+/// actions say less, then less again, then the least.
 enum _TrailingStage {
   whole,
   tabShort,
@@ -1341,12 +1342,14 @@ enum _TrailingStage {
   tabsFolded,
   toolsInMore,
   actionsShort,
+  actionsShorter,
   actionsLeast,
 }
 
 /// How much a page's own [PageToolbar.actions] may say: all of it, a
-/// shorter form, or the least, as the row runs out of room.
-enum ActionsRoom { whole, short, least }
+/// shorter form, a shorter one still, or the least, as the row runs out of
+/// room.
+enum ActionsRoom { whole, short, shorter, least }
 
 /// The room [PageToolbar] gives each of a page's own actions.
 class ToolbarActionsRoom extends InheritedWidget {

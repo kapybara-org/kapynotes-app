@@ -10742,7 +10742,10 @@ void main() {
           // Narrower, Windows' caption buttons leave no room for it.
           forms.add(countShown(tester, withChooseAgain: width >= 480));
         }
-        expect(forms, containsAll(['0 of 6 done today', '0 of 6', 'gone']));
+        expect(
+          forms,
+          containsAll(['0 of 6 done today', '0 of 6 done', '0 of 6', 'gone']),
+        );
       });
     }
 
