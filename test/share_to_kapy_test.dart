@@ -121,6 +121,19 @@ Future<void> _pump(
 Iterable<String> get _attached =>
     ai.calls.where((call) => call.startsWith('attachFiles:'));
 
+/// What Kapy AI makes of one shared photo.
+const _photo = KapyAttachBatch(
+  attached: [
+    KapyAttachment(
+      kind: KapyAttachmentKind.picture,
+      hash: 'h1',
+      name: 'IMG_1.jpg',
+      mime: 'image/jpeg',
+      bytes: 3,
+    ),
+  ],
+);
+
 Finder get _panel => find.byKey(const ValueKey('kapy-ai-panel'));
 
 void main() {
@@ -159,6 +172,8 @@ void main() {
       containsAllInOrder(['newChat', 'attachFiles:IMG_1.jpg,IMG_2.jpg:8']),
     );
     expect(_panel, findsOneWidget);
+    // About what was shared, not the note behind.
+    expect(find.textContaining('This note'), findsNothing);
     expect(_waiting, isFalse);
     expect(root.listSync(), isEmpty);
   });
@@ -254,6 +269,30 @@ void main() {
     await _settle(tester);
     expect(find.text('Settings'), findsNothing);
     expect(_attached, ['attachFiles:IMG_1.jpg:8']);
+  });
+
+  testWidgets('Settings open on one of its pages is closed for the question', (
+    tester,
+  ) async {
+    notes.create(body: 'Groceries');
+    await _pump(tester);
+    final back = find.byKey(const ValueKey('note-back'));
+    if (back.evaluate().isNotEmpty) {
+      await tester.tap(back);
+      await tester.pumpAndSettle();
+    }
+    await tester.tap(find.byKey(const ValueKey('phone-account')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('settings-section-kapyAi')));
+    await tester.pumpAndSettle();
+    expect(find.text('Answers come from'), findsOneWidget);
+
+    _share('a', [('IMG_1.jpg', 'image/jpeg')]);
+    inbox.debugArrived();
+    await _settle(tester);
+    expect(find.text('Answers come from'), findsNothing);
+    expect(_attached, ['attachFiles:IMG_1.jpg:8']);
+    expect(_panel, findsOneWidget);
   });
 
   testWidgets('a dialog with something typed in it keeps the share waiting '
@@ -361,6 +400,46 @@ void main() {
       ),
       findsOneWidget,
     );
+  });
+
+  testWidgets('with Kapy AI switched off, a share goes into the note '
+      'picked, and Kapy AI stays closed', (tester) async {
+    ai.enabled = false;
+    ai.calls.clear();
+    ai.attachBatches.add(_photo);
+    notes.create(body: 'Groceries');
+    _share('a', [('IMG_1.jpg', 'image/jpeg')], over: 2);
+    await _pump(tester);
+    await _settle(tester);
+    expect(ai.calls, isNot(contains('newChat')));
+    expect(_attached, ['attachFiles:IMG_1.jpg:1']);
+    expect(_panel, findsNothing);
+    expect(find.text('New note'), findsOneWidget);
+
+    final before = notes.notes.length;
+    await tester.tap(find.text('New note'));
+    await _settle(tester);
+    expect(notes.notes.length, before + 1);
+    expect(root.listSync(), isEmpty);
+  });
+
+  testWidgets('with Kapy AI switched off, closing the picker adds nothing', (
+    tester,
+  ) async {
+    ai.enabled = false;
+    ai.attachBatches.add(_photo);
+    notes.create(body: 'Groceries');
+    _share('a', [('IMG_1.jpg', 'image/jpeg')]);
+    await _pump(tester);
+    await _settle(tester);
+    final before = notes.notes.length;
+    Navigator.of(
+      tester.element(find.text('New note')),
+      rootNavigator: true,
+    ).pop();
+    await _settle(tester);
+    expect(notes.notes.length, before);
+    expect(root.listSync(), isEmpty);
   });
 
   testWidgets('a build without Kapy AI lets shares go', (tester) async {

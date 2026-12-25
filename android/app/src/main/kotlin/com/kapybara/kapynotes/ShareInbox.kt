@@ -3,9 +3,11 @@ package com.kapybara.kapynotes
 import android.content.ClipData
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.os.Process
 import android.provider.OpenableColumns
 import android.util.Log
 import android.webkit.MimeTypeMap
@@ -44,6 +46,7 @@ object ShareInbox {
     private const val EXTRA_ID = "com.kapybara.kapynotes.SHARE_ID"
     private const val EXTRA_URIS = "com.kapybara.kapynotes.SHARE_URIS"
     private const val EXTRA_TYPE = "com.kapybara.kapynotes.SHARE_TYPE"
+    private const val EXTRA_UNREAD = "com.kapybara.kapynotes.SHARE_UNREAD"
 
     /** The kinds of file taken from other apps, by the first half of their type. */
     private val KINDS = setOf("image", "video", "audio")
@@ -94,7 +97,7 @@ object ShareInbox {
      */
     fun forward(context: Context, shared: Intent?): Intent? {
         if (shared == null) return null
-        val uris =
+        val all =
             when (shared.action) {
                 Intent.ACTION_SEND ->
                     listOfNotNull(
@@ -107,18 +110,18 @@ object ShareInbox {
                         Uri::class.java,
                     ) ?: emptyList()
                 else -> return null
-            }.ifEmpty { clipUris(shared) }
-                .filter { isOthers(context, it) }
-                .distinct()
-        if (uris.isEmpty()) return null
-        val clip = ClipData.newRawUri(null, uris.first())
-        for (uri in uris.drop(1)) clip.addItem(ClipData.Item(uri))
+            }.ifEmpty { clipUris(shared) }.distinct()
+        if (all.isEmpty()) return null
+        val (readable, unreadable) = all.partition { isOthers(context, it) && mayRead(context, it) }
+        val clip = readable.firstOrNull()?.let { ClipData.newRawUri(null, it) }
+        for (uri in readable.drop(1)) clip?.addItem(ClipData.Item(uri))
         return Intent(context, MainActivity::class.java).apply {
             action = ACTION_SHARED
             putExtra(EXTRA_ID, UUID.randomUUID().toString())
-            putParcelableArrayListExtra(EXTRA_URIS, ArrayList(uris))
+            putParcelableArrayListExtra(EXTRA_URIS, ArrayList(readable))
+            putExtra(EXTRA_UNREAD, unreadable.size)
             putExtra(EXTRA_TYPE, shared.type)
-            clipData = clip
+            clip?.let { clipData = it }
             addFlags(
                 Intent.FLAG_ACTIVITY_NEW_TASK or
                     Intent.FLAG_ACTIVITY_SINGLE_TOP or
@@ -126,6 +129,19 @@ object ShareInbox {
             )
         }
     }
+
+    /**
+     * Whether the share gave this app [uri] to read. One it didn't can't be
+     * passed on (Android refuses the whole intent), so it is counted as a
+     * file that couldn't be read.
+     */
+    private fun mayRead(context: Context, uri: Uri): Boolean =
+        context.checkUriPermission(
+            uri,
+            Process.myPid(),
+            Process.myUid(),
+            Intent.FLAG_GRANT_READ_URI_PERMISSION,
+        ) == PackageManager.PERMISSION_GRANTED
 
     private fun clipUris(intent: Intent): List<Uri> {
         val clip = intent.clipData ?: return emptyList()
@@ -153,11 +169,12 @@ object ShareInbox {
             IntentCompat.getParcelableArrayListExtra(intent, EXTRA_URIS, Uri::class.java)
                 ?: return
         val type = intent.getStringExtra(EXTRA_TYPE)
+        val unread = intent.getIntExtra(EXTRA_UNREAD, 0).coerceAtLeast(0)
         val app = context.applicationContext
         copier.execute {
             val copied =
                 try {
-                    copy(app, id, uris, type)
+                    copy(app, id, uris, type, unread)
                 } catch (error: Exception) {
                     Log.w(TAG, "A share could not be copied: ${error.javaClass.simpleName}")
                     false
@@ -166,7 +183,13 @@ object ShareInbox {
         }
     }
 
-    private fun copy(context: Context, id: String, uris: List<Uri>, type: String?): Boolean {
+    private fun copy(
+        context: Context,
+        id: String,
+        uris: List<Uri>,
+        type: String?,
+        unreadBefore: Int,
+    ): Boolean {
         val inbox = folder(context)
         val seen = File(inbox, SEEN)
         if (!seen.isDirectory && !seen.mkdirs()) return false
@@ -177,7 +200,7 @@ object ShareInbox {
         val files = JSONArray()
         val tooBig = JSONArray()
         var over = 0
-        var unread = 0
+        var unread = unreadBefore
         for (uri in uris) {
             val mime = typeOf(context, uri, type)
             if (mime == null || mime.substringBefore('/') !in KINDS) {

@@ -1278,7 +1278,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// Whether [route] was built not to be closed from outside, or holds the
   /// text field being typed in, with something typed.
   bool _staysOverPage(Route<dynamic> route) {
-    if (route.popDisposition == RoutePopDisposition.doNotPop) return true;
+    if (route.popDisposition == RoutePopDisposition.doNotPop &&
+        route.settings.name != settingsRouteName) {
+      return true;
+    }
     if (route is PopupRoute && !route.barrierDismissible) return true;
     final focused = FocusManager.instance.primaryFocus?.context;
     if (focused == null || !focused.mounted) return false;
@@ -1421,21 +1424,40 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     return _uncoverPage();
   }
 
-  /// What other apps shared, on a new question in Kapy AI. Builds made
-  /// without Kapy AI take nothing.
+  /// What other apps shared, on a new question in Kapy AI, or with Kapy AI
+  /// switched off, into the note the person picks. Builds made without Kapy
+  /// AI take nothing.
   Future<void> _receiveShared(SharedItems items) async {
     final ai = _kapyAi;
     if (ai == null) return;
-    final draft = _kapyPanel.attachments;
-    final room = draft.room;
+    if (!ai.enabled) {
+      _sayWhatShareLeft(ai, items, over: items.over, question: false);
+      if (items.files.isNotEmpty) await _addSharedToNote(items.files);
+      return;
+    }
+    final room = _kapyPanel.attachments.room;
     await _openKapyAiWithFiles(items.files, words: items.words);
     if (!mounted) return;
     final past = items.files.length - room;
-    final over = items.over + (past > 0 ? past : 0);
+    _sayWhatShareLeft(ai, items, over: items.over + (past > 0 ? past : 0));
+  }
+
+  /// Says which of what was shared didn't come in, [over] of it past what
+  /// one [question] (or one share) takes.
+  void _sayWhatShareLeft(
+    KapyAi ai,
+    SharedItems items, {
+    required int over,
+    bool question = true,
+  }) {
+    final left = over == 1 ? '1 was' : '$over were';
     final refusals = [
       if (over > 0)
-        'A question takes up to ${KapyAttachment.perQuestion} files, so '
-            '${over == 1 ? '1 was' : '$over were'} left out.',
+        question
+            ? 'A question takes up to ${KapyAttachment.perQuestion} files, so '
+                  '$left left out.'
+            : 'Up to ${KapyAttachment.perQuestion} files can be shared at '
+                  'once, so $left left out.',
       if (items.tooBig.isNotEmpty)
         '“${_clipShared(items.tooBig.first)}” is too big. Files can be up to '
             '${kapyAttachmentMaxBytes(pro: ai.isPro) ~/ (1024 * 1024)} MB.',
@@ -1451,6 +1473,17 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       icon: KapyIcons.attachFileRounded,
     );
   }
+
+  /// With Kapy AI switched off, what was shared goes into a note, as the
+  /// quick option Add to a note puts it.
+  Future<void> _addSharedToNote(List<XFile> files) => kapyShareToNote(
+    context,
+    kapyAi: _kapyAi!,
+    files: files,
+    source: _kapyNoteSource,
+    put: _putKapyFiles,
+    onOpen: _openKapySource,
+  );
 
   static String _clipShared(String name) =>
       name.length <= 40 ? name : '${name.substring(0, 39)}…';
@@ -5096,14 +5129,20 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   void _keepTypingForComposer() =>
       TypeAhead.hold(ready: () => _kapyPanel.composerFocus.hasPrimaryFocus);
 
-  /// Kapy AI on a new question about no note, with [files] in its composer
-  /// and [words], when given, typed there after anything already typed.
+  /// Kapy AI on a new question about no note, not even the one on screen,
+  /// with [files] in its composer and [words], when given, typed there after
+  /// anything already typed.
   Future<void> _openKapyAiWithFiles(List<XFile> files, {String? words}) async {
     final ai = _kapyAi;
     if (ai == null || !ai.enabled) return;
     ai.newChat();
     _openKapyAi(aboutNote: false);
-    if (words != null) _kapyPanel.open(draft: words);
+    // Opened on the note on screen with its chip already taken off, so the
+    // panel, following that note, doesn't put it back: what was shared is
+    // what the question is about.
+    _kapyPanel
+      ..open(noteId: _kapyNoteOnScreen, draft: words)
+      ..detachNote();
     await kapyAttachFiles(context, ai, _kapyPanel.attachments, files);
   }
 

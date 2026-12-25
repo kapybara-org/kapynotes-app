@@ -80,11 +80,20 @@ Future<T?> showTouchSheet<T>(
 Future<T?> showSheetOrDialog<T>(
   BuildContext context, {
   required Widget Function(bool asSheet) builder,
+  RouteSettings? routeSettings,
 }) {
   if (!AppPlatform.isMobile) {
-    return showDialog<T>(context: context, builder: (_) => builder(false));
+    return showDialog<T>(
+      context: context,
+      builder: (_) => builder(false),
+      routeSettings: routeSettings,
+    );
   }
-  return showTouchSheet<T>(context, builder: (_) => builder(true));
+  return showTouchSheet<T>(
+    context,
+    builder: (_) => builder(true),
+    routeSettings: routeSettings,
+  );
 }
 
 class _TouchSheetRoute<T> extends ModalBottomSheetRoute<T> {

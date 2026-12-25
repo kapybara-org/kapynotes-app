@@ -110,6 +110,11 @@ const double _windowsSettingsWindowWidth = 1004;
 /// Everything settings search can reach, read as it stands.
 typedef SettingsIndex = List<SettingsSearchEntry<SettingsSection>> Function();
 
+/// The name of the route Settings opens in. Its pages are a stack of their
+/// own, so while one is open the route won't pop on a back gesture, though
+/// nothing in it needs finishing.
+const settingsRouteName = 'settings';
+
 /// Opens settings in the shape the platform wants.
 ///
 /// A pointer gets the dialog: a rail beside a pane, everything one click
@@ -187,6 +192,7 @@ Future<void> showSettings(
     if (!context.mounted) return Future<void>.value();
     return showSheetOrDialog<void>(
       context,
+      routeSettings: const RouteSettings(name: settingsRouteName),
       builder: (asSheet) => switch (account) {
         final account? when closesOnceSignedIn => _ClosesOnceSignedIn(
           account: account,

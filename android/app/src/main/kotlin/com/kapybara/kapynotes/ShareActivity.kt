@@ -2,6 +2,7 @@ package com.kapybara.kapynotes
 
 import android.app.Activity
 import android.os.Bundle
+import android.util.Log
 
 /**
  * Kapy Notes in another app's Share list, for photos, videos and audio
@@ -15,7 +16,11 @@ class ShareActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (savedInstanceState == null) {
-            ShareInbox.forward(this, intent)?.let(::startActivity)
+            try {
+                ShareInbox.forward(this, intent)?.let(::startActivity)
+            } catch (error: SecurityException) {
+                Log.w("KapyNotes", "A share could not be passed on: ${error.javaClass.simpleName}")
+            }
         }
         finish()
     }
