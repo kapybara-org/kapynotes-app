@@ -75,7 +75,7 @@ const _ipad = {
   'tab10-meeting-note',
   'tab10-kapy-ai',
   'tab10-calculator',
-  'tab10-voice',
+  'tab10-tasks',
 };
 
 /// Whether [name] is left out of this run.
@@ -1009,26 +1009,12 @@ void main() {
       await shot(tester, '$size-calculator');
     }, skip: _skip('$size-calculator'));
 
-    testWidgets('$size 5: a voice note, written down and summed up', (
-      tester,
-    ) async {
-      final day = await _Day.create();
-      day.timeTask('trip', 'Book the Sintra train tickets', 16 * 60);
-      day.doNow('trip', 'Ask Ana which Sintra palace to skip');
-      day.onlyTab(day.seedVoiceNote());
-      await tester.pumpWidget(day.app());
-      await tester.pumpAndSettle(const Duration(seconds: 1));
-      await openNote(tester, 'Call with Ana about Sintra');
-      await tap(
-        tester,
-        find.descendant(
-          of: find.byType(NoteVoiceChip),
-          matching: find.text(_voiceTitle),
-        ),
-      );
-      expect(find.byType(VoiceNoteView), findsOneWidget);
-      await shot(tester, '$size-voice');
-    }, skip: _skip('$size-voice'));
+    testWidgets('$size 5: Tasks', (tester) async {
+      await open(tester, meetingNote: true);
+      await onRail(tester, 'tasks');
+      await keyboardDown(tester);
+      await shot(tester, '$size-tasks');
+    }, skip: _skip('$size-tasks'));
 
     testWidgets('$size 1: the Calendar page in Week', (tester) async {
       await open(tester, meetingNote: true);
