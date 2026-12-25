@@ -32,6 +32,7 @@ import 'package:kapy_notes/calendar/calendar_tokens.dart';
 import 'package:kapy_notes/calendar/meeting_notes.dart';
 import 'package:kapy_notes/core/appearance.dart';
 import 'package:kapy_notes/core/permissions.dart';
+import 'package:kapy_notes/data/editor_workspace.dart';
 import 'package:kapy_notes/data/layout_prefs.dart';
 import 'package:kapy_notes/data/local_store.dart';
 import 'package:kapy_notes/data/note_attachment.dart';
@@ -584,6 +585,17 @@ class _Day {
 
   FakeKapyAi? kapyAi;
 
+  /// [id] the one tab open.
+  void onlyTab(String id) => store.data[EditorWorkspace.storeKey] = {
+    'tabs': [
+      {
+        'panes': [id],
+        'active': id,
+      },
+    ],
+    'tab': 0,
+  };
+
   Widget app() => KapyNotesApp(
     store: store,
     storeUpdates: quietStoreUpdates(store),
@@ -621,13 +633,19 @@ void main() {
   Future<_Day> open(
     WidgetTester tester, {
     bool meetingNote = false,
+    bool meetingTabOnly = false,
     bool timed = true,
     String openNote = 'trip',
   }) async {
     final day = await _Day.create(openNote: openNote);
     if (timed) day.timeTask('trip', 'Book the Sintra train tickets', 16 * 60);
     day.doNow('trip', 'Ask Ana which Sintra palace to skip');
-    if (meetingNote) await day.seedMeetingNote();
+    if (meetingNote) {
+      final id = await day.seedMeetingNote();
+      // Beside a panel on the 10" the meeting's note is the one tab, so no
+      // other tab's name is cut.
+      if (meetingTabOnly) day.onlyTab(id);
+    }
     await tester.pumpWidget(day.app());
     await tester.pumpAndSettle(const Duration(seconds: 1));
     FocusManager.instance.primaryFocus?.unfocus();
@@ -690,7 +708,10 @@ void main() {
   testWidgets('phone 3: When on a to-do', (tester) async {
     await open(tester, meetingNote: true, timed: false);
     await onTab(tester, 'tasks');
-    await tap(tester, find.text('Book the Sintra train tickets'));
+    // In view as Tasks opens: tapped where it is, so the page behind the
+    // sheet stays at its top.
+    await tester.tap(find.text('Book the Sintra train tickets'));
+    await tester.pumpAndSettle();
     await tap(tester, key('task-time-row'));
     expect(key('when-sheet'), findsOneWidget);
     // 16:00 isn't one of the quick times: Other…'s wheel to 16, then
@@ -734,13 +755,19 @@ void main() {
     await shot(tester, 'phone-calculator');
   }, skip: _shot != 'phone-calculator');
 
-  testWidgets('phone 6: Kapy AI gets you ready for the call', (tester) async {
+  /// The day with Kapy AI's "Get me ready" chat about Arjun's call, its
+  /// meeting, open to-do and the quote linked as the answer names them.
+  Future<_Day> readyDay(
+    WidgetTester tester, {
+    bool meetingTabOnly = false,
+  }) async {
     kapyAiAvailable = true;
     addTearDown(() => kapyAiAvailable = false);
     final day = await _Day.create();
     day.timeTask('trip', 'Book the Sintra train tickets', 16 * 60);
     day.doNow('trip', 'Ask Ana which Sintra palace to skip');
     final noteId = await day.seedMeetingNote();
+    if (meetingTabOnly) day.onlyTab(noteId);
     final call = _meetings().firstWhere((e) => e.eventId == 'arjun');
     final billing = day._tasks
         .openIn(noteId)
@@ -786,6 +813,11 @@ void main() {
       ];
     await tester.pumpWidget(day.app());
     await tester.pumpAndSettle(const Duration(seconds: 1));
+    return day;
+  }
+
+  testWidgets('phone 6: Kapy AI gets you ready for the call', (tester) async {
+    await readyDay(tester);
     // Kapy AI reads only meetings a calendar view has read, as after a look
     // at the day.
     await onTab(tester, 'calendar');
@@ -887,7 +919,65 @@ void main() {
     await screenshot('phone-recap-year', device: true);
   }, skip: _shot != 'phone-recap-year');
 
+  /// The rail's [space] on the 10", or the touch rail's on the 7".
+  Future<void> onRail(WidgetTester tester, String space) => tap(
+    tester,
+    key('rail-$space').evaluate().isNotEmpty
+        ? key('rail-$space')
+        : key('touch-rail-$space'),
+  );
+
+  Future<void> keyboardDown(WidgetTester tester) async {
+    FocusManager.instance.primaryFocus?.unfocus();
+    await settleKeyboard(tester, up: false);
+  }
+
+  /// [title] opened from the notes list, with the list shown beside it on
+  /// the 10" and the keyboard down.
+  Future<void> openNote(WidgetTester tester, String title) async {
+    await onRail(tester, 'notes');
+    if (key('page-show-list').evaluate().isNotEmpty) {
+      await tap(tester, key('page-show-list'));
+    }
+    await tap(tester, find.text(title).first);
+    await keyboardDown(tester);
+  }
+
   for (final size in ['tab10', 'tab7']) {
+    testWidgets('$size 2: the meeting note beside the day', (tester) async {
+      await open(tester, meetingNote: true, meetingTabOnly: true);
+      await openNote(tester, 'Call with Arjun');
+      await tap(tester, key('page-calendar'));
+      await keyboardDown(tester);
+      expect(key('note-meeting-line'), findsOneWidget);
+      expect(key('calendar-panel-now'), findsOneWidget);
+      expect(find.text('Lunch with Priya'), findsOneWidget);
+      await shot(tester, '$size-meeting-note');
+    }, skip: _shot != '$size-meeting-note');
+
+    testWidgets('$size 3: Kapy AI beside the note', (tester) async {
+      await readyDay(tester, meetingTabOnly: true);
+      // Kapy AI reads only meetings a calendar view has read.
+      await onRail(tester, 'calendar');
+      await openNote(tester, 'Call with Arjun');
+      await tap(tester, key('page-kapy-ai'));
+      expect(key('kapy-ai-panel'), findsOneWidget);
+      await keyboardDown(tester);
+      expect(
+        find.textContaining('in 45 minutes', findRichText: true),
+        findsOneWidget,
+      );
+      expect(find.text('Open note'), findsOneWidget);
+      await shot(tester, '$size-kapy-ai');
+    }, skip: _shot != '$size-kapy-ai');
+
+    testWidgets('$size 4: the trip budget adding up', (tester) async {
+      await open(tester, openNote: 'budget');
+      await openNote(tester, 'Lisbon trip budget');
+      expect(find.textContaining('USD'), findsWidgets);
+      await shot(tester, '$size-calculator');
+    }, skip: _shot != '$size-calculator');
+
     testWidgets('$size 1: the Calendar page in Week', (tester) async {
       await open(tester, meetingNote: true);
       // The 10" has the tablet's rail; the 7" on its side, too short for
