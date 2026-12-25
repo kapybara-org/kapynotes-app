@@ -36,13 +36,6 @@ class CalendarScope extends InheritedNotifier<CalendarSource> {
       context.getInheritedWidgetOfExactType<CalendarScope>()?.notifier;
 }
 
-/// The group the device's own calendars are under.
-String get _onThisDevice => AppPlatform.isIOS
-    ? 'On this iPhone'
-    : AppPlatform.isAndroid
-    ? 'On this phone'
-    : 'On this Mac';
-
 /// Where the device's own calendars come from, under their name.
 String get _deviceSources => AppPlatform.isAndroid
     ? 'Google and your other accounts'
@@ -100,7 +93,7 @@ List<SettingsSearchEntry<SettingsSection>> calendarSearchEntries(
       entry(
         device.kind.label,
         target: 'calendars-apple',
-        group: _onThisDevice,
+        group: onThisDevice,
         value: onOff(prefs.deviceCalendarsOn),
         keywords: const ['iCloud', 'Mac', 'iPhone', 'phone', 'Google'],
       ),
@@ -209,7 +202,7 @@ class _CalendarsPaneState extends State<CalendarsPane> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (source.device != null) ...[
-          SettingsLabel(_onThisDevice),
+          SettingsLabel(onThisDevice),
           SettingsGroup(
             children: [
               _deviceRow(source),
