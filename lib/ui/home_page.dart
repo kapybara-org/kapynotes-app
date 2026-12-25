@@ -6494,6 +6494,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                     ),
                     onPressed: _createInSpace,
                   );
+                  final ToolbarLayout toolbarLayout = (
+                    tabs: !_ownPage && _workspace.tabs.isNotEmpty,
+                    listVisible: listFits && listShown,
+                    underList: !listFits && listShown,
+                    offersNew: true,
+                  );
                   // The list header always asks, as the board draws it. The page bar
                   // asks beside it once a note is open, as the board draws it too,
                   // and says nothing while the page is empty, where two would
@@ -6849,13 +6855,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                                         child: Stack(
                                           children: [
                                             Positioned.fill(
-                                              child: RowInset(
-                                                top: cramped
-                                                    ? 0
-                                                    : AppControlMetrics.scaleBar(
-                                                        context,
-                                                        PageToolbar.height,
-                                                      ),
+                                              child: RowInset.under(
+                                                cramped ? null : toolbarLayout,
                                                 child: BackForwardSlide(
                                                   child: LayoutBuilder(
                                                     builder: (context, page) => DateLineSaved(
@@ -6904,11 +6905,13 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                                                 child: Stack(
                                                   clipBehavior: Clip.none,
                                                   children: [
-                                                    const Positioned(
+                                                    Positioned(
                                                       left: 0,
                                                       top: 0,
                                                       right: 0,
-                                                      child: RowEdge(),
+                                                      child: RowEdge(
+                                                        toolbar: toolbarLayout,
+                                                      ),
                                                     ),
                                                     PageToolbar(
                                                       tabs:
@@ -6923,6 +6926,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                                                               child:
                                                                   _buildTabRow(),
                                                             ),
+                                                      openTabs: _workspace
+                                                          .tabs
+                                                          .length,
                                                       path: _pagePath(selected),
                                                       date: pageDate,
                                                       onOpenFolder:
