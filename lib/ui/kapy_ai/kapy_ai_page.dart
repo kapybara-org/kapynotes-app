@@ -34,6 +34,7 @@ class KapyAiPage extends StatefulWidget {
     required this.onManageAccounts,
     required this.account,
     this.onNewChat,
+    this.onUpgrade,
     this.dictation,
     this.now = DateTime.now,
   });
@@ -57,6 +58,10 @@ class KapyAiPage extends StatefulWidget {
   /// layout: New chat, as an icon, starts one there, and the page is the
   /// chats alone, with the conversation's field the only one.
   final VoidCallback? onNewChat;
+
+  /// The page that sells Pro, for Kapy AI Cloud chosen in the picker without
+  /// it. Its future ends when that page has closed.
+  final Future<void> Function()? onUpgrade;
 
   final DateTime Function() now;
 
@@ -179,6 +184,20 @@ class KapyAiPageState extends State<KapyAiPage> {
                               onPick: (model) {
                                 setState(() => _picking = false);
                                 _ai.pickModel(model);
+                              },
+                              onUpgrade: switch (widget.onUpgrade) {
+                                final upgrade? => () {
+                                  setState(() => _picking = false);
+                                  unawaited(
+                                    upgradeToCloud(
+                                      _ai,
+                                      upgrade,
+                                      _ai.pickModel,
+                                      mounted: () => mounted,
+                                    ),
+                                  );
+                                },
+                                null => null,
                               },
                               onManageAccounts: () {
                                 setState(() => _picking = false);

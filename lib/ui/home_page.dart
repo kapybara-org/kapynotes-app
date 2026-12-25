@@ -4829,12 +4829,16 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       ? null
       : () => _showSettings(section: SettingsSection.account);
 
-  VoidCallback? get _kapyUpgrade => switch (widget.account?.billing) {
-    final billing? => () => unawaited(
-      showProSheet(context, billing: billing, signIn: _signInForPro),
-    ),
-    null => null,
-  };
+  /// The page that sells Pro, from Kapy AI; the future ends when it closes.
+  Future<void> Function()? get _kapyUpgrade =>
+      switch (widget.account?.billing) {
+        final billing? => () => showProSheet(
+          context,
+          billing: billing,
+          signIn: _signInForPro,
+        ),
+        null => null,
+      };
 
   /// The page with Kapy AI's panel beside it or over it, while it is open.
   /// Over it, the panel steps aside for a note it opens, as a phone's sheet
@@ -7718,6 +7722,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     onManageAccounts: () => _manageKapyAccounts(ai),
     account: _phoneAccount(),
     dictation: _dictation,
+    onUpgrade: _kapyUpgrade,
     onNewChat: _windowLayout == WindowLayout.regular
         ? () {
             ai.newChat();

@@ -262,9 +262,10 @@ class KapyAiPanel extends StatefulWidget {
   /// Settings › Kapy AI at Your accounts.
   final VoidCallback onManageAccounts;
 
-  /// Kapy AI Cloud's card: sign in, and see Pro.
+  /// Kapy AI Cloud's card: sign in, and see Pro. Upgrade's future ends when
+  /// the page that sells Pro has closed.
   final VoidCallback? onSignIn;
-  final VoidCallback? onUpgrade;
+  final Future<void> Function()? onUpgrade;
   final VoidCallback onClose;
   final DateTime Function() now;
 
@@ -513,6 +514,15 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
     }
   }
 
+  /// Kapy AI Cloud chosen in the picker without Pro.
+  VoidCallback? get _upgradeToCloud => switch (widget.onUpgrade) {
+    final upgrade? => () {
+      setState(() => _picking = false);
+      unawaited(upgradeToCloud(_ai, upgrade, _pick, mounted: () => mounted));
+    },
+    null => null,
+  };
+
   void _newChat() {
     _ai.newChat();
     widget.controller.restoreNote();
@@ -719,6 +729,7 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
                                             key: _menu,
                                             kapyAi: _ai,
                                             onPick: _pick,
+                                            onUpgrade: _upgradeToCloud,
                                             onManageAccounts: () {
                                               setState(() => _picking = false);
                                               widget.onManageAccounts();

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart' show RenderParagraph;
@@ -128,7 +130,7 @@ KapyAiPanel _panel(
   onOpenNote: onOpenNote ?? (_) {},
   onManageAccounts: onManage ?? () {},
   onSignIn: onSignIn,
-  onUpgrade: onUpgrade,
+  onUpgrade: onUpgrade == null ? null : () async => onUpgrade(),
   onClose: onClose ?? controller.close,
   now: () => _now,
 );
@@ -1484,6 +1486,75 @@ void main() {
         warnIfMissed: false,
       );
       expect(ai.calls, isEmpty);
+    });
+
+    Future<FakeKapyAi> openSellingPro(
+      WidgetTester tester,
+      FakeKapyAi ai,
+      Future<void> Function() upgrade,
+    ) async {
+      final controller = KapyAiPanelController()..open();
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        _harness(
+          KapyAiPanel(
+            kapyAi: ai,
+            controller: controller,
+            noteOf: (_) => null,
+            onOpenNote: (_) {},
+            onManageAccounts: () {},
+            onUpgrade: upgrade,
+            onClose: controller.close,
+            now: () => _now,
+          ),
+        ),
+      );
+      await tester.tap(find.byKey(const ValueKey('kapy-ai-model-button')));
+      await tester.pump();
+      return ai;
+    }
+
+    testWidgets('Free: choosing Cloud closes the picker and opens the page '
+        'that sells Pro, and picks nothing if it is not bought (KAP-976)', (
+      tester,
+    ) async {
+      final page = Completer<void>();
+      var opened = 0;
+      final ai = await openSellingPro(tester, FakeKapyAi(), () {
+        opened++;
+        return page.future;
+      });
+      final title = tester.widget<Text>(find.text('Kapy AI Cloud'));
+      final trailing = tester.widget<Text>(find.text('Part of Pro'));
+      expect(
+        title.style!.color,
+        isNot(trailing.style!.color),
+        reason: 'the row reads as one to choose, not a dimmed one',
+      );
+
+      await tester.tap(find.byKey(const ValueKey('kapy-ai-model-cloud-cloud')));
+      await tester.pump();
+      expect(opened, 1);
+      expect(find.byKey(const ValueKey('kapy-ai-picker')), findsNothing);
+
+      page.complete();
+      await tester.pump();
+      expect(ai.calls, isEmpty, reason: 'still Free: the model stays');
+    });
+
+    testWidgets('Free: Pro bought on that page makes Kapy AI Cloud the '
+        'picked model once it closes (KAP-976)', (tester) async {
+      final page = Completer<void>();
+      final ai = await openSellingPro(tester, FakeKapyAi(), () => page.future);
+      await tester.tap(find.byKey(const ValueKey('kapy-ai-model-cloud-cloud')));
+      await tester.pump();
+
+      ai.pro = true;
+      await tester.pump();
+      expect(ai.calls, isEmpty, reason: 'the page is still open');
+      page.complete();
+      await tester.pump();
+      expect(ai.calls, ['pickModel:cloud']);
     });
 
     testWidgets('Pro: Cloud counts its answers, and picks', (tester) async {
@@ -3327,12 +3398,13 @@ void main() {
           )
           ..media.addAll({if (media) 'n1': '2 pictures · budget.pdf'});
 
-    Widget panelFor(FakeKapyAi ai, {String? noteId}) {
+    Widget panelFor(FakeKapyAi ai, {String? noteId, VoidCallback? onUpgrade}) {
       final controller = KapyAiPanelController()..open(noteId: noteId);
       addTearDown(controller.dispose);
       return _panel(
         ai,
         controller,
+        onUpgrade: onUpgrade,
         titles: const {
           'n1': 'Trip budget',
           'n2': 'Lisbon flights',
@@ -3534,7 +3606,8 @@ void main() {
     }) => shoot(
       tester,
       name,
-      panelFor(ai, noteId: 'n1'),
+      // Where Pro can be bought, as in the app, its row can be chosen.
+      panelFor(ai, noteId: 'n1', onUpgrade: () {}),
       brightness: brightness,
       then: () async {
         await tester.tap(find.byKey(const ValueKey('kapy-ai-model-button')));

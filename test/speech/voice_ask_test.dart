@@ -131,7 +131,7 @@ Widget _window(
           hidden: hidden,
           onManageAccounts: () => ai.calls.add('manageAccounts'),
           onSignIn: () => ai.calls.add('signIn'),
-          onUpgrade: () => ai.calls.add('upgrade'),
+          onUpgrade: () async => ai.calls.add('upgrade'),
           recents: recents,
         ),
       ),

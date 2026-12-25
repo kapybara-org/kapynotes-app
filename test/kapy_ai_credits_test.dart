@@ -74,7 +74,7 @@ Future<(FakeKapyAi, List<String>)> _openPanel(
               noteOf: (id) => (title: 'Note $id', archived: false),
               onOpenNote: (_) {},
               onManageAccounts: () {},
-              onUpgrade: withPlan ? () => calls.add('plan') : null,
+              onUpgrade: withPlan ? () async => calls.add('plan') : null,
               onClose: controller.close,
               now: () => DateTime(2026, 11, 19, 12),
             ),

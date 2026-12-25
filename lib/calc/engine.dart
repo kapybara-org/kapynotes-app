@@ -320,6 +320,7 @@ class CalcEngine {
     final results = <int, LineResult>{};
     final dates = <int>{};
     final unread = <int, String>{};
+    final totalsAt = <int, bool>{};
     final pass = _memo.begin(body);
     final cover = _coverByTotal(pass.lines, titled: titled);
 
@@ -334,6 +335,11 @@ class CalcEngine {
       if (evaluated.result.value is DateTimeValue &&
           evaluated.node is! AssignNode) {
         dates.add(i);
+      }
+      // A total line adds up what is above it, so it marks what it left out
+      // when it was read, not what lines below it add later.
+      if (evaluated.result.isTotal && scope.runningSum != null) {
+        totalsAt[i] = scope.leavesOut || unread.isNotEmpty;
       }
       // Aggregate readouts, including conversions such as `total to usd`,
       // report the total without becoming another entry in it.
@@ -401,15 +407,30 @@ class CalcEngine {
     // total leaves out, as `x * 2` under `x = 10` is, keeps its plain
     // result.
     final home = scope.plainCurrency;
-    if (home != null && scope.totalsMoney) {
-      for (final entry in scope.counted) {
+    final inHome = home != null && scope.totalsMoney ? home : null;
+    if (inHome != null) {
+      final inTotal = scope.counted.toSet();
+      for (final entry in inTotal) {
         final result = results[entry.line];
         final adds = lastTotal < 0 && quiet.contains(entry.line);
         if (result == null || !(result.shows || adds)) continue;
         if (result.value case NumberValue(:final value, :final decimals)) {
           results[entry.line] = result
-              ._as(QuantityValue(value, home, decimals))
+              ._as(QuantityValue(value, inHome, decimals))
               ._copy(count: result.count, shows: true);
+        }
+      }
+      // A total line read before the first amount of money added up plain
+      // numbers alone. Where each of them now shows in the default currency,
+      // so does the total, as `total` under `Coffee: 12.40` does once
+      // `Rs20` comes below it.
+      bool Function(int line)? addedOnly;
+      for (final line in totalsAt.keys) {
+        final result = results[line]!;
+        if (result.value case NumberValue(:final value, :final decimals)) {
+          addedOnly ??= scope.addedOnly(inTotal, pass.lines.length);
+          if (!addedOnly(line)) continue;
+          results[line] = result._as(QuantityValue(value, inHome, decimals));
         }
       }
     }
@@ -421,21 +442,32 @@ class CalcEngine {
           mark: true,
         ),
     };
-    final describe = scope.runningSum == null
-        ? null
-        : () => _describeTotal(scope, notes);
+    final describe = switch (scope.runningSum) {
+      null => null,
+      final total => () => _describeTotal(scope.counted, total, notes, inHome),
+    };
     notes.forEach((line, note) {
       final result = results[line];
       if (result != null) results[line] = result.withCount(note);
     });
     final leavesOut = scope.leavesOut || unread.isNotEmpty;
-    if (describe != null) {
-      results.updateAll(
-        (_, result) => result.isTotal
-            ? result.withCount(CountNote.lazy(describe, mark: leavesOut))
-            : result,
-      );
-    }
+    totalsAt.forEach((line, leftOut) {
+      final result = results[line]!;
+      final total = result.value;
+      String hover() {
+        final above = scope.countedAbove(
+          line,
+          shownIn: total is QuantityValue ? total.unit : null,
+        );
+        return _describeTotal(above.counted, total, {
+          ...above.notes,
+          for (final MapEntry(key: at, value: note) in notes.entries)
+            if (at < line && unread.containsKey(at)) at: note,
+        }, inHome);
+      }
+
+      results[line] = result.withCount(CountNote.lazy(hover, mark: leftOut));
+    });
     return DocumentEvaluation(
       results: Map<int, LineResult>.unmodifiable(results),
       total: results.values.any((result) => result.isTotal) || scope.countsOnly
@@ -553,12 +585,23 @@ class CalcEngine {
   /// says how many more there are.
   static const _describedAmounts = 20;
 
-  /// What the total counted and how: how many amounts, in what unit, at
-  /// which rates, then each amount, then the lines it could not join.
-  String _describeTotal(CalcScope scope, Map<int, CountNote> notes) {
-    final counted = scope.counted;
-    final total = scope.runningSum!;
+  /// What a total of [counted] came to and how: how many amounts, in what
+  /// unit, at which rates, then each amount, then the lines it could not
+  /// join. A plain amount in a total of money is in [home], as its line
+  /// shows it.
+  String _describeTotal(
+    List<CountedAmount> counted,
+    CalcValue total,
+    Map<int, CountNote> notes,
+    Unit? home,
+  ) {
     final unit = total is QuantityValue ? total.unit : null;
+    final inHome = unit != null && unit.isCurrency ? home : null;
+    String amount(CalcValue value) => ResultFormatter.display(switch (value) {
+      NumberValue(:final value, :final decimals) when inHome != null =>
+        QuantityValue(value, inHome, decimals),
+      _ => value,
+    }, grouping: grouping);
     final headline = [
       '${counted.length} ${counted.length == 1 ? 'amount' : 'amounts'}',
       if (unit != null) unit.format(),
@@ -599,7 +642,7 @@ class CalcEngine {
       [headline, ?conversion].join(' · '),
       [
         for (final entry in counted.take(_describedAmounts))
-          '${label(entry)} ${ResultFormatter.display(entry.amount, grouping: grouping)}',
+          '${label(entry)} ${amount(entry.amount)}',
         if (counted.length > _describedAmounts)
           'and ${counted.length - _describedAmounts} more',
       ].join(', '),
