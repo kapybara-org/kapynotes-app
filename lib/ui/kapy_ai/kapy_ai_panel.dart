@@ -108,11 +108,6 @@ class KapyAiPanelController extends ChangeNotifier {
   /// The files waiting for the next question, kept with what is typed.
   final attachments = KapyAttachDraft();
 
-  /// Whether the panel about to open leaves its field without the caret, as
-  /// it does for files another app shared: the keyboard would come up over
-  /// them while they are still being added. The panel takes it as it opens.
-  bool openQuietly = false;
-
   /// The draft for the composer, once. It goes after anything already typed
   /// there, on a line of its own.
   String? takeDraft() {
@@ -349,9 +344,7 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
     // and so does the panel in the regular layout, beside the note or the
     // chats.
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      final quiet = controller.openQuietly;
-      controller.openQuietly = false;
-      if (!mounted || widget.compact || quiet) return;
+      if (!mounted || widget.compact) return;
       if (windowLayout(context) == WindowLayout.regular) return;
       _fieldFocus.requestFocus();
     });

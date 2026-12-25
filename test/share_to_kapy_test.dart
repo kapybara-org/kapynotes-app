@@ -193,8 +193,8 @@ void main() {
     expect(root.listSync(), isEmpty);
   });
 
-  testWidgets('a share opens Kapy AI with no caret in its field while the '
-      'files are added', (tester) async {
+  testWidgets('a share opens Kapy AI with the caret in its field, which '
+      'keeps it while the files are added', (tester) async {
     ai.dispose();
     final slow = ai = _SlowAi();
     notes.create(body: 'Groceries');
@@ -211,13 +211,13 @@ void main() {
     FocusNode focusOf(Finder field) =>
         tester.widget<TextField>(field).focusNode!;
     for (var i = 0; i < 8; i++) {
-      expect(focusOf(field).hasFocus, isFalse, reason: 'frame $i');
       await tester.pump(const Duration(milliseconds: 100));
+      expect(focusOf(field).hasFocus, isTrue, reason: 'frame $i');
     }
 
     slow.done.complete();
     await _settle(tester);
-    expect(focusOf(field).hasFocus, isFalse);
+    expect(focusOf(field).hasFocus, isTrue);
   });
 
   testWidgets('a share that arrives while the app is open opens a new '
@@ -412,6 +412,35 @@ void main() {
       containsAllInOrder(['newChat', 'attachFiles:IMG_1.jpg:8']),
     );
     expect(find.text('Sort these'), findsOneWidget);
+  });
+
+  testWidgets('with Kapy AI\'s sheet up on a phone, the share takes a full '
+      'sheet of its own, with what is typed and the caret', (tester) async {
+    notes.create(body: 'Groceries');
+    await _pump(tester);
+    await tester.tap(find.byKey(const ValueKey('page-kapy-ai')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey('kapy-ai-field')),
+      'Sort these',
+    );
+    await tester.pumpAndSettle();
+
+    _share('a', [('IMG_1.jpg', 'image/jpeg')]);
+    inbox.debugArrived();
+    await _settle(tester);
+    expect(find.byKey(const ValueKey('kapy-ai-sheet')), findsOneWidget);
+    expect(find.text('Sort these'), findsOneWidget);
+    final field = tester.widget<TextField>(
+      find.byKey(const ValueKey('kapy-ai-field')),
+    );
+    expect(field.focusNode!.hasFocus, isTrue);
+    expect(_attached, ['attachFiles:IMG_1.jpg:8']);
+
+    // Closed, it leaves nothing of Kapy AI behind.
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(_panel, findsNothing);
   });
 
   testWidgets('what the person wrote as they shared waits in the field', (

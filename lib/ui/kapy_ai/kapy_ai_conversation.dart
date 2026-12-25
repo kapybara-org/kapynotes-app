@@ -77,55 +77,67 @@ class KapyAiEmpty extends StatelessWidget {
             },
           ),
         ),
-        child: ConstrainedBox(
-          constraints: BoxConstraints(
-            minHeight: (constraints.maxHeight - 20).clamp(0, double.infinity),
-          ),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 8),
-                child: Column(
-                  children: [
-                    // The peeking Kapy, its head and paw only: the top of
-                    // the 136 × 256 pose at 72 px wide.
-                    _ClearOfMenu(
-                      menu: menu,
-                      child: SizedBox(
-                        width: 72,
-                        height: 76,
-                        child: Image.asset(
-                          KapyCursorPeek.assetPath,
-                          fit: BoxFit.fitWidth,
-                          alignment: Alignment.topCenter,
-                          excludeFromSemantics: true,
-                        ),
-                      ),
+        // Kept to the height it is given where it can be, as the keyboard
+        // over a phone leaves little: Kapy goes first, then the notice,
+        // and only then does it scroll.
+        child: _FitColumn(
+          room: (constraints.maxHeight - 20).clamp(0, double.infinity),
+          children: [
+            _Drop(
+              order: 0,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(8, 0, 8, 14),
+                // The peeking Kapy, its head and paw only: the top of the
+                // 136 × 256 pose at 72 px wide.
+                child: _ClearOfMenu(
+                  menu: menu,
+                  child: SizedBox(
+                    width: 72,
+                    height: 76,
+                    child: Image.asset(
+                      KapyCursorPeek.assetPath,
+                      fit: BoxFit.fitWidth,
+                      alignment: Alignment.topCenter,
+                      excludeFromSemantics: true,
                     ),
-                    const SizedBox(height: 14),
-                    Text(
-                      line,
-                      key: const ValueKey('kapy-ai-empty-line'),
-                      textAlign: TextAlign.center,
-                      style: handAccent(palette),
-                    ),
-                    const SizedBox(height: 18),
-                    ?notice,
-                    if (notice == null)
-                      for (final suggestion in suggestions) ...[
-                        if (suggestion != suggestions.first)
-                          const SizedBox(height: 6),
-                        KapySuggestion(
-                          suggestion,
-                          onTap: () => onAsk(suggestion),
-                        ),
-                      ],
-                  ],
+                  ),
                 ),
               ),
-              const SizedBox(height: 24),
-              Row(
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(8, 0, 8, 18),
+              child: Text(
+                line,
+                key: const ValueKey('kapy-ai-empty-line'),
+                textAlign: TextAlign.center,
+                style: handAccent(palette),
+              ),
+            ),
+            if (notice case final notice?)
+              _Drop(
+                order: 1,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  child: notice,
+                ),
+              )
+            else
+              for (final suggestion in suggestions)
+                Padding(
+                  padding: EdgeInsets.fromLTRB(
+                    8,
+                    suggestion == suggestions.first ? 0 : 6,
+                    8,
+                    0,
+                  ),
+                  child: KapySuggestion(
+                    suggestion,
+                    onTap: () => onAsk(suggestion),
+                  ),
+                ),
+            Padding(
+              padding: const EdgeInsets.only(top: 24),
+              child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Padding(
@@ -145,11 +157,134 @@ class KapyAiEmpty extends StatelessWidget {
                   ),
                 ],
               ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );
+  }
+}
+
+/// A column centred in [room], or as tall as its children where that is
+/// more. Where they don't fit in [room], the ones a [_Drop] marks are left
+/// out, lowest order first, until they do.
+class _FitColumn extends MultiChildRenderObjectWidget {
+  const _FitColumn({required this.room, super.children});
+
+  final double room;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) =>
+      _RenderFitColumn(room);
+
+  @override
+  void updateRenderObject(BuildContext context, _RenderFitColumn renderObject) {
+    renderObject.room = room;
+  }
+}
+
+/// Marks a child of [_FitColumn] that may be left out where room is short.
+class _Drop extends ParentDataWidget<_FitParentData> {
+  const _Drop({required this.order, required super.child});
+
+  final int order;
+
+  @override
+  void applyParentData(RenderObject renderObject) {
+    final data = renderObject.parentData! as _FitParentData;
+    if (data.drop == order) return;
+    data.drop = order;
+    renderObject.parent?.markNeedsLayout();
+  }
+
+  @override
+  Type get debugTypicalAncestorWidgetClass => _FitColumn;
+}
+
+class _FitParentData extends ContainerBoxParentData<RenderBox> {
+  int? drop;
+  bool shown = true;
+}
+
+class _RenderFitColumn extends RenderBox
+    with
+        ContainerRenderObjectMixin<RenderBox, _FitParentData>,
+        RenderBoxContainerDefaultsMixin<RenderBox, _FitParentData> {
+  _RenderFitColumn(this._room);
+
+  double _room;
+  set room(double value) {
+    if (value == _room) return;
+    _room = value;
+    markNeedsLayout();
+  }
+
+  @override
+  void setupParentData(RenderBox child) {
+    if (child.parentData is! _FitParentData) {
+      child.parentData = _FitParentData();
+    }
+  }
+
+  @override
+  void performLayout() {
+    final width = constraints.maxWidth;
+    final loose = BoxConstraints(maxWidth: width);
+    var total = 0.0;
+    final droppable = <RenderBox>[];
+    for (var child = firstChild; child != null; child = childAfter(child)) {
+      final data = child.parentData! as _FitParentData;
+      child.layout(loose, parentUsesSize: true);
+      data.shown = true;
+      total += child.size.height;
+      if (data.drop != null) droppable.add(child);
+    }
+    int order(RenderBox child) => (child.parentData! as _FitParentData).drop!;
+    droppable.sort((a, b) => order(a).compareTo(order(b)));
+    for (final child in droppable) {
+      if (total <= _room) break;
+      (child.parentData! as _FitParentData).shown = false;
+      total -= child.size.height;
+    }
+    size = constraints.constrain(Size(width, math.max(total, _room)));
+    var y = math.max(0.0, (size.height - total) / 2);
+    for (var child = firstChild; child != null; child = childAfter(child)) {
+      final data = child.parentData! as _FitParentData;
+      if (!data.shown) continue;
+      data.offset = Offset((width - child.size.width) / 2, y);
+      y += child.size.height;
+    }
+  }
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    for (var child = firstChild; child != null; child = childAfter(child)) {
+      final data = child.parentData! as _FitParentData;
+      if (data.shown) context.paintChild(child, offset + data.offset);
+    }
+  }
+
+  @override
+  bool hitTestChildren(BoxHitTestResult result, {required Offset position}) {
+    for (var child = lastChild; child != null; child = childBefore(child)) {
+      final data = child.parentData! as _FitParentData;
+      if (!data.shown) continue;
+      final hit = result.addWithPaintOffset(
+        offset: data.offset,
+        position: position,
+        hitTest: (result, transformed) =>
+            child!.hitTest(result, position: transformed),
+      );
+      if (hit) return true;
+    }
+    return false;
+  }
+
+  @override
+  void visitChildrenForSemantics(RenderObjectVisitor visitor) {
+    for (var child = firstChild; child != null; child = childAfter(child)) {
+      if ((child.parentData! as _FitParentData).shown) visitor(child);
+    }
   }
 }
 
