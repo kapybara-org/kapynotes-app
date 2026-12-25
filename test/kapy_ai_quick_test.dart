@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:file_selector/file_selector.dart' show XFile;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -8,6 +11,7 @@ import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/core/toast.dart';
 import 'package:kapy_notes/data/note.dart';
 import 'package:kapy_notes/ui/kapy_ai/kapy_ai_attach.dart';
+import 'package:kapy_notes/ui/kapy_ai/kapy_ai_conversation.dart';
 import 'package:kapy_notes/ui/kapy_ai/kapy_ai_page.dart';
 import 'package:kapy_notes/ui/kapy_ai/kapy_ai_panel.dart';
 import 'package:kapy_notes/ui/kapy_ai/kapy_ai_quick.dart';
@@ -323,6 +327,109 @@ void main() {
         final (ai, _, _, _) = await _pumpPanel(tester);
         await _attachFiles(tester, ai, files);
         expect(_shownOptions(tester), _labels(files), reason: '$files');
+      }
+    }, variant: _mac);
+
+    testWidgets('with files attached, typed or not, the questions to start '
+        'from step aside and the line asks about the files; with the last '
+        'one out, the page is as before', (tester) async {
+      final (ai, controller, _, _) = await _pumpPanel(tester);
+      final line = find.byKey(const ValueKey('kapy-ai-empty-line'));
+      String said() => tester.widget<Text>(line).data!;
+      expect(said(), 'Ask about anything in your notes');
+      final questions = tester.widgetList(find.byType(KapySuggestion)).length;
+      expect(questions, greaterThan(0));
+
+      await _attachFiles(tester, ai, [_photo]);
+      expect(said(), 'What should I do with this?');
+      expect(find.byType(KapySuggestion), findsNothing);
+
+      await tester.enterText(find.byKey(_field), 'What');
+      await tester.pump();
+      expect(said(), 'What should I do with this?');
+      expect(find.byType(KapySuggestion), findsNothing);
+
+      await _attachFiles(tester, ai, [_pdf]);
+      expect(said(), 'What should I do with these?');
+      expect(find.byType(KapySuggestion), findsNothing);
+
+      controller.attachments.remove(ai, _pdf);
+      await tester.pump();
+      expect(said(), 'What should I do with this?');
+      controller.attachments.remove(ai, _photo);
+      await tester.pump();
+      expect(said(), 'Ask about anything in your notes');
+      expect(find.byType(KapySuggestion), findsNWidgets(questions));
+    }, variant: _mac);
+
+    testWidgets('with files attached, the Pro notice stays as it is', (
+      tester,
+    ) async {
+      final (ai, _, _, _) = await _pumpPanel(
+        tester,
+        kapyAi: _LockedUpFront(
+          const KapyCloudLocked(signIn: false, upgrade: true),
+        ),
+      );
+      List<String> says() => [
+        for (final text in tester.widgetList<Text>(
+          find.descendant(
+            of: find.byType(KapyAiNotice),
+            matching: find.byType(Text),
+          ),
+        ))
+          text.data ?? text.textSpan!.toPlainText(),
+      ];
+      final before = says();
+      expect(before, isNotEmpty);
+
+      await _attachFiles(tester, ai, [_photo]);
+      expect(says(), before);
+      expect(
+        tester
+            .widget<Text>(find.byKey(const ValueKey('kapy-ai-empty-line')))
+            .data,
+        'What should I do with this?',
+      );
+    }, variant: _mac);
+
+    testWidgets("a picture's chip shows the picture; other files keep their "
+        'icons, and a picture with no file here keeps its own', (tester) async {
+      final ai = FakeKapyAi(pro: true)..set(model: KapyModel.cloud);
+      final dir = Directory.systemTemp.createTempSync('kapy_chip');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      ai.attachmentFiles[_photo.hash] = File('${dir.path}/IMG_2041.jpg')
+        ..writeAsBytesSync(_png);
+      await _pumpPanel(tester, kapyAi: ai);
+      await _attachFiles(tester, ai, [_photo, _photo2, _video, _pdf]);
+
+      Finder picture(KapyAttachment file) =>
+          find.byKey(ValueKey('kapy-ai-attached-${file.hash}-picture'));
+      Finder inChip(KapyAttachment file, Finder what) => find.descendant(
+        of: find.byKey(ValueKey('kapy-ai-attached-${file.hash}')),
+        matching: what,
+      );
+
+      final image = tester.widget<Image>(
+        find.descendant(of: picture(_photo), matching: find.byType(Image)),
+      );
+      expect(image.width, 18);
+      expect(image.height, 18);
+      expect(image.excludeFromSemantics, isTrue);
+      expect(inChip(_photo, find.byType(KapyIcon)), findsOneWidget);
+      expect(
+        tester
+            .getSize(find.byKey(ValueKey('kapy-ai-attached-${_photo.hash}')))
+            .height,
+        24,
+      );
+
+      expect(picture(_photo2), findsOneWidget);
+      expect(inChip(_photo2, find.byType(Image)), findsNothing);
+      for (final file in [_video, _pdf]) {
+        expect(picture(file), findsNothing);
+        expect(inChip(file, find.byType(Image)), findsNothing);
+        expect(inChip(file, find.byType(KapyIcon)), findsNWidgets(2));
       }
     }, variant: _mac);
 
@@ -701,6 +808,34 @@ void main() {
       expect(find.byKey(_quick), findsNothing);
     });
 
+    testWidgets('with files attached, the line asks about them; with none, '
+        'it is as before', (tester) async {
+      final (ai, _, _, _) = await pumpPage(tester);
+      expect(find.text('Ask about anything in your notes'), findsOneWidget);
+      debugKapyAttachPicker = (context, source) async => [
+        XFile('/tmp/IMG_2041.jpg'),
+        XFile('/tmp/IMG_2042.jpg'),
+      ];
+      ai.attachBatches.add(KapyAttachBatch(attached: [_photo, _photo2]));
+      await tester.tap(find.byKey(_attach));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Photos'));
+      await tester.pumpAndSettle();
+      expect(find.text('What should I do with these?'), findsOneWidget);
+      expect(find.text('Ask about anything in your notes'), findsNothing);
+
+      await tester.tap(
+        find.byKey(ValueKey('kapy-ai-attached-${_photo2.hash}-remove')),
+      );
+      await tester.pump();
+      expect(find.text('What should I do with this?'), findsOneWidget);
+      await tester.tap(
+        find.byKey(ValueKey('kapy-ai-attached-${_photo.hash}-remove')),
+      );
+      await tester.pump();
+      expect(find.text('Ask about anything in your notes'), findsOneWidget);
+    });
+
     testWidgets('Add to a note opens the note from its toast', (tester) async {
       final (ai, toNote, opened, _) = await pumpPage(tester);
       debugKapyAttachPicker = (context, source) async => [
@@ -1059,3 +1194,18 @@ void main() {
     });
   });
 }
+
+/// A Kapy AI whose chosen way can't answer, said before anything is asked.
+class _LockedUpFront extends FakeKapyAi {
+  _LockedUpFront(this.locked);
+
+  final KapyCloudLocked? locked;
+
+  @override
+  KapyCloudLocked? get lockedUpFront => locked;
+}
+
+/// A one-pixel picture.
+final _png = base64Decode(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+);

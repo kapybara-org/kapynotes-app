@@ -1,3 +1,6 @@
+import 'dart:io';
+import 'dart:ui' as ui;
+
 import 'package:file_selector/file_selector.dart' show XFile;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/ai/kapy_ai.dart';
@@ -39,7 +42,47 @@ Future<void> _settle(WidgetTester tester) async {
   await tester.pump(const Duration(milliseconds: 300));
 }
 
+/// The photo's own picture, so its chip shows it: a sunset, drawn.
+Future<File> _photoFile() async {
+  final recorder = ui.PictureRecorder();
+  const side = 64.0;
+  Canvas(recorder)
+    ..drawRect(
+      const Rect.fromLTWH(0, 0, side, side),
+      Paint()
+        ..shader = ui.Gradient.linear(Offset.zero, const Offset(0, side), [
+          const Color(0xFF5B7FBF),
+          const Color(0xFFF2A65A),
+        ]),
+    )
+    ..drawCircle(
+      const Offset(side / 2, side * 0.7),
+      side / 5,
+      Paint()..color = const Color(0xFFFFE08A),
+    )
+    ..drawRect(
+      const Rect.fromLTWH(0, side * 0.75, side, side / 4),
+      Paint()..color = const Color(0xFF2F5D50),
+    );
+  final image = await recorder.endRecording().toImage(64, 64);
+  final png = await image.toByteData(format: ui.ImageByteFormat.png);
+  final dir = await Directory.systemTemp.createTemp('kapy_quick_golden');
+  return File('${dir.path}/IMG_2041.png')
+    ..writeAsBytesSync(png!.buffer.asUint8List());
+}
+
 Future<void> _attachPhoto(WidgetTester tester, FakeKapyAi ai) async {
+  final file = await tester.runAsync(_photoFile);
+  addTearDown(() => file!.parent.deleteSync(recursive: true));
+  ai.attachmentFiles[_photo.hash] = file!;
+  final context = tester.element(find.byType(Scaffold).first);
+  final pixels = (18 * MediaQuery.devicePixelRatioOf(context)).ceil();
+  await tester.runAsync(
+    () => precacheImage(
+      ResizeImage.resizeIfNeeded(pixels, null, FileImage(file)),
+      context,
+    ),
+  );
   debugKapyAttachPicker = (context, source) async => [
     XFile('/tmp/IMG_2041.jpg'),
   ];
