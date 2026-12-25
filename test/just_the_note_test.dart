@@ -414,9 +414,7 @@ void main() {
   ) async {
     await pump(tester);
     final keys = shortcuts.bindingFor(ShortcutAction.justTheNote)!;
-    final toast = find.text(
-      'Just the note. Press ${keys.keycapLabel} to bring everything back',
-    );
+    final toast = find.text('${keys.keycapLabel} brings everything back');
 
     await press(tester, ShortcutAction.justTheNote);
     expect(toast, findsOneWidget);
@@ -553,6 +551,49 @@ void main() {
 
       await press(tester, ShortcutAction.justTheNote);
       expect(calls, [false, true, false, true]);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.macOS),
+  );
+
+  testWidgets(
+    "the Mac's View menu ticks it while it is on, and choosing it there "
+    'turns it off',
+    (tester) async {
+      final updates = <List<Object?>>[];
+      const channel = MethodChannel('kapynotes/view_menu');
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        channel,
+        (call) async => updates.add(call.arguments as List),
+      );
+      addTearDown(
+        () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          channel,
+          null,
+        ),
+      );
+      Map<Object?, Object?> item(String id) => updates.last
+          .cast<Map<Object?, Object?>>()
+          .firstWhere((entry) => entry['id'] == id);
+
+      await pump(tester);
+      expect(item('justTheNote')['checked'], isFalse);
+      expect(item('toggleSidebar')['checked'], isTrue);
+
+      await press(tester, ShortcutAction.justTheNote);
+      expect(item('justTheNote')['checked'], isTrue);
+      expect(item('toggleSidebar')['checked'], isFalse);
+
+      await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+        channel.name,
+        channel.codec.encodeMethodCall(
+          const MethodCall('choose', 'justTheNote'),
+        ),
+        (_) {},
+      );
+      await tester.pumpAndSettle();
+      expect(prefs.justTheNote, isFalse);
+      expect(rail, findsOneWidget);
+      expect(item('justTheNote')['checked'], isFalse);
     },
     variant: TargetPlatformVariant.only(TargetPlatform.macOS),
   );

@@ -606,6 +606,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// Merged once rather than per build, so the subscription is not torn down
   /// and rebuilt on every frame. Both outlive this page — the app root makes
   /// them before it makes a window — so neither is ever swapped underneath it.
+  late final Listenable _shortcutSources = Listenable.merge([
+    widget.shortcuts,
+    widget.prefs,
+  ]);
+
   late final Listenable _toolbarSources = Listenable.merge([
     widget.prefs,
     widget.shortcuts,
@@ -2227,8 +2232,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     Toast.show(
       context,
       keys == null
-          ? 'Just the note. Point at the left edge for the rest'
-          : 'Just the note. Press $keys to bring everything back',
+          ? 'Point at the left edge for your notes'
+          : '$keys brings everything back',
       icon: KapyIcons.fullScreenRounded,
       action: 'Undo',
       onAction: _endJustTheNote,
@@ -6707,7 +6712,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 
         if (!AppPlatform.isDesktop) return content;
         return ListenableBuilder(
-          listenable: widget.shortcuts,
+          // The prefs too, for what the Mac's View menu ticks.
+          listenable: _shortcutSources,
           builder: (context, _) => _DesktopShortcuts(
             focusNode: _desktopShortcutFocus,
             shortcuts: widget.shortcuts,
@@ -6764,6 +6770,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             onRecordVoice: () => unawaited(_startVoiceRecording()),
             onToggleSidebar: _toggleList,
             onJustTheNote: _touchLayout ? null : _toggleJustTheNote,
+            viewChecked: {
+              if (_listShown) ShortcutAction.toggleSidebar,
+              if (widget.prefs.justTheNote) ShortcutAction.justTheNote,
+            },
             onToggleHiddenFolder: () => unawaited(_toggleHiddenFromShortcut()),
             onToggleResults: widget.prefs.toggleResults,
             onToggleAlwaysOnTop: AppPlatform.isDesktop
@@ -10508,6 +10518,7 @@ class _DesktopShortcuts extends StatelessWidget {
     required this.onRecordVoice,
     required this.onToggleSidebar,
     required this.onJustTheNote,
+    this.viewChecked = const {},
     required this.onToggleHiddenFolder,
     required this.onToggleResults,
     required this.onToggleAlwaysOnTop,
@@ -10605,6 +10616,10 @@ class _DesktopShortcuts extends StatelessWidget {
   /// Puts away everything but the note, or brings it back. Null where
   /// there is nothing to put away.
   final VoidCallback? onJustTheNote;
+
+  /// What the Mac's View menu ticks: the notes list while it shows, and
+  /// Just the note while it is on.
+  final Set<ShortcutAction> viewChecked;
   final VoidCallback onToggleHiddenFolder;
   final VoidCallback onToggleResults;
   final VoidCallback? onToggleAlwaysOnTop;
@@ -10733,7 +10748,15 @@ class _DesktopShortcuts extends StatelessWidget {
                   ShortcutAction.printNote: onPrintNote,
                   ShortcutAction.exportNote: onExportNote,
                 },
-                child: child,
+                child: MacViewMenu(
+                  shortcuts: shortcuts,
+                  commands: {
+                    ShortcutAction.toggleSidebar: onToggleSidebar,
+                    ShortcutAction.justTheNote: onJustTheNote,
+                  },
+                  checked: viewChecked,
+                  child: child,
+                ),
               )
             : child,
       ),

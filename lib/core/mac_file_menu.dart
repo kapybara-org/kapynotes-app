@@ -6,7 +6,7 @@ import '../data/shortcut_prefs.dart';
 
 /// The Mac menu bar's File menu (macos/Runner/FileMenu.swift), kept in step
 /// with what the window can do now and the keys Settings gives each command.
-class MacFileMenu extends StatefulWidget {
+class MacFileMenu extends StatelessWidget {
   const MacFileMenu({
     super.key,
     required this.shortcuts,
@@ -34,44 +34,124 @@ class MacFileMenu extends StatefulWidget {
   };
 
   @override
-  State<MacFileMenu> createState() => _MacFileMenuState();
+  Widget build(BuildContext context) => MacMenu(
+    channel: channel,
+    items: items,
+    shortcuts: shortcuts,
+    commands: commands,
+    child: child,
+  );
 }
 
-class _MacFileMenuState extends State<MacFileMenu> {
+/// The Mac menu bar's View menu, above its Enter Full Screen (ViewMenu in
+/// macos/Runner/FileMenu.swift): the notes list, and Just the note with a
+/// tick while it is on.
+class MacViewMenu extends StatelessWidget {
+  const MacViewMenu({
+    super.key,
+    required this.shortcuts,
+    required this.commands,
+    required this.checked,
+    required this.child,
+  });
+
+  static const MethodChannel channel = MethodChannel('kapynotes/view_menu');
+
+  final ShortcutPrefs shortcuts;
+  final Map<ShortcutAction, VoidCallback?> commands;
+
+  /// The items that are on now, which the menu ticks.
+  final Set<ShortcutAction> checked;
+  final Widget child;
+
+  static const Map<ShortcutAction, String> items = {
+    ShortcutAction.toggleSidebar: 'toggleSidebar',
+    ShortcutAction.justTheNote: 'justTheNote',
+  };
+
+  @override
+  Widget build(BuildContext context) => MacMenu(
+    channel: channel,
+    items: items,
+    shortcuts: shortcuts,
+    commands: commands,
+    checked: checked,
+    child: child,
+  );
+}
+
+/// One of the Mac menu bar's menus that Flutter keeps: each item's keys,
+/// whether it can be chosen now and whether it is ticked go to the Mac side
+/// as "update" whenever they change, and a click comes back as "choose".
+class MacMenu extends StatefulWidget {
+  const MacMenu({
+    super.key,
+    required this.channel,
+    required this.items,
+    required this.shortcuts,
+    required this.commands,
+    this.checked,
+    required this.child,
+  });
+
+  final MethodChannel channel;
+
+  /// The items, in the menu's order, by the names the Mac side knows them by.
+  final Map<ShortcutAction, String> items;
+  final ShortcutPrefs shortcuts;
+  final Map<ShortcutAction, VoidCallback?> commands;
+
+  /// The items that are on now, for a menu whose items tick; null for one
+  /// whose items never do.
+  final Set<ShortcutAction>? checked;
+  final Widget child;
+
+  @override
+  State<MacMenu> createState() => _MacMenuState();
+}
+
+class _MacMenuState extends State<MacMenu> {
   List<Map<String, Object?>>? _sent;
 
   @override
   void initState() {
     super.initState();
-    MacFileMenu.channel.setMethodCallHandler(_choose);
+    widget.channel.setMethodCallHandler(_choose);
     _send();
   }
 
   @override
-  void didUpdateWidget(MacFileMenu oldWidget) {
+  void didUpdateWidget(MacMenu oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.channel != widget.channel) {
+      oldWidget.channel.setMethodCallHandler(null);
+      widget.channel.setMethodCallHandler(_choose);
+      _sent = null;
+    }
     _send();
   }
 
   @override
   void dispose() {
-    MacFileMenu.channel.setMethodCallHandler(null);
+    widget.channel.setMethodCallHandler(null);
     super.dispose();
   }
 
   Future<void> _choose(MethodCall call) async {
     if (call.method != 'choose') return;
-    for (final MapEntry(key: action, value: id) in MacFileMenu.items.entries) {
+    for (final MapEntry(key: action, value: id) in widget.items.entries) {
       if (id == call.arguments) widget.commands[action]?.call();
     }
   }
 
   void _send() {
+    final checked = widget.checked;
     final entries = [
-      for (final MapEntry(key: action, value: id) in MacFileMenu.items.entries)
+      for (final MapEntry(key: action, value: id) in widget.items.entries)
         {
           'id': id,
           'enabled': widget.commands[action] != null,
+          if (checked != null) 'checked': checked.contains(action),
           ...?_keys(widget.shortcuts.bindingFor(action)),
         },
     ];
@@ -80,9 +160,7 @@ class _MacFileMenuState extends State<MacFileMenu> {
       return;
     }
     _sent = entries;
-    MacFileMenu.channel
-        .invokeMethod<void>('update', entries)
-        .catchError((_) {});
+    widget.channel.invokeMethod<void>('update', entries).catchError((_) {});
   }
 
   static String _flat(Map<String, Object?> entry) => entry.toString();

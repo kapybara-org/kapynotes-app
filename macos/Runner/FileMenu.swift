@@ -86,10 +86,80 @@ final class FileMenu: NSObject, NSMenuItemValidation {
     return enabled.contains(id)
   }
 
-  private static func isOwnKey(_ event: NSEvent, of item: NSMenuItem) -> Bool {
+  static func isOwnKey(_ event: NSEvent, of item: NSMenuItem) -> Bool {
     guard !item.keyEquivalent.isEmpty else { return false }
     let held = event.modifierFlags.intersection([.command, .shift, .option, .control])
     return held == item.keyEquivalentModifierMask
       && event.charactersIgnoringModifiers?.lowercased() == item.keyEquivalent
+  }
+}
+
+/// The menu bar's View menu: the notes list and Just the Note, ticked while
+/// each is on, above the Enter Full Screen that MainMenu.xib gives it. They
+/// work as the File menu's items do: Flutter owns what each does, its keys
+/// and its tick, and sends them as "update"; a click comes back as "choose".
+final class ViewMenu: NSObject, NSMenuItemValidation {
+  static let channelName = "kapynotes/view_menu"
+
+  private static let entries: [(title: String, id: String)] = [
+    ("Notes List", "toggleSidebar"),
+    ("Just the Note", "justTheNote"),
+  ]
+
+  private let channel: FlutterMethodChannel
+  private var items: [String: NSMenuItem] = [:]
+  private var enabled: Set<String> = []
+
+  init(messenger: FlutterBinaryMessenger) {
+    channel = FlutterMethodChannel(name: ViewMenu.channelName, binaryMessenger: messenger)
+    super.init()
+    let view = NSApp.mainMenu?.items.first { $0.submenu?.title == "View" }?.submenu
+    for (index, entry) in ViewMenu.entries.enumerated() {
+      let item = NSMenuItem(title: entry.title, action: #selector(choose(_:)), keyEquivalent: "")
+      item.target = self
+      item.identifier = NSUserInterfaceItemIdentifier(entry.id)
+      view?.insertItem(item, at: index)
+      items[entry.id] = item
+    }
+    view?.insertItem(.separator(), at: ViewMenu.entries.count)
+    channel.setMethodCallHandler { [weak self] call, result in
+      guard call.method == "update", let entries = call.arguments as? [[String: Any]] else {
+        result(FlutterMethodNotImplemented)
+        return
+      }
+      self?.update(entries)
+      result(nil)
+    }
+  }
+
+  private func update(_ entries: [[String: Any]]) {
+    enabled = []
+    for entry in entries {
+      guard let id = entry["id"] as? String, let item = items[id] else { continue }
+      if entry["enabled"] as? Bool == true { enabled.insert(id) }
+      item.state = entry["checked"] as? Bool == true ? .on : .off
+      item.keyEquivalent = entry["key"] as? String ?? ""
+      var mask: NSEvent.ModifierFlags = []
+      if entry["meta"] as? Bool == true { mask.insert(.command) }
+      if entry["shift"] as? Bool == true { mask.insert(.shift) }
+      if entry["alt"] as? Bool == true { mask.insert(.option) }
+      if entry["control"] as? Bool == true { mask.insert(.control) }
+      item.keyEquivalentModifierMask = mask
+    }
+  }
+
+  @objc private func choose(_ sender: NSMenuItem) {
+    guard let id = sender.identifier?.rawValue else { return }
+    channel.invokeMethod("choose", arguments: id)
+  }
+
+  func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+    guard let id = menuItem.identifier?.rawValue else { return false }
+    if let event = NSApp.currentEvent, event.type == .keyDown,
+      FileMenu.isOwnKey(event, of: menuItem)
+    {
+      return false
+    }
+    return enabled.contains(id)
   }
 }
