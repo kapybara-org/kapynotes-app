@@ -1,7 +1,7 @@
 name: Store listing
 
 # release/ios-rights-check only (KAP-982): the App Store version dry run reads
-# and prints the bundles and entitlements of iOS builds 94, 95, 97 and 104 and
+# and prints the bundles and entitlements of iOS build 98 and
 # stops. This branch's listing job has no step that writes: its one script
 # sends GET requests only, and the Play key is never written. Not for main.
 # Writes the store listings from the repository: the Play copy and graphics,
@@ -145,11 +145,11 @@ jobs:
             exit 1
           fi
 
-      - name: Bundles and entitlements of builds 94, 95, 97 and 104 (read only)
+      - name: Bundles and entitlements of build 98 (read only)
         env:
           ASC_KEY_ID: ${{ secrets.ASC_APPSTORE_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_APPSTORE_ISSUER_ID }}
-          BUILDS: 94 95 97 104
+          BUILDS: 98
         run: ASC_KEY_PATH="$RUNNER_TEMP/AuthKey.p8" python3 packaging/asc_build_rights.py
 
       - name: Remove the key
