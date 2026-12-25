@@ -194,17 +194,20 @@ void main() {
     expect(words(choice().rest), ['C']);
   });
 
-  test('Stop choosing makes your choice so far Do now; earlier picks stay in Up '
-      'next and the tasks not yet shown stay on the list', () async {
-    await start(six);
-    keep();
-    take();
-    later();
-    tasks.startWith(pair().left);
-    expect(doNow().words, 'C');
-    expect(words(choice().upNext), ['A']);
-    expect(words(choice().rest), ['B', 'D', 'E', 'F']);
-  });
+  test(
+    'Stop choosing makes your choice so far Do now; earlier picks stay in Up '
+    'next and the tasks not yet shown stay on the list',
+    () async {
+      await start(six);
+      keep();
+      take();
+      later();
+      tasks.startWith(pair().left);
+      expect(doNow().words, 'C');
+      expect(words(choice().upNext), ['A']);
+      expect(words(choice().rest), ['B', 'D', 'E', 'F']);
+    },
+  );
 
   test('tasks of notes picked up together are each asked about, a note\'s '
       'tasks together, oldest note first', () async {

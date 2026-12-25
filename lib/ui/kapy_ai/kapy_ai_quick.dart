@@ -84,7 +84,7 @@ List<KapyQuickOption> kapyQuickOptions(
   KapyQuickOption ask(String words) =>
       KapyQuickOption(words, KapyQuickAction.ask, words: words);
   final sumUp = ask(one ? 'Sum it up' : 'Sum them up');
-  final todos = ask('Make to-dos from $it');
+  final todos = ask('Make tasks from $it');
   return [
     if (notes) ...const [
       KapyQuickOption('Add to a note', KapyQuickAction.addToNote),
@@ -159,7 +159,7 @@ void showKapyFilesPut(
       onSettled?.call();
       Toast.showOn(
         overlay,
-        'The note has changed since, so it stays as it is',
+        'The note has changed since, so this can’t be undone',
         icon: KapyIcons.noteOutlined,
       );
     },

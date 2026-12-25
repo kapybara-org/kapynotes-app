@@ -206,11 +206,11 @@ void main() {
   setUpAll(loadTestFonts);
 
   group('the options for each kind', () {
-    test('a photo: the note options, then to-dos, its text and a reminder', () {
+    test('a photo: the note options, then tasks, its text and a reminder', () {
       expect(_labels([_photo]), [
         'Add to a note',
         'New note',
-        'Make to-dos from this',
+        'Make tasks from this',
         'Write out its text',
         'Remind me about this…',
       ]);
@@ -220,42 +220,42 @@ void main() {
       expect(_labels([_photo, _photo2]), [
         'Add to a note',
         'New note',
-        'Make to-dos from these',
+        'Make tasks from these',
         'Write out their text',
         'Remind me about these…',
       ]);
     });
 
-    test("a video or a recording: what's said, a summary and to-dos", () {
+    test("a video or a recording: what's said, a summary and tasks", () {
       for (final file in [_video, _audio]) {
         expect(_labels([file]), [
           'Add to a note',
           'New note',
           'Write down what’s said',
           'Sum it up',
-          'Make to-dos from this',
+          'Make tasks from this',
         ]);
       }
       expect(kapyQuickKindOf([_video]), KapyQuickKind.video);
       expect(kapyQuickKindOf([_audio]), KapyQuickKind.recording);
     });
 
-    test('another file: a summary and to-dos', () {
+    test('another file: a summary and tasks', () {
       expect(_labels([_pdf]), [
         'Add to a note',
         'New note',
         'Sum it up',
-        'Make to-dos from this',
+        'Make tasks from this',
       ]);
     });
 
-    test('several kinds at once: a summary and to-dos, about them', () {
+    test('several kinds at once: a summary and tasks, about them', () {
       expect(kapyQuickKindOf([_photo, _pdf]), KapyQuickKind.several);
       expect(_labels([_photo, _video, _pdf]), [
         'Add to a note',
         'New note',
         'Sum them up',
-        'Make to-dos from these',
+        'Make tasks from these',
       ]);
     });
 
@@ -283,7 +283,7 @@ void main() {
 
     test('where the files can go into no note, only what Kapy AI does', () {
       expect(_labels([_photo], notes: false), [
-        'Make to-dos from this',
+        'Make tasks from this',
         'Write out its text',
         'Remind me about this…',
       ]);
@@ -417,7 +417,7 @@ void main() {
       await _attachFiles(tester, ai, [_photo]);
       ai.set(answering: true);
       await tester.pump();
-      await tester.tap(find.text('Make to-dos from this'));
+      await tester.tap(find.text('Make tasks from this'));
       await tester.pump();
       expect(ai.calls.where((call) => call.startsWith('ask')), isEmpty);
       expect(
@@ -477,7 +477,7 @@ void main() {
       await tester.tap(find.text('Undo'));
       await tester.pump();
       expect(
-        find.text('The note has changed since, so it stays as it is'),
+        find.text('The note has changed since, so this can’t be undone'),
         findsOneWidget,
       );
       expect(controller.attachments.files, isEmpty);

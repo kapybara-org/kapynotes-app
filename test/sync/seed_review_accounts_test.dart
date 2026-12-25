@@ -66,7 +66,11 @@ void main() {
   final password = Platform.environment['KAPYNOTES_REVIEW_PASSWORD'] ?? '';
   final passphrase = Platform.environment['KAPYNOTES_REVIEW_PASSPHRASE'] ?? '';
   if (go.isEmpty || password.isEmpty || passphrase.isEmpty) {
-    test('seed the store review accounts', () {}, skip: 'set KAPYNOTES_SEED_REVIEW, _PASSWORD and _PASSPHRASE');
+    test(
+      'seed the store review accounts',
+      () {},
+      skip: 'set KAPYNOTES_SEED_REVIEW, _PASSWORD and _PASSPHRASE',
+    );
     return;
   }
 
@@ -121,7 +125,8 @@ void main() {
       expect(
         await account.unlock(passphrase),
         isTrue,
-        reason: 'the stored bundle for $email does not open with this passphrase',
+        reason:
+            'the stored bundle for $email does not open with this passphrase',
       );
     }
 
@@ -138,13 +143,17 @@ void main() {
     return (account: account, notes: notes);
   }
 
-  test('both accounts sign in with a password and unlock with the passphrase', () async {
-    for (final email in [emailA, emailB]) {
-      final device = await ready(email);
-      await device.account.sync!.syncNow();
-      device.account.dispose();
-    }
-  }, timeout: const Timeout(Duration(minutes: 5)));
+  test(
+    'both accounts sign in with a password and unlock with the passphrase',
+    () async {
+      for (final email in [emailA, emailB]) {
+        final device = await ready(email);
+        await device.account.sync!.syncNow();
+        device.account.dispose();
+      }
+    },
+    timeout: const Timeout(Duration(minutes: 5)),
+  );
 
   test('a shared space is waiting, with a note in it', () async {
     final a = await ready(emailA);
@@ -153,7 +162,8 @@ void main() {
     // Something to look at that is obviously a demo and obviously harmless.
     if (a.notes.notes.isEmpty) {
       a.notes.create(
-        body: 'Trip to Lisbon\n\n'
+        body:
+            'Trip to Lisbon\n\n'
             'Flights: 412\n'
             'Hotel: 128 * 7\n'
             'Food: 55 * 7\n\n'
@@ -191,7 +201,9 @@ void main() {
     );
 
     stdout.writeln('shared space: ${theirs.first.displayName}');
-    stdout.writeln('A notes: ${a.notes.notes.length}, B notes: ${b.notes.notes.length}');
+    stdout.writeln(
+      'A notes: ${a.notes.notes.length}, B notes: ${b.notes.notes.length}',
+    );
 
     a.account.dispose();
     b.account.dispose();

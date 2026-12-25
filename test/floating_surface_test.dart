@@ -65,10 +65,7 @@ void main() {
   testWidgets('it is flat, and the same shape as the app it floats over', (
     tester,
   ) async {
-    await _pumpInOverlay(
-      tester,
-      const FloatingSurface(child: Text('total')),
-    );
+    await _pumpInOverlay(tester, const FloatingSurface(child: Text('total')));
 
     final box = tester.widget<Container>(
       find

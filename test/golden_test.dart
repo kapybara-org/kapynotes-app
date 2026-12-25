@@ -1019,10 +1019,7 @@ void main() {
       platform: TargetPlatform.windows,
       updateReady: true,
     );
-    expect(
-      find.byKey(const ValueKey('page-more-update-dot')),
-      findsOneWidget,
-    );
+    expect(find.byKey(const ValueKey('page-more-update-dot')), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('page-more')));
     await tester.pumpAndSettle();
     await expectLater(
