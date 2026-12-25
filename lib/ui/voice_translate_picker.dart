@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../ai/recording_translation.dart';
+import '../core/platform.dart';
 import '../core/theme.dart';
 import '../speech/languages.dart';
 import 'editor/editor_context_menu.dart';
@@ -106,34 +107,51 @@ class _TranslatePickerState extends State<TranslatePicker> {
       palette.textTertiary,
       weight: FontWeight.w400,
     );
+    final scopes = SettingsSegmented<TranslateScope>(
+      options: TranslateScope.values,
+      selected: _scope,
+      labelFor: (scope) => switch (scope) {
+        TranslateScope.summary => 'Summary',
+        TranslateScope.transcript => 'Transcript',
+      },
+      keyFor: (scope) => ValueKey('voice-translate-scope-${scope.name}'),
+      enabledFor: (scope) =>
+          scope == TranslateScope.transcript || widget.hasSummary,
+      onSelected: (scope) => setState(() => _scope = scope),
+    );
     return Column(
       key: const ValueKey('voice-translate-picker'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
-          child: Row(
-            children: [
-              Expanded(
-                child: Text('Translate to…', style: surfaceTitleStyle(palette)),
-              ),
-              SizedBox(
-                width: 176,
-                child: SettingsSegmented<TranslateScope>(
-                  options: TranslateScope.values,
-                  selected: _scope,
-                  labelFor: (scope) => switch (scope) {
-                    TranslateScope.summary => 'Summary',
-                    TranslateScope.transcript => 'Transcript',
-                  },
-                  keyFor: (scope) =>
-                      ValueKey('voice-translate-scope-${scope.name}'),
-                  enabledFor: (scope) =>
-                      scope == TranslateScope.transcript || widget.hasSummary,
-                  onSelected: (scope) => setState(() => _scope = scope),
+          child: LayoutBuilder(
+            builder: (context, constraints) => Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'Translate to…',
+                    style: surfaceTitleStyle(palette),
+                  ),
                 ),
-              ),
-            ],
+                // Beside a pointer the track has its width; on a phone it is
+                // as wide as its two words need, up to two thirds of the row,
+                // and drawn smaller past that rather than cut.
+                if (AppPlatform.hasPointer)
+                  SizedBox(width: 176, child: scopes)
+                else
+                  ConstrainedBox(
+                    constraints: BoxConstraints(
+                      maxWidth: constraints.maxWidth * 2 / 3,
+                    ),
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerRight,
+                      child: scopes,
+                    ),
+                  ),
+              ],
+            ),
           ),
         ),
         Padding(
