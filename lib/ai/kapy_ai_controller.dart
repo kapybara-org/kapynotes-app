@@ -2313,7 +2313,9 @@ class KapyAiController extends KapyAi {
   /// Why [_recording] found nothing to read for [link].
   String _refusal(KapyRecordingRef link) {
     final note = _notes.byId(link.noteId);
-    if (note?.isHidden ?? false) return "Kapy AI doesn't read hidden notes.";
+    if (note?.isHidden ?? false) {
+      return "Kapy AI doesn't read voice notes in Hidden Notes.";
+    }
     if (note?.isTrashed ?? false) {
       return "Kapy AI doesn't read notes in Recently deleted.";
     }

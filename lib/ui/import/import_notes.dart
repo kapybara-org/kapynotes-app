@@ -59,7 +59,9 @@ class _SystemPicker extends ImportFilePicker {
 
 /// Opens Import: a dialog on a desktop, a sheet on a phone. [dropped] are
 /// files dropped on the window, read straight away as whichever app made
-/// them. [onShowFolder] opens the folder an import went into. Resolves true
+/// them. [onShowFolder] opens the folder an import went into, and [signIn]
+/// is how the Pro sheet offered past the note limit signs in (see
+/// [showProSheet]). Resolves true
 /// when the person finished with Done or Show notes, and false when they
 /// closed it any other way, Esc and the system's back included.
 Future<bool> showImportNotes(
@@ -71,6 +73,7 @@ Future<bool> showImportNotes(
   Account? account,
   List<ImportInput> dropped = const [],
   ValueChanged<String>? onShowFolder,
+  Future<void> Function()? signIn,
   NoteArchiveService? archives,
   ImportFilePicker? picker,
 }) => showSharingSheet<bool>(
@@ -84,6 +87,7 @@ Future<bool> showImportNotes(
     account: account,
     dropped: dropped,
     onShowFolder: onShowFolder,
+    signIn: signIn,
     archives: archives,
     picker: picker,
   ),
@@ -114,6 +118,7 @@ class ImportNotes extends StatefulWidget {
     this.account,
     this.dropped = const [],
     this.onShowFolder,
+    this.signIn,
     this.archives,
     this.picker,
   });
@@ -126,6 +131,7 @@ class ImportNotes extends StatefulWidget {
   final Account? account;
   final List<ImportInput> dropped;
   final ValueChanged<String>? onShowFolder;
+  final Future<void> Function()? signIn;
   final NoteArchiveService? archives;
   final ImportFilePicker? picker;
 
@@ -516,7 +522,9 @@ class _ImportNotesState extends State<ImportNotes> {
                   'exported.',
         onUpgrade: plan.readOnly == 0 || billing == null
             ? null
-            : () => unawaited(showProSheet(context, billing: billing)),
+            : () => unawaited(
+                showProSheet(context, billing: billing, signIn: widget.signIn),
+              ),
         storage: plan.storageShort == 0
             ? null
             : 'Your pictures and files need ${_size(plan.fileBytes)} and you '

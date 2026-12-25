@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -111,6 +112,7 @@ void main() {
     ({Note note, String action})? timeNote,
     FolderTree? folders,
     bool phone = false,
+    bool drawings = false,
     Future<void> Function(TaskItem item, {required bool done})? onSetTaskDone,
     List<FoundMeeting>? meetings,
   }) async {
@@ -144,6 +146,7 @@ void main() {
             tagNote: tagNote,
             timeNote: timeNote,
             phone: phone,
+            drawings: drawings,
             onSetTaskDone: onSetTaskDone,
             settingsIndex: withSettings
                 ? (lend) => SettingsDialog(
@@ -413,6 +416,49 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('No drawings match'), findsOneWidget);
   });
+
+  // KAP-295: the Drawings scope makes a drawing on a desktop and an iPad, as
+  // it does on a phone, rather than offering the words as a note or a task.
+  for (final (device, platform) in const [
+    ('a desktop', TargetPlatform.macOS),
+    ('an iPad', TargetPlatform.iOS),
+  ]) {
+    testWidgets('on $device, the Drawings scope offers a new drawing', (
+      tester,
+    ) async {
+      debugDefaultTargetPlatformOverride = platform;
+      AppPlatform.debugTargetPlatformOverride = platform;
+      addTearDown(() {
+        debugDefaultTargetPlatformOverride = null;
+        AppPlatform.debugTargetPlatformOverride = null;
+      });
+      await setUpNotes(tester);
+      await pumpMenu(tester);
+      await type(tester, 'sintra');
+      expect(row('New note: sintra'), findsOneWidget);
+      expect(row('New drawing'), findsNothing);
+
+      await tester.pumpWidget(const SizedBox());
+      await pumpMenu(tester, space: LibrarySpace.drawings, drawings: true);
+      await type(tester, 'sintra');
+      expect(row('Sintra day route'), findsOneWidget);
+      expect(row('Trip budget'), findsNothing);
+      expect(find.text('Make'), findsOneWidget);
+      expect(find.text('Use “sintra”'), findsNothing);
+      expect(row('New drawing'), findsOneWidget);
+      expect(row('New note: sintra'), findsNothing);
+      expect(row('New task: sintra'), findsNothing);
+      expect(
+        keycapOn(tester, 'New drawing'),
+        platform == TargetPlatform.macOS ? '⇧⌘D' : null,
+      );
+
+      await tester.tap(row('New drawing'));
+      await tester.pumpAndSettle();
+      expect(chosen, isA<NewDrawingChoice>());
+      debugDefaultTargetPlatformOverride = null;
+    });
+  }
 
   testWidgets('a scope that matches nothing says so even when a setting '
       'matches, as Settings shows only across everything (KAP-728)', (

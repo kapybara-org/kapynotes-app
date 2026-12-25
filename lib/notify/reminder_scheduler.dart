@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:clock/clock.dart';
 import 'package:flutter/foundation.dart';
 
+import '../core/system_questions.dart';
 import '../data/local_store.dart';
 import 'reminder.dart';
 import 'reminder_host.dart';
@@ -215,7 +216,9 @@ class ReminderScheduler {
   Future<void> askPermission() async {
     if (hasAsked) return;
     _store.put(_askedKey, true);
-    await _quietly('ask for permission', host.askPermission);
+    await SystemQuestions.ask(
+      () => _quietly('ask for permission', host.askPermission),
+    );
     await _readPermission();
   }
 

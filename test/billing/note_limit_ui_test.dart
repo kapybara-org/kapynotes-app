@@ -1,8 +1,11 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:kapy_notes/app.dart';
+import 'package:kapy_notes/audio/voice_recording_controller.dart';
+import 'package:kapy_notes/billing/billing.dart';
 import 'package:kapy_notes/billing/note_limit.dart';
 import 'package:kapy_notes/billing/plan_terms.dart';
 import 'package:kapy_notes/core/platform.dart';
@@ -21,13 +24,17 @@ import 'package:kapy_notes/sync/account.dart';
 import 'package:kapy_notes/sync/doc_store.dart';
 import 'package:kapy_notes/sync/key_store.dart';
 import 'package:kapy_notes/sync/sync_state.dart';
+import 'package:kapy_notes/ui/billing/pro_sheet.dart';
 import 'package:kapy_notes/ui/editor/note_editor.dart';
+import 'package:kapy_notes/ui/settings_dialog.dart';
 import 'package:kapy_notes/ui/sidebar.dart';
 import 'package:kapy_notes/ui/import/import_notes.dart';
 import 'package:kapy_notes/import/import_model.dart';
 
 import '../app_test.dart' show pickDay;
 import 'billing_fakes.dart';
+import '../app_test.dart' show pressShortcut;
+import '../audio/voice_recording_controller_test.dart' show FakeVoiceRecorder;
 import '../sync/fake_server.dart';
 import '../kapy_icon_finder.dart';
 
@@ -68,6 +75,7 @@ void main() {
     WidgetTester tester, {
     Size size = const Size(1100, 760),
     NoteDayStore? days,
+    VoiceRecordingController? recording,
   }) async {
     AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
     addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
@@ -128,6 +136,7 @@ void main() {
         shortcuts: ShortcutPrefs(store)..load(),
         account: account,
         days: days,
+        recording: recording,
       ),
     );
     await tester.pumpAndSettle();
@@ -166,6 +175,52 @@ void main() {
       ),
       findsOneWidget,
     );
+    expect(find.text('Upgrade to edit them all'), findsOneWidget);
+  }, variant: onMac);
+
+  testWidgets('Import’s upgrade signs in the way the Pro sheet asks to', (
+    tester,
+  ) async {
+    await pumpOverTheLimit(tester);
+    final session = FakeSession();
+    account.billing = Billing(
+      session: session,
+      userId: () => session.userId,
+      token: () => session.userId == null ? null : 'token',
+      api: (_) => FakeBillingApi(),
+      store: FakePurchaseStore(supported: false),
+    );
+    var signIns = 0;
+
+    unawaited(
+      showImportNotes(
+        tester.element(find.byType(NoteEditor)),
+        notes: notes,
+        account: account,
+        signIn: () async {
+          signIns++;
+          session.signIn('user-1');
+        },
+        dropped: const [
+          ImportInput('test/fixtures/import/evernote/Travel.enex'),
+        ],
+      ),
+    );
+    for (var i = 0; i < 60; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 10)),
+      );
+      await tester.pump(const Duration(milliseconds: 20));
+    }
+    await tester.tap(find.byKey(const ValueKey('import-upgrade')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Sign in to buy on the web'));
+    await tester.pumpAndSettle();
+
+    expect(signIns, 1);
+    expect(find.byType(ProSheet), findsOneWidget);
+    expect(find.text('Get Pro Lifetime'), findsOneWidget);
+    // Import is still there underneath, where the person left it.
     expect(find.text('Upgrade to edit them all'), findsOneWidget);
   }, variant: onMac);
 
@@ -227,6 +282,138 @@ void main() {
       find.textContaining('delete a note you no longer need'),
       findsOneWidget,
     );
+    await tester.tap(find.text('OK'));
+    await tester.pumpAndSettle();
+  }, variant: onMac);
+
+  group('Get Pro, signed out on a computer (KAP-955)', () {
+    late FakeBillingApi api;
+
+    /// Over the limit, with billing following the account as `main` wires
+    /// it, on a build that sells Pro through web checkout, at the Pro sheet
+    /// the note limit opens.
+    Future<void> pumpAtProSheet(WidgetTester tester) async {
+      await pumpOverTheLimit(tester);
+      api = FakeBillingApi();
+      account.billing = Billing(
+        session: account,
+        userId: () => account.user?.id,
+        token: () => account.token,
+        api: (_) => api,
+        store: FakePurchaseStore(supported: false),
+        launchWebCheckout: (_) async => true,
+      );
+      await tester.tap(find.byKey(const ValueKey('sidebar-new-note')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('note-limit-get-pro')));
+      await tester.pumpAndSettle();
+      expect(find.byType(ProSheet), findsOneWidget);
+      await tester.tap(find.text('Sign in to buy on the web'));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('the offer opens sign-in, and signing in comes back to it', (
+      tester,
+    ) async {
+      await pumpAtProSheet(tester);
+
+      expect(find.byType(ProSheet), findsNothing);
+      expect(find.byType(SettingsDialog), findsOneWidget);
+      expect(account.state, AccountState.signedOut);
+
+      await tester.runAsync(
+        () => account.signIn(email: 'someone@example.com', password: 'x'),
+      );
+      await tester.pumpAndSettle();
+      // Signed in but not done: the passphrase is part of signing in.
+      expect(find.byType(SettingsDialog), findsOneWidget);
+      expect(find.byType(ProSheet), findsNothing);
+
+      await tester.runAsync(() => account.createPassphrase('a passphrase'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(SettingsDialog), findsNothing);
+      expect(find.byType(ProSheet), findsOneWidget);
+      expect(find.text('Sign in to buy on the web'), findsNothing);
+      await tester.tap(find.text('Get Pro Lifetime'));
+      await tester.pumpAndSettle();
+      expect(api.checkoutCalls, 1);
+    }, variant: onMac);
+
+    testWidgets('closing sign-in leaves the notes as they were', (
+      tester,
+    ) async {
+      await pumpAtProSheet(tester);
+      expect(find.byType(SettingsDialog), findsOneWidget);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+
+      expect(find.byType(SettingsDialog), findsNothing);
+      expect(find.byType(ProSheet), findsNothing);
+      expect(find.byType(NoteEditor), findsOneWidget);
+    }, variant: onMac);
+
+    testWidgets('what signing in shows on top is seen to the end first', (
+      tester,
+    ) async {
+      await pumpAtProSheet(tester);
+      await tester.runAsync(
+        () => account.signIn(email: 'someone@example.com', password: 'x'),
+      );
+      await tester.pumpAndSettle();
+
+      // As the new recovery key is: pushed over Settings as it gets ready.
+      final settings = tester.element(find.byType(SettingsDialog));
+      await tester.runAsync(() async {
+        await account.createPassphrase('a passphrase');
+        unawaited(
+          showDialog<void>(
+            context: settings,
+            builder: (_) => const AlertDialog(content: Text('Recovery key')),
+          ),
+        );
+      });
+      await tester.pumpAndSettle();
+      expect(find.text('Recovery key'), findsOneWidget);
+      expect(find.byType(ProSheet), findsNothing);
+
+      Navigator.of(tester.element(find.text('Recovery key'))).pop();
+      await tester.pumpAndSettle();
+      expect(find.byType(SettingsDialog), findsNothing);
+      expect(find.byType(ProSheet), findsOneWidget);
+    }, variant: onMac);
+  });
+
+  testWidgets('Record a voice note with no note open says what New note '
+      'says over the limit, and records nothing (KAP-941)', (tester) async {
+    // No microphone either: the limit is said before the microphone is
+    // looked for, so it is the limit that is said.
+    final recorder = FakeVoiceRecorder(writesFile: false, microphone: false);
+    final recording = VoiceRecordingController(recorder: recorder);
+    addTearDown(recording.dispose);
+    await pumpOverTheLimit(tester, recording: recording);
+    for (var tab = 0; tab < 10; tab++) {
+      if (find.byType(NoteEditor).evaluate().isEmpty) break;
+      await pressShortcut(
+        tester,
+        ShortcutPrefs.defaultFor(ShortcutAction.closeTab)!,
+      );
+    }
+    expect(find.byType(NoteEditor), findsNothing, reason: 'no note is open');
+    final before = notes.allNotes.length;
+
+    await pressShortcut(
+      tester,
+      ShortcutPrefs.defaultFor(ShortcutAction.recordVoiceNote)!,
+    );
+
+    expect(find.text('Free keeps up to five notes'), findsOneWidget);
+    expect(find.text('No microphone found'), findsNothing);
+    expect(notes.allNotes, hasLength(before));
+    expect(recorder.startedAt, isNull, reason: 'nothing may record');
+    expect(recording.isRecording, isFalse);
+    expect(find.text('Starting recording…'), findsNothing);
     await tester.tap(find.text('OK'));
     await tester.pumpAndSettle();
   }, variant: onMac);

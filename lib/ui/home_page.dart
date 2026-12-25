@@ -26,6 +26,7 @@ import '../audio/voice_recorder.dart';
 import '../audio/voice_recording_controller.dart';
 import '../speech/cloud_transcriber.dart';
 import '../billing/note_limit.dart';
+import '../billing/trial_notice.dart';
 import '../calc/engine.dart' show LineResult;
 import '../crdt/text_diff.dart';
 import '../data/voice_prefs.dart';
@@ -40,6 +41,7 @@ import '../core/desktop_integration.dart';
 import '../core/platform.dart';
 import '../core/quick_capture.dart';
 import '../core/status_bar.dart';
+import '../core/system_questions.dart';
 import '../core/theme.dart';
 import '../core/toast.dart';
 import '../core/type_ahead.dart';
@@ -118,6 +120,7 @@ import 'back_entry.dart';
 import 'back_forward.dart';
 import 'billing/note_limit_dialog.dart';
 import 'billing/pro_sheet.dart';
+import 'billing/trial_notice_row.dart';
 import 'command_menu.dart';
 import 'compact_icon_button.dart';
 import 'empty_state.dart';
@@ -457,7 +460,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// How far back that list reaches, kept the same way.
   NotesWhen _when = NotesWhen.anyTime;
 
-  /// Whether that list shows every pinned note, after View all.
+  /// Whether that list shows only the pinned notes: a desktop's from the pin
+  /// beside the filter, a phone's and Drawings' from View all. Every launch
+  /// starts on all of them, as the list's other filters do.
   bool _pinnedOnly = false;
 
   /// Whether a phone's filter row is showing. It starts put away, so the list
@@ -537,6 +542,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   bool _hiddenAuthBusy = false;
   int _hiddenSystemUiDepth = 0;
   bool _voiceActionBusy = false;
+
+  /// The note [_startVoiceRecording] made because none was open, and the tab
+  /// in front it was made from, while its recording may still end with
+  /// nothing in it.
+  _MadeToRecordInto? _madeToRecordInto;
   int _selectionRequest = 0;
 
   /// The note on screen when the arrows began walking the list, which ⌘↵
@@ -597,6 +607,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     // exchange rates land: without it a card kept "412" for "412.00 EUR".
     widget.engines,
   ]);
+
+  /// Whether the window was kept on top when last looked, and whether the
+  /// change under way is one Settings' switch or More's line makes, which
+  /// say what they do as they are chosen: see [_onTopChanged].
+  late bool _onTopWas;
+  bool _onTopQuiet = false;
 
   /// "Saving…" and "Saved" as the person writes, for the page's bar.
   late final SaveStatus _saveStatus = SaveStatus(widget.notes.writes);
@@ -785,8 +801,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     _phoneDayPage = _selectedId == null;
     // Opens on the tab that lists the note it opens on.
     _showTabOf(_selectedId);
-    _pinnedSeen = widget.notes.pinnedNoteIds;
     widget.notes.addListener(_onNotesChanged);
+    _onTopWas = widget.prefs.alwaysOnTop;
+    widget.prefs.addListener(_onTopChanged);
     widget.tags?.addListener(_onTopicsChanged);
     widget.folders?.addListener(_onTopicsChanged);
     if (widget.folders case final folders?) {
@@ -800,6 +817,14 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     }
     _picks.addListener(_onPicksChanged);
     widget.account?.noteLimit?.addListener(_onNoteLimitChanged);
+    if (widget.account case final account? when account.billing != null) {
+      _trialNotice = TrialNotice(
+        account: account,
+        store: widget.store,
+        calm: _calmForTrialNotice,
+      )..addListener(_onTrialNotice);
+      HardwareKeyboard.instance.addHandler(_noteKey);
+    }
     widget.account?.addListener(_offerRecoveryKey);
     widget.account?.addListener(_tellStorageFull);
     widget.account?.addListener(_rememberSignedIn);
@@ -855,10 +880,13 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     if (_statusBarHidden) unawaited(StatusBar.setHidden(false));
     WidgetsBinding.instance.removeObserver(this);
     widget.notes.removeListener(_onNotesChanged);
+    widget.prefs.removeListener(_onTopChanged);
     widget.folders?.removeListener(_onFoldersChanged);
     widget.tags?.removeListener(_onTopicsChanged);
     widget.folders?.removeListener(_onTopicsChanged);
     widget.account?.noteLimit?.removeListener(_onNoteLimitChanged);
+    if (_trialNotice != null) HardwareKeyboard.instance.removeHandler(_noteKey);
+    _trialNotice?.dispose();
     widget.account?.removeListener(_offerRecoveryKey);
     widget.account?.removeListener(_rememberSignedIn);
     widget.account?.removeListener(_tellStorageFull);
@@ -1581,17 +1609,26 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   }
 
   /// Starts recording into the selected note, or stops one already running.
+  /// With no note open, as on a folder's tab, it records into a new note
+  /// made where New note puts one, which goes again if nothing reaches it.
   ///
   /// The single place every entry point lands: the widget's Dictate tap, the
   /// toolbar mic, the footer button, the shortcut and the context menu.
   Future<void> _startVoiceRecording({String? noteId}) async {
     if (_voiceActionBusy) return;
     final recording = widget.recording;
+    if (recording == null) return;
     final id = noteId ?? _selectedId;
-    if (recording == null || id == null) return;
-
     final stopping = recording.isRecording;
-    if (!stopping && !_canWriteNote(widget.notes.byId(id))) return;
+    if (id == null) {
+      if (stopping) return;
+      if (!(_noteLimit?.canCreate ?? true)) {
+        unawaited(_explainNoteLimit(creating: true));
+        return;
+      }
+    } else if (!stopping && !_canWriteNote(widget.notes.byId(id))) {
+      return;
+    }
     // A drawing has nowhere to show a recording, or play it, or let it go:
     // one delivered into it would only become part of its title.
     if (!stopping && (widget.notes.byId(id)?.isDrawing ?? false)) {
@@ -1607,11 +1644,18 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       context,
       stopping ? 'Saving voice note…' : 'Starting recording…',
     );
+    _MadeToRecordInto? made;
     try {
       if (stopping) {
+        final madeEarlier = _madeToRecordInto;
+        _madeToRecordInto = null;
+        final into = recording.session?.noteId;
         final silent = await recording.finishRecordingAndFlush(
           discardSilent: true,
         );
+        if (silent && madeEarlier != null && madeEarlier.noteId == into) {
+          _dropMade(madeEarlier);
+        }
         if (!mounted) {
           progress.dismiss();
         } else if (silent) {
@@ -1629,7 +1673,15 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         }
         return;
       }
-      final started = await recording.start(noteId: id);
+      if (id == null) {
+        if (mounted) made = _newNoteToRecordInto();
+        if (made == null) {
+          progress.dismiss();
+          return;
+        }
+        _madeToRecordInto = made;
+      }
+      final started = await recording.start(noteId: id ?? made!.noteId);
       if (!mounted) {
         progress.dismiss();
         return;
@@ -1659,8 +1711,32 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         progress.dismiss();
       }
     } finally {
+      if (made != null && recording.session?.noteId != made.noteId) {
+        if (_madeToRecordInto == made) _madeToRecordInto = null;
+        _dropMade(made);
+      }
       if (mounted) setState(() => _voiceActionBusy = false);
     }
+  }
+
+  /// A new note to record into, made where New note makes one, or null when
+  /// none could be.
+  _MadeToRecordInto? _newNoteToRecordInto() {
+    final from = _ownPage || _touchLayout ? null : _workspace.frontTab?.id;
+    String? made;
+    _createNoteNow(onMade: (id) => made = id);
+    final noteId = made;
+    if (noteId == null) return null;
+    return (noteId: noteId, tabId: from == null ? null : '$from');
+  }
+
+  /// Deletes [made] again while it holds nothing, and puts the tab it was
+  /// made from back in front.
+  void _dropMade(_MadeToRecordInto made) {
+    if (!_isUnwrittenNote(made.noteId)) return;
+    widget.notes.deleteAll([made.noteId]);
+    final tabId = made.tabId;
+    if (mounted && tabId != null) _activateTab(tabId);
   }
 
   /// Delivers a finished recording into the note it was started in.
@@ -1933,15 +2009,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     if (mounted) setState(() {});
   }
 
-  /// The pinned notes as of the last change, to tell a new pin from the rest.
-  Set<String> _pinnedSeen = const {};
-
   void _onNotesChanged() {
-    // A pin, from a row, the menu or Kapy AI, opens the Pinned row once so
-    // the person sees where the note went.
-    final pins = widget.notes.pinnedNoteIds;
-    if (!pins.every(_pinnedSeen.contains)) widget.prefs.pinnedShown = true;
-    _pinnedSeen = pins;
+    // A desktop's Pinned with no pinned note left in its list, as after the
+    // last is unpinned, goes back to All notes, so a later pin opens nothing.
+    if (_pinnedOnly && !_pinnedApart && !_pinnedListed) _pinnedOnly = false;
     if (widget.days case final days?) {
       for (final id in days.unwrittenIds.toList()) {
         final note = widget.notes.byId(id);
@@ -2732,6 +2803,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           tags: widget.tags,
           days: widget.days,
           account: widget.account,
+          signIn: _signInForPro,
         ),
       ),
     );
@@ -2752,6 +2824,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         days: widget.days,
         account: widget.account,
         dropped: dropped,
+        signIn: _signInForPro,
         onShowFolder: (folderId) {
           if (!mounted) return;
           Navigator.of(context).popUntil((route) => route.isFirst);
@@ -2813,12 +2886,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     }
     final today = dayShown(widget.notes.now(), widget.prefs.displayTime);
     if (!waitsForLaterDay(day, today)) return null;
-    final pinned = widget.notes.pinnedNoteIds;
     return (
       day: day,
       notes: [
         for (final note in _visibleNotes)
-          if (!pinned.contains(note.id) && _ownDayOf(note) == day) note,
+          if (!_apart(note) && _ownDayOf(note) == day) note,
       ],
     );
   }
@@ -2833,7 +2905,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   DateTime? _pickedDay;
 
   /// The note a desktop's list opens its folded month and year for: one
-  /// opened from search, a link, a task or a pinned card. A note opened
+  /// opened from search, a link, a task or Pinned. A note opened
   /// any other way leaves them folded, the card holding its day outlined.
   String? _listReveal;
 
@@ -2847,6 +2919,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   void _pickDay(DateTime day, List<Note> notes) {
     if (day == _shownDate && _dayHasTabs) return;
     setState(() {
+      _leavePinned();
       _pickedDay = day;
       _pickedDayReveal = notes.firstOrNull?.id;
     });
@@ -2860,6 +2933,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 
   /// Whether the day shown has tabs of its own, besides the pinned ones.
   bool get _dayHasTabs => _workspace.tabs.any((tab) => !tab.pinned);
+
+  /// Takes a desktop's list from Pinned back to All notes, to show what
+  /// Pinned leaves out: a note just made, or a day picked.
+  void _leavePinned() {
+    if (!_pinnedApart) _pinnedOnly = false;
+  }
 
   /// Why a note can't be given a day, once 20,000 notes have one.
   static const _dayCap =
@@ -2875,6 +2954,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     }
     final folderId = _folderInFront;
     _keepTypingForMade();
+    _leavePinned();
     _changeTabs(_workspace.openNoteIds, () {
       final note = widget.notes.create(
         body: Note.blankBody,
@@ -3156,6 +3236,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       // A new note is the person's own, so it is listed where they can see
       // it being written.
       _sidebarTab = SidebarTab.mine;
+      _leavePinned();
       _setDrawingsOnly(drawing);
       // And it is written on the page, so a list open over the page goes.
       _listOverlaid = false;
@@ -4197,6 +4278,90 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 
   bool _limitHolds(Note note) => _noteLimit?.isLocked(note) ?? false;
 
+  /// The notice before a Pro trial ends, at the top of the notes list; null
+  /// in a build without accounts. See [TrialNotice].
+  TrialNotice? _trialNotice;
+
+  /// Whether the list on screen has the notice's place in it, as last built.
+  bool _trialNoticeSlotShown = false;
+
+  /// When a key was last pressed, for a computer's calm: its editor keeps
+  /// the focus all along, so a focused field says nothing about typing.
+  DateTime? _lastKeyAt;
+
+  bool _noteKey(KeyEvent event) {
+    _lastKeyAt = DateTime.now();
+    return false;
+  }
+
+  void _onTrialNotice() {
+    if (mounted) setState(() {});
+  }
+
+  /// Nothing in the way of the notice coming up: the app in front, nothing
+  /// recorded, none of the system's questions just now, nothing over the
+  /// page, no keyboard up, nothing being typed, and the list it sits in on
+  /// screen.
+  bool _calmForTrialNotice() {
+    if (!mounted || !_trialNoticeSlotShown) return false;
+    final listOnScreen = switch (_windowLayout) {
+      WindowLayout.phone => !_phonePageOpen,
+      _ => _listShown,
+    };
+    if (!listOnScreen) return false;
+    // Null before the platform has said, which a desktop may never do.
+    final life = WidgetsBinding.instance.lifecycleState;
+    if (life != null && life != AppLifecycleState.resumed) return false;
+    if (widget.recording?.isRecording ?? false) return false;
+    if (SystemQuestions.recent) return false;
+    if (ModalRoute.of(context)?.isCurrent == false || BackEntry.anyOpen) {
+      return false;
+    }
+    for (final view in WidgetsBinding.instance.platformDispatcher.views) {
+      if (view.viewInsets.bottom > 0) return false;
+    }
+    if (AppPlatform.isDesktop) {
+      final key = _lastKeyAt;
+      return key == null ||
+          DateTime.now().difference(key) >= const Duration(seconds: 5);
+    }
+    final focus = FocusManager.instance.primaryFocus?.context;
+    return focus == null ||
+        (focus.widget is! EditableText &&
+            focus.findAncestorWidgetOfExactType<EditableText>() == null);
+  }
+
+  /// The page that sells Pro, with what somebody came for first, and back.
+  void _seePro([ProFocus focus = ProFocus.notes]) {
+    final billing = widget.account?.billing;
+    if (billing == null) return;
+    unawaited(
+      showProSheet(
+        context,
+        billing: billing,
+        signIn: _signInForPro,
+        focus: focus,
+      ),
+    );
+  }
+
+  /// The trial notice in a list's place for it, and on a phone's Home the
+  /// update notice whenever the trial's isn't showing.
+  Widget? _listNotice({StoreUpdates? updates}) {
+    _trialNoticeSlotShown = true;
+    final notice = _trialNotice;
+    if (notice == null) {
+      return updates == null ? null : StoreUpdateRow(updates: updates);
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) => notice.look());
+    return ListenableBuilder(
+      listenable: notice,
+      builder: (context, _) => notice.showing == null && updates != null
+          ? StoreUpdateRow(updates: updates)
+          : TrialNoticeRow(notice: notice, onSeePro: _seePro),
+    );
+  }
+
   /// Says why the note limit stopped something, and goes where the answer
   /// points: the Pro sheet, or the account pane to sign in first.
   Future<void> _explainNoteLimit({required bool creating}) async {
@@ -4210,7 +4375,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       canBuy: billing?.canPurchase ?? false,
     );
     if (!mounted || !wantsPro || billing == null) return;
-    unawaited(showProSheet(context, billing: billing));
+    _seePro();
   }
 
   final DateTime _openedAt = DateTime.now();
@@ -4231,7 +4396,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     account.recoveryNudgeShown();
     Toast.show(
       context,
-      'Add a recovery key, so a forgotten passphrase never locks you out.',
+      'Save a recovery key, so a forgotten passphrase never locks you out.',
       action: 'Set up',
       onAction: () =>
           showKeyChangeDialog(context, account, KeyProofAction.recoveryKey),
@@ -4403,6 +4568,26 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// More rather than leaving it promising a key that does nothing.
   String? get _pinShortcut =>
       widget.shortcuts.hintFor(ShortcutAction.toggleAlwaysOnTop)?.keycapLabel;
+
+  /// Says so when the window starts staying on top of other apps by its keys
+  /// or an assistant, or any way but Settings and More, which otherwise
+  /// leave nothing but the rail's mark to show it.
+  void _onTopChanged() {
+    final on = widget.prefs.alwaysOnTop;
+    if (on == _onTopWas) return;
+    _onTopWas = on;
+    if (!on) return Toast.withdraw(_stopKeepingOnTop);
+    if (_onTopQuiet || _pinToggle == null || !mounted) return;
+    Toast.show(
+      context,
+      'This window now stays on top of other apps',
+      icon: KapyIcons.layersRounded,
+      action: 'Undo',
+      onAction: _stopKeepingOnTop,
+    );
+  }
+
+  void _stopKeepingOnTop() => widget.prefs.alwaysOnTop = false;
 
   /// Keep on top as More offers it on the note's page and a folder's.
   KapyMenuAction? get _onTopAction => _pinToggle == null
@@ -4751,7 +4936,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     },
     onManageAccounts: () => _manageKapyAccounts(_kapyAi!),
     onSignIn: _kapySignIn,
-    onUpgrade: _kapyUpgrade,
+    onUpgrade: _upgradeFor(ProFocus.recaps),
   );
 
   /// A tag or a folder changed, so a period's main topic may be another now.
@@ -4947,10 +5132,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       ? null
       : () => _showSettings(section: SettingsSection.account);
 
-  VoidCallback? get _kapyUpgrade => switch (widget.account?.billing) {
-    final billing? => () => unawaited(showProSheet(context, billing: billing)),
-    null => null,
-  };
+  VoidCallback? get _kapyUpgrade => _upgradeFor(ProFocus.kapyAi);
+
+  VoidCallback? _upgradeFor(ProFocus focus) =>
+      widget.account?.billing == null ? null : () => _seePro(focus);
 
   /// The page with Kapy AI's panel beside it or over it, while it is open.
   /// Over it, the panel steps aside for a note it opens, as a phone's sheet
@@ -5337,21 +5522,38 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     SharingStart? sharing,
   }) {
     if (_settingsOpen) return;
-    if (AppPlatform.isMobile) {
-      FocusManager.instance.primaryFocus?.unfocus();
-      setState(() => _settingsOpen = true);
-    }
     unawaited(_openSettings(section, notice, reveal, sharing, page));
   }
+
+  /// Settings › Account for the Pro sheet's sign-in, resolving once it is
+  /// closed: by the person, or by itself once they are signed in. Opens over
+  /// a settings already open beneath an Import, which is where that sheet
+  /// can be.
+  Future<void> _signInForPro() => _openSettings(
+    SettingsSection.account,
+    null,
+    null,
+    null,
+    null,
+    closesOnceSignedIn: true,
+  );
 
   Future<void> _openSettings(
     SettingsSection? section,
     String? notice,
     String? reveal,
     SharingStart? sharing,
-    String? page,
-  ) async {
+    String? page, {
+    bool closesOnceSignedIn = false,
+  }) async {
+    final nested = _settingsOpen;
+    if (AppPlatform.isMobile && !nested) {
+      FocusManager.instance.primaryFocus?.unfocus();
+      setState(() => _settingsOpen = true);
+    }
     var replayIntro = false;
+    final quiet = _onTopQuiet;
+    _onTopQuiet = true;
     try {
       await showSettings(
         context,
@@ -5383,9 +5585,13 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         onOpenNote: _select,
         onImportNotes: _importNotes,
         onReplayIntro: () => replayIntro = true,
+        closesOnceSignedIn: closesOnceSignedIn,
       );
     } finally {
-      if (mounted && _settingsOpen) setState(() => _settingsOpen = false);
+      _onTopQuiet = quiet;
+      if (!nested && mounted && _settingsOpen) {
+        setState(() => _settingsOpen = false);
+      }
     }
     if (replayIntro && mounted) _replayIntro();
   }
@@ -6126,13 +6332,18 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     // golden harness captures this boundary directly.
     return LayoutBuilder(
       builder: (context, constraints) {
-        final page = _withMeetingLines(
+        // Built again below wherever a list has the trial notice's place.
+        _trialNoticeSlotShown = false;
+        Widget page = _withMeetingLines(
           _withTags(switch (_windowLayout) {
             WindowLayout.phone => _buildPhone(context),
             WindowLayout.regular => _buildRegular(context),
             WindowLayout.desktop => _buildWide(context),
           }),
         );
+        if (widget.account?.billing != null) {
+          page = SyncPausedAction(onPressed: _seePro, child: page);
+        }
         // Over the open note, and wherever no closer place takes them, a
         // swipe and the mouse's Back and Forward walk the notes shown.
         final content = ImportDropTarget(
@@ -6296,6 +6507,13 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                           extent: PageToolbar.buttonExtent,
                           pageBar: true,
                         );
+                  // Pinned from View all, in Drawings and on a phone on its
+                  // side, is a list of its own under its own title; the pin's
+                  // Pinned keeps the list's title over its bar.
+                  final pinFilter = !phoneWindow(context);
+                  final pinnedPage =
+                      _showingPinnedOnly &&
+                      (space == LibrarySpace.drawings || !pinFilter);
                   Sidebar sidebar(double width) => Sidebar(
                     width: width,
                     textScaler: MediaQuery.textScalerOf(context),
@@ -6333,6 +6551,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                     onHide: (id) => unawaited(_hideNote(id)),
                     onUnhide: _unhideNote,
                     onTogglePin: _specialMode ? null : _togglePinnedNote,
+                    notice: _specialMode ? null : _listNotice(),
                     archiveMode: _archiveMode,
                     hiddenMode: _hiddenMode,
                     trashMode: _trashMode,
@@ -6431,17 +6650,14 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                     pinnedOnly: _showingPinnedOnly,
                     onPinnedOnlyChanged: (value) =>
                         setState(() => _pinnedOnly = value),
-                    pinnedShown: widget.prefs.pinnedShown,
-                    onPinnedShownChanged: phoneWindow(context)
-                        ? null
-                        : (shown) => widget.prefs.pinnedShown = shown,
+                    pinFilter: pinFilter,
                     pinnedListed: _pinnedListed,
                     windowBar: SidebarWindowBar(
-                      title: _showingPinnedOnly ? 'Pinned' : _listTitle,
-                      count: _showingPinnedOnly
+                      title: pinnedPage ? 'Pinned' : _listTitle,
+                      count: pinnedPage
                           ? _visibleNotes.length
                           : _matchingCount(phone: false),
-                      onBack: _showingPinnedOnly
+                      onBack: pinnedPage
                           ? () => setState(() => _pinnedOnly = false)
                           : null,
                       noun: createNoun,
@@ -6482,6 +6698,13 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                         billing: widget.account?.billing,
                         syncStatus: widget.account?.syncStatus,
                         signedOut: _signedOutWords,
+                        onStopKeepingOnTop:
+                            _pinToggle != null && widget.prefs.alwaysOnTop
+                            ? _stopKeepingOnTop
+                            : null,
+                        onTopShortcut: widget.shortcuts.hintFor(
+                          ShortcutAction.toggleAlwaysOnTop,
+                        ),
                       ),
                       railWidth:
                           SpacesRail.width + MediaQuery.paddingOf(context).left,
@@ -6714,6 +6937,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                                                       onShowList: _toggleList,
                                                       showListShortcut:
                                                           _sidebarShortcut,
+                                                      listNoticeWaiting:
+                                                          _trialNotice
+                                                              ?.waiting ??
+                                                          false,
                                                       create: create,
                                                       unloadedPictures:
                                                           unloaded.length,
@@ -7206,7 +7433,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       case 'split':
         _splitEditor();
       case 'on-top':
+        _onTopQuiet = true;
         _pinToggle?.call();
+        _onTopQuiet = false;
       case 'show-calendar':
         _calendarMemory.togglePanel();
       case 'kapy-ai':
@@ -7445,6 +7674,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         child: TasksScreen(
           onShowInCalendar: _calendars == null ? null : _openCalendarAt,
           key: _tasksPage,
+          prefs: widget.prefs,
           controller: tasks,
           filter: filter,
           addFocus: _taskAddFocus,
@@ -8435,6 +8665,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             onShowInCalendar: _calendars == null ? null : _openCalendarAt,
             key: _tasksPage,
             phone: true,
+            prefs: widget.prefs,
             scrollController: _tasksScroll,
             controller: tasks,
             filter: _taskFilter,
@@ -8534,17 +8765,15 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       : null;
 
   /// [notes] as a list by day shows them, and so as the count over it
-  /// counts them: a note for a later day stays off until its day, though a
-  /// pinned one stays with Pinned. Archived and Hidden Notes list them all.
+  /// counts them: a note for a later day stays off until its day, though on
+  /// a phone a pinned one stays with Pinned. Archived and Hidden Notes list
+  /// them all.
   List<Note> _listedByDay(List<Note> notes) {
     if (_specialMode || widget.days == null) return notes;
     final today = dayShown(widget.notes.now(), widget.prefs.displayTime);
-    final pinned = widget.notes.pinnedNoteIds;
     return [
       for (final note in notes)
-        if (pinned.contains(note.id) ||
-            !waitsForLaterDay(_ownDayOf(note), today))
-          note,
+        if (_apart(note) || !waitsForLaterDay(_ownDayOf(note), today)) note,
     ];
   }
 
@@ -8763,13 +8992,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
               child: _phoneFolderTiles(rows: regular),
             )
           : null,
-      notice:
-          widget.storeUpdates != null &&
-              _phoneHome &&
-              !page &&
-              !tree &&
-              !pinnedPage
-          ? StoreUpdateRow(updates: widget.storeUpdates!)
+      notice: _phoneHome && !page && !tree && !pinnedPage
+          ? _listNotice(updates: widget.storeUpdates)
           : null,
       folderBelow: tree && regular
           ? (
@@ -9184,31 +9408,38 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         return started != 0 ? started : a.id.compareTo(b.id);
       });
 
+  /// Whether the list keeps pinned notes apart from their days: a phone's,
+  /// either way up, under its Pinned cards, and Drawings under its Pinned. A
+  /// desktop's notes list, and a tablet's, has each in its day.
+  bool get _pinnedApart => _onPhone || _drawingsOnly;
+
+  /// Whether [note] is pinned and so, on a phone, under Pinned rather than
+  /// its day.
+  bool _apart(Note note) =>
+      _pinnedApart && widget.notes.pinnedNoteIds.contains(note.id);
+
   /// The notes the list shows under their days, which the week's dots count
-  /// and a day's pick opens: a pinned note sits under Pinned instead.
-  List<Note> get _listedOnDays {
-    final pinned = widget.notes.pinnedNoteIds;
-    return [
-      for (final note in _filtered(widget.notes.search(''), anyTime: true))
-        if (!pinned.contains(note.id)) note,
-    ];
-  }
+  /// and a day's pick opens: on a phone a pinned note sits under Pinned
+  /// instead.
+  List<Note> get _listedOnDays => [
+    for (final note in _filtered(widget.notes.search(''), anyTime: true))
+      if (!_apart(note)) note,
+  ];
 
   /// The notes the list shows under [day], earliest started first.
   List<Note> _listedOn(DateTime day) => [
     for (final note in _notesOn(day))
-      if (!widget.notes.pinnedNoteIds.contains(note.id)) note,
+      if (!_apart(note)) note,
   ];
 
   /// Where the list shows [note] when that isn't under the day on screen,
-  /// as its tab names it beside its title: "Pinned" for a pinned note, which
-  /// the list keeps under Pinned, or the day it sits on ("Fri 4"). Null for
-  /// one of the day's own notes, and for a tab pinned to every day.
+  /// as its tab names it beside its title: on a phone "Pinned" for a pinned
+  /// note, which the list keeps under Pinned, or the day it sits on ("Fri
+  /// 4"). Null for one of the day's own notes, and for a tab pinned to every
+  /// day.
   String? _listedUnder(Note note, {required bool pinned}) {
     if (pinned || !_noteDays) return null;
-    if (widget.notes.pinnedNoteIds.contains(note.id)) {
-      return NoteTab.pinnedPlace;
-    }
+    if (_apart(note)) return NoteTab.pinnedPlace;
     final day = _dayOfNote(note);
     return day == _shownDate
         ? null
@@ -9323,6 +9554,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                           ? null
                           : _openCalendarAt,
                       phone: true,
+                      prefs: widget.prefs,
                       sheet: true,
                       scrollController: scroll,
                       controller: tasks,
@@ -9407,6 +9639,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           fileAcquirer: () => _acquireFiles(note.id),
           videoAttachmentMaxBytes: () => _videoAttachmentMaxBytes(note),
           videoShrinks: _videoShrinks,
+          onSeePro: widget.account?.billing == null ? null : _seePro,
           onImagePrepared: (staged, prepared) =>
               _publishPreparedImage(note.id, staged, prepared),
           noteId: note.id,
@@ -9528,6 +9761,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           fileAcquirer: () => _acquireFiles(note.id),
           videoAttachmentMaxBytes: () => _videoAttachmentMaxBytes(note),
           videoShrinks: _videoShrinks,
+          onSeePro: widget.account?.billing == null ? null : _seePro,
           onImagePrepared: (staged, prepared) =>
               _publishPreparedImage(note.id, staged, prepared),
           engine: widget.engines.engine,
@@ -10243,3 +10477,6 @@ class _HomeKapyHost implements KapyHost {
     ];
   }
 }
+
+/// A note made to record into, and the tab in front it was made from.
+typedef _MadeToRecordInto = ({String noteId, String? tabId});

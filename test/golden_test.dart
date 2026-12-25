@@ -147,6 +147,10 @@ Future<void> pumpForGolden(
   bool sidebarVisible = true,
   bool withPinnedNote = false,
 
+  /// The window kept on top of other apps from before it opened, as a
+  /// restart leaves it: the rail's mark with no toast.
+  bool keptOnTop = false,
+
   /// Drawings in the store, the newest pinned, for the Drawings space.
   bool withDrawings = false,
 
@@ -155,6 +159,10 @@ Future<void> pumpForGolden(
 
   /// Notes written earlier in the week, for the page's days and their dots.
   bool withWeek = false,
+
+  /// Eleven notes over five days, six of them pinned, for the notes list's
+  /// Pinned and All notes.
+  bool withPins = false,
 
   /// A tagged note last edited yesterday, for a phone's list of days.
   bool withYesterday = false,
@@ -214,6 +222,7 @@ Future<void> pumpForGolden(
   // installed; the welcome goldens below ask for that moment by name.
   if (!firstRun) store.data[Onboarding.storeKey] = Onboarding.welcomeRevision;
   if (!onboarding) store.data[Onboarding.setupKey] = true;
+  if (keptOnTop) store.data['alwaysOnTop.v1'] = true;
   store.data['rates.v1'] = RateSnapshot(
     base: 'USD',
     date: '01 Sep 2026',
@@ -353,6 +362,71 @@ Future<void> pumpForGolden(
         'Pricing ideas\n1,799 INR',
         DateTime(2026, 8, 29, 16, 20),
       ),
+    ];
+  }
+  if (withPins) {
+    Map<String, Object?> note(String id, String body, DateTime edited) => {
+      'id': id,
+      'body': body,
+      'createdAt': edited.millisecondsSinceEpoch,
+      'updatedAt': edited.millisecondsSinceEpoch,
+    };
+    store.data['notes.v1'] = [
+      note(
+        'launch',
+        'Launch checklist\nStore copy, press kit',
+        DateTime(2026, 9, 1, 14, 20),
+      ),
+      note(
+        'standup',
+        'Standup notes\nShip the week',
+        DateTime(2026, 9, 1, 10, 5),
+      ),
+      note(
+        'groceries',
+        'Groceries\nMilk, eggs, coffee',
+        DateTime(2026, 9, 1, 8, 40),
+      ),
+      note(
+        'goals',
+        'Goals for September\nShip the redesign',
+        DateTime(2026, 8, 31, 21, 15),
+      ),
+      note(
+        'gym',
+        'Gym plan\nLegs, then a long walk',
+        DateTime(2026, 8, 31, 19, 30),
+      ),
+      note(
+        'books',
+        'Reading list\nPiranesi, The Overstory',
+        DateTime(2026, 8, 31, 9, 10),
+      ),
+      note(
+        'trip',
+        'Trip to Goa\nBook the ferry',
+        DateTime(2026, 8, 28, 18, 40),
+      ),
+      note('rent', 'Flat costs\nRent and upkeep', DateTime(2026, 8, 28, 11, 0)),
+      note('ideas', 'Ideas\nA quieter dock', DateTime(2026, 8, 25, 16, 20)),
+      note(
+        'wifi',
+        'Home Wi-Fi\nThe router is in the hall',
+        DateTime(2026, 8, 25, 9, 30),
+      ),
+      note(
+        'pricing',
+        'Pricing ideas\n1,799 INR a year',
+        DateTime(2026, 8, 12, 16, 20),
+      ),
+    ];
+    store.data['pinnedNoteIds.v1'] = [
+      'launch',
+      'goals',
+      'books',
+      'trip',
+      'wifi',
+      'pricing',
     ];
   }
   if (withYesterday) {
@@ -583,7 +657,9 @@ Future<Account> _signIn(
   await tester.runAsync(() async {
     await account.restore();
     await account.signIn(email: sam.email, password: 'x');
-    await account.createPassphrase('a good passphrase');
+    account.firstRecoveryKeySaved(
+      (await account.createPassphrase('a good passphrase'))!,
+    );
     await account.billing!.refresh();
     await account.sharing!.refresh();
   });
@@ -1001,11 +1077,9 @@ void main() {
       tester,
       size: const Size(760, 520),
       brightness: Brightness.dark,
+      keptOnTop: true,
     );
-    // Keep on top has no button in the bar, so More is where it says the
-    // window is floating: by offering to stop.
-    goldenPrefs.toggleAlwaysOnTop();
-    await tester.pumpAndSettle();
+    // The rail marks the window floating, and More offers to stop.
     await tester.tap(find.byKey(const ValueKey('page-more')));
     await tester.pumpAndSettle();
     await expectLater(
@@ -1015,6 +1089,24 @@ void main() {
   });
 
   for (final brightness in Brightness.values) {
+    testWidgets('desktop ${brightness.name} kept on top by its keys', (
+      tester,
+    ) async {
+      await pumpForGolden(
+        tester,
+        size: const Size(760, 520),
+        brightness: brightness,
+      );
+      // As its keys or an assistant turn it on: the toast with Undo, and
+      // the mark over the rail's foot.
+      goldenPrefs.toggleAlwaysOnTop();
+      await tester.pumpAndSettle();
+      await expectLater(
+        find.byType(KapyNotesApp),
+        matchesGoldenFile('goldens/desktop_${brightness.name}_kept_on_top.png'),
+      );
+    });
+
     testWidgets('desktop ${brightness.name} note menu with Export', (
       tester,
     ) async {
@@ -1176,51 +1268,41 @@ void main() {
     });
   }
 
-  testWidgets('desktop dark pinned note section', (tester) async {
-    await pumpForGolden(
-      tester,
-      size: const Size(760, 520),
-      brightness: Brightness.dark,
-      withPinnedNote: true,
-    );
-    goldenPrefs.pinnedShown = true;
-    await tester.pumpAndSettle();
-    await expectLater(
-      find.byType(KapyNotesApp),
-      matchesGoldenFile('goldens/desktop_dark_note_pinned.png'),
-    );
-  });
-
-  // Pinned is put away until the pin beside the filter opens it, with how
-  // many notes are pinned on the pin.
+  // All notes, every note in its day and each pinned one with its pin, and
+  // the pin beside the filter with how many are pinned; then the pin on,
+  // the list only the pinned notes under Pinned, its count and All notes.
   for (final brightness in Brightness.values) {
-    for (final shown in [false, true]) {
-      testWidgets(
-        'desktop ${brightness.name} pinned ${shown ? 'shown' : 'put away'}',
-        (tester) async {
-          await pumpForGolden(
-            tester,
-            size: const Size(760, 520),
-            brightness: brightness,
-            withPinnedNote: true,
-          );
-          if (shown) {
-            await tester.tap(find.byKey(const ValueKey('notes-pinned-toggle')));
-            await tester.pumpAndSettle();
-          }
-          await expectLater(
-            find.byType(KapyNotesApp),
-            matchesGoldenFile(
-              'goldens/desktop_${brightness.name}_pinned_'
-              '${shown ? 'shown' : 'put_away'}.png',
-            ),
-          );
-        },
-      );
+    for (final pinned in [false, true]) {
+      final name = pinned ? 'pinned only' : 'all notes';
+      testWidgets('desktop ${brightness.name} notes list, $name', (
+        tester,
+      ) async {
+        await pumpForGolden(
+          tester,
+          size: const Size(1100, 720),
+          brightness: brightness,
+          withNote: false,
+          withPins: true,
+        );
+        await tester.tap(find.text('Standup notes').first);
+        await tester.pumpAndSettle();
+        if (pinned) {
+          await tester.tap(find.byKey(const ValueKey('notes-pinned-toggle')));
+          await tester.pumpAndSettle();
+        }
+        await expectLater(
+          find.byType(KapyNotesApp),
+          matchesGoldenFile(
+            'goldens/desktop_${brightness.name}_notes_'
+            '${pinned ? 'pinned_only' : 'all_notes'}.png',
+          ),
+        );
+      });
     }
   }
 
-  // The row open, and a tag that none of the pinned notes has.
+  // Pinned with a tag that none of the pinned notes has: the list says
+  // nothing matches, under Pinned and All notes.
   for (final brightness in Brightness.values) {
     testWidgets('desktop ${brightness.name} pinned none here', (tester) async {
       await pumpForGolden(
@@ -1246,10 +1328,8 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pumpAndSettle();
-      expect(
-        find.byKey(const ValueKey('sidebar-pinned-empty')),
-        findsOneWidget,
-      );
+      expect(find.byKey(const ValueKey('notes-pinned-bar')), findsOneWidget);
+      expect(find.text('No matching pinned notes'), findsOneWidget);
       await expectLater(
         find.byType(KapyNotesApp),
         matchesGoldenFile('goldens/desktop_${brightness.name}_pinned_none.png'),
@@ -2249,35 +2329,6 @@ void main() {
     await expectLater(
       find.byType(KapyNotesApp),
       matchesGoldenFile('goldens/desktop_dark_when.png'),
-    );
-  });
-
-  testWidgets('desktop dark pinned cards', (tester) async {
-    await pumpForGolden(
-      tester,
-      size: const Size(760, 520),
-      brightness: Brightness.dark,
-      withNote: false,
-    );
-    for (final (index, body) in [
-      'Groceries\nMilk, eggs',
-      'land\n₹75,60,000',
-      'car issues\n₹18,400',
-      'Ideas\nA quieter dock',
-      'Goals - Oct 2026\nShip the redesign',
-      'Todos\nRenew domain, gym',
-      'Reading list\nThree books',
-      'SnowSEO Issues backlog\n☑ Crawl\n☐ Fix titles\n☐ Sitemap',
-    ].indexed) {
-      final note = goldenNotes.create(body: body);
-      if (index > 2) goldenNotes.togglePinned(note.id);
-    }
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Groceries').first);
-    await tester.pumpAndSettle();
-    await expectLater(
-      find.byType(KapyNotesApp),
-      matchesGoldenFile('goldens/desktop_dark_pinned_cards.png'),
     );
   });
 

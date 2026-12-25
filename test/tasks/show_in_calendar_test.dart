@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/region_time.dart';
 import 'package:kapy_notes/core/theme.dart';
+import 'package:kapy_notes/data/layout_prefs.dart';
 import 'package:kapy_notes/data/local_store.dart';
 import 'package:kapy_notes/data/notes_store.dart';
 import 'package:kapy_notes/data/task_board.dart';
@@ -33,6 +34,7 @@ class _MemoryStore extends LocalStore {
 /// Show in Calendar › in a task's Details in Tasks (V08, P04): under a
 /// task's time, opening its day.
 void main() {
+  late LayoutPrefs prefs;
   setUpAll(loadTestFonts);
 
   late TasksController tasks;
@@ -43,6 +45,7 @@ void main() {
     var clock = DateTime(2026, 11, 17, 9);
     DateTime tick() => clock = clock.add(const Duration(milliseconds: 1));
     final store = _MemoryStore();
+    prefs = LayoutPrefs(store)..load();
     final notes = NotesStore(store);
     final library = TaskLibrary(
       notes: notes,
@@ -92,6 +95,7 @@ void main() {
         theme: KapyTheme.dark(),
         home: Scaffold(
           body: TasksScreen(
+            prefs: prefs,
             controller: tasks,
             filter: const TaskFilter.all(),
             addFocus: focus,

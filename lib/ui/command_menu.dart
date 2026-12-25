@@ -829,7 +829,7 @@ class _CommandMenuState extends State<CommandMenu> {
       ],
     ];
     final all = _scope == _Scope.all;
-    final make = widget.phone;
+    final make = widget.phone || _scope == _Scope.drawings;
     final anything =
         (all && actions.isNotEmpty) ||
         (all && settingsLines.isNotEmpty) ||
@@ -909,10 +909,11 @@ class _CommandMenuState extends State<CommandMenu> {
           choice: NewNoteChoice(text),
         ),
       if (make && _scope == _Scope.drawings)
-        const _Line.row(
+        _Line.row(
           icon: KapyIcons.penRounded,
           title: 'New drawing',
-          choice: NewDrawingChoice(),
+          keycap: _keycap(ShortcutAction.newDrawing),
+          choice: const NewDrawingChoice(),
         ),
       if (_asks)
         _Line.row(

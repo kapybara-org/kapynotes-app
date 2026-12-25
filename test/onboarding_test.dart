@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter_test/flutter_test.dart';
@@ -10,6 +12,7 @@ import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/data/layout_prefs.dart';
 import 'package:kapy_notes/data/note.dart';
 import 'package:kapy_notes/data/notes_store.dart';
+import 'package:kapy_notes/billing/plan_terms.dart';
 import 'package:kapy_notes/data/onboarding.dart';
 import 'package:kapy_notes/data/rates.dart';
 import 'package:kapy_notes/data/shortcut_prefs.dart';
@@ -30,6 +33,7 @@ import 'app_test.dart' show DeferredMemoryStore, MemoryStore, openSettings;
 import 'billing/billing_fakes.dart';
 import 'fake_kapy_ai.dart';
 import 'support/onboarding_account.dart';
+import 'sync/fake_server.dart' show FakeServer;
 import 'test_fonts.dart';
 
 const _iPhone = Size(390, 844);
@@ -296,9 +300,9 @@ void main() {
 
         await _tap(tester, signIn);
         expect(find.text('Your notes, everywhere'), findsOneWidget);
-        expect(find.byKey(const ValueKey('onboarding-email')), findsOneWidget);
+        expect(find.byKey(const ValueKey('sign-in-email')), findsOneWidget);
         expect(find.text('Continue without an account'), findsNothing);
-        await _tap(tester, find.byKey(const ValueKey('onboarding-back')));
+        await _tap(tester, find.byKey(const ValueKey('link-back')));
         expect(find.text('Get started'), findsOneWidget);
         await _tap(tester, _primary);
         expect(find.text('Make it yours'), findsOneWidget);
@@ -479,28 +483,33 @@ void main() {
       expect(_dots(tester), 5, reason: 'Get started goes on without one');
       await _tap(tester, find.byKey(const ValueKey('onboarding-sign-in')));
       expect(find.text('Your notes, everywhere'), findsOneWidget);
-      expect(_dots(tester), 6);
       // Email and password first, filled by the password manager, with the
       // one-time code as the other way.
       final email = tester.widget<TextField>(
-        find.byKey(const ValueKey('onboarding-email')),
+        find.descendant(
+          of: find.byKey(const ValueKey('sign-in-email')),
+          matching: find.byType(TextField),
+        ),
       );
       final password = tester.widget<TextField>(
-        find.byKey(const ValueKey('onboarding-password')),
+        find.descendant(
+          of: find.byKey(const ValueKey('sign-in-password')),
+          matching: find.byType(TextField),
+        ),
       );
       expect(email.autofillHints, [
         AutofillHints.email,
         AutofillHints.username,
       ]);
       expect(password.autofillHints, [AutofillHints.password]);
-      const byCode = 'New here, or no password? Email me a code';
+      const byCode = 'Use a one-time code instead';
       expect(find.text(byCode), findsOneWidget);
       await _tap(tester, find.text(byCode));
       expect(find.text('Email me a code'), findsOneWidget);
-      expect(find.byKey(const ValueKey('onboarding-password')), findsNothing);
+      expect(find.byKey(const ValueKey('sign-in-password')), findsNothing);
       await _tap(tester, find.text('Sign in with your password'));
 
-      await _tap(tester, find.byKey(const ValueKey('onboarding-back')));
+      await _tap(tester, find.byKey(const ValueKey('link-back')));
       await _tap(tester, _primary);
       await _tap(tester, _primary);
       await _tap(tester, find.byKey(const ValueKey('onboarding-not-now')));
@@ -524,11 +533,37 @@ void main() {
         findsOneWidget,
         reason: 'buying on the web needs an account first',
       );
-      await _tap(tester, find.byKey(const ValueKey('onboarding-back')));
+      await _tap(tester, find.byKey(const ValueKey('link-back')));
       expect(find.text('Write without limits'), findsOneWidget);
 
       await _tap(tester, notNow);
       expect(find.text('You’re all set'), findsOneWidget);
+    });
+
+    testWidgets('a desktop says Pro’s web price when the server has said it', (
+      tester,
+    ) async {
+      final store = MemoryStore();
+      store.data['plans.v1'] = {
+        'enforced': true,
+        'checkedAt': DateTime.now().millisecondsSinceEpoch,
+        'trialDays': 14,
+        'freeNoteLimit': 20,
+        'proWebPrice': {'amount': 2400, 'currency': 'USD'},
+      };
+      final terms = PlanTerms(store: store, api: _NoTerms())..loadCache();
+      addTearDown(terms.dispose);
+      await _launch(
+        tester,
+        store,
+        account: (notes) => signedOutAccount(store, notes, terms: terms),
+      );
+      await _tap(tester, _primary);
+      await _tap(tester, _primary);
+      await _tap(tester, find.byKey(const ValueKey('onboarding-not-now')));
+      expect(find.text('Write without limits'), findsOneWidget);
+      expect(find.text(r'US$24 once'), findsOneWidget);
+      expect(find.text('Price shown at checkout'), findsNothing);
     });
 
     testWidgets('a phone shows the store’s own price, and Restore', (
@@ -594,15 +629,26 @@ void main() {
       );
     });
 
-    testWidgets('signing in to an account that exists cuts it short', (
-      tester,
-    ) async {
+    testWidgets('signing in to an account that exists goes straight to '
+        'unlocking, and Later cuts the steps short without saying the notes '
+        'are coming', (tester) async {
+      final server = FakeServer();
+      await tester.runAsync(() async {
+        final elsewhere = MemoryStore();
+        final notes = NotesStore(elsewhere);
+        final other = signedOutAccount(elsewhere, notes, server: server);
+        await notes.load();
+        await other.restore();
+        await other.signIn(email: 'someone@example.com', password: 'x');
+        await other.createPassphrase('a good passphrase');
+      });
       final store = MemoryStore();
       late Account account;
       await _launch(
         tester,
         store,
-        account: (notes) => account = _signedOut(store)(notes),
+        account: (notes) =>
+            account = signedOutAccount(store, notes, server: server),
         kapyAi: FakeKapyAi(),
       );
       await _tap(tester, find.byKey(const ValueKey('onboarding-sign-in')));
@@ -611,12 +657,129 @@ void main() {
         () => account.signIn(email: 'someone@example.com', password: 'x'),
       );
       await tester.pumpAndSettle();
-      expect(account.state, isNot(AccountState.needsProfile));
+      expect(account.state, AccountState.locked);
+      // Unlocking, as Settings asks for it, comes straight after.
+      expect(find.text('Your notes, everywhere'), findsNothing);
+      expect(find.byKey(const ValueKey('link-back')), findsNothing);
+      // Closing the account waits in Settings, not the step after signing in.
+      expect(find.byKey(const ValueKey('unlock-sign-out')), findsOneWidget);
+      expect(find.byKey(const ValueKey('delete-account')), findsNothing);
+      await _tap(tester, find.byKey(const ValueKey('sign-in-later')));
       expect(find.text('Make it yours'), findsOneWidget);
-      expect(_dots(tester), 5, reason: 'Import and Kapy AI drop out');
+      expect(
+        _dots(tester),
+        4,
+        reason: 'Import and Kapy AI drop out, and signing in is no step',
+      );
       await _tap(tester, _primary);
       expect(find.text('Write without limits'), findsOneWidget);
-    });
+      await _onward(tester);
+      expect(find.text('Welcome back'), findsOneWidget);
+      expect(
+        find.textContaining('stay locked on this', findRichText: true),
+        findsOneWidget,
+      );
+      expect(find.textContaining('on their way'), findsNothing);
+    }, timeout: const Timeout(Duration(minutes: 2)));
+
+    testWidgets('signing out of the unlock straight after signing in offers '
+        'the ways in again, under Back', (tester) async {
+      final server = FakeServer();
+      await tester.runAsync(() async {
+        final elsewhere = MemoryStore();
+        final notes = NotesStore(elsewhere);
+        final other = signedOutAccount(elsewhere, notes, server: server);
+        await notes.load();
+        await other.restore();
+        await other.signIn(email: 'someone@example.com', password: 'x');
+        await other.createPassphrase('a good passphrase');
+      });
+      final store = MemoryStore();
+      late Account account;
+      await _launch(
+        tester,
+        store,
+        account: (notes) =>
+            account = signedOutAccount(store, notes, server: server),
+        kapyAi: FakeKapyAi(),
+      );
+      await _tap(tester, find.byKey(const ValueKey('onboarding-sign-in')));
+      await tester.runAsync(
+        () => account.signIn(email: 'someone@example.com', password: 'x'),
+      );
+      await tester.pumpAndSettle();
+      expect(account.state, AccountState.locked);
+      await tester.tap(find.byKey(const ValueKey('unlock-sign-out')));
+      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+      await tester.pumpAndSettle();
+      expect(account.state, AccountState.signedOut);
+      expect(find.text('Your notes, everywhere'), findsOneWidget);
+      expect(find.byKey(const ValueKey('link-back')), findsOneWidget);
+      expect(find.byKey(const ValueKey('sign-in-later')), findsNothing);
+    }, timeout: const Timeout(Duration(minutes: 2)));
+
+    testWidgets('Pro pressed while signed out comes back to Pro once signed '
+        'in, and Back from signing in forgets it', (tester) async {
+      final store = MemoryStore();
+      late Account account;
+      await _launch(
+        tester,
+        store,
+        account: (notes) => account = signedOutAccount(store, notes),
+      );
+      for (
+        var i = 0;
+        i < 6 && find.text('Write without limits').evaluate().isEmpty;
+        i++
+      ) {
+        await _onward(tester);
+      }
+      expect(find.text('Write without limits'), findsOneWidget);
+      final buy = find.byKey(const ValueKey('onboarding-buy'));
+
+      // Back from the sign-in it led to, then signing in from the first step,
+      // goes on from there rather than jumping to Pro.
+      await _tap(tester, buy);
+      expect(find.text('Your notes, everywhere'), findsOneWidget);
+      await _tap(tester, find.byKey(const ValueKey('link-back')));
+      expect(find.text('Write without limits'), findsOneWidget);
+      for (
+        var i = 0;
+        i < 6 &&
+            find.byKey(const ValueKey('onboarding-sign-in')).evaluate().isEmpty;
+        i++
+      ) {
+        await _tap(tester, find.byKey(const ValueKey('onboarding-back')));
+      }
+      await _tap(tester, find.byKey(const ValueKey('onboarding-sign-in')));
+      await tester.runAsync(
+        () => account.signIn(email: 'someone@example.com', password: 'x'),
+      );
+      await tester.pumpAndSettle();
+      await _tap(tester, find.byKey(const ValueKey('sign-in-later')));
+      expect(find.text('Write without limits'), findsNothing);
+      expect(find.text('Make it yours'), findsOneWidget);
+
+      // Signing in from Pro's own press comes straight back to Pro.
+      await tester.runAsync(account.signOut);
+      await tester.pumpAndSettle();
+      for (
+        var i = 0;
+        i < 6 && find.text('Write without limits').evaluate().isEmpty;
+        i++
+      ) {
+        await _onward(tester);
+      }
+      expect(find.text('Write without limits'), findsOneWidget);
+      await _tap(tester, buy);
+      expect(find.text('Your notes, everywhere'), findsOneWidget);
+      await tester.runAsync(
+        () => account.signIn(email: 'someone@example.com', password: 'x'),
+      );
+      await tester.pumpAndSettle();
+      await _tap(tester, find.byKey(const ValueKey('sign-in-later')));
+      expect(find.text('Write without limits'), findsOneWidget);
+    }, timeout: const Timeout(Duration(minutes: 2)));
   });
 
   group('motion', () {
@@ -805,6 +968,124 @@ void main() {
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
       expectStillOnImport(tester);
+    });
+
+    testWidgets(
+      'Import’s Pro page signs in through the steps’ own Sign in, and back',
+      (tester) async {
+        tester.view.physicalSize = const Size(1200, 800);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        final store = MemoryStore();
+        final notes = NotesStore(store);
+        await notes.load();
+        Future<void> Function()? signIn;
+        var opened = 0;
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: KapyTheme.dark(),
+            home: OnboardingFlow(
+              prefs: LayoutPrefs(store),
+              account: signedOutAccount(store, notes),
+              onFinish: () {},
+              onImport: (context) async {
+                opened++;
+                signIn = OnboardingFlow.signInFrom(context);
+                await showDialog<void>(
+                  context: context,
+                  builder: (_) => const Text('Importing'),
+                );
+                return false;
+              },
+            ),
+          ),
+        );
+        await _tap(tester, _primary);
+        await _tap(tester, _primary);
+        await _tap(tester, find.text('Choose an app…'));
+        expect(find.text('Importing'), findsOneWidget);
+        expect(signIn, isNotNull);
+
+        var done = false;
+        unawaited(signIn!().then((_) => done = true));
+        await tester.pumpAndSettle();
+        expect(find.text('Importing'), findsNothing, reason: 'Import closes');
+        expect(find.text('Your notes, everywhere'), findsOneWidget);
+        expect(done, isFalse);
+
+        // Leaving Sign in instead lands back on Import, as it was.
+        await _tap(tester, find.byKey(const ValueKey('link-back')));
+        expect(done, isTrue);
+        expect(find.text('Bring your notes'), findsOneWidget);
+        expect(opened, 1, reason: 'still signed out, so nothing reopens');
+      },
+    );
+
+    testWidgets(
+      'signed in from Import’s Pro page, Import opens again over the steps',
+      (tester) async {
+        tester.view.physicalSize = const Size(1200, 800);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        final store = MemoryStore();
+        final notes = NotesStore(store);
+        await notes.load();
+        final account = signedOutAccount(store, notes);
+        await tester.runAsync(account.restore);
+        Future<void> Function()? signIn;
+        var opened = 0;
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: KapyTheme.dark(),
+            home: OnboardingFlow(
+              prefs: LayoutPrefs(store),
+              account: account,
+              onFinish: () {},
+              onImport: (context) async {
+                opened++;
+                signIn = OnboardingFlow.signInFrom(context);
+                await showDialog<void>(
+                  context: context,
+                  builder: (_) => const Text('Importing'),
+                );
+                return false;
+              },
+            ),
+          ),
+        );
+        await _tap(tester, _primary);
+        await _tap(tester, _primary);
+        await _tap(tester, find.text('Choose an app…'));
+        var done = false;
+        unawaited(signIn!().then((_) => done = true));
+        await tester.pumpAndSettle();
+        expect(find.text('Your notes, everywhere'), findsOneWidget);
+
+        await tester.runAsync(
+          () => account.signIn(email: 'someone@example.com', password: 'x'),
+        );
+        await tester.pumpAndSettle();
+        await _tap(tester, find.byKey(const ValueKey('sign-in-later')));
+        expect(done, isTrue);
+        expect(opened, 2, reason: 'signed in now, so Import opens again');
+        expect(find.text('Importing'), findsOneWidget);
+      },
+      timeout: const Timeout(Duration(minutes: 2)),
+    );
+
+    testWidgets('outside the steps there is no steps’ Sign in', (tester) async {
+      late BuildContext context;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Builder(
+            builder: (value) {
+              context = value;
+              return const SizedBox();
+            },
+          ),
+        ),
+      );
+      expect(OnboardingFlow.signInFrom(context), isNull);
     });
 
     testWidgets('only Done on Import moves on to the next step', (
@@ -1042,4 +1323,9 @@ void main() {
       }
     }
   });
+}
+
+class _NoTerms implements PlanTermsApi {
+  @override
+  Future<PlanTermsAnswer> fetch() => Completer<PlanTermsAnswer>().future;
 }

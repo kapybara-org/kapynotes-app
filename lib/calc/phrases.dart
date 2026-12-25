@@ -373,6 +373,14 @@ class Phrases {
     r'(?<![\p{L}\p{M}\p{N}.])(rs)(\.?\s*)(?=\d)',
   );
 
+  static bool _writesRupees(Match m) =>
+      m.group(1) != 'RS' || m.group(2)!.isNotEmpty;
+
+  /// Whether [line] writes the rupee sign in letters before an amount, as
+  /// 'Rs20' and 'Rs. 20' do.
+  static bool writesRupees(String line) =>
+      _rupeeSign.allMatches(line).any(_writesRupees);
+
   static final RegExp _minorAlone = _spokenPattern(
     '$_number\\s*(euro\\s+cents?|${_alternatives(_minors.keys)})$_end',
   );
@@ -421,7 +429,7 @@ class Phrases {
     );
     written = written.replaceAllMapped(
       _rupeeSign,
-      (m) => m.group(1) == 'RS' && m.group(2)!.isEmpty ? m.group(0)! : '₹',
+      (m) => _writesRupees(m) ? '₹' : m.group(0)!,
     );
     written = written.replaceAllMapped(
       _scaled,

@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'platform.dart';
 import '../ui/compact_icon_button.dart';
 import '../ui/floating_surface.dart';
+import '../ui/store_rating_scope.dart';
 import 'theme.dart';
 
 /// A small, transient confirmation that floats above the app.
@@ -147,6 +148,8 @@ class Toast {
     bool long = false,
   }) {
     if (!overlay.mounted) return;
+    // After an error, the store's rating request waits a day.
+    if (isError) StoreRatingScope.maybeOf(overlay.context)?.holdBack();
     _showOn(
       overlay,
       message,
@@ -263,6 +266,7 @@ class Toast {
     required KapyIconData? icon,
     required bool isError,
     required bool long,
+    (String, VoidCallback)? action,
   }) {
     if (overlay == null || !overlay.mounted || generation != _generation) {
       return;
@@ -274,6 +278,7 @@ class Toast {
       isError: isError,
       progress: false,
       long: long,
+      action: action,
     );
   }
 
@@ -315,24 +320,35 @@ class ToastProgress {
   final OverlayState? _overlay;
   final int _generation;
 
-  /// [long] keeps the result longer: see [Toast.longLifetime].
-  void success(String message, {KapyIconData? icon, bool long = false}) =>
-      Toast._complete(
-        _overlay,
-        _generation,
-        message,
-        icon: icon,
-        isError: false,
-        long: long,
-      );
+  /// [long] keeps the result longer: see [Toast.longLifetime]. [action]
+  /// names a button at the toast's end and what it does, as [Toast.show]'s.
+  void success(
+    String message, {
+    KapyIconData? icon,
+    bool long = false,
+    (String, VoidCallback)? action,
+  }) => Toast._complete(
+    _overlay,
+    _generation,
+    message,
+    icon: icon,
+    isError: false,
+    long: long,
+    action: action,
+  );
 
-  void error(String message, {bool long = false}) => Toast._complete(
+  void error(
+    String message, {
+    bool long = false,
+    (String, VoidCallback)? action,
+  }) => Toast._complete(
     _overlay,
     _generation,
     message,
     icon: KapyIcons.errorOutlined,
     isError: true,
     long: long,
+    action: action,
   );
 
   /// Removes the waiting state without replacing it, for a cancelled picker or

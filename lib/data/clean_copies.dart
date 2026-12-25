@@ -31,6 +31,11 @@ class CleanCopies {
   /// still being written, or one whose note has not been saved yet.
   final Duration sweepGrace;
 
+  /// Called with the live set at the start of each [sweep], for what this
+  /// device keeps about its recordings beside the copies: which of them play
+  /// their original ([VoicePrefs.keepNoiseOff]).
+  void Function(Set<String> live)? onSweep;
+
   static final RegExp _hash = RegExp(r'^[0-9a-f]{64}$');
 
   Future<Directory> _dir() async => _directory ??= Directory(
@@ -62,6 +67,7 @@ class CleanCopies {
   /// a run that died, and reports the bytes reclaimed. A run's pieces are
   /// kept while its recording is live, for the launch that picks it up.
   Future<int> sweep(Set<String> live) async {
+    onSweep?.call(live);
     var reclaimed = 0;
     try {
       final dir = await _dir();

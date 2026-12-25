@@ -668,16 +668,18 @@ class SettingsRowButton extends StatelessWidget {
   /// it, in a row tall enough to hold one without growing.
   final bool padded;
 
+  /// The fill and words of a button with nothing to do, whatever its kind:
+  /// quieter than every live one, here and on a confirm's main button.
+  static (Color, Color) disabledColors(CalcPalette palette) =>
+      (palette.controlBackground.withValues(alpha: 0.55), palette.textTertiary);
+
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
     final touch = !AppPlatform.hasPointer;
     final enabled = onPressed != null;
     final (background, foreground) = !enabled
-        ? (
-            palette.controlBackground.withValues(alpha: 0.55),
-            palette.textTertiary,
-          )
+        ? disabledColors(palette)
         : prominent
         ? (palette.accentFill, palette.onAccent)
         : (
@@ -1577,34 +1579,39 @@ class _SettingsConfirm extends StatelessWidget {
       final enabled = ready ?? const AlwaysStoppedAnimation<bool>(true);
       return ValueListenableBuilder<bool>(
         valueListenable: main ? enabled : const AlwaysStoppedAnimation(true),
-        builder: (context, on, _) => TextButton(
-          key: key,
-          onPressed: on ? () => Navigator.of(context).pop(main) : null,
-          style: TextButton.styleFrom(
-            minimumSize: Size(0, touch ? 36 : 24),
-            padding: EdgeInsets.symmetric(horizontal: touch ? 16 : 10),
-            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-            backgroundColor: main ? fill : palette.controlBackground,
-            disabledBackgroundColor: main
-                ? fill.withValues(alpha: 0.45)
-                : palette.controlBackground,
-            foregroundColor: main ? Colors.white : palette.textPrimary,
-            disabledForegroundColor: Colors.white.withValues(alpha: 0.7),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(touch ? AppRadii.pill : 6),
+        builder: (context, on, _) {
+          final (background, foreground) = !on
+              ? SettingsRowButton.disabledColors(palette)
+              : main
+              ? (fill, Colors.white)
+              : (palette.controlBackground, palette.textPrimary);
+          return TextButton(
+            key: key,
+            onPressed: on ? () => Navigator.of(context).pop(main) : null,
+            style: TextButton.styleFrom(
+              minimumSize: Size(0, touch ? 36 : 24),
+              padding: EdgeInsets.symmetric(horizontal: touch ? 16 : 10),
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              backgroundColor: background,
+              disabledBackgroundColor: background,
+              foregroundColor: foreground,
+              disabledForegroundColor: foreground,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(touch ? AppRadii.pill : 6),
+              ),
             ),
-          ),
-          child: Text(
-            label,
-            maxLines: 1,
-            style: chromeStyle(
-              size: touch ? 15 : 13,
-              line: touch ? 20 : 16,
-              weight: main ? AppWeight.medium : AppWeight.regular,
-              color: main ? Colors.white : palette.textPrimary,
+            child: Text(
+              label,
+              maxLines: 1,
+              style: chromeStyle(
+                size: touch ? 15 : 13,
+                line: touch ? 20 : 16,
+                weight: main ? AppWeight.medium : AppWeight.regular,
+                color: foreground,
+              ),
             ),
-          ),
-        ),
+          );
+        },
       );
     }
 

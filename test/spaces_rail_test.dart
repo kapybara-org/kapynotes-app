@@ -4,6 +4,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/data/layout_prefs.dart';
+import 'package:kapy_notes/data/local_store.dart';
+import 'package:kapy_notes/data/notes_store.dart';
 import 'package:kapy_notes/data/writing_streak.dart';
 import 'package:kapy_notes/sync/auth_api.dart';
 import 'package:kapy_notes/sync/sync_service.dart';
@@ -13,6 +15,19 @@ import 'package:material_ui/material_ui.dart';
 
 import 'kapy_icon_finder.dart';
 import 'test_fonts.dart';
+
+class _MemoryStore extends LocalStore {
+  _MemoryStore() : super(fileName: 'spaces-rail-test.json');
+
+  @override
+  Future<void> load() async {}
+
+  @override
+  Future<void> flush() async {}
+
+  @override
+  void put(String key, Object? value) => data[key] = value;
+}
 
 Widget harness(SpacesRail rail) => MaterialApp(
   theme: KapyTheme.dark(),
@@ -306,12 +321,12 @@ void main() {
         home: Material(
           child: Center(
             child: StreakCard(
-              streak: const WritingStreak(
+              streak: WritingStreak(
                 days: 1,
                 wroteToday: false,
-                week: [false, false, false, false, false, true, false],
+                week: const [false, false, false, false, false, true, false],
+                today: WritingStreak.dayOf(DateTime(2026, 12, 11)),
               ),
-              today: DateTime(2026, 12, 11),
             ),
           ),
         ),
@@ -346,6 +361,84 @@ void main() {
     expect((today.decoration! as BoxDecoration).border, isNotNull);
     expect(
       find.bySemanticsLabel('Written on Thu of the last 7 days'),
+      findsOneWidget,
+    );
+  });
+
+  // KAP-864: the card names its days from the clock the notes store counted
+  // the streak on, not the system's, so across midnight its letters and its
+  // filled days stay on the same day.
+  testWidgets('a card opened across midnight names the days it fills', (
+    tester,
+  ) async {
+    var now = DateTime(2026, 12, 10, 21);
+    final notes = NotesStore(_MemoryStore(), now: () => now);
+    await notes.load();
+    final note = notes.create();
+    notes.updateBody(note.id, 'Thursday');
+    now = DateTime(2026, 12, 11, 23, 59, 30);
+    notes.updateBody(note.id, 'Thursday\nFriday');
+    final beforeMidnight = notes.streak;
+    now = DateTime(2026, 12, 12, 0, 0, 30);
+    final afterMidnight = notes.streak;
+
+    Future<void> open(WritingStreak streak) => tester.pumpWidget(
+      MaterialApp(
+        theme: KapyTheme.dark(),
+        home: Material(
+          child: Center(child: StreakCard(streak: streak)),
+        ),
+      ),
+    );
+    List<String?> letters() => [
+      for (var index = 0; index < 7; index++)
+        tester
+            .widget<Text>(
+              find.descendant(
+                of: find.byKey(ValueKey('streak-day-$index')),
+                matching: find.byType(Text),
+              ),
+            )
+            .data,
+    ];
+    List<bool> filled() {
+      final flame = Theme.of(
+        tester.element(find.byKey(const ValueKey('streak-card'))),
+      ).colorScheme.error;
+      return [
+        for (var index = 0; index < 7; index++)
+          (tester
+                          .widget<Container>(
+                            find.descendant(
+                              of: find.byKey(ValueKey('streak-day-$index')),
+                              matching: find.byType(Container),
+                            ),
+                          )
+                          .decoration!
+                      as BoxDecoration)
+                  .color ==
+              flame,
+      ];
+    }
+
+    await open(beforeMidnight);
+    expect(letters(), ['S', 'S', 'M', 'T', 'W', 'T', 'F']);
+    expect(filled(), [false, false, false, false, false, true, true]);
+    expect(find.text('You wrote today.'), findsOneWidget);
+    expect(
+      find.bySemanticsLabel('Written on Thu, Fri of the last 7 days'),
+      findsOneWidget,
+    );
+
+    await open(afterMidnight);
+    expect(letters(), ['S', 'M', 'T', 'W', 'T', 'F', 'S']);
+    expect(filled(), [false, false, false, false, true, true, false]);
+    expect(
+      find.text('Write something today to keep it going.'),
+      findsOneWidget,
+    );
+    expect(
+      find.bySemanticsLabel('Written on Thu, Fri of the last 7 days'),
       findsOneWidget,
     );
   });

@@ -6,8 +6,10 @@ import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/recaps/recap_period.dart';
 import 'package:kapy_notes/ui/recaps/recap_drawer.dart';
 import 'package:kapy_notes/ui/recaps/recap_story_view.dart';
+import 'package:kapy_notes/ui/store_rating_scope.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../support/store_rating.dart';
 import 'recap_fixtures.dart';
 import 'recap_maker_fixtures.dart';
 
@@ -59,11 +61,13 @@ void main() {
     ),
   );
 
-  /// Opens the drawer on [period] from a page, on a phone unless [desktop].
+  /// Opens the drawer on [period] from a page, on a phone unless [desktop],
+  /// in an app whose store rating is [rating].
   Future<_Calls> open(
     WidgetTester tester,
     RecapPeriod period, {
     bool desktop = false,
+    ToldRating? rating,
   }) async {
     AppPlatform.debugTargetPlatformOverride = desktop
         ? TargetPlatform.macOS
@@ -76,6 +80,8 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         theme: KapyTheme.dark(),
+        builder: (context, child) =>
+            StoreRatingScope(rating: rating, child: child!),
         home: Builder(
           builder: (context) => Align(
             alignment: Alignment.topLeft,
@@ -309,6 +315,27 @@ void main() {
     expect(calls.asked, isEmpty);
   });
 
+  testWidgets('a recap made and watched is a good moment for the store '
+      'rating, twice', (tester) async {
+    await start(tester);
+    await tester.runAsync(() => w.make(w.month));
+    final rating = ToldRating();
+    await open(tester, w.month, rating: rating);
+    expect(rating.told, ['recap']);
+
+    await tester.tap(text('Watch recap'));
+    await tester.pumpAndSettle();
+    expect(rating.told, ['recap', 'recap']);
+  });
+
+  testWidgets('a drawer with no recap yet is no good moment', (tester) async {
+    await start(tester);
+    final rating = ToldRating();
+    await open(tester, w.month, rating: rating);
+    expect(text('Create recap'), findsOneWidget);
+    expect(rating.told, isEmpty);
+  });
+
   testWidgets('too little: a small drawer where Ask is the only action', (
     tester,
   ) async {
@@ -334,7 +361,8 @@ void main() {
   ) async {
     await start(tester, left: 0);
     w.ai.trial = true;
-    final calls = await open(tester, w.month);
+    final rating = ToldRating();
+    final calls = await open(tester, w.month, rating: rating);
 
     expect(text('Not enough credits for this one'), findsOneWidget);
     expect(
@@ -345,6 +373,7 @@ void main() {
     );
     expect(text('Sign in'), findsNothing);
     expect(text('Create recap'), findsNothing);
+    expect(rating.told, ['hold']);
     await tester.tap(text('Upgrade'));
     await tester.pumpAndSettle();
     expect(calls.went, ['upgrade']);
@@ -385,11 +414,13 @@ void main() {
       monthAnswer,
     ]);
     await start(tester, engine: ai);
-    await open(tester, w.month);
+    final rating = ToldRating();
+    await open(tester, w.month, rating: rating);
     await tester.tap(text('Create recap'));
     await tester.pumpAndSettle();
 
     expect(text('You’re offline'), findsOneWidget);
+    expect(rating.told, ['hold']);
     expect(sentence('Nothing was used.'), findsOneWidget);
     await tester.tap(text('Try again'));
     await tester.pumpAndSettle();

@@ -164,6 +164,10 @@ enum Sku {
 /// `PLAN_ENTITLEMENTS`; used only to tell bought storage from the plan's.
 const int proStorageBytes = 1024 * 1024 * 1024;
 
+/// Kapy AI Cloud credits Pro gives each month, for the Pro sheet to say. From
+/// the contract's `AI_MONTHLY_ANSWERS`; a trial gets fewer.
+const int proAiCreditsPerMonth = 500;
+
 /// One storage pack. From the contract's `PRODUCTS`.
 const int storagePackBytes = 5 * 1024 * 1024 * 1024;
 

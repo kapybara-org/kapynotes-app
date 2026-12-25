@@ -1,4 +1,5 @@
 import 'package:kapy_notes/billing/billing.dart';
+import 'package:kapy_notes/billing/plan_terms.dart';
 import 'package:kapy_notes/data/local_store.dart';
 import 'package:kapy_notes/data/notes_store.dart';
 import 'package:kapy_notes/data/tags.dart';
@@ -15,20 +16,23 @@ import '../sync/fake_server.dart';
 
 /// A device with no session that Pro can be bought on: on the web from a
 /// desktop, or in the store when [purchases] supports it. With [signInFlows],
-/// Google and Apple as [auth] says the server takes them.
+/// Google and Apple as [auth] says the server takes them. A [server] shared
+/// with another device holds what that device set up.
 Account signedOutAccount(
   LocalStore store,
   NotesStore notes, {
   FakePurchaseStore? purchases,
   FakeAuth? auth,
   SignInFlows? signInFlows,
+  FakeServer? server,
+  PlanTerms? terms,
 }) {
-  final server = FakeServer();
+  server ??= FakeServer();
   final state = SyncState(store);
   final account = _OnceAccount(
     auth: auth ?? FakeAuth(),
     signInFlows: signInFlows,
-    syncApi: (_) => FakeApi(server, device: 'device-1', userId: 'user-1'),
+    syncApi: (_) => FakeApi(server!, device: 'device-1', userId: 'user-1'),
     keys: KeyStore(InMemorySecureStore()),
     notes: notes,
     state: state,
@@ -48,6 +52,7 @@ Account signedOutAccount(
     api: (_) => FakeBillingApi(),
     store: purchases ?? FakePurchaseStore(supported: false),
     cache: store,
+    terms: terms,
   );
   addTearDown(account.dispose);
   return account;

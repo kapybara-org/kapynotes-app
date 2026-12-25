@@ -10,6 +10,7 @@ import '../../core/toast.dart';
 import '../../sync/account.dart';
 import '../../sync/device_name.dart';
 import '../../sync/key_bundle.dart';
+import '../../sync/link_api.dart' show shownDeviceText;
 import '../../sync/recovery_key.dart';
 import '../../sync/sync_api.dart' show protocolVersion;
 import '../control_surface.dart';
@@ -91,7 +92,7 @@ String encryptionNote(Account account, {bool readsAnytime = false}) {
         '${readsAnytime ? readAnytimeException : ''}. The recovery key gets '
         'you back in if you forget it.',
     if (account.recoveryKeyUnsaved)
-      "Your new recovery key wasn't saved. Make another."
+      "Your recovery key wasn't saved. Make a new one."
     else if (missing)
       "You haven't set up a recovery key yet.",
     if (changes.passphrase case final change?)
@@ -240,14 +241,18 @@ String resetDeviceLine(ResetDevice device, String? release, {DateTime? now}) {
   return '$synced · needs Kapy Notes $release to sync after a reset';
 }
 
+/// A device the account has, by the name it gave itself, cleaned and
+/// isolated as Link a device shows one, or by its kind where it gave none.
 String resetDeviceName(ResetDevice device) =>
-    device.name ??
-    switch (device.platform) {
-      'macos' => 'A Mac',
-      'windows' => 'A Windows PC',
-      'ios' => 'An iPhone or iPad',
-      'android' => 'An Android device',
-      _ => 'Another device',
+    switch (shownDeviceText(device.name ?? '')) {
+      '' => switch (device.platform) {
+        'macos' => 'A Mac',
+        'windows' => 'A Windows PC',
+        'ios' => 'An iPhone or iPad',
+        'android' => 'An Android device',
+        _ => 'Another device',
+      },
+      final name => name,
     };
 
 enum _Step { first, explain, intro, code, passphrase }

@@ -925,6 +925,7 @@ class TaskButton extends StatefulWidget {
     double? innerHeight,
     this.radius = 6,
     this.padding = 10,
+    this.start,
   }) : innerHeight = innerHeight ?? height;
 
   final String semantics;
@@ -940,6 +941,9 @@ class TaskButton extends StatefulWidget {
   final double innerHeight;
   final double radius;
   final double padding;
+
+  /// The padding before the words, where it differs from [padding].
+  final double? start;
 
   @override
   State<TaskButton> createState() => _TaskButtonState();
@@ -970,9 +974,11 @@ class _TaskButtonState extends State<TaskButton> {
               heightFactor: 1,
               child: Container(
                 constraints: BoxConstraints(minHeight: widget.innerHeight),
-                padding: EdgeInsets.symmetric(
-                  horizontal: widget.padding,
-                  vertical: 2,
+                padding: EdgeInsetsDirectional.fromSTEB(
+                  widget.start ?? widget.padding,
+                  2,
+                  widget.padding,
+                  2,
                 ),
                 decoration: BoxDecoration(
                   color: _hovered ? context.palette.highlightOn(fill) : fill,
@@ -1347,6 +1353,357 @@ class TaskFinishedLine extends StatelessWidget {
                 color: ink.quiet,
               ),
             ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// "Still want this?": the old tasks one at a time, as the pair asks its
+/// question. ← or Keep leaves the task on the list and stops it asking for
+/// two weeks, → or Remove takes it off, Undo steps back one, and Stop (esc)
+/// ends the round wherever it is.
+class TaskReviewCard extends StatelessWidget {
+  const TaskReviewCard({
+    super.key,
+    required this.item,
+    required this.label,
+    required this.now,
+    required this.place,
+    required this.total,
+    required this.canChange,
+    required this.onKeep,
+    required this.onRemove,
+    required this.onUndo,
+    required this.onStop,
+    this.phone = false,
+    this.keysWork = true,
+  });
+
+  final TaskItem item;
+  final String? label;
+  final DateTime now;
+
+  /// [item]'s place in the round, counting from 1, and the round's length.
+  final int place;
+  final int total;
+
+  /// Whether this person can change [item]'s note; on a note shared to view
+  /// only, Remove takes the task off their list alone.
+  final bool canChange;
+  final VoidCallback onKeep;
+  final VoidCallback onRemove;
+
+  /// Null before the first answer.
+  final VoidCallback? onUndo;
+  final VoidCallback onStop;
+  final bool phone;
+
+  /// Whether ← → and esc answer, which they don't while a field has the keys.
+  final bool keysWork;
+
+  @override
+  Widget build(BuildContext context) {
+    final ink = TaskInk.of(context);
+    final keys = keysWork && !phone && AppPlatform.hasPointer;
+    final quiet = phone
+        ? taskText(13, 18, ink.quiet)
+        : taskText(12, 16, ink.quiet);
+    final added = DateTime.fromMillisecondsSinceEpoch(item.entry.addedAt);
+    final title = Semantics(
+      header: true,
+      child: Text(
+        'Still want this?',
+        style: phone ? taskText(15, 20, ink.text) : taskText(15, 22, ink.text),
+      ),
+    );
+    final count = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        ExcludeSemantics(
+          child: ChecklistPie(
+            done: place,
+            total: total,
+            fill: ink.quiet,
+            check: ink.card,
+          ),
+        ),
+        const SizedBox(width: 6),
+        Text(
+          '$place of $total',
+          key: const ValueKey('tasks-review-count'),
+          style: taskText(
+            12,
+            16,
+            ink.quiet,
+          ).copyWith(fontFeatures: const [FontFeature.tabularFigures()]),
+        ),
+      ],
+    );
+    final task = Container(
+      key: const ValueKey('tasks-review-task'),
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      decoration: BoxDecoration(
+        color: ink.fill,
+        border: phone ? null : Border.all(color: ink.edge),
+        borderRadius: BorderRadius.circular(phone ? 8 : 7),
+      ),
+      foregroundDecoration: phone ? taskContrastEdge(context, 8) : null,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: phone ? 2 : 4,
+        children: [
+          Text(
+            'Added ${SidebarTimestamp.shortDay(added, now: now)}',
+            style: taskText(12, 16, phone ? ink.secondary : ink.quietOnLift),
+          ),
+          Text(
+            item.words,
+            maxLines: phone ? 3 : 2,
+            overflow: TextOverflow.ellipsis,
+            style: phone
+                ? taskText(16, 22, ink.text, 500)
+                : taskText(14, 20, ink.text),
+          ),
+          Padding(
+            padding: const EdgeInsets.only(top: 2),
+            child: TaskCardMeta(item: item, label: label, phone: phone),
+          ),
+        ],
+      ),
+    );
+    final answers = Row(
+      spacing: 8,
+      children: [
+        Expanded(
+          child: _ReviewAnswer(
+            key: const ValueKey('tasks-review-keep'),
+            label: 'Keep',
+            keyLabel: keys ? '←' : null,
+            onPressed: onKeep,
+            phone: phone,
+          ),
+        ),
+        Expanded(
+          child: _ReviewAnswer(
+            key: const ValueKey('tasks-review-remove'),
+            label: canChange ? 'Remove' : 'Remove from my list',
+            keyLabel: keys ? '→' : null,
+            onPressed: onRemove,
+            phone: phone,
+          ),
+        ),
+      ],
+    );
+    final undo = onUndo;
+    final foot = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      spacing: phone ? 0 : 4,
+      children: [
+        Text('Kept tasks won’t come up again for two weeks.', style: quiet),
+        Wrap(
+          spacing: 18,
+          children: [
+            _ReviewLink(
+              key: const ValueKey('tasks-review-stop'),
+              label: 'Stop',
+              semantics: 'Stop going through old tasks',
+              keyLabel: keys ? 'esc' : null,
+              onPressed: onStop,
+              phone: phone,
+            ),
+            if (undo != null)
+              _ReviewLink(
+                key: const ValueKey('tasks-review-undo'),
+                label: 'Undo',
+                semantics: 'Undo the last answer',
+                keyLabel: keys ? (AppPlatform.isMacOS ? '⌘Z' : 'Ctrl+Z') : null,
+                onPressed: undo,
+                phone: phone,
+              ),
+          ],
+        ),
+      ],
+    );
+    return Container(
+      key: const ValueKey('tasks-review'),
+      padding: phone
+          ? const EdgeInsets.fromLTRB(16, 16, 16, 3)
+          : const EdgeInsets.fromLTRB(16, 16, 16, 10),
+      decoration: taskCard(context),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 12,
+        children: [
+          Row(
+            children: [
+              Expanded(child: title),
+              const SizedBox(width: 8),
+              count,
+            ],
+          ),
+          task,
+          answers,
+          foot,
+        ],
+      ),
+    );
+  }
+}
+
+/// Keep or Remove on the old tasks' card: a choice drawn as the pair's are,
+/// with its key.
+class _ReviewAnswer extends StatefulWidget {
+  const _ReviewAnswer({
+    super.key,
+    required this.label,
+    required this.keyLabel,
+    required this.onPressed,
+    required this.phone,
+  });
+
+  final String label;
+  final String? keyLabel;
+  final VoidCallback onPressed;
+  final bool phone;
+
+  @override
+  State<_ReviewAnswer> createState() => _ReviewAnswerState();
+}
+
+class _ReviewAnswerState extends State<_ReviewAnswer> {
+  bool _hovered = false;
+  bool _focused = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final ink = TaskInk.of(context);
+    final phone = widget.phone;
+    final lit = (_hovered && !phone) || _focused;
+    final key = widget.keyLabel;
+    return Semantics(
+      button: true,
+      label: widget.label,
+      excludeSemantics: true,
+      onTap: widget.onPressed,
+      child: Actions(
+        actions: {
+          ActivateIntent: CallbackAction<ActivateIntent>(
+            onInvoke: (_) {
+              widget.onPressed();
+              return null;
+            },
+          ),
+        },
+        child: Focus(
+          onFocusChange: (focused) => setState(() => _focused = focused),
+          child: MouseRegion(
+            cursor: SystemMouseCursors.click,
+            onEnter: (_) => setState(() => _hovered = true),
+            onExit: (_) => setState(() => _hovered = false),
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: widget.onPressed,
+              child: Container(
+                constraints: BoxConstraints(minHeight: phone ? 44 : 36),
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                decoration: BoxDecoration(
+                  color: lit && !phone ? ink.lifted : ink.fill,
+                  border: phone
+                      ? null
+                      : Border.all(color: lit ? ink.mark : ink.edge),
+                  borderRadius: BorderRadius.circular(phone ? 8 : 7),
+                ),
+                foregroundDecoration: phone
+                    ? taskContrastEdge(context, 8)
+                    : null,
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Flexible(
+                      child: Text(
+                        widget.label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: phone
+                            ? taskText(15, 20, ink.text, 500)
+                            : taskText(13, 18, ink.text),
+                      ),
+                    ),
+                    if (key != null) ...[
+                      const SizedBox(width: 8),
+                      TaskKey(key),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Stop or Undo under the old tasks' card: a quiet line with its key, a
+/// 44 pt target on a phone.
+class _ReviewLink extends StatefulWidget {
+  const _ReviewLink({
+    super.key,
+    required this.label,
+    required this.semantics,
+    required this.keyLabel,
+    required this.onPressed,
+    required this.phone,
+  });
+
+  final String label;
+  final String semantics;
+  final String? keyLabel;
+  final VoidCallback onPressed;
+  final bool phone;
+
+  @override
+  State<_ReviewLink> createState() => _ReviewLinkState();
+}
+
+class _ReviewLinkState extends State<_ReviewLink> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final ink = TaskInk.of(context);
+    final phone = widget.phone;
+    final color = _hovered ? ink.secondary : ink.quiet;
+    final key = widget.keyLabel;
+    return Semantics(
+      button: true,
+      label: widget.semantics,
+      excludeSemantics: true,
+      onTap: widget.onPressed,
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        onEnter: (_) => setState(() => _hovered = true),
+        onExit: (_) => setState(() => _hovered = false),
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: widget.onPressed,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(minHeight: phone ? 44 : 28),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  widget.label,
+                  style: phone
+                      ? taskText(13, 18, color)
+                      : taskText(12, 16, color),
+                ),
+                if (key != null) ...[const SizedBox(width: 8), TaskKey(key)],
+              ],
+            ),
           ),
         ),
       ),

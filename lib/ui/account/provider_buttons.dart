@@ -51,135 +51,224 @@ class ProviderMark extends StatelessWidget {
   };
 }
 
-/// "Continue with Google" or "Continue with Apple", in each provider's own
-/// colours: Google's "G" on white (dark in dark mode), and Apple's black
-/// logo on white, outlined in light mode so the app's own colour stays the
-/// one main action. The two are always the same size and weight, as Apple
-/// asks that its button be no less prominent than any other.
-class ProviderButton extends StatelessWidget {
-  const ProviderButton({
+/// One full-width way in: its mark in a slot at the left, the same slot on
+/// every button so the marks line up, and its words centred across the
+/// whole button so they line up too. While [waiting], a spinner takes the
+/// mark's place.
+class SignInWayButton extends StatelessWidget {
+  const SignInWayButton({
     super.key,
-    required this.provider,
+    required this.label,
+    required this.mark,
+    required this.fill,
+    required this.words,
     required this.onPressed,
     required this.phone,
+    this.edge,
+    this.waiting = false,
   });
 
-  final SignInProvider provider;
+  final String label;
+
+  /// Drawn centred in the mark's slot, and free to spill out of it, as
+  /// Apple's logo file does with its padding.
+  final Widget mark;
+  final Color fill;
+  final Color words;
+  final Color? edge;
   final VoidCallback? onPressed;
   final bool phone;
+  final bool waiting;
 
-  static double heightFor({required bool phone}) => phone ? 50 : 36;
+  /// Apple's proportions for its button: the title 43% of the height.
+  static double heightFor({required bool phone}) => phone ? 44 : 33;
+
+  /// On a phone the press reaches into the gap around the button, so a
+  /// finger has 48 points to land on.
+  static const double phoneTouch = 48;
+
+  /// The space between two ways in, less what their touch areas take.
+  static double gapFor({required bool phone}) =>
+      phone ? 10 - (phoneTouch - heightFor(phone: true)) : 8;
+
+  /// The left inset and the mark's slot.
+  static ({double inset, double slot}) metricsFor({required bool phone}) =>
+      phone ? (inset: 16, slot: 24) : (inset: 12, slot: 18);
 
   @override
   Widget build(BuildContext context) {
-    final dark = Theme.of(context).brightness == Brightness.dark;
     final height = heightFor(phone: phone);
-    // Each provider's own button colours, from their guidelines.
-    final (Color fill, Color words, Color? edge) = switch (provider) {
-      SignInProvider.google when dark => (
-        const Color(0xFF131314),
-        const Color(0xFFE3E3E3),
-        const Color(0xFF8E918F),
-      ),
-      SignInProvider.google => (
-        const Color(0xFFFFFFFF),
-        const Color(0xFF1F1F1F),
-        const Color(0xFF747775),
-      ),
-      SignInProvider.apple when dark => (
-        const Color(0xFFFFFFFF),
-        const Color(0xFF000000),
-        null,
-      ),
-      SignInProvider.apple => (
-        const Color(0xFFFFFFFF),
-        const Color(0xFF000000),
-        const Color(0xFF000000),
-      ),
-    };
-    final label = 'Continue with ${provider.label}';
-    final mark = switch (provider) {
-      SignInProvider.google => Padding(
-        padding: const EdgeInsets.only(right: 10),
-        child: ProviderMark(provider, size: phone ? 20 : 18),
-      ),
-      // Apple's file is the button's height, its padding the gap.
-      SignInProvider.apple => ProviderMark(
-        provider,
-        size: height,
-        color: words,
-      ),
-    };
-    return Semantics(
+    final (:inset, :slot) = metricsFor(phone: phone);
+    // Waiting, the button stays at full strength while the others dim.
+    final dimmed = onPressed == null && !waiting;
+    final spinner = SizedBox.square(
+      dimension: phone ? 18 : 14,
+      child: CircularProgressIndicator(strokeWidth: 2, color: words),
+    );
+    final button = Semantics(
       button: true,
+      enabled: onPressed != null,
       label: label,
       excludeSemantics: true,
-      child: SizedBox(
-        height: height,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(minHeight: height),
         child: Material(
           color: fill,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(phone ? 14 : AppRadii.control),
-            side: edge == null ? BorderSide.none : BorderSide(color: edge),
+            side: edge == null ? BorderSide.none : BorderSide(color: edge!),
           ),
           clipBehavior: Clip.antiAlias,
           child: InkWell(
             onTap: onPressed,
             child: Opacity(
-              opacity: onPressed == null ? 0.5 : 1,
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  mark,
-                  Flexible(
-                    child: Text(
-                      label,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: chromeStyle(
-                        size: phone ? 16 : 14,
-                        line: 20,
-                        weight: AppWeight.medium,
-                        color: words,
+              opacity: dimmed ? 0.5 : 1,
+              child: Padding(
+                padding: EdgeInsets.symmetric(horizontal: inset, vertical: 6),
+                child: Row(
+                  children: [
+                    SizedBox(
+                      width: slot,
+                      height: slot,
+                      child: OverflowBox(
+                        maxWidth: height,
+                        maxHeight: height,
+                        child: waiting ? spinner : mark,
                       ),
                     ),
-                  ),
-                ],
+                    Expanded(
+                      child: Padding(
+                        padding: EdgeInsets.symmetric(
+                          horizontal: phone ? 8 : 6,
+                        ),
+                        child: Text(
+                          label,
+                          textAlign: TextAlign.center,
+                          maxLines: phone ? 2 : 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: chromeStyle(
+                            size: phone ? 19 : 14,
+                            line: phone ? 24 : 20,
+                            weight: AppWeight.medium,
+                            color: words,
+                          ),
+                        ),
+                      ),
+                    ),
+                    SizedBox(width: slot),
+                  ],
+                ),
               ),
             ),
           ),
         ),
       ),
     );
+    if (!phone) return button;
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: onPressed,
+      child: Padding(
+        padding: EdgeInsets.symmetric(vertical: (phoneTouch - height) / 2),
+        child: button,
+      ),
+    );
+  }
+}
+
+/// "Continue with Apple" or "Continue with Google", in each company's own
+/// colours: Apple solid black (white in dark mode, as Apple asks on dark
+/// backgrounds), Google white with its thin outline in both, so in dark
+/// mode the two are a white pair. Both the same size as every other way in.
+class ProviderButton extends StatelessWidget {
+  const ProviderButton({
+    super.key,
+    required this.provider,
+    required this.onPressed,
+    required this.phone,
+    this.waiting = false,
+  });
+
+  final SignInProvider provider;
+  final VoidCallback? onPressed;
+  final bool phone;
+  final bool waiting;
+
+  @override
+  Widget build(BuildContext context) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final height = SignInWayButton.heightFor(phone: phone);
+    // Each company's own button colours, from their guidelines.
+    final (Color fill, Color words, Color? edge) = switch (provider) {
+      SignInProvider.apple when dark => (
+        const Color(0xFFFFFFFF),
+        const Color(0xFF000000),
+        null,
+      ),
+      SignInProvider.apple => (
+        const Color(0xFF000000),
+        const Color(0xFFFFFFFF),
+        null,
+      ),
+      SignInProvider.google => (
+        const Color(0xFFFFFFFF),
+        const Color(0xFF1F1F1F),
+        const Color(0xFF747775),
+      ),
+    };
+    return SignInWayButton(
+      label: 'Continue with ${provider.label}',
+      phone: phone,
+      fill: fill,
+      words: words,
+      edge: edge,
+      waiting: waiting,
+      onPressed: onPressed,
+      mark: switch (provider) {
+        SignInProvider.google => ProviderMark(provider, size: phone ? 20 : 16),
+        // Apple's file at the button's height, its padding around the logo.
+        SignInProvider.apple => ProviderMark(
+          provider,
+          size: height,
+          color: words,
+        ),
+      },
+    );
   }
 }
 
 /// The ways in that [providers] names, one above the other at the same
-/// size, each its own row's full width.
+/// size, each its own row's full width. While one is [waiting], the others
+/// wait too.
 class ProviderButtons extends StatelessWidget {
   const ProviderButtons({
     super.key,
     required this.providers,
     required this.onPressed,
     required this.phone,
+    this.waiting,
   });
 
   final List<SignInProvider> providers;
   final void Function(SignInProvider provider)? onPressed;
   final bool phone;
+  final SignInProvider? waiting;
 
   @override
   Widget build(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     mainAxisSize: MainAxisSize.min,
-    spacing: phone ? 10 : 8,
+    spacing: SignInWayButton.gapFor(phone: phone),
     children: [
       for (final provider in providers)
         ProviderButton(
           key: ValueKey('continue-with-${provider.name}'),
           provider: provider,
           phone: phone,
-          onPressed: onPressed == null ? null : () => onPressed!(provider),
+          waiting: waiting == provider,
+          onPressed: onPressed == null || waiting != null
+              ? null
+              : () => onPressed!(provider),
         ),
     ],
   );

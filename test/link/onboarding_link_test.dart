@@ -13,8 +13,8 @@ import '../test_fonts.dart';
 import 'fake_link_flows.dart';
 import 'link_harness.dart';
 
-/// Onboarding's Sign in on step 1: the choice, today's email form
-/// behind one side of it, linking behind the other, and what follows a link.
+/// Onboarding's Sign in on step 1: the sign-in page, linking from it, and
+/// what follows a link.
 void main() {
   setUpAll(loadTestFonts);
 
@@ -72,52 +72,41 @@ void main() {
     expect(tester.widget(signIn), isA<FilledButton>());
   });
 
-  testWidgets('it asks how, with two equal choices side by side on a '
-      'computer, and Back returns to step 1', (tester) async {
+  testWidgets('on a computer Sign in opens the email form with another '
+      'device beside it, and Back returns to step 1', (tester) async {
     await pumpFlow(tester);
     await tap(tester, signIn);
-    expect(find.text('How do you want to sign in?'), findsOneWidget);
-    expect(find.text('With your other device'), findsOneWidget);
-    expect(
-      find.text('The computer or phone you use Kapy Notes on'),
-      findsOneWidget,
-    );
-    expect(find.text('With your email'), findsOneWidget);
-    expect(find.text('We’ll email you a code'), findsOneWidget);
-    expect(tester.getSize(withDevice), tester.getSize(withEmail));
-    expect(tester.getTopLeft(withDevice).dy, tester.getTopLeft(withEmail).dy);
+    expect(find.text('Your notes, everywhere'), findsOneWidget);
+    expect(find.byKey(const ValueKey('sign-in-email')), findsOneWidget);
+    expect(find.byKey(const ValueKey('sign-in-password')), findsOneWidget);
+    expect(withDevice, findsOneWidget);
+    expect(find.text('Continue without an account'), findsNothing);
     await tap(tester, find.byKey(const ValueKey('link-back')));
     expect(find.text('Get started'), findsOneWidget);
   });
 
-  testWidgets('on a phone the two choices are stacked', (tester) async {
+  testWidgets('on a phone without Google or Apple, Sign in opens the email '
+      'form, with another device under it and no keyboard', (tester) async {
     await pumpFlow(tester, phone: true);
     await tap(tester, signIn);
-    expect(tester.getSize(withDevice).width, tester.getSize(withEmail).width);
+    expect(withEmail, findsNothing);
+    expect(find.byKey(const ValueKey('sign-in-email')), findsOneWidget);
     expect(
-      tester.getTopLeft(withEmail).dy,
-      greaterThan(tester.getBottomLeft(withDevice).dy),
+      tester.getTopLeft(withDevice).dy,
+      greaterThan(
+        tester.getBottomLeft(find.byKey(const ValueKey('sign-in-continue'))).dy,
+      ),
     );
+    expect(tester.testTextInput.isVisible, isFalse);
   });
 
-  testWidgets('With your email opens today\'s form, and Back returns to the '
-      'choice', (tester) async {
-    await pumpFlow(tester);
-    await tap(tester, signIn);
-    await tap(tester, withEmail);
-    expect(find.byKey(const ValueKey('onboarding-email')), findsOneWidget);
-    expect(find.byKey(const ValueKey('onboarding-password')), findsOneWidget);
-    expect(find.text('Continue without an account'), findsNothing);
-    await tap(tester, find.byKey(const ValueKey('onboarding-back')));
-    expect(find.text('How do you want to sign in?'), findsOneWidget);
-  });
-
-  testWidgets('a build that can\'t link goes straight to the email form', (
+  testWidgets('a build that can\'t link leaves another device out', (
     tester,
   ) async {
     await pumpFlow(tester, links: false);
     await tap(tester, signIn);
-    expect(find.byKey(const ValueKey('onboarding-email')), findsOneWidget);
+    expect(find.byKey(const ValueKey('sign-in-email')), findsOneWidget);
+    expect(withDevice, findsNothing);
   });
 
   testWidgets('With your other device shows this computer\'s code; Back '
@@ -129,7 +118,7 @@ void main() {
     expect(flows.join.calls, ['show']);
     await tap(tester, find.byKey(const ValueKey('link-back')));
     expect(flows.join.calls, contains('cancel'));
-    expect(find.text('How do you want to sign in?'), findsOneWidget);
+    expect(find.text('Your notes, everywhere'), findsOneWidget);
     // Each visit is a link of its own.
     await tap(tester, withDevice);
     expect(flows.joins, hasLength(2));

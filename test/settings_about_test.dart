@@ -182,6 +182,8 @@ void main() {
       find.descendant(of: replay, matching: find.text('Replay intro')),
       findsOneWidget,
     );
+    // A computer has no store rating to ask for.
+    expect(find.text('Rate Kapy Notes'), findsNothing);
     expect(
       tester.getTopLeft(replay).dy,
       greaterThan(

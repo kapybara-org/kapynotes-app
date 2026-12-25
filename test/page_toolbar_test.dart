@@ -54,6 +54,7 @@ void main() {
     PagePath path = clients,
     bool listVisible = true,
     bool underList = false,
+    bool listNoticeWaiting = false,
     int unloadedPictures = 0,
     List<SpaceMember> members = const [],
     List<KapyMenuAction> moreActions = const [],
@@ -72,6 +73,7 @@ void main() {
     underList: underList,
     onShowList: onShowList ?? () {},
     showListShortcut: 'Cmd + \\',
+    listNoticeWaiting: listNoticeWaiting,
     create: onNew == null
         ? null
         : (label: 'New note', tooltip: 'New note  Cmd + N', onPressed: onNew),
@@ -98,6 +100,26 @@ void main() {
   const date = ValueKey('date');
   Finder capsuleOf(Finder child) =>
       find.ancestor(of: child, matching: find.byType(ChromeCapsule)).first;
+
+  testWidgets('a notice waiting in the hidden list puts a dot on Show notes', (
+    tester,
+  ) async {
+    final dot = find.byKey(const ValueKey('page-show-list-dot'));
+    await tester.pumpWidget(harness(toolbar(listVisible: false)));
+    expect(showList, findsOneWidget);
+    expect(dot, findsNothing);
+
+    await tester.pumpWidget(
+      harness(toolbar(listVisible: false, listNoticeWaiting: true)),
+    );
+    expect(dot, findsOneWidget);
+    expect(tester.getSize(dot), const Size(6, 6));
+    final button = tester.getRect(showList);
+    final spot = tester.getRect(dot);
+    expect(button.contains(spot.center), isTrue);
+    expect(spot.center.dx, greaterThan(button.center.dx));
+    expect(spot.center.dy, lessThan(button.center.dy));
+  });
 
   testWidgets("where even its last stage doesn't fit, what the row's right "
       'end clips away takes no clicks', (tester) async {

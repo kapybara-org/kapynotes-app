@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/region_time.dart';
 import 'package:kapy_notes/core/theme.dart';
+import 'package:kapy_notes/data/layout_prefs.dart';
 import 'package:kapy_notes/data/local_store.dart';
 import 'package:kapy_notes/data/note.dart';
 import 'package:kapy_notes/data/note_days.dart';
@@ -56,6 +57,7 @@ class _MemoryStore extends LocalStore {
 }
 
 void main() {
+  late LayoutPrefs prefs;
   setUpAll(loadTestFonts);
   tearDown(() {
     AppPlatform.debugTargetPlatformOverride = null;
@@ -75,6 +77,7 @@ void main() {
     // Tuesday 17 November, 9:00.
     clock = DateTime(2026, 11, 17, 9);
     final store = _MemoryStore();
+    prefs = LayoutPrefs(store)..load();
     notes = NotesStore(store);
     library = TaskLibrary(
       notes: notes,
@@ -117,6 +120,7 @@ void main() {
         theme: KapyTheme.dark(),
         home: Scaffold(
           body: TasksScreen(
+            prefs: prefs,
             controller: tasks,
             filter: const TaskFilter.all(),
             addFocus: addFocus,

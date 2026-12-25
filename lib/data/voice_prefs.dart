@@ -216,6 +216,17 @@ class VoicePrefs extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Forgets the recordings switched back to their original that no note in
+  /// [live] refers to any more, as [CleanCopies.sweep] deletes their copies.
+  /// The set is this device's alone, so nothing synced changes, and nothing
+  /// on screen plays those recordings, so no listener is told.
+  void keepNoiseOff(Set<String> live) {
+    final kept = _noiseOff.intersection(live);
+    if (kept.length == _noiseOff.length) return;
+    _noiseOff = kept;
+    _store.putNow(_noiseOffKey, kept.toList());
+  }
+
   /// Written at once, because what it is for is a launch after the app was
   /// killed.
   void setNoisePending(String hash, bool pending) {

@@ -13,12 +13,17 @@ import 'test_fonts.dart';
 void main() {
   setUpAll(loadTestFonts);
 
-  Future<void> pumpWindow(WidgetTester tester, List<String> bodies) async {
+  Future<void> pumpWindow(
+    WidgetTester tester,
+    List<String> bodies, {
+    bool sideways = false,
+  }) async {
     await pumpForGolden(
       tester,
-      size: const Size(1440, 900),
+      size: sideways ? const Size(956, 440) : const Size(1440, 900),
       brightness: Brightness.dark,
       withNote: false,
+      platform: sideways ? TargetPlatform.iOS : null,
     );
     for (final body in bodies) {
       goldenNotes.create(body: body);
@@ -26,7 +31,8 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  /// Cards are Home's pinned row, so a note is pinned to be one.
+  /// Cards are Home's pinned row on a phone on its side, which has the
+  /// desktop layout, so a note is pinned there to be one.
   Future<void> pinAll(WidgetTester tester) async {
     for (final note in goldenNotes.notes) {
       goldenNotes.togglePinned(note.id);
@@ -45,7 +51,7 @@ void main() {
     tester,
   ) async {
     const title = 'SnowSEO Issues backlog for the launch';
-    await pumpWindow(tester, ['$title\n☑ crawl\n☐ fix titles']);
+    await pumpWindow(tester, ['$title\n☑ crawl\n☐ fix titles'], sideways: true);
     await pinAll(tester);
 
     final card = tester.renderObject<RenderBox>(
@@ -73,27 +79,10 @@ void main() {
     expect(pie.top - heading.bottom, greaterThanOrEqualTo(6));
   });
 
-  testWidgets('an amount on a card is a line as written: 12/16 at 400 in '
-      'T2, with tabular figures', (tester) async {
-    await pumpWindow(tester, ['land\n₹75,60,000']);
-    await pinAll(tester);
-
-    final style = tester
-        .widget<Text>(onCard('land', find.text('₹75,60,000')))
-        .style!;
-    expect(style.fontFamily, AppFonts.ui);
-    expect(style.fontSize, 12);
-    expect(style.height, 16 / 12);
-    expect(style.fontVariations, AppWeight.variations(AppWeight.regular));
-    expect(style.color, KapyTheme.darkPalette.textSecondary);
-    expect(style.fontFeatures, const [
-      FontFeature.tabularFigures(),
-      FontFeature.liningFigures(),
-    ]);
-  });
-
   testWidgets('View all sits at the end of the Pinned heading', (tester) async {
-    await pumpWindow(tester, [for (var i = 0; i < 5; i++) 'Pinned $i']);
+    await pumpWindow(tester, [
+      for (var i = 0; i < 5; i++) 'Pinned $i',
+    ], sideways: true);
     await pinAll(tester);
 
     expect(

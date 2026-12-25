@@ -61,7 +61,9 @@ Future<Account> unlocked(
   await tester.runAsync(() async {
     await account.restore();
     await account.signIn(email: 'a@b.co', password: 'x');
-    await account.createPassphrase('first passphrase');
+    account.firstRecoveryKeySaved(
+      (await account.createPassphrase('first passphrase'))!,
+    );
     if (!withRecoveryKey) {
       final user = server.user('user-1');
       final bundle = user.bundle!;
@@ -556,6 +558,43 @@ void main() {
     expect(
       resetDeviceName(ResetDevice(lastSeenAt: now, platform: 'ios')),
       'An iPhone or iPad',
+    );
+  });
+
+  // KAP-854: a name is whatever that device says, so it shows as Link a
+  // device shows one: without control characters or direction marks, inside
+  // an isolate, and by its kind when nothing is left.
+  test("a device's name shows cleaned, as Link a device shows it", () {
+    final now = DateTime(2026, 11, 18, 12);
+    expect(
+      resetDeviceName(
+        ResetDevice(
+          lastSeenAt: now,
+          name: '\u202Ecaм\u200F’s Mac\u202C\u0007\u2066',
+          platform: 'macos',
+        ),
+      ),
+      '\u2068caм’s Mac\u2069',
+    );
+    expect(
+      resetDeviceName(
+        ResetDevice(lastSeenAt: now, name: ' Sam’s iPhone ', platform: 'ios'),
+      ),
+      '\u2068Sam’s iPhone\u2069',
+    );
+    expect(
+      resetDeviceName(
+        ResetDevice(
+          lastSeenAt: now,
+          name: '\u200E\u200F\u061C\n',
+          platform: 'android',
+        ),
+      ),
+      'An Android device',
+    );
+    expect(
+      resetDeviceName(ResetDevice(lastSeenAt: now, name: '', platform: null)),
+      'Another device',
     );
   });
 

@@ -7,6 +7,7 @@ import 'package:kapy_notes/calendar/calendar_prefs.dart';
 import 'package:kapy_notes/calendar/calendar_source.dart';
 import 'package:kapy_notes/calendar/calendar_tokens.dart';
 import 'package:kapy_notes/core/permissions.dart';
+import 'package:kapy_notes/core/system_questions.dart';
 
 import 'calendar_fakes.dart';
 
@@ -680,6 +681,22 @@ void main() {
     expect(keychain.entries[CalendarTokenStore.entry], isNull);
     source.close();
     source.dispose();
+  });
+
+  test("the system's question for the device's calendars quiets the app's "
+      'own notices, and a calendar already allowed asks nothing', () async {
+    SystemQuestions.debugReset();
+    addTearDown(SystemQuestions.debugReset);
+    final allowed = make();
+    await allowed.setDeviceCalendars(true);
+    expect(apple.requests, 0);
+    expect(SystemQuestions.recent, isFalse);
+
+    apple = FakeDeviceCalendar();
+    final source = make();
+    await source.setDeviceCalendars(true);
+    expect(apple.requests, 1);
+    expect(SystemQuestions.recent, isTrue);
   });
 
   test('Apple Calendar asks macOS the first time, and stays off when '

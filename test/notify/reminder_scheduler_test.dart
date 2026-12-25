@@ -1,6 +1,7 @@
 import 'package:clock/clock.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kapy_notes/core/system_questions.dart';
 import 'package:kapy_notes/core/region_time.dart';
 import 'package:kapy_notes/data/note_days.dart';
 import 'package:kapy_notes/notify/reminder.dart';
@@ -266,6 +267,23 @@ void main() {
         expect(host.asked, 1);
       },
     );
+
+    test("asking for permission quiets the app's own notices, and once it "
+        'has asked there is nothing more to quiet', () async {
+      SystemQuestions.debugReset();
+      addTearDown(SystemQuestions.debugReset);
+      final s = scheduler();
+      await s.start();
+      expect(SystemQuestions.recent, isFalse);
+      await s.askPermission();
+      expect(host.asked, 1);
+      expect(SystemQuestions.recent, isTrue);
+
+      SystemQuestions.debugReset();
+      await s.askPermission();
+      expect(SystemQuestions.recent, isFalse);
+      s.dispose();
+    });
 
     test('the saved plan is handed over again in a new zone with the app '
         'closed', () async {

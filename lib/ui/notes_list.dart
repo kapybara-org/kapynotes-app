@@ -328,6 +328,7 @@ class NoteCardFace extends StatelessWidget {
     this.ringed = false,
     this.locked = false,
     this.shared = false,
+    this.pinned = false,
     this.viewOnly = false,
     this.small = false,
     this.picking,
@@ -356,6 +357,10 @@ class NoteCardFace extends StatelessWidget {
   final bool ringed;
   final bool locked;
   final bool shared;
+
+  /// Whether the card carries the pin, where the list shows its pinned notes
+  /// among the rest.
+  final bool pinned;
 
   /// Somebody else's note this account may only read, which the meta row
   /// says in words.
@@ -459,6 +464,7 @@ class NoteCardFace extends StatelessWidget {
                 types: types,
                 locked: locked,
                 shared: shared,
+                pinned: pinned,
                 tags: tags,
                 ground: fill,
                 selected: marked,
@@ -615,6 +621,7 @@ class _MetaRow extends StatelessWidget {
     required this.tags,
     required this.ground,
     required this.selected,
+    this.pinned = false,
     this.done = 0,
     this.boxes = 0,
     this.named = false,
@@ -641,6 +648,7 @@ class _MetaRow extends StatelessWidget {
   final List<KapyIconData> types;
   final bool locked;
   final bool shared;
+  final bool pinned;
   final List<TagMark> tags;
   final Color ground;
 
@@ -662,6 +670,7 @@ class _MetaRow extends StatelessWidget {
     final scaler = MediaQuery.textScalerOf(context);
     final first = tags.firstOrNull;
     final flags = [
+      if (pinned) KapyIcons.pinOutlined,
       if (locked) KapyIcons.lockRounded,
       if (shared) KapyIcons.groupOutlined,
     ];
@@ -782,6 +791,7 @@ class NoteListRowFace extends StatelessWidget {
     this.ringed = false,
     this.locked = false,
     this.shared = false,
+    this.pinned = false,
     this.picking,
     this.touch = false,
     this.onPage = false,
@@ -824,6 +834,10 @@ class NoteListRowFace extends StatelessWidget {
   final bool ringed;
   final bool locked;
   final bool shared;
+
+  /// Whether a desktop's row carries the pin, before its other marks, where
+  /// the list shows its pinned notes among the rest.
+  final bool pinned;
   final bool? picking;
 
   /// A phone's row: full width between hairlines, with a larger title.
@@ -979,6 +993,14 @@ class NoteListRowFace extends StatelessWidget {
                             size: 12,
                           ),
                         ),
+                      ),
+                    if (pinned)
+                      KapyIcon(
+                        KapyIcons.pinOutlined,
+                        key: const ValueKey('note-row-pin'),
+                        size: 14,
+                        color: palette.textTertiary,
+                        semanticLabel: 'Pinned',
                       ),
                     for (final mark in media)
                       KapyIcon(mark, size: 14, color: palette.textTertiary),
@@ -1713,37 +1735,39 @@ class CountBadge extends StatelessWidget {
   }
 }
 
-/// The pin beside the notes filter that puts the Pinned row away and brings
-/// it back. While the row is away it says how many pinned notes it holds.
+/// The pin beside the notes filter. It swaps the list for the pinned notes
+/// alone, staying lit while it does, and pressed again brings every note
+/// back. While the list shows them all it says how many notes are pinned.
 class PinnedToggle extends StatelessWidget {
   const PinnedToggle({
     super.key,
-    required this.shown,
+    required this.on,
     required this.count,
     required this.onChanged,
   });
 
-  final bool shown;
+  /// Whether the list shows only the pinned notes.
+  final bool on;
   final int count;
   final ValueChanged<bool> onChanged;
 
   @override
   Widget build(BuildContext context) {
-    final label = shown ? 'Hide pinned' : 'Show pinned';
+    final label = on ? 'Show all notes' : 'Show only pinned notes';
     return Stack(
       clipBehavior: Clip.none,
       children: [
         CompactIconButton(
           key: const ValueKey('notes-pinned-toggle'),
           tooltip: label,
-          semanticLabel: label,
+          semanticLabel: on || count == 0 ? label : '$label, $count pinned',
           extent: 28,
           radius: AppRadii.control,
-          selected: shown,
-          onPressed: () => onChanged(!shown),
+          selected: on,
+          onPressed: () => onChanged(!on),
           icon: const KapyIcon(KapyIcons.pinOutlined, size: 16),
         ),
-        if (!shown && count > 0)
+        if (!on && count > 0)
           PositionedDirectional(
             top: -5,
             end: -2,
@@ -1752,6 +1776,122 @@ class PinnedToggle extends StatelessWidget {
             ),
           ),
       ],
+    );
+  }
+}
+
+/// Over the list while it shows only the pinned notes: the pin, Pinned and
+/// how many, and at the far end All notes, which brings every note back.
+/// Too narrow for both on one line, All notes goes under Pinned.
+class PinnedBar extends StatelessWidget {
+  const PinnedBar({super.key, required this.count, required this.onAllNotes});
+
+  final int count;
+  final VoidCallback onAllNotes;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    return Wrap(
+      key: const ValueKey('notes-pinned-bar'),
+      alignment: WrapAlignment.spaceBetween,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      runSpacing: 6,
+      children: [
+        Semantics(
+          header: true,
+          label: count == 1 ? 'Pinned, 1 note' : 'Pinned, $count notes',
+          excludeSemantics: true,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              KapyIcon(
+                KapyIcons.pinOutlined,
+                size: 14,
+                color: palette.textPrimary,
+              ),
+              const SizedBox(width: 4),
+              Text(
+                'Pinned',
+                key: const ValueKey('notes-pinned-title'),
+                maxLines: 1,
+                style: _sectionLabel(palette),
+              ),
+              const SizedBox(width: 6),
+              CountBadge(count, key: const ValueKey('notes-pinned-count')),
+            ],
+          ),
+        ),
+        _AllNotesButton(onPressed: onAllNotes),
+      ],
+    );
+  }
+}
+
+/// All notes, on [PinnedBar]: a quiet outlined pill that lights on hover
+/// and focus, and takes Enter and Space.
+class _AllNotesButton extends StatefulWidget {
+  const _AllNotesButton({required this.onPressed});
+
+  final VoidCallback onPressed;
+
+  @override
+  State<_AllNotesButton> createState() => _AllNotesButtonState();
+}
+
+class _AllNotesButtonState extends State<_AllNotesButton> {
+  bool _lit = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    return Tooltip(
+      message: 'Show all notes',
+      excludeFromSemantics: true,
+      child: Semantics(
+        button: true,
+        label: 'All notes',
+        excludeSemantics: true,
+        onTap: widget.onPressed,
+        child: FocusableActionDetector(
+          mouseCursor: SystemMouseCursors.click,
+          onShowHoverHighlight: (lit) => setState(() => _lit = lit),
+          onShowFocusHighlight: (lit) => setState(() => _lit = lit),
+          actions: {
+            ActivateIntent: CallbackAction<ActivateIntent>(
+              onInvoke: (_) {
+                widget.onPressed();
+                return null;
+              },
+            ),
+          },
+          child: GestureDetector(
+            key: const ValueKey('notes-all-notes'),
+            onTap: widget.onPressed,
+            behavior: HitTestBehavior.opaque,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+              decoration: BoxDecoration(
+                color: _lit ? palette.hoverWash : null,
+                border: Border.all(
+                  color: _lit ? palette.textTertiary : palette.controlBorder,
+                ),
+                borderRadius: BorderRadius.circular(AppRadii.control),
+              ),
+              child: Text(
+                'All notes',
+                maxLines: 1,
+                style: uiStyle(
+                  AppTypeScale.small,
+                  16,
+                  FontWeight.w500,
+                  _lit ? palette.textPrimary : palette.textSecondary,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

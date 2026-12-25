@@ -217,7 +217,7 @@ class Arith {
       return QuantityValue(
         a.value + sign * converted,
         a.unit,
-        _both(a, b),
+        math.max(a.decimals, _convertedDecimals(b, converted, a.unit)),
         _bothPlaces(a, b),
       );
     }

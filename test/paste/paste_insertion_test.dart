@@ -1,3 +1,4 @@
+import 'package:dart_markdown/dart_markdown.dart' as md;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/data/task_lines.dart';
@@ -30,6 +31,30 @@ String paste(
       '${text.substring(insertion.end)}';
 }
 
+/// The rows of each table a standard Markdown reader finds in [note], with
+/// the caret's | taken out.
+List<int> readerTables(String note) {
+  final rows = <int>[];
+  void visit(md.Node node) {
+    if (node is! md.Element) return;
+    if (node.type == 'table') {
+      rows.add(
+        node.children
+            .whereType<md.Element>()
+            .expand((part) => part.children)
+            .length,
+      );
+      return;
+    }
+    node.children.forEach(visit);
+  }
+
+  md.Markdown(
+    enableTaskList: true,
+  ).parse(note.replaceFirst(RegExp(r'\|$'), '')).forEach(visit);
+  return rows;
+}
+
 void main() {
   test('a paste into an empty note goes in as written', () {
     expect(paste('|', '# Title\n\n- one\n- two'), '# Title\n\n- one\n- two|');
@@ -50,6 +75,11 @@ void main() {
     expect(paste('1. a|', 'x\ny\nz'), '1. ax\n2. y\n3. z|');
     expect(paste('  - [ ] a|', 'b\nc'), '  - [ ] ab\n  - [ ] c|');
     expect(paste('- a|', 'b\n\nc'), '- ab\n- c|');
+    expect(
+      paste('- [ ] milk|', 'eggs\n\nbread\n\n\nbutter'),
+      '- [ ] milkeggs\n- [ ] bread\n- [ ] butter|',
+    );
+    expect(paste('- a|', 'b\n\n| not a table'), '- ab\n- | not a table|');
   });
 
   test('pasted items keep their nesting inside a nested item', () {
@@ -172,6 +202,56 @@ void main() {
 
     test('after words that join the item', () {
       expect(paste('- [ ] a|', 'Prices\n$table'), '- [ ] aPrices\n$table|');
+    });
+
+    test('every table in the paste, not only the first', () {
+      final note = paste('- a|', '$table\nNotes\n$table');
+      expect(note, '- a\n$table\n- Notes\n$table|');
+      expect(
+        MarkdownAnalyzer.analyzeWhole(
+          note.replaceFirst(RegExp(r'\|$'), ''),
+        ).tables,
+        hasLength(2),
+      );
+    });
+
+    test('without outer pipes, before words after the caret', () {
+      expect(
+        paste('- [ ] a|b', 'Item | Cost\n--- | ---\nCoffee | 120'),
+        '- [ ] a\nItem | Cost\n--- | ---\nCoffee | 120\n|b',
+      );
+    });
+
+    // KAP-919: a reader of the note's markdown runs a table on to the next
+    // blank line, so the blank lines that part a table from what follows stay.
+    test('two tables a blank line apart stay two tables', () {
+      const second = '| Day | Hours |\n| --- | --- |\n| Mon | 6 |';
+      for (final note in ['- [ ] a|', '- a|', '☐ a|', '1. a|']) {
+        final pasted = paste(note, '$table\n\n$second');
+        final head = note.replaceFirst('|', '');
+        expect(pasted, '$head\n$table\n\n$second|', reason: note);
+        expect(readerTables(pasted), [3, 2], reason: note);
+      }
+    });
+
+    test('a blank line between a table and words stays', () {
+      expect(
+        paste('- [ ] a|', 'Prices\n\n$table\n\nPaid on Monday'),
+        '- [ ] aPrices\n\n$table\n\n- [ ] Paid on Monday|',
+      );
+      expect(readerTables(paste('- a|', '$table\n\nNotes\n\n$table')), [3, 3]);
+      expect(
+        paste('> - a|', '$table\n\n$table'),
+        '> - a\n${rows('> ')}\n>\n${rows('> ')}|',
+      );
+      expect(
+        paste('- [ ] a\n  - [ ] b|', '$table\n\n$table'),
+        '- [ ] a\n  - [ ] b\n${rows('  ')}\n\n${rows('  ')}|',
+      );
+    });
+
+    test('a blank line before the whole paste is still dropped', () {
+      expect(paste('- a|', '\n$table'), '- a\n$table|');
     });
   });
 

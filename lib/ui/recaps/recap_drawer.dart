@@ -12,6 +12,7 @@ import '../../recaps/recap_story.dart';
 import '../context_menu.dart';
 import '../kapy_ai/kapy_ai_parts.dart';
 import '../sidebar_timestamp.dart';
+import '../store_rating_scope.dart';
 import '../touch_sheet.dart';
 import 'recap_cards.dart';
 import 'recap_story_view.dart';
@@ -52,6 +53,9 @@ const double recapPopoverWidth = 372;
 /// coordinates, so the list stays in view. Its period switch moves between
 /// the month and year around [period], and ‹ › step the chosen
 /// one back and on.
+///
+/// A recap already made is a good moment for the store's rating request,
+/// which waits for the drawer to close.
 Future<void> showRecapDrawer(
   BuildContext context,
   RecapPeriod period, {
@@ -59,6 +63,7 @@ Future<void> showRecapDrawer(
   required RecapDrawerHooks hooks,
   Rect? anchor,
 }) {
+  if (maker.hasRecap(period)) StoreRatingScope.maybeOf(context)?.recapOpened();
   void watch(RecapPeriod period) =>
       unawaited(watchRecap(context, period, maker: maker, hooks: hooks));
   Widget drawer(bool popover) => RecapDrawer(
@@ -92,6 +97,7 @@ Future<void> watchRecap(
 }) async {
   final story = maker.story(period);
   if (story == null) return;
+  StoreRatingScope.maybeOf(context)?.recapOpened();
   final again = maker.quote(period);
   await showRecapStory(
     context,
@@ -886,6 +892,7 @@ class _RecapDrawerState extends State<RecapDrawer> {
                 'there’s no recap, but you can still ask about it.',
             t: t,
             s: s,
+            trouble: false,
           ),
           SizedBox(height: gap),
           ask,
@@ -1270,6 +1277,7 @@ class _Notice extends StatelessWidget {
     required this.line,
     required this.t,
     required this.s,
+    this.trouble = true,
   });
 
   final KapyIconData icon;
@@ -1278,8 +1286,17 @@ class _Notice extends StatelessWidget {
   final RecapTones t;
   final _Shades s;
 
+  /// Whether it says what went wrong or talks about paying, after which
+  /// the store's rating request waits: every notice but too little.
+  final bool trouble;
+
   @override
-  Widget build(BuildContext context) => Column(
+  Widget build(BuildContext context) {
+    final notice = _body();
+    return trouble ? HoldsRatingBack(child: notice) : notice;
+  }
+
+  Widget _body() => Column(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
       Container(
