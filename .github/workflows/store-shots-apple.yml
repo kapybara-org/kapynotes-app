@@ -1,0 +1,70 @@
+# KAPY-264 trial branch only, never merged: the 1.36.0 App Store shots on an
+# iPhone 17 Pro Max and an iPad Pro 13-inch, and the sign-off's Mac window,
+# in one macOS job (tool/ci/store_shots_apple.sh).
+name: Store shots (Apple)
+
+on:
+  push:
+    branches: [kapy264/apple-shots-trial]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: store-shots-apple-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  FLUTTER_VERSION: '3.47.2'
+
+jobs:
+  shots:
+    runs-on: xcode-27
+    timeout-minutes: 170
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Hash the lockfile
+        id: lock
+        shell: bash
+        run: |
+          hash=$(openssl dgst -sha256 -binary pubspec.lock | shasum -a 256 | cut -d' ' -f1)
+          echo "hash=$hash" >> "$GITHUB_OUTPUT"
+
+      - uses: ./.github/actions/flutter
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          lock-hash: ${{ steps.lock.outputs.hash }}
+
+      - run: flutter pub get --enforce-lockfile
+
+      - run: bash tool/ci/gemma_natives.sh ios_sim_arm64 macos_arm64
+
+      - name: Install AXe
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/axe.tar.gz" https://github.com/cameroncooke/AXe/releases/download/v2.3.0/AXe-macOS-v2.3.0-universal.tar.gz
+          echo "30ce35792b98bf65374383ff68c764a55241402b4948f8bf660b156ddcb0357a  $RUNNER_TEMP/axe.tar.gz" | shasum -a 256 -c -
+          mkdir "$RUNNER_TEMP/axe"
+          tar -xzf "$RUNNER_TEMP/axe.tar.gz" -C "$RUNNER_TEMP/axe"
+          echo "$RUNNER_TEMP/axe" >> "$GITHUB_PATH"
+
+      - name: The iPhone, the iPad and the Mac
+        env:
+          FLUTTER_XCODE_CODE_SIGN_IDENTITY: '-'
+          FLUTTER_XCODE_CODE_SIGN_STYLE: Manual
+          FLUTTER_XCODE_DEVELOPMENT_TEAM: ''
+          # The iPhone's ten passed in 51830794826, and the Mac window in
+          # 51837399631, at the same app code.
+          STORE_SETS: ipad
+        run: bash tool/ci/store_shots_apple.sh
+
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: apple-store-shots
+          path: build/store/
+          if-no-files-found: error
