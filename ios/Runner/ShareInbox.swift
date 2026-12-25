@@ -42,6 +42,40 @@ final class ShareInbox {
     )
   }
 
+  /// The environment variable that tells Dart, as it starts, that shares
+  /// are waiting: Kapy AI comes up first, with no note page before it.
+  /// lib/core/quick_capture.dart reads it.
+  static let launchVariable = "KAPYNOTES_LAUNCH"
+
+  /// Names the launch a share's when one is waiting, as the Share extension
+  /// leaves it and lib/core/share_inbox.dart takes it: a whole folder, or
+  /// one a run took and never let go of, within the week it is kept. Set
+  /// before Flutter starts, and a few file lookups long.
+  static func nameLaunch() {
+    guard
+      let group = FileManager.default.containerURL(
+        forSecurityApplicationGroupIdentifier: appGroup
+      )
+    else { return }
+    let folder = group.appendingPathComponent(folderName, isDirectory: true)
+    let manager = FileManager.default
+    guard
+      let entries = try? manager.contentsOfDirectory(
+        at: folder, includingPropertiesForKeys: [.contentModificationDateKey, .isDirectoryKey]
+      )
+    else { return }
+    let kept = Date().addingTimeInterval(-7 * 24 * 60 * 60)
+    let waiting = entries.contains { entry in
+      let name = entry.lastPathComponent
+      guard !name.hasPrefix(".") || name.hasPrefix(".taking-") else { return false }
+      let values = try? entry.resourceValues(forKeys: [.contentModificationDateKey, .isDirectoryKey])
+      guard values?.isDirectory == true, (values?.contentModificationDate ?? .distantPast) > kept
+      else { return false }
+      return manager.fileExists(atPath: entry.appendingPathComponent("share.json").path)
+    }
+    if waiting { setenv(launchVariable, "share", 1) }
+  }
+
   /// The inbox, made if it isn't there yet, or nil where the App Group
   /// isn't open to the app, as in a build signed without it.
   static func folder() -> URL? {

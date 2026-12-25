@@ -32,6 +32,8 @@ import UserNotifications
     // Reminders: lets flutter_local_notifications show one while the app is
     // in front, and hear a tap on one.
     UNUserNotificationCenter.current().delegate = self as? UNUserNotificationCenterDelegate
+    // Before Flutter starts Dart, which reads it as it draws its first frame.
+    ShareInbox.nameLaunch()
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
   }
 

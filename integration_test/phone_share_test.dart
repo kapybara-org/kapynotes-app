@@ -27,6 +27,7 @@ import 'package:file_selector/file_selector.dart' show XFile;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/ai/kapy_ai.dart';
 import 'package:kapy_notes/app.dart';
+import 'package:kapy_notes/core/share_inbox.dart';
 import 'package:kapy_notes/data/layout_prefs.dart';
 import 'package:kapy_notes/data/local_store.dart';
 import 'package:kapy_notes/data/notes_store.dart';
@@ -255,6 +256,36 @@ void main() {
       expect(find.text('Where was this taken'), findsOneWidget);
       await screenshot('share-sheet-question-iphone', device: true);
       expect(await deviceAction('record-stop'), isNull);
+
+      // With Kapy AI switched off, the sheet asks for no words, and the
+      // photo goes into the note picked.
+      final close = find.byTooltip('Close');
+      if (close.evaluate().isNotEmpty) {
+        await tester.tap(close.first);
+        await tester.pumpAndSettle();
+      }
+      ai.enabled = false;
+      final mark = File(
+        '${await ShareInbox.instance.debugRoot()}/${ShareInbox.kapyAiOffMark}',
+      );
+      for (var i = 0; i < 50 && !mark.existsSync(); i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(mark.existsSync(), isTrue, reason: 'the extension is told');
+      expect(
+        await deviceAction(
+          'share-sheet:market.jpg||off',
+          timeout: const Duration(minutes: 4),
+        ),
+        isNull,
+      );
+      final picker = find.text('New note');
+      final until = DateTime.now().add(const Duration(seconds: 30));
+      while (picker.evaluate().isEmpty && DateTime.now().isBefore(until)) {
+        await tester.pump(const Duration(milliseconds: 200));
+      }
+      expect(picker, findsWidgets);
+      await screenshot('share-kapy-ai-off-picker-iphone', device: true);
       return;
     }
 

@@ -27,6 +27,9 @@ final class ShareViewController: UIViewController, UITextViewDelegate {
   static let kinds: [(UTType, String)] = [(.image, "image"), (.movie, "video"), (.audio, "audio")]
 
   private let id = UUID().uuidString.lowercased()
+  /// Whether Kapy AI is switched off in the app, which then asks for a note
+  /// to add what is shared to, and has no use for words.
+  private let kapyAiOff = ShareViewController.kapyAiIsOff()
   private var tmp: URL?
   private var copies: [Copy?] = []
   private var over = 0
@@ -73,7 +76,7 @@ final class ShareViewController: UIViewController, UITextViewDelegate {
   /// what is shared at once.
   override func viewDidAppear(_ animated: Bool) {
     super.viewDidAppear(animated)
-    if !saved { field.becomeFirstResponder() }
+    if !saved && !kapyAiOff { field.becomeFirstResponder() }
   }
 
   override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
@@ -141,7 +144,10 @@ final class ShareViewController: UIViewController, UITextViewDelegate {
     ])
 
     let hint = UILabel()
-    hint.text = "Kapy AI opens with these the next time you open Kapy Notes. Nothing is sent until you ask."
+    hint.text =
+      kapyAiOff
+      ? "The next time you open Kapy\u{00A0}Notes, you choose a note to add these to."
+      : "Kapy AI opens with these the next time you open Kapy\u{00A0}Notes. Nothing is sent until you ask."
     hint.font = geist(13)
     hint.numberOfLines = 0
     hint.tag = 2
@@ -153,7 +159,9 @@ final class ShareViewController: UIViewController, UITextViewDelegate {
     save.accessibilityIdentifier = "share-save"
     save.heightAnchor.constraint(equalToConstant: 50).isActive = true
 
-    let column = UIStackView(arrangedSubviews: [bar, scroller, field, hint, save])
+    let column = UIStackView(
+      arrangedSubviews: kapyAiOff ? [bar, scroller, hint, save] : [bar, scroller, field, hint, save]
+    )
     column.axis = .vertical
     column.spacing = 16
     column.setCustomSpacing(4, after: bar)
@@ -349,6 +357,13 @@ final class ShareViewController: UIViewController, UITextViewDelegate {
     return inbox
   }
 
+  /// Whether the app last said Kapy AI is switched off, by leaving
+  /// `.kapy-ai-off` in the inbox (lib/core/share_inbox.dart).
+  static func kapyAiIsOff() -> Bool {
+    guard let inbox = inbox() else { return false }
+    return FileManager.default.fileExists(atPath: inbox.appendingPathComponent(".kapy-ai-off").path)
+  }
+
   // MARK: Tiles
 
   private func addTile() -> UIView {
@@ -421,7 +436,7 @@ final class ShareViewController: UIViewController, UITextViewDelegate {
   @objc private func saveTapped() {
     save.isEnabled = false
     save.setTitle("Saving…", for: .normal)
-    let words = field.text.trimmingCharacters(in: .whitespacesAndNewlines)
+    let words = kapyAiOff ? "" : field.text.trimmingCharacters(in: .whitespacesAndNewlines)
     loading.notify(queue: .main) { [weak self] in
       guard let self else { return }
       let stored = self.store(words: words)
@@ -431,7 +446,7 @@ final class ShareViewController: UIViewController, UITextViewDelegate {
         return
       }
       Self.tellApp()
-      Self.notify(files: self.copies.compactMap { $0 }.count) {
+      Self.notify(files: self.copies.compactMap { $0 }.count, kapyAiOff: self.kapyAiOff) {
         self.extensionContext?.completeRequest(returningItems: nil)
       }
     }
@@ -492,7 +507,7 @@ final class ShareViewController: UIViewController, UITextViewDelegate {
   /// for that permission, and posts nothing where it isn't given. [done]
   /// runs once the notification is handed over, since the extension may be
   /// stopped as soon as it completes.
-  private static func notify(files: Int, done: @escaping () -> Void) {
+  private static func notify(files: Int, kapyAiOff: Bool, done: @escaping () -> Void) {
     guard files > 0 else {
       done()
       return
@@ -507,9 +522,12 @@ final class ShareViewController: UIViewController, UITextViewDelegate {
       }
       let content = UNMutableNotificationContent()
       content.body =
-        files == 1
-        ? "Saved for Kapy AI. Tap to ask about it."
-        : "Saved for Kapy AI. Tap to ask about them."
+        switch (kapyAiOff, files == 1) {
+        case (false, true): "Saved for Kapy AI. Tap to ask about it."
+        case (false, false): "Saved for Kapy AI. Tap to ask about them."
+        case (true, true): "Saved. Tap to choose a note for it."
+        case (true, false): "Saved. Tap to choose a note for them."
+        }
       content.threadIdentifier = "share"
       let request = UNNotificationRequest(identifier: "share", content: content, trigger: nil)
       center.add(request) { _ in DispatchQueue.main.async(execute: done) }

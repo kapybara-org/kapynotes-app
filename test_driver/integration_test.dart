@@ -714,9 +714,11 @@ Future<String?> _shareFromPhotos(
   Future<String?> Function(String text) type,
   Future<String?> Function(int x, int y) touch,
 ) async {
-  final [name, words] = request.contains('|')
-      ? request.split('|')
-      : [request, ''];
+  // FILE|WORDS, or FILE||off with Kapy AI switched off, whose sheet has no
+  // field and is saved as share-sheet-kapy-ai-off-iphone.
+  final parts = [...request.split('|'), '', ''];
+  final [name, words, mode, ...] = parts;
+  final off = mode == 'off';
   Future<String?> xcrun(List<String> arguments) async {
     final result = await Process.run('xcrun', arguments);
     return result.exitCode == 0
@@ -773,7 +775,15 @@ Future<String?> _shareFromPhotos(
     return 'could not $what';
   }
 
-  final error = await _sendFromPhotos(device, words, answer, type, touch, step);
+  final error = await _sendFromPhotos(
+    device,
+    words,
+    answer,
+    type,
+    touch,
+    step,
+    off: off,
+  );
   if (error != null) await _shareExtensionLog(device);
   // Kapy Notes is opened again however it went, for the test in it to hear.
   return await xcrun(['simctl', 'launch', device, _app]) ?? error;
@@ -821,8 +831,10 @@ Future<String?> _sendFromPhotos(
   Future<String?> Function(String label) answer,
   Future<String?> Function(String text) type,
   Future<String?> Function(int x, int y) touch,
-  Future<String?> Function(String what, Future<String?> Function() press) step,
-) async {
+  Future<String?> Function(String what, Future<String?> Function() press)
+  step, {
+  bool off = false,
+}) async {
   // Kapy Notes' sheet, once its Save is on the screen: the extension takes
   // a moment to start, and its sheet is blank till then.
   Future<String?> sheetUp() async {
@@ -857,7 +869,10 @@ Future<String?> _sendFromPhotos(
       }) ??
       await step('choose Kapy Notes', () => answer('Kapy Notes')) ??
       await sheetUp() ??
-      await _readScreen(device, 'share-sheet-iphone') ??
+      await _readScreen(
+        device,
+        off ? 'share-sheet-kapy-ai-off-iphone' : 'share-sheet-iphone',
+      ) ??
       (words.isEmpty
           ? null
           : await step(
@@ -869,7 +884,10 @@ Future<String?> _sendFromPhotos(
                 await step('type the words', () => type(words))) ??
       await step(
         'press Save',
-        () async => await answer('Save') == null ? null : await touch(201, 409),
+        // With no field, Save is higher by the field and its gap.
+        () async => await answer('Save') == null
+            ? null
+            : await touch(201, off ? 297 : 409),
       );
 }
 

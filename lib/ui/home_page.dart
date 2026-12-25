@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:file_selector/file_selector.dart' show XFile;
 import 'package:flutter/services.dart'
     show
+        Clipboard,
+        ClipboardData,
         HardwareKeyboard,
         KeyDownEvent,
         KeyEvent,
@@ -768,6 +770,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     if (_taskController != null) unawaited(_loadTaskFolds());
     _kapyAiWasOn = _kapyAiOn;
     _kapyAi?.addListener(_onKapyAi);
+    if (_kapyAi != null) unawaited(_shares.tellKapyAi(on: _kapyAiOn));
     _kapyPanel.addListener(_onKapyPanel);
     _shares.arrivals.addListener(_onShareArrived);
     _calendarMemory.addListener(_onCalendarPanel);
@@ -1470,15 +1473,29 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   }
 
   /// What other apps shared, on a new question in Kapy AI, or with Kapy AI
-  /// switched off, into the note the person picks. Builds made without Kapy
-  /// AI take nothing.
+  /// switched off, into the note the person picks, with any words written
+  /// for Kapy AI above the files. Builds made without Kapy AI take nothing.
   Future<void> _receiveShared(SharedItems items) async {
     final ai = _kapyAi;
     if (ai == null) return;
-    if (!ai.enabled || items.files.isEmpty) {
+    final words = items.words;
+    if (!ai.enabled || (items.files.isEmpty && words == null)) {
       _uncoverShare();
-      _sayWhatShareLeft(ai, items, over: items.over, question: ai.enabled);
-      if (items.files.isNotEmpty) await _addSharedToNote(items.files);
+      // Words with nothing to go with them aren't lost either: they are
+      // copied, for the person to paste.
+      final copied = items.files.isEmpty && words != null;
+      if (copied) await Clipboard.setData(ClipboardData(text: words));
+      if (!mounted) return;
+      _sayWhatShareLeft(
+        ai,
+        items,
+        over: items.over,
+        question: ai.enabled,
+        copied: copied,
+      );
+      if (items.files.isNotEmpty) {
+        await _addSharedToNote(items.files, words: words);
+      }
       return;
     }
     final room = _kapyPanel.attachments.room;
@@ -1495,6 +1512,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     SharedItems items, {
     required int over,
     bool question = true,
+    bool copied = false,
   }) {
     final left = over == 1 ? '1 was' : '$over were';
     final refusals = [
@@ -1511,6 +1529,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         items.unread == 1
             ? '1 file couldn’t be read.'
             : '${items.unread} files couldn’t be read.',
+      if (copied) 'What you wrote is copied.',
     ];
     if (refusals.isEmpty) return;
     Toast.show(
@@ -1522,14 +1541,15 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 
   /// With Kapy AI switched off, what was shared goes into a note, as the
   /// quick option Add to a note puts it.
-  Future<void> _addSharedToNote(List<XFile> files) => kapyShareToNote(
-    context,
-    kapyAi: _kapyAi!,
-    files: files,
-    source: _kapyNoteSource,
-    put: _putKapyFiles,
-    onOpen: _openKapySource,
-  );
+  Future<void> _addSharedToNote(List<XFile> files, {String? words}) =>
+      kapyShareToNote(
+        context,
+        kapyAi: _kapyAi!,
+        files: files,
+        source: _kapyNoteSource,
+        put: (files, {into}) => _putKapyFiles(files, into: into, words: words),
+        onOpen: _openKapySource,
+      );
 
   static String _clipShared(String name) =>
       name.length <= 40 ? name : '${name.substring(0, 39)}…';
@@ -1994,6 +2014,14 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     widget.transcriptions?.enqueue(noteId, hash);
     unawaited(_drainTranscriptions());
     if (mounted) NoiseRemovalScope.read(context)?.recorded(hash);
+  }
+
+  /// [body] with [words], when there are any, on a line of their own at
+  /// its end.
+  static String _withWords(String body, String? words) {
+    final said = words?.trim() ?? '';
+    if (said.isEmpty) return body;
+    return body.isEmpty || body.endsWith('\n') ? '$body$said' : '$body\n$said';
   }
 
   String _bodyForEndAttachment(Note note) {
@@ -5046,6 +5074,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// again when it changes.
   void _onKapyAi() {
     if (_kapyAiOn == _kapyAiWasOn) return;
+    unawaited(_shares.tellKapyAi(on: _kapyAiOn));
     setState(() {
       _kapyAiWasOn = _kapyAiOn;
       // Switched off, a phone's Kapy AI tab goes, so its bar is back on Notes.
@@ -5341,6 +5370,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   Future<KapyFilesPut?> _putKapyFiles(
     List<KapyAttachment> files, {
     String? into,
+    String? words,
   }) async {
     final ai = _kapyAi;
     if (ai == null || files.isEmpty) return null;
@@ -5372,7 +5402,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       );
       return null;
     }
-    if (into == null) return _newKapyNote(files, media);
+    if (into == null) return _newKapyNote(files, media, words: words);
     final before = widget.notes.byId(into);
     if (!_takesKapyFiles(before)) {
       Toast.show(context, 'That note can’t be changed now', isError: true);
@@ -5380,7 +5410,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     }
     final note = before!;
     final placed = appendMediaToBody(
-      body: _bodyForEndAttachment(note),
+      body: _withWords(_bodyForEndAttachment(note), words),
       existing: note.attachments,
       media: media,
     );
@@ -5409,8 +5439,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// A new note for today holding [media], named for what [files] are.
   KapyFilesPut _newKapyNote(
     List<KapyAttachment> files,
-    List<NoteAttachmentRef> media,
-  ) {
+    List<NoteAttachmentRef> media, {
+    String? words,
+  }) {
     final title = switch (kapyQuickKindOf(files)) {
       KapyQuickKind.photo => files.length == 1 ? 'Photo' : 'Photos',
       KapyQuickKind.video => files.length == 1 ? 'Video' : 'Videos',
@@ -5426,7 +5457,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     };
     final note = widget.notes.create(body: title, authored: false);
     final placed = appendMediaToBody(
-      body: title,
+      body: _withWords(title, words),
       existing: const [],
       media: media,
     );
