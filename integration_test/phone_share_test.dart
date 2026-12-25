@@ -70,11 +70,14 @@ class _ReadingAi extends FakeKapyAi {
   }) async {
     final read = <_Handed>[];
     for (final file in files) {
-      read.add((
-        name: file.name,
-        mime: file.mimeType,
-        bytes: (await file.readAsBytes()).length,
-      ));
+      final bytes = await file.readAsBytes();
+      read.add((name: file.name, mime: file.mimeType, bytes: bytes.length));
+      // Kept, as Kapy AI keeps what it attaches, for the chip to show it.
+      final kept = File(
+        '${Directory.systemTemp.createTempSync('kept-').path}/${file.name}',
+      );
+      await kept.writeAsBytes(bytes);
+      attachmentFiles[file.name] = kept;
     }
     handed.add(read);
     return KapyAttachBatch(
