@@ -94,15 +94,15 @@ final class FileMenu: NSObject, NSMenuItemValidation {
   }
 }
 
-/// The menu bar's View menu: the notes list and Just the Note, ticked while
-/// each is on, above the Enter Full Screen that MainMenu.xib gives it. They
+/// The menu bar's View menu: Show or Hide Notes List, and Just the Note,
+/// ticked while it is on, above the Enter Full Screen that MainMenu.xib gives it. They
 /// work as the File menu's items do: Flutter owns what each does, its keys
 /// and its tick, and sends them as "update"; a click comes back as "choose".
 final class ViewMenu: NSObject, NSMenuItemValidation {
   static let channelName = "kapynotes/view_menu"
 
   private static let entries: [(title: String, id: String)] = [
-    ("Notes List", "toggleSidebar"),
+    ("Show Notes List", "toggleSidebar"),
     ("Just the Note", "justTheNote"),
   ]
 
@@ -138,6 +138,7 @@ final class ViewMenu: NSObject, NSMenuItemValidation {
       guard let id = entry["id"] as? String, let item = items[id] else { continue }
       if entry["enabled"] as? Bool == true { enabled.insert(id) }
       item.state = entry["checked"] as? Bool == true ? .on : .off
+      if let title = entry["title"] as? String { item.title = title }
       item.keyEquivalent = entry["key"] as? String ?? ""
       var mask: NSEvent.ModifierFlags = []
       if entry["meta"] as? Bool == true { mask.insert(.command) }

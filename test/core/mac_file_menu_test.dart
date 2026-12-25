@@ -175,35 +175,33 @@ void main() {
 
     Widget view(
       ShortcutPrefs shortcuts,
-      Map<ShortcutAction, VoidCallback?> commands,
-      Set<ShortcutAction> checked,
-    ) => MacViewMenu(
+      Map<ShortcutAction, VoidCallback?> commands, {
+      bool listShown = false,
+      bool justTheNote = false,
+    }) => MacViewMenu(
       shortcuts: shortcuts,
       commands: commands,
-      checked: checked,
+      listShown: listShown,
+      justTheNote: justTheNote,
       child: const SizedBox(),
     );
 
-    testWidgets('lists the notes list, then Just the note, each with its '
-        'keys and a tick while it is on', (tester) async {
+    testWidgets('lists Show or Hide Notes List, then Just the Note with a '
+        'tick while it is on, each with its keys', (tester) async {
       final updates = viewMenu(tester);
       final shortcuts = ShortcutPrefs(MemoryStore());
       void toggle() {}
       await tester.pumpWidget(
-        view(
-          shortcuts,
-          {
-            ShortcutAction.toggleSidebar: toggle,
-            ShortcutAction.justTheNote: toggle,
-          },
-          {ShortcutAction.toggleSidebar},
-        ),
+        view(shortcuts, {
+          ShortcutAction.toggleSidebar: toggle,
+          ShortcutAction.justTheNote: toggle,
+        }, listShown: true),
       );
       expect(updates.single, [
         {
           'id': 'toggleSidebar',
           'enabled': true,
-          'checked': true,
+          'title': 'Hide Notes List',
           'key': 's',
           'meta': true,
           'shift': false,
@@ -223,17 +221,14 @@ void main() {
       ]);
 
       await tester.pumpWidget(
-        view(
-          shortcuts,
-          {
-            ShortcutAction.toggleSidebar: toggle,
-            ShortcutAction.justTheNote: toggle,
-          },
-          {ShortcutAction.justTheNote},
-        ),
+        view(shortcuts, {
+          ShortcutAction.toggleSidebar: toggle,
+          ShortcutAction.justTheNote: toggle,
+        }, justTheNote: true),
       );
       expect(updates, hasLength(2));
-      expect(updates.last.map((item) => item['checked']), [false, true]);
+      expect(updates.last.first['title'], 'Show Notes List');
+      expect(updates.last.last['checked'], isTrue);
     });
 
     testWidgets('choosing an item runs its command', (tester) async {
@@ -243,7 +238,7 @@ void main() {
         view(ShortcutPrefs(MemoryStore()), {
           ShortcutAction.toggleSidebar: () => chosen.add('list'),
           ShortcutAction.justTheNote: () => chosen.add('note'),
-        }, const {}),
+        }),
       );
       await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
         MacViewMenu.channel.name,

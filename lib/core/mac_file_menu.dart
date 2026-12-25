@@ -44,14 +44,15 @@ class MacFileMenu extends StatelessWidget {
 }
 
 /// The Mac menu bar's View menu, above its Enter Full Screen (ViewMenu in
-/// macos/Runner/FileMenu.swift): the notes list, and Just the note with a
-/// tick while it is on.
+/// macos/Runner/FileMenu.swift): Show or Hide Notes List, as Apple's own
+/// apps name a pane, and Just the Note with a tick while it is on.
 class MacViewMenu extends StatelessWidget {
   const MacViewMenu({
     super.key,
     required this.shortcuts,
     required this.commands,
-    required this.checked,
+    required this.listShown,
+    required this.justTheNote,
     required this.child,
   });
 
@@ -60,8 +61,11 @@ class MacViewMenu extends StatelessWidget {
   final ShortcutPrefs shortcuts;
   final Map<ShortcutAction, VoidCallback?> commands;
 
-  /// The items that are on now, which the menu ticks.
-  final Set<ShortcutAction> checked;
+  /// Whether the notes list shows, which the item's title says it hides.
+  final bool listShown;
+
+  /// Whether only the note shows, which the menu ticks.
+  final bool justTheNote;
   final Widget child;
 
   static const Map<ShortcutAction, String> items = {
@@ -75,7 +79,13 @@ class MacViewMenu extends StatelessWidget {
     items: items,
     shortcuts: shortcuts,
     commands: commands,
-    checked: checked,
+    checked: {if (justTheNote) ShortcutAction.justTheNote},
+    ticks: const {ShortcutAction.justTheNote},
+    titles: {
+      ShortcutAction.toggleSidebar: listShown
+          ? 'Hide Notes List'
+          : 'Show Notes List',
+    },
     child: child,
   );
 }
@@ -90,7 +100,9 @@ class MacMenu extends StatefulWidget {
     required this.items,
     required this.shortcuts,
     required this.commands,
-    this.checked,
+    this.checked = const {},
+    this.ticks = const {},
+    this.titles = const {},
     required this.child,
   });
 
@@ -101,9 +113,14 @@ class MacMenu extends StatefulWidget {
   final ShortcutPrefs shortcuts;
   final Map<ShortcutAction, VoidCallback?> commands;
 
-  /// The items that are on now, for a menu whose items tick; null for one
-  /// whose items never do.
-  final Set<ShortcutAction>? checked;
+  /// Of the items that tick, those on now.
+  final Set<ShortcutAction> checked;
+
+  /// The items that tick while on.
+  final Set<ShortcutAction> ticks;
+
+  /// Titles that change with what an item does now, such as Show or Hide.
+  final Map<ShortcutAction, String> titles;
   final Widget child;
 
   @override
@@ -145,13 +162,14 @@ class _MacMenuState extends State<MacMenu> {
   }
 
   void _send() {
-    final checked = widget.checked;
     final entries = [
       for (final MapEntry(key: action, value: id) in widget.items.entries)
         {
           'id': id,
           'enabled': widget.commands[action] != null,
-          if (checked != null) 'checked': checked.contains(action),
+          if (widget.ticks.contains(action))
+            'checked': widget.checked.contains(action),
+          'title': ?widget.titles[action],
           ...?_keys(widget.shortcuts.bindingFor(action)),
         },
     ];

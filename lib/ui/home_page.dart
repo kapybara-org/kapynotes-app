@@ -6770,10 +6770,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             onRecordVoice: () => unawaited(_startVoiceRecording()),
             onToggleSidebar: _toggleList,
             onJustTheNote: _touchLayout ? null : _toggleJustTheNote,
-            viewChecked: {
-              if (_listShown) ShortcutAction.toggleSidebar,
-              if (widget.prefs.justTheNote) ShortcutAction.justTheNote,
-            },
+            listShown: _listShown,
+            justTheNote: widget.prefs.justTheNote,
             onToggleHiddenFolder: () => unawaited(_toggleHiddenFromShortcut()),
             onToggleResults: widget.prefs.toggleResults,
             onToggleAlwaysOnTop: AppPlatform.isDesktop
@@ -10518,7 +10516,8 @@ class _DesktopShortcuts extends StatelessWidget {
     required this.onRecordVoice,
     required this.onToggleSidebar,
     required this.onJustTheNote,
-    this.viewChecked = const {},
+    this.listShown = false,
+    this.justTheNote = false,
     required this.onToggleHiddenFolder,
     required this.onToggleResults,
     required this.onToggleAlwaysOnTop,
@@ -10617,9 +10616,10 @@ class _DesktopShortcuts extends StatelessWidget {
   /// there is nothing to put away.
   final VoidCallback? onJustTheNote;
 
-  /// What the Mac's View menu ticks: the notes list while it shows, and
-  /// Just the note while it is on.
-  final Set<ShortcutAction> viewChecked;
+  /// Whether the notes list shows and whether only the note does, for the
+  /// Mac's View menu.
+  final bool listShown;
+  final bool justTheNote;
   final VoidCallback onToggleHiddenFolder;
   final VoidCallback onToggleResults;
   final VoidCallback? onToggleAlwaysOnTop;
@@ -10754,7 +10754,8 @@ class _DesktopShortcuts extends StatelessWidget {
                     ShortcutAction.toggleSidebar: onToggleSidebar,
                     ShortcutAction.justTheNote: onJustTheNote,
                   },
-                  checked: viewChecked,
+                  listShown: listShown,
+                  justTheNote: justTheNote,
                   child: child,
                 ),
               )

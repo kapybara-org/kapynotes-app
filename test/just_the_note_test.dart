@@ -577,11 +577,11 @@ void main() {
 
       await pump(tester);
       expect(item('justTheNote')['checked'], isFalse);
-      expect(item('toggleSidebar')['checked'], isTrue);
+      expect(item('toggleSidebar')['title'], 'Hide Notes List');
 
       await press(tester, ShortcutAction.justTheNote);
       expect(item('justTheNote')['checked'], isTrue);
-      expect(item('toggleSidebar')['checked'], isFalse);
+      expect(item('toggleSidebar')['title'], 'Show Notes List');
 
       await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
         channel.name,
