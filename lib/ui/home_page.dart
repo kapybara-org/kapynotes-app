@@ -63,10 +63,12 @@ import '../data/note_drawing.dart';
 import '../files/file_picker.dart';
 import '../data/note_attachment.dart';
 import '../data/note_format.dart';
+import '../mcp/mcp_library.dart' show McpRefusal;
 import '../data/notes_store.dart';
 import '../data/shown_results.dart';
 import '../data/onboarding.dart';
 import 'editor/voice_chip.dart';
+import 'editor/media_append.dart';
 import 'editor/voice_insertion.dart';
 import 'note_export_sheet.dart';
 import 'voice_note_ask.dart';
@@ -142,6 +144,7 @@ import 'hidden_notes_gate.dart';
 import 'kapy_ai/kapy_ai_mentions.dart' show KapyMentionPlace;
 import 'kapy_ai/kapy_ai_page.dart';
 import 'kapy_ai/kapy_ai_panel.dart';
+import 'kapy_ai/kapy_ai_quick.dart';
 import 'kapy_ai/kapy_ai_settings.dart';
 import 'note_hover_preview.dart';
 import 'note_picks.dart';
@@ -5075,12 +5078,203 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         onUpgrade: _kapyUpgrade,
         onAddToNote: _kapyAddToNote,
         addToNoteTitle: widget.notes.byId(_selectedId ?? '')?.title,
+        onFilesToNote: _kapyFilesToNote,
         onClose: onClose,
         now: widget.notes.now,
         mentionPlace: _kapyMentionPlace,
         dictation: _dictation,
       ),
     );
+  }
+
+  /// Whether Kapy AI's Add to a note may put files into [note]: one the
+  /// person can change, with text, that isn't hidden, archived or deleted.
+  bool _takesKapyFiles(Note? note) =>
+      _canWriteNote(note) &&
+      !note!.isHidden &&
+      !note.isArchived &&
+      !note.isDrawing;
+
+  /// What Add to a note offers: today's notes, earliest first, then every
+  /// other note it may add to, latest first, and a search over them all.
+  KapyNoteSource _kapyNoteSource() {
+    final today = _todayShown;
+    final notes = [
+      for (final note in widget.notes.allNotes)
+        if (_takesKapyFiles(note)) note,
+    ]..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+    return (
+      today: [
+        for (final note in notes.reversed)
+          if (_dayOfNote(note) == today) note,
+      ]..sort((a, b) => a.createdAt.compareTo(b.createdAt)),
+      latest: notes,
+      search: (query) => [
+        for (final note in widget.notes.search(query))
+          if (_takesKapyFiles(note)) note,
+      ],
+      now: widget.notes.now(),
+    );
+  }
+
+  /// Kapy AI's Add to a note and New note: the files waiting in a composer
+  /// into the note the person picks, or a new one for today.
+  Future<KapyFilesPut?> _kapyFilesToNote(
+    BuildContext context,
+    List<KapyAttachment> files, {
+    required bool newNote,
+  }) async {
+    String? into;
+    if (!newNote) {
+      final pick = await showKapyNotePicker(context, source: _kapyNoteSource());
+      if (pick == null || !mounted) return null;
+      into = pick.noteId;
+    }
+    return _putKapyFiles(files, into: into);
+  }
+
+  /// [files] at the end of [into]'s note, as if attached there, or in a new
+  /// note for today when [into] is null. Null when nothing went in, having
+  /// said why.
+  Future<KapyFilesPut?> _putKapyFiles(
+    List<KapyAttachment> files, {
+    String? into,
+  }) async {
+    final ai = _kapyAi;
+    if (ai == null || files.isEmpty) return null;
+    if (into == null && !(_noteLimit?.canCreate ?? true)) {
+      unawaited(_explainNoteLimit(creating: true));
+      return null;
+    }
+    List<NoteAttachmentRef> media;
+    try {
+      media = await ai.noteMedia(files);
+    } on McpRefusal catch (refusal) {
+      if (mounted) Toast.show(context, refusal.message, isError: true);
+      return null;
+    } catch (error) {
+      debugPrint(
+        'KapyNotes: Kapy AI could not copy files into a note: '
+        '${error.runtimeType}',
+      );
+      media = const [];
+    }
+    if (!mounted) return null;
+    if (media.isEmpty) {
+      Toast.show(
+        context,
+        files.length == 1
+            ? 'Couldn’t add that file. Try again.'
+            : 'Couldn’t add those files. Try again.',
+        isError: true,
+      );
+      return null;
+    }
+    if (into == null) return _newKapyNote(files, media);
+    final before = widget.notes.byId(into);
+    if (!_takesKapyFiles(before)) {
+      Toast.show(context, 'That note can’t be changed now', isError: true);
+      return null;
+    }
+    final note = before!;
+    final placed = appendMediaToBody(
+      body: _bodyForEndAttachment(note),
+      existing: note.attachments,
+      media: media,
+    );
+    widget.notes.updateDocument(
+      into,
+      placed.body,
+      note.formats,
+      placed.attachments,
+    );
+    var kept = 0;
+    while (kept < note.body.length &&
+        kept < placed.body.length &&
+        note.body.codeUnitAt(kept) == placed.body.codeUnitAt(kept)) {
+      kept++;
+    }
+    final added = placed.body.substring(kept);
+    final replaced = note.body.substring(kept);
+    return KapyFilesPut(
+      noteId: into,
+      title: note.title,
+      made: false,
+      undo: () => _takeKapyFilesOut(into, added, replaced, media.length),
+    );
+  }
+
+  /// A new note for today holding [media], named for what [files] are.
+  KapyFilesPut _newKapyNote(
+    List<KapyAttachment> files,
+    List<NoteAttachmentRef> media,
+  ) {
+    final title = switch (kapyQuickKindOf(files)) {
+      KapyQuickKind.photo => files.length == 1 ? 'Photo' : 'Photos',
+      KapyQuickKind.video => files.length == 1 ? 'Video' : 'Videos',
+      KapyQuickKind.recording => files.length == 1 ? 'Recording' : 'Recordings',
+      KapyQuickKind.file when files.length == 1 => switch (files.single.name) {
+        final name when name.lastIndexOf('.') > 0 => name.substring(
+          0,
+          name.lastIndexOf('.'),
+        ),
+        final name => name,
+      },
+      KapyQuickKind.file || KapyQuickKind.several => 'Files',
+    };
+    final note = widget.notes.create(body: title, authored: false);
+    final placed = appendMediaToBody(
+      body: title,
+      existing: const [],
+      media: media,
+    );
+    widget.notes.updateDocument(
+      note.id,
+      placed.body,
+      const [],
+      placed.attachments,
+    );
+    return KapyFilesPut(
+      noteId: note.id,
+      title: title,
+      made: true,
+      undo: () {
+        final now = widget.notes.byId(note.id);
+        if (now == null) return true;
+        if (now.body != placed.body ||
+            now.attachments.length != placed.attachments.length) {
+          return false;
+        }
+        widget.notes.delete(note.id);
+        return true;
+      },
+    );
+  }
+
+  /// Undo for files put at the end of [id]'s note: [added], the text that
+  /// went in with them, comes off again with its [count] files, and
+  /// [replaced], what it took the place of, comes back, while the note still
+  /// ends with it. False when it doesn't.
+  bool _takeKapyFilesOut(String id, String added, String replaced, int count) {
+    final note = widget.notes.byId(id);
+    if (!_takesKapyFiles(note) || !note!.body.endsWith(added)) return false;
+    final start = note.body.length - added.length;
+    final tail = [
+      for (final ref in note.attachments)
+        if (ref.offset >= start) ref,
+    ];
+    if (tail.length != count) return false;
+    final body = note.body.substring(0, start) + replaced;
+    widget.notes.updateDocument(
+      id,
+      body,
+      normalizeNoteFormats(note.formats, body.length),
+      [
+        for (final ref in note.attachments)
+          if (ref.offset < start) ref,
+      ],
+    );
+    return true;
   }
 
   /// Where the person is, for what Kapy AI's @ and Add offer: every note it
@@ -8646,6 +8840,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     account: _phoneAccount(),
     dictation: _dictation,
     onUpgrade: _kapyUpgrade,
+    onFilesToNote: _kapyFilesToNote,
+    onOpenNote: _openKapySource,
     onNewChat: _windowLayout == WindowLayout.regular
         ? () {
             ai.newChat();

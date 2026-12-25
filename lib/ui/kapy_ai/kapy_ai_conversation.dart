@@ -45,10 +45,14 @@ class KapyAiEmpty extends StatelessWidget {
     this.menu,
     this.notice,
     this.width,
+    this.line = 'Ask about anything in your notes',
   });
 
   final List<String> suggestions;
   final ValueChanged<String> onAsk;
+
+  /// The one line under Kapy.
+  final String line;
 
   /// Why the chosen way can't answer yet, with the ways on, said before
   /// anything is asked in place of the questions to start from.
@@ -101,7 +105,8 @@ class KapyAiEmpty extends StatelessWidget {
                     ),
                     const SizedBox(height: 14),
                     Text(
-                      'Ask about anything in your notes',
+                      line,
+                      key: const ValueKey('kapy-ai-empty-line'),
                       textAlign: TextAlign.center,
                       style: handAccent(palette),
                     ),

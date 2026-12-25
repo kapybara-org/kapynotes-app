@@ -5,6 +5,7 @@ import 'dart:io' show File;
 import 'package:file_selector/file_selector.dart' show XFile;
 import 'package:flutter/foundation.dart';
 
+import '../data/note_attachment.dart';
 import '../recaps/recap_period.dart';
 import 'answer_engine.dart';
 import 'meeting_brief.dart';
@@ -1061,6 +1062,14 @@ abstract class KapyAi extends ChangeNotifier {
   /// Opens a copy of [attachment] in the app the system uses for its type,
   /// on a desktop that holds it. False when it couldn't.
   Future<bool> openAttachment(KapyAttachment attachment) async => false;
+
+  /// [attached] as a note holds them, in the same order, their bytes copied
+  /// into the notes' store, for Add to a note and New note. Throws a
+  /// refusal the person can read when a file isn't on this device; empty
+  /// where Kapy AI keeps no files.
+  Future<List<NoteAttachmentRef>> noteMedia(
+    List<KapyAttachment> attached,
+  ) async => const [];
 
   /// Gathers what a period holds, for a chat about it. Home sets it, since
   /// it holds the notes' days, the tasks, the tags and the folders. Null
