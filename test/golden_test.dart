@@ -1009,11 +1009,14 @@ void main() {
 
   // Too narrow for its button beside the tab and the actions, Update moves
   // to the top of More, with a dot on ⋮ (KAPY-35's step 4).
+  // Beside Windows' caption buttons the row is short enough that Update
+  // waits in More; elsewhere at this width the tabs' own row leaves it room.
   testWidgets('desktop dark, update ready, in More', (tester) async {
     await pumpForGolden(
       tester,
       size: const Size(760, 520),
       brightness: Brightness.dark,
+      platform: TargetPlatform.windows,
       updateReady: true,
     );
     expect(
