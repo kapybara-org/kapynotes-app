@@ -1318,7 +1318,11 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
     if (chat == null || chat.messages.isEmpty) {
       final noteId = _noteId;
       final locked = _ai.lockedUpFront;
+      final attached = widget.controller.attachments;
       return KapyAiEmpty(
+        line: attached.isEmpty
+            ? 'Ask about anything in your notes'
+            : kapyAttachedLine(attached),
         menu: _picking ? _menu : null,
         // Over a whole narrow page it reads as it does in the pane.
         width: widget.inSheet ? null : kapyAiPanelWidth - WindowPane.inset,
@@ -1333,8 +1337,9 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
                 onSignIn: widget.onSignIn,
                 onUpgrade: widget.onUpgrade,
               ),
-        // The files' own options stand in for questions about the notes.
-        suggestions: _offersQuick
+        // With files attached, the questions to start from, which are about
+        // the notes, step aside, typed or not.
+        suggestions: !attached.isEmpty
             ? const []
             : noteId == null
             ? kapyAiExamples

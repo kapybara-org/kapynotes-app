@@ -1,3 +1,5 @@
+import 'dart:io' show File;
+
 import 'package:file_selector/file_selector.dart' show XFile;
 import 'package:flutter/foundation.dart' show Uint8List;
 import 'package:kapy_notes/ai/kapy_actions.dart';
@@ -367,6 +369,13 @@ class FakeKapyAi extends KapyAi {
 
   @override
   void holdAgain(KapyAttachment attachment) => heldAgain.add(attachment);
+
+  /// The files [attachmentFile] hands back, by hash.
+  final Map<String, File> attachmentFiles = {};
+
+  @override
+  Future<File?> attachmentFile(KapyAttachment attachment) async =>
+      attachmentFiles[attachment.hash];
 
   /// What [noteMedia] refuses with, when set.
   String? noteMediaRefusal;

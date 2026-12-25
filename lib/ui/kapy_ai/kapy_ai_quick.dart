@@ -32,6 +32,11 @@ KapyQuickKind kapyQuickKindOf(List<KapyAttachment> files) {
   };
 }
 
+/// A new chat's one line while [draft] holds files: a question about them.
+String kapyAttachedLine(KapyAttachDraft draft) => draft.files.length > 1
+    ? 'What should I do with these?'
+    : 'What should I do with this?';
+
 /// What a quick option does: the files into a note, chosen or new, without
 /// Kapy AI; its words asked, as typing them and pressing Send would; or its
 /// words put in the field for the person to finish.

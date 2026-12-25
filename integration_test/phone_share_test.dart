@@ -154,7 +154,8 @@ void main() {
           (widget) => switch (widget.key) {
             ValueKey<String>(:final value) =>
               value.startsWith('kapy-ai-attached-') &&
-                  !value.endsWith('-remove'),
+                  !value.endsWith('-remove') &&
+                  !value.endsWith('-picture'),
             _ => false,
           },
         ),

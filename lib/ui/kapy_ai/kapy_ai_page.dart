@@ -361,7 +361,9 @@ class KapyAiPageState extends State<KapyAiPage> {
     child: Padding(
       padding: const EdgeInsets.symmetric(horizontal: 40),
       child: Text(
-        'Ask about anything in your notes',
+        _attachments.isEmpty
+            ? 'Ask about anything in your notes'
+            : kapyAttachedLine(_attachments),
         textAlign: TextAlign.center,
         style: widget.onNewChat == null
             ? handAccent(palette)
