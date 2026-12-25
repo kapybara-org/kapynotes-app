@@ -560,6 +560,7 @@ class _KapyNotePickerState extends State<KapyNotePicker> {
       onKeyEvent: (node, event) => _onKey(node, event, rows.length),
       child: Column(
         key: const ValueKey('kapy-ai-note-picker'),
+        mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Padding(
