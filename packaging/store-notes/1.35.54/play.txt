@@ -1,0 +1,5 @@
+Totals count every item.
+
+- An item written twice, like “Coffee: 4”, counts both times.
+- A total shows the currency of its lines.
+- Choosing Kapy AI Cloud without Pro opens the Pro page.

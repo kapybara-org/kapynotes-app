@@ -1,0 +1,11 @@
+Kapy Notes 1.35.54
+
+- Signing in starts with Apple and Google, then email, and email offers a code first.
+- Straight after you first sign in, you set up your name and passphrase or unlock your notes, or leave it for later.
+- On an iPad, the pin in the notes list shows only your pinned notes, with All notes to go back.
+- The notes list always shows at least 15 days that have notes, even at the start of a month.
+- Up next on the Tasks page is simpler and easier to tap, and old tasks are asked about one at a time.
+- Signing in from the Pro page brings you back to it, and it lists everything Pro includes.
+- An item you write twice in a list, like “Coffee: 4” on two lines, counts both times in the total.
+- A total shows the same currency as the lines it adds up.
+- Choosing Kapy AI Cloud without Pro opens the Pro page, and once you have Pro, Kapy AI Cloud is picked for you.

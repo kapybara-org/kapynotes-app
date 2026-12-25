@@ -1,0 +1,5 @@
+Kapy Notes 1.35.54
+
+- Totals: write “Coffee: 4”, “Lunch: 12” and “Coffee: 4” on three lines, then “total”. It should read 20, and both Coffee lines show their answer.
+- Totals: where the lines above a total show a currency, like INR, the total should show it too.
+- Kapy AI Cloud: signed out or on Free, choose Kapy AI Cloud in the model picker. The Pro page should open. Buy Pro, or sign in to an account that has it, then close the Pro page, and Kapy AI Cloud should be the picked model.
