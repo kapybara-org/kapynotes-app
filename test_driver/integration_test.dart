@@ -295,6 +295,7 @@ Future<String?> _act(String device, String action) async {
         action.substring(12),
         answer,
         (text) => run('axe', ['type', text, '--udid', device]),
+        touch,
       ),
       'light' || 'dark' => appearance(action),
       'system-log' => _systemLog(device),
@@ -711,6 +712,7 @@ Future<String?> _shareFromPhotos(
   String request,
   Future<String?> Function(String label) answer,
   Future<String?> Function(String text) type,
+  Future<String?> Function(int x, int y) touch,
 ) async {
   final [name, words] = request.contains('|')
       ? request.split('|')
@@ -771,9 +773,46 @@ Future<String?> _shareFromPhotos(
     return 'could not $what';
   }
 
-  final error = await _sendFromPhotos(device, words, answer, type, step);
+  final error = await _sendFromPhotos(device, words, answer, type, touch, step);
+  if (error != null) await _shareExtensionLog(device);
   // Kapy Notes is opened again however it went, for the test in it to hear.
   return await xcrun(['simctl', 'launch', device, _app]) ?? error;
+}
+
+/// What the Share extension logged on simulator [device], and any crash of
+/// it the host's diagnostic reports hold, for the run's log.
+Future<void> _shareExtensionLog(String device) async {
+  final log = await Process.run('xcrun', [
+    'simctl',
+    'spawn',
+    device,
+    'log',
+    'show',
+    '--last',
+    '5m',
+    '--style',
+    'compact',
+    '--predicate',
+    'process == "ShareExtension" OR eventMessage CONTAINS "ShareExtension"',
+  ]);
+  final lines = '${log.stdout}'.trim().split('\n');
+  stderr.writeln(
+    'The Share extension\'s log:\n'
+    '${lines.skip(lines.length > 80 ? lines.length - 80 : 0).join('\n')}',
+  );
+  final reports = Directory(
+    '${Platform.environment['HOME']}/Library/Logs/DiagnosticReports',
+  );
+  if (!reports.existsSync()) return;
+  for (final report in reports.listSync()) {
+    final name = report.uri.pathSegments.last;
+    if (!name.startsWith('ShareExtension') || report is! File) continue;
+    final text = report.readAsStringSync();
+    stderr.writeln(
+      'Crash report $name:\n'
+      '${text.substring(0, text.length < 6000 ? text.length : 6000)}',
+    );
+  }
 }
 
 Future<String?> _sendFromPhotos(
@@ -781,20 +820,50 @@ Future<String?> _sendFromPhotos(
   String words,
   Future<String?> Function(String label) answer,
   Future<String?> Function(String text) type,
+  Future<String?> Function(int x, int y) touch,
   Future<String?> Function(String what, Future<String?> Function() press) step,
 ) async {
+  // Kapy Notes' sheet, once its Save is on the screen: the extension takes
+  // a moment to start, and its sheet is blank till then.
+  Future<String?> sheetUp() async {
+    for (var attempt = 0; attempt < 15; attempt++) {
+      final screen = await Process.run('axe', [
+        'describe-ui',
+        '--udid',
+        device,
+      ]);
+      if ('${screen.stdout}'.contains('share-save') ||
+          '${screen.stdout}'.contains('"Save"')) {
+        return null;
+      }
+      await Future<void>.delayed(const Duration(seconds: 1));
+    }
+    stderr.writeln(
+      'Kapy Notes\' sheet showed no Save to AXe; pressing by place',
+    );
+    return null;
+  }
+
+  // The sheet's field and Save by their labels, or where the sheet puts
+  // them on CI's iPhone 17 when AXe can't see into the extension.
   return await step('open the photo', () => _tapNewestPhoto(device)) ??
       await step('press Share', () => answer('Share')) ??
       await step('choose Kapy Notes', () => answer('Kapy Notes')) ??
+      await sheetUp() ??
       await _readScreen(device, 'share-sheet-iphone') ??
       (words.isEmpty
           ? null
           : await step(
                   'reach the words',
-                  () => answer('What should Kapy AI do?'),
+                  () async => await answer('What should Kapy AI do?') == null
+                      ? null
+                      : await touch(201, 268),
                 ) ??
                 await step('type the words', () => type(words))) ??
-      await step('press Save', () => answer('Save'));
+      await step(
+        'press Save',
+        () async => await answer('Save') == null ? null : await touch(201, 409),
+      );
 }
 
 /// Taps the newest photo AXe finds in Photos' library grid on simulator

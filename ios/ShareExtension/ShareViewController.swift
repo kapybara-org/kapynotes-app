@@ -69,6 +69,13 @@ final class ShareViewController: UIViewController, UITextViewDelegate {
     start()
   }
 
+  /// With the caret in the field and the keyboard up, for words to go with
+  /// what is shared at once.
+  override func viewDidAppear(_ animated: Bool) {
+    super.viewDidAppear(animated)
+    if !saved { field.becomeFirstResponder() }
+  }
+
   override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
     super.traitCollectionDidChange(previousTraitCollection)
     paint()
