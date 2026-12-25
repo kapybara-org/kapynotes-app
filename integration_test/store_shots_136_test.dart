@@ -42,6 +42,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../test/calendar/calendar_fakes.dart';
 import '../test/support/store_updates.dart';
+import 'keyboard_support.dart';
 import 'offline_binding.dart';
 import 'rates_support.dart';
 import 'screenshot.dart';
@@ -409,10 +410,29 @@ void main() {
   for (final size in ['tab10', 'tab7']) {
     testWidgets('$size 1: the Calendar page in Week', (tester) async {
       await open(tester, meetingNote: true);
-      await tap(tester, key('rail-calendar'));
-      await tap(tester, key('calendar-view-week'));
-      if (key('page-show-list').evaluate().isNotEmpty) {
-        await tap(tester, key('page-show-list'));
+      // The 10" has the tablet's rail; the 7" on its side, too short for
+      // that, has the touch rail.
+      await tap(
+        tester,
+        key('rail-calendar').evaluate().isNotEmpty
+            ? key('rail-calendar')
+            : key('touch-rail-calendar'),
+      );
+      if (key('calendar-view-week').evaluate().isNotEmpty) {
+        await tap(tester, key('calendar-view-week'));
+        if (key('page-show-list').evaluate().isNotEmpty) {
+          await tap(tester, key('page-show-list'));
+        }
+      } else {
+        // A 7" on its side is no tablet to the app (its short side is under
+        // 720), so it has the phone's Calendar beside a note, and no Week:
+        // the day, with the meeting's note open beside it.
+        await tap(tester, find.text('Call with Arjun').at(1));
+        expect(key('note-meeting-line'), findsOneWidget);
+        FocusManager.instance.primaryFocus?.unfocus();
+        await settleKeyboard(tester, up: false);
+        await tester.drag(find.text('Lunch with Priya'), const Offset(0, 800));
+        await tester.pumpAndSettle();
       }
       expect(find.text('Lunch with Priya'), findsOneWidget);
       await shot(tester, '$size-calendar');
