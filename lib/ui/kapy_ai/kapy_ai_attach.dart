@@ -89,6 +89,30 @@ class KapyAttachDraft extends ChangeNotifier {
     return taken;
   }
 
+  /// Takes [files] out of the composer with their bytes still held, as
+  /// they go into a note: [putBack] brings them back if that's undone, and
+  /// otherwise each is let go once it can't be.
+  void takeOut(Iterable<KapyAttachment> files) {
+    final out = files.toSet();
+    final before = _files.length;
+    _files.removeWhere(out.contains);
+    if (_files.length != before) notifyListeners();
+  }
+
+  /// [files] [takeOut] took, back in the composer after what waits there,
+  /// as many as it has room for; the rest are let go.
+  void putBack(KapyAi kapyAi, List<KapyAttachment> files) {
+    for (final file in files) {
+      if (_files.any((kept) => kept.hash == file.hash)) continue;
+      if (_files.length >= KapyAttachment.perQuestion) {
+        kapyAi.letGo(file);
+        continue;
+      }
+      _files.add(file);
+    }
+    notifyListeners();
+  }
+
   /// Puts back what a question carried, to edit and ask it again, in place
   /// of what was waiting.
   void restore(KapyAi kapyAi, List<KapyAttachment> files) {

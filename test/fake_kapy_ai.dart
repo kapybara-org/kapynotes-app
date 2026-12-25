@@ -4,6 +4,8 @@ import 'package:kapy_notes/ai/kapy_actions.dart';
 import 'package:kapy_notes/ai/kapy_ai.dart';
 import 'package:kapy_notes/ai/kapy_memory.dart';
 import 'package:kapy_notes/ai/meeting_brief.dart';
+import 'package:kapy_notes/data/note_attachment.dart';
+import 'package:kapy_notes/mcp/mcp_library.dart' show McpRefusal;
 import 'package:kapy_notes/recaps/recap_period.dart';
 
 /// Kapy AI with nothing behind it: every state the UI can be in is a field a
@@ -365,6 +367,18 @@ class FakeKapyAi extends KapyAi {
 
   @override
   void holdAgain(KapyAttachment attachment) => heldAgain.add(attachment);
+
+  /// What [noteMedia] refuses with, when set.
+  String? noteMediaRefusal;
+
+  @override
+  Future<List<NoteAttachmentRef>> noteMedia(
+    List<KapyAttachment> attached,
+  ) async {
+    calls.add('noteMedia:${attached.map((file) => file.name).join(',')}');
+    if (noteMediaRefusal case final refusal?) throw McpRefusal(refusal);
+    return [for (final file in attached) file.toNoteRef(key: Uint8List(32))];
+  }
 
   @override
   Future<void> ask(

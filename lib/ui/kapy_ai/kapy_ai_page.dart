@@ -15,6 +15,7 @@ import '../touch_reach.dart';
 import 'kapy_ai_attach.dart';
 import 'kapy_ai_parts.dart';
 import 'kapy_ai_picker.dart';
+import 'kapy_ai_quick.dart';
 import '../empty_state.dart';
 
 /// Kapy AI on a phone, its own page from the bar (2MVR-0): the title with
@@ -35,6 +36,8 @@ class KapyAiPage extends StatefulWidget {
     required this.account,
     this.onNewChat,
     this.onUpgrade,
+    this.onFilesToNote,
+    this.onOpenNote,
     this.dictation,
     this.now = DateTime.now,
   });
@@ -62,6 +65,13 @@ class KapyAiPage extends StatefulWidget {
   /// The page that sells Pro, for Kapy AI Cloud chosen in the picker without
   /// it. Its future ends when that page has closed.
   final Future<void> Function()? onUpgrade;
+
+  /// Puts the files waiting in the field into a note, for the quick options
+  /// Add to a note and New note; null offers neither.
+  final KapyFilesToNote? onFilesToNote;
+
+  /// Opens a note the files went into.
+  final ValueChanged<String>? onOpenNote;
 
   final DateTime Function() now;
 
@@ -512,10 +522,47 @@ class KapyAiPageState extends State<KapyAiPage> {
         !_attachments.adding &&
         !_ai.answering;
     final keyboard = MediaQuery.viewInsetsOf(context).bottom;
+    final quick =
+        _attachments.files.isNotEmpty &&
+        !_attachments.adding &&
+        _field.text.trim().isEmpty;
     return Padding(
       padding: EdgeInsets.fromLTRB(16, 8, 16, keyboard > 0 ? keyboard + 8 : 98),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (quick)
+            KapyQuickOptions(
+              options: kapyQuickOptions(
+                _attachments.files,
+                notes: widget.onFilesToNote != null,
+              ),
+              canAsk: !_ai.answering,
+              bottom: 8,
+              onPick: (option) => unawaited(
+                kapyUseQuickOption(
+                  context,
+                  option: option,
+                  kapyAi: _ai,
+                  draft: _attachments,
+                  field: _field,
+                  focus: _fieldFocus,
+                  ask: _ask,
+                  toNote: widget.onFilesToNote,
+                  onOpen: (id) => widget.onOpenNote?.call(id),
+                ),
+              ),
+            ),
+          _askCard(palette, canSend),
+        ],
+      ),
+    );
+  }
+
+  Widget _askCard(CalcPalette palette, bool canSend) =>
       // A tap anywhere on the card puts the cursor in its field.
-      child: GestureDetector(
+      GestureDetector(
         key: const ValueKey('kapy-ai-page-ask'),
         behavior: HitTestBehavior.opaque,
         excludeFromSemantics: true,
@@ -620,7 +667,5 @@ class KapyAiPageState extends State<KapyAiPage> {
             ),
           ),
         ),
-      ),
-    );
-  }
+      );
 }
