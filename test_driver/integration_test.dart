@@ -9,8 +9,9 @@
 // simulator or Android emulator in the environment, as
 // tool/ci/phone_screenshots.sh does, each one taken with `device: true` is
 // also read off that device's own screen into
-// build/screenshots/<name>-device.png. With `macos` there, under
-// `flutter drive -d macos`, it is the app's own window that is read.
+// build/screenshots/<name>-device.png. With `macos` or `windows` there,
+// under `flutter drive -d macos` or `-d windows`, it is the app's own window
+// that is read.
 import 'dart:async';
 import 'dart:io';
 
@@ -636,6 +637,7 @@ Future<String?> _readScreen(
   final file = File('build/screenshots/$name-device.png');
   await file.parent.create(recursive: true);
   if (device == 'macos') return _readMacWindow(file);
+  if (device == 'windows') return _readWindowsWindow(file);
   if (_isSimulator(device)) {
     final simctl = ['simctl', 'io', device, 'screenshot', file.path];
     ProcessResult read;
@@ -693,4 +695,50 @@ for window in windows where (window[kCGWindowLayer as String] as? Int) == 0
     file.path,
   ]);
   return read.exitCode == 0 ? null : '${read.stderr}'.trim();
+}
+
+/// The app's own window on Windows, as the screen shows it, title bar and
+/// all: the window's frame as Windows draws it (DWM's bounds, without the
+/// invisible resize border), copied off the screen at its own pixels.
+Future<String?> _readWindowsWindow(File file) async {
+  final script = File('${Directory.systemTemp.path}\\kapynotes_window.ps1');
+  await script.writeAsString(r'''
+param([string] $Out)
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.Drawing
+Add-Type @"
+using System;
+using System.Runtime.InteropServices;
+using System.Text;
+public static class KapyWindow {
+  [DllImport("user32.dll")] public static extern bool SetProcessDpiAwarenessContext(IntPtr value);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindow(string cls, string title);
+  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr window);
+  [DllImport("dwmapi.dll")] public static extern int DwmGetWindowAttribute(IntPtr window, int what, out Rect rect, int size);
+  [StructLayout(LayoutKind.Sequential)] public struct Rect { public int Left, Top, Right, Bottom; }
+}
+"@
+[KapyWindow]::SetProcessDpiAwarenessContext([IntPtr](-4)) | Out-Null
+$window = [KapyWindow]::FindWindow($null, 'Kapy Notes')
+if ($window -eq [IntPtr]::Zero) { throw 'no Kapy Notes window' }
+[KapyWindow]::SetForegroundWindow($window) | Out-Null
+Start-Sleep -Milliseconds 500
+$rect = New-Object KapyWindow+Rect
+if ([KapyWindow]::DwmGetWindowAttribute($window, 9, [ref] $rect, 16) -ne 0) { throw 'no frame bounds' }
+$width = $rect.Right - $rect.Left
+$height = $rect.Bottom - $rect.Top
+$image = New-Object System.Drawing.Bitmap $width, $height
+$graphics = [System.Drawing.Graphics]::FromImage($image)
+$graphics.CopyFromScreen($rect.Left, $rect.Top, 0, 0, $image.Size)
+$image.Save($Out, [System.Drawing.Imaging.ImageFormat]::Png)
+''');
+  final read = await Process.run('powershell', [
+    '-NoProfile',
+    '-ExecutionPolicy',
+    'Bypass',
+    '-File',
+    script.path,
+    file.absolute.path,
+  ]);
+  return read.exitCode == 0 ? null : '${read.stdout}${read.stderr}'.trim();
 }

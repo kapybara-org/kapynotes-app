@@ -40,12 +40,17 @@ PHONE = {
 TABLET = {
     "01": ("Calendar", "Notes, to-dos and your calendar, in one app", "tab10-calendar", False),
     "02": ("Meeting notes", "Your day beside your writing", "tab10-meeting-note", False),
-    "03": ("Kapy AI", "Ready for every meeting", "tab10-kapy-ai", False),
-    "04": ("Live calculator", "Lines that add up as you type", "tab10-calculator", False),
+    "03": ("Tasks", "Every to-do, from every note", "tab10-tasks", False),
+    "04": ("Kapy AI", "Ready for every meeting", "tab10-kapy-ai", False),
+    "05": ("Live calculator", "Lines that add up as you type", "tab10-calculator", False),
 }
-# The 7" has no calendar panel: its shot 2 is its notes beside the meeting note.
+# The 7" has no calendar panel and no Tasks board: its shot 2 is its notes
+# beside the meeting note.
 TAB7 = {
+    "01": ("Calendar", "Notes, to-dos and your calendar, in one app", "tab7-calendar", False),
     "02": ("Daily notes", "A page for every day", "tab7-meeting-note", False),
+    "03": ("Kapy AI", "Ready for every meeting", "tab7-kapy-ai", False),
+    "04": ("Live calculator", "Lines that add up as you type", "tab7-calculator", False),
 }
 
 # Captures whose point is at the foot of the screen (a sheet, a chat), shown
@@ -55,12 +60,16 @@ WHOLE = {"phone-when", "phone-kapy-ai"}
 BOARDS = {}
 for n, spec in PHONE.items():
     BOARDS[f"play-phone-{n}"] = ("play-store/phone", n, "phone", (1080, 1920), spec)
+for n, spec in PHONE.items():
+    BOARDS[f"ios-iphone-{n}"] = ("app-store/iphone-6.9", n, "iphone", (1320, 2868), spec)
+# The iPad's own five, in the order the Captain set: Tasks third.
 for n, (eyebrow, headline, capture, pro) in TABLET.items():
-    BOARDS[f"play-tab10-{n}"] = ("play-store/tablet-10", n, "tablet", (1920, 1080),
-                                 (eyebrow, headline, capture, pro))
-    BOARDS[f"play-tab7-{n}"] = ("play-store/tablet-7", n, "tablet", (1920, 1080),
-                                TAB7.get(n, (eyebrow, headline, capture.replace("tab10", "tab7"), pro)))
-
+    BOARDS[f"ios-ipad-{n}"] = ("app-store/ipad-13", n, "ipad", (2064, 2752),
+                               (eyebrow, headline, capture.replace("tab10", "ipad"), pro))
+for n, spec in TABLET.items():
+    BOARDS[f"play-tab10-{n}"] = ("play-store/tablet-10", n, "tablet", (1920, 1080), spec)
+for n, spec in TAB7.items():
+    BOARDS[f"play-tab7-{n}"] = ("play-store/tablet-7", n, "tablet", (1920, 1080), spec)
 
 def font(name, size, weight):
     f = ImageFont.truetype(str(FONTS / name), size)
@@ -147,32 +156,43 @@ def compose(key):
     shot = shots[0]
     board = Image.new("RGB", size, GROUND)
     draw = ImageDraw.Draw(board)
-    if layout == "phone":
-        brow = font("Geist-Variable.ttf", 35, 500)
-        head, px, lines = headline_lines(draw, headline, 84, 920)
-        draw.text((size[0] / 2, 103), eyebrow, font=brow, fill=ORANGE, anchor="mt")
-        y = 167
+    if layout in ("phone", "iphone", "ipad"):
+        # The Play phone's board, made at 1080 wide, scaled to the slot's
+        # width; the iPad's text is smaller than that scale, as the approved
+        # iPad boards have it, and its frame wider.
+        k = size[0] / 1080
+        t = 1.45 if layout == "ipad" else k
+        def at(value, scale=k):
+            return round(value * scale)
+        brow = font("Geist-Variable.ttf", at(35, t), 500)
+        head, px, lines = headline_lines(draw, headline, at(84, t), at(920, k if layout != "ipad" else t))
+        draw.text((size[0] / 2, at(103, t)), eyebrow, font=brow, fill=ORANGE, anchor="mt")
+        y = at(167, t)
         for line in lines:
             draw.text((size[0] / 2, y), line, font=head, fill=WHITE, anchor="mt")
             y += round(px * 98 / 84)
         if pro:
-            draw.text((size[0] / 2, y + 13), "With Pro", font=font("Geist-Variable.ttf", 28, 400),
+            draw.text((size[0] / 2, y + at(13, t)), "With Pro", font=font("Geist-Variable.ttf", at(28, t), 400),
                       fill=QUIET, anchor="mt")
-            y += 57
-        top = max(420, y + 68 - 98 + 87)
+            y += at(57, t)
+        top = max(at(420, t), y + at(68 - 98 + 87, t))
         if len(shots) == 2:
             # Two phones side by side, the second lower, each whole.
             for (left, drop), image in zip(((27, 0), (551, 120)), shots):
-                width = 501
+                width = at(501)
                 height = round(image.height * (width - 4) / image.width) + 4
-                framed(board, image, (left, top + drop, left + width, top + drop + height), 48, 45)
+                framed(board, image, (at(left), top + at(drop), at(left) + width, top + at(drop) + height),
+                       at(48), at(45))
+        elif layout == "ipad":
+            margin = round(size[0] * 0.102)
+            framed(board, shot, (margin, top, size[0] - margin, size[1] + 400), 44, at(45, t))
         elif capture in WHOLE:
-            bottom = size[1] - 60
+            bottom = size[1] - at(60)
             width = round((bottom - top - 4) * shot.width / shot.height) + 4
             left = (size[0] - width) // 2
-            framed(board, shot, (left, top, left + width, bottom), 56, 45)
+            framed(board, shot, (left, top, left + width, bottom), at(56), at(45))
         else:
-            framed(board, shot, (148, top, 931, size[1] + 200), 64, 45)
+            framed(board, shot, (at(148), top, at(931), size[1] + 200), at(64), at(45))
     else:
         brow = font("Geist-Variable.ttf", 31, 500)
         head, px, lines = headline_lines(draw, headline, 66, 620)

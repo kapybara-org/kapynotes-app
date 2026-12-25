@@ -69,8 +69,8 @@ import 'screenshot.dart';
 const _shot = String.fromEnvironment('KAPYNOTES_STORE_SHOT');
 
 /// Where a run takes every shot of a set in one file: `iphone` takes the
-/// phone shots, `ipad` the iPad's, and `mac` the Mac window for the
-/// sign-off, in light.
+/// phone shots, `ipad` the iPad's, and `mac` or `windows` that computer's
+/// window for the sign-off, in light.
 const _set = String.fromEnvironment('KAPYNOTES_STORE_SET');
 
 const _ipad = {
@@ -81,6 +81,13 @@ const _ipad = {
   'tab10-tasks',
 };
 
+/// Whether this run takes a computer's window, which is in light.
+final _computer =
+    _set == 'mac' ||
+    _set == 'windows' ||
+    _shot.startsWith('mac-') ||
+    _shot.startsWith('windows-');
+
 /// Whether [name] is left out of this run.
 bool _skip(String name) =>
     _shot != name &&
@@ -88,6 +95,7 @@ bool _skip(String name) =>
       'iphone' => name.startsWith('phone-'),
       'ipad' => _ipad.contains(name),
       'mac' => name.startsWith('mac-'),
+      'windows' => name.startsWith('windows-'),
       _ => false,
     };
 
@@ -496,9 +504,7 @@ class _Day {
     store.data['taskDetailsHint.v1'] = true;
     final prefs = LayoutPrefs(store)
       ..load()
-      ..appearance = _set == 'mac' || _shot.startsWith('mac-')
-          ? AppearanceMode.light
-          : AppearanceMode.dark
+      ..appearance = _computer ? AppearanceMode.light : AppearanceMode.dark
       ..spellCheckEnabled = false;
     final notes = NotesStore(store, now: () => _now);
     final days = NoteDayStore(store, now: () => _now);
@@ -891,23 +897,38 @@ void main() {
     await shot(tester, 'phone-voice');
   }, skip: _skip('phone-voice'));
 
-  /// The sign-off's Mac window: the Calendar page in Week, 1280 by 800, in
-  /// light, beside the iPhone's Calendar day.
-  testWidgets('mac: the Calendar page in Week, in light', (tester) async {
-    if (Platform.isMacOS) {
-      await windowManager.ensureInitialized();
-      await windowManager.setSize(const Size(1280, 800));
-      await windowManager.center();
-      await windowManager.focus();
-    }
-    await open(tester, meetingNote: true, meetingTabOnly: true);
-    await tap(tester, key('rail-calendar'));
-    if (key('calendar-view-week').evaluate().isNotEmpty) {
-      await tap(tester, key('calendar-view-week'));
-    }
-    expect(find.text('Lunch with Priya'), findsWidgets);
-    await shot(tester, 'mac-calendar');
-  }, skip: _skip('mac-calendar'));
+  /// The sign-off's computer window: the Calendar page in Week, in light,
+  /// 1280 by 800 on a Mac, with its calendars, and 1200 by 680 on Windows
+  /// without the list, since a Windows computer's only calendar is Outlook,
+  /// which no Google Play or App Store shot names.
+  for (final computer in ['mac', 'windows']) {
+    testWidgets('$computer: the Calendar page in Week, in light', (
+      tester,
+    ) async {
+      if (Platform.isMacOS || Platform.isWindows) {
+        await windowManager.ensureInitialized();
+        await windowManager.setSize(
+          computer == 'mac' ? const Size(1280, 800) : const Size(1200, 680),
+        );
+        await windowManager.center();
+        await windowManager.focus();
+      }
+      final day = await open(tester, meetingNote: true, meetingTabOnly: true);
+      await tap(tester, key('rail-calendar'));
+      if (key('calendar-view-week').evaluate().isNotEmpty) {
+        await tap(tester, key('calendar-view-week'));
+      }
+      final list = day.prefs.sidebarVisible;
+      if (list != (computer == 'mac')) day.prefs.toggleSidebar();
+      await tester.pumpAndSettle();
+      expect(find.text('Lunch with Priya'), findsWidgets);
+      if (computer == 'windows') {
+        expect(find.textContaining('Outlook'), findsNothing);
+        expect(find.text('Work'), findsNothing);
+      }
+      await shot(tester, '$computer-calendar');
+    }, skip: _skip('$computer-calendar'));
+  }
 
   /// [story] opened over a bare page, moved on to its card [card] (from
   /// zero) by a tap on the right of the card, as a person moves on.
