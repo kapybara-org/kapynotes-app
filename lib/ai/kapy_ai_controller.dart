@@ -159,6 +159,7 @@ class KapyAiController extends KapyAi {
     );
     _wasPro = isPro;
     _wasSignedIn = _signedIn;
+    _wasOffer = newAccountTrialDays;
     _device.addListener(_onDevice);
     _notes.addListener(_onNotes);
     _billing?.addListener(_onBilling);
@@ -251,6 +252,7 @@ class KapyAiController extends KapyAi {
   final Map<KapyAccountKind, LocalToolCheck> _checks = {};
   late bool _wasPro;
   late bool _wasSignedIn;
+  int? _wasOffer;
   bool _disposed = false;
 
   void _notify() {
@@ -302,7 +304,13 @@ class KapyAiController extends KapyAi {
   bool get _signedIn => _token() != null;
 
   void _onBilling() {
-    if (isPro == _wasPro && _signedIn == _wasSignedIn) return;
+    final offer = newAccountTrialDays;
+    if (isPro == _wasPro && _signedIn == _wasSignedIn) {
+      if (offer == _wasOffer) return;
+      _wasOffer = offer;
+      return _notify();
+    }
+    _wasOffer = offer;
     if (isPro != _wasPro && _started != null) unawaited(_refreshUsage());
     _wasPro = isPro;
     _wasSignedIn = _signedIn;
@@ -479,6 +487,9 @@ class KapyAiController extends KapyAi {
 
   @override
   bool get onTrial => _billing?.trialRunning ?? false;
+
+  @override
+  int? get newAccountTrialDays => _billing?.newAccountTrialDays;
 
   @override
   KapyPending? recapHold(KapyModel model) {
