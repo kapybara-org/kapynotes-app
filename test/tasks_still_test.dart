@@ -1,5 +1,6 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kapy_notes/ui/side_panel.dart' show RightCut;
 import 'package:material_ui/material_ui.dart';
 
 import 'golden_test.dart' show pumpForGolden, goldenNotes;
@@ -137,6 +138,75 @@ void main() {
         });
       }
     }
+  }
+
+  for (final width in [600.0, 760.0, 1000.0]) {
+    testWidgets('none of the page shows around the pane over it, '
+        '${width.toInt()} wide', (tester) async {
+      await openTasks(
+        tester,
+        size: Size(width, 720),
+        platform: TargetPlatform.macOS,
+      );
+      await tester.tap(find.text('Water the plants').first);
+      await tester.pumpAndSettle();
+      final pane = tester.getRect(
+        find.byKey(const ValueKey('task-panel-overlay')),
+      );
+      final window =
+          Offset.zero & tester.view.physicalSize / tester.view.devicePixelRatio;
+      // The margins under and beside the pane, down to the window's foot.
+      final margins = [
+        Rect.fromLTRB(pane.left, pane.bottom, window.right, window.bottom),
+        Rect.fromLTRB(pane.right, pane.top, window.right, window.bottom),
+      ];
+      final panel = find.byKey(const ValueKey('task-panel-overlay'));
+      var looked = 0;
+      for (final element in find.byType(RichText).evaluate()) {
+        if (find
+            .ancestor(of: find.byWidget(element.widget), matching: panel)
+            .evaluate()
+            .isNotEmpty) {
+          continue;
+        }
+        final box = element.renderObject! as RenderBox;
+        if (!box.attached || !box.hasSize) continue;
+        final rect = box.localToGlobal(Offset.zero) & box.size;
+        for (final margin in margins) {
+          final under = rect.intersect(margin);
+          if (under.width < 1 || under.height < 1) continue;
+          looked++;
+          final hits = tester
+              .hitTestOnBinding(under.center)
+              .path
+              .map((entry) => entry.target);
+          expect(hits, isNot(contains(box)), reason: '$rect shows by the pane');
+        }
+      }
+      // At 760 a row's note name runs under the pane's foot.
+      if (width == 760) expect(looked, greaterThan(0));
+      final cut = find.byWidgetPredicate(
+        (widget) => widget is ClipRect && widget.clipper is RightCut,
+      );
+      final cuts = [
+        for (final element in cut.evaluate())
+          if (tester.getRect(find.byWidget(element.widget)).right ==
+              window.right)
+            element,
+      ];
+      expect(cuts, isNotEmpty);
+      for (final element in cuts) {
+        final clip = element.widget as ClipRect;
+        final box = element.renderObject! as RenderBox;
+        final kept = clip.clipper!.getClip(box.size);
+        expect(
+          box.localToGlobal(Offset.zero).dx + kept.right,
+          lessThanOrEqualTo(pane.left),
+          reason: 'the page stops at the pane',
+        );
+      }
+      await settle(tester);
+    });
   }
 
   testWidgets('a click on another task still in view opens that one, with '

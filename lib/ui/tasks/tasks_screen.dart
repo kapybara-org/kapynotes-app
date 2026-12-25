@@ -1057,6 +1057,7 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
             beside: false,
             width: fill ? box.maxWidth : _detailsWidth + WindowPane.inset,
             overlayKey: const ValueKey('task-panel-overlay'),
+            hidesUnder: true,
             panel: column ? null : editor,
             child: Stack(
               fit: StackFit.expand,
@@ -1071,10 +1072,7 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
                           padding: EdgeInsets.only(right: columnWidth),
                           child: listed,
                         )
-                      : ClipRect(
-                          clipper: _ClipRight(columnWidth),
-                          child: listed,
-                        ),
+                      : ClipRect(clipper: RightCut(columnWidth), child: listed),
                 ),
                 if (column && editor != null)
                   Positioned(
@@ -4206,21 +4204,6 @@ class TasksBandActions extends StatelessWidget {
 /// The least of the page the list keeps beside the note; narrower, the
 /// note lies over the list instead of squeezing it.
 const double _listBesideNote = 560;
-
-/// All of what it clips but the last [right] of its width, so a page under
-/// a column at its right edge paints nothing there and takes no click.
-class _ClipRight extends CustomClipper<Rect> {
-  const _ClipRight(this.right);
-
-  final double right;
-
-  @override
-  Rect getClip(Size size) =>
-      Rect.fromLTRB(0, 0, math.max(0.0, size.width - right), size.height);
-
-  @override
-  bool shouldReclip(_ClipRight oldClipper) => right != oldClipper.right;
-}
 
 /// How wide a task's Details are at the window's right edge.
 const double _detailsWidth = 300;
