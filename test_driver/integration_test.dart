@@ -737,10 +737,16 @@ Future<String?> _shareFromPhotos(
     'com.apple.mobileslideshow',
   ]);
   if (opened != null) return opened;
-  await Future<void>.delayed(const Duration(seconds: 4));
-  // Photos' first launch says what's new over the library.
-  await answer('Continue');
-  await Future<void>.delayed(const Duration(seconds: 1));
+  // Photos' first launch says what's new over the library, until Continue.
+  for (var attempt = 0; attempt < 8; attempt++) {
+    await Future<void>.delayed(const Duration(seconds: 2));
+    final screen = await Process.run('axe', ['describe-ui', '--udid', device]);
+    if ('${screen.stdout}'.contains('What’s New')) {
+      await answer('Continue');
+    } else if ('${screen.stdout}'.contains('"Photo, ')) {
+      break;
+    }
+  }
 
   Future<String?> step(String what, Future<String?> Function() press) async {
     for (var attempt = 0; attempt < 5; attempt++) {
@@ -752,11 +758,25 @@ Future<String?> _shareFromPhotos(
       await Future<void>.delayed(const Duration(seconds: 2));
     }
     final screen = await Process.run('axe', ['describe-ui', '--udid', device]);
-    stderr.writeln('The screen when $what failed:\n${screen.stdout}');
+    final labels = RegExp(
+      r'"AXLabel" : "([^"]*)"',
+    ).allMatches('${screen.stdout}').map((label) => label[1]).toSet();
+    stderr.writeln('The screen when $what failed: ${labels.join(' | ')}');
     return 'could not $what';
   }
 
-  // The newest photo is the last in the library's grid.
+  final error = await _sendFromPhotos(device, words, answer, type, step);
+  // Kapy Notes is opened again however it went, for the test in it to hear.
+  return await xcrun(['simctl', 'launch', device, _app]) ?? error;
+}
+
+Future<String?> _sendFromPhotos(
+  String device,
+  String words,
+  Future<String?> Function(String label) answer,
+  Future<String?> Function(String text) type,
+  Future<String?> Function(String what, Future<String?> Function() press) step,
+) async {
   return await step('open the photo', () => _tapNewestPhoto(device)) ??
       await step('press Share', () => answer('Share')) ??
       await step('choose Kapy Notes', () => answer('Kapy Notes')) ??
@@ -768,12 +788,12 @@ Future<String?> _shareFromPhotos(
                   () => answer('What should Kapy AI do?'),
                 ) ??
                 await step('type the words', () => type(words))) ??
-      await step('press Save', () => answer('Save')) ??
-      await xcrun(['simctl', 'launch', device, _app]);
+      await step('press Save', () => answer('Save'));
 }
 
-/// Taps the last photo AXe finds on simulator [device]'s screen, which in
-/// Photos' library grid is the newest.
+/// Taps the newest photo AXe finds in Photos' library grid on simulator
+/// [device]: one from this year, whose label names no year, or else the last
+/// one listed.
 Future<String?> _tapNewestPhoto(String device) async {
   final screen = await Process.run('axe', ['describe-ui', '--udid', device]);
   if (screen.exitCode != 0) return 'axe describe-ui: ${screen.stderr}'.trim();
@@ -783,7 +803,13 @@ Future<String?> _tapNewestPhoto(String device) async {
       node.forEach(visit);
     } else if (node is Map<String, dynamic>) {
       final label = '${node['AXLabel'] ?? ''}';
-      if (label.startsWith('Photo,') && node['frame'] is Map) last = node;
+      final one =
+          label.startsWith('Photo, ') &&
+          'Photo, '.allMatches(label).length == 1 &&
+          node['frame'] is Map;
+      if (one && (last == null || !RegExp(r', \d{4},').hasMatch(label))) {
+        last = node;
+      }
       visit(node['children']);
     }
   }
