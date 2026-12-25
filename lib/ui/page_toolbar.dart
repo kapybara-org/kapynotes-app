@@ -210,8 +210,8 @@ class PageToolbar extends StatelessWidget {
   static const double _shortWidth = 560;
 
   /// The least of the row a page with a [crumb] and no tabs keeps at the
-  /// left for it: Tasks' "Today", its date shortening first.
-  static const double _leastCrumb = 64;
+  /// left for it, at the text's size: Tasks' "Today" and its date, whole.
+  static const double _leastCrumb = 80;
 
   /// More's line for an update moved into it.
   static const String _updateValue = 'update-and-restart';
@@ -500,7 +500,7 @@ class PageToolbar extends StatelessWidget {
                 reserve: (stage) => below
                     ? 0
                     : tabs == null && crumb != null
-                    ? _leastCrumb
+                    ? MediaQuery.textScalerOf(context).scale(_leastCrumb)
                     : NoteTabRow.leastWidth(
                         folded:
                             folded || stage >= _TrailingStage.tabsFolded.index,

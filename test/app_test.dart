@@ -10740,7 +10740,7 @@ void main() {
           tester.view.physicalSize = Size(width, 760);
           await tester.pumpAndSettle();
           // Narrower, Windows' caption buttons leave no room for it.
-          forms.add(countShown(tester, withChooseAgain: width >= 480));
+          forms.add(countShown(tester, withChooseAgain: width >= 500));
         }
         expect(
           forms,
@@ -10766,9 +10766,18 @@ void main() {
         await pumpTasksChoosing(tester, scale: scale, size: screen);
         // The list is open: no way back to it in the toolbar.
         expect(find.byKey(const ValueKey('page-show-list')), findsNothing);
-        final shown = countShown(tester);
-        // Larger text on the smallest iPad leaves the count to the list.
-        if (scale == 1.0) expect(shown, isNot('gone'));
+        countShown(tester);
+        // Today and its date stay whole beside it.
+        final crumb = find.byKey(const ValueKey('tasks-band-title'));
+        expect(
+          tester.getSize(crumb).width,
+          greaterThanOrEqualTo(
+            tester
+                    .renderObject<RenderBox>(crumb)
+                    .getMaxIntrinsicWidth(double.infinity) -
+                1,
+          ),
+        );
       });
     }
 

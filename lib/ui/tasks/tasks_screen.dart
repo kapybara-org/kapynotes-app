@@ -4165,7 +4165,8 @@ class TasksTodayCrumb extends StatelessWidget {
 
 /// The band's right side over Today: how much of today is done, and Choose
 /// again while anything is chosen. As the toolbar runs out of room the
-/// count says "0 of 6 done", then "0 of 6", then goes, and Choose again is its icon alone.
+/// count says "0 of 6 done", then "0 of 6" beside Choose again as its icon
+/// alone, then goes.
 class TasksBandActions extends StatelessWidget {
   const TasksBandActions({
     super.key,
@@ -4193,6 +4194,7 @@ class TasksBandActions extends StatelessWidget {
       final chosen = controller.choiceIn(filter.noteId).chosen;
       final room = ToolbarActionsRoom.of(context);
       final least = room == ActionsRoom.least;
+      final iconOnly = least || room == ActionsRoom.shorter;
       return Row(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -4226,7 +4228,7 @@ class TasksBandActions extends StatelessWidget {
           if (chosen) ...[
             if (!least) const SizedBox(width: 14),
             Tooltip(
-              message: least ? 'Choose again' : '',
+              message: iconOnly ? 'Choose again' : '',
               child: TaskButton(
                 key: const ValueKey('tasks-choose-again'),
                 semantics: 'Choose again',
@@ -4239,7 +4241,7 @@ class TasksBandActions extends StatelessWidget {
                     size: 14,
                     color: ink.secondary,
                   ),
-                  if (!least) ...[
+                  if (!iconOnly) ...[
                     const SizedBox(width: 6),
                     Text(
                       'Choose again',
