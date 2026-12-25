@@ -111,6 +111,7 @@ Widget _window(
   Future<String> Function(String instruction)? onRewrite,
   void Function(NoteVoiceRef next)? onChanged,
   RecentLanguages? recents,
+  Future<void> Function()? onUpgrade,
 }) => MaterialApp(
   theme: KapyTheme.dark(),
   // As in the app, where the window is a route of its own, nothing around
@@ -131,7 +132,7 @@ Widget _window(
           hidden: hidden,
           onManageAccounts: () => ai.calls.add('manageAccounts'),
           onSignIn: () => ai.calls.add('signIn'),
-          onUpgrade: () => ai.calls.add('upgrade'),
+          onUpgrade: onUpgrade ?? () async => ai.calls.add('upgrade'),
           recents: recents,
         ),
       ),
@@ -521,6 +522,33 @@ void main() {
     await tester.pumpAndSettle();
     expect(ai.calls.last, 'answerWith:apple');
     expect(picker, findsNothing);
+  });
+
+  testWidgets('on Free, Kapy AI Cloud under an answer opens the page that '
+      'sells Pro, and answers again with Cloud once it is bought there '
+      '(KAP-976)', (tester) async {
+    final ai = FakeKapyAi();
+    var opened = 0;
+    await _show(
+      tester,
+      _window(
+        ai,
+        onUpgrade: () async {
+          opened++;
+          ai.pro = true;
+        },
+      ),
+    );
+    await tester.tap(find.text('What did we decide?'));
+    _answer(ai, 'Annual first.');
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('voice-ask-model')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('kapy-ai-model-cloud-cloud')));
+    await tester.pumpAndSettle();
+    expect(opened, 1);
+    expect(find.byType(KapyAiPicker), findsNothing);
+    expect(ai.calls.last, 'answerWith:cloud');
   });
 
   testWidgets(

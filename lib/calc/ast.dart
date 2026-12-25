@@ -60,7 +60,11 @@ class CallNode extends Node {
 class AssignNode extends Node {
   final String name;
   final Node value;
-  const AssignNode(this.name, this.value);
+
+  /// Whether a colon gave the value, as `Coffee: 4` does: an item in a list,
+  /// which never takes the place of an earlier one with the same word.
+  final bool item;
+  const AssignNode(this.name, this.value, {this.item = false});
 }
 
 class ConvertNode extends Node {

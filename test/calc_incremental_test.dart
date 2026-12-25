@@ -433,4 +433,23 @@ void main() {
       expect(_texts(engine, body), texts, reason: body);
     }
   });
+
+  test("reads Sanjay's note as a fresh engine does while it is typed in, "
+      'its items written twice and its totals in rupees (KAP-975)', () {
+    CalcEngine inr() => CalcEngine(ratesPerUsd: _rates, defaultCurrency: 'INR');
+    final engine = inr();
+    const note =
+        'Coffee: 12.40\nOats: 3.99\nPastries: 6.50\n\ntotal\n\n'
+        'Coffee: 12.40\nRs20 + Rs30\n100 m + 50 cm\niPhone 16: 799\ntotal';
+    for (var typed = 1; typed <= note.length; typed++) {
+      final body = note.substring(0, typed);
+      expect(
+        _seen(engine.evaluateDocumentWithSummary(body)),
+        _seen(inr().evaluateDocumentWithSummary(body)),
+        reason: body,
+      );
+    }
+    expect(_texts(engine, note)[4], '22.89 INR');
+    expect(_texts(engine, note)[10], '884.29 INR');
+  });
 }

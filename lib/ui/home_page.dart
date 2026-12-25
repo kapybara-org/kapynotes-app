@@ -4332,16 +4332,15 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   }
 
   /// The page that sells Pro, with what somebody came for first, and back.
-  void _seePro([ProFocus focus = ProFocus.notes]) {
+  /// The future ends when the page closes.
+  Future<void> _seePro([ProFocus focus = ProFocus.notes]) async {
     final billing = widget.account?.billing;
     if (billing == null) return;
-    unawaited(
-      showProSheet(
-        context,
-        billing: billing,
-        signIn: _signInForPro,
-        focus: focus,
-      ),
+    await showProSheet(
+      context,
+      billing: billing,
+      signIn: _signInForPro,
+      focus: focus,
     );
   }
 
@@ -4375,7 +4374,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       canBuy: billing?.canPurchase ?? false,
     );
     if (!mounted || !wantsPro || billing == null) return;
-    _seePro();
+    unawaited(_seePro());
   }
 
   final DateTime _openedAt = DateTime.now();
@@ -5132,9 +5131,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       ? null
       : () => _showSettings(section: SettingsSection.account);
 
-  VoidCallback? get _kapyUpgrade => _upgradeFor(ProFocus.kapyAi);
+  /// The page that sells Pro, from Kapy AI, with Kapy AI first; the future
+  /// ends when it closes.
+  Future<void> Function()? get _kapyUpgrade => _upgradeFor(ProFocus.kapyAi);
 
-  VoidCallback? _upgradeFor(ProFocus focus) =>
+  Future<void> Function()? _upgradeFor(ProFocus focus) =>
       widget.account?.billing == null ? null : () => _seePro(focus);
 
   /// The page with Kapy AI's panel beside it or over it, while it is open.
@@ -8631,6 +8632,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     onManageAccounts: () => _manageKapyAccounts(ai),
     account: _phoneAccount(),
     dictation: _dictation,
+    onUpgrade: _kapyUpgrade,
     onNewChat: _windowLayout == WindowLayout.regular
         ? () {
             ai.newChat();

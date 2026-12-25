@@ -92,7 +92,7 @@ void main() {
         onOpenNote: (_) {},
         onManageAccounts: () => tapped.add('Use your own account'),
         onSignIn: () => tapped.add('Sign in'),
-        onUpgrade: () => tapped.add('Upgrade'),
+        onUpgrade: () async => tapped.add('Upgrade'),
         onClose: () {},
         now: () => asked,
       );

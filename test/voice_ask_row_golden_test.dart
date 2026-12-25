@@ -84,7 +84,7 @@ void main() {
                     hidden: false,
                     onManageAccounts: () {},
                     onSignIn: () {},
-                    onUpgrade: () {},
+                    onUpgrade: () async {},
                   ),
                   onRewrite: (_) async => '',
                 ),
