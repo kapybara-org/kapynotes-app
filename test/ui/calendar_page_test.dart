@@ -7,6 +7,7 @@ import 'package:kapy_notes/data/note.dart';
 import 'package:kapy_notes/ui/calendar/calendar_memory.dart';
 import 'package:kapy_notes/ui/calendar/calendar_page.dart';
 import 'package:kapy_notes/ui/calendar/calendar_when.dart';
+import 'package:kapy_notes/ui/sidebar.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../calendar/agenda_fixtures.dart';
@@ -625,4 +626,16 @@ void main() {
     await tester.pumpAndSettle();
     expect(memory.divider, greaterThan(0.3));
   }, variant: onMac);
+
+  testWidgets('the sidebar starts under a tablet\'s status bar, as the notes '
+      'list does, and at the top where there is none', (tester) async {
+    tester.view.padding = const FakeViewPadding(top: 24);
+    addTearDown(tester.view.resetPadding);
+    await pumpCalendarPage(tester);
+    expect(tester.getTopLeft(find.byType(SidebarWindowBar)).dy, 24);
+
+    tester.view.padding = FakeViewPadding.zero;
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(find.byType(SidebarWindowBar)).dy, 0);
+  });
 }
