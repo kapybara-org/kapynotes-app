@@ -40,6 +40,7 @@ import '../core/app_zoom.dart';
 import '../core/desktop_integration.dart';
 import '../core/platform.dart';
 import '../core/quick_capture.dart';
+import '../core/share_inbox.dart';
 import '../core/status_bar.dart';
 import '../core/system_questions.dart';
 import '../core/theme.dart';
@@ -77,6 +78,7 @@ import 'voice_consent_sheet.dart';
 import '../ai/answer_markdown.dart' show answerPlainText;
 import '../ai/kapy_actions.dart';
 import '../ai/kapy_ai.dart';
+import '../ai/kapy_attachment.dart' show kapyAttachmentMaxBytes;
 import '../ai/period_scope.dart';
 import '../ai/recording_translation.dart' show RecentLanguages;
 import '../recaps/recap_maker.dart';
@@ -140,6 +142,7 @@ import 'day_strip.dart';
 import 'phone_tab_row.dart';
 import 'hidden_notes_gate.dart';
 import 'kapy_ai/kapy_ai_mentions.dart' show KapyMentionPlace;
+import 'kapy_ai/kapy_ai_attach.dart' show kapyAttachFiles;
 import 'kapy_ai/kapy_ai_page.dart';
 import 'kapy_ai/kapy_ai_panel.dart';
 import 'kapy_ai/kapy_ai_settings.dart';
@@ -763,6 +766,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     _kapyAiWasOn = _kapyAiOn;
     _kapyAi?.addListener(_onKapyAi);
     _kapyPanel.addListener(_onKapyPanel);
+    _shares.arrivals.addListener(_onShareArrived);
     _calendarMemory.addListener(_onCalendarPanel);
     _kapyAi?.periods = _readPeriod;
     _kapyAi?.meetings = _meetingBrief;
@@ -865,6 +869,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       // camera over the picture the user just chose.
       unawaited(_runInitialImageAndWidgetActions());
       _openReminderTap();
+      unawaited(_takeShares(sweep: true));
     });
   }
 
@@ -901,6 +906,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     if (_kapyAi?.meetings == _meetingBrief) _kapyAi?.meetings = null;
     if (_kapyAi?.host == _kapyHost) _kapyAi?.host = null;
     _kapyPanel.removeListener(_onKapyPanel);
+    _shares.arrivals.removeListener(_onShareArrived);
+    _shareWait?.cancel();
     _calendarMemory.removeListener(_onCalendarPanel);
     _kapyPanel.dispose();
     _calendarMemory.dispose();
@@ -938,6 +945,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       // it up once, to whoever asks first — so asking on every resume costs
       // an ordinary resume one unanswered question and nothing else.
       unawaited(_runWidgetActions(QuickCapture.launchIntent()));
+      unawaited(_takeShares());
     } else {
       _namer?.left(_selectedId);
     }
@@ -1352,6 +1360,97 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     if (!mounted || interruptedSelection) return;
     await _runWidgetActions(Future.value(widget.launchIntent));
   }
+
+  ShareInbox get _shares => ShareInbox.instance;
+
+  /// Whether shares are being taken now, so that a launch, a resume and the
+  /// platform's word that one arrived take each share once between them.
+  bool _takingShares = false;
+
+  /// Looks again for a page to put a share on, while something the person
+  /// must finish first is over it.
+  Timer? _shareWait;
+
+  void _onShareArrived() => unawaited(_takeShares());
+
+  /// Takes the photos, videos and audio other apps shared and opens Kapy AI
+  /// on a new question with them, once nothing the person must finish
+  /// first, as the first-run steps or a dialog with something typed, is
+  /// over the page. Until then they wait, and are looked for each second.
+  /// [sweep], on a launch, clears away shares kept too long.
+  Future<void> _takeShares({bool sweep = false}) async {
+    if (_takingShares || !mounted) return;
+    _takingShares = true;
+    try {
+      if (sweep) await _shares.sweep();
+      while (mounted && await _shares.hasWaiting) {
+        if (!mounted) return;
+        if (!await _readyForShare()) {
+          _waitToTakeShares();
+          return;
+        }
+        final batch = await _shares.take();
+        if (batch == null) return;
+        try {
+          await _receiveShared(batch.items);
+        } finally {
+          await batch.done();
+        }
+      }
+    } finally {
+      _takingShares = false;
+    }
+  }
+
+  void _waitToTakeShares() {
+    _shareWait?.cancel();
+    final state = WidgetsBinding.instance.lifecycleState;
+    if (state != null && state != AppLifecycleState.resumed) return;
+    _shareWait = Timer(const Duration(seconds: 1), () {
+      if (mounted) unawaited(_takeShares());
+    });
+  }
+
+  /// Whether a share can be put on screen: Kapy AI's sheet is already up,
+  /// or the page is uncovered as a widget tap uncovers it.
+  Future<bool> _readyForShare() async {
+    if (_kapySheet?.isCurrent ?? false) return true;
+    return _uncoverPage();
+  }
+
+  /// What other apps shared, on a new question in Kapy AI. Builds made
+  /// without Kapy AI take nothing.
+  Future<void> _receiveShared(SharedItems items) async {
+    final ai = _kapyAi;
+    if (ai == null) return;
+    final draft = _kapyPanel.attachments;
+    final room = draft.room;
+    await _openKapyAiWithFiles(items.files, words: items.words);
+    if (!mounted) return;
+    final past = items.files.length - room;
+    final over = items.over + (past > 0 ? past : 0);
+    final refusals = [
+      if (over > 0)
+        'A question takes up to ${KapyAttachment.perQuestion} files, so '
+            '${over == 1 ? '1 was' : '$over were'} left out.',
+      if (items.tooBig.isNotEmpty)
+        '“${_clipShared(items.tooBig.first)}” is too big. Files can be up to '
+            '${kapyAttachmentMaxBytes(pro: ai.isPro) ~/ (1024 * 1024)} MB.',
+      if (items.unread > 0)
+        items.unread == 1
+            ? '1 file couldn’t be read.'
+            : '${items.unread} files couldn’t be read.',
+    ];
+    if (refusals.isEmpty) return;
+    Toast.show(
+      context,
+      refusals.take(2).join(' '),
+      icon: KapyIcons.attachFileRounded,
+    );
+  }
+
+  static String _clipShared(String name) =>
+      name.length <= 40 ? name : '${name.substring(0, 39)}…';
 
   Future<List<XFile>> _acquireImages(
     BuildContext context,
@@ -4993,6 +5092,17 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// and a question typed at once be split between the two (KAP-764).
   void _keepTypingForComposer() =>
       TypeAhead.hold(ready: () => _kapyPanel.composerFocus.hasPrimaryFocus);
+
+  /// Kapy AI on a new question about no note, with [files] in its composer
+  /// and [words], when given, typed there after anything already typed.
+  Future<void> _openKapyAiWithFiles(List<XFile> files, {String? words}) async {
+    final ai = _kapyAi;
+    if (ai == null || !ai.enabled) return;
+    ai.newChat();
+    _openKapyAi(aboutNote: false);
+    if (words != null) _kapyPanel.open(draft: words);
+    await kapyAttachFiles(context, ai, _kapyPanel.attachments, files);
+  }
 
   /// Kapy AI's sheet over a phone, while it is up. It is the only place
   /// Kapy AI is drawn then: a fold that opens the window takes it away, with

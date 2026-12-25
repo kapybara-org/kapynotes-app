@@ -1,0 +1,375 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:kapy_notes/ai/kapy_ai.dart';
+import 'package:kapy_notes/app.dart';
+import 'package:kapy_notes/core/platform.dart';
+import 'package:kapy_notes/core/share_inbox.dart';
+import 'package:kapy_notes/data/layout_prefs.dart';
+import 'package:kapy_notes/data/local_store.dart';
+import 'package:kapy_notes/data/notes_store.dart';
+import 'package:kapy_notes/data/onboarding.dart';
+import 'package:kapy_notes/data/rates.dart';
+import 'package:kapy_notes/data/shortcut_prefs.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'fake_kapy_ai.dart';
+import 'test_fonts.dart';
+
+/// Photos, videos and audio shared from another app, in the app: Kapy AI
+/// opens on a new question with them, whatever was on screen, once nothing
+/// the person must finish first is over the page.
+
+class ShareTestStore extends LocalStore {
+  ShareTestStore() : super(fileName: 'share-to-kapy-test.json');
+
+  @override
+  Future<void> load() async {}
+
+  @override
+  Future<void> flush() async {}
+
+  @override
+  void put(String key, Object? value) => data[key] = value;
+}
+
+late ShareTestStore store;
+late NotesStore notes;
+late LayoutPrefs prefs;
+late FakeKapyAi ai;
+late Directory root;
+late ShareInbox inbox;
+
+const _windowMaterial = MethodChannel('kapynotes/window_material');
+
+const _phone = Size(393, 852);
+
+/// A share as the platform leaves it in the inbox.
+void _share(
+  String id,
+  List<(String, String)> files, {
+  int over = 0,
+  int unread = 0,
+  List<String> tooBig = const [],
+  String? words,
+}) {
+  final dir = Directory('${root.path}/$id')..createSync(recursive: true);
+  for (final (name, _) in files) {
+    File('${dir.path}/$name').writeAsBytesSync([1, 2, 3]);
+  }
+  File('${dir.path}/share.json').writeAsStringSync(
+    jsonEncode({
+      'version': 1,
+      'files': [
+        for (final (name, mime) in files) {'file': name, 'mime': mime},
+      ],
+      'over': over,
+      'unread': unread,
+      'tooBig': tooBig,
+      'words': ?words,
+    }),
+  );
+}
+
+bool get _waiting => root.listSync().any(
+  (entry) =>
+      !entry.uri.pathSegments.lastWhere((s) => s.isNotEmpty).startsWith('.'),
+);
+
+/// Lets the inbox's reads and deletes, which are real files, finish.
+Future<void> _settle(WidgetTester tester, {int rounds = 40}) async {
+  for (var i = 0; i < rounds; i++) {
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 5)),
+    );
+    await tester.pump(const Duration(milliseconds: 100));
+  }
+  await tester.pumpAndSettle();
+}
+
+Future<void> _pump(
+  WidgetTester tester, {
+  Size size = _phone,
+  TargetPlatform platform = TargetPlatform.android,
+  bool firstRun = false,
+}) async {
+  AppPlatform.debugTargetPlatformOverride = platform;
+  addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+  if (!firstRun) store.data[Onboarding.storeKey] = Onboarding.welcomeRevision;
+  tester.view.physicalSize = size;
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+  await notes.load();
+  prefs.load();
+  final shortcuts = ShortcutPrefs(store)..load();
+  await tester.pumpWidget(
+    KapyNotesApp(
+      store: store,
+      notes: notes,
+      rates: RatesRepository(store),
+      prefs: prefs,
+      shortcuts: shortcuts,
+      kapyAi: ai,
+    ),
+  );
+  await tester.pumpAndSettle();
+}
+
+Iterable<String> get _attached =>
+    ai.calls.where((call) => call.startsWith('attachFiles:'));
+
+Finder get _panel => find.byKey(const ValueKey('kapy-ai-panel'));
+
+void main() {
+  setUpAll(loadTestFonts);
+
+  late bool wasAvailable;
+  setUp(() {
+    wasAvailable = kapyAiAvailable;
+    kapyAiAvailable = true;
+    store = ShareTestStore();
+    notes = NotesStore(store, now: () => DateTime(2026, 12, 25, 16, 40));
+    prefs = LayoutPrefs(store);
+    ai = FakeKapyAi();
+    root = Directory.systemTemp.createTempSync('share-to-kapy-');
+    inbox = ShareInbox(root: () async => root);
+    ShareInbox.debugInstance = inbox;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(_windowMaterial, (call) async => false);
+  });
+  tearDown(() {
+    kapyAiAvailable = wasAvailable;
+    ShareInbox.debugInstance = null;
+    ai.dispose();
+    root.deleteSync(recursive: true);
+  });
+
+  testWidgets('a share waiting at launch opens a new question with it, '
+      'on a phone', (tester) async {
+    notes.create(body: 'Groceries');
+    _share('a', [('IMG_1.jpg', 'image/jpeg'), ('IMG_2.jpg', 'image/jpeg')]);
+    await _pump(tester);
+    await _settle(tester);
+
+    expect(
+      ai.calls,
+      containsAllInOrder(['newChat', 'attachFiles:IMG_1.jpg,IMG_2.jpg:8']),
+    );
+    expect(_panel, findsOneWidget);
+    expect(_waiting, isFalse);
+    expect(root.listSync(), isEmpty);
+  });
+
+  testWidgets('a share that arrives while the app is open opens a new '
+      'question, on a computer', (tester) async {
+    notes.create(body: 'Groceries');
+    await _pump(
+      tester,
+      size: const Size(1400, 900),
+      platform: TargetPlatform.macOS,
+    );
+    await _settle(tester);
+    expect(_attached, isEmpty);
+
+    _share('a', [('Clip.mp4', 'video/mp4')]);
+    inbox.debugArrived();
+    await _settle(tester);
+    expect(ai.calls, containsAllInOrder(['newChat', 'attachFiles:Clip.mp4:8']));
+    expect(_panel, findsOneWidget);
+    expect(root.listSync(), isEmpty);
+  });
+
+  testWidgets('a share is taken once, however many times the app comes back', (
+    tester,
+  ) async {
+    notes.create(body: 'Groceries');
+    _share('a', [('Memo.m4a', 'audio/mp4')]);
+    await _pump(tester);
+    await _settle(tester);
+    for (var i = 0; i < 3; i++) {
+      for (final state in [
+        AppLifecycleState.inactive,
+        AppLifecycleState.hidden,
+        AppLifecycleState.paused,
+        AppLifecycleState.hidden,
+        AppLifecycleState.inactive,
+        AppLifecycleState.resumed,
+      ]) {
+        tester.binding.handleAppLifecycleStateChanged(state);
+      }
+      inbox.debugArrived();
+      await _settle(tester);
+    }
+    expect(_attached, ['attachFiles:Memo.m4a:8']);
+  });
+
+  testWidgets('two shares waiting go on one question', (tester) async {
+    notes.create(body: 'Groceries');
+    _share('a', [('IMG_1.jpg', 'image/jpeg')]);
+    _share('b', [('Memo.m4a', 'audio/mp4')]);
+    await _pump(tester);
+    await _settle(tester);
+    expect(_attached, ['attachFiles:IMG_1.jpg,Memo.m4a:8']);
+  });
+
+  testWidgets('during the first run a share waits until the steps are done', (
+    tester,
+  ) async {
+    _share('a', [('IMG_1.jpg', 'image/jpeg')]);
+    await _pump(tester, firstRun: true);
+    await _settle(tester);
+    expect(_attached, isEmpty);
+    expect(_waiting, isTrue);
+
+    // The steps close as Skip or Done closes them.
+    Navigator.of(
+      tester.element(find.byType(Scaffold).first),
+      rootNavigator: true,
+    ).pop();
+    await tester.pump(const Duration(seconds: 2));
+    await _settle(tester);
+    expect(_attached, ['attachFiles:IMG_1.jpg:8']);
+    expect(_waiting, isFalse);
+  });
+
+  testWidgets('Settings left open is closed for the question', (tester) async {
+    notes.create(body: 'Groceries');
+    await _pump(tester);
+    final navigator = Navigator.of(
+      tester.element(find.byType(Scaffold).first),
+      rootNavigator: true,
+    );
+    unawaited(
+      showModalBottomSheet<void>(
+        context: navigator.context,
+        builder: (_) => const SizedBox(height: 200, child: Text('Settings')),
+      ),
+    );
+    await tester.pumpAndSettle();
+    _share('a', [('IMG_1.jpg', 'image/jpeg')]);
+    inbox.debugArrived();
+    await _settle(tester);
+    expect(find.text('Settings'), findsNothing);
+    expect(_attached, ['attachFiles:IMG_1.jpg:8']);
+  });
+
+  testWidgets('a dialog with something typed in it keeps the share waiting '
+      'until it closes', (tester) async {
+    notes.create(body: 'Groceries');
+    await _pump(tester);
+    final navigator = Navigator.of(
+      tester.element(find.byType(Scaffold).first),
+      rootNavigator: true,
+    );
+    final field = TextEditingController(text: 'half a name');
+    addTearDown(field.dispose);
+    unawaited(
+      showDialog<void>(
+        context: navigator.context,
+        builder: (_) =>
+            Dialog(child: TextField(controller: field, autofocus: true)),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(TextField).last);
+    await tester.pumpAndSettle();
+    _share('a', [('IMG_1.jpg', 'image/jpeg')]);
+    inbox.debugArrived();
+    await _settle(tester);
+    expect(find.byType(Dialog), findsOneWidget);
+    expect(_attached, isEmpty);
+
+    navigator.pop();
+    await tester.pump(const Duration(seconds: 2));
+    await _settle(tester);
+    expect(_attached, ['attachFiles:IMG_1.jpg:8']);
+  });
+
+  testWidgets('with Kapy AI already open, the share goes on a new question '
+      'there and leaves what is typed', (tester) async {
+    notes.create(body: 'Groceries');
+    await _pump(
+      tester,
+      size: const Size(1400, 900),
+      platform: TargetPlatform.macOS,
+    );
+    await tester.tap(find.byKey(const ValueKey('page-kapy-ai')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey('kapy-ai-field')),
+      'Sort these',
+    );
+    await tester.pumpAndSettle();
+    ai.calls.clear();
+
+    _share('a', [('IMG_1.jpg', 'image/jpeg')]);
+    inbox.debugArrived();
+    await _settle(tester);
+    expect(
+      ai.calls,
+      containsAllInOrder(['newChat', 'attachFiles:IMG_1.jpg:8']),
+    );
+    expect(find.text('Sort these'), findsOneWidget);
+  });
+
+  testWidgets('what the person wrote as they shared waits in the field', (
+    tester,
+  ) async {
+    notes.create(body: 'Groceries');
+    _share('a', [('IMG_1.jpg', 'image/jpeg')], words: 'Make a to-do from this');
+    await _pump(
+      tester,
+      size: const Size(1400, 900),
+      platform: TargetPlatform.macOS,
+    );
+    await _settle(tester);
+    expect(find.text('Make a to-do from this'), findsOneWidget);
+    expect(ai.calls.where((call) => call.startsWith('ask')), isEmpty);
+  });
+
+  testWidgets('more than a question takes, too big or unreadable: the toast '
+      'says what was left out', (tester) async {
+    notes.create(body: 'Groceries');
+    _share('a', [
+      for (var i = 1; i <= 8; i++) ('IMG_$i.jpg', 'image/jpeg'),
+    ], over: 4);
+    await _pump(tester);
+    await _settle(tester);
+    expect(
+      find.text('A question takes up to 8 files, so 4 were left out.'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('a file too big for any plan is named', (tester) async {
+    notes.create(body: 'Groceries');
+    _share(
+      'a',
+      [('IMG_1.jpg', 'image/jpeg')],
+      tooBig: ['Long film.mov'],
+      unread: 1,
+    );
+    await _pump(tester);
+    await _settle(tester);
+    expect(
+      find.text(
+        '“Long film.mov” is too big. Files can be up to 25 MB. '
+        '1 file couldn’t be read.',
+      ),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('a build without Kapy AI lets shares go', (tester) async {
+    kapyAiAvailable = false;
+    notes.create(body: 'Groceries');
+    _share('a', [('IMG_1.jpg', 'image/jpeg')]);
+    await _pump(tester);
+    await _settle(tester);
+    expect(_attached, isEmpty);
+    expect(root.listSync(), isEmpty);
+  });
+}

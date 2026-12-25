@@ -62,6 +62,7 @@ class MainActivity : FlutterFragmentActivity() {
         recordingControls = RecordingControls.register(this, flutterEngine.dartExecutor.binaryMessenger)
         liveTranslation = LiveTranslation.register(this, flutterEngine.dartExecutor.binaryMessenger)
         NoiseRemovalService.register(this, flutterEngine.dartExecutor.binaryMessenger)
+        ShareInbox.register(flutterEngine.dartExecutor.binaryMessenger, this)
         pendingLaunch = takeLaunchName(intent)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL)
             .setMethodCallHandler { call, result ->
@@ -114,6 +115,7 @@ class MainActivity : FlutterFragmentActivity() {
             )
         }
         super.onCreate(savedInstanceState)
+        ShareInbox.receive(this, intent)
     }
 
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
@@ -128,6 +130,7 @@ class MainActivity : FlutterFragmentActivity() {
         phoneCalendar?.close()
         phoneCalendar = null
         NoiseRemovalService.abandon(this)
+        ShareInbox.unregister()
         super.cleanUpFlutterEngine(flutterEngine)
     }
 
@@ -160,7 +163,8 @@ class MainActivity : FlutterFragmentActivity() {
     }
 
     /**
-     * A tap on a widget while the app is already running.
+     * A tap on a widget while the app is already running, or a share passed
+     * on by [ShareActivity], which [ShareInbox] copies.
      *
      * Android delivers this before the activity resumes, and the Dart side
      * asks again on every resume — so a Dictate or a Capture that arrives at
@@ -171,6 +175,7 @@ class MainActivity : FlutterFragmentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         pendingLaunch = takeLaunchName(intent) ?: pendingLaunch
+        ShareInbox.receive(this, intent)
     }
 
     /**
