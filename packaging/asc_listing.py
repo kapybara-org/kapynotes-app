@@ -78,8 +78,8 @@ APP_INFO_LIMITS = {"name": 30, "subtitle": 30}
 VERSION_LIMITS = {"description": 4000, "keywords": 100}
 PROMO_LIMIT = 170
 
-# Apple's display type for each set, the folder its art lives in, and the one
-# portrait size the art is made at.
+# Apple's display type for each set, the folder its art lives in, and the size
+# the art is made at, upright; Apple takes it on its side as well.
 SHOT_SETS = [
     ("APP_IPHONE_67", "iphone-6.9", (1320, 2868)),
     ("APP_IPAD_PRO_3GEN_129", "ipad-13", (2064, 2752)),
@@ -206,8 +206,9 @@ def local_sets():
             raise SystemExit(f"{folder} has {len(files)} screenshots; Apple takes 1 to {SHOTS_PER_SET}")
         for path in files:
             width, height, alpha = png_shape(path)
-            if (width, height) != size:
-                raise SystemExit(f"{folder}/{os.path.basename(path)} is {width}x{height}, not {size[0]}x{size[1]}")
+            if (width, height) not in (size, size[::-1]):
+                raise SystemExit(f"{folder}/{os.path.basename(path)} is {width}x{height}, "
+                                 f"not {size[0]}x{size[1]} or {size[1]}x{size[0]}")
             if alpha:
                 raise SystemExit(f"{folder}/{os.path.basename(path)} has an alpha channel, which Apple refuses")
         found.append((display, folder, files))

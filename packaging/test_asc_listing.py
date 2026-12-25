@@ -369,6 +369,14 @@ class AscListingTest(unittest.TestCase):
         [(set_id, _)] = [(s, d) for s, d in self.api.sets.items() if d == ("l-new", "APP_IPAD_PRO_3GEN_129")]
         self.assertEqual(self.checksums(set_id), [asc_listing.md5_of(p) for p in pad])
 
+    def test_version_uploads_an_ipad_set_made_on_its_side(self):
+        pad = self.art("ipad-13", 5, (2752, 2064))
+        del self.api.sets["s-pad"]
+        _, failed = self.run_mode("version")
+        self.assertIsNone(failed, failed)
+        [(set_id, _)] = [(s, d) for s, d in self.api.sets.items() if d == ("l-new", "APP_IPAD_PRO_3GEN_129")]
+        self.assertEqual(self.checksums(set_id), [asc_listing.md5_of(p) for p in pad])
+
     def test_version_leaves_a_set_that_already_matches(self):
         self.api.shots["s-phone"] = [self.api.shot(f"k{i}", asc_listing.md5_of(p)) for i, p in enumerate(self.phone)]
         _, failed = self.run_mode("version")
@@ -695,7 +703,7 @@ class AscListingTest(unittest.TestCase):
     # the repository's art
 
     def test_art_of_the_wrong_size_or_with_alpha_is_refused(self):
-        for size, colour_type, message in (((1290, 2796), 2, "is 1290x2796, not 1320x2868"),
+        for size, colour_type, message in (((1290, 2796), 2, "is 1290x2796, not 1320x2868 or 2868x1320"),
                                            ((1320, 2868), 6, "has an alpha channel")):
             with self.subTest(message=message):
                 shutil.rmtree(os.path.join(self.root, "iphone-6.9"))
