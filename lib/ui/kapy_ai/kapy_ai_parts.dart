@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../ai/kapy_ai.dart';
 import '../../core/platform.dart';
 import '../../core/theme.dart';
+import '../../sync/device_name.dart';
 import '../compact_icon_button.dart';
 
 /// The pieces every part of Kapy AI is drawn with: the few colours the
@@ -68,18 +69,9 @@ TextStyle kapyText(
   color: color,
 );
 
-/// What this device is called in a sentence: "Answers stay on this Mac".
-String get kapyDeviceWord => AppPlatform.isMacOS
-    ? 'Mac'
-    : AppPlatform.isIOS
-    ? 'iPhone'
-    : AppPlatform.isAndroid
-    ? 'phone'
-    : 'computer';
-
 /// "this Mac", "this PC": how a sentence names the computer or phone.
 String get kapyThisDevice =>
-    AppPlatform.isWindows ? 'this PC' : 'this $kapyDeviceWord';
+    AppPlatform.isWindows ? 'this PC' : 'this $thisDeviceWord';
 
 /// Gigabytes to one decimal, the way the download is spoken of: "2.6".
 String kapyGigabytes(int bytes) => (bytes / 1000000000).toStringAsFixed(1);

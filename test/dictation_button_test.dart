@@ -25,6 +25,24 @@ import 'test_fonts.dart';
 
 final _mic = find.byKey(const ValueKey('dictation-mic'));
 
+/// Runs [action], then lets dictation's real microphone and file work go on,
+/// a frame at a time, until [done]: a busy runner takes longer than any fixed
+/// wait would allow.
+Future<void> _settle(
+  WidgetTester tester,
+  bool Function() done, {
+  Future<void> Function()? action,
+}) async {
+  if (action != null) await tester.runAsync(action);
+  for (var wait = 0; wait < 250 && !done(); wait++) {
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 20)),
+    );
+    await tester.pump();
+  }
+  await tester.pump();
+}
+
 void main() {
   setUpAll(loadTestFonts);
 
@@ -176,11 +194,11 @@ void main() {
         );
         await tester.pump();
 
-        await tester.runAsync(() async {
-          await tester.tap(_mic);
-          await Future<void>.delayed(const Duration(milliseconds: 50));
-        });
-        await tester.pump();
+        await _settle(
+          tester,
+          () => dictation.phase == DictationPhase.listening,
+          action: () => tester.tap(_mic),
+        );
         expect(dictation.phase, DictationPhase.listening);
         expect(find.byKey(const ValueKey('dictation-stop')), findsOneWidget);
 
@@ -189,11 +207,11 @@ void main() {
         await tester.pump();
         expect(controller.composer.text, 'Remind me to call Rahul');
 
-        await tester.runAsync(() async {
-          await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-          await Future<void>.delayed(const Duration(milliseconds: 50));
-        });
-        await tester.pump();
+        await _settle(
+          tester,
+          () => dictation.phase == DictationPhase.idle,
+          action: () => tester.sendKeyEvent(LogicalKeyboardKey.escape),
+        );
         expect(dictation.phase, DictationPhase.idle);
         expect(closed, isEmpty);
         expect(controller.composer.text, 'Remind me to call Rahul');
@@ -209,18 +227,20 @@ void main() {
       final dictation = make();
       addTearDown(dictation.dispose);
       final (ai, controller, _) = await panel(tester, dictation);
-      await tester.runAsync(() async {
-        await tester.tap(_mic);
-        await Future<void>.delayed(const Duration(milliseconds: 50));
-      });
-      await tester.pump();
+      await _settle(
+        tester,
+        () => dictation.phase == DictationPhase.listening,
+        action: () => tester.tap(_mic),
+      );
       expect(dictation.phase, DictationPhase.listening);
       expect(find.byKey(const ValueKey('dictation-listening')), findsNothing);
-      await tester.runAsync(() async {
-        await tester.tap(_mic);
-        await Future<void>.delayed(const Duration(milliseconds: 50));
-      });
-      await tester.pump();
+      await _settle(
+        tester,
+        () =>
+            dictation.phase == DictationPhase.idle &&
+            controller.composer.text.isNotEmpty,
+        action: () => tester.tap(_mic),
+      );
       expect(controller.composer.text, 'what is on my list today');
       expect(ai.calls.where((call) => call.startsWith('ask')), isEmpty);
       debugDefaultTargetPlatformOverride = null;
@@ -273,12 +293,13 @@ void main() {
       final dictation = make();
       addTearDown(dictation.dispose);
       await panel(tester, dictation);
-      await tester.runAsync(() async {
-        await tester.tap(_mic);
-        await Future<void>.delayed(const Duration(milliseconds: 50));
-      });
-      await tester.pump();
-      expect(find.text('Kapy Notes can’t use the microphone'), findsOneWidget);
+      final refused = find.text('Kapy Notes can’t use the microphone');
+      await _settle(
+        tester,
+        () => refused.evaluate().isNotEmpty,
+        action: () => tester.tap(_mic),
+      );
+      expect(refused, findsOneWidget);
       expect(find.text('Open Settings'), findsOneWidget);
       final card = tester.getRect(
         find.byKey(const ValueKey('dictation-microphone-denied')),
@@ -298,17 +319,15 @@ void main() {
       final dictation = make(models: models);
       addTearDown(dictation.dispose);
       await panel(tester, dictation);
-      await tester.runAsync(() async {
-        await tester.tap(_mic);
-        await Future<void>.delayed(const Duration(milliseconds: 50));
-      });
-      await tester.pump();
-      expect(
-        find.text(
-          'To type with your voice on this Mac, download the speech model',
-        ),
-        findsOneWidget,
+      final offer = find.text(
+        'To type with your voice on this Mac, download the speech model',
       );
+      await _settle(
+        tester,
+        () => offer.evaluate().isNotEmpty,
+        action: () => tester.tap(_mic),
+      );
+      expect(offer, findsOneWidget);
       expect(
         find.text(
           'A one-time ${fileSize(parakeetTdt06bV3Int8.bytes)} download',
@@ -344,13 +363,18 @@ void main() {
         ),
       );
       final field = find.byKey(const ValueKey('kapy-ai-page-field'));
-      await tester.runAsync(() async {
-        await tester.tap(_mic);
-        await Future<void>.delayed(const Duration(milliseconds: 50));
-        await tester.tap(_mic);
-        await Future<void>.delayed(const Duration(milliseconds: 50));
-      });
-      await tester.pump();
+      await _settle(
+        tester,
+        () => dictation.phase == DictationPhase.listening,
+        action: () => tester.tap(_mic),
+      );
+      await _settle(
+        tester,
+        () =>
+            dictation.phase == DictationPhase.idle &&
+            tester.widget<TextField>(field).controller!.text.isNotEmpty,
+        action: () => tester.tap(_mic),
+      );
       expect(
         tester.widget<TextField>(field).controller!.text,
         'what is on my list today',
@@ -398,13 +422,18 @@ void main() {
       );
       await tester.pumpWidget(ask());
       final field = find.byKey(const ValueKey('voice-ask-field'));
-      await tester.runAsync(() async {
-        await tester.tap(_mic);
-        await Future<void>.delayed(const Duration(milliseconds: 50));
-        await tester.tap(_mic);
-        await Future<void>.delayed(const Duration(milliseconds: 50));
-      });
-      await tester.pump();
+      await _settle(
+        tester,
+        () => dictation.phase == DictationPhase.listening,
+        action: () => tester.tap(_mic),
+      );
+      await _settle(
+        tester,
+        () =>
+            dictation.phase == DictationPhase.idle &&
+            tester.widget<TextField>(field).controller!.text.isNotEmpty,
+        action: () => tester.tap(_mic),
+      );
       expect(
         tester.widget<TextField>(field).controller!.text,
         'what is on my list today',
@@ -427,14 +456,17 @@ void main() {
       final dictation = make();
       addTearDown(dictation.dispose);
       await panel(tester, dictation);
-      await tester.runAsync(() async {
-        await tester.tap(_mic);
-        await Future<void>.delayed(const Duration(milliseconds: 50));
-      });
-      await tester.runAsync(() async {
-        await tester.pumpWidget(const SizedBox());
-        await Future<void>.delayed(const Duration(milliseconds: 50));
-      });
+      await _settle(
+        tester,
+        () => dictation.phase == DictationPhase.listening,
+        action: () => tester.tap(_mic),
+      );
+      expect(dictation.phase, DictationPhase.listening);
+      await _settle(
+        tester,
+        () => dictation.phase == DictationPhase.idle,
+        action: () => tester.pumpWidget(const SizedBox()),
+      );
       expect(dictation.phase, DictationPhase.idle);
       expect(microphone.calls.last, 'cancel');
       expect(device.asked, isEmpty);
@@ -449,21 +481,22 @@ void main() {
       final dictation = make(live: live);
       addTearDown(dictation.dispose);
       final (ai, controller, _) = await panel(tester, dictation);
-      await tester.runAsync(() async {
-        await tester.tap(_mic);
-        await Future<void>.delayed(const Duration(milliseconds: 50));
-      });
-      await tester.pump();
+      await _settle(
+        tester,
+        () => dictation.phase == DictationPhase.listening,
+        action: () => tester.tap(_mic),
+      );
+      expect(dictation.phase, DictationPhase.listening);
       live.phraseEvents.add(const LivePhrase(id: 0, heard: 'call Rahul'));
       await tester.runAsync(pumpEventQueue);
       await tester.pump();
       expect(controller.composer.text, 'call Rahul');
 
-      await tester.runAsync(() async {
-        await tester.tap(find.byKey(const ValueKey('kapy-ai-send')));
-        await Future<void>.delayed(const Duration(milliseconds: 50));
-      });
-      await tester.pump();
+      await _settle(
+        tester,
+        () => dictation.phase == DictationPhase.idle,
+        action: () => tester.tap(find.byKey(const ValueKey('kapy-ai-send'))),
+      );
       expect(dictation.phase, DictationPhase.idle);
       live.phraseEvents.add(const LivePhrase(id: 1, heard: 'and Asha'));
       await tester.runAsync(pumpEventQueue);
@@ -496,19 +529,19 @@ void main() {
           ),
         ),
       );
-      await tester.runAsync(() async {
-        await tester.tap(_mic);
-        await Future<void>.delayed(const Duration(milliseconds: 50));
-      });
+      await _settle(
+        tester,
+        () => dictation.phase == DictationPhase.listening,
+        action: () => tester.tap(_mic),
+      );
       expect(dictation.phase, DictationPhase.listening);
-      await tester.runAsync(() async {
-        tester.binding.handleAppLifecycleStateChanged(
-          AppLifecycleState.inactive,
-        );
-        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
-        await Future<void>.delayed(const Duration(milliseconds: 50));
-      });
-      await tester.pump();
+      await _settle(
+        tester,
+        () => dictation.phase == DictationPhase.idle,
+        action: () async => tester.binding
+          ..handleAppLifecycleStateChanged(AppLifecycleState.inactive)
+          ..handleAppLifecycleStateChanged(AppLifecycleState.hidden),
+      );
       expect(dictation.phase, DictationPhase.idle);
       expect(
         tester

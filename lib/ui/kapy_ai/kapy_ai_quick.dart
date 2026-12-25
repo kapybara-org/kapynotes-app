@@ -320,10 +320,8 @@ class KapyQuickOptions extends StatelessWidget {
         explicitChildNodes: true,
         label: 'Quick options for what you attached',
         child: LayoutBuilder(
-          builder: (context, constraints) => Wrap(
-            spacing: 6,
-            runSpacing: 6,
-            children: [
+          builder: (context, constraints) {
+            final children = [
               for (final (i, option) in options.indexed)
                 _QuickOption(
                   key: ValueKey('kapy-ai-quick-$i'),
@@ -334,12 +332,30 @@ class KapyQuickOptions extends StatelessWidget {
                       ? null
                       : () => onPick(option),
                 ),
-            ],
-          ),
+            ];
+            if (!_short(context)) {
+              return Wrap(spacing: 6, runSpacing: 6, children: children);
+            }
+            return SingleChildScrollView(
+              key: const ValueKey('kapy-ai-quick-row'),
+              scrollDirection: Axis.horizontal,
+              child: Row(spacing: 6, children: children),
+            );
+          },
         ),
       ),
     );
   }
+}
+
+/// Whether the screen above the keyboard is too short for the options on
+/// rows of their own, as on a small phone or with large text: there they
+/// go on one row that scrolls sideways, leaving the question in view.
+bool _short(BuildContext context) {
+  final room =
+      MediaQuery.sizeOf(context).height -
+      MediaQuery.viewInsetsOf(context).bottom;
+  return room < MediaQuery.textScalerOf(context).scale(400);
 }
 
 class _QuickOption extends StatelessWidget {

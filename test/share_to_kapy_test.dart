@@ -2,11 +2,13 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:file_selector/file_selector.dart' show XFile;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/ai/kapy_ai.dart';
 import 'package:kapy_notes/app.dart';
 import 'package:kapy_notes/core/platform.dart';
+import 'package:kapy_notes/core/quick_capture.dart';
 import 'package:kapy_notes/core/share_inbox.dart';
 import 'package:kapy_notes/data/layout_prefs.dart';
 import 'package:kapy_notes/data/local_store.dart';
@@ -14,6 +16,7 @@ import 'package:kapy_notes/data/notes_store.dart';
 import 'package:kapy_notes/data/onboarding.dart';
 import 'package:kapy_notes/data/rates.dart';
 import 'package:kapy_notes/data/shortcut_prefs.dart';
+import 'package:kapy_notes/ui/instant_capture.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'fake_kapy_ai.dart';
@@ -95,6 +98,7 @@ Future<void> _pump(
   Size size = _phone,
   TargetPlatform platform = TargetPlatform.android,
   bool firstRun = false,
+  bool settle = true,
 }) async {
   AppPlatform.debugTargetPlatformOverride = platform;
   addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
@@ -115,7 +119,7 @@ Future<void> _pump(
       kapyAi: ai,
     ),
   );
-  await tester.pumpAndSettle();
+  if (settle) await tester.pumpAndSettle();
 }
 
 Iterable<String> get _attached =>
@@ -135,6 +139,20 @@ const _photo = KapyAttachBatch(
 );
 
 Finder get _panel => find.byKey(const ValueKey('kapy-ai-panel'));
+
+/// Kapy AI that holds files being attached until [done] completes.
+class _SlowAi extends FakeKapyAi {
+  final done = Completer<void>();
+
+  @override
+  Future<KapyAttachBatch> attachFiles(
+    List<XFile> files, {
+    int room = KapyAttachment.perQuestion,
+  }) async {
+    await done.future;
+    return super.attachFiles(files, room: room);
+  }
+}
 
 void main() {
   setUpAll(loadTestFonts);
@@ -176,6 +194,186 @@ void main() {
     expect(find.textContaining('This note'), findsNothing);
     expect(_waiting, isFalse);
     expect(root.listSync(), isEmpty);
+  });
+
+  testWidgets('a share opens Kapy AI with the caret in its field, which '
+      'keeps it while the files are added', (tester) async {
+    ai.dispose();
+    final slow = ai = _SlowAi();
+    notes.create(body: 'Groceries');
+    _share('a', [('IMG_1.jpg', 'image/jpeg')]);
+    await _pump(tester);
+    for (var i = 0; i < 40 && _panel.evaluate().isEmpty; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 5)),
+      );
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(_panel, findsOneWidget);
+    final field = find.byKey(const ValueKey('kapy-ai-field'));
+    FocusNode focusOf(Finder field) =>
+        tester.widget<TextField>(field).focusNode!;
+    for (var i = 0; i < 8; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(focusOf(field).hasFocus, isTrue, reason: 'frame $i');
+    }
+
+    slow.done.complete();
+    await _settle(tester);
+    expect(focusOf(field).hasFocus, isTrue);
+  });
+
+  group('a share that starts the app', () {
+    final cover = find.byKey(const ValueKey('share-cover'));
+    final list = find.text('Groceries').hitTestable();
+
+    /// Each frame from the first until Kapy AI is up, checking that only a
+    /// blank page, the cover, or Kapy AI is there, never a field with the
+    /// caret, a note or the list. Returns where Kapy AI first stood.
+    Future<Offset?> watchFrames(WidgetTester tester) async {
+      for (var i = 0; i < 60; i++) {
+        if (_panel.evaluate().isNotEmpty) return tester.getTopLeft(_panel);
+        expect(
+          find.byType(EditableText).hitTestable(),
+          findsNothing,
+          reason: 'frame $i',
+        );
+        expect(list, findsNothing, reason: 'frame $i');
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 5)),
+        );
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      return null;
+    }
+
+    testWidgets('goes from a plain page to Kapy AI, up at once, with no '
+        'caret, note or list between', (tester) async {
+      notes.create(body: 'Groceries');
+      _share('a', [('IMG_1.jpg', 'image/jpeg')]);
+      QuickCapture.startedWith(['share']);
+      await _pump(tester, settle: false);
+      expect(find.byKey(InstantCaptureApp.editorKey), findsNothing);
+
+      final first = await watchFrames(tester);
+      expect(first, isNotNull);
+      expect(cover, findsNothing);
+      await _settle(tester);
+      expect(tester.getTopLeft(_panel), first);
+      // With the caret in its field, for the keyboard.
+      final field = find.byKey(const ValueKey('kapy-ai-field'));
+      expect(tester.widget<TextField>(field).focusNode!.hasFocus, isTrue);
+      expect(
+        ai.calls,
+        containsAllInOrder(['newChat', 'attachFiles:IMG_1.jpg:8']),
+      );
+
+      // Put away, it slides as ever, onto the list.
+      await tester.tap(find.byTooltip('Close'));
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(_panel, findsOneWidget);
+      await tester.pumpAndSettle();
+      expect(_panel, findsNothing);
+      expect(list, findsOneWidget);
+    });
+
+    testWidgets('still being copied as it starts, keeps the page covered '
+        'until it arrives, then goes to Kapy AI', (tester) async {
+      notes.create(body: 'Groceries');
+      QuickCapture.startedWith(['share']);
+      await _pump(tester, settle: false);
+      // Android copies a big video on a thread of its own, which can end
+      // after Dart's first look at the inbox.
+      for (var i = 0; i < 10; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 5)),
+        );
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(list, findsNothing, reason: 'frame $i');
+      }
+      _share('a', [('IMG_1.jpg', 'image/jpeg')]);
+      inbox.debugArrived();
+      expect(await watchFrames(tester), isNotNull);
+      await _settle(tester);
+      expect(cover, findsNothing);
+      expect(
+        ai.calls,
+        containsAllInOrder(['newChat', 'attachFiles:IMG_1.jpg:8']),
+      );
+    });
+
+    testWidgets('with nothing left to take, shows the page', (tester) async {
+      notes.create(body: 'Groceries');
+      QuickCapture.startedWith(['share']);
+      await _pump(tester);
+      await _settle(tester);
+      expect(cover, findsNothing);
+      expect(_panel, findsNothing);
+      expect(list, findsOneWidget);
+    });
+
+    testWidgets('with Kapy AI switched off, the note picker comes up over '
+        'the page', (tester) async {
+      ai.enabled = false;
+      ai.attachBatches.add(_photo);
+      notes.create(body: 'Groceries');
+      _share('a', [('IMG_1.jpg', 'image/jpeg')]);
+      QuickCapture.startedWith(['share']);
+      await _pump(tester);
+      await _settle(tester);
+      expect(cover, findsNothing);
+      expect(_panel, findsNothing);
+      expect(find.text('New note').hitTestable(), findsOneWidget);
+    });
+
+    testWidgets('during the first run, the steps show', (tester) async {
+      _share('a', [('IMG_1.jpg', 'image/jpeg')]);
+      QuickCapture.startedWith(['share']);
+      await _pump(tester, firstRun: true);
+      await _settle(tester);
+      expect(cover, findsNothing);
+      expect(_panel, findsNothing);
+      expect(_waiting, isTrue);
+    });
+  });
+
+  testWidgets('on a small phone with large text and the keyboard up, the '
+      'question, the options, the chip and the field all show above it', (
+    tester,
+  ) async {
+    tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    tester.view.viewInsets = const FakeViewPadding(bottom: 290);
+    ai.attachBatches.add(_photo);
+    notes.create(body: 'Groceries');
+    _share('a', [('IMG_1.jpg', 'image/jpeg')]);
+    await _pump(tester, size: const Size(360, 640));
+    await _settle(tester);
+    expect(tester.takeException(), isNull);
+
+    const keyboardTop = 640.0 - 290;
+    final card = tester.getRect(
+      find.byKey(const ValueKey('kapy-ai-composer-card')),
+    );
+    expect(card.bottom, lessThanOrEqualTo(keyboardTop));
+    expect(find.text('What should I do with this?').hitTestable(), findsOne);
+    expect(find.text('IMG_1.jpg').hitTestable(), findsOne);
+    final row = find.byKey(const ValueKey('kapy-ai-quick-row'));
+    expect(row, findsOne);
+    expect(tester.getRect(row).bottom, lessThanOrEqualTo(card.top));
+
+    // The last option is a swipe away, and one tap uses it.
+    final last = find.byKey(const ValueKey('kapy-ai-quick-4'));
+    await tester.dragUntilVisible(last, row, const Offset(-120, 0));
+    await tester.pumpAndSettle();
+    expect(tester.getRect(last).right, lessThanOrEqualTo(360));
+    await tester.tap(last);
+    await tester.pump();
+    final field = tester.widget<TextField>(
+      find.byKey(const ValueKey('kapy-ai-field')),
+    );
+    expect(field.controller!.text, startsWith('Remind me about this'));
+    expect(field.focusNode!.hasFocus, isTrue);
   });
 
   testWidgets('a share that arrives while the app is open opens a new '
@@ -229,8 +427,8 @@ void main() {
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
     _share('a', [('Memo.m4a', 'audio/mp4')]);
-    // Word of it, as the Share extension sends while the app runs behind
-    // another, leaves it for the app's return.
+    // Word of it, as Android or the Share extension sends while the app
+    // runs behind another, leaves it for the app's return.
     inbox.debugArrived();
     await _settle(tester);
     expect(_attached, isEmpty);
@@ -374,6 +572,35 @@ void main() {
       containsAllInOrder(['newChat', 'attachFiles:IMG_1.jpg:8']),
     );
     expect(find.text('Sort these'), findsOneWidget);
+  });
+
+  testWidgets('with Kapy AI\'s sheet up on a phone, the share takes a full '
+      'sheet of its own, with what is typed and the caret', (tester) async {
+    notes.create(body: 'Groceries');
+    await _pump(tester);
+    await tester.tap(find.byKey(const ValueKey('page-kapy-ai')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey('kapy-ai-field')),
+      'Sort these',
+    );
+    await tester.pumpAndSettle();
+
+    _share('a', [('IMG_1.jpg', 'image/jpeg')]);
+    inbox.debugArrived();
+    await _settle(tester);
+    expect(find.byKey(const ValueKey('kapy-ai-sheet')), findsOneWidget);
+    expect(find.text('Sort these'), findsOneWidget);
+    final field = tester.widget<TextField>(
+      find.byKey(const ValueKey('kapy-ai-field')),
+    );
+    expect(field.focusNode!.hasFocus, isTrue);
+    expect(_attached, ['attachFiles:IMG_1.jpg:8']);
+
+    // Closed, it leaves nothing of Kapy AI behind.
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(_panel, findsNothing);
   });
 
   testWidgets('what the person wrote as they shared waits in the field', (

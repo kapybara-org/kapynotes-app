@@ -517,7 +517,7 @@ class _KeyChangeDialogState extends State<_KeyChangeDialog> {
   (String, List<Widget>, List<Widget>) _explain() {
     final preview = _preview!;
     final missing = widget.account.notesOnlyOnServer(preview);
-    final kind = thisDeviceKind;
+    final kind = thisDeviceWord;
     return (
       'What a reset does',
       [

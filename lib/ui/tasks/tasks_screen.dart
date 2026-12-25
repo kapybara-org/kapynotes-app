@@ -28,6 +28,7 @@ import '../sidebar.dart'
     show FadingFoot, PhoneFiltersButton, SidebarSearchField;
 import '../note_day_scope.dart';
 import '../notes_grouping.dart' show dayShown;
+import '../page_toolbar.dart' show ActionsRoom, ToolbarActionsRoom;
 import '../reminders/reminder_notices.dart';
 import '../reminders/reminder_time.dart';
 import '../reminders/when_picker.dart' show WhenFor;
@@ -4163,7 +4164,9 @@ class TasksTodayCrumb extends StatelessWidget {
 }
 
 /// The band's right side over Today: how much of today is done, and Choose
-/// again while anything is chosen.
+/// again while anything is chosen. As the toolbar runs out of room the
+/// count says "0 of 6 done", then "0 of 6" beside Choose again as its icon
+/// alone, then goes.
 class TasksBandActions extends StatelessWidget {
   const TasksBandActions({
     super.key,
@@ -4189,10 +4192,13 @@ class TasksBandActions extends StatelessWidget {
       );
       final total = done + controller.openIn(filter.noteId).length;
       final chosen = controller.choiceIn(filter.noteId).chosen;
+      final room = ToolbarActionsRoom.of(context);
+      final least = room == ActionsRoom.least;
+      final iconOnly = least || room == ActionsRoom.shorter;
       return Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (total > 0) ...[
+          if (total > 0 && !least) ...[
             ChecklistPie(
               done: done,
               total: total,
@@ -4205,7 +4211,11 @@ class TasksBandActions extends StatelessWidget {
             const SizedBox(width: 6),
             ExcludeSemantics(
               child: Text(
-                '$done of $total done today',
+                switch (room) {
+                  ActionsRoom.whole => '$done of $total done today',
+                  ActionsRoom.short => '$done of $total done',
+                  _ => '$done of $total',
+                },
                 key: const ValueKey('tasks-done-today'),
                 style: taskText(
                   12,
@@ -4216,22 +4226,30 @@ class TasksBandActions extends StatelessWidget {
             ),
           ],
           if (chosen) ...[
-            const SizedBox(width: 14),
-            TaskButton(
-              key: const ValueKey('tasks-choose-again'),
-              semantics: 'Choose again',
-              onPressed: onChooseAgain,
-              height: 28,
-              padding: 8,
-              children: [
-                KapyIcon(
-                  KapyIcons.refreshRounded,
-                  size: 14,
-                  color: ink.secondary,
-                ),
-                const SizedBox(width: 6),
-                Text('Choose again', style: taskText(13, 18, ink.secondary)),
-              ],
+            if (!least) const SizedBox(width: 14),
+            Tooltip(
+              message: iconOnly ? 'Choose again' : '',
+              child: TaskButton(
+                key: const ValueKey('tasks-choose-again'),
+                semantics: 'Choose again',
+                onPressed: onChooseAgain,
+                height: 28,
+                padding: 8,
+                children: [
+                  KapyIcon(
+                    KapyIcons.refreshRounded,
+                    size: 14,
+                    color: ink.secondary,
+                  ),
+                  if (!iconOnly) ...[
+                    const SizedBox(width: 6),
+                    Text(
+                      'Choose again',
+                      style: taskText(13, 18, ink.secondary),
+                    ),
+                  ],
+                ],
+              ),
             ),
           ],
           const SizedBox(width: 8),

@@ -35,7 +35,12 @@ enum LaunchIntent {
   /// A tap on the notification that says noise was removed, on Android: the
   /// note that holds the recording, which the tap names
   /// ([QuickCapture.takeNoiseNote]).
-  noiseRemoved;
+  noiseRemoved,
+
+  /// Photos, videos or audio shared from another app, on Android. They
+  /// open Kapy AI, so the app starts with no note in front of it, no caret
+  /// and no keyboard until Kapy AI's field takes them.
+  share;
 
   /// Whether this arrival belongs in the note last written in.
   ///
@@ -50,7 +55,8 @@ enum LaunchIntent {
     LaunchIntent.capture => true,
     LaunchIntent.open ||
     LaunchIntent.recording ||
-    LaunchIntent.noiseRemoved => false,
+    LaunchIntent.noiseRemoved ||
+    LaunchIntent.share => false,
   };
 }
 
@@ -97,6 +103,10 @@ class QuickCapture {
   static void startedWith(List<String> args) {
     if (args.isNotEmpty) _startedWith = _named(args.first);
   }
+
+  /// Whether the platform started Dart for a share, asked before
+  /// [launchIntent] collects it: the first frame is drawn before then.
+  static bool get startedForShare => _startedWith == LaunchIntent.share;
 
   /// Why the app was opened, according to the platform.
   ///

@@ -99,7 +99,7 @@ import 'package:kapy_notes/ui/tasks/tasks_sidebar.dart';
 import 'package:kapy_notes/ui/settings_rows.dart';
 import 'package:kapy_notes/ui/settings_search.dart' show SettingsFlashLayer;
 import 'package:kapy_notes/ui/note_tabs.dart';
-import 'package:kapy_notes/ui/chrome_capsule.dart' show ChromeCapsule;
+import 'package:kapy_notes/ui/chrome_capsule.dart' show ChromeCapsule, FirstFit;
 import 'package:kapy_notes/ui/window_pane.dart' show WindowPane;
 import 'package:kapy_notes/ui/notes_list.dart';
 import 'package:kapy_notes/ui/sidebar.dart';
@@ -10816,6 +10816,140 @@ void main() {
         );
         expect(footOf(tasks), barTop);
         expect(fades(tasks), isTrue);
+      });
+    }
+
+    /// Tasks open with a pick kept, so Choose again shows beside the count.
+    Future<void> pumpTasksChoosing(
+      WidgetTester tester, {
+      required double scale,
+      Size size = const Size(1100, 760),
+    }) async {
+      await notes.load();
+      notes.create(
+        body:
+            'Lisbon trip\n☐ Ask Ana which Sintra palace to skip\n'
+            '☐ Renew passport before the trip\n☐ Book the Sintra train '
+            'tickets\n☐ Pack the adapters\n☐ Print the boarding passes',
+      );
+      notes.create(body: 'Quote for the deck\n☐ Book the room');
+      final tasks = TaskLibrary(
+        notes: notes,
+        store: store,
+        storage: MemoryDocStorage(),
+      );
+      await tasks.load();
+      await tasks.reconcileNow();
+      await pumpApp(
+        tester,
+        size: size,
+        tasks: tasks,
+        textScaler: TextScaler.linear(scale),
+      );
+      await tester.tap(find.byKey(const ValueKey('rail-tasks')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('tasks-pair-right')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('tasks-choose-again')), findsOneWidget);
+    }
+
+    const count = ValueKey('tasks-done-today');
+    const chooseAgain = ValueKey('tasks-choose-again');
+
+    /// What the count says, or "gone", after checking that it, and with
+    /// [withChooseAgain] Choose again too, lies whole inside the room the
+    /// toolbar gives the row's right end.
+    String countShown(WidgetTester tester, {bool withChooseAgain = true}) {
+      final room = tester.getRect(
+        find.ancestor(
+          of: find.byKey(chooseAgain),
+          matching: find.byType(FirstFit),
+        ),
+      );
+      final width = tester.view.physicalSize.width;
+      if (withChooseAgain) {
+        expect(
+          tester.getRect(find.byKey(chooseAgain)).left,
+          greaterThanOrEqualTo(room.left - 0.5),
+          reason: 'Choose again is cut in a window $width wide',
+        );
+      }
+      if (find.byKey(count).evaluate().isEmpty) return 'gone';
+      final text = tester.widget<Text>(find.byKey(count)).data!;
+      expect(
+        tester.getRect(find.byKey(count)).left,
+        greaterThanOrEqualTo(room.left - 0.5),
+        reason: '"$text" is cut in a window $width wide',
+      );
+      return text;
+    }
+
+    for (final (scale, platform) in [
+      (1.0, TargetPlatform.macOS),
+      (1.0, TargetPlatform.windows),
+      (1.5, TargetPlatform.macOS),
+    ]) {
+      testWidgets('on ${platform.name} at ${scale}x text, the count in '
+          "Tasks' header is whole, shorter or gone at every width, never cut, "
+          'with Choose again beside it (KAP-983)', (tester) async {
+        AppPlatform.debugTargetPlatformOverride = platform;
+        addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+        await pumpTasksChoosing(tester, scale: scale);
+        final forms = <String>{};
+        for (var width = 1100.0; width >= 400; width -= 4) {
+          tester.view.physicalSize = Size(width, 760);
+          await tester.pumpAndSettle();
+          // Narrower, Windows' caption buttons leave no room for it.
+          final shown = countShown(tester, withChooseAgain: width >= 500);
+          forms.add(shown);
+          // From "0 of 6" on, Choose again is its icon alone.
+          expect(
+            find.descendant(
+              of: find.byKey(chooseAgain),
+              matching: find.text('Choose again'),
+            ),
+            shown.endsWith('done') || shown.endsWith('today')
+                ? findsOneWidget
+                : findsNothing,
+            reason: 'beside "$shown" in a window $width wide',
+          );
+        }
+        expect(
+          forms,
+          containsAll(['0 of 6 done today', '0 of 6 done', '0 of 6', 'gone']),
+        );
+      });
+    }
+
+    for (final (screen, scale) in [
+      (const Size(820, 1180), 1.0),
+      (const Size(820, 1180), 1.5),
+      (const Size(744, 1133), 1.0),
+      (const Size(744, 1133), 1.5),
+    ]) {
+      testWidgets('on an iPad ${screen.width.toInt()} wide held upright with '
+          'the list open, at ${scale}x text, the count in Tasks\' header and '
+          'Choose again are never cut (KAP-983)', (tester) async {
+        AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
+        addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+        tester.view.display.size = screen * 2;
+        tester.view.display.devicePixelRatio = 2;
+        addTearDown(tester.view.display.reset);
+        await pumpTasksChoosing(tester, scale: scale, size: screen);
+        // The list is open: no way back to it in the toolbar.
+        expect(find.byKey(const ValueKey('page-show-list')), findsNothing);
+        countShown(tester);
+        // Today and its date stay whole beside it.
+        final crumb = find.byKey(const ValueKey('tasks-band-title'));
+        expect(
+          tester.getSize(crumb).width,
+          greaterThanOrEqualTo(
+            tester
+                    .renderObject<RenderBox>(crumb)
+                    .getMaxIntrinsicWidth(double.infinity) -
+                1,
+          ),
+        );
       });
     }
 
