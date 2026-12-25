@@ -209,6 +209,10 @@ void main() {
     await pumpVoice(tester, phone: false);
     expect(find.text('Online speech to text is on Pro'), findsOneWidget);
     expect(segment(tester, 'transcribe-with-cloud').enabled, isTrue);
+    await expectLater(
+      find.byType(SettingsDialog),
+      matchesGoldenFile('goldens/voice_online_free_computer.png'),
+    );
 
     await tester.tap(find.byKey(const ValueKey('transcribe-with-cloud')));
     await tester.pumpAndSettle();
@@ -244,6 +248,10 @@ void main() {
     );
     expect(find.text('Online summaries are on Pro'), findsWidgets);
     expect(segment(tester, 'summarise-with-cloud').enabled, isTrue);
+    await expectLater(
+      find.byType(SettingsDialog),
+      matchesGoldenFile('goldens/voice_online_free_phone.png'),
+    );
 
     await tester.tap(online);
     await tester.pumpAndSettle();

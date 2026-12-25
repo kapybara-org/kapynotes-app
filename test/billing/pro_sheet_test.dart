@@ -67,6 +67,7 @@ void main() {
     Brightness brightness = Brightness.dark,
     bool asSheet = false,
     TargetPlatform? platform,
+    ProFocus focus = ProFocus.notes,
   }) async {
     AppPlatform.debugTargetPlatformOverride = platform;
     addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
@@ -79,7 +80,7 @@ void main() {
             ? KapyTheme.dark()
             : KapyTheme.light(),
         home: Scaffold(
-          body: ProSheet(billing: billing, asSheet: asSheet),
+          body: ProSheet(billing: billing, asSheet: asSheet, focus: focus),
         ),
       ),
     );
@@ -360,6 +361,31 @@ void main() {
     await expectLater(
       find.byType(ProSheet),
       matchesGoldenFile('goldens/pro_sheet_phone_light_details.png'),
+    );
+  });
+
+  testWidgets('phone Pro sheet golden, opened from Voice (KAP-977)', (
+    tester,
+  ) async {
+    session.signIn('user-1');
+    await pumpSheet(
+      tester,
+      size: const Size(328, 712),
+      brightness: Brightness.light,
+      asSheet: true,
+      platform: TargetPlatform.iOS,
+      focus: ProFocus.voice,
+    );
+    await tester.drag(
+      find.byType(SingleChildScrollView),
+      const Offset(0, -430),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('pro-benefit-voice')), findsOneWidget);
+    await expectLater(
+      find.byType(ProSheet),
+      matchesGoldenFile('goldens/pro_sheet_phone_light_voice.png'),
     );
   });
 
