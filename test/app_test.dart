@@ -22240,6 +22240,15 @@ void main() {
     (tester) async {
       AppPlatform.debugTargetPlatformOverride = TargetPlatform.linux;
       addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      // At noon: the five minutes it waits never reach midnight, when the
+      // app rightly draws the new day.
+      final today = DateTime.now();
+      final noon = DateTime(today.year, today.month, today.day, 12);
+      final started = tester.binding.clock.now();
+      notes = NotesStore(
+        store,
+        now: () => noon.add(tester.binding.clock.now().difference(started)),
+      );
       await notes.load();
       notes.create(body: 'Groceries');
       await pumpApp(tester);
