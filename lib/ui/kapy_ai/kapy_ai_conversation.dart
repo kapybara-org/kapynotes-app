@@ -16,6 +16,7 @@ import '../../core/phone_keyboard.dart';
 import '../../core/platform.dart';
 import '../../core/theme.dart';
 import '../../core/toast.dart';
+import '../../sync/device_name.dart';
 import '../context_menu.dart';
 import '../editor/editor_context_menu.dart' show kapySelectionMenu;
 import '../kapy_cursor_peek.dart';
@@ -775,7 +776,7 @@ class _KapyAiConversationState extends State<KapyAiConversation> {
       KapyEnd.cut => 'Cut off',
       null => null,
     };
-    final named = model.sourceLine(kapyDeviceWord);
+    final named = model.sourceLine(thisDeviceWord);
     if (model.kind != KapyModelKind.cloud) {
       return [?ended, named].join(' · ');
     }
@@ -1904,7 +1905,7 @@ class KapyAiNotice extends StatelessWidget {
     final palette = context.palette;
     final ai = kapyAi;
     final device = ai.device.model;
-    final word = kapyDeviceWord;
+    final word = thisDeviceWord;
     final usable = switch (ai.device.status) {
       DeviceModelStatus.unavailable ||
       DeviceModelStatus.needsSystemFeature => null,
@@ -2317,7 +2318,7 @@ class KapyAiNotice extends StatelessWidget {
       ),
       (true, false) => (
         'Sign in to use Kapy AI Cloud',
-        'You’re signed out on this $kapyDeviceWord. Sign in again, or use '
+        'You’re signed out on this $thisDeviceWord. Sign in again, or use '
             'your own AI account.',
       ),
       (false, false) => (

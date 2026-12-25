@@ -89,11 +89,12 @@ LocalSpeechModel _model(String id, Map<String, List<int>> files) =>
 Uint8List _bytes(int length, {int seed = 0}) =>
     Uint8List.fromList([for (var i = 0; i < length; i++) (i + seed) % 251]);
 
-http.Client _serving(Map<String, List<int>> bodies) => MockClient((request) async {
-  final body = bodies[request.url.pathSegments.last];
-  if (body == null) return http.Response('missing', 404);
-  return http.Response.bytes(body, 200);
-});
+http.Client _serving(Map<String, List<int>> bodies) =>
+    MockClient((request) async {
+      final body = bodies[request.url.pathSegments.last];
+      if (body == null) return http.Response('missing', 404);
+      return http.Response.bytes(body, 200);
+    });
 
 Future<void> _until(bool Function() condition) async {
   for (var i = 0; i < 500 && !condition(); i++) {
@@ -176,102 +177,122 @@ void main() {
       expect(state.error, 'Not enough room on this phone.');
     });
 
-    test('and cancelling during it stops the engine, not just the model', () async {
-      final bodies = {'encoder.onnx': _bytes(50)};
-      final model = _model('a', bodies);
-      final pack = _FakePack()..gate = Completer<void>();
-      final store = LocalModelStore(
-        catalogue: [model],
-        directory: temp,
-        client: _serving(bodies),
-        runtime: pack,
-      );
-      addTearDown(store.dispose);
+    test(
+      'and cancelling during it stops the engine, not just the model',
+      () async {
+        final bodies = {'encoder.onnx': _bytes(50)};
+        final model = _model('a', bodies);
+        final pack = _FakePack()..gate = Completer<void>();
+        final store = LocalModelStore(
+          catalogue: [model],
+          directory: temp,
+          client: _serving(bodies),
+          runtime: pack,
+        );
+        addTearDown(store.dispose);
 
-      final job = store.download(model);
-      // Let the first progress report land, so the card is mid-engine.
-      await _until(
-        () => store.stateOf(model).status == LocalModelStatus.fetchingRuntime,
-      );
+        final job = store.download(model);
+        // Let the first progress report land, so the card is mid-engine.
+        await _until(
+          () => store.stateOf(model).status == LocalModelStatus.fetchingRuntime,
+        );
 
-      store.cancel(model);
-      await job;
+        store.cancel(model);
+        await job;
 
-      expect(pack.cancels, 1);
-      expect(store.stateOf(model).status, LocalModelStatus.absent);
-      expect(store.stateOf(model).error, isNull, reason: 'a cancel is not a failure');
-    });
+        expect(pack.cancels, 1);
+        expect(store.stateOf(model).status, LocalModelStatus.absent);
+        expect(
+          store.stateOf(model).error,
+          isNull,
+          reason: 'a cancel is not a failure',
+        );
+      },
+    );
   });
 
   group('the engine follows the models', () {
-    test('a model whose files are here but whose engine is not is not ready', () async {
-      final bodies = {'encoder.onnx': _bytes(80)};
-      final model = _model('a', bodies);
-      final pack = _FakePack();
-      final store = LocalModelStore(
-        catalogue: [model],
-        directory: temp,
-        client: _serving(bodies),
-        runtime: pack,
-      );
-      await store.download(model);
-      store.dispose();
+    test(
+      'a model whose files are here but whose engine is not is not ready',
+      () async {
+        final bodies = {'encoder.onnx': _bytes(80)};
+        final model = _model('a', bodies);
+        final pack = _FakePack();
+        final store = LocalModelStore(
+          catalogue: [model],
+          directory: temp,
+          client: _serving(bodies),
+          runtime: pack,
+        );
+        await store.download(model);
+        store.dispose();
 
-      // Play took the module back — or this is a fresh process on a phone
-      // that never had it.
-      pack.installed = false;
-      final reopened = LocalModelStore(
-        catalogue: [model],
-        directory: temp,
-        client: _serving(bodies),
-        runtime: pack,
-      );
-      addTearDown(reopened.dispose);
-      await reopened.refresh();
+        // Play took the module back — or this is a fresh process on a phone
+        // that never had it.
+        pack.installed = false;
+        final reopened = LocalModelStore(
+          catalogue: [model],
+          directory: temp,
+          client: _serving(bodies),
+          runtime: pack,
+        );
+        addTearDown(reopened.dispose);
+        await reopened.refresh();
 
-      final state = reopened.stateOf(model);
-      expect(state.status, LocalModelStatus.absent);
-      expect(state.receivedBytes, model.bytes, reason: 'the card offers Resume');
+        final state = reopened.stateOf(model);
+        expect(state.status, LocalModelStatus.absent);
+        expect(
+          state.receivedBytes,
+          model.bytes,
+          reason: 'the card offers Resume',
+        );
 
-      // Resuming fetches the engine and touches no model bytes.
-      var served = 0;
-      final counting = MockClient((request) async {
-        served++;
-        return http.Response.bytes(bodies[request.url.pathSegments.last]!, 200);
-      });
-      final resumed = LocalModelStore(
-        catalogue: [model],
-        directory: temp,
-        client: counting,
-        runtime: pack,
-      );
-      addTearDown(resumed.dispose);
-      await resumed.download(model);
-      expect(resumed.stateOf(model).status, LocalModelStatus.ready);
-      expect(pack.installs, 2);
-      expect(served, 0);
-    });
+        // Resuming fetches the engine and touches no model bytes.
+        var served = 0;
+        final counting = MockClient((request) async {
+          served++;
+          return http.Response.bytes(
+            bodies[request.url.pathSegments.last]!,
+            200,
+          );
+        });
+        final resumed = LocalModelStore(
+          catalogue: [model],
+          directory: temp,
+          client: counting,
+          runtime: pack,
+        );
+        addTearDown(resumed.dispose);
+        await resumed.download(model);
+        expect(resumed.stateOf(model).status, LocalModelStatus.ready);
+        expect(pack.installs, 2);
+        expect(served, 0);
+      },
+    );
 
-    test('removing the last model releases it; removing one of two does not', () async {
-      final first = {'a.onnx': _bytes(100)};
-      final second = {'b.onnx': _bytes(120, seed: 3)};
-      final pack = _FakePack();
-      final store = LocalModelStore(
-        catalogue: [_model('a', first), _model('b', second)],
-        directory: temp,
-        client: _serving({...first, ...second}),
-        runtime: pack,
-      );
-      addTearDown(store.dispose);
-      await store.download(store.catalogue[0]);
-      await store.download(store.catalogue[1]);
+    test(
+      'removing the last model releases it; removing one of two does not',
+      () async {
+        final first = {'a.onnx': _bytes(100)};
+        final second = {'b.onnx': _bytes(120, seed: 3)};
+        final pack = _FakePack();
+        final store = LocalModelStore(
+          catalogue: [_model('a', first), _model('b', second)],
+          directory: temp,
+          client: _serving({...first, ...second}),
+          runtime: pack,
+        );
+        addTearDown(store.dispose);
+        await store.download(store.catalogue[0]);
+        await store.download(store.catalogue[1]);
 
-      await store.remove(store.catalogue[0]);
-      expect(pack.removes, 0);
+        await store.remove(store.catalogue[0]);
+        expect(pack.removes, 0);
 
-      await store.remove(store.catalogue[1]);
-      expect(pack.removes, 1);
-    });
+        await store.remove(store.catalogue[1]);
+        expect(pack.removes, 1);
+      },
+    );
   });
 
   group('the Play pack', () {
@@ -303,7 +324,10 @@ void main() {
               await messenger.handlePlatformMessage(
                 PlayRuntimePack.channelName,
                 const StandardMethodCodec().encodeMethodCall(
-                  MethodCall('progress', {'received': received, 'total': total}),
+                  MethodCall('progress', {
+                    'received': received,
+                    'total': total,
+                  }),
                 ),
                 (_) {},
               );
@@ -326,6 +350,39 @@ void main() {
       await pack.cancel();
       expect(calls, ['install', 'remove', 'cancel']);
     });
+
+    for (final (screen, device) in [
+      (const Size(1080, 2400), 'phone'),
+      (const Size(2560, 1600), 'tablet'),
+    ]) {
+      testWidgets('tells the runner it is on a $device, for the words of a '
+          'failure (KAP-981)', (tester) async {
+        AppPlatform.debugTargetPlatformOverride = TargetPlatform.android;
+        addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+        tester.view.display.size = screen;
+        tester.view.display.devicePixelRatio = 2;
+        addTearDown(tester.view.display.reset);
+        const channel = MethodChannel(PlayRuntimePack.channelName);
+        final messenger =
+            TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+        final calls = <MethodCall>[];
+        messenger.setMockMethodCallHandler(channel, (call) async {
+          calls.add(call);
+          return null;
+        });
+        addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+        final pack = PlayRuntimePack(channel: channel);
+        await tester.runAsync(() async {
+          await pack.install().catchError((_) {});
+          await pack.remove();
+        });
+        expect([for (final call in calls) call.method], ['install', 'remove']);
+        for (final call in calls) {
+          expect(call.arguments, {'device': device}, reason: call.method);
+        }
+      });
+    }
 
     test('turns the runner\'s refusal into the card\'s words', () async {
       AppPlatform.debugTargetPlatformOverride = TargetPlatform.android;
@@ -353,13 +410,16 @@ void main() {
       );
     });
 
-    test('a runner without the channel is a build without the module', () async {
-      AppPlatform.debugTargetPlatformOverride = TargetPlatform.android;
-      final pack = PlayRuntimePack(
-        channel: const MethodChannel('kapynotes/no-such-channel'),
-      );
-      expect(await pack.isInstalled(), isFalse);
-      await expectLater(pack.install(), throwsA(isA<RuntimePackException>()));
-    });
+    test(
+      'a runner without the channel is a build without the module',
+      () async {
+        AppPlatform.debugTargetPlatformOverride = TargetPlatform.android;
+        final pack = PlayRuntimePack(
+          channel: const MethodChannel('kapynotes/no-such-channel'),
+        );
+        expect(await pack.isInstalled(), isFalse);
+        await expectLater(pack.install(), throwsA(isA<RuntimePackException>()));
+      },
+    );
   });
 }

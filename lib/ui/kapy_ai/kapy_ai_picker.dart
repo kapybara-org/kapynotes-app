@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../ai/kapy_ai.dart';
 import '../../core/phone_keyboard.dart';
 import '../../core/theme.dart';
+import '../../sync/device_name.dart';
 import '../billing/pro_sheet.dart';
 import 'kapy_ai_parts.dart';
 
@@ -33,7 +34,7 @@ class KapyAiPicker extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = context.palette;
     final ai = kapyAi;
-    final word = kapyDeviceWord;
+    final word = thisDeviceWord;
     final selected = ai.model;
     final device = ai.device;
     final deviceModel = device.model;
@@ -371,6 +372,42 @@ class KapyAiModelButton extends StatelessWidget {
     final model = kapyAi.model;
     final spent =
         model.kind == KapyModelKind.cloud && kapyAi.cloudUsage?.remaining == 0;
+    final style = kapyText(fontSize, 16, palette.textSecondary, weight: weight);
+    final whole = spent ? '${model.plainLabel} · 0 left' : model.plainLabel;
+    // With nothing left, the count is what matters; the icon says which.
+    final short = spent ? '0 left' : model.shortLabel;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final room = constraints.maxWidth - _chrome;
+        final text = short == null || _width(context, whole, style) <= room
+            ? whole
+            : short;
+        return _button(palette, model, text, style);
+      },
+    );
+  }
+
+  /// The button's padding, icon, chevron and the gaps between them.
+  static const double _chrome = 6 + 14 + 5 + 5 + 12 + 6;
+
+  static double _width(BuildContext context, String text, TextStyle style) {
+    final painter = TextPainter(
+      text: TextSpan(text: text, style: style),
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
+      maxLines: 1,
+    )..layout();
+    final width = painter.width;
+    painter.dispose();
+    return width;
+  }
+
+  Widget _button(
+    CalcPalette palette,
+    KapyModel model,
+    String text,
+    TextStyle style,
+  ) {
     return Material(
       color: open ? palette.menuHighlight : Colors.transparent,
       borderRadius: BorderRadius.circular(AppRadii.control),
@@ -394,15 +431,10 @@ class KapyAiModelButton extends StatelessWidget {
                 const SizedBox(width: 5),
                 Flexible(
                   child: Text(
-                    spent ? '${model.plainLabel} · 0 left' : model.plainLabel,
+                    text,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: kapyText(
-                      fontSize,
-                      16,
-                      palette.textSecondary,
-                      weight: weight,
-                    ),
+                    style: style,
                   ),
                 ),
                 const SizedBox(width: 5),

@@ -1,4 +1,5 @@
 import '../import/apple_channel.dart';
+import '../sync/device_name.dart' show onThisDevice;
 import 'calendar_model.dart';
 import 'device_calendar.dart';
 
@@ -19,8 +20,9 @@ class AndroidCalendarChannel extends DeviceCalendarChannel {
   CalendarEvent? eventFrom(Map<String, Object?> json) => androidEvent(json);
 }
 
-/// What Settings files a calendar kept on the phone alone under.
-const String androidLocalGroup = 'On this phone';
+/// What Settings files a calendar kept on the device alone under: "On this
+/// phone" or "On this tablet". Only shown, never kept or matched.
+String get androidLocalGroup => onThisDevice;
 
 /// One of the phone's calendars: `{id, name, color, account, accountType,
 /// visible}`. It's filed under its account, so a Google calendar shows

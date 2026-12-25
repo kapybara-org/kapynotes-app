@@ -213,6 +213,10 @@ Future<void> pumpForGolden(
   }
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
+  // The app fills the screen, so a shot the size of a tablet is a tablet's,
+  // and names it so.
+  tester.view.display.size = size;
+  addTearDown(tester.view.display.reset);
   tester.platformDispatcher.platformBrightnessTestValue = brightness;
   addTearDown(tester.view.reset);
   addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
@@ -3760,6 +3764,82 @@ void main() {
       );
     });
   }
+
+  // The count in Tasks' top bar at each step it gives way in, on a Mac at the
+  // width where the step first shows, with Choose again beside it, and on
+  // an iPad mini held upright with the list open (KAP-983).
+  group("Tasks' top bar as the window narrows", () {
+    Future<void> openChoosing(
+      WidgetTester tester, {
+      required Size size,
+      required TargetPlatform platform,
+    }) async {
+      final days = await boardDays();
+      await pumpForGolden(
+        tester,
+        size: size,
+        brightness: Brightness.dark,
+        withTasks: true,
+        withNote: false,
+        platform: platform,
+        days: days,
+      );
+      await seedBoardTasks(tester, days);
+      await tester.tap(find.byKey(const ValueKey('rail-tasks')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('tasks-pair-right')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('tasks-choose-again')), findsOneWidget);
+    }
+
+    const count = ValueKey('tasks-done-today');
+    String form(WidgetTester tester) {
+      if (find.byKey(count).evaluate().isEmpty) return 'gone';
+      final text = tester.widget<Text>(find.byKey(count)).data!;
+      return text.endsWith('done today')
+          ? 'whole'
+          : text.endsWith('done')
+          ? 'short'
+          : 'shorter';
+    }
+
+    testWidgets('each step on a Mac', (tester) async {
+      await openChoosing(
+        tester,
+        size: const Size(1100, 760),
+        platform: TargetPlatform.macOS,
+      );
+      final firstAt = <String, double>{};
+      for (var width = 1100.0; width >= 400; width -= 2) {
+        tester.view.physicalSize = Size(width, 760);
+        await tester.pumpAndSettle();
+        firstAt.putIfAbsent(form(tester), () => width);
+      }
+      expect(firstAt.keys, ['whole', 'short', 'shorter', 'gone']);
+      for (final MapEntry(key: step, value: width) in firstAt.entries) {
+        tester.view.physicalSize = Size(width, 760);
+        await tester.pumpAndSettle();
+        expect(form(tester), step);
+        await expectLater(
+          find.byKey(const ValueKey('page-toolbar')),
+          matchesGoldenFile('goldens/tasks_bar_${step}_macos_dark.png'),
+        );
+      }
+    });
+
+    testWidgets('an iPad mini upright with the list open', (tester) async {
+      await openChoosing(
+        tester,
+        size: const Size(744, 1133),
+        platform: TargetPlatform.iOS,
+      );
+      expect(find.byKey(const ValueKey('page-show-list')), findsNothing);
+      await expectLater(
+        find.byKey(const ValueKey('page-toolbar')),
+        matchesGoldenFile('goldens/tasks_bar_ipad_mini_dark.png'),
+      );
+    });
+  });
 
   group('desktop Tasks (D09)', () {
     Future<void> openTasks(

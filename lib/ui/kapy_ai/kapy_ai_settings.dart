@@ -8,6 +8,7 @@ import '../../ai/kapy_ai.dart';
 import '../../ai/open_router.dart';
 import '../../core/theme.dart';
 import '../../core/toast.dart';
+import '../../sync/device_name.dart';
 import '../context_menu.dart';
 import '../editor/editor_context_menu.dart';
 import '../settings_rows.dart';
@@ -181,7 +182,7 @@ class KapyDefaultModelButton extends StatelessWidget {
 
 /// An account's line in Settings, said the same in the row and in a search.
 String kapyAccountLine(KapyAccountState account) {
-  final word = kapyDeviceWord;
+  final word = thisDeviceWord;
   return switch ((account.kind, account.status)) {
     (KapyAccountKind.openRouter, KapyAccountStatus.connected) =>
       'Key ending ${_lastFour(account.detail)}, kept on this $word',
@@ -490,7 +491,7 @@ class _KapyAccountRowState extends State<KapyAccountRow> {
             children: [
               Expanded(
                 child: Text(
-                  'Kept only on this $kapyDeviceWord, never synced',
+                  'Kept only on this $thisDeviceWord, never synced',
                   style: kapyText(12, 16, palette.textTertiary),
                 ),
               ),

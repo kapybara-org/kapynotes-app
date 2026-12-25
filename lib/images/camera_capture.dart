@@ -13,6 +13,7 @@ import 'package:video_player/video_player.dart';
 import '../core/platform.dart';
 import '../core/theme.dart';
 import '../core/toast.dart';
+import '../sync/device_name.dart' show thisPhoneWord;
 import '../video/video_ingest.dart';
 import 'image_picker.dart' show libraryFailedMessage;
 
@@ -748,12 +749,12 @@ class _CameraCapturePageState extends State<CameraCapturePage>
   Widget? _notice() {
     if (!_video || _recording || !_ready) return null;
     if (_phoneFull) {
-      return const _CameraNotice(
-        key: ValueKey('camera-phone-full'),
+      return _CameraNotice(
+        key: const ValueKey('camera-phone-full'),
         icon: KapyIcons.warningRounded,
         text:
-            'Your phone is almost full. Free up some space to record a '
-            'video. Photos still work.',
+            'Your $thisPhoneWord is almost full. Free up some space to '
+            'record a video. Photos still work.',
       );
     }
     if (!_micOff) return null;

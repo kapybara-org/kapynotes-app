@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/data/attachment_limits.dart';
 import 'package:kapy_notes/data/blob_store.dart';
@@ -320,6 +321,40 @@ void main() {
         );
       },
     );
+    for (final (platform, screen, device) in [
+      (TargetPlatform.iOS, const Size(2048, 2732), 'iPad'),
+      (TargetPlatform.android, const Size(2560, 1600), 'tablet'),
+    ]) {
+      testWidgets('on ${platform.name} with a tablet\'s screen, a video it '
+          'cannot convert says this $device can\'t (KAP-981)', (tester) async {
+        AppPlatform.debugTargetPlatformOverride = platform;
+        addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+        tester.view.display.size = screen;
+        tester.view.display.devicePixelRatio = 2;
+        addTearDown(tester.view.display.reset);
+        final long = await tester.runAsync(() => sized('hdr.mov', 312 * mb));
+        final sorted = await tester.runAsync(
+          () => sortLongVideos(
+            [long!],
+            attachmentMaxBytes: proAttachmentMaxBytes,
+            metadataReader: (_) async => const VideoMetadata(
+              width: 1920,
+              height: 1080,
+              durationMs: 312000,
+            ),
+            canShrink: (_) async => false,
+          ),
+        );
+        expect(
+          cannotShrinkMessage(
+            sorted!.long.single,
+            attachmentMaxBytes: proAttachmentMaxBytes,
+          ),
+          'hdr.mov is too big to add, and this $device can\'t make a smaller '
+          'copy of it. Try a shorter clip, under 100 MB.',
+        );
+      });
+    }
   });
 
   group('the phone channel', () {
