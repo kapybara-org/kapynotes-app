@@ -168,6 +168,10 @@ class NoteSwatch extends StatelessWidget {
   final double size;
   final bool round;
 
+  /// Whether [note] has a colour of its own to show, from its first tag.
+  static bool coloured(BuildContext context, Note? note) =>
+      note != null && TagMarks.of(context, note.id).firstOrNull?.colour != null;
+
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;

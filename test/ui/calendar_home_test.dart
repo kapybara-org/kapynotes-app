@@ -1,6 +1,5 @@
 import 'package:flutter/foundation.dart'
-    show debugDefaultTargetPlatformOverride;
-import 'package:flutter/gestures.dart' show kSecondaryButton;
+    show debugDefaultTargetPlatformOverride, defaultTargetPlatform;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/ai/kapy_ai.dart';
@@ -163,12 +162,22 @@ void main() {
   }, variant: onMac);
 
   group('in the narrowest window', () {
+    final onWindows = TargetPlatformVariant.only(TargetPlatform.windows);
+    final onMacAndWindows = TargetPlatformVariant({
+      TargetPlatform.macOS,
+      TargetPlatform.windows,
+    });
+
     Finder keyStarting(String prefix) => find.byWidgetPredicate((widget) {
       final key = widget.key;
       return key is ValueKey<String> && key.value.startsWith(prefix);
     });
 
-    Future<void> narrow(WidgetTester tester, {bool update = false}) async {
+    Future<void> narrow(
+      WidgetTester tester, {
+      bool update = false,
+      double width = 400,
+    }) async {
       final wasAvailable = kapyAiAvailable;
       kapyAiAvailable = true;
       addTearDown(() => kapyAiAvailable = wasAvailable);
@@ -176,28 +185,42 @@ void main() {
         tester,
         size: const Size(1440, 760),
         brightness: Brightness.dark,
-        platform: TargetPlatform.macOS,
+        platform: defaultTargetPlatform,
         calendars: await boardSource(tester),
         kapyAi: FakeKapyAi(),
         withUpdates: update,
         updateReady: update,
       );
       await tester.pumpAndSettle();
-      tester.view.physicalSize = const Size(400, 760);
+      tester.view.physicalSize = Size(width, 760);
       await tester.pumpAndSettle();
     }
 
     final closeTab = keyStarting('close-tab-');
+    final ownRow = key('page-tabs-row');
 
     Future<void> openMore(WidgetTester tester) async {
       await tester.tap(key('page-more'));
       await tester.pumpAndSettle();
     }
 
+    /// How wide the open tab's name is drawn.
+    double openName(WidgetTester tester) {
+      final row = tester.widget<NoteTabRow>(find.byType(NoteTabRow));
+      final open = row.tabs.firstWhere((tab) => tab.id == row.activeId);
+      return tester
+          .getSize(
+            find.descendant(
+              of: find.byType(NoteTabRow),
+              matching: find.text(open.title),
+            ),
+          )
+          .width;
+    }
+
     testWidgets('the row fits at every width a window takes: the date and '
-        'the actions\' capsule are never cut, nor the open tab', (
-      tester,
-    ) async {
+        'the actions\' capsule are never cut, and the open tab keeps its '
+        'name and ×, beside them or in a row of its own', (tester) async {
       await narrow(tester);
       for (var width = 1000.0; width >= 400; width -= 10) {
         tester.view.physicalSize = Size(width, 760);
@@ -216,6 +239,12 @@ void main() {
           greaterThanOrEqualTo(room - 0.5),
           reason: 'the date is cut at $width',
         );
+        expect(
+          openName(tester),
+          greaterThan(24),
+          reason: 'the open tab has no name at $width',
+        );
+        expect(closeTab, findsWidgets, reason: 'no × at $width');
         final tabs = tester.getRect(find.byType(NoteTabRow));
         final capsule = tester.getRect(
           find
@@ -230,15 +259,40 @@ void main() {
           lessThanOrEqualTo(tabs.right + 0.5),
           reason: 'the open tab is cut at $width',
         );
-        expect(tabs.right, lessThanOrEqualTo(room + 0.5));
+        if (ownRow.evaluate().isEmpty) {
+          expect(tabs.right, lessThanOrEqualTo(room + 0.5));
+        } else {
+          expect(
+            tabs.top,
+            greaterThanOrEqualTo(
+              fit.localToGlobal(Offset.zero).dy + fit.size.height,
+            ),
+            reason: 'the tabs\' own row is under the toolbar\'s at $width',
+          );
+          expect(capsule.right, lessThanOrEqualTo(width - 16 + 0.5));
+        }
       }
-    }, variant: onMac);
+    }, variant: onMacAndWindows);
 
-    testWidgets('calculations, the calendar and Kapy AI wait in More, and '
-        'the open tab gives up its ×, which only that width does', (
+    testWidgets('on a Mac the tabs take a row of their own, and the '
+        'calculations switch, the calendar and Kapy AI stay in the row', (
       tester,
     ) async {
       await narrow(tester);
+      expect(ownRow, findsOneWidget);
+      expect(key('note-calculations'), findsOneWidget);
+      expect(key('page-calendar'), findsOneWidget);
+      expect(key('page-kapy-ai'), findsOneWidget);
+      expect(closeTab, findsOneWidget);
+      expect(key('day-strip-date'), findsOneWidget);
+    }, variant: onMac);
+
+    testWidgets('beside the caption buttons, calculations, the calendar and '
+        'Kapy AI wait in More, and the tabs keep their own row', (
+      tester,
+    ) async {
+      await narrow(tester);
+      expect(ownRow, findsOneWidget);
       for (final gone in [
         'note-calculations',
         'page-calendar',
@@ -246,7 +300,7 @@ void main() {
       ]) {
         expect(key(gone), findsNothing, reason: gone);
       }
-      expect(closeTab, findsNothing);
+      expect(closeTab, findsOneWidget);
       expect(key('day-strip-date'), findsOneWidget);
       await openMore(tester);
       for (final line in [
@@ -259,9 +313,10 @@ void main() {
       await tester.tapAt(Offset.zero);
       await tester.pumpAndSettle();
 
-      // Where the row stood whole before, it keeps it all.
-      tester.view.physicalSize = const Size(560, 760);
+      // Where the row stood whole before, it keeps it all, the tabs in it.
+      tester.view.physicalSize = const Size(1000, 760);
       await tester.pumpAndSettle();
+      expect(ownRow, findsNothing);
       for (final shown in [
         'note-calculations',
         'page-calendar',
@@ -269,27 +324,20 @@ void main() {
       ]) {
         expect(key(shown), findsOneWidget, reason: shown);
       }
-      expect(closeTab, findsOneWidget);
       await openMore(tester);
       expect(key('page-more-show-calendar'), findsNothing);
       expect(key('page-more-kapy-ai'), findsNothing);
-    }, variant: onMac);
+    }, variant: onWindows);
 
-    testWidgets('a little short of room, only Kapy AI moves into More: at '
-        '740 px with the list shown, calculations and the calendar stay', (
-      tester,
-    ) async {
-      await narrow(tester);
-      tester.view.physicalSize = const Size(740, 760);
-      await tester.pumpAndSettle();
+    testWidgets('at 740 px with the list shown, the tabs take a row of '
+        'their own, and the calendar and Kapy AI stay', (tester) async {
+      await narrow(tester, width: 740);
       expect(find.text('My notes'), findsOneWidget, reason: 'the list shows');
+      expect(ownRow, findsOneWidget);
       expect(key('note-calculations'), findsOneWidget);
       expect(key('page-calendar'), findsOneWidget);
-      expect(key('page-kapy-ai'), findsNothing);
+      expect(key('page-kapy-ai'), findsOneWidget);
       expect(closeTab, findsOneWidget);
-      await openMore(tester);
-      expect(key('page-more-kapy-ai'), findsOneWidget);
-      expect(key('page-more-show-calendar'), findsNothing);
     }, variant: onMac);
 
     testWidgets('an update ready stays in More as the row gives way past '
@@ -297,23 +345,19 @@ void main() {
       await narrow(tester, update: true);
       final restart = key('toolbar-update-restart');
       final dot = key('page-more-update-dot');
-      for (final (width, toolsShown) in [(400.0, false), (740.0, true)]) {
-        tester.view.physicalSize = Size(width, 760);
-        await tester.pumpAndSettle();
-        expect(key('page-kapy-ai'), findsNothing, reason: '$width');
-        expect(key('page-calendar'), toolsShown ? findsOne : findsNothing);
-        expect(restart, findsNothing, reason: '$width');
-        expect(dot, findsOneWidget, reason: '$width');
-        await openMore(tester);
-        expect(key('page-more-update'), findsOneWidget, reason: '$width');
-        await tester.tapAt(Offset.zero);
-        await tester.pumpAndSettle();
-      }
+      expect(key('page-kapy-ai'), findsNothing);
+      expect(key('page-calendar'), findsNothing);
+      expect(restart, findsNothing);
+      expect(dot, findsOneWidget);
+      await openMore(tester);
+      expect(key('page-more-update'), findsOneWidget);
+      await tester.tapAt(Offset.zero);
+      await tester.pumpAndSettle();
       tester.view.physicalSize = const Size(1440, 760);
       await tester.pumpAndSettle();
       expect(restart, findsOneWidget);
       expect(dot, findsNothing);
-    }, variant: onMac);
+    }, variant: onWindows);
 
     testWidgets('each control in More does what its button did', (
       tester,
@@ -328,7 +372,7 @@ void main() {
       await tester.tap(key('page-more-show-calendar'));
       await tester.pumpAndSettle();
       expect(find.byType(CalendarPanel), findsOneWidget);
-    }, variant: onMac);
+    }, variant: onWindows);
 
     testWidgets('Kapy AI opens from More', (tester) async {
       await narrow(tester);
@@ -337,29 +381,7 @@ void main() {
       await tester.tap(key('page-more-kapy-ai'));
       await tester.pumpAndSettle();
       expect(find.byType(KapyAiPanel), findsOneWidget);
-    }, variant: onMac);
-
-    testWidgets('the open tab without its × still closes from its menu and '
-        'the keyboard', (tester) async {
-      await narrow(tester);
-      final tab = find.byWidgetPredicate((widget) {
-        final key = widget.key;
-        return key is ValueKey<String> &&
-            key.value.startsWith('note-tab-') &&
-            key.value != 'note-tab-lens';
-      });
-      expect(tab, findsOneWidget);
-      await tester.tap(tab, buttons: kSecondaryButton);
-      await tester.pumpAndSettle();
-      expect(key('tab-menu-close'), findsOneWidget);
-      await tester.tapAt(Offset.zero);
-      await tester.pumpAndSettle();
-      await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
-      await tester.sendKeyEvent(LogicalKeyboardKey.keyW);
-      await tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
-      await tester.pumpAndSettle();
-      expect(tab, findsNothing);
-    }, variant: onMac);
+    }, variant: onWindows);
   });
 
   testWidgets('Open in Calendar takes the panel\'s day to the page', (

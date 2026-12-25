@@ -52,6 +52,15 @@ TextStyle _chrome(double size, double line, FontWeight weight, Color color) =>
       color: color,
     );
 
+/// What decides how much of a page's top the toolbar takes: whether it has
+/// [tabs], and what its row holds before them ([PageToolbar.tabsOwnRow]).
+typedef ToolbarLayout = ({
+  bool tabs,
+  bool listVisible,
+  bool underList,
+  bool offersNew,
+});
+
 /// The window's one toolbar row over the page (Liquid Glass, Final M1): the
 /// open notes' tabs on the left, or a page's own title or path, and on the
 /// right the date, then one capsule with the calculations switch, the
@@ -66,6 +75,7 @@ class PageToolbar extends StatelessWidget {
     this.path,
     this.crumb,
     this.tabs,
+    this.openTabs = 0,
     this.date,
     required this.listVisible,
     required this.onShowList,
@@ -101,6 +111,10 @@ class PageToolbar extends StatelessWidget {
 
   /// The open notes' tabs, at the left.
   final Widget? tabs;
+
+  /// How many [tabs] there are: with more than one, the room the tabs keep
+  /// holds the count of the others too.
+  final int openTabs;
 
   /// The page's day, before the note's actions. Null on a page with no days.
   final Widget? date;
@@ -198,192 +212,367 @@ class PageToolbar extends StatelessWidget {
   /// More's line for an update moved into it.
   static const String _updateValue = 'update-and-restart';
 
+  /// The row of the tabs under the toolbar's, where they take one of their
+  /// own: a capsule, and under it the room the toolbar's row keeps under
+  /// its own.
+  static double tabsRowHeight(BuildContext context) =>
+      AppControlMetrics.scaleBar(
+        context,
+        ChromeCapsule.outer + (height - ChromeCapsule.outer) / 2,
+      );
+
+  /// How much of the page's top a toolbar laid out as [toolbar] takes in a
+  /// window [width] wide: its row, and the tabs' own where they take one.
+  static double extentOf(
+    BuildContext context, {
+    required double width,
+    required ToolbarLayout toolbar,
+  }) =>
+      AppControlMetrics.scaleBar(context, height) +
+      (toolbar.tabs &&
+              tabsOwnRow(
+                context,
+                width: width,
+                listVisible: toolbar.listVisible,
+                underList: toolbar.underList,
+                offersNew: toolbar.offersNew,
+              )
+          ? tabsRowHeight(context)
+          : 0);
+
+  /// Whether the tabs take a row of their own under the toolbar's, in a
+  /// window [width] wide: where the row can't hold the open tab's name, the
+  /// count of the other tabs and + beside the day, the calendar and More,
+  /// as on an iPad held upright with the list open, or a narrow window.
+  /// The way back to the list then leads the tabs in theirs.
+  static bool tabsOwnRow(
+    BuildContext context, {
+    required double width,
+    required bool listVisible,
+    required bool underList,
+    required bool offersNew,
+  }) =>
+      _shared(
+        context,
+        width,
+        listVisible: listVisible,
+        offersNew: _offersNew(
+          context,
+          listVisible: listVisible,
+          underList: underList,
+          offersNew: offersNew,
+        ),
+      ) <
+      NoteTabRow.leastWidth(folded: false, others: true) + _rightEndLeast;
+
+  /// The least the right end takes beside the tabs: the day, a hairline,
+  /// the calendar and More, in one capsule.
+  static double get _rightEndLeast =>
+      2 * ChromeCapsule.side + 64 + 8 + 2 * CapsuleButton.width + 2;
+
+  /// Whether the row offers New beside the way back to the list.
+  static bool _offersNew(
+    BuildContext context, {
+    required bool listVisible,
+    required bool underList,
+    required bool offersNew,
+  }) =>
+      offersNew &&
+      !listVisible &&
+      !underList &&
+      !KapyAiDock.isOpenBeside(context);
+
+  /// The row's right inset: its own, and the caption buttons' room where
+  /// they lie over it.
+  static double _right(BuildContext context) =>
+      inset + (SidePanelDock.besideOf(context) ? 0 : WindowChrome.captionWidth);
+
+  /// What the tabs and the right end share of a row in a window [width]
+  /// wide: all of it past the way back to the list and the gap between
+  /// them. While a pane springs open beside the page, the row gives way
+  /// once, for the width the page settles at.
+  static double _shared(
+    BuildContext context,
+    double width, {
+    required bool listVisible,
+    required bool offersNew,
+  }) => math.max(
+    0.0,
+    math.max(0.0, width - SidePanelDock.stillToGive(context)) -
+        inset -
+        _right(context) -
+        16 -
+        (listVisible
+            ? 0
+            : 12 +
+                  CapsuleButton.width +
+                  (offersNew ? CapsuleButton.width + 2 : 0) +
+                  8),
+  );
+
   @override
   Widget build(BuildContext context) {
-    final showListShortcut = this.showListShortcut;
-    final create = listVisible || underList || KapyAiDock.isOpenBeside(context)
-        ? null
-        : this.create;
-    final crumb = this.crumb;
+    final create =
+        _offersNew(
+          context,
+          listVisible: listVisible,
+          underList: underList,
+          offersNew: this.create != null,
+        )
+        ? this.create
+        : null;
     final tabs = this.tabs;
+    final folded = RowFold.of(context);
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final below =
+            tabs != null &&
+            tabsOwnRow(
+              context,
+              width: constraints.maxWidth,
+              listVisible: listVisible,
+              underList: underList,
+              offersNew: this.create != null,
+            );
+        final rowHeight = AppControlMetrics.scaleBar(context, height);
+        final width = math.max(
+          0.0,
+          constraints.maxWidth - SidePanelDock.stillToGive(context),
+        );
+        // New takes its room before the path decides what fits.
+        final pathWidth =
+            width - (create == null ? 0 : CapsuleButton.width + 2);
+        // What the right end may take: all the row past the way back to
+        // the list, less the room the tabs keep at each stage, or with the
+        // tabs and the way back to the list in a row of their own, all of
+        // it.
+        final trailingRoom = below
+            ? math.max(0.0, width - inset - _right(context))
+            : _shared(
+                context,
+                constraints.maxWidth,
+                listVisible: listVisible,
+                offersNew: create != null,
+              );
+        Widget unfolds(Widget child) => MouseRegion(
+          hitTestBehavior: HitTestBehavior.translucent,
+          onEnter: folded ? (_) => RowFold.pointed(context) : null,
+          child: child,
+        );
+        return SizedBox(
+          key: const ValueKey('page-toolbar'),
+          height: rowHeight + (below ? tabsRowHeight(context) : 0),
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              const Positioned.fill(
+                child: WindowDragArea(child: SizedBox.expand()),
+              ),
+              // What the open day navigator covers fades out beneath it.
+              FadesUnderCover(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    SizedBox(
+                      height: rowHeight,
+                      child: _row(
+                        context,
+                        width: width,
+                        pathWidth: pathWidth,
+                        trailingRoom: trailingRoom,
+                        below: below,
+                        create: create,
+                        unfolds: unfolds,
+                      ),
+                    ),
+                    if (below)
+                      SizedBox(
+                        key: const ValueKey('page-tabs-row'),
+                        height: tabsRowHeight(context),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: inset,
+                          ),
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              // The way back to the list leads the tabs
+                              // here, so the toolbar's row keeps all its
+                              // room for the right end.
+                              if (!listVisible) ...[
+                                _listButtons(context, create),
+                                const SizedBox(width: 8),
+                              ],
+                              Expanded(
+                                child: unfolds(
+                                  Align(
+                                    alignment: Alignment.topLeft,
+                                    child: tabs,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  /// The toolbar's row: the way back to the list and the tabs, unless they
+  /// are [below] in a row of their own, or the page's path; and the right
+  /// end.
+  Widget _row(
+    BuildContext context, {
+    required double width,
+    required double pathWidth,
+    required double trailingRoom,
+    required bool below,
+    required ({String label, String tooltip, VoidCallback onPressed})? create,
+    required Widget Function(Widget child) unfolds,
+  }) {
+    final crumb = this.crumb;
+    final tabs = below ? null : this.tabs;
     final updates = this.updates;
     final folded = RowFold.of(context);
-    return SizedBox(
-      key: const ValueKey('page-toolbar'),
-      height: AppControlMetrics.scaleBar(context, height),
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          const Positioned.fill(
-            child: WindowDragArea(child: SizedBox.expand()),
-          ),
-          // What the open day navigator covers fades out beneath it.
-          FadesUnderCover(
-            child: LayoutBuilder(
-              builder: (context, constraints) {
-                // While a pane springs open beside the page, the row gives
-                // way once, for the width the page settles at.
-                final width = math.max(
-                  0.0,
-                  constraints.maxWidth - SidePanelDock.stillToGive(context),
-                );
-                // New takes its room before the path decides what fits.
-                final pathWidth =
-                    width - (create == null ? 0 : CapsuleButton.width + 2);
-                final right =
-                    inset +
-                    (SidePanelDock.besideOf(context)
-                        ? 0
-                        : WindowChrome.captionWidth);
-                // What the right end may take: all the row past the way back
-                // to the list, less the room the tabs keep at each stage.
-                final trailingRoom = math.max(
-                  0.0,
-                  width -
-                      inset -
-                      right -
-                      16 -
-                      (listVisible
-                          ? 0
-                          : 12 +
-                                CapsuleButton.width +
-                                (create == null ? 0 : CapsuleButton.width + 2) +
-                                8),
-                );
-                return Padding(
-                  padding: EdgeInsets.only(left: inset, right: right),
-                  child: RowStart(
-                    child: Row(
-                      children: [
-                        if (!listVisible) ...[
-                          FadesUnder(
-                            child: ChromeCapsule(
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  _dotted(
-                                    context,
-                                    CapsuleButton(
-                                      key: const ValueKey('page-show-list'),
-                                      tooltip: [
-                                        'Show notes',
-                                        ?showListShortcut,
-                                      ].join('  '),
-                                      icon: KapyIcons.menuOpenRounded,
-                                      onPressed: onShowList,
-                                    ),
-                                    dotKey: listNoticeWaiting
-                                        ? const ValueKey('page-show-list-dot')
-                                        : null,
-                                  ),
-                                  if (create != null) ...[
-                                    const SizedBox(width: 2),
-                                    CapsuleButton(
-                                      key: const ValueKey('page-new'),
-                                      tooltip: create.tooltip,
-                                      semanticLabel: create.label,
-                                      icon: KapyIcons.addRounded,
-                                      color: context.palette.accentText,
-                                      onPressed: create.onPressed,
-                                    ),
-                                  ],
-                                ],
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                        ],
-                        // A pointer on the left of a folded row unfolds it;
-                        // the day keeps it folded, to grow in its capsule.
-                        Expanded(
-                          child: MouseRegion(
-                            hitTestBehavior: HitTestBehavior.translucent,
-                            onEnter: folded
-                                ? (_) => RowFold.pointed(context)
-                                : null,
-                            child: Align(
-                              alignment: Alignment.centerLeft,
-                              // The tabs fade their capsule alone.
+    final right = _right(context);
+    return Padding(
+      padding: EdgeInsets.only(left: inset, right: right),
+      child: RowStart(
+        child: Row(
+          children: [
+            if (!listVisible && !below) ...[
+              _listButtons(context, create),
+              const SizedBox(width: 8),
+            ],
+            // A pointer on the left of a folded row unfolds it;
+            // the day keeps it folded, to grow in its capsule.
+            Expanded(
+              child: unfolds(
+                Align(
+                  alignment: Alignment.centerLeft,
+                  // The tabs fade their capsule alone.
+                  child: below
+                      ? const SizedBox.shrink()
+                      : tabs ??
+                            FadesUnder(
                               child:
-                                  tabs ??
-                                  FadesUnder(
-                                    child:
-                                        crumb ??
-                                        _Path(
-                                          path: path!,
-                                          form: pathWidth < _shortWidth
-                                              ? _PathForm.last
-                                              : pathWidth >= _fullWidth ||
-                                                    path!.levels.length <= 1
-                                              ? _PathForm.full
-                                              : _PathForm.short,
-                                          onOpenFolder: onOpenFolder,
-                                        ),
+                                  crumb ??
+                                  _Path(
+                                    path: path!,
+                                    form: pathWidth < _shortWidth
+                                        ? _PathForm.last
+                                        : pathWidth >= _fullWidth ||
+                                              path!.levels.length <= 1
+                                        ? _PathForm.full
+                                        : _PathForm.short,
+                                    onOpenFolder: onOpenFolder,
                                   ),
                             ),
-                          ),
-                        ),
-                        const SizedBox(width: 16),
-                        // Update coming or going looks for a stage again.
-                        ListenableBuilder(
-                          listenable: Listenable.merge([?updates]),
-                          builder: (context, _) => FirstFit(
-                            maxWidth: trailingRoom,
-                            stages: _TrailingStage.values.length,
-                            // The open day navigator hangs over the row
-                            // rather than send buttons into More.
-                            stagesWhileGrown:
-                                _TrailingStage.updateInMore.index + 1,
-                            // The open tab keeps a whole title at first,
-                            // shortens before the date folds, and only then
-                            // gives up the rest of it.
-                            reserve: (stage) => NoteTabRow.leastWidth(
-                              folded: folded,
-                              title: switch (_TrailingStage.values[stage]) {
-                                _TrailingStage.whole =>
-                                  NoteTabRow.maxLabelWidth,
-                                _TrailingStage.tabShort =>
-                                  NoteTabRow.minLabelWidth,
-                                _ => 0,
-                              },
-                              // Last of all, the open tab gives up its ×.
-                              close: stage < _TrailingStage.toolsInMore.index,
-                            ),
-                            // The date moves into the capsule at dayInCapsule.
-                            group: (stage) =>
-                                !folded &&
-                                    stage >= _TrailingStage.dayInCapsule.index
-                                ? 1
-                                : 0,
-                            content: (
-                              folded,
-                              listVisible,
-                              create == null,
-                              updates != null &&
-                                  UpdateRestartButton.ready(updates),
-                              unloadedPictures > 0,
-                              members.length,
-                              actions?.length,
-                            ),
-                            builder: (context, stage) => Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: _trailing(
-                                width,
-                                split: RowFold.split(context),
-                                folded: folded,
-                                stage: _TrailingStage.values[stage],
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                );
-              },
+                ),
+              ),
             ),
-          ),
-        ],
+            if (!below) const SizedBox(width: 16),
+            // Update coming or going looks for a stage again.
+            ListenableBuilder(
+              listenable: Listenable.merge([?updates]),
+              builder: (context, _) => FirstFit(
+                maxWidth: trailingRoom,
+                stages: _TrailingStage.values.length,
+                // The open day navigator hangs over the row
+                // rather than send buttons into More.
+                stagesWhileGrown: _TrailingStage.updateInMore.index + 1,
+                // The open tab keeps a whole title at first,
+                // and a short one with the count of the others
+                // while the date and the buttons give way; then
+                // the tabs fold to the open note's name and the
+                // count, and only then does the calendar.
+                reserve: (stage) => below
+                    ? 0
+                    : NoteTabRow.leastWidth(
+                        folded:
+                            folded || stage >= _TrailingStage.tabsFolded.index,
+                        title: stage == _TrailingStage.whole.index
+                            ? NoteTabRow.maxLabelWidth
+                            : NoteTabRow.minLabelWidth,
+                        others:
+                            openTabs > 1 && stage > _TrailingStage.whole.index,
+                      ),
+                // The date moves into the capsule at dayInCapsule.
+                group: (stage) =>
+                    !folded && stage >= _TrailingStage.dayInCapsule.index
+                    ? 1
+                    : 0,
+                content: (
+                  folded,
+                  below,
+                  openTabs > 1,
+                  listVisible,
+                  create == null,
+                  updates != null && UpdateRestartButton.ready(updates),
+                  unloadedPictures > 0,
+                  members.length,
+                  actions?.length,
+                ),
+                builder: (context, stage) => Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: _trailing(
+                    width,
+                    split: RowFold.split(context),
+                    folded: folded,
+                    stage: _TrailingStage.values[stage],
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// The way back to the list, and New beside it while the list is hidden.
+  Widget _listButtons(
+    BuildContext context,
+    ({String label, String tooltip, VoidCallback onPressed})? create,
+  ) {
+    final showListShortcut = this.showListShortcut;
+    return FadesUnder(
+      child: ChromeCapsule(
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            _dotted(
+              context,
+              CapsuleButton(
+                key: const ValueKey('page-show-list'),
+                tooltip: ['Show notes', ?showListShortcut].join('  '),
+                icon: KapyIcons.menuOpenRounded,
+                onPressed: onShowList,
+              ),
+              dotKey: listNoticeWaiting
+                  ? const ValueKey('page-show-list-dot')
+                  : null,
+            ),
+            if (create != null) ...[
+              const SizedBox(width: 2),
+              CapsuleButton(
+                key: const ValueKey('page-new'),
+                tooltip: create.tooltip,
+                semanticLabel: create.label,
+                icon: KapyIcons.addRounded,
+                color: context.palette.accentText,
+                onPressed: create.onPressed,
+              ),
+            ],
+          ],
+        ),
       ),
     );
   }
@@ -1050,6 +1239,22 @@ class RowInset extends InheritedWidget {
   static double of(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<RowInset>()?.top ?? 0;
 
+  /// [child] under the [toolbar], which covers as much of its top as the
+  /// toolbar takes there: its row, and the tabs' own where they take one.
+  static Widget under(ToolbarLayout? toolbar, {required Widget child}) =>
+      toolbar == null
+      ? RowInset(top: 0, child: child)
+      : LayoutBuilder(
+          builder: (context, box) => RowInset(
+            top: PageToolbar.extentOf(
+              context,
+              width: box.maxWidth,
+              toolbar: toolbar,
+            ),
+            child: child,
+          ),
+        );
+
   /// [child] held below the row, for a page that does not scroll under it.
   static Widget below(BuildContext context, Widget child) {
     final top = of(context);
@@ -1067,7 +1272,11 @@ class RowInset extends InheritedWidget {
 /// The paper's soft edge under the toolbar row, which the page slides under
 /// as it scrolls: the page's colour at 82%, then 40% halfway, then nothing.
 class RowEdge extends StatelessWidget {
-  const RowEdge({super.key});
+  const RowEdge({super.key, required this.toolbar});
+
+  /// What the toolbar over it holds: the edge reaches under the tabs' own
+  /// row too, where they take one.
+  final ToolbarLayout toolbar;
 
   /// How far down the edge reaches.
   static const double height = 68;
@@ -1076,17 +1285,26 @@ class RowEdge extends StatelessWidget {
   Widget build(BuildContext context) {
     final paper = context.palette.paperColor;
     return IgnorePointer(
-      child: Container(
-        height: AppControlMetrics.scaleBar(context, height),
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [
-              paper.withMultipliedAlpha(0.82),
-              paper.withMultipliedAlpha(0.4),
-              paper.withMultipliedAlpha(0),
-            ],
+      child: LayoutBuilder(
+        builder: (context, box) => Container(
+          height:
+              AppControlMetrics.scaleBar(context, height) +
+              PageToolbar.extentOf(
+                context,
+                width: box.maxWidth,
+                toolbar: toolbar,
+              ) -
+              AppControlMetrics.scaleBar(context, PageToolbar.height),
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [
+                paper.withMultipliedAlpha(0.82),
+                paper.withMultipliedAlpha(0.4),
+                paper.withMultipliedAlpha(0),
+              ],
+            ),
           ),
         ),
       ),
@@ -1096,14 +1314,15 @@ class RowEdge extends StatelessWidget {
 
 /// How far the right end of the row has given way, in the order it does:
 /// the open tab shortens (the room [FirstFit] keeps for it), the date folds
-/// into the actions' capsule, Update moves into More, then Kapy AI, and
-/// last the calculations switch and the calendar, as the open tab gives up
-/// its ×.
+/// into the actions' capsule, Update moves into More, then Kapy AI; the
+/// tabs fold to the open note's name and the count, and last of all the
+/// calculations switch and the calendar move into More.
 enum _TrailingStage {
   whole,
   tabShort,
   dayInCapsule,
   updateInMore,
   assistantInMore,
+  tabsFolded,
   toolsInMore,
 }
