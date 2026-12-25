@@ -106,6 +106,7 @@ void main() {
     wasAvailable = kapyAiAvailable;
     kapyAiAvailable = true;
     store = QuickTestStore();
+    store.data['dailySeparators.v1'] = false;
     notes = NotesStore(store, now: () => DateTime(2026, 12, 25, 16, 40));
     ai = FakeKapyAi(pro: true)..set(model: KapyModel.cloud);
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
@@ -203,6 +204,31 @@ void main() {
     await tester.tap(find.text('Undo'));
     await tester.pumpAndSettle();
     expect(notes.byId(groceries.id)!.body, 'Groceries\nmilk, eggs');
+    expect(notes.byId(groceries.id)!.attachments, isEmpty);
+  });
+
+  testWidgets('Undo after a day\'s separator puts the note back as it was, '
+      'blank lines at its end and all', (tester) async {
+    final today = DateTime.now();
+    var at = today.subtract(const Duration(days: 3));
+    notes = NotesStore(store, now: () => at);
+    store.data['dailySeparators.v1'] = true;
+    final groceries = notes.create(body: 'Groceries\nmilk\n\n\n');
+    at = today;
+    await _pump(tester);
+    await _attach(tester, [_pdf]);
+    await tester.tap(find.text('Add to a note'));
+    await tester.pumpAndSettle();
+    await tester.tap(_row(groceries.id));
+    await tester.pumpAndSettle();
+    final put = notes.byId(groceries.id)!;
+    expect(put.body, startsWith('Groceries\nmilk\n\n'));
+    expect(put.body, isNot(startsWith('Groceries\nmilk\n\n\n')));
+    expect(put.attachments.single, isA<NoteFileRef>());
+
+    await tester.tap(find.text('Undo'));
+    await tester.pumpAndSettle();
+    expect(notes.byId(groceries.id)!.body, 'Groceries\nmilk\n\n\n');
     expect(notes.byId(groceries.id)!.attachments, isEmpty);
   });
 

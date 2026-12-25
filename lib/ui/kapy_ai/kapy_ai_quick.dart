@@ -212,7 +212,14 @@ Future<void> kapyUseQuickOption(
         context,
         put,
         onOpen: () => onOpen(put.noteId),
-        onUndone: () => draft.putBack(kapyAi, files),
+        // Back in the composer while it is still there; with it gone, as on
+        // a phone's page left since, they go.
+        onUndone: () {
+          if (context.mounted) return draft.putBack(kapyAi, files);
+          for (final file in files) {
+            kapyAi.letGo(file);
+          }
+        },
         onSettled: () {
           if (settled) return;
           settled = true;

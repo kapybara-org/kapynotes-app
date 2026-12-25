@@ -706,6 +706,63 @@ void main() {
     });
   });
 
+  testWidgets("an Undo after the phone's page has gone takes the files out "
+      'and lets them go, with no composer to return to', (tester) async {
+    AppPlatform.debugTargetPlatformOverride = TargetPlatform.android;
+    addTearDown(() {
+      AppPlatform.debugTargetPlatformOverride = null;
+      debugKapyAttachPicker = null;
+    });
+    final ai = FakeKapyAi(pro: true)..set(model: KapyModel.cloud);
+    final toNote = _ToNote()
+      ..answer = KapyFilesPut(
+        noteId: 'n9',
+        title: 'Trip',
+        made: false,
+        undo: () => true,
+      );
+    final page = ValueNotifier(true);
+    addTearDown(page.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: KapyTheme.light(),
+        home: Scaffold(
+          body: ValueListenableBuilder(
+            valueListenable: page,
+            builder: (context, shown, _) => shown
+                ? KapyAiPage(
+                    kapyAi: ai,
+                    onOpenChat: () {},
+                    onManageAccounts: () {},
+                    account: null,
+                    onFilesToNote: toNote.call,
+                    now: () => _now,
+                  )
+                : const SizedBox.shrink(),
+          ),
+        ),
+      ),
+    );
+    debugKapyAttachPicker = (context, source) async => [
+      XFile('/tmp/IMG_2041.jpg'),
+    ];
+    ai.attachBatches.add(KapyAttachBatch(attached: [_photo]));
+    await tester.tap(find.byKey(_attach));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Photos'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Add to a note'));
+    await tester.pump();
+
+    page.value = false;
+    await tester.pump();
+    await tester.tap(find.text('Undo'));
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+    expect(toNote.undone, ['n9']);
+    expect(ai.letGoOf, [_photo]);
+  });
+
   group("Add to a note's picker", () {
     Future<KapyNotePick?> Function() open(
       WidgetTester tester,

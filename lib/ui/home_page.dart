@@ -5175,12 +5175,19 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       note.formats,
       placed.attachments,
     );
-    final added = placed.body.substring(note.body.length);
+    var kept = 0;
+    while (kept < note.body.length &&
+        kept < placed.body.length &&
+        note.body.codeUnitAt(kept) == placed.body.codeUnitAt(kept)) {
+      kept++;
+    }
+    final added = placed.body.substring(kept);
+    final replaced = note.body.substring(kept);
     return KapyFilesPut(
       noteId: into,
       title: note.title,
       made: false,
-      undo: () => _takeKapyFilesOut(into, added, media.length),
+      undo: () => _takeKapyFilesOut(into, added, replaced, media.length),
     );
   }
 
@@ -5232,9 +5239,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   }
 
   /// Undo for files put at the end of [id]'s note: [added], the text that
-  /// went in with them, comes off again with its [count] files, while the
-  /// note still ends with it. False when it doesn't.
-  bool _takeKapyFilesOut(String id, String added, int count) {
+  /// went in with them, comes off again with its [count] files, and
+  /// [replaced], what it took the place of, comes back, while the note still
+  /// ends with it. False when it doesn't.
+  bool _takeKapyFilesOut(String id, String added, String replaced, int count) {
     final note = widget.notes.byId(id);
     if (!_takesKapyFiles(note) || !note!.body.endsWith(added)) return false;
     final start = note.body.length - added.length;
@@ -5243,7 +5251,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         if (ref.offset >= start) ref,
     ];
     if (tail.length != count) return false;
-    final body = note.body.substring(0, start);
+    final body = note.body.substring(0, start) + replaced;
     widget.notes.updateDocument(
       id,
       body,
