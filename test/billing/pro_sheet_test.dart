@@ -4,13 +4,16 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:kapy_notes/billing/billing.dart';
 import 'package:kapy_notes/billing/billing_api.dart';
+import 'package:kapy_notes/ai/kapy_ai.dart';
 import 'package:kapy_notes/billing/entitlements.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/ui/billing/pro_sheet.dart';
+import 'package:kapy_notes/ui/kapy_ai/kapy_ai_picker.dart';
 import 'package:kapy_notes/ui/store_rating_scope.dart';
 
 import 'billing_fakes.dart';
+import '../fake_kapy_ai.dart';
 import '../support/store_rating.dart';
 import '../test_fonts.dart';
 
@@ -431,6 +434,57 @@ void main() {
       variant: TargetPlatformVariant.only(TargetPlatform.macOS),
     );
 
+    testWidgets(
+      'signed in from the page Kapy AI Cloud opened, to an account that has '
+      'Pro, Kapy AI Cloud is the picked model once it closes (KAP-976)',
+      (tester) async {
+        store.supported = false;
+        api.answer = () => entitlementsFor(pro: true);
+        final ai = _BillingKapyAi(billing);
+        final picked = <KapyModel>[];
+        AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
+        addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+        tester.view.physicalSize = const Size(900, 1000);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: KapyTheme.dark(),
+            home: Scaffold(
+              body: Builder(
+                builder: (context) => TextButton(
+                  onPressed: () => upgradeToCloud(
+                    ai,
+                    () => showProSheet(
+                      context,
+                      billing: billing,
+                      signIn: () async => session.signIn('user-1'),
+                    ),
+                    picked.add,
+                    mounted: () => context.mounted,
+                  ),
+                  child: const Text('Kapy AI Cloud'),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.tap(find.text('Kapy AI Cloud'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Sign in to buy on the web'));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('pro-owned')), findsOneWidget);
+        expect(picked, isEmpty, reason: 'the page is still open');
+
+        await tester.tapAt(const Offset(4, 4));
+        await tester.pumpAndSettle();
+        expect(find.byType(ProSheet), findsNothing);
+        expect(billing.hasPro, isTrue);
+        expect(picked, [KapyModel.cloud]);
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.macOS),
+    );
+
     testWidgets('closing sign-in puts them back where they started', (
       tester,
     ) async {
@@ -642,4 +696,14 @@ class _HeldBillingApi extends FakeBillingApi {
     await hold;
     return super.adopt();
   }
+}
+
+/// Kapy AI with Pro as the app reads it: from [billing].
+class _BillingKapyAi extends FakeKapyAi {
+  _BillingKapyAi(this.billing);
+
+  final Billing billing;
+
+  @override
+  bool get isPro => billing.hasPro;
 }

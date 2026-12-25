@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../ai/kapy_ai.dart';
@@ -207,15 +209,37 @@ class _Label extends StatelessWidget {
 /// Opens the page that sells Pro with [upgrade], from the picker's Kapy AI
 /// Cloud row, and picks Kapy AI Cloud with [pick] if the account has it once
 /// that page is closed: bought, or signed in to an account that has Pro.
+/// Closed while the account's plan was still on its way, it waits up to
+/// [planArrives] for the plan, unless another model is picked first.
 /// [mounted] says whether whoever showed the picker is still there to pick.
 Future<void> upgradeToCloud(
   KapyAi kapyAi,
   Future<void> Function() upgrade,
   ValueChanged<KapyModel> pick, {
   required bool Function() mounted,
+  Duration planArrives = const Duration(minutes: 1),
 }) async {
+  final before = kapyAi.model;
   await upgrade();
-  if (mounted() && kapyAi.isPro) pick(KapyModel.cloud);
+  if (!mounted() || kapyAi.model != before) return;
+  if (kapyAi.isPro) {
+    pick(KapyModel.cloud);
+    return;
+  }
+  final settled = Completer<void>();
+  void check() {
+    if (settled.isCompleted) return;
+    if (!mounted() || kapyAi.model != before) {
+      settled.complete();
+    } else if (kapyAi.isPro) {
+      settled.complete();
+      pick(KapyModel.cloud);
+    }
+  }
+
+  kapyAi.addListener(check);
+  await settled.future.timeout(planArrives, onTimeout: () {});
+  kapyAi.removeListener(check);
 }
 
 /// One row: a model to pick, a dimmed one that cannot be, or a way in.

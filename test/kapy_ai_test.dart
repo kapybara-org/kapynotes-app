@@ -1539,7 +1539,23 @@ void main() {
 
       page.complete();
       await tester.pump();
+      await tester.pump(const Duration(minutes: 1));
       expect(ai.calls, isEmpty, reason: 'still Free: the model stays');
+    });
+
+    testWidgets('Free: a plan that arrives just after the page closes still '
+        'makes Kapy AI Cloud the picked model (KAP-976)', (tester) async {
+      final page = Completer<void>();
+      final ai = await openSellingPro(tester, FakeKapyAi(), () => page.future);
+      await tester.tap(find.byKey(const ValueKey('kapy-ai-model-cloud-cloud')));
+      await tester.pump();
+      page.complete();
+      await tester.pump(const Duration(seconds: 2));
+      expect(ai.calls, isEmpty);
+
+      ai.pro = true;
+      await tester.pump();
+      expect(ai.calls, ['pickModel:cloud']);
     });
 
     testWidgets('Free: Pro bought on that page makes Kapy AI Cloud the '
