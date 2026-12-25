@@ -2026,7 +2026,9 @@ const double _kapyAiSheetFull = 0.8;
 /// height. Pulled up it is the full panel, and pulled down past its rest, a
 /// tap on the scrim, or Close puts it away. [panel] is built for the sheet's
 /// layout of the moment, with what puts the sheet away and what pulls it up.
-/// [typing] lets its field keep the keyboard it asks for as it opens. The
+/// [typing] lets its field keep the keyboard it asks for as it opens, and
+/// with [slide] off it is up at once, as over a share that started the app.
+/// The
 /// route comes back, so the sheet can be taken away at once, with no slide,
 /// when the window grows into the regular layout and the panel takes its
 /// place.
@@ -2034,6 +2036,7 @@ ModalBottomSheetRoute<void> showKapyAiSheet(
   BuildContext context, {
   required bool rest,
   bool typing = false,
+  bool slide = true,
   required Widget Function(
     VoidCallback close,
     VoidCallback expand,
@@ -2055,6 +2058,9 @@ ModalBottomSheetRoute<void> showKapyAiSheet(
     isScrollControlled: true,
     enableDrag: false,
     settings: typing ? const TypingPopupSettings() : null,
+    sheetAnimationStyle: slide
+        ? null
+        : const AnimationStyle(duration: Duration.zero),
     backgroundColor: Colors.transparent,
     elevation: 0,
     modalBarrierColor: palette.scrim,

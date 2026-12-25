@@ -82,9 +82,15 @@ class MainActivity : FlutterFragmentActivity() {
      * window and the keyboard, and an answer that waits for it can miss Dart's
      * deadline, which drops the action. Taken off the same intent as
      * [pendingLaunch], and called before [configureFlutterEngine], so the
-     * channel never answers it a second time.
+     * channel never answers it a second time. A share passed on by
+     * [ShareActivity] is named too, for Dart to start without the caret,
+     * but stays on the intent for [ShareInbox] to copy.
      */
-    override fun getDartEntrypointArgs(): List<String> = listOfNotNull(takeLaunchName(intent))
+    override fun getDartEntrypointArgs(): List<String> =
+        listOfNotNull(
+            takeLaunchName(intent)
+                ?: SHARE_LAUNCH.takeIf { intent?.action == ShareInbox.ACTION_SHARED },
+        )
 
     /**
      * A recreated activity (after process death, or with "Don't keep
@@ -199,6 +205,9 @@ class MainActivity : FlutterFragmentActivity() {
 
     companion object {
         private const val CHANNEL = "kapynotes/quick_capture"
+
+        /** Dart's name for a launch that carries a share. */
+        private const val SHARE_LAUNCH = "share"
 
         /** FlutterFragmentActivity's tag for its fragment, private there. */
         private const val FLUTTER_FRAGMENT_TAG = "flutter_fragment"

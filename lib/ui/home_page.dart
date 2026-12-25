@@ -1200,7 +1200,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// a tap that arrives while the app is already open that note is simply the
   /// one being read — the same note the widget would have opened.
   Future<void> _runWidgetAction(LaunchIntent intent) async {
-    if (!mounted || intent == LaunchIntent.open) return;
+    if (!mounted ||
+        intent == LaunchIntent.open ||
+        intent == LaunchIntent.share) {
+      return;
+    }
     if (intent == LaunchIntent.recording) {
       return _showNoteFromOutside(widget.recording?.session?.noteId);
     }
@@ -1246,6 +1250,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       case LaunchIntent.open:
       case LaunchIntent.recording:
       case LaunchIntent.noiseRemoved:
+      case LaunchIntent.share:
         return;
       case LaunchIntent.capture:
         await _takePhotoOrVideo();
@@ -1373,11 +1378,32 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// platform's word that one arrived take each share once between them.
   bool _takingShares = false;
 
+  /// Whether a share that started the app still hides the page on a phone,
+  /// under Kapy AI's colour, until Kapy AI comes up over it at once: the
+  /// person goes from the app they shared from to Kapy AI, with no note or
+  /// list between.
+  late bool _shareCover = widget.launchIntent == LaunchIntent.share;
+
+  /// Takes the cover away, as Kapy AI comes up or once nothing will.
+  void _uncoverShare() {
+    if (!_shareCover) return;
+    _shareCover = false;
+    if (mounted) setState(() {});
+  }
+
   /// Looks again for a page to put a share on, while something the person
   /// must finish first is over it.
   Timer? _shareWait;
 
-  void _onShareArrived() => unawaited(_takeShares());
+  /// A share that came in while the app is in front. One that comes in
+  /// while Kapy Notes runs behind another app, as Android passes a share on
+  /// before the app comes back, waits for it to come back: opened before
+  /// then, Kapy AI's field would get the caret but never the keyboard.
+  void _onShareArrived() {
+    final state = WidgetsBinding.instance.lifecycleState;
+    if (state != null && state != AppLifecycleState.resumed) return;
+    unawaited(_takeShares());
+  }
 
   /// Takes the photos, videos and audio other apps shared and opens Kapy AI
   /// on a new question with them, once nothing the person must finish
@@ -1397,6 +1423,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         }
         final batch = await _shares.take();
         if (batch == null) return;
+        if (!mounted) return;
         try {
           await _receiveShared(batch.items);
         } finally {
@@ -1405,6 +1432,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       }
     } finally {
       _takingShares = false;
+      _uncoverShare();
     }
   }
 
@@ -1431,6 +1459,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     final ai = _kapyAi;
     if (ai == null) return;
     if (!ai.enabled || items.files.isEmpty) {
+      _uncoverShare();
       _sayWhatShareLeft(ai, items, over: items.over, question: ai.enabled);
       if (items.files.isNotEmpty) await _addSharedToNote(items.files);
       return;
@@ -5155,6 +5184,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     // note it would leave the files below the keyboard.
     _liftKapySheet();
     _openKapyAi(aboutNote: false, typing: true);
+    _uncoverShare();
     // Opened on the note on screen with its chip already taken off, so the
     // panel, following that note, doesn't put it back: what was shared is
     // what the question is about.
@@ -5174,6 +5204,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       context,
       rest: rest,
       typing: typing,
+      slide: !_shareCover,
       panel: (close, expand, compact) => _kapyAiPanel(
         ai,
         onClose: close,
@@ -6705,6 +6736,21 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         );
         if (widget.account?.billing != null) {
           page = SyncPausedAction(onPressed: _seePro, child: page);
+        }
+        // In a Stack for the whole of a launch a share started, so that the
+        // page under the cover is the same page once it goes.
+        if (widget.launchIntent == LaunchIntent.share) {
+          page = Stack(
+            fit: StackFit.expand,
+            children: [
+              page,
+              if (_shareCover && _windowLayout == WindowLayout.phone)
+                ColoredBox(
+                  key: const ValueKey('share-cover'),
+                  color: context.palette.sidebarBackground,
+                ),
+            ],
+          );
         }
         // Over the open note, and wherever no closer place takes them, a
         // swipe and the mouse's Back and Forward walk the notes shown.
