@@ -1801,82 +1801,102 @@ class _SwitchRow extends StatelessWidget {
     final colour = onInsert == null ? palette.textTertiary : palette.accentText;
     return Padding(
       padding: const EdgeInsets.fromLTRB(22, 6, 16, 2),
-      child: Row(
-        children: [
-          // On a phone the track shares its width between the two, so it is
-          // given one; beside a pointer it fits its labels.
-          if (pointer) segmented else SizedBox(width: 176, child: segmented),
-          // What is left goes to search and Insert, which keep to the right
-          // and shrink rather than overflow on a narrow phone.
-          Expanded(
-            child: Align(
-              alignment: Alignment.centerRight,
-              child: FittedBox(
-                fit: BoxFit.scaleDown,
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (onSearch != null)
-                      IconButton(
-                        icon: const KapyIcon(KapyIcons.searchRounded, size: 18),
-                        tooltip: 'Search transcript',
-                        color: palette.textSecondary,
-                        padding: EdgeInsets.zero,
-                        constraints: BoxConstraints.tightFor(
-                          width: extent,
-                          height: extent,
-                        ),
-                        style: IconButton.styleFrom(
-                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(8),
+      child: LayoutBuilder(
+        builder: (context, constraints) => Row(
+          children: [
+            // The switch takes the width its two words need, on a phone up
+            // to two thirds of the row, and past that, at a large text size,
+            // is drawn smaller rather than cut.
+            if (pointer)
+              segmented
+            else
+              ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxWidth: constraints.maxWidth * 2 / 3,
+                ),
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: segmented,
+                ),
+              ),
+            // What is left goes to search and Insert, which keep to the right
+            // and shrink rather than overflow on a narrow phone.
+            Expanded(
+              child: Align(
+                alignment: Alignment.centerRight,
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (onSearch != null)
+                        IconButton(
+                          icon: const KapyIcon(
+                            KapyIcons.searchRounded,
+                            size: 18,
                           ),
+                          tooltip: 'Search transcript',
+                          color: palette.textSecondary,
+                          padding: EdgeInsets.zero,
+                          constraints: BoxConstraints.tightFor(
+                            width: extent,
+                            height: extent,
+                          ),
+                          style: IconButton.styleFrom(
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                          ),
+                          onPressed: onSearch,
                         ),
-                        onPressed: onSearch,
-                      ),
-                    const SizedBox(width: 4),
-                    Semantics(
-                      button: true,
-                      enabled: onInsert != null,
-                      child: InkWell(
-                        onTap: onInsert,
-                        borderRadius: BorderRadius.circular(7),
-                        child: Container(
-                          height: pointer ? 26 : 36,
-                          padding: const EdgeInsets.symmetric(horizontal: 6),
-                          alignment: Alignment.center,
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              KapyIcon(
-                                KapyIcons.noteAddRounded,
-                                size: 16,
-                                color: colour,
-                              ),
-                              const SizedBox(width: 6),
-                              Text(
-                                insertLabel,
-                                style: TextStyle(
-                                  fontSize: 12.5,
-                                  fontWeight: AppWeight.font(AppWeight.regular),
-                                  fontVariations: AppWeight.wght(
-                                    AppWeight.regular,
-                                    size: 12.5,
-                                  ),
+                      const SizedBox(width: 4),
+                      Semantics(
+                        button: true,
+                        enabled: onInsert != null,
+                        child: InkWell(
+                          onTap: onInsert,
+                          borderRadius: BorderRadius.circular(7),
+                          child: Container(
+                            height: pointer ? 26 : 36,
+                            padding: const EdgeInsets.symmetric(horizontal: 6),
+                            alignment: Alignment.center,
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                KapyIcon(
+                                  KapyIcons.noteAddRounded,
+                                  size: 16,
                                   color: colour,
                                 ),
-                              ),
-                            ],
+                                const SizedBox(width: 6),
+                                Text(
+                                  insertLabel,
+                                  style: TextStyle(
+                                    fontSize: 12.5,
+                                    fontWeight: AppWeight.font(
+                                      AppWeight.regular,
+                                    ),
+                                    fontVariations: AppWeight.wght(
+                                      AppWeight.regular,
+                                      size: 12.5,
+                                    ),
+                                    color: colour,
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
                         ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
