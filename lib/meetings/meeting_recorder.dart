@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 
 import 'meeting_audio.dart';
 import 'meeting_folder.dart';
+import 'meeting_prefs.dart';
 
 /// Where a meeting recording stands. What a person sees is drawn from this
 /// alone, on every platform.
@@ -33,6 +34,7 @@ sealed class InProgress extends MeetingRecorderState {
     required this.hearing,
     required this.roomOnly,
     required this.callSilent,
+    required this.byItself,
   });
 
   /// The call it records, which ends it by ending. Null for one the person
@@ -49,6 +51,10 @@ sealed class InProgress extends MeetingRecorderState {
   /// [CallSilence]. Still recording both tracks.
   final bool callSilent;
 
+  /// It started on its own, the call's meeting being set to record, rather
+  /// than because the person said yes.
+  final bool byItself;
+
   /// The same, on the record.
   Recording get onTheRecord => Recording(
     call: call,
@@ -56,6 +62,7 @@ sealed class InProgress extends MeetingRecorderState {
     hearing: hearing,
     roomOnly: roomOnly,
     callSilent: callSilent,
+    byItself: byItself,
   );
 
   /// The same, off the record.
@@ -65,6 +72,7 @@ sealed class InProgress extends MeetingRecorderState {
     hearing: hearing,
     roomOnly: roomOnly,
     callSilent: callSilent,
+    byItself: byItself,
   );
 
   InProgress copyWith({
@@ -83,6 +91,7 @@ class Recording extends InProgress {
     required super.hearing,
     super.roomOnly,
     super.callSilent = false,
+    super.byItself = false,
   });
 
   @override
@@ -97,6 +106,7 @@ class Recording extends InProgress {
     hearing: hearing ?? this.hearing,
     roomOnly: roomOnly ?? this.roomOnly,
     callSilent: callSilent ?? this.callSilent,
+    byItself: byItself,
   );
 }
 
@@ -109,6 +119,7 @@ class OffTheRecord extends InProgress {
     required super.hearing,
     super.roomOnly,
     super.callSilent = false,
+    super.byItself = false,
   });
 
   @override
@@ -123,6 +134,7 @@ class OffTheRecord extends InProgress {
     hearing: hearing ?? this.hearing,
     roomOnly: roomOnly ?? this.roomOnly,
     callSilent: callSilent ?? this.callSilent,
+    byItself: byItself,
   );
 }
 
@@ -156,14 +168,15 @@ class Ended extends MeetingRecorderState {
 /// The rules of a meeting recording, the same on every platform, over a
 /// [MeetingAudio] that does the platform's part.
 ///
-/// It notices calls and asks; it never starts a recording by itself. Whether
-/// a meeting set to record starts on its own is the caller's to decide, by
-/// calling [record].
+/// It notices calls and, as [rule] says of each, asks about it, records it
+/// by itself, or lets it be.
 class MeetingRecorder extends ValueNotifier<MeetingRecorderState> {
   MeetingRecorder({
     required MeetingAudio audio,
     required Future<Directory> Function() folders,
     this.callEndGrace = const Duration(seconds: 5),
+    this.rule,
+    this.stopWithCall,
     MeetingFileWriter? write,
   }) : _audio = audio,
        _folders = folders,
@@ -179,6 +192,14 @@ class MeetingRecorder extends ValueNotifier<MeetingRecorderState> {
   /// microphone or rejoins.
   final Duration callEndGrace;
 
+  /// What to do about a call that started while nothing is recorded or
+  /// asked: null lets it be. Without one, every call is asked about. A rule
+  /// that throws asks, since asking records nothing.
+  final FutureOr<MeetingStart?> Function(CallApp call)? rule;
+
+  /// Whether a call ending ends its recording. Without one, it does.
+  final bool Function()? stopWithCall;
+
   MeetingHearing? _hearing;
 
   /// What this computer can hear, once [init] has asked.
@@ -190,6 +211,10 @@ class MeetingRecorder extends ValueNotifier<MeetingRecorderState> {
 
   /// Calls the person said no to, not asked about again until they end.
   final _declined = <CallApp>{};
+
+  /// Calls holding the microphone, or letting go of it within
+  /// [callEndGrace].
+  final _live = <CallApp>{};
 
   /// Calls that let go of the microphone, each until [callEndGrace] passes.
   final _ending = <CallApp, Timer>{};
@@ -214,45 +239,47 @@ class MeetingRecorder extends ValueNotifier<MeetingRecorderState> {
   /// Starts recording, [call] being the one it records, if any. When Kapy
   /// Notes asked about a call, that call. Does nothing while a recording is
   /// under way. Throws [MeetingAudioException], with nothing kept, when the
-  /// recorder can't start.
-  Future<void> record({CallApp? call}) => _serial(() async {
-    final state = value;
-    if (state is InProgress) return;
-    final recorded = call ?? (state is Asked ? state.call : null);
-    final hearing = _hearing ??= await _audio.hearing();
-    final startedAt = clock.now();
-    final folder = await MeetingFolder.create(
-      await _folders(),
-      startedAt,
-      write: _write,
-    );
-    _folder = folder;
-    _lostAtStart = null;
-    _silentAtStart = null;
-    _events = _audio.events.listen(_onEvent);
-    try {
-      await _audio.start(folder.path);
-    } catch (_) {
-      await _events?.cancel();
-      _events = null;
-      _folder = null;
-      await folder.delete();
-      _set(const NotRecording());
-      rethrow;
-    }
-    final lost = _lostAtStart;
-    _set(
-      Recording(
-        call: recorded,
-        startedAt: startedAt,
-        hearing: lost != null ? MeetingHearing.roomOnly : hearing,
-        roomOnly: hearing == MeetingHearing.roomOnly
-            ? RoomOnlyReason.olderSystem
-            : lost,
-        callSilent: _silentAtStart ?? false,
-      ),
-    );
-  });
+  /// recorder can't start. [byItself] when no one said yes.
+  Future<void> record({CallApp? call, bool byItself = false}) =>
+      _serial(() async {
+        final state = value;
+        if (state is InProgress) return;
+        final recorded = call ?? (state is Asked ? state.call : null);
+        final hearing = _hearing ??= await _audio.hearing();
+        final startedAt = clock.now();
+        final folder = await MeetingFolder.create(
+          await _folders(),
+          startedAt,
+          write: _write,
+        );
+        _folder = folder;
+        _lostAtStart = null;
+        _silentAtStart = null;
+        _events = _audio.events.listen(_onEvent);
+        try {
+          await _audio.start(folder.path);
+        } catch (_) {
+          await _events?.cancel();
+          _events = null;
+          _folder = null;
+          await folder.delete();
+          _set(const NotRecording());
+          rethrow;
+        }
+        final lost = _lostAtStart;
+        _set(
+          Recording(
+            call: recorded,
+            startedAt: startedAt,
+            hearing: lost != null ? MeetingHearing.roomOnly : hearing,
+            roomOnly: hearing == MeetingHearing.roomOnly
+                ? RoomOnlyReason.olderSystem
+                : lost,
+            callSilent: _silentAtStart ?? false,
+            byItself: byItself,
+          ),
+        );
+      });
 
   /// Says no to the call being asked about.
   void decline() {
@@ -363,6 +390,7 @@ class MeetingRecorder extends ValueNotifier<MeetingRecorderState> {
     final app = change.app;
     switch (change) {
       case CallStarted():
+        _live.add(app);
         final back = _ending.remove(app);
         if (back != null) {
           back.cancel();
@@ -383,7 +411,13 @@ class MeetingRecorder extends ValueNotifier<MeetingRecorderState> {
           if (state is Asked) _set(Asked(app));
           return;
         }
-        if (state is NotRecording || state is Ended) _set(Asked(app));
+        if (state is NotRecording || state is Ended) {
+          if (rule == null) {
+            _set(Asked(app));
+          } else {
+            unawaited(_judge(app));
+          }
+        }
       case CallEnded():
         _ending[app]?.cancel();
         _ending[app] = Timer(callEndGrace, () {
@@ -393,15 +427,47 @@ class MeetingRecorder extends ValueNotifier<MeetingRecorderState> {
     }
   }
 
+  /// Does what [rule] says of [app], unless by then the call has ended or
+  /// something else is being recorded or asked.
+  Future<void> _judge(CallApp app) async {
+    MeetingStart? start;
+    try {
+      start = await rule!(app);
+    } catch (_) {
+      start = MeetingStart.ask;
+    }
+    final state = value;
+    if (_disposed ||
+        !_live.contains(app) ||
+        (state is! NotRecording && state is! Ended)) {
+      return;
+    }
+    switch (start) {
+      case MeetingStart.ask:
+        _set(Asked(app));
+      case MeetingStart.record:
+        try {
+          await record(call: app, byItself: true);
+        } on MeetingAudioException {
+          // Nothing is kept; the meeting's note can still record.
+        }
+      case MeetingStart.never || null:
+        break;
+    }
+  }
+
   static bool _sameApp(CallApp a, CallApp b) =>
       a.bundleId.isNotEmpty && a.bundleId == b.bundleId;
 
   void _callGone(CallApp app) {
+    _live.remove(app);
     _declined.remove(app);
     final state = value;
     if (state is Asked && state.call == app) {
       _set(const NotRecording());
-    } else if (state is InProgress && state.call == app) {
+    } else if (state is InProgress &&
+        state.call == app &&
+        (stopWithCall?.call() ?? true)) {
       unawaited(_serial(() => _end(EndReason.callEnded)));
     }
   }

@@ -225,6 +225,44 @@ class MeetingFolder {
     return found;
   }
 
+  /// Removes the sound of every finished recording under [root] that
+  /// started more than [keep] before [now], keeping its folder and what it
+  /// says of the pieces, for the notes and the words stay. Null [keep] keeps
+  /// every sound. Unfinished recordings are left for
+  /// [MeetingRecorder.recover], and a folder that can't be read is left as
+  /// it is. Answers how many recordings lost their sound.
+  static Future<int> sweepSound(
+    Directory root,
+    Duration? keep, {
+    required DateTime now,
+  }) async {
+    if (keep == null || !await root.exists()) return 0;
+    final before = now.subtract(keep);
+    var swept = 0;
+    await for (final entry in root.list()) {
+      if (entry is! Directory) continue;
+      final folder = MeetingFolder(entry);
+      final manifest = await folder._read();
+      if (manifest == null || manifest['finished'] != true) continue;
+      final started = DateTime.tryParse('${manifest['startedAt']}');
+      final names = manifest['tracks'];
+      if (started == null || !started.isBefore(before)) continue;
+      if (names is! List || names.isEmpty) continue;
+      try {
+        for (final name in names) {
+          final file = File('${entry.path}/$name');
+          if (await file.exists()) await file.delete();
+        }
+        manifest['tracks'] = <String>[];
+        await folder._save(manifest);
+        swept++;
+      } on FileSystemException {
+        continue;
+      }
+    }
+    return swept;
+  }
+
   MeetingTracks _tracks(Map<String, dynamic> manifest, DateTime startedAt) {
     final names = (manifest['tracks'] as List).cast<String>();
     File? file(MeetingTrack track) => names.contains('${track.name}.m4a')

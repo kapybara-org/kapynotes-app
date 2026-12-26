@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/audio/mp4_duration.dart';
 import 'package:kapy_notes/meetings/meeting_audio.dart';
 import 'package:kapy_notes/meetings/meeting_folder.dart';
+import 'package:kapy_notes/meetings/meeting_prefs.dart';
 import 'package:kapy_notes/meetings/meeting_recorder.dart';
 
 import 'fake_meeting_audio.dart';
@@ -640,6 +641,141 @@ void main() {
       expect(await recorder.recover(), isEmpty);
       expect(recorder.value, isA<Recording>());
     });
+  });
+
+  group('the person\'s rules', () {
+    /// The recorder, now following [rule], and [stopWithCall] if given.
+    Future<void> following(
+      FutureOr<MeetingStart?> Function(CallApp call) rule, {
+      bool Function()? stopWithCall,
+    }) async {
+      recorder.dispose();
+      recorder = MeetingRecorder(
+        audio: audio,
+        folders: () async => root,
+        callEndGrace: _grace,
+        rule: rule,
+        stopWithCall: stopWithCall,
+      );
+      await recorder.init();
+    }
+
+    test('ask asks, and records nothing', () async {
+      await following((_) => MeetingStart.ask);
+      audio.startCall(_zoom);
+      await settle();
+      expect((recorder.value as Asked).call, _zoom);
+      expect(audio.calledLog, isNot(contains('start')));
+    });
+
+    test('never, or a call that doesn\'t count, is let be', () async {
+      await following((call) => call == _zoom ? MeetingStart.never : null);
+      audio
+        ..startCall(_zoom)
+        ..startCall(_chrome);
+      await settle();
+      expect(recorder.value, isA<NotRecording>());
+      expect(audio.calledLog, isNot(contains('start')));
+      expect(root.listSync(), isEmpty);
+    });
+
+    test('record starts by itself, says so, and records the call', () async {
+      await following((_) => MeetingStart.record);
+      audio.startCall(_zoom);
+      await settle();
+      final state = recorder.value as Recording;
+      expect(state.byItself, isTrue);
+      expect(state.call, _zoom);
+      expect(audio.calledLog, contains('start'));
+
+      await recorder.pause();
+      expect((recorder.value as OffTheRecord).byItself, isTrue);
+      await recorder.resume();
+      expect((recorder.value as Recording).byItself, isTrue);
+
+      // Don't record: nothing is kept.
+      await recorder.stopAndDelete();
+      expect(root.listSync(), isEmpty);
+    });
+
+    test('a recording the person started is not by itself', () async {
+      await following((_) => MeetingStart.ask);
+      audio.startCall(_zoom);
+      await settle();
+      await recorder.record();
+      expect((recorder.value as Recording).byItself, isFalse);
+    });
+
+    test('record that can\'t start keeps nothing and asks nothing', () async {
+      await following((_) => MeetingStart.record);
+      audio.startError = const MeetingAudioException(
+        MeetingAudioError.microphoneRefused,
+      );
+      audio.startCall(_zoom);
+      await settle();
+      expect(recorder.value, isA<NotRecording>());
+      expect(root.listSync(), isEmpty);
+    });
+
+    test('a call that ends while the rule thinks is let be', () async {
+      final answer = Completer<MeetingStart?>();
+      await following((_) => answer.future);
+      audio.startCall(_zoom);
+      await settle();
+      audio.endCall(_zoom);
+      await settle(_grace * 2);
+      answer.complete(MeetingStart.record);
+      await settle();
+      expect(recorder.value, isA<NotRecording>());
+      expect(audio.calledLog, isNot(contains('start')));
+    });
+
+    test(
+      'a second call while the first is being judged waits its turn',
+      () async {
+        final first = Completer<MeetingStart?>();
+        await following(
+          (call) => call == _zoom ? first.future : MeetingStart.ask,
+        );
+        audio
+          ..startCall(_zoom)
+          ..startCall(_chrome);
+        await settle();
+        expect((recorder.value as Asked).call, _chrome);
+        first.complete(MeetingStart.record);
+        await settle();
+        expect((recorder.value as Asked).call, _chrome);
+        expect(audio.calledLog, isNot(contains('start')));
+      },
+    );
+
+    test('a rule that fails asks', () async {
+      await following((_) => throw StateError('no calendar'));
+      audio.startCall(_zoom);
+      await settle();
+      expect((recorder.value as Asked).call, _zoom);
+    });
+
+    test(
+      'with Stop when the call ends off, the call ending changes nothing',
+      () async {
+        var stop = false;
+        await following((_) => MeetingStart.record, stopWithCall: () => stop);
+        audio.startCall(_zoom);
+        await settle();
+        audio.play(const Duration(seconds: 1));
+        audio.endCall(_zoom);
+        await settle(_grace * 2);
+        expect(recorder.value, isA<Recording>());
+
+        // Turned back on: the next call's end ends its recording.
+        stop = true;
+        audio.startCall(_zoom);
+        await settle();
+        audio.endCall(_zoom);
+        expect((await whenEnded()).reason, EndReason.callEnded);
+      },
+    );
   });
 
   test('a recording of nothing leaves nothing', () async {

@@ -215,6 +215,98 @@ void main() {
     expect(root.listSync(recursive: true), isEmpty);
   });
 
+  group('sweepSound', () {
+    final now = DateTime.utc(2026, 12, 28, 12);
+
+    Future<MeetingFolder> recorded(DateTime at) async {
+      final folder = await MeetingFolder.create(root, at);
+      put(folder, MeetingTrack.call, 1, _tone);
+      put(folder, MeetingTrack.room, 1, _tone);
+      await folder.finish();
+      return folder;
+    }
+
+    test('removes the sound of recordings older than the keep, and only '
+        'the sound', () async {
+      final old = await recorded(now.subtract(const Duration(days: 31)));
+      final recent = await recorded(now.subtract(const Duration(days: 29)));
+
+      expect(
+        await MeetingFolder.sweepSound(
+          root,
+          const Duration(days: 30),
+          now: now,
+        ),
+        1,
+      );
+      expect(File('${old.path}/call.m4a').existsSync(), isFalse);
+      expect(File('${old.path}/room.m4a').existsSync(), isFalse);
+      final kept = await old.finish();
+      expect(kept!.call, isNull);
+      expect(kept.room, isNull);
+      expect(kept.callPieces, isNotEmpty);
+      expect(File('${recent.path}/call.m4a').existsSync(), isTrue);
+      expect(File('${recent.path}/room.m4a').existsSync(), isTrue);
+
+      // Swept once is swept.
+      expect(
+        await MeetingFolder.sweepSound(
+          root,
+          const Duration(days: 30),
+          now: now,
+        ),
+        0,
+      );
+    });
+
+    test('keeping always removes nothing', () async {
+      final old = await recorded(now.subtract(const Duration(days: 400)));
+      expect(await MeetingFolder.sweepSound(root, null, now: now), 0);
+      expect(File('${old.path}/call.m4a').existsSync(), isTrue);
+    });
+
+    test('leaves unfinished recordings for recover', () async {
+      final folder = await MeetingFolder.create(
+        root,
+        now.subtract(const Duration(days: 60)),
+      );
+      put(folder, MeetingTrack.room, 1, _tone);
+      expect(
+        await MeetingFolder.sweepSound(root, const Duration(days: 7), now: now),
+        0,
+      );
+      expect(await folder.unfinished, isTrue);
+      expect(
+        File('${folder.path}/${MeetingTrack.room.segmentName(1)}').existsSync(),
+        isTrue,
+      );
+    });
+
+    test(
+      'a missing root, or a folder that isn\'t a meeting, is fine',
+      () async {
+        expect(
+          await MeetingFolder.sweepSound(
+            Directory('${root.path}/none'),
+            const Duration(days: 7),
+            now: now,
+          ),
+          0,
+        );
+        Directory('${root.path}/stray').createSync();
+        File('${root.path}/stray/meeting.json').writeAsStringSync('{');
+        expect(
+          await MeetingFolder.sweepSound(
+            root,
+            const Duration(days: 7),
+            now: now,
+          ),
+          0,
+        );
+      },
+    );
+  });
+
   test('piece names', () {
     expect(MeetingTrack.call.segmentName(1), 'call-001.aac');
     expect(MeetingTrack.room.segmentName(12), 'room-012.aac');
