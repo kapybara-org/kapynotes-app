@@ -372,6 +372,11 @@ the store-release environment, and every part reads back what it wrote:
 `packaging/asc_listing.py check` checks the copy's limits and the art's sizes
 with no network.
 
+The Store products workflow (`.github/workflows/store-products.yml`) creates
+the talk time in-app products in one store per run with
+`packaging/talk_products.py`; `packaging/talk_products.py plan` prints their
+ids, names and prices with no network.
+
 ### Sending a version before the website names it
 
 A version can go to App Review while kapynotes.com still names only the one
