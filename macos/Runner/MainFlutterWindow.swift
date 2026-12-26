@@ -11,6 +11,7 @@ class MainFlutterWindow: NSWindow {
   private var summariesChannel: FlutterMethodChannel?
   private var transcriptionChannel: FlutterMethodChannel?
   private var liveTranslationChannel: FlutterMethodChannel?
+  private var talkAudio: TalkAudio?
   private var audioDecodeChannel: FlutterMethodChannel?
   private var aiMediaChannel: FlutterMethodChannel?
   private var windowMaterialChannel: FlutterMethodChannel?
@@ -88,6 +89,9 @@ class MainFlutterWindow: NSWindow {
       with: flutterViewController.engine.binaryMessenger
     )
     liveTranslationChannel = LiveTranslation.register(
+      with: flutterViewController.engine.binaryMessenger
+    )
+    talkAudio = TalkAudio.register(
       with: flutterViewController.engine.binaryMessenger
     )
     audioDecodeChannel = AudioDecode.register(

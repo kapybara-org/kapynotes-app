@@ -8,6 +8,7 @@ import UserNotifications
   private var summariesChannel: FlutterMethodChannel?
   private var transcriptionChannel: FlutterMethodChannel?
   private var liveTranslationChannel: FlutterMethodChannel?
+  private var talkAudio: TalkAudio?
   private var audioDecodeChannel: FlutterMethodChannel?
   private var aiMediaChannel: FlutterMethodChannel?
   private var systemRegionChannel: FlutterMethodChannel?
@@ -50,6 +51,9 @@ import UserNotifications
       with: engineBridge.applicationRegistrar.messenger()
     )
     liveTranslationChannel = LiveTranslation.register(
+      with: engineBridge.applicationRegistrar.messenger()
+    )
+    talkAudio = TalkAudio.register(
       with: engineBridge.applicationRegistrar.messenger()
     )
     audioDecodeChannel = AudioDecode.register(
