@@ -6,15 +6,19 @@ name: Store products
 #
 #   store     apple    packaging/talk_products.py apple: a Consumable per length
 #                      with its review note, en-US name and description, the
-#                      USA price with USA as base territory, and every
-#                      territory. It prints Apple's USA and India price for
-#                      each and flags an India price other than the expected
-#                      one. The App Review screenshot is added by hand.
+#                      USA and India prices set by hand with USA as base
+#                      territory, and every territory. It finds every price
+#                      point before writing anything, prints Apple's own India
+#                      price beside ours, and lists the territories where at
+#                      Apple's own prices a longer length costs no more than a
+#                      shorter one. The App Review screenshot is added by hand.
 #             google   packaging/talk_products.py google: a one-time product
 #                      per length with the purchase option "buy", US and India
-#                      at our prices, every other region at Play's conversion,
-#                      then activated.
+#                      at our prices, every other region at Play's conversion.
 #   only      one length, talk_30 to talk_600 in half-hour steps; empty for all 20.
+#   activate  google only: activates the purchase options. Play shows the price
+#             range of active products on the app's page, so it stays off until
+#             purchases are tested or talk time goes on sale.
 #   dry_run   prints what would change and writes nothing. On by default.
 #
 # A second run changes nothing that is already right. Run each store first as
@@ -40,6 +44,10 @@ on:
         description: One length only, for example talk_30 (talk_30 to talk_600 in half-hour steps); empty for all 20
         type: string
         required: false
+      activate:
+        description: Google only. Activate the products, which puts their price range on the Play page
+        type: boolean
+        default: false
       dry_run:
         description: Print what would change, write nothing
         type: boolean
@@ -56,6 +64,7 @@ concurrency:
 
 env:
   ONLY: ${{ inputs.only }}
+  ACTIVATE: ${{ inputs.activate && 'true' || '' }}
 
 jobs:
   # No secrets and no approval: a wrong branch or input, or a failing test,
@@ -69,6 +78,8 @@ jobs:
           persist-credentials: false
 
       - name: Inputs
+        env:
+          STORE: ${{ inputs.store }}
         run: |
           set -euo pipefail
           if [[ "$GITHUB_REF" != refs/heads/release/* ]]; then
@@ -81,6 +92,10 @@ jobs:
               echo "::error::only must be talk_30 to talk_600 in half-hour steps, or empty for all 20"
               exit 1
             fi
+          fi
+          if [ -n "$ACTIVATE" ] && [ "$STORE" != google ]; then
+            echo "::error::activate is for google only"
+            exit 1
           fi
 
       - name: Tests
@@ -165,7 +180,7 @@ jobs:
         if: ${{ inputs.store == 'google' }}
         env:
           GOOGLE_PLAY_SERVICE_ACCOUNT: ${{ runner.temp }}/play-service-account.json
-        run: python3 packaging/talk_products.py google ${ONLY:+--only "$ONLY"} ${DRY_RUN:+--dry-run}
+        run: python3 packaging/talk_products.py google ${ONLY:+--only "$ONLY"} ${ACTIVATE:+--activate} ${DRY_RUN:+--dry-run}
 
       - name: Remove the keys
         if: always()
