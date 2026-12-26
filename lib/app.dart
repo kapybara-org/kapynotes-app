@@ -1,8 +1,10 @@
 import 'dart:async';
-import 'dart:io' show File;
+import 'dart:io' show Directory, File;
 import 'dart:ui' show AppExitResponse;
 
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:path_provider/path_provider.dart';
 
 import 'ai/device_model.dart';
 import 'ai/kapy_ai.dart';
@@ -10,8 +12,10 @@ import 'ai/kapy_ai_controller.dart';
 import 'ai/kapy_chat_book.dart';
 import 'ai/kapy_memory.dart';
 import 'ai/note_media.dart';
+import 'calendar/calendar_model.dart';
 import 'calendar/calendar_source.dart';
 import 'calendar/calendar_times.dart';
+import 'calendar/upcoming_meetings.dart';
 import 'core/app_zoom.dart';
 import 'core/keyring.dart';
 import 'core/platform.dart';
@@ -28,7 +32,13 @@ import 'audio/voice_player.dart';
 import 'data/voice_prefs.dart';
 import 'meetings/mac_meeting_audio.dart';
 import 'meetings/meeting_audio.dart';
+import 'meetings/meeting_control.dart';
+import 'meetings/meeting_folder.dart';
 import 'meetings/meeting_prefs.dart';
+import 'meetings/meeting_recorder.dart';
+import 'meetings/meeting_rules.dart';
+import 'core/meeting_control_panel.dart';
+import 'ui/meeting_control.dart';
 import 'speech/apple_summarizer.dart';
 import 'speech/apple_transcriber.dart';
 import 'speech/cloud_access.dart';
@@ -329,6 +339,13 @@ class _KapyNotesAppState extends State<KapyNotesApp>
   MacMeetingAudio? _meetingAudio;
   StreamSubscription<CallChange>? _meetingCalls;
 
+  /// Recording meetings, with the live control that shows it: only where
+  /// the control can be shown, since nothing asks or records unseen.
+  MeetingRecorder? _meetingRecorder;
+  MeetingControl? _meetingControl;
+  MeetingControlPanel? _meetingPanel;
+  final _meetingLineEdits = StreamController<void>.broadcast();
+
   /// Kapy AI, built only in builds that carry it. Held here for the reason
   /// [_localModels] is: closing the panel must not drop a chat mid-answer.
   KapyAi? _kapyAi;
@@ -547,13 +564,7 @@ class _KapyNotesAppState extends State<KapyNotesApp>
     if (AppPlatform.isMacOS && !AppPlatform.isFlutterTest) {
       final prefs = _meetingPrefs = MeetingPrefs(widget.store);
       final audio = _meetingAudio = MacMeetingAudio();
-      // A call adds its app to Settings › Meetings, and that is all for now:
-      // nothing is asked or recorded. Watching asks for no permission.
-      _meetingCalls = audio.calls.listen((change) {
-        if (change is CallStarted) {
-          prefs.sawApp(change.app.bundleId, change.app.name, DateTime.now());
-        }
-      });
+      unawaited(_startMeetings(prefs, audio));
     }
     // Only where the OS has its own engines. Nothing behind it is created
     // until live translation is turned on in Settings.
@@ -988,7 +999,77 @@ class _KapyNotesAppState extends State<KapyNotesApp>
 
   /// Ends any recording, then flushes. The order matters: the recording has
   /// to become a ref in a note *before* the note is written to disk.
+  /// Watches for calls. Where the live control can be shown, asks about
+  /// them and records as Settings › Meetings says; elsewhere a call only
+  /// adds its app there. Watching asks for no permission.
+  Future<void> _startMeetings(MeetingPrefs prefs, MacMeetingAudio audio) async {
+    if (!await MeetingControlPanel.supported()) {
+      if (!mounted) return;
+      _meetingCalls = audio.calls.listen((change) {
+        if (change is CallStarted) {
+          prefs.sawApp(change.app.bundleId, change.app.name, DateTime.now());
+        }
+      });
+      return;
+    }
+    if (!mounted) return;
+    final recorder = _meetingRecorder = MeetingRecorder(
+      audio: audio,
+      folders: _meetingsFolder,
+      rule: meetingRule(prefs, readMeetings: _calendars.readMeetings),
+      stopWithCall: () => prefs.stopWhenCallEnds,
+    );
+    final control = _meetingControl = MeetingControl(
+      recorder: recorder,
+      prefs: prefs,
+      copy: (text) => Clipboard.setData(ClipboardData(text: text)),
+      meetingNow: () async {
+        final now = DateTime.now();
+        return meetingOn(
+          await _calendars.readMeetings(
+            now.subtract(const Duration(hours: 12)),
+            now.add(meetingEarly),
+          ),
+          now,
+        );
+      },
+    );
+    setState(() {
+      _meetingPanel = MeetingControlPanel(control: control, prefs: prefs);
+    });
+    await recorder.init();
+    if (!mounted) return;
+    final folder = await _meetingsFolder();
+    await recorder.recover();
+    await MeetingFolder.sweepSound(
+      folder,
+      prefs.keepSound,
+      now: DateTime.now(),
+    );
+  }
+
+  static Future<Directory> _meetingsFolder() async =>
+      Directory('${(await getApplicationSupportDirectory()).path}/meetings');
+
+  bool _meetingsWrittenOnDevice() =>
+      (_cloudAccess?.transcription.engine ?? _voicePrefs?.transcriptEngine) !=
+      TranscriptEngine.cloud;
+
+  void _editMeetingLine() {
+    final integration = widget.desktopIntegration;
+    if (integration == null) return _meetingLineEdits.add(null);
+    unawaited(integration.openInWindow((_) => _meetingLineEdits.add(null)));
+  }
+
+  void _openMeetingNotes(CalendarEvent meeting) {
+    final id = meetingReminderId(meeting);
+    final integration = widget.desktopIntegration;
+    if (id == null || integration == null) return;
+    unawaited(integration.openInWindow((window) => window.openMeeting(id)));
+  }
+
   Future<void> _finishRecordingThenFlush() async {
+    await _meetingRecorder?.stop();
     await _recording.finishRecordingAndFlush();
     await _flushAfterHydration();
   }
@@ -1117,6 +1198,10 @@ class _KapyNotesAppState extends State<KapyNotesApp>
     widget.notes.cleanCopies.onSweep = null;
     _voicePrefs?.dispose();
     unawaited(_meetingCalls?.cancel());
+    _meetingPanel?.dispose();
+    _meetingControl?.dispose();
+    _meetingRecorder?.dispose();
+    unawaited(_meetingLineEdits.close());
     _meetingPrefs?.dispose();
     // Not the injected one: whoever passed it in owns it.
     _recaps?.dispose();
@@ -1390,6 +1475,7 @@ class _KapyNotesAppState extends State<KapyNotesApp>
                     voicePrefs: _voicePrefs,
                     meetingPrefs: _meetingPrefs,
                     meetingAppIcon: _meetingAudio?.appIcon,
+                    meetingLineEdits: _meetingLineEdits.stream,
                     cloudAccess: _cloudAccess,
                     localModels: _localModels,
                     deviceSummarizer: _deviceSummarizer,
@@ -1416,9 +1502,28 @@ class _KapyNotesAppState extends State<KapyNotesApp>
     );
     final mcp = _mcp;
     final withCalendars = CalendarScope(source: _calendars, child: app);
-    final scoped = mcp == null
+    final withMcp = mcp == null
         ? withCalendars
         : McpScope(service: mcp, child: withCalendars);
+    final meetingPanel = _meetingPanel;
+    final meetingControl = _meetingControl;
+    final meetingRecorder = _meetingRecorder;
+    final scoped =
+        meetingPanel == null ||
+            meetingControl == null ||
+            meetingRecorder == null
+        ? withMcp
+        : ViewAnchor(
+            view: MeetingControlView(
+              panel: meetingPanel,
+              control: meetingControl,
+              level: meetingRecorder.level,
+              writtenOnDevice: _meetingsWrittenOnDevice,
+              onEditLine: _editMeetingLine,
+              onOpenNotes: _openMeetingNotes,
+            ),
+            child: withMcp,
+          );
     if (integration == null || panelTasks == null) return scoped;
     return ViewAnchor(
       view: MenuBarPanelView(

@@ -272,6 +272,7 @@ class HomePage extends StatefulWidget {
     this.voicePrefs,
     this.meetingPrefs,
     this.meetingAppIcon,
+    this.meetingLineEdits,
     this.cloudAccess,
     this.localModels,
     this.deviceSummarizer,
@@ -353,6 +354,10 @@ class HomePage extends StatefulWidget {
 
   /// An app's own icon by its id, for Settings › Meetings.
   final Future<Uint8List?> Function(String appId)? meetingAppIcon;
+
+  /// Each event asks for Settings › Meetings at the chat line: Edit the line
+  /// on the live control.
+  final Stream<void>? meetingLineEdits;
   final CloudAccess? cloudAccess;
 
   /// The speech models this device has downloaded, for the voice pane of
@@ -429,6 +434,7 @@ Duration untilNextDay(DateTime now) =>
     const Duration(seconds: 1);
 
 class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
+  StreamSubscription<void>? _meetingLineEdits;
   static const String _pendingImageNoteKey = 'pendingImageNote.v1';
 
   final FocusScopeNode _desktopShortcutFocus = FocusScopeNode(
@@ -776,6 +782,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _layoutWas = _windowLayout;
+    _meetingLineEdits = widget.meetingLineEdits?.listen(
+      (_) => _showSettings(
+        section: SettingsSection.meetings,
+        reveal: 'meeting-edit-line',
+      ),
+    );
     FocusManager.instance.addListener(_syncStatusBar);
     if (_taskController != null) unawaited(_loadTaskFolds());
     _kapyAiWasOn = _kapyAiOn;
@@ -893,6 +905,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   @override
   void dispose() {
     widget.reminderTaps?.removeListener(_openReminderTap);
+    unawaited(_meetingLineEdits?.cancel());
     _tasksScroll.dispose();
     _writingBack?.cancel();
     widget.account?.sync?.leaveNote(_selectedId);

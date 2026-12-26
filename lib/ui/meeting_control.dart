@@ -1,0 +1,939 @@
+import 'dart:async';
+import 'dart:math' as math;
+
+import 'package:flutter/foundation.dart';
+import 'package:hugeicons/hugeicons.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../calendar/calendar_model.dart';
+import '../core/meeting_control_panel.dart';
+import '../core/theme.dart';
+import '../meetings/meeting_control.dart';
+import '../meetings/meeting_prefs.dart';
+import 'app_logo.dart';
+import 'kapy_ai/kapy_ai_parts.dart';
+
+/// The live control's colours: black whatever the theme, like the notch it
+/// grows out of.
+abstract final class _Ink {
+  static const pill = Color(0xFF0B0B0C);
+  static const text = Color(0xFFFAFAFA);
+  static const mute = Color(0xFFA1A1A6);
+  static const button = Color(0xFF2C2C2E);
+  static const buttonText = Color(0xFFE5E5EA);
+  static const red = Color(0xFFE5484D);
+  static const amber = Color(0xFFF2C14E);
+  static const danger = Color(0xFFFF8F92);
+  static const line = Color(0xFF1C1C1E);
+  static const rule = Color(0xFF3A3A3C);
+  static const edge = Color(0x26FFFFFF);
+}
+
+/// Icons only the live control draws.
+abstract final class MeetingIcons {
+  static const message = KapyIconData(0xE2D0, HugeIcons.strokeRoundedMessage01);
+}
+
+TextStyle _style(
+  double size, {
+  double weight = AppWeight.regular,
+  Color color = _Ink.text,
+  bool mono = false,
+  double? line,
+}) => chromeStyle(
+  size: size,
+  line: line,
+  weight: weight,
+  color: color,
+  family: mono ? AppFonts.mono : null,
+  tabular: true,
+);
+
+/// h:mm:ss past an hour, m:ss before.
+String controlTime(Duration time) {
+  final seconds = time.inSeconds % 60;
+  final minutes = time.inMinutes % 60;
+  String two(int n) => n.toString().padLeft(2, '0');
+  return time.inHours > 0
+      ? '${time.inHours}:${two(minutes)}:${two(seconds)}'
+      : '${time.inMinutes}:${two(seconds)}';
+}
+
+/// Who is in [meeting] besides the person: "Arjun and Priya", "Arjun, Priya
+/// and 3 others". Empty with nobody named.
+String meetingPeople(CalendarEvent? meeting) {
+  if (meeting == null) return '';
+  final names = <String>[
+    for (final person in meeting.attendees)
+      if (!person.self)
+        if ((person.name ?? '').trim().split(RegExp(r'\s+')).first
+            case final first when first.isNotEmpty)
+          first,
+  ];
+  return switch (names.length) {
+    0 => '',
+    1 => names[0],
+    2 => '${names[0]} and ${names[1]}',
+    3 => '${names[0]}, ${names[1]} and ${names[2]}',
+    _ => '${names[0]}, ${names[1]} and ${names.length - 2} others',
+  };
+}
+
+/// The live control in its view: the panel's size is whatever this
+/// measures.
+class MeetingControlView extends StatelessWidget {
+  const MeetingControlView({
+    super.key,
+    required this.panel,
+    required this.control,
+    required this.level,
+    required this.writtenOnDevice,
+    required this.onEditLine,
+    required this.onOpenNotes,
+  });
+
+  final MeetingControlPanel panel;
+  final MeetingControl control;
+  final ValueListenable<double> level;
+  final bool Function() writtenOnDevice;
+  final VoidCallback onEditLine;
+  final ValueChanged<CalendarEvent> onOpenNotes;
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: panel,
+    builder: (context, _) {
+      final view = panel.view;
+      if (view == null) return const ViewCollection(views: []);
+      return View(
+        view: view,
+        child: MaterialApp(
+          debugShowCheckedModeBanner: false,
+          theme: KapyTheme.dark(),
+          home: Material(
+            type: MaterialType.transparency,
+            child: Align(
+              alignment: panel.place == MeetingPlace.corner
+                  ? Alignment.topRight
+                  : Alignment.topCenter,
+              child: _Measured(
+                onSize: panel.fit,
+                child: ListenableBuilder(
+                  listenable: control,
+                  builder: (context, _) => MeetingControlFace(
+                    face: control.face,
+                    control: control,
+                    level: level,
+                    screen: panel.screen,
+                    aroundNotch: panel.aroundNotch,
+                    writtenOnDevice: writtenOnDevice(),
+                    onEditLine: onEditLine,
+                    onOpenNotes: onOpenNotes,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    },
+  );
+}
+
+/// Lays [child] out at its own size and says what that is after each
+/// layout that changed it.
+class _Measured extends StatefulWidget {
+  const _Measured({required this.onSize, required this.child});
+
+  final ValueChanged<Size> onSize;
+  final Widget child;
+
+  @override
+  State<_Measured> createState() => _MeasuredState();
+}
+
+class _MeasuredState extends State<_Measured> {
+  final _key = GlobalKey();
+  Size? _last;
+
+  void _report() {
+    final box = _key.currentContext?.findRenderObject() as RenderBox?;
+    if (box == null || !box.hasSize) return;
+    final size = Size(
+      box.size.width.ceilToDouble(),
+      box.size.height.ceilToDouble(),
+    );
+    if (size == _last) return;
+    _last = size;
+    widget.onSize(size);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    WidgetsBinding.instance.addPostFrameCallback((_) => _report());
+    return UnconstrainedBox(
+      alignment: Alignment.topCenter,
+      child: KeyedSubtree(key: _key, child: widget.child),
+    );
+  }
+}
+
+/// What the control shows for [face]: the same in both places, around the
+/// notch when [aroundNotch].
+class MeetingControlFace extends StatelessWidget {
+  const MeetingControlFace({
+    super.key,
+    required this.face,
+    required this.control,
+    required this.level,
+    required this.screen,
+    required this.aroundNotch,
+    required this.writtenOnDevice,
+    required this.onEditLine,
+    required this.onOpenNotes,
+  });
+
+  final ControlFace face;
+  final MeetingControl control;
+  final ValueListenable<double> level;
+  final ControlScreen screen;
+  final bool aroundNotch;
+  final bool writtenOnDevice;
+  final VoidCallback onEditLine;
+  final ValueChanged<CalendarEvent> onOpenNotes;
+
+  static const double width = 520;
+
+  @override
+  Widget build(BuildContext context) => switch (face) {
+    ControlHidden() => const SizedBox.shrink(),
+    ControlLive(open: false, menu: false) && final ControlLive live => _small(
+      live,
+    ),
+    _ => _Panel(
+      aroundNotch: aroundNotch,
+      notchHeight: screen.notchHeight ?? 0,
+      child: _body(context),
+    ),
+  };
+
+  Widget _small(ControlLive live) => Semantics(
+    button: true,
+    label: live.offTheRecord
+        ? 'Off the record, ${controlTime(live.time)}'
+        : 'Recording, ${controlTime(live.time)}',
+    child: GestureDetector(
+      key: const ValueKey('meeting-control-small'),
+      onTap: control.toggleOpen,
+      child: ExcludeSemantics(
+        child: Material(
+          type: MaterialType.transparency,
+          child: aroundNotch
+              ? _NotchWings(live: live, level: level, screen: screen)
+              : _SmallPill(live: live, level: level),
+        ),
+      ),
+    ),
+  );
+
+  Widget _body(BuildContext context) => switch (face) {
+    ControlAsking(:final call, :final meeting) => _asking(call.name, meeting),
+    ControlFirstTime() => _firstTime(),
+    ControlStarted(byItself: true, :final meeting, :final line) => _byItself(
+      meeting,
+      line,
+    ),
+    ControlStarted(:final recorded, :final line) => _started(recorded, line),
+    ControlLive(menu: true) => _menu(),
+    final ControlLive live => _open(live),
+    ControlDeleted() => _deleted(),
+    _ => const SizedBox.shrink(),
+  };
+
+  Widget _asking(String app, CalendarEvent? meeting) {
+    final people = meetingPeople(meeting);
+    final where = writtenOnDevice ? 'written down on $kapyThisDevice' : '';
+    final sub = [people, where].where((part) => part.isNotEmpty).join(' · ');
+    final title = meeting?.title.trim().isNotEmpty ?? false
+        ? meeting!.title.trim()
+        : app.isEmpty
+        ? 'A call'
+        : 'A call in $app';
+    return Row(
+      children: [
+        const AppLogo(size: 36),
+        const SizedBox(width: 12),
+        Expanded(
+          child: _Words(title: title, sub: sub),
+        ),
+        const SizedBox(width: 12),
+        _Button(
+          'Not now',
+          key: const ValueKey('meeting-not-now'),
+          onPressed: control.notNow,
+        ),
+        const SizedBox(width: 8),
+        _Button(
+          'Record',
+          key: const ValueKey('meeting-record'),
+          dot: _Ink.red,
+          primary: true,
+          onPressed: () => unawaited(_quietly(control.record)),
+        ),
+      ],
+    );
+  }
+
+  Widget _firstTime() => Column(
+    mainAxisSize: MainAxisSize.min,
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      const Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          AppLogo(size: 36),
+          SizedBox(width: 12),
+          Expanded(
+            child: _Words(
+              title: 'Before your first recording',
+              sub:
+                  'In many places everyone on a call has to agree to be '
+                  'recorded. Kapy can copy a short line for you to paste in '
+                  'the chat, each time.',
+              wraps: true,
+            ),
+          ),
+        ],
+      ),
+      const SizedBox(height: 14),
+      Row(
+        mainAxisAlignment: MainAxisAlignment.end,
+        children: [
+          _Button(
+            'Record without it',
+            key: const ValueKey('meeting-record-without-line'),
+            onPressed: () => unawaited(_quietly(control.recordWithoutLine)),
+          ),
+          const SizedBox(width: 8),
+          _Button(
+            'Copy the line and record',
+            key: const ValueKey('meeting-copy-and-record'),
+            icon: KapyIcons.copyRounded,
+            primary: true,
+            onPressed: () => unawaited(_quietly(control.copyLineAndRecord)),
+          ),
+        ],
+      ),
+    ],
+  );
+
+  Widget _byItself(CalendarEvent? meeting, String? line) {
+    final title = meeting?.title.trim().isNotEmpty ?? false
+        ? 'Recording ${meeting!.title.trim()}'
+        : 'Recording';
+    final sub = line == null
+        ? 'Started by itself: this meeting is set to record'
+        : 'Started by itself: this meeting is set to record. Line copied';
+    return Row(
+      children: [
+        const _Dot(_Ink.red, 10),
+        const SizedBox(width: 12),
+        Expanded(
+          child: _Words(title: title, sub: sub),
+        ),
+        const SizedBox(width: 12),
+        _Button(
+          'Don’t record',
+          key: const ValueKey('meeting-dont-record'),
+          onPressed: () => unawaited(control.dontRecord()),
+        ),
+      ],
+    );
+  }
+
+  Widget _started(Duration recorded, String? line) => Column(
+    mainAxisSize: MainAxisSize.min,
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      Row(
+        children: [
+          const _Dot(_Ink.red, 9),
+          const SizedBox(width: 10),
+          Text('Recording', style: _style(15, weight: AppWeight.semibold)),
+          const SizedBox(width: 10),
+          Text(
+            controlTime(recorded),
+            style: _style(14, color: _Ink.mute, mono: true),
+          ),
+          const Spacer(),
+          if (line != null)
+            Text('Line copied', style: _style(12.5, color: _Ink.mute)),
+        ],
+      ),
+      if (line != null) ...[
+        const SizedBox(height: 14),
+        Container(
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: _Ink.line,
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const KapyIcon(MeetingIcons.message, size: 16, color: _Ink.mute),
+              const SizedBox(width: 10),
+              Expanded(child: Text(line, style: _style(13, line: 19))),
+            ],
+          ),
+        ),
+        const SizedBox(height: 14),
+        Row(
+          children: [
+            Text(
+              'Paste it in the call’s chat',
+              style: _style(12.5, color: _Ink.mute),
+            ),
+            const Spacer(),
+            _Button(
+              'Edit the line',
+              key: const ValueKey('meeting-edit-line'),
+              onPressed: onEditLine,
+            ),
+          ],
+        ),
+      ],
+    ],
+  );
+
+  Widget _open(ControlLive live) {
+    final off = live.offTheRecord;
+    final meeting = live.meeting;
+    final note = live.roomOnly
+        ? 'Only your microphone is being recorded'
+        : live.callSilent
+        ? 'Not hearing the call yet'
+        : null;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            if (off)
+              const KapyIcon(
+                KapyIcons.pauseRounded,
+                size: 16,
+                color: _Ink.amber,
+              )
+            else
+              const _Dot(_Ink.red, 9),
+            const SizedBox(width: 10),
+            Text(
+              off ? 'Off the record' : 'Recording',
+              style: _style(
+                15,
+                weight: AppWeight.semibold,
+                color: off ? _Ink.amber : _Ink.text,
+              ),
+            ),
+            const SizedBox(width: 10),
+            Text(
+              controlTime(live.time),
+              style: _style(14, color: _Ink.mute, mono: true),
+            ),
+            const Spacer(),
+            if (live.lineCopied)
+              Text('Line copied', style: _style(12.5, color: _Ink.mute))
+            else if (off)
+              Text('Nothing is recorded', style: _style(12.5, color: _Ink.mute))
+            else
+              _Level(
+                level: level,
+                scale: 1,
+                bars: const [4, 9, 6, 13, 8, 11, 5, 9, 4],
+              ),
+          ],
+        ),
+        if (note != null) ...[
+          const SizedBox(height: 6),
+          Text(note, style: _style(12.5, color: _Ink.mute)),
+        ],
+        const SizedBox(height: 14),
+        Row(
+          children: [
+            if (off)
+              _Button(
+                'Resume',
+                key: const ValueKey('meeting-resume'),
+                icon: KapyIcons.playRounded,
+                primary: true,
+                onPressed: () => unawaited(control.resume()),
+              )
+            else
+              _Button(
+                'Off the record',
+                key: const ValueKey('meeting-off-the-record'),
+                icon: KapyIcons.pauseRounded,
+                onPressed: () => unawaited(control.offTheRecord()),
+              ),
+            if (meeting != null) ...[
+              const SizedBox(width: 8),
+              _Button(
+                'Your notes',
+                key: const ValueKey('meeting-your-notes'),
+                icon: KapyIcons.editNoteRounded,
+                onPressed: () => onOpenNotes(meeting),
+              ),
+            ],
+            const SizedBox(width: 8),
+            _Button(
+              '',
+              key: const ValueKey('meeting-more'),
+              icon: KapyIcons.moreHorizontalRounded,
+              semantics: 'More',
+              onPressed: control.toggleMenu,
+            ),
+            const Spacer(),
+            _Button(
+              'Stop',
+              key: const ValueKey('meeting-stop'),
+              icon: KapyIcons.stopRounded,
+              onPressed: () => unawaited(control.stop()),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _menu() => Column(
+    mainAxisSize: MainAxisSize.min,
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      _MenuItem(
+        key: const ValueKey('meeting-split'),
+        icon: KapyIcons.cutRounded,
+        title: 'Split here',
+        sub: 'Start a new note, keep recording',
+        onTap: () => unawaited(_quietly(control.split)),
+      ),
+      _MenuItem(
+        key: const ValueKey('meeting-copy-line'),
+        icon: KapyIcons.copyRounded,
+        title: 'Copy a line for the chat',
+        sub: 'Tell the others you’re recording',
+        onTap: () => unawaited(control.copyLine()),
+      ),
+      _MenuItem(
+        key: const ValueKey('meeting-stop-and-delete'),
+        icon: KapyIcons.deleteOutlined,
+        title: 'Stop and delete',
+        sub: 'Deletes the recording and its notes',
+        danger: true,
+        onTap: () => unawaited(control.stopAndDelete()),
+      ),
+    ],
+  );
+
+  Widget _deleted() => Row(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Container(
+        width: 36,
+        height: 36,
+        decoration: const BoxDecoration(
+          color: _Ink.button,
+          shape: BoxShape.circle,
+        ),
+        alignment: Alignment.center,
+        child: const KapyIcon(
+          KapyIcons.deleteOutlined,
+          size: 18,
+          color: _Ink.danger,
+        ),
+      ),
+      const SizedBox(width: 12),
+      const Expanded(
+        child: _Words(
+          title: 'Deleted',
+          sub: 'Nothing from this call is kept: no sound, no words, no notes.',
+          wraps: true,
+        ),
+      ),
+    ],
+  );
+
+  /// Runs [action], leaving a recorder that can't start to say so through
+  /// its state rather than an error nobody sees.
+  static Future<void> _quietly(Future<void> Function() action) async {
+    try {
+      await action();
+    } catch (_) {}
+  }
+}
+
+class _Panel extends StatelessWidget {
+  const _Panel({
+    required this.aroundNotch,
+    required this.notchHeight,
+    required this.child,
+  });
+
+  final bool aroundNotch;
+  final double notchHeight;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    width: MeetingControlFace.width,
+    padding: EdgeInsets.fromLTRB(
+      20,
+      aroundNotch ? notchHeight + 4 : 18,
+      20,
+      20,
+    ),
+    decoration: BoxDecoration(
+      color: _Ink.pill,
+      borderRadius: aroundNotch
+          ? const BorderRadius.vertical(bottom: Radius.circular(26))
+          : BorderRadius.circular(24),
+      border: aroundNotch ? null : Border.all(color: _Ink.edge, width: 0.5),
+    ),
+    child: Material(type: MaterialType.transparency, child: child),
+  );
+}
+
+/// Recording around the notch: the dot and the time to its left, the level
+/// or the time off the record to its right.
+class _NotchWings extends StatelessWidget {
+  const _NotchWings({
+    required this.live,
+    required this.level,
+    required this.screen,
+  });
+
+  final ControlLive live;
+  final ValueListenable<double> level;
+  final ControlScreen screen;
+
+  @override
+  Widget build(BuildContext context) {
+    final off = live.offTheRecord;
+    final wing = off ? 124.0 : 76.0;
+    final height = screen.notchHeight ?? 37;
+    return Container(
+      height: height,
+      decoration: const BoxDecoration(
+        color: _Ink.pill,
+        borderRadius: BorderRadius.vertical(bottom: Radius.circular(14)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: wing,
+            padding: const EdgeInsets.only(left: 14),
+            alignment: Alignment.centerLeft,
+            child: _SmallLead(off: off, time: live.time),
+          ),
+          SizedBox(width: screen.notchWidth ?? 186),
+          Container(
+            width: wing,
+            padding: const EdgeInsets.only(right: 14),
+            alignment: Alignment.centerRight,
+            child: _SmallTrail(off: off, time: live.time, level: level),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Recording as a small pill, at the top edge of a screen without a notch
+/// or in the corner.
+class _SmallPill extends StatelessWidget {
+  const _SmallPill({required this.live, required this.level});
+
+  final ControlLive live;
+  final ValueListenable<double> level;
+
+  @override
+  Widget build(BuildContext context) {
+    final off = live.offTheRecord;
+    return Container(
+      height: 30,
+      padding: const EdgeInsets.only(left: 12, right: 14),
+      decoration: BoxDecoration(
+        color: _Ink.pill,
+        borderRadius: BorderRadius.circular(15),
+        border: Border.all(color: _Ink.edge, width: 0.5),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _SmallLead(off: off, time: live.time),
+          const SizedBox(width: 14),
+          Container(width: 1, height: 14, color: _Ink.rule),
+          const SizedBox(width: 14),
+          _SmallTrail(off: off, time: live.time, level: level),
+        ],
+      ),
+    );
+  }
+}
+
+class _SmallLead extends StatelessWidget {
+  const _SmallLead({required this.off, required this.time});
+
+  final bool off;
+  final Duration time;
+
+  @override
+  Widget build(BuildContext context) => off
+      ? Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const KapyIcon(KapyIcons.pauseRounded, size: 14, color: _Ink.amber),
+            const SizedBox(width: 6),
+            Text(
+              'Off the record',
+              style: _style(12.5, weight: AppWeight.medium, color: _Ink.amber),
+            ),
+          ],
+        )
+      : Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const _Dot(_Ink.red, 8),
+            const SizedBox(width: 7),
+            Text(controlTime(time), style: _style(12.5, mono: true)),
+          ],
+        );
+}
+
+class _SmallTrail extends StatelessWidget {
+  const _SmallTrail({
+    required this.off,
+    required this.time,
+    required this.level,
+  });
+
+  final bool off;
+  final Duration time;
+  final ValueListenable<double> level;
+
+  @override
+  Widget build(BuildContext context) => off
+      ? Text(
+          controlTime(time),
+          style: _style(12.5, color: _Ink.amber, mono: true),
+        )
+      : _Level(level: level, scale: 1, bars: const [5, 11, 7, 13, 4]);
+}
+
+/// Bars that move with how loud the meeting is, never flat while it records.
+class _Level extends StatelessWidget {
+  const _Level({required this.level, required this.scale, required this.bars});
+
+  final ValueListenable<double> level;
+  final double scale;
+  final List<double> bars;
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder<double>(
+    valueListenable: level,
+    builder: (context, loud, _) => SizedBox(
+      height: 14 * scale,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (var i = 0; i < bars.length; i++) ...[
+            if (i > 0) SizedBox(width: 2.5 * scale),
+            AnimatedContainer(
+              duration: const Duration(milliseconds: 110),
+              width: 2.5 * scale,
+              height: math.max(3, bars[i] * (0.25 + 0.75 * loud)) * scale,
+              decoration: BoxDecoration(
+                color: _Ink.text,
+                borderRadius: BorderRadius.circular(2 * scale),
+              ),
+            ),
+          ],
+        ],
+      ),
+    ),
+  );
+}
+
+class _Dot extends StatelessWidget {
+  const _Dot(this.color, this.size);
+
+  final Color color;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    width: size,
+    height: size,
+    decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+  );
+}
+
+class _Words extends StatelessWidget {
+  const _Words({required this.title, required this.sub, this.wraps = false});
+
+  final String title;
+  final String sub;
+  final bool wraps;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      Text(
+        title,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: _style(15, weight: AppWeight.semibold),
+      ),
+      if (sub.isNotEmpty) ...[
+        SizedBox(height: wraps ? 4 : 2),
+        Text(
+          sub,
+          maxLines: wraps ? 4 : 1,
+          overflow: TextOverflow.ellipsis,
+          style: _style(
+            wraps ? 13 : 12.5,
+            color: _Ink.mute,
+            line: wraps ? 19 : null,
+          ),
+        ),
+      ],
+    ],
+  );
+}
+
+class _Button extends StatelessWidget {
+  const _Button(
+    this.label, {
+    super.key,
+    required this.onPressed,
+    this.icon,
+    this.dot,
+    this.primary = false,
+    this.semantics,
+  });
+
+  final String label;
+  final VoidCallback onPressed;
+  final KapyIconData? icon;
+  final Color? dot;
+  final bool primary;
+  final String? semantics;
+
+  @override
+  Widget build(BuildContext context) {
+    final ink = primary ? const Color(0xFF171717) : _Ink.buttonText;
+    final icon = this.icon;
+    final dot = this.dot;
+    return Semantics(
+      button: true,
+      label: semantics ?? label,
+      child: ExcludeSemantics(
+        child: Material(
+          color: primary ? _Ink.text : _Ink.button,
+          shape: const StadiumBorder(),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: onPressed,
+            child: Container(
+              height: 32,
+              padding: EdgeInsets.only(
+                left: icon != null || dot != null ? 10 : 14,
+                right: label.isEmpty ? 10 : 14,
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (dot != null) ...[
+                    _Dot(dot, 8),
+                    if (label.isNotEmpty) const SizedBox(width: 7),
+                  ],
+                  if (icon != null) ...[
+                    KapyIcon(icon, size: 16, color: ink),
+                    if (label.isNotEmpty) const SizedBox(width: 7),
+                  ],
+                  if (label.isNotEmpty)
+                    Text(
+                      label,
+                      style: _style(13, weight: AppWeight.medium, color: ink),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _MenuItem extends StatelessWidget {
+  const _MenuItem({
+    super.key,
+    required this.icon,
+    required this.title,
+    required this.sub,
+    required this.onTap,
+    this.danger = false,
+  });
+
+  final KapyIconData icon;
+  final String title;
+  final String sub;
+  final VoidCallback onTap;
+  final bool danger;
+
+  @override
+  Widget build(BuildContext context) {
+    final ink = danger ? _Ink.danger : _Ink.text;
+    return Semantics(
+      button: true,
+      label: title,
+      child: ExcludeSemantics(
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(10),
+          child: Container(
+            height: 44,
+            padding: const EdgeInsets.only(left: 6),
+            child: Row(
+              children: [
+                KapyIcon(
+                  icon,
+                  size: 17,
+                  color: danger ? _Ink.danger : _Ink.buttonText,
+                ),
+                const SizedBox(width: 12),
+                Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: _style(13.5, weight: AppWeight.medium, color: ink),
+                    ),
+                    const SizedBox(height: 1),
+                    Text(sub, style: _style(12, color: _Ink.mute)),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

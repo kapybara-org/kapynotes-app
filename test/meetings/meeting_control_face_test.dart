@@ -1,0 +1,313 @@
+import 'package:clock/clock.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:kapy_notes/calendar/calendar_model.dart';
+import 'package:kapy_notes/core/meeting_control_panel.dart';
+import 'package:kapy_notes/meetings/meeting_audio.dart';
+import 'package:kapy_notes/meetings/meeting_control.dart';
+import 'package:kapy_notes/meetings/meeting_prefs.dart';
+import 'package:kapy_notes/meetings/meeting_recorder.dart';
+import 'package:kapy_notes/ui/meeting_control.dart';
+
+import '../calendar/calendar_fakes.dart';
+import '../test_fonts.dart';
+import 'fake_meeting_audio.dart';
+
+const _zoom = CallApp(pid: 501, bundleId: 'us.zoom.xos', name: 'zoom.us');
+
+CalendarEvent _meeting(String title, List<String> people) => CalendarEvent(
+  kind: CalendarKind.google,
+  accountId: 'a',
+  calendarId: 'c',
+  eventId: title,
+  title: title,
+  start: DateTime(2026, 12, 26, 10),
+  end: DateTime(2026, 12, 26, 10, 30),
+  attendees: [
+    const CalendarPerson(name: 'Sanjay Rao', self: true),
+    for (final name in people) CalendarPerson(name: name),
+  ],
+);
+
+Recording _recording({bool byItself = false}) => Recording(
+  call: _zoom,
+  startedAt: clock.now(),
+  hearing: MeetingHearing.callAndRoom,
+  byItself: byItself,
+);
+
+void main() {
+  setUpAll(loadTestFonts);
+
+  late MeetingPrefs prefs;
+  late MeetingRecorder recorder;
+  late MeetingControl control;
+  late List<String> copied;
+  late List<CalendarEvent> opened;
+  late int edits;
+  CalendarEvent? meetingNow;
+
+  setUp(() {
+    prefs = MeetingPrefs(MemoryLocalStore());
+    recorder = MeetingRecorder(
+      audio: FakeMeetingAudio(),
+      folders: () => throw StateError('never records here'),
+    );
+    copied = [];
+    opened = [];
+    edits = 0;
+    meetingNow = null;
+    control = MeetingControl(
+      recorder: recorder,
+      prefs: prefs,
+      copy: (text) async => copied.add(text),
+      meetingNow: () async => meetingNow,
+    );
+  });
+
+  tearDown(() {
+    control.dispose();
+    recorder.dispose();
+  });
+
+  Future<void> pump(
+    WidgetTester tester, {
+    ControlScreen screen = const ControlScreen(),
+    bool aroundNotch = false,
+  }) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          backgroundColor: Colors.grey,
+          body: Align(
+            alignment: Alignment.topCenter,
+            child: ListenableBuilder(
+              listenable: control,
+              builder: (context, _) => MeetingControlFace(
+                face: control.face,
+                control: control,
+                level: recorder.level,
+                screen: screen,
+                aroundNotch: aroundNotch,
+                writtenOnDevice: true,
+                onEditLine: () => edits++,
+                onOpenNotes: opened.add,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+  }
+
+  Future<void> end(WidgetTester tester) async {
+    recorder.value = const Ended(EndReason.stopped, null);
+    await tester.pump(MeetingControl.copiedFor);
+  }
+
+  testWidgets('nothing is drawn with nothing to show', (tester) async {
+    await pump(tester);
+    expect(find.byType(Text), findsNothing);
+  });
+
+  testWidgets('the question names the meeting and who is in it', (
+    tester,
+  ) async {
+    meetingNow = _meeting('Design review', ['Arjun Mehta', 'Priya', 'Li']);
+    recorder.value = const Asked(_zoom);
+    await pump(tester);
+    expect(find.text('Design review'), findsOneWidget);
+    expect(
+      find.textContaining('Arjun, Priya and Li · written down on this'),
+      findsOneWidget,
+    );
+    expect(find.text('Not now'), findsOneWidget);
+    expect(find.text('Record'), findsOneWidget);
+  });
+
+  testWidgets('without a meeting it names the app', (tester) async {
+    recorder.value = const Asked(_zoom);
+    await pump(tester);
+    expect(find.text('A call in zoom.us'), findsOneWidget);
+  });
+
+  testWidgets('a long title fits', (tester) async {
+    meetingNow = _meeting('Quarterly planning ' * 8, [
+      for (var i = 0; i < 12; i++) 'Person$i',
+    ]);
+    recorder.value = const Asked(_zoom);
+    await pump(tester);
+    expect(tester.takeException(), isNull);
+    expect(
+      find.textContaining('Person0, Person1 and 10 others'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('Not now goes away', (tester) async {
+    recorder.value = const Asked(_zoom);
+    await pump(tester);
+    await tester.tap(find.byKey(const ValueKey('meeting-not-now')));
+    await tester.pump();
+    expect(recorder.value, isA<NotRecording>());
+    expect(find.byType(Text), findsNothing);
+  });
+
+  testWidgets('the first Record shows the sheet about telling the others', (
+    tester,
+  ) async {
+    recorder.value = const Asked(_zoom);
+    await pump(tester);
+    await tester.tap(find.byKey(const ValueKey('meeting-record')));
+    await tester.pump();
+    expect(find.text('Before your first recording'), findsOneWidget);
+    expect(
+      find.textContaining('everyone on a call has to agree'),
+      findsOneWidget,
+    );
+    expect(find.text('Record without it'), findsOneWidget);
+    expect(find.text('Copy the line and record'), findsOneWidget);
+    expect(recorder.value, isA<Asked>());
+  });
+
+  testWidgets('a started recording shows the line to paste', (tester) async {
+    recorder.value = _recording();
+    await pump(tester);
+    expect(find.text('Recording'), findsOneWidget);
+    expect(find.text('Line copied'), findsOneWidget);
+    expect(find.text(prefs.chatLine), findsOneWidget);
+    expect(find.text('Paste it in the call’s chat'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('meeting-edit-line')));
+    expect(edits, 1);
+    await tester.pump(MeetingControl.startedFor);
+    await end(tester);
+  });
+
+  testWidgets('one that started by itself offers Don’t record', (tester) async {
+    meetingNow = _meeting('Standup', []);
+    recorder.value = _recording(byItself: true);
+    await pump(tester);
+    expect(find.text('Recording Standup'), findsOneWidget);
+    expect(
+      find.text(
+        'Started by itself: this meeting is set to record. Line copied',
+      ),
+      findsOneWidget,
+    );
+    expect(find.byKey(const ValueKey('meeting-dont-record')), findsOneWidget);
+    await tester.pump(MeetingControl.startedFor);
+    await end(tester);
+  });
+
+  testWidgets('small, it shows the time and opens on a click', (tester) async {
+    recorder.value = _recording();
+    await pump(tester);
+    await tester.pump(MeetingControl.startedFor);
+    expect(find.text('0:08'), findsOneWidget);
+    expect(find.bySemanticsLabel('Recording, 0:08'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('meeting-control-small')));
+    await tester.pump();
+    expect(find.text('Off the record'), findsOneWidget);
+    expect(find.text('Stop'), findsOneWidget);
+    expect(find.text('Your notes'), findsNothing);
+
+    await tester.tap(find.byKey(const ValueKey('meeting-more')));
+    await tester.pump();
+    expect(find.text('Split here'), findsOneWidget);
+    expect(find.text('Copy a line for the chat'), findsOneWidget);
+    expect(find.text('Stop and delete'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('meeting-copy-line')));
+    await tester.pump();
+    expect(copied, [prefs.chatLine, prefs.chatLine]);
+    expect(find.text('Line copied'), findsOneWidget);
+    await tester.pump(MeetingControl.copiedFor);
+    expect(find.text('Line copied'), findsNothing);
+    await end(tester);
+  });
+
+  testWidgets('around a notch it leaves the notch empty', (tester) async {
+    const screen = ControlScreen(notchWidth: 186, notchHeight: 37);
+    recorder.value = _recording();
+    await pump(tester, screen: screen, aroundNotch: true);
+    await tester.pump(MeetingControl.startedFor);
+    final small = tester.getSize(
+      find.byKey(const ValueKey('meeting-control-small')),
+    );
+    expect(small, const Size(76 + 186 + 76, 37));
+
+    recorder.value = (recorder.value as Recording).offTheRecord;
+    await tester.pump();
+    expect(
+      tester.getSize(find.byKey(const ValueKey('meeting-control-small'))),
+      const Size(124 + 186 + 124, 37),
+    );
+    expect(find.text('Off the record'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await end(tester);
+  });
+
+  testWidgets('off the record, open, it offers Resume and says so', (
+    tester,
+  ) async {
+    meetingNow = _meeting('Standup', []);
+    recorder.value = _recording();
+    await pump(tester);
+    await tester.pump(MeetingControl.startedFor);
+    recorder.value = (recorder.value as Recording).offTheRecord;
+    control.toggleOpen();
+    await tester.pump();
+    expect(find.text('Nothing is recorded'), findsOneWidget);
+    expect(find.byKey(const ValueKey('meeting-resume')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('meeting-your-notes')));
+    expect(opened.single.title, 'Standup');
+    await end(tester);
+  });
+
+  testWidgets('only the room heard says so', (tester) async {
+    recorder.value = Recording(
+      call: _zoom,
+      startedAt: clock.now(),
+      hearing: MeetingHearing.roomOnly,
+      roomOnly: RoomOnlyReason.olderSystem,
+    );
+    await pump(tester);
+    await tester.pump(MeetingControl.startedFor);
+    control.toggleOpen();
+    await tester.pump();
+    expect(find.text('Only your microphone is being recorded'), findsOneWidget);
+    await end(tester);
+  });
+
+  testWidgets('Deleted says nothing is kept', (tester) async {
+    recorder.value = _recording();
+    recorder.value = const Ended(EndReason.deleted, null);
+    await pump(tester);
+    expect(find.text('Deleted'), findsOneWidget);
+    expect(
+      find.text(
+        'Nothing from this call is kept: no sound, no words, no notes.',
+      ),
+      findsOneWidget,
+    );
+    await tester.pump(MeetingControl.deletedFor);
+    expect(find.byType(Text), findsNothing);
+  });
+
+  test('times read the way clocks do', () {
+    expect(controlTime(const Duration(seconds: 5)), '0:05');
+    expect(controlTime(const Duration(minutes: 12, seconds: 30)), '12:30');
+    expect(
+      controlTime(const Duration(hours: 1, minutes: 2, seconds: 3)),
+      '1:02:03',
+    );
+  });
+
+  test('people are named by first name, the person left out', () {
+    expect(meetingPeople(null), '');
+    expect(meetingPeople(_meeting('x', [])), '');
+    expect(meetingPeople(_meeting('x', ['Arjun Mehta'])), 'Arjun');
+    expect(meetingPeople(_meeting('x', ['Arjun', '  '])), 'Arjun');
+    expect(meetingPeople(_meeting('x', ['Arjun', 'Priya'])), 'Arjun and Priya');
+  });
+}

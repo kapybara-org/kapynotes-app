@@ -254,6 +254,18 @@ class MeetingControl extends ChangeNotifier {
     _rebuild();
   }
 
+  /// The control couldn't be put on screen, and nothing goes on unseen: a
+  /// question is let be, and a recording that started by itself is thrown
+  /// away.
+  Future<void> unseen() async {
+    final state = recorder.value;
+    if (state is Asked) {
+      notNow();
+    } else if (state is InProgress && state.byItself) {
+      await recorder.stopAndDelete();
+    }
+  }
+
   /// The pointer came over the control, or left it.
   void hover(bool over) {
     if (_hovered == over) return;

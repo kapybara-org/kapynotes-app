@@ -491,6 +491,28 @@ void main() {
       },
     );
 
+    test('unseen, a question is let be', () async {
+      await asked();
+      await control.unseen();
+      expect(recorder.value, isA<NotRecording>());
+      expect(audio.calledLog, isNot(contains('start')));
+    });
+
+    test('unseen, a recording that started by itself is thrown away', () async {
+      await recorder.record(call: _zoom, byItself: true);
+      audio.play(const Duration(seconds: 2));
+      await control.unseen();
+      expect((recorder.value as Ended).reason, EndReason.deleted);
+      expect(root.listSync(), isEmpty);
+    });
+
+    test('unseen, a recording the person started goes on', () async {
+      await recorder.record(call: _zoom);
+      await control.unseen();
+      expect(recorder.value, isA<Recording>());
+      await control.stop();
+    });
+
     test('split with nothing recording does nothing', () async {
       await recorder.split();
       expect(recorder.value, isA<NotRecording>());

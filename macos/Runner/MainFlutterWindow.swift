@@ -27,6 +27,7 @@ class MainFlutterWindow: NSWindow {
   private var screenCaptureChannel: FlutterMethodChannel?
   private var meetingAudioChannel: FlutterMethodChannel?
   private var menuBarPanel: MenuBarPanel?
+  private var meetingControlPanel: MeetingControlPanel?
   private var menuBarIcon: MenuBarIcon?
   private var reminderClock: ReminderClock?
   private var windowButtons: WindowButtons?
@@ -145,6 +146,7 @@ class MainFlutterWindow: NSWindow {
     visualEffectView.onLayout = { [weak self] in self?.windowButtons?.place() }
 
     menuBarPanel = MenuBarPanel(engine: flutterViewController.engine)
+    meetingControlPanel = MeetingControlPanel(engine: flutterViewController.engine)
     menuBarIcon = MenuBarIcon(messenger: flutterViewController.engine.binaryMessenger)
     reminderClock = ReminderClock(messenger: flutterViewController.engine.binaryMessenger)
 

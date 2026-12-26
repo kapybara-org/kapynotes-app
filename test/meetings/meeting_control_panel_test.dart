@@ -1,0 +1,150 @@
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:kapy_notes/core/meeting_control_panel.dart';
+import 'package:kapy_notes/meetings/meeting_audio.dart';
+import 'package:kapy_notes/meetings/meeting_control.dart';
+import 'package:kapy_notes/meetings/meeting_prefs.dart';
+import 'package:kapy_notes/meetings/meeting_recorder.dart';
+
+import '../calendar/calendar_fakes.dart';
+import 'fake_meeting_audio.dart';
+
+const _zoom = CallApp(pid: 501, bundleId: 'us.zoom.xos', name: 'zoom.us');
+const _channel = MethodChannel('kapynotes/meeting_control');
+
+void main() {
+  late MeetingPrefs prefs;
+  late MeetingRecorder recorder;
+  late MeetingControl control;
+  late MeetingControlPanel panel;
+  late List<MethodCall> calls;
+  late Map<String, Object? Function(MethodCall)> answers;
+
+  void native(WidgetTester tester) {
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(_channel, (
+      call,
+    ) async {
+      calls.add(call);
+      return answers[call.method]?.call(call);
+    });
+    addTearDown(
+      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        _channel,
+        null,
+      ),
+    );
+  }
+
+  void make() {
+    prefs = MeetingPrefs(MemoryLocalStore());
+    recorder = MeetingRecorder(
+      audio: FakeMeetingAudio(),
+      folders: () => throw StateError('never records here'),
+    );
+    control = MeetingControl(
+      recorder: recorder,
+      prefs: prefs,
+      copy: (_) async {},
+    );
+    panel = MeetingControlPanel(control: control, prefs: prefs);
+    addTearDown(() {
+      panel.dispose();
+      control.dispose();
+      recorder.dispose();
+    });
+  }
+
+  setUp(() {
+    calls = [];
+    answers = {};
+  });
+
+  List<String> methods() => [for (final call in calls) call.method];
+
+  testWidgets('it can be shown only where the Mac says so', (tester) async {
+    native(tester);
+    answers['isSupported'] = (_) => true;
+    expect(await MeetingControlPanel.supported(), isTrue);
+    answers['isSupported'] = (_) => false;
+    expect(await MeetingControlPanel.supported(), isFalse);
+    answers['isSupported'] = (_) => throw PlatformException(code: 'gone');
+    expect(await MeetingControlPanel.supported(), isFalse);
+  });
+
+  testWidgets('an engine that can’t hold it lets the question be', (
+    tester,
+  ) async {
+    native(tester);
+    answers['isSupported'] = (_) => false;
+    make();
+    recorder.value = const Asked(_zoom);
+    await tester.pump();
+    expect(methods(), ['isSupported']);
+    expect(recorder.value, isA<NotRecording>());
+  });
+
+  testWidgets('a showing the Mac refuses lets the question be', (tester) async {
+    native(tester);
+    answers['isSupported'] = (_) => true;
+    answers['screen'] = (_) => {'notchWidth': 186.0, 'notchHeight': 37.0};
+    make();
+    recorder.value = const Asked(_zoom);
+    await tester.pump();
+    expect(methods(), ['isSupported', 'screen', 'show']);
+    expect(calls.last.arguments, {
+      'width': 360.0,
+      'height': 40.0,
+      'place': 'topEdge',
+    });
+    expect(panel.screen.hasNotch, isTrue);
+    expect(panel.aroundNotch, isTrue);
+    expect(recorder.value, isA<NotRecording>());
+  });
+
+  testWidgets('a view that never arrives is given up and hidden', (
+    tester,
+  ) async {
+    native(tester);
+    answers['isSupported'] = (_) => true;
+    answers['show'] = (_) => 99;
+    make();
+    recorder.value = const Asked(_zoom);
+    await tester.pump();
+    expect(recorder.value, isA<Asked>());
+    await tester.pump(MeetingControlPanel.showTimeout);
+    expect(methods().last, 'hide');
+    expect(methods(), isNot(contains('reveal')));
+    expect(recorder.value, isA<NotRecording>());
+    expect(panel.isShown, isFalse);
+  });
+
+  testWidgets('the corner is asked for when chosen', (tester) async {
+    native(tester);
+    answers['isSupported'] = (_) => true;
+    make();
+    prefs.place = MeetingPlace.corner;
+    recorder.value = const Asked(_zoom);
+    await tester.pump();
+    expect((calls.last.arguments as Map)['place'], 'corner');
+    expect(panel.aroundNotch, isFalse);
+  });
+
+  testWidgets('the Mac says when the pointer is over it', (tester) async {
+    native(tester);
+    make();
+    recorder.value = Recording(
+      call: _zoom,
+      startedAt: DateTime.now(),
+      hearing: MeetingHearing.callAndRoom,
+    );
+    await tester.pump(MeetingControl.startedFor);
+    await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+      _channel.name,
+      _channel.codec.encodeMethodCall(const MethodCall('hover', true)),
+      (_) {},
+    );
+    expect((control.face as ControlLive).open, isTrue);
+    recorder.value = const Ended(EndReason.stopped, null);
+    await tester.pump();
+  });
+}
