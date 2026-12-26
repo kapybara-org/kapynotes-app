@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'dart:convert';
+import 'dart:io' show SocketException;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -215,6 +217,22 @@ void main() {
       api.failure = const PlanTermsRefused(503);
       await terms.refreshForTalkPrices();
       expect(terms.lastAskOffline, isFalse);
+    });
+
+    test('no answer in time, or no socket, is offline too', () async {
+      final api = FakePlanTermsApi()
+        ..failure = TimeoutException('no answer', const Duration(seconds: 15));
+      final terms = termsFor(api);
+      await terms.refreshForTalkPrices();
+      expect(terms.lastAskOffline, isTrue);
+
+      api.failure = const FormatException('plans: not an object');
+      await terms.refreshForTalkPrices();
+      expect(terms.lastAskOffline, isFalse);
+
+      api.failure = const SocketException('Network is unreachable');
+      await terms.refreshForTalkPrices();
+      expect(terms.lastAskOffline, isTrue);
     });
 
     test('a non-200 from /plans is refused, not offline', () async {
@@ -542,6 +560,81 @@ void main() {
         final outcome = await billing.buy(Sku.storage5gb);
         expect(outcome, isA<PurchaseFailed>());
         expect(api.checkoutCalls, 0);
+      });
+
+      test('a checkout waiting for one account is dropped when another '
+          'signs in: its bought time is not the purchase', () async {
+        await signIn();
+        await billing.buy(Sku.talk300);
+
+        api.answer = () => proWithTalk(bought: const Duration(hours: 5));
+        session.signIn('user-2');
+        await settle();
+        await billing.refreshIfStale();
+
+        expect(billing.entitlements!.talkCreditSeconds, 5 * 3600);
+        expect(billing.lastTalkMinutes, isNull);
+        final asked = api.calls;
+        await billing.refreshIfStale();
+        expect(api.calls, asked, reason: 'nothing waits for user-2');
+      });
+
+      test('signing out drops a waiting checkout: signed in again, '
+          'nothing waits', () async {
+        await signIn();
+        await billing.buy(Sku.talk300);
+
+        session.userId = null;
+        session.notifyListeners();
+        await settle();
+        await signIn();
+        final asked = api.calls;
+        await billing.refreshIfStale();
+        expect(
+          api.calls,
+          asked,
+          reason: 'the answer is fresh, and nothing waits',
+        );
+        expect(billing.lastTalkMinutes, isNull);
+      });
+
+      test('a checkout opened before the account answered waits for new '
+          'time, not the time already there', () async {
+        api.answer = () => proWithTalk(bought: const Duration(hours: 2));
+        api.adoptFailure = Exception('offline');
+        api.entitlementsFailure = Exception('offline');
+        await signIn();
+        expect(billing.entitlements, isNull);
+
+        api.adoptFailure = null;
+        api.entitlementsFailure = null;
+        await billing.buy(Sku.talk300);
+        await billing.refreshIfStale();
+        expect(billing.entitlements!.talkCreditSeconds, 2 * 3600);
+        expect(billing.lastTalkMinutes, isNull);
+
+        api.answer = () => proWithTalk(bought: const Duration(hours: 7));
+        await billing.refreshIfStale();
+        expect(billing.lastTalkMinutes, 300);
+      });
+
+      test('another account signing in while the time before is asked for '
+          'opens no checkout', () async {
+        api.adoptFailure = Exception('offline');
+        api.entitlementsFailure = Exception('offline');
+        await signIn();
+        api.adoptFailure = null;
+        api.entitlementsFailure = null;
+        api.answer = () {
+          if (session.userId == 'user-1') session.signIn('user-2');
+          return proWithTalk();
+        };
+
+        final outcome = await billing.buy(Sku.talk300);
+
+        expect(outcome, isA<PurchaseFailed>());
+        expect(api.checkoutCalls, 0);
+        expect(opened, isEmpty);
       });
 
       test('signed out, a computer asks for an account first', () async {

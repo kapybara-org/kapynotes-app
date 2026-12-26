@@ -204,7 +204,9 @@ class _TalkTimeRulerState extends State<TalkTimeRuler>
           hourTick: palette.textTertiary,
           halfTick: palette.textTertiary.withValues(alpha: 0.45),
           label: palette.textSecondary,
-          mark: Theme.of(context).colorScheme.primary,
+          mark: enabled
+              ? Theme.of(context).colorScheme.primary
+              : palette.textTertiary,
           focus: _highlight ? palette.focusRing : null,
           textDirection: Directionality.of(context),
         ),

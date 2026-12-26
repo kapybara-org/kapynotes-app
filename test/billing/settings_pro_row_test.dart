@@ -356,7 +356,7 @@ void main() {
       );
       expect(
         find.text(
-          'Add-ons need Pro Lifetime. Storage and transcription minutes are '
+          'Add-ons need Pro Lifetime. Storage and speech-to-text minutes are '
           'bought in Kapy Notes on an iPhone, iPad or Android phone; talk '
           'time here, in your browser. Each is paid once and added to this '
           'account everywhere.',

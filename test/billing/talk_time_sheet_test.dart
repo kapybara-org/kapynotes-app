@@ -523,6 +523,19 @@ void main() {
       expect(results.single?.creditSeconds, 9000);
     }, variant: _computer);
 
+    testWidgets('the account answering without the time keeps the browser '
+        'waiting', (tester) async {
+      await pumpPage(tester, size: const Size(1200, 900));
+      await tester.tap(main());
+      await tester.pumpAndSettle();
+      expect(find.text('Finish in your browser'), findsOneWidget);
+
+      await billing.refresh();
+      await tester.pumpAndSettle();
+      expect(find.text('Finish in your browser'), findsOneWidget);
+      expect(find.text('2 h 30 min added'), findsNothing);
+    }, variant: _computer);
+
     testWidgets('closing the browser’s page returns nothing yet', (
       tester,
     ) async {

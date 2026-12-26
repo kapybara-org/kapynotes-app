@@ -33,7 +33,7 @@ class AddOnsGroup extends StatefulWidget {
   /// The same, while talk time is listed: that one a computer sells, in the
   /// browser.
   static const whereWithTalk =
-      'Storage and transcription minutes are bought in Kapy Notes on an '
+      'Storage and speech-to-text minutes are bought in Kapy Notes on an '
       'iPhone, iPad or Android phone; talk time here, in your browser. Each '
       'is paid once and added to this account everywhere.';
 
