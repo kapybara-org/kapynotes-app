@@ -322,7 +322,7 @@ void main() {
       print('phone_share: the sheet at the largest text size');
       expect(
         await deviceAction(
-          'share-sheet:beach.jpg|cancel|largest',
+          'share-sheet:beach.jpg|look|largest',
           timeout: const Duration(minutes: 4),
         ),
         isNull,
@@ -331,7 +331,7 @@ void main() {
       expect(ai.handed, hasLength(7));
 
       // With Kapy AI switched off, the sheet offers only Add to Notes, and
-      // the photo goes into the note picked.
+      // two photos shared together go into the note picked.
       // ignore: avoid_print
       print('phone_share: with Kapy AI switched off');
       ai.enabled = false;
@@ -344,13 +344,14 @@ void main() {
       expect(mark.existsSync(), isTrue, reason: 'the extension is told');
       expect(
         await deviceAction(
-          'share-sheet:beach.jpg|note|off',
+          'share-sheet:beach.jpg,market.jpg|note|off',
           timeout: const Duration(minutes: 4),
         ),
         isNull,
       );
       await waitForPicker('share-kapy-ai-off-picker-iphone');
       expect(ai.handed, hasLength(7 + 1));
+      expect(ai.handed.last, hasLength(2));
       expect(find.byKey(const ValueKey('kapy-ai-panel')), findsNothing);
       return;
     }

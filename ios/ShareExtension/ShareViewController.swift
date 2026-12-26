@@ -45,7 +45,13 @@ final class ShareViewController: UIViewController {
   private let addToNotes = UIButton(type: .system)
   private let done = UIButton(type: .system)
   private let hint = UILabel()
+  /// Where what is shared is shown, in the room above the buttons: one
+  /// file large and whole, several as tiles in a row that scrolls.
+  private let stage = UIView()
   private let strip = UIStackView()
+  private var tiles: [UIView] = []
+  /// Whether one file is shown, alone on the stage.
+  private var single = false
 
   /// Where Kapy Notes puts what is shared, as share.json says it
   /// (lib/core/share_inbox.dart).
@@ -78,6 +84,11 @@ final class ShareViewController: UIViewController {
 
   override func viewDidLoad() {
     super.viewDidLoad()
+    // Half the screen where the host lets the sheet be, which leaves the
+    // buttons where they are, at the bottom edge.
+    sheetPresentationController?.detents = [.medium(), .large()]
+    sheetPresentationController?.prefersGrabberVisible = true
+    single = providers().compactMap(Self.kind(of:)).count == 1
     build()
     start()
   }
@@ -113,25 +124,12 @@ final class ShareViewController: UIViewController {
       bar.heightAnchor.constraint(equalToConstant: 52),
     ])
 
-    strip.axis = .horizontal
-    strip.spacing = 8
-    let scroller = UIScrollView()
-    scroller.showsHorizontalScrollIndicator = false
-    strip.translatesAutoresizingMaskIntoConstraints = false
-    scroller.addSubview(strip)
-    NSLayoutConstraint.activate([
-      strip.leadingAnchor.constraint(equalTo: scroller.contentLayoutGuide.leadingAnchor),
-      strip.trailingAnchor.constraint(equalTo: scroller.contentLayoutGuide.trailingAnchor),
-      strip.topAnchor.constraint(equalTo: scroller.contentLayoutGuide.topAnchor),
-      strip.bottomAnchor.constraint(equalTo: scroller.contentLayoutGuide.bottomAnchor),
-      strip.heightAnchor.constraint(equalTo: scroller.frameLayoutGuide.heightAnchor),
-      scroller.heightAnchor.constraint(equalToConstant: 72),
-    ])
-
+    let several = providers().count > 1
+    let these = several ? "these" : "this"
     hint.text =
       kapyAiOff
-      ? "Kapy\u{00A0}Notes opens so you can choose a note for these."
-      : "Kapy\u{00A0}Notes opens with these. Nothing is sent until you ask."
+      ? "Kapy\u{00A0}Notes opens so you can choose a note for \(these)."
+      : "Kapy\u{00A0}Notes opens with \(these). Nothing is sent until you ask."
     hint.font = geist(13)
     hint.adjustsFontForContentSizeCategory = true
     hint.numberOfLines = 0
@@ -143,24 +141,58 @@ final class ShareViewController: UIViewController {
     style(done, "Done", id: "share-done", action: #selector(doneTapped))
     done.isHidden = true
 
+    // At the bottom edge, within the thumb's reach, whatever height the
+    // sheet is given.
     let buttons = kapyAiOff ? [addToNotes, done] : [ask, addToNotes, done]
-    let column = UIStackView(arrangedSubviews: [bar, scroller] + buttons + [hint])
-    column.axis = .vertical
-    column.spacing = 12
-    column.setCustomSpacing(4, after: bar)
-    column.setCustomSpacing(16, after: scroller)
-    column.setCustomSpacing(16, after: done)
-    column.setCustomSpacing(16, after: addToNotes)
-    column.translatesAutoresizingMaskIntoConstraints = false
-    view.addSubview(column)
+    let actions = UIStackView(arrangedSubviews: [hint] + buttons)
+    actions.axis = .vertical
+    actions.spacing = 12
+    actions.setCustomSpacing(16, after: hint)
+
+    for part in [bar, stage, actions] {
+      part.translatesAutoresizingMaskIntoConstraints = false
+      view.addSubview(part)
+    }
+    let guide = view.safeAreaLayoutGuide
     NSLayoutConstraint.activate([
-      column.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 20),
-      column.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -20),
-      column.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 4),
-      column.bottomAnchor.constraint(
-        lessThanOrEqualTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -16
-      ),
+      bar.leadingAnchor.constraint(equalTo: guide.leadingAnchor, constant: 20),
+      bar.trailingAnchor.constraint(equalTo: guide.trailingAnchor, constant: -20),
+      bar.topAnchor.constraint(equalTo: guide.topAnchor, constant: 4),
+      stage.leadingAnchor.constraint(equalTo: guide.leadingAnchor, constant: 20),
+      stage.trailingAnchor.constraint(equalTo: guide.trailingAnchor, constant: -20),
+      stage.topAnchor.constraint(equalTo: bar.bottomAnchor, constant: 8),
+      stage.bottomAnchor.constraint(equalTo: actions.topAnchor, constant: -16),
+      actions.leadingAnchor.constraint(equalTo: guide.leadingAnchor, constant: 20),
+      actions.trailingAnchor.constraint(equalTo: guide.trailingAnchor, constant: -20),
+      actions.bottomAnchor.constraint(equalTo: guide.bottomAnchor, constant: -16),
     ])
+
+    if !single {
+      // Tiles as tall as the stage up to 160 points, square, in a row that
+      // scrolls; the stage gives way first at the largest text sizes.
+      strip.axis = .horizontal
+      strip.spacing = 8
+      let scroller = UIScrollView()
+      scroller.showsHorizontalScrollIndicator = false
+      strip.translatesAutoresizingMaskIntoConstraints = false
+      scroller.translatesAutoresizingMaskIntoConstraints = false
+      scroller.addSubview(strip)
+      stage.addSubview(scroller)
+      let tall = scroller.heightAnchor.constraint(equalToConstant: 160)
+      tall.priority = .defaultHigh
+      NSLayoutConstraint.activate([
+        strip.leadingAnchor.constraint(equalTo: scroller.contentLayoutGuide.leadingAnchor),
+        strip.trailingAnchor.constraint(equalTo: scroller.contentLayoutGuide.trailingAnchor),
+        strip.topAnchor.constraint(equalTo: scroller.contentLayoutGuide.topAnchor),
+        strip.bottomAnchor.constraint(equalTo: scroller.contentLayoutGuide.bottomAnchor),
+        strip.heightAnchor.constraint(equalTo: scroller.frameLayoutGuide.heightAnchor),
+        scroller.leadingAnchor.constraint(equalTo: stage.leadingAnchor),
+        scroller.trailingAnchor.constraint(equalTo: stage.trailingAnchor),
+        scroller.centerYAnchor.constraint(equalTo: stage.centerYAnchor),
+        scroller.heightAnchor.constraint(lessThanOrEqualTo: stage.heightAnchor),
+        tall,
+      ])
+    }
     paint()
   }
 
@@ -199,7 +231,7 @@ final class ShareViewController: UIViewController {
       button.configuration?.baseForegroundColor = leads ? .white : ink
     }
     view.tintColor = ink
-    for tile in strip.arrangedSubviews {
+    for tile in tiles {
       tile.backgroundColor = chip
       (tile.viewWithTag(3) as? UILabel)?.textColor = secondary
     }
@@ -374,19 +406,48 @@ final class ShareViewController: UIViewController {
 
   private func addTile() -> UIView {
     let tile = UIView()
-    tile.layer.cornerRadius = 10
+    tile.layer.cornerRadius = single ? 16 : 12
     tile.clipsToBounds = true
     tile.backgroundColor = chip
     tile.translatesAutoresizingMaskIntoConstraints = false
-    tile.widthAnchor.constraint(equalToConstant: 72).isActive = true
-    strip.addArrangedSubview(tile)
+    tiles.append(tile)
+    guard single else {
+      tile.widthAnchor.constraint(equalTo: tile.heightAnchor).isActive = true
+      strip.addArrangedSubview(tile)
+      return tile
+    }
+    // As big as the stage lets it be, until its picture gives it its shape.
+    stage.addSubview(tile)
+    let wide = tile.widthAnchor.constraint(equalTo: stage.widthAnchor)
+    wide.priority = .defaultHigh
+    let tall = tile.heightAnchor.constraint(equalTo: stage.heightAnchor)
+    tall.priority = UILayoutPriority(UILayoutPriority.defaultHigh.rawValue - 1)
+    NSLayoutConstraint.activate([
+      tile.centerXAnchor.constraint(equalTo: stage.centerXAnchor),
+      tile.centerYAnchor.constraint(equalTo: stage.centerYAnchor),
+      tile.widthAnchor.constraint(lessThanOrEqualTo: stage.widthAnchor),
+      tile.heightAnchor.constraint(lessThanOrEqualTo: stage.heightAnchor),
+      wide,
+      tall,
+    ])
     return tile
   }
 
   private func fill(_ tile: UIView, with copy: Copy) {
     var picture: UIImage?
-    if copy.kind == "image" { picture = Self.thumbnail(ofPicture: copy.file) }
-    if copy.kind == "video" { picture = Self.thumbnail(ofVideo: copy.file) }
+    let pixels: CGFloat = single ? 1200 : 480
+    if copy.kind == "image" { picture = Self.thumbnail(ofPicture: copy.file, pixels: pixels) }
+    if copy.kind == "video" { picture = Self.thumbnail(ofVideo: copy.file, pixels: pixels) }
+    if single {
+      // Whole, in its own shape; a file with no picture is a square chip.
+      let shape = picture?.size ?? CGSize(width: 1, height: 1)
+      if shape.width > 0 && shape.height > 0 {
+        tile.heightAnchor.constraint(
+          equalTo: tile.widthAnchor, multiplier: shape.height / shape.width
+        ).isActive = true
+      }
+      if picture == nil { tile.widthAnchor.constraint(lessThanOrEqualToConstant: 200).isActive = true }
+    }
     let shown: UIView
     if let picture {
       let image = UIImageView(image: picture)
@@ -395,7 +456,7 @@ final class ShareViewController: UIViewController {
     } else {
       let label = UILabel()
       label.text = copy.file.lastPathComponent
-      label.font = geist(11)
+      label.font = geist(13)
       label.numberOfLines = 3
       label.lineBreakMode = .byTruncatingMiddle
       label.textAlignment = .center
@@ -416,23 +477,24 @@ final class ShareViewController: UIViewController {
     tile.isAccessibilityElement = true
   }
 
-  /// A small picture of [file], read without decoding it whole.
-  private static func thumbnail(ofPicture file: URL) -> UIImage? {
+  /// A picture of [file] at most [pixels] on its longer side, read without
+  /// decoding it whole.
+  private static func thumbnail(ofPicture file: URL, pixels: CGFloat) -> UIImage? {
     guard let source = CGImageSourceCreateWithURL(file as CFURL, nil) else { return nil }
     let options: [CFString: Any] = [
       kCGImageSourceCreateThumbnailFromImageAlways: true,
       kCGImageSourceCreateThumbnailWithTransform: true,
-      kCGImageSourceThumbnailMaxPixelSize: 216,
+      kCGImageSourceThumbnailMaxPixelSize: pixels,
     ]
     guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
     else { return nil }
     return UIImage(cgImage: image)
   }
 
-  private static func thumbnail(ofVideo file: URL) -> UIImage? {
+  private static func thumbnail(ofVideo file: URL, pixels: CGFloat) -> UIImage? {
     let generator = AVAssetImageGenerator(asset: AVURLAsset(url: file))
     generator.appliesPreferredTrackTransform = true
-    generator.maximumSize = CGSize(width: 216, height: 216)
+    generator.maximumSize = CGSize(width: pixels, height: pixels)
     guard let image = try? generator.copyCGImage(at: .zero, actualTime: nil) else { return nil }
     return UIImage(cgImage: image)
   }
