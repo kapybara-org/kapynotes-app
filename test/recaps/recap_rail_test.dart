@@ -1039,9 +1039,8 @@ void main() {
   });
 
   group('the drawer from the icon', () {
-    testWidgets('opens as a sheet on a phone, and Ask goes to Kapy AI', (
-      tester,
-    ) async {
+    testWidgets('opens as a sheet on a phone, and Ask opens the ask box '
+        'about the month (KAP-1000)', (tester) async {
       final app = TimelineApp()..sample();
       await app.pump(tester, phone: true);
       app.ai.periods = (period) => KapyPeriodRead.gather(
@@ -1072,7 +1071,17 @@ void main() {
       await tester.tap(_key('recap-ask'));
       await tester.pumpAndSettle();
       expect(_key('recap-drawer'), findsNothing);
+      expect(_key('kapy-ask-box'), findsOneWidget);
+      expect(_key('kapy-ask-period'), findsOneWidget);
+      expect(app.ai.calls, isEmpty, reason: 'nothing is asked until sent');
+      await tester.enterText(_key('kapy-ask-field'), 'What did I ship?');
+      await tester.testTextInput.receiveAction(TextInputAction.send);
+      await tester.pumpAndSettle();
       expect(app.ai.calls, contains('newChat'));
+      expect(
+        app.ai.calls.where((call) => call.startsWith('askPeriod:')),
+        hasLength(1),
+      );
       expect(
         TimelineApp.makerOf(tester).hasRecap(
           RecapPeriod.containing(

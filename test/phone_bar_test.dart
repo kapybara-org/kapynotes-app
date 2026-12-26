@@ -37,7 +37,7 @@ void main() {
     List<KapyMenuAction> createActions = const [],
     ValueChanged<String>? onCreateAction,
     bool showTasks = true,
-    bool showKapyAi = true,
+    Widget? ask,
     bool notesDot = false,
     VoidCallback? onTapPlus,
     String plusLabel = 'New',
@@ -61,7 +61,7 @@ void main() {
             tab: tab,
             onSelected: onSelected ?? (_) {},
             showTasks: showTasks,
-            showKapyAi: showKapyAi,
+            ask: ask,
             notesDot: notesDot,
             onTapPlus: onTapPlus,
             plusLabel: plusLabel,
@@ -107,7 +107,7 @@ void main() {
         addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
         await pumpBar(tester, scale: scale, size: size);
         expect(tester.takeException(), isNull);
-        for (final label in ['Notes', 'Tasks', 'Kapy AI']) {
+        for (final label in ['Notes', 'Tasks', 'Calendar']) {
           final text = find.text(label);
           expect(text, findsOneWidget, reason: label);
           expect(
@@ -284,15 +284,15 @@ void main() {
       expect(lookOf(tester, barFinder), GlassLook.outlined);
       expect(find.byType(BackdropFilter), findsNothing);
       final ink = theme.extension<CalcPalette>()!.textPrimary;
-      for (final label in ['Notes', 'Tasks', 'Kapy AI']) {
+      for (final label in ['Notes', 'Tasks', 'Calendar']) {
         expect(tester.widget<Text>(find.text(label)).style!.color, ink);
       }
     });
   }
 
-  testWidgets("at 393 the bar is P1's 280 by 62 from 16 and 22 up, four "
-      'tabs of 54 inside 4, 2 apart, labels at 10 / 12, and the + a 62 '
-      'circle 19 past it', (tester) async {
+  testWidgets("at 393 the bar is P1's 280 by 62 from 16 and 22 up, three "
+      'tabs inside 4, 2 apart, labels at 10 / 12, and the + a 62 circle 19 '
+      'past it', (tester) async {
     AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
     addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
     await pumpBar(tester, scale: 1, size: const Size(393, 852));
@@ -300,12 +300,11 @@ void main() {
       tester.getRect(barFinder),
       const Rect.fromLTWH(16, 852 - 22 - 62, 280, 62),
     );
-    const tab = (280 - 4 * 2 - 2 * 3) / 4;
+    const tab = (280 - 4 * 2 - 2 * 2) / 3;
     for (final (i, name, label) in [
       (0, 'notes', 'Notes'),
       (1, 'tasks', 'Tasks'),
       (2, 'calendar', 'Calendar'),
-      (3, 'kapyAi', 'Kapy AI'),
     ]) {
       final rect = tester.getRect(find.byKey(ValueKey('bar-$name')));
       expect(rect.width, closeTo(tab, 0.01), reason: name);
@@ -392,7 +391,7 @@ void main() {
       for (final (tab, label) in [
         (PhoneTab.notes, 'Notes'),
         (PhoneTab.tasks, 'Tasks'),
-        (PhoneTab.kapyAi, 'Kapy AI'),
+        (PhoneTab.calendar, 'Calendar'),
       ]) {
         expect(
           tester.getSemantics(find.byKey(ValueKey('bar-${tab.name}'))),
@@ -447,15 +446,13 @@ void main() {
         palette.textSecondary,
       );
       expect(
-        icon('kapyAi', KapyIcons.sparklesOutlined).color,
+        icon('calendar', KapyIcons.calendarDateOutlined).color,
         palette.textSecondary,
       );
     });
 
-    testWidgets('on ${platform.name} the bar is Notes, Tasks, Calendar and '
-        'Kapy AI, each tab handing back its own, with + on its own', (
-      tester,
-    ) async {
+    testWidgets('on ${platform.name} the bar is Notes, Tasks and Calendar, '
+        'each tab handing back its own, with + on its own', (tester) async {
       AppPlatform.debugTargetPlatformOverride = platform;
       addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
       final chosen = <PhoneTab>[];
@@ -489,15 +486,10 @@ void main() {
         tester.getCenter(tabs[1]).dx,
         lessThan(tester.getCenter(tabs[2]).dx),
       );
-      expect(
-        tester.getCenter(tabs[2]).dx,
-        lessThan(tester.getCenter(tabs[3]).dx),
-      );
       expect(PhoneTab.values, [
         PhoneTab.notes,
         PhoneTab.tasks,
         PhoneTab.calendar,
-        PhoneTab.kapyAi,
       ]);
       for (final tab in tabs) {
         expect(find.descendant(of: bar, matching: tab), findsOneWidget);
@@ -534,21 +526,24 @@ void main() {
       expect(made, ['note']);
     });
 
-    testWidgets('on ${platform.name} a build without Kapy AI leaves its tab '
-        'out', (tester) async {
+    testWidgets('on ${platform.name} the ask bar stands over the tabs, 48 '
+        'tall and 10 above them, from edge to edge of the bar and the + '
+        '(KAP-1000)', (tester) async {
       AppPlatform.debugTargetPlatformOverride = platform;
       addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
       await pumpBar(
         tester,
         scale: 1,
         size: const Size(393, 852),
-        showKapyAi: false,
+        ask: const SizedBox.expand(key: ValueKey('ask')),
       );
-      expect(find.byKey(const ValueKey('bar-notes')), findsOneWidget);
-      expect(find.byKey(const ValueKey('bar-tasks')), findsOneWidget);
-      expect(find.byKey(const ValueKey('bar-kapyAi')), findsNothing);
-      expect(find.text('Kapy AI'), findsNothing);
       expect(barOrder(tester), ['notes', 'tasks', 'calendar']);
+      final bar = tester.getRect(barFinder);
+      final ask = tester.getRect(find.byKey(const ValueKey('ask')));
+      expect(ask.left, bar.left);
+      expect(ask.right, tester.getRect(plusFinder).right);
+      expect(ask.height, 48);
+      expect(bar.top - ask.bottom, 10);
     });
 
     testWidgets('on ${platform.name} a build without Tasks leaves its tab '
@@ -563,12 +558,11 @@ void main() {
       );
       expect(find.byKey(const ValueKey('bar-notes')), findsOneWidget);
       expect(find.byKey(const ValueKey('bar-tasks')), findsNothing);
-      expect(find.byKey(const ValueKey('bar-kapyAi')), findsOneWidget);
-      expect(barOrder(tester), ['notes', 'calendar', 'kapyAi']);
+      expect(barOrder(tester), ['notes', 'calendar']);
     });
 
-    testWidgets('on ${platform.name} with neither Tasks nor Kapy AI, Calendar '
-        'still stands beside Notes', (tester) async {
+    testWidgets('on ${platform.name} without Tasks, Calendar still stands '
+        'beside Notes, the bar keeping its width', (tester) async {
       AppPlatform.debugTargetPlatformOverride = platform;
       addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
       await pumpBar(
@@ -576,7 +570,6 @@ void main() {
         scale: 1,
         size: const Size(393, 852),
         showTasks: false,
-        showKapyAi: false,
       );
       expect(barOrder(tester), ['notes', 'calendar']);
       expect(
@@ -719,13 +712,7 @@ void main() {
     addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
     await pumpBar(tester, scale: 3.1, size: const Size(375, 667));
     expect(tester.takeException(), isNull);
-    for (final key in [
-      'bar-notes',
-      'bar-tasks',
-      'bar-calendar',
-      'bar-kapyAi',
-      'phone-new',
-    ]) {
+    for (final key in ['bar-notes', 'bar-tasks', 'bar-calendar', 'phone-new']) {
       final size = tester.getSize(find.byKey(ValueKey(key)));
       expect(size.width, greaterThanOrEqualTo(44), reason: key);
       expect(size.height, greaterThanOrEqualTo(44), reason: key);
@@ -851,6 +838,41 @@ void main() {
           const Rect.fromLTWH(16, 852 - 22 - 62, 280, 62),
         );
         expect(tester.getSize(plusFinder), const Size.square(62));
+      });
+
+      testWidgets('on ${platform.name} down slides the ask bar between the '
+          'open tab and the + into one row, and up lifts it back', (
+        tester,
+      ) async {
+        AppPlatform.debugTargetPlatformOverride = platform;
+        addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+        await pumpBar(
+          tester,
+          scale: 1,
+          size: const Size(393, 852),
+          ask: const SizedBox.expand(key: ValueKey('ask')),
+          child: page(),
+        );
+        final ask = find.byKey(const ValueKey('ask'));
+        expect(
+          tester.getRect(ask),
+          const Rect.fromLTWH(16, 852 - 22 - 62 - 10 - 48, 361, 48),
+        );
+        await scroll(tester, -300);
+        expect(
+          tester.getRect(ask),
+          const Rect.fromLTWH(
+            16 + 64 + 8,
+            852 - 26 - 48,
+            393 - 16 - 48 - 8 - (16 + 64 + 8),
+            48,
+          ),
+        );
+        await scroll(tester, 120);
+        expect(
+          tester.getRect(ask),
+          const Rect.fromLTWH(16, 852 - 22 - 62 - 10 - 48, 361, 48),
+        );
       });
     }
 
@@ -1009,7 +1031,7 @@ void main() {
       await scroll(tester, -300);
       expect(shrunkFinder, findsOneWidget);
 
-      await tester.pumpWidget(bar(PhoneTab.kapyAi));
+      await tester.pumpWidget(bar(PhoneTab.calendar));
       await tester.pumpAndSettle();
       expect(shrunkFinder, findsNothing);
       expect(tester.getSize(barFinder), const Size(280, 62));
