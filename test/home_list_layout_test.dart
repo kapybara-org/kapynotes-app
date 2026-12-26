@@ -39,7 +39,7 @@ void main() {
     List<String> pin = const [],
     double? width,
     bool sideways = false,
-    bool previews = false,
+    bool? previews,
     void Function(TagStore tags)? tag,
   }) async {
     debugDefaultTargetPlatformOverride = sideways
@@ -50,7 +50,7 @@ void main() {
     app.note('lisbon', DateTime(2026, 11, 19, 8), 'Lisbon budget\n412.00 EUR');
     app.note('hotel', DateTime(2026, 11, 19, 7), 'Lisbon hotel\n412.00 EUR');
     if (width != null) app.store.data['sidebar.v1'] = width;
-    if (previews) app.store.data['notesPreviews.v1'] = true;
+    if (previews != null) app.store.data['notesPreviews.v1'] = previews;
     tag?.call(app.tags);
     await app.pump(tester, phone: sideways, sideways: sideways);
     app.notes.pinAll(pin, pinned: true);
@@ -148,6 +148,32 @@ void main() {
         find.ancestor(of: row('Morning pages'), matching: find.byType(Card)),
         findsNothing,
       );
+    },
+    variant: macOS,
+  );
+
+  testWidgets(
+    'with no pointer to rest on a row the list starts with previews on '
+    '(KAP-1008)',
+    (tester) async {
+      await home(tester, sideways: true);
+      expect(
+        inside(
+          row('Call with Arjun'),
+          find.byKey(const ValueKey('note-row-preview')),
+        ),
+        findsOneWidget,
+      );
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.iOS),
+  );
+
+  testWidgets(
+    'beside a pointer the list starts with previews off, one line a row',
+    (tester) async {
+      await home(tester);
+      expect(find.byKey(const ValueKey('note-row-preview')), findsNothing);
+      expect(tester.getSize(row('Call with Arjun')).height, 30);
     },
     variant: macOS,
   );
@@ -316,6 +342,7 @@ void main() {
       await home(
         tester,
         sideways: true,
+        previews: false,
         pin: ['arjun', 'morning', 'quote', 'keys', 'standup', 'gym', 'launch'],
       );
       expect(tiles, findsNWidgets(6));

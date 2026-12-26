@@ -114,7 +114,7 @@ void main() {
       final day = find.byKey(const ValueKey('period-open-day'));
       expect(
         (tester.widget<Container>(day).decoration! as ShapeDecoration).color,
-        palette.desk.selected,
+        palette.desk.control,
       );
       expect(
         find.descendant(of: day, matching: find.text('12')),

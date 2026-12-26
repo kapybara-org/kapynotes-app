@@ -309,20 +309,32 @@ void main() {
     variant: macOS,
   );
 
-  testWidgets('the arrows walk the tiles, then the rows under them', (
-    tester,
-  ) async {
+  testWidgets('a pinned note opened at its tile walks from its row in its '
+      'day, which shows it open too', (tester) async {
     await home(tester);
     String? selected() =>
         tester.widget<Sidebar>(find.byType(Sidebar)).selectedId;
-    await tester.tap(find.byKey(ValueKey(tiled(tester).last)));
+    await tester.tap(tile('keys'));
     await tester.pumpAndSettle();
+    expect(
+      tester
+          .widget<NoteRow>(
+            find.byWidgetPredicate(
+              (widget) =>
+                  widget is NoteRow &&
+                  widget.style == NoteRowStyle.row &&
+                  widget.note.id == 'keys',
+            ),
+          )
+          .selected,
+      isTrue,
+    );
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
     await tester.pumpAndSettle();
-    expect(selected(), 'morning');
+    expect(selected(), 'pricing');
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
     await tester.pumpAndSettle();
-    expect(selected(), tiled(tester).last);
+    expect(selected(), 'keys');
   }, variant: macOS);
 
   testWidgets('Archive and Recently deleted have no tiles', (tester) async {

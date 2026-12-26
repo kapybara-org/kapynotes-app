@@ -307,7 +307,8 @@ class LayoutPrefs extends ChangeNotifier {
 
   /// Whether a desktop's notes list shows each note's second line, where it
   /// is filed and its first words: View › Show previews (KAP-1008). Off,
-  /// a row is one line and the first words wait in the preview card.
+  /// a row is one line and the first words wait in the preview card, so it
+  /// starts off beside a pointer and on where there is none to rest.
   bool get notesPreviews => _notesPreviews;
 
   /// The folders open in that tree, so it opens the way it was left.
@@ -587,7 +588,8 @@ class LayoutPrefs extends ChangeNotifier {
       orElse: () => NotesGrouping.byDate,
     );
     _foldersShown = _store.read<bool>(_foldersShownKey) ?? false;
-    _notesPreviews = _store.read<bool>(_notesPreviewsKey) ?? false;
+    _notesPreviews =
+        _store.read<bool>(_notesPreviewsKey) ?? !AppPlatform.hasPointer;
     _addNotesShown = _store.read<bool>(_addNotesShownKey) ?? true;
     _signedOutHintShown = _store.read<bool>(_signedOutHintShownKey) ?? false;
     _wasSignedIn = _store.read<bool>(_wasSignedInKey) ?? false;
