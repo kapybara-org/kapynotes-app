@@ -33,6 +33,29 @@
 # ios_hold_submit with ios_submit_only prepares and holds a build that is
 # already uploaded.
 #
+# With ios_manual_release, the version waits for its release by hand once
+# Apple approves it: prepare sets its releaseType to MANUAL however it got the
+# version (created, found or swapped in) and reads it back, submit refuses to
+# send a version that does not read MANUAL, and the confirm step reads it once
+# more after sending. The changelog check is skipped, because nobody gets the
+# version until it is released, so a version goes to review before the website
+# names it. Use it on the submitting run, with or without ios_submit_only; a
+# held run with it prepares the version as MANUAL already.
+#
+# With ios_release_approved (stores ios), the run builds nothing and runs on
+# Linux: if version is in Pending Developer Release with build_number attached,
+# it checks the changelog, asks Apple to release it and waits until App Store
+# Connect says it is out. In any other state it changes nothing and fails,
+# naming the state it found. Deploy the website's entry first.
+#
+# With ios_review_notes_file, the iOS job writes App Review's notes and its demo
+# sign-in (review@kapynotes.com, required) from that file before anything is
+# sent for review, with [password] and [passphrase] filled from the
+# STORE_REVIEW_PASSWORD and STORE_REVIEW_PASSPHRASE secrets. It refuses before
+# changing anything when a secret is empty, a placeholder is left or the notes
+# pass 4000 characters, sends the contact fields back as they are, and reads
+# everything back. The log says only whether each part matches.
+#
 # With android_upload_only, the Android build stops on Play's internal testing
 # track and is not sent to production. That is for a build that needs a Play
 # Console declaration first, such as a new foreground service permission: Play
@@ -88,6 +111,8 @@
 #   ANDROID_UPLOAD_KEYSTORE_B64  the upload keystore (alias "upload"), base64
 #   ANDROID_KEYSTORE_PASSWORD    its store password
 #   ANDROID_KEY_PASSWORD         the password of the "upload" key in it
+#   STORE_REVIEW_PASSWORD        the store reviewers' demo account password and
+#   STORE_REVIEW_PASSPHRASE      notes passphrase, for ios_review_notes_file
 #
 # This repository is public, and so are its run logs and artifacts. No step
 # prints a secret, and GitHub masks them as well. The artifacts are the Dart
@@ -140,6 +165,20 @@ on:
         required: false
         type: boolean
         default: false
+      ios_manual_release:
+        description: iOS only. Once approved, the version waits for ios_release_approved instead of going out (releaseType MANUAL, checked before and after sending). Skips the changelog check
+        required: false
+        type: boolean
+        default: false
+      ios_release_approved:
+        description: iOS only. Build nothing; if the version is Pending Developer Release, check the changelog, release it and wait until it is out
+        required: false
+        type: boolean
+        default: false
+      ios_review_notes_file:
+        description: iOS only, optional. App Review notes file, repo-relative, with [password] and [passphrase]; written with the demo sign-in before review
+        required: false
+        type: string
       android_upload_only:
         description: Android only. Upload to internal testing and stop, without sending the build to production (for a build that needs a Play Console declaration first)
         required: false
@@ -188,6 +227,9 @@ jobs:
           SUBMIT_ONLY: ${{ inputs.ios_submit_only }}
           HOLD: ${{ inputs.ios_hold_submit }}
           TESTFLIGHT: ${{ inputs.ios_testflight_only }}
+          MANUAL: ${{ inputs.ios_manual_release }}
+          RELEASE: ${{ inputs.ios_release_approved }}
+          REVIEW_NOTES: ${{ inputs.ios_review_notes_file }}
           UPLOAD_ONLY: ${{ inputs.android_upload_only }}
           PROMOTE_ONLY: ${{ inputs.android_promote_only }}
           DRY_RUN: ${{ inputs.android_promote_dry_run }}
@@ -203,6 +245,18 @@ jobs:
           fi
           if [ "$TESTFLIGHT" = true ] && { [ "$STORES" != ios ] || [ "$SUBMIT_ONLY" = true ] || [ "$HOLD" = true ]; }; then
             echo "::error::ios_testflight_only needs stores set to ios, without ios_submit_only or ios_hold_submit"
+            exit 1
+          fi
+          if [ "$MANUAL" = true ] && { [ "$STORES" != ios ] || [ "$TESTFLIGHT" = true ]; }; then
+            echo "::error::ios_manual_release needs stores set to ios, without ios_testflight_only"
+            exit 1
+          fi
+          if [ "$RELEASE" = true ] && { [ "$STORES" != ios ] || [ "$SUBMIT_ONLY" = true ] || [ "$HOLD" = true ] || [ "$TESTFLIGHT" = true ] || [ "$MANUAL" = true ] || [ -n "$REVIEW_NOTES" ]; }; then
+            echo "::error::ios_release_approved needs stores set to ios, and no other iOS option"
+            exit 1
+          fi
+          if [ -n "$REVIEW_NOTES" ] && { [ "$STORES" != ios ] || [ "$TESTFLIGHT" = true ]; }; then
+            echo "::error::ios_review_notes_file needs stores set to ios, without ios_testflight_only"
             exit 1
           fi
           if [ "$UPLOAD_ONLY" = true ] && [ "$STORES" != android ]; then
@@ -250,9 +304,11 @@ jobs:
           }
           if [ "$TESTFLIGHT" = true ]; then
             if [ -n "$IOS_NOTES" ]; then check_notes ios_notes_file "$IOS_NOTES" 4000; fi
-          elif [ "$STORES" != android ]; then
+          elif [ "$STORES" != android ] && [ "$RELEASE" != true ]; then
             check_notes ios_notes_file "$IOS_NOTES" 4000
           fi
+          # Placeholders in; asc_submit.py checks the length with the secrets in.
+          if [ -n "$REVIEW_NOTES" ]; then check_notes ios_review_notes_file "$REVIEW_NOTES" 4000; fi
           if [ "$STORES" != ios ]; then check_notes play_notes_file "$PLAY_NOTES" 500; fi
           echo "Releasing $VERSION ($BUILD) to $STORES"
 
@@ -261,6 +317,7 @@ jobs:
           set -euo pipefail
           python3 packaging/test_ios_entitlements.py
           python3 packaging/test_changelog_build.py
+          python3 packaging/test_asc_submit.py
 
       # Android names the update Play offers by finding Play's version code
       # among the changelog's builds (KAP-310). If the site lists this version
@@ -270,9 +327,10 @@ jobs:
       # A TestFlight beta and an android_upload_only build need no entry yet:
       # only the team's testers get them, so a release can be tried before the
       # site names it. The submit and the promote that reach everyone still
-      # check.
+      # check. So does ios_manual_release's: nobody gets that version until
+      # ios_release_approved, which checks the changelog before releasing it.
       - name: The changelog must list this version with this build
-        if: ${{ !inputs.ios_testflight_only && !inputs.android_upload_only }}
+        if: ${{ !inputs.ios_testflight_only && !inputs.android_upload_only && !inputs.ios_manual_release && !inputs.ios_release_approved }}
         env:
           STORES: ${{ inputs.stores }}
         run: |
@@ -287,7 +345,7 @@ jobs:
 
   ios:
     needs: verify
-    if: inputs.stores != 'android'
+    if: inputs.stores != 'android' && !inputs.ios_release_approved
     environment: store-release
     # Building and uploading need a Mac: the macos-* images stop at Xcode 26,
     # and xcode-27 carries Xcode 27. ios_submit_only skips every build step and
@@ -413,6 +471,7 @@ jobs:
           VER: ${{ inputs.version }}
           NOTES_FILE: ${{ inputs.ios_notes_file }}
           HOLD: ${{ inputs.ios_hold_submit }}
+          MANUAL: ${{ inputs.ios_manual_release }}
         run: ASC_KEY_PATH="$KEY_DIR/AuthKey_$ASC_KEY_ID.p8" "$RUNNER_TEMP/asc/bin/python" packaging/asc_submit.py build
 
       - name: Give the build to TestFlight's internal group
@@ -436,7 +495,16 @@ jobs:
       - name: Prepare the version, with no phased release
         id: prepare
         if: ${{ !inputs.ios_testflight_only }}
-        env: *asc
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_APPSTORE_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_APPSTORE_ISSUER_ID }}
+          VER: ${{ inputs.version }}
+          NOTES_FILE: ${{ inputs.ios_notes_file }}
+          HOLD: ${{ inputs.ios_hold_submit }}
+          MANUAL: ${{ inputs.ios_manual_release }}
+          REVIEW_NOTES_FILE: ${{ inputs.ios_review_notes_file }}
+          STORE_REVIEW_PASSWORD: ${{ inputs.ios_review_notes_file && secrets.STORE_REVIEW_PASSWORD || '' }}
+          STORE_REVIEW_PASSPHRASE: ${{ inputs.ios_review_notes_file && secrets.STORE_REVIEW_PASSPHRASE || '' }}
         run: |
           set +e
           ASC_KEY_PATH="$KEY_DIR/AuthKey_$ASC_KEY_ID.p8" "$RUNNER_TEMP/asc/bin/python" packaging/asc_submit.py prepare
@@ -467,6 +535,15 @@ jobs:
         env: *asc
         run: ASC_KEY_PATH="$KEY_DIR/AuthKey_$ASC_KEY_ID.p8" "$RUNNER_TEMP/asc/bin/python" packaging/asc_submit.py status
 
+      - name: Say the version waits for its release by hand
+        if: steps.prepare.outputs.deferred != 'true' && inputs.ios_manual_release && !inputs.ios_hold_submit
+        run: |
+          {
+            echo "### $VERSION ($BUILD) is waiting for review, released by hand"
+            echo
+            echo "releaseType is MANUAL, so once Apple approves it the version waits in Pending Developer Release and nobody gets it. Deploy the website's entry for $VERSION, then run Store release again from this branch with stores \`ios\` and \`ios_release_approved\` checked."
+          } >> "$GITHUB_STEP_SUMMARY"
+
       - name: Say the version is held
         if: steps.prepare.outputs.deferred != 'true' && inputs.ios_hold_submit
         run: |
@@ -474,6 +551,90 @@ jobs:
             echo "### $VERSION ($BUILD) is held in Prepare for Submission"
             echo
             echo "The build is attached, What's New is set and there is no phased release. Nothing was sent for review. Once the listing is edited in App Store Connect, run Store release again from this branch with stores \`ios\` and \`ios_submit_only\` checked."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Remove the API key
+        if: always()
+        run: rm -rf "$KEY_DIR" "$RUNNER_TEMP/asc"
+
+  # ios_release_approved: release a version Apple approved with releaseType
+  # MANUAL. Builds nothing, so it runs on Linux and never waits for a Mac.
+  ios_release:
+    needs: verify
+    if: inputs.ios_release_approved
+    environment: store-release
+    runs-on: ubuntu-26.04
+    timeout-minutes: 90
+    env:
+      KEY_DIR: /home/runner/.appstoreconnect/private_keys
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Write the App Store Connect API key
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_APPSTORE_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_APPSTORE_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_APPSTORE_KEY_P8 }}
+        run: |
+          set -euo pipefail
+          if [ -z "${ASC_KEY_ID:-}" ] || [ -z "${ASC_ISSUER_ID:-}" ] || [ -z "${ASC_KEY_P8:-}" ]; then
+            echo "::error::ASC_APPSTORE_KEY_ID, ASC_APPSTORE_ISSUER_ID or ASC_APPSTORE_KEY_P8 is not set on the store-release environment"
+            exit 1
+          fi
+          if ! [[ "$ASC_KEY_ID" =~ ^[A-Z0-9]+$ ]]; then
+            echo "::error::ASC_APPSTORE_KEY_ID is not a key ID"
+            exit 1
+          fi
+          umask 077
+          mkdir -p "$KEY_DIR"
+          key="$KEY_DIR/AuthKey_$ASC_KEY_ID.p8"
+          if [[ "$ASC_KEY_P8" == "-----BEGIN"* ]]; then
+            printf '%s\n' "$ASC_KEY_P8" > "$key"
+          else
+            printf '%s' "$ASC_KEY_P8" | base64 --decode > "$key"
+          fi
+          grep -q -- '-----BEGIN PRIVATE KEY-----' "$key" || {
+            echo "::error::ASC_APPSTORE_KEY_P8 is not a .p8 private key"
+            exit 1
+          }
+
+      - name: Install the App Store Connect client's dependencies
+        run: |
+          python3 -m venv "$RUNNER_TEMP/asc"
+          "$RUNNER_TEMP/asc/bin/pip" install --quiet --require-hashes --only-binary=:all: \
+            -r packaging/asc-requirements.txt
+
+      # Exit 5: in any other state, nothing is changed and the run fails here,
+      # naming the state.
+      - name: The version must be approved and waiting for its release
+        env: &release
+          ASC_KEY_ID: ${{ secrets.ASC_APPSTORE_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_APPSTORE_ISSUER_ID }}
+          VER: ${{ inputs.version }}
+        run: ASC_KEY_PATH="$KEY_DIR/AuthKey_$ASC_KEY_ID.p8" "$RUNNER_TEMP/asc/bin/python" packaging/asc_submit.py approved
+
+      - name: The changelog must list this version with this build
+        run: |
+          set -euo pipefail
+          url=https://kapynotes.com/changelog.json
+          file="$RUNNER_TEMP/changelog.json"
+          if ! curl -fsS --max-time 20 -o "$file" "$url"; then
+            echo "::error::could not read $url"
+            exit 1
+          fi
+          python3 packaging/changelog_build.py "$file" "$VERSION" "$BUILD" ios
+
+      - name: Release it and wait until it is out
+        env: *release
+        run: |
+          set -euo pipefail
+          ASC_KEY_PATH="$KEY_DIR/AuthKey_$ASC_KEY_ID.p8" "$RUNNER_TEMP/asc/bin/python" packaging/asc_submit.py release
+          {
+            echo "### $VERSION ($BUILD) is out on the App Store"
+            echo
+            echo "Released by hand from Pending Developer Release, to everyone at once."
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Remove the API key

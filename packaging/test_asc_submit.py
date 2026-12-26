@@ -127,6 +127,9 @@ class FakeAsc:
             "v135": {"loc1": ["en-US", "1.35.0 notes"], "loc2": ["en-GB", "1.35.0 notes, GB"]},
         }
         self.phased = {}
+        self.review = {}
+        self.details = {}
+        self.release_polls = 1
         self.submissions = {"s1": {"state": "WAITING_FOR_REVIEW", "items": ["v135"], "polls": 0}}
         self.cancel_polls = 1
         self.cancel_ends_in = "COMPLETE"
@@ -187,6 +190,12 @@ class FakeAsc:
             version_id = parts[1]
             tail = parts[2:]
             if not tail and method == "GET":
+                version = self.versions[version_id]
+                if version.get("releasing") is not None:
+                    version["releasing"] -= 1
+                    if version["releasing"] < 0:
+                        version["state"] = ("READY_FOR_SALE", "READY_FOR_DISTRIBUTION")
+                        version["releasing"] = None
                 return 200, {"data": self.version(version_id)}
             if not tail and method == "PATCH":
                 self.editable(version_id)
@@ -209,7 +218,30 @@ class FakeAsc:
                     return 404, {"errors": []}
                 return 200, {"data": {"id": self.phased[version_id], "attributes": {"phasedReleaseState": "INACTIVE"}}}
             if tail == ["appStoreReviewDetail"]:
-                return 404, {"errors": []}
+                if version_id not in self.review:
+                    return 404, {"errors": []}
+                detail_id = self.review[version_id]
+                return 200, {"data": {"id": detail_id, "attributes": dict(self.details[detail_id])}}
+        if parts[0] == "appStoreReviewDetails":
+            if method == "POST":
+                detail_id = f"d{len(self.details) + 1}"
+                self.details[detail_id] = dict(body["data"]["attributes"])
+                self.review[body["data"]["relationships"]["appStoreVersion"]["data"]["id"]] = detail_id
+                return 201, {"data": {"id": detail_id, "attributes": dict(self.details[detail_id])}}
+            detail_id = parts[1]
+            if method == "PATCH":
+                attributes = body["data"]["attributes"]
+                if not all(attributes.get(field) for field in asc_submit.CONTACT_FIELDS):
+                    return 409, {"errors": [{"code": "ENTITY_ERROR.ATTRIBUTE.REQUIRED"}]}
+                self.details[detail_id].update(attributes)
+            return 200, {"data": {"id": detail_id, "attributes": dict(self.details[detail_id])}}
+        if path == "/v1/appStoreVersionReleaseRequests":
+            version_id = body["data"]["relationships"]["appStoreVersion"]["data"]["id"]
+            if self.versions[version_id]["state"] != ("PENDING_DEVELOPER_RELEASE",) * 2:
+                return 409, {"errors": [{"code": "ENTITY_ERROR.STATE"}]}
+            self.versions[version_id]["state"] = ("PROCESSING_FOR_APP_STORE", "PROCESSING_FOR_DISTRIBUTION")
+            self.versions[version_id]["releasing"] = self.release_polls
+            return 201, {"data": {"id": "r1"}}
         if parts[0] == "appStoreVersionLocalizations":
             if parts[2:] == ["appScreenshotSets"]:
                 return 200, {"data": []}
@@ -662,6 +694,305 @@ class HoldTest(unittest.TestCase):
         self.assertIn("2 unsent review submissions", str(code))
         self.assertEqual(writes[2:], [])
 
+
+
+PASSWORD = "pw-Secret-123"
+PASSPHRASE = "five words for the vault"
+CONTACTS = {"contactFirstName": "Ada", "contactLastName": "Lovelace", "contactPhone": "+44 20 0000 0000",
+            "contactEmail": "contact@example.com"}
+REVIEW_TEXT = "SIGNING IN\nEnter review@kapynotes.com and [password], then [passphrase].\n"
+
+
+class ManualTest(unittest.TestCase):
+    """MANUAL=true: every path leaves the version as MANUAL, checked before
+    and after sending."""
+
+    patch = AscSubmitTest.patch
+    run_modes = SwapTest.run_modes
+    assert_untouched = SwapTest.assert_untouched
+
+    def setUp(self):
+        SwapTest.setUp(self)
+        self.addCleanup(os.environ.pop, "MANUAL", None)
+        os.environ["MANUAL"] = "true"
+
+    def test_a_swap_renames_as_manual_and_reads_it_back(self):
+        code, printed = self.run_modes("prepare", "submit", "status")
+        self.assertIsNone(code, printed)
+        self.assertEqual(self.asc.written(*RENAME)["attributes"],
+                         {"versionString": "1.35.1", "releaseType": "MANUAL"})
+        self.assertEqual(self.asc.versions["v135"]["releaseType"], "MANUAL")
+        self.assertIn('"releaseType": "MANUAL"', printed)
+        self.assertEqual(json.loads(printed.strip().splitlines()[-1])["releaseType"], "MANUAL")
+
+    def test_a_failed_swap_puts_the_earlier_version_back_as_after_approval(self):
+        self.asc.fail(*LOC2, 409)
+        code, printed = self.run_modes("prepare")
+        SwapTest.assert_resubmitted_as_it_was(self, code)
+        self.assertEqual(self.asc.written(*RENAME, index=1)["attributes"],
+                         {"versionString": "1.35.0", "releaseType": "AFTER_APPROVAL"})
+
+    def test_a_new_version_is_created_as_manual(self):
+        del self.asc.versions["v135"]
+        self.asc.submissions.clear()
+        code, printed = self.run_modes("prepare", "submit", "status")
+        self.assertIsNone(code, printed)
+        self.assertEqual(self.asc.written("POST", "/v1/appStoreVersions")["attributes"]["releaseType"], "MANUAL")
+        self.assertEqual(json.loads(printed.strip().splitlines()[-1])["releaseType"], "MANUAL")
+
+    def test_a_found_version_is_set_to_manual_and_read_back(self):
+        self.asc.versions["v135"].update(versionString="1.35.1", state=("PREPARE_FOR_SUBMISSION",) * 2)
+        code, printed = self.run_modes("prepare")
+        self.assertIsNone(code, printed)
+        self.assertEqual(self.asc.writes()[0], RENAME)
+        self.assertEqual(self.asc.written(*RENAME)["attributes"], {"releaseType": "MANUAL"})
+        self.assertIn("releaseType MANUAL", printed)
+
+    def test_a_found_version_that_will_not_take_manual_stops_before_anything_else(self):
+        self.asc.versions["v135"].update(versionString="1.35.1", state=("PREPARE_FOR_SUBMISSION",) * 2)
+        original = self.asc.answer
+
+        def ignores_release_type(method, path, query, body):
+            if method == "PATCH" and path == "/v1/appStoreVersions/v135":
+                return 200, {"data": self.asc.version("v135")}
+            return original(method, path, query, body)
+
+        self.asc.answer = ignores_release_type
+        code, _ = self.run_modes("prepare")
+        self.assertIn("releaseType reads AFTER_APPROVAL, not MANUAL", str(code))
+        self.assertEqual(self.asc.writes(), [RENAME])
+
+    def test_submit_refuses_a_version_that_reverted_to_after_approval(self):
+        self.asc.versions["v135"].update(versionString="1.35.1", build="b43", releaseType="AFTER_APPROVAL",
+                                         state=("PREPARE_FOR_SUBMISSION",) * 2)
+        code, _ = self.run_modes("submit")
+        self.assertIn("not MANUAL, so nothing is sent", str(code))
+        self.assertEqual(self.asc.writes(), [])
+
+    def test_status_fails_when_it_reverted_after_sending(self):
+        self.asc.versions["v135"].update(versionString="1.35.1", build="b43", releaseType="AFTER_APPROVAL")
+        self.asc.localizations["v135"]["loc1"][1] = "Faster search."
+        code, _ = self.run_modes("status")
+        self.assertIn("does not match", str(code))
+
+    def test_without_manual_status_takes_either(self):
+        os.environ.pop("MANUAL")
+        self.asc.versions["v135"].update(versionString="1.35.1", build="b43", releaseType="MANUAL")
+        self.asc.localizations["v135"]["loc1"][1] = "Faster search."
+        code, printed = self.run_modes("status")
+        self.assertIsNone(code, printed)
+
+
+class ReleaseTest(unittest.TestCase):
+    """approved and release: only a version in Pending Developer Release, with
+    this build, is released."""
+
+    patch = AscSubmitTest.patch
+    run_modes = SwapTest.run_modes
+
+    def setUp(self):
+        SwapTest.setUp(self)
+        os.environ["VER"] = "1.35.0"
+        os.environ["BUILD"] = "42"
+        self.asc.set_state("v135", "PENDING_DEVELOPER_RELEASE")
+        self.asc.submissions["s1"]["state"] = "COMPLETE"
+
+    def test_approved_passes_only_for_pending_developer_release(self):
+        code, printed = self.run_modes("approved")
+        self.assertIsNone(code, printed)
+        self.assertEqual(self.asc.writes(), [])
+        for state in ("WAITING_FOR_REVIEW", "IN_REVIEW", "READY_FOR_SALE", "REJECTED", "PENDING_APPLE_RELEASE"):
+            with self.subTest(state=state):
+                self.asc.set_state("v135", state)
+                code, printed = self.run_modes("approved")
+                self.assertEqual(code, asc_submit.NOT_PENDING_EXIT)
+                self.assertIn(f"is ['{state}'], not PENDING_DEVELOPER_RELEASE, so nothing was changed", printed)
+                self.assertEqual(self.asc.writes(), [])
+
+    def test_release_asks_apple_and_waits_until_it_is_out(self):
+        self.asc.release_polls = 3
+        code, printed = self.run_modes("release")
+        self.assertIsNone(code, printed)
+        self.assertEqual(self.asc.writes(), [("POST", "/v1/appStoreVersionReleaseRequests")])
+        self.assertEqual(self.asc.written("POST", "/v1/appStoreVersionReleaseRequests")["relationships"],
+                         {"appStoreVersion": {"data": {"type": "appStoreVersions", "id": "v135"}}})
+        self.assertIn("1.35.0 is out", printed)
+        self.assertEqual(self.clock[0], 3 * asc_submit.POLL_SECONDS)
+
+    def test_release_waits_through_the_states_apple_passes_on_the_way_out(self):
+        sequence = [("PENDING_APPLE_RELEASE", "PENDING_APPLE_RELEASE"),
+                    ("READY_FOR_SALE", "PROCESSING_FOR_DISTRIBUTION"),
+                    ("READY_FOR_SALE", "READY_FOR_DISTRIBUTION")]
+        self.asc.release_polls = 10 ** 6
+        answer = self.asc.answer
+
+        def stepping(method, path, query, body):
+            version = self.asc.versions["v135"]
+            if method == "GET" and path == "/v1/appStoreVersions/v135" and version.get("releasing") is not None:
+                version["state"] = sequence.pop(0)
+                version["releasing"] = None if not sequence else version["releasing"] + 1
+            return answer(method, path, query, body)
+
+        self.patch(self.asc, "answer", stepping)
+        code, printed = self.run_modes("release")
+        self.assertIsNone(code, printed)
+        self.assertEqual(sequence, [])
+        self.assertIn("1.35.0 is out", printed)
+        self.assertEqual(self.asc.writes(), [("POST", "/v1/appStoreVersionReleaseRequests")])
+
+    def test_release_changes_nothing_in_any_other_state(self):
+        self.asc.set_state("v135", "WAITING_FOR_REVIEW")
+        code, _ = self.run_modes("release")
+        self.assertEqual(code, asc_submit.NOT_PENDING_EXIT)
+        self.assertEqual(self.asc.writes(), [])
+
+    def test_release_refuses_another_build(self):
+        os.environ["BUILD"] = "43"
+        code, _ = self.run_modes("release")
+        self.assertIn("has build 42, not 43; nothing was changed", str(code))
+        self.assertEqual(self.asc.writes(), [])
+
+    def test_release_that_never_lands_fails_saying_so(self):
+        self.asc.release_polls = 10 ** 6
+        code, _ = self.run_modes("release")
+        self.assertIn("the release was requested, but App Store Connect did not say 1.35.0 is out", str(code))
+
+
+class ReviewNotesTest(unittest.TestCase):
+    """REVIEW_NOTES_FILE: checked before any change, written with the contact
+    fields as they are, read back, and never printed."""
+
+    patch = AscSubmitTest.patch
+    run_modes = SwapTest.run_modes
+    assert_untouched = SwapTest.assert_untouched
+
+    def setUp(self):
+        SwapTest.setUp(self)
+        handle = tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False, encoding="utf-8")
+        handle.write(REVIEW_TEXT)
+        handle.close()
+        self.addCleanup(os.unlink, handle.name)
+        self.file = handle.name
+        for name, value in (("REVIEW_NOTES_FILE", handle.name), ("STORE_REVIEW_PASSWORD", PASSWORD),
+                            ("STORE_REVIEW_PASSPHRASE", PASSPHRASE)):
+            self.addCleanup(os.environ.pop, name, None)
+            os.environ[name] = value
+        self.asc.details["d135"] = {**CONTACTS, "notes": "1.35.0 review notes", "demoAccountName": "old",
+                                    "demoAccountPassword": "old-pw", "demoAccountRequired": True}
+        self.asc.review["v135"] = "d135"
+
+    def write(self, text):
+        with open(self.file, "w", encoding="utf-8") as handle:
+            handle.write(text)
+
+    def assert_nothing_secret(self, printed, code=None):
+        for secret in (PASSWORD, PASSPHRASE, "SIGNING IN", *CONTACTS.values()):
+            self.assertNotIn(secret, printed)
+            self.assertNotIn(secret, str(code))
+
+    def expected(self):
+        return {**CONTACTS, "notes": REVIEW_TEXT.strip().replace("[password]", PASSWORD)
+                .replace("[passphrase]", PASSPHRASE), "demoAccountName": "review@kapynotes.com",
+                "demoAccountPassword": PASSWORD, "demoAccountRequired": True}
+
+    def test_a_swap_writes_the_notes_before_sending_and_reads_them_back(self):
+        code, printed = self.run_modes("prepare", "submit", "status")
+        self.assertIsNone(code, printed)
+        writes = self.asc.writes()
+        self.assertLess(writes.index(("PATCH", "/v1/appStoreReviewDetails/d135")), writes.index(NEW_SUBMISSION))
+        self.assertEqual(self.asc.details["d135"], self.expected())
+        self.assertIn('{"notes_match": true, "sign_in_matches": true, "contacts_unchanged": true}', printed)
+        self.assert_nothing_secret(printed)
+
+    def test_a_found_version_gets_the_notes(self):
+        self.asc.versions["v135"].update(versionString="1.35.1", state=("PREPARE_FOR_SUBMISSION",) * 2)
+        code, printed = self.run_modes("prepare")
+        self.assertIsNone(code, printed)
+        self.assertEqual(self.asc.details["d135"], self.expected())
+        self.assert_nothing_secret(printed)
+
+    def test_a_new_version_carries_the_contacts_over_from_the_newest_earlier_one(self):
+        self.asc.versions["v135"].update(state=("READY_FOR_SALE", "READY_FOR_DISTRIBUTION"))
+        self.asc.submissions.clear()
+        self.asc.details["d134"] = {**CONTACTS, "contactPhone": "+1 old"}
+        self.asc.review["v134"] = "d134"
+        code, printed = self.run_modes("prepare")
+        self.assertIsNone(code, printed)
+        created = self.asc.written("POST", "/v1/appStoreReviewDetails")
+        self.assertEqual(created["relationships"]["appStoreVersion"]["data"]["id"], "v-new")
+        self.assertEqual(self.asc.details[self.asc.review["v-new"]], self.expected())
+        self.assertIn("carrying App Review's contact fields over from 1.35.0", printed)
+        self.assert_nothing_secret(printed)
+
+    def test_bad_input_stops_before_any_request(self):
+        cases = [
+            ("STORE_REVIEW_PASSWORD", "", None, "STORE_REVIEW_PASSWORD is empty"),
+            ("STORE_REVIEW_PASSPHRASE", "  ", None, "STORE_REVIEW_PASSPHRASE is empty"),
+            (None, None, "Enter [password] only.", "has no [passphrase]"),
+            (None, None, "[password] [passphrase] " + "x" * 4000, "over the limit of 4000"),
+            ("STORE_REVIEW_PASSWORD", "[passphrase]", None, "a placeholder is left"),
+            (None, None, "", "REVIEW_NOTES_FILE is empty"),
+        ]
+        for name, value, text, message in cases:
+            with self.subTest(message):
+                self.asc.calls.clear()
+                os.environ["STORE_REVIEW_PASSWORD"], os.environ["STORE_REVIEW_PASSPHRASE"] = PASSWORD, PASSPHRASE
+                self.write(REVIEW_TEXT)
+                if name:
+                    os.environ[name] = value
+                if text is not None:
+                    self.write(text)
+                code, printed = self.run_modes("prepare")
+                self.assertIn(message, str(code))
+                self.assertEqual(self.asc.calls, [])
+                self.assert_nothing_secret(printed, code)
+
+    def test_missing_contact_fields_stop_without_writing_the_notes(self):
+        self.asc.versions["v135"].update(versionString="1.35.1", state=("PREPARE_FOR_SUBMISSION",) * 2)
+        self.asc.details["d135"]["contactPhone"] = ""
+        code, printed = self.run_modes("prepare")
+        self.assertIn("contact fields are not all filled in", str(code))
+        self.assertNotIn(("PATCH", "/v1/appStoreReviewDetails/d135"), self.asc.writes())
+
+    def test_a_read_back_that_differs_fails_and_prints_only_what_differs(self):
+        self.asc.versions["v135"].update(versionString="1.35.1", state=("PREPARE_FOR_SUBMISSION",) * 2)
+        original = self.asc.answer
+
+        def drops_the_password(method, path, query, body):
+            code, payload = original(method, path, query, body)
+            if method == "GET" and path == "/v1/appStoreReviewDetails/d135":
+                payload["data"]["attributes"]["demoAccountPassword"] = None
+            return code, payload
+
+        self.asc.answer = drops_the_password
+        code, printed = self.run_modes("prepare")
+        self.assertIn("do not read back as written", str(code))
+        self.assertIn('"sign_in_matches": false', printed)
+        self.assert_nothing_secret(printed, code)
+
+    def test_an_error_from_apple_prints_no_body(self):
+        self.asc.versions["v135"].update(versionString="1.35.1", state=("PREPARE_FOR_SUBMISSION",) * 2)
+        original = self.asc.answer
+
+        def echoes(method, path, query, body):
+            if method == "PATCH" and path == "/v1/appStoreReviewDetails/d135":
+                return 409, {"errors": [{"code": "ENTITY_ERROR", "detail": json.dumps(body)}]}
+            return original(method, path, query, body)
+
+        self.asc.answer = echoes
+        code, printed = self.run_modes("prepare")
+        self.assertIn("409 ['ENTITY_ERROR']", str(code))
+        self.assert_nothing_secret(printed, code)
+
+    def test_a_failed_swap_restores_the_earlier_notes_and_sign_in(self):
+        self.asc.fail("POST", "/v1/reviewSubmissions", 500)
+        code, printed = self.run_modes("prepare")
+        SwapTest.assert_resubmitted_as_it_was(self, code)
+        self.assertEqual(self.asc.details["d135"]["notes"], "1.35.0 review notes")
+        self.assertEqual(self.asc.details["d135"]["demoAccountPassword"], "old-pw")
+        self.assertIn("restore App Review notes and sign-in: done", printed)
+        self.assert_nothing_secret(printed, code)
+        self.assertNotIn("old-pw", printed)
 
 
 class Recorder(FakeApi):

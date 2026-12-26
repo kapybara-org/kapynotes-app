@@ -1,0 +1,31 @@
+Everything except sync, sharing and Pro works without an account.
+
+SIGNING IN
+Our sign-in emails won't reach you, so please use the password:
+1. Open Settings (on an iPhone, the round button at the top right of Notes; on an iPad, in the side bar) > Account & sync.
+2. Tap Continue with email.
+3. Enter review@kapynotes.com and [password], then tap Sign in. No code is needed.
+4. The notes are end-to-end encrypted, so you're asked to unlock them: enter [passphrase] and tap Unlock.
+A shared space is already set up. Its other member, review-b@kapynotes.com, has the same password and passphrase.
+Block and report: Settings > Sharing (on any invitation), and a note's Share sheet (beside a member, and Report this note).
+
+NEW IN 1.36.0: CALENDAR
+This is the first version that asks for calendar access.
+- Open Calendar (in the bar on an iPhone, on the side on an iPad) and tap Use Apple Calendar, or turn on Apple Calendar in Settings > Calendars. iOS then asks for access. No account is needed.
+- Kapy Notes only reads events and never changes them. They're read on the device, kept in memory, and never sent to us or synced.
+- On a device with no events, a day says "Nothing on this day", and notes and to-dos with a time still show on their days.
+- Connecting a Google or Microsoft account is optional: Settings > Calendars > Add an account > Google Calendar or Outlook. On Google's page, tick both boxes.
+- Add to calendar, on a note or to-do with a time, opens Apple's own new-event form, already filled in. If it offers a choice, pick Apple Calendar. It needs no calendar access, and Kapy Notes writes nothing itself.
+- Meeting details leave the device only two ways: a note made with Meeting note keeps the meeting's title, time and people and syncs end-to-end encrypted like any note; and asking Kapy AI to get you ready for a meeting sends its title, time, place and people, and the last note with the same people, with the question through Kapy AI Cloud, which keeps nothing.
+
+REMINDERS
+iOS asks to send notifications only when you save a time with Remind me on (in When, from a to-do or a note), turn on Remind me to take notes in Settings > Calendars, or tap Allow notifications on a reminder's line. A reminder Kapy AI sets doesn't ask by itself.
+
+KAPY AI WITH A PICTURE OR A RECORDING
+Attach a picture, a recording or a file in Kapy AI. Add to a note and New note use no AI and send nothing. Before Kapy AI Cloud gives its first answer, a sheet ("Before the first answer") says what is sent: the question and the notes that match it, with their pictures, videos and files, and, if no note matches well or you ask what you've been up to, the words of your latest notes and the past week's note titles and open tasks. Nothing is sent until you tap Go ahead. A recording's words come from speech to text on the device, unless Online is chosen in Settings > Voice notes > Speech to text (Pro). Kapy AI Cloud keeps nothing and never uses it to train AI.
+
+SHARING FROM ANOTHER APP
+In Photos (or another app), share a photo, video or recording and choose Kapy Notes. The sheet shows what is shared, with two buttons. Ask Kapy opens Kapy Notes on Kapy AI with the files attached, to type or say what to do with them. Add to Notes opens Kapy Notes on the list of notes, New note first, to pick one. Kapy AI sends nothing until you ask.
+
+PRO
+Pro Lifetime is a one-time in-app purchase, not a subscription. Both reviewer accounts own it, so sync, the shared space and Kapy AI Cloud work from either, and Settings > Account & sync > Plan shows "Yours for good." under Pro Lifetime, with no button. An account on the Free plan shows a Get Pro Lifetime button in the same place, which opens the Pro page, where it's bought through the App Store. Restore purchases is at the bottom of that page.
