@@ -2914,6 +2914,7 @@ void main() {
         bool withImageStore = false,
         bool withDays = false,
         StoreUpdates? storeUpdates,
+        KapyAi? kapyAi,
       }) async {
         PackageInfo.setMockInitialValues(
           appName: 'Kapy Notes',
@@ -2938,7 +2939,19 @@ void main() {
           withImageStore: withImageStore,
           withDays: withDays,
           storeUpdates: storeUpdates,
+          kapyAi: kapyAi,
         );
+      }
+
+      /// Kapy AI on, as the ask bar's boards draw it: the box suggests and
+      /// asks, with Kapy AI Cloud chosen.
+      KapyAi askingAi() {
+        final available = kapyAiAvailable;
+        kapyAiAvailable = true;
+        addTearDown(() => kapyAiAvailable = available);
+        final ai = FakeKapyAi(pro: true)..set(model: KapyModel.cloud);
+        addTearDown(ai.dispose);
+        return ai;
       }
 
       Future<void> tapAndSettle(WidgetTester tester, String key) async {
@@ -3068,6 +3081,14 @@ void main() {
         await pumpPhone(tester);
         await tapAndSettle(tester, 'note-back');
         await matches('notes_home');
+      });
+
+      // At rest with Kapy AI on, the bar reads "Search or ask Kapy" (B7).
+      testWidgets('phone notes home, Kapy AI on, $name', (tester) async {
+        await pumpPhone(tester, kapyAi: askingAi());
+        await tapAndSettle(tester, 'note-back');
+        expect(find.text('Search or ask Kapy'), findsOneWidget);
+        await matches('notes_home_asking');
       });
 
       // Liquid Glass P1 on an iPhone with iOS 26: the bar and its + as
@@ -3204,14 +3225,14 @@ void main() {
       // The ask bar's box over Notes (KAP-1000 B1): what Notes suggests,
       // then what typing finds, with Ask last.
       testWidgets('phone ask box, $name', (tester) async {
-        await pumpPhone(tester);
+        await pumpPhone(tester, kapyAi: askingAi());
         await tapAndSettle(tester, 'note-back');
         await openAskBox(tester);
         await matches('ask_box');
       });
 
       testWidgets('phone ask box, typing, $name', (tester) async {
-        await pumpPhone(tester);
+        await pumpPhone(tester, kapyAi: askingAi());
         await tapAndSettle(tester, 'note-back');
         await searchFromAskBar(tester, 'trip');
         await matches('ask_box_typing');
@@ -3240,16 +3261,22 @@ void main() {
         Future<void> openBoardTasks(
           WidgetTester tester, {
           bool withImageStore = false,
+          KapyAi? kapyAi,
         }) async {
           final days = await boardDays();
-          await pumpPhone(tester, days: days, withImageStore: withImageStore);
+          await pumpPhone(
+            tester,
+            days: days,
+            withImageStore: withImageStore,
+            kapyAi: kapyAi,
+          );
           await seedBoardTasks(tester, days);
           await tapAndSettle(tester, 'note-back');
           await tapAndSettle(tester, 'bar-tasks');
         }
 
         testWidgets('phone tasks, the ask box, $name', (tester) async {
-          await openBoardTasks(tester);
+          await openBoardTasks(tester, kapyAi: askingAi());
           await openAskBox(tester);
           await matches('tasks_ask_box');
         });

@@ -20,6 +20,7 @@ import 'package:kapy_notes/ui/instant_capture.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'fake_kapy_ai.dart';
+import 'support/ask_bar.dart';
 import 'test_fonts.dart';
 
 /// Photos, videos and audio shared from another app, in the app: Kapy AI
@@ -598,7 +599,16 @@ void main() {
       'sheet of its own, with what is typed and the caret', (tester) async {
     notes.create(body: 'Groceries');
     await _pump(tester);
-    await tester.tap(find.byKey(const ValueKey('page-kapy-ai')));
+    // A phone's sheet rises from the ask bar's question (KAP-1000).
+    ai.set(answering: false);
+    final back = find.byKey(const ValueKey('note-back'));
+    if (back.evaluate().isNotEmpty) {
+      await tester.tap(back);
+      await tester.pumpAndSettle();
+    }
+    await openAskBox(tester);
+    await tester.enterText(askField, 'What do I need?');
+    await tester.testTextInput.receiveAction(TextInputAction.send);
     await tester.pumpAndSettle();
     await tester.enterText(
       find.byKey(const ValueKey('kapy-ai-field')),

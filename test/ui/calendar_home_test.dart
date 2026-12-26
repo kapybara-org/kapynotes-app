@@ -477,7 +477,9 @@ void main() {
         await phone(tester, platform: debugDefaultTargetPlatformOverride!);
         await tester.tap(key('bar-calendar'));
         await tester.pumpAndSettle();
-        final barTop = tester.getTopLeft(key('phone-bar')).dy;
+        // The ask bar sits over the tabs at rest (KAP-1000): the bar's top
+        // is its top.
+        final barTop = tester.getTopLeft(key('kapy-ask-bar')).dy;
         final day = find.byType(CalendarDay);
         expect(tester.getBottomLeft(day).dy, barTop);
         expect(

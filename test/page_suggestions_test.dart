@@ -1,6 +1,9 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kapy_notes/ai/kapy_ai.dart';
 import 'package:kapy_notes/ai/page_suggestions.dart';
 import 'package:kapy_notes/recaps/recap_period.dart';
+
+import 'fake_kapy_ai.dart';
 
 /// What the ask bar suggests on each tab (KAP-1000): only what its source is
 /// there for, never more than three, and the note titles quoted.
@@ -157,5 +160,67 @@ void main() {
       'Write the follow-up to Arjun',
     ]);
     expect(texts(kapyNoteSuggestions()), ['Make tasks from this', 'Sum it up']);
+  });
+
+  group('someone answers', () {
+    const none = DeviceModelState(status: DeviceModelStatus.notDownloaded);
+    KapyAccountState account(KapyAccountStatus status) =>
+        KapyAccountState(kind: KapyAccountKind.openRouter, status: status);
+
+    test('on Pro, or with a model on this device', () {
+      expect(kapyAnyoneAnswers(FakeKapyAi(pro: true, deviceState: none)), true);
+      expect(kapyAnyoneAnswers(FakeKapyAi()), true);
+      expect(
+        kapyAnyoneAnswers(
+          FakeKapyAi(
+            deviceState: const DeviceModelState(
+              status: DeviceModelStatus.ready,
+            ),
+          ),
+        ),
+        true,
+      );
+    });
+
+    test('with an account connected, and not while it connects', () {
+      expect(
+        kapyAnyoneAnswers(
+          FakeKapyAi(
+            deviceState: none,
+            accountList: [account(KapyAccountStatus.connected)],
+          ),
+        ),
+        true,
+      );
+      for (final status in [
+        KapyAccountStatus.notConnected,
+        KapyAccountStatus.connecting,
+        KapyAccountStatus.error,
+      ]) {
+        expect(
+          kapyAnyoneAnswers(
+            FakeKapyAi(deviceState: none, accountList: [account(status)]),
+          ),
+          false,
+          reason: '$status',
+        );
+      }
+    });
+
+    test('on Free with no model downloaded, nobody', () {
+      expect(kapyAnyoneAnswers(FakeKapyAi(deviceState: none)), false);
+      for (final status in [
+        DeviceModelStatus.downloading,
+        DeviceModelStatus.needsSystemFeature,
+      ]) {
+        expect(
+          kapyAnyoneAnswers(
+            FakeKapyAi(deviceState: DeviceModelState(status: status)),
+          ),
+          false,
+          reason: '$status',
+        );
+      }
+    });
   });
 }

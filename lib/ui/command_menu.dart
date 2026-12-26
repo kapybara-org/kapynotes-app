@@ -658,7 +658,6 @@ class _CommandMenuState extends State<CommandMenu> {
         _Line.row(
           leading: const _AskMark(),
           title: 'Ask Kapy about “$text”',
-          detail: 'Or press return',
           choice: AskKapyAiChoice(text),
         ),
     ];

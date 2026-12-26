@@ -659,6 +659,35 @@ void main() {
     source.dispose();
   });
 
+  test('says its events are read only once a read with events has '
+      'finished, and not after the accounts are forgotten', () async {
+    final source = fakeSource(
+      keychain: keychain,
+      store: MemoryLocalStore(),
+      device: apple,
+      readers: {googleAccount().key: google, outlookAccount.key: outlook},
+      now: () => now,
+    );
+    expect(source.eventsRead, isFalse);
+    source.open(events: false);
+    await source.refresh();
+    expect(source.loaded, isTrue);
+    expect(
+      source.eventsRead,
+      isFalse,
+      reason: 'Settings lists calendars, not events',
+    );
+    source.close(events: false);
+
+    source.open();
+    await source.refresh();
+    expect(source.eventsRead, isTrue);
+    source.forgetAccounts();
+    expect(source.eventsRead, isFalse);
+    source.close();
+    source.dispose();
+  });
+
   test('a token refreshed while the notes were being removed brings no '
       'account back', () async {
     final source = fakeSource(

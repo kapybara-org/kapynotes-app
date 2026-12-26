@@ -42,6 +42,7 @@ import '../speech/transcriber.dart';
 import '../speech/transcription_queue.dart';
 import '../core/app_zoom.dart';
 import '../core/desktop_integration.dart';
+import '../core/mobile_data.dart';
 import '../core/platform.dart';
 import '../core/quick_capture.dart';
 import '../core/share_inbox.dart';
@@ -5181,9 +5182,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     // A phone opens the ask bar's box over the recap, with the period
     // chosen (KAP-1000 B9).
     if (_windowLayout == WindowLayout.phone) {
-      final label = period.isOngoing(widget.notes.now())
-          ? 'This ${period.kind.name}'
-          : period.label;
+      final label = !period.isOngoing(widget.notes.now())
+          ? period.label
+          : period.kind == RecapKind.day
+          ? 'Today'
+          : 'This ${period.kind.name}';
       unawaited(_openAskBox(period: (period: period, label: label)));
       return true;
     }
@@ -5847,7 +5850,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 
   /// "Get me ready" (F11): the meeting a question asks about, today's or
   /// tomorrow's among what the calendar already holds, with the last note
-  /// with any of the same people and what's still open in it. Reads no
+  /// with any of the same people and what's still open in it. A question
+  /// about a part of today or tomorrow, "What's on this afternoon?", reads
+  /// every event then instead (KAP-1000). Reads no
   /// calendar: only what a calendar view read before. The last note is read
   /// even with "Link earlier notes" off, which only turns off the link
   /// Details shows.
@@ -5856,15 +5861,37 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     if (source == null) return null;
     final now = widget.notes.now();
     final today = DateTime(now.year, now.month, now.day);
-    final event = askedMeeting(
-      question,
-      source.eventsBetween(
-        today,
-        DateTime(today.year, today.month, today.day + 2),
-      ),
-      now: now,
+    final events = source.eventsBetween(
+      today,
+      DateTime(today.year, today.month, today.day + 2),
     );
-    if (event == null) return null;
+    final event = askedMeeting(question, events, now: now);
+    if (event == null) {
+      // "What's on this afternoon?": the whole part of the day it names,
+      // once the calendar has been read, so an unread one is never told as
+      // an empty afternoon.
+      final part = askedDayPart(question, now: now);
+      if (part == null || !source.eventsRead) return null;
+      return KapyMeetingBrief(
+        text: dayBriefText(
+          events,
+          from: part.from,
+          to: part.to,
+          label: part.label,
+          now: now,
+          region: CalendarRegion.of(context),
+          placeOf: eventPlace,
+        ),
+        about: kapyDayLine,
+        links: [
+          for (final event in events)
+            if (!event.allDay &&
+                !event.cancelled &&
+                event.overlaps(part.from, part.to))
+              KapyLink(KapyLinkKind.meeting, event.key, event.title.trim()),
+        ],
+      );
+    }
     final days = widget.days;
     final earlierId = days == null
         ? null
@@ -9123,6 +9150,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         note: note == null ? null : (id: note.id, title: note.name),
         period: period,
         words: words,
+        isOffline: MobileData().offlineNow,
         onManageAccounts: ai == null ? null : () => _manageKapyAccounts(ai),
         onUpgrade: _kapyUpgrade,
         onFilesToNote: _kapyFilesToNote,

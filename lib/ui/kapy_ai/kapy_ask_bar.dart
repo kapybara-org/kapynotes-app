@@ -377,6 +377,7 @@ Future<KapyAskOutcome?> showKapyAskBox(
   KapyNamedNote? note,
   KapyAskPeriod? period,
   String words = '',
+  Future<bool> Function()? isOffline,
   VoidCallback? onManageAccounts,
   Future<void> Function()? onUpgrade,
   KapyFilesToNote? onFilesToNote,
@@ -400,6 +401,7 @@ Future<KapyAskOutcome?> showKapyAskBox(
         note: note,
         period: period,
         words: words,
+        isOffline: isOffline,
         onManageAccounts: onManageAccounts,
         onUpgrade: onUpgrade,
         onFilesToNote: onFilesToNote,
@@ -478,6 +480,7 @@ class KapyAskBox extends StatefulWidget {
     this.note,
     this.period,
     this.words = '',
+    this.isOffline,
     this.onManageAccounts,
     this.onUpgrade,
     this.onFilesToNote,
@@ -505,6 +508,10 @@ class KapyAskBox extends StatefulWidget {
 
   /// What the field opens with: the words of a search come back to.
   final String words;
+
+  /// Whether the phone has no connection, asked as the box opens: with Kapy
+  /// AI Cloud answering, the box says so before anything is asked (B9).
+  final Future<bool> Function()? isOffline;
   final VoidCallback? onManageAccounts;
   final Future<void> Function()? onUpgrade;
   final KapyFilesToNote? onFilesToNote;
@@ -524,12 +531,20 @@ class _KapyAskBoxState extends State<KapyAskBox> {
   final _matches = KapyAskMatches();
   bool _picking = false;
   bool _done = false;
+  bool _offline = false;
   late KapyNamedNote? _note = widget.kapyAi?.enabled ?? false
       ? widget.note
       : null;
   late KapyAskPeriod? _period = widget.kapyAi?.enabled ?? false
       ? widget.period
       : null;
+
+  /// [label] inside a sentence: "today", "this week", and a date as it is
+  /// written, its month and weekday keeping their capitals.
+  static String _spoken(String label) =>
+      label == 'Today' || label.startsWith('This ')
+      ? label.toLowerCase()
+      : label;
 
   /// Whether a chip says what the box asks about, so it finds nothing.
   bool get _about => _note != null || _period != null;
@@ -544,7 +559,24 @@ class _KapyAskBoxState extends State<KapyAskBox> {
     _matches.ask = () => _ask(_field.text);
     // Listening, the keyboard stays down: the words come from the mic.
     if (!widget.listen) _focus.requestFocus();
+    if (_ai != null) unawaited(_checkOffline());
   }
+
+  Future<void> _checkOffline() async {
+    final offline = await widget.isOffline?.call() ?? false;
+    if (offline && mounted) setState(() => _offline = true);
+  }
+
+  /// The model on this phone that answers without a connection, if any.
+  static KapyModel? _deviceModel(KapyAi ai) => switch (ai.device.status) {
+    DeviceModelStatus.builtIn || DeviceModelStatus.ready => ai.device.model,
+    _ => null,
+  };
+
+  /// Offline with Kapy AI Cloud chosen, which cannot answer until the
+  /// connection is back.
+  bool _cloudOffline(KapyAi ai) =>
+      _offline && ai.model.kind == KapyModelKind.cloud;
 
   @override
   void dispose() {
@@ -776,7 +808,8 @@ class _KapyAskBoxState extends State<KapyAskBox> {
             (choice) => _close(KapyAskPicked(choice, typed: _field.text)),
           );
     if (_typing) return matches;
-    final suggestions = ai == null
+    final suggestions =
+        ai == null || (_cloudOffline(ai) && _deviceModel(ai) == null)
         ? const <KapyPageSuggestion>[]
         : widget.suggestions;
     final view = widget.viewLabel;
@@ -852,6 +885,13 @@ class _KapyAskBoxState extends State<KapyAskBox> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              if (ai != null && _cloudOffline(ai))
+                _OfflineLine(
+                  onUseDevice: switch (_deviceModel(ai)) {
+                    final model? => () => setState(() => ai.pickModel(model)),
+                    null => null,
+                  },
+                ),
               if (_note case final note?)
                 Align(
                   alignment: Alignment.centerLeft,
@@ -898,7 +938,7 @@ class _KapyAskBoxState extends State<KapyAskBox> {
                       hintText: _note != null
                           ? 'Ask about this note'
                           : _period != null
-                          ? 'Ask about ${_period!.label.toLowerCase()}'
+                          ? 'Ask about ${_spoken(_period!.label)}'
                           : ai != null && _attachments.files.isNotEmpty
                           ? kapyAttachedLine(_attachments)
                           : kapyAskWords(asks: ai != null, short: false),
@@ -959,8 +999,9 @@ class _KapyAskBoxState extends State<KapyAskBox> {
                         child: Tooltip(
                           message: 'Ask',
                           child: Material(
+                            // Send is ink: + stays the only orange (B1).
                             color: canSend
-                                ? palette.totalPillBackground
+                                ? palette.textPrimary
                                 : palette.controlBackground,
                             shape: const CircleBorder(),
                             clipBehavior: Clip.antiAlias,
@@ -974,7 +1015,7 @@ class _KapyAskBoxState extends State<KapyAskBox> {
                                     KapyIcons.arrowUpRounded,
                                     size: 18,
                                     color: canSend
-                                        ? palette.totalPillText
+                                        ? palette.editorBackground
                                         : palette.textTertiary,
                                   ),
                                 ),
@@ -1173,6 +1214,74 @@ class _SuggestionRow extends StatelessWidget {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// KAPY-35 L1: offline with Kapy AI Cloud chosen, said in the box before
+/// anything is asked, with today's way to the model on this phone.
+class _OfflineLine extends StatelessWidget {
+  const _OfflineLine({required this.onUseDevice});
+
+  final VoidCallback? onUseDevice;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    return Padding(
+      key: const ValueKey('kapy-ask-offline'),
+      padding: const EdgeInsets.only(right: 8, bottom: 8),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: 8,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(top: 2),
+            child: KapyIcon(
+              KapyIcons.wifiOffRounded,
+              size: 16,
+              color: palette.textSecondary,
+            ),
+          ),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'You’re offline. Kapy AI Cloud can answer when you’re '
+                  'back.',
+                  style: kapyText(14, 20, palette.textSecondary),
+                ),
+                if (onUseDevice case final use?)
+                  Semantics(
+                    button: true,
+                    child: GestureDetector(
+                      key: const ValueKey('kapy-ask-offline-device'),
+                      behavior: HitTestBehavior.opaque,
+                      onTap: use,
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(minHeight: 44),
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          widthFactor: 1,
+                          child: Text(
+                            'Use this device',
+                            style: kapyText(
+                              14,
+                              20,
+                              palette.textPrimary,
+                              weight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }
