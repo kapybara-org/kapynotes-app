@@ -523,6 +523,24 @@ void main() {
     });
   });
 
+  testWidgets("a toast still showing waits under the cover sheet's choices, "
+      'so each still takes a tap', (tester) async {
+    await _pump(tester);
+    await _open(tester);
+    await _hold(tester, _row(trips));
+    await _tap(tester, _item('pin', trips));
+    expect(find.text('Pinned to Notes'), findsOneWidget);
+    await _hold(tester, _row(trips));
+    await _tap(tester, _item('cover', trips));
+    final toast = tester.getRect(find.byKey(const ValueKey('toast-surface')));
+    for (final kapy in notebookKapys) {
+      final choice = find.byKey(ValueKey('cover-picture-$kapy'));
+      expect(tester.getRect(choice).overlaps(toast), isFalse, reason: kapy);
+    }
+    await _tap(tester, find.byKey(const ValueKey('cover-picture-standing')));
+    expect(folders.tree.byId(trips.id)!.look!.kapy, 'standing');
+  });
+
   group('Move to…', () {
     testWidgets('lists Notebooks first, then every notebook but itself and '
         'those inside it, the one it is in ticked', (tester) async {

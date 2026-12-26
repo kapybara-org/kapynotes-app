@@ -18,6 +18,7 @@ import '../sync/sync_api.dart' show SyncRefusedException;
 import 'account/encryption_pane.dart' show changeDate;
 import 'billing/pro_sheet.dart';
 import 'control_surface.dart';
+import 'context_menu.dart';
 import 'editor/editor_context_menu.dart';
 import 'join/join_requests_panel.dart';
 import 'join/joining_ui.dart';
@@ -1957,24 +1958,33 @@ class _OverflowMenu extends StatelessWidget {
   final VoidCallback onReportNote;
 
   @override
-  Widget build(BuildContext context) => PopupMenuButton<String>(
-    key: const ValueKey('share-more'),
-    tooltip: 'More',
-    padding: EdgeInsets.zero,
-    icon: KapyIcon(
-      KapyIcons.moreVerticalRounded,
-      size: _OnPhone.of(context) ? 20 : 16,
-      color: context.palette.textSecondary,
-    ),
-    onSelected: (_) => onReportNote(),
-    itemBuilder: (context) => const [
-      PopupMenuItem(
-        key: ValueKey('report-note'),
-        value: 'report',
-        child: Text('Report this note'),
+  Widget build(BuildContext context) {
+    final phone = _OnPhone.of(context);
+    return _RowMenu(
+      key: const ValueKey('share-more'),
+      enabled: true,
+      tooltip: 'More',
+      items: [
+        PopupMenuItem(
+          key: const ValueKey('report-note'),
+          value: 'report',
+          height: _menuRow,
+          child: const Text('Report this note'),
+        ),
+      ],
+      onSelected: (_) => onReportNote(),
+      child: SizedBox.square(
+        dimension: phone ? 44 : 28,
+        child: Center(
+          child: KapyIcon(
+            KapyIcons.moreVerticalRounded,
+            size: phone ? 20 : 16,
+            color: context.palette.textSecondary,
+          ),
+        ),
       ),
-    ],
-  );
+    );
+  }
 }
 
 class _RoleText extends StatelessWidget {
@@ -2036,21 +2046,35 @@ class _MemberMenu extends StatelessWidget {
       if (canManage) ...[
         PopupMenuItem(
           value: 'edit',
+          height: _menuRow,
           enabled: !role.canEdit,
           child: const Text('Can edit'),
         ),
         PopupMenuItem(
           value: 'view',
+          height: _menuRow,
           enabled: role.canEdit,
           child: const Text('Can view'),
         ),
         const PopupMenuDivider(),
       ],
-      const PopupMenuItem(value: 'report', child: Text('Report…')),
-      const PopupMenuItem(value: 'block', child: Text('Block…')),
+      PopupMenuItem(
+        value: 'report',
+        height: _menuRow,
+        child: const Text('Report…'),
+      ),
+      PopupMenuItem(
+        value: 'block',
+        height: _menuRow,
+        child: const Text('Block…'),
+      ),
       if (canRemove) ...[
         const PopupMenuDivider(),
-        PopupMenuItem(value: 'remove', child: Text(removeLabel)),
+        PopupMenuItem(
+          value: 'remove',
+          height: _menuRow,
+          child: Text(removeLabel),
+        ),
       ],
     ],
     child: _AccessButton(_accessLabel(role), chevron: canManage),
@@ -2081,21 +2105,38 @@ class _InviteMenu extends StatelessWidget {
       'resend' => onSendAgain(),
       _ => onCancel(),
     },
-    items: const [
-      PopupMenuItem(value: 'copy', child: Text('Copy link')),
-      PopupMenuItem(value: 'resend', child: Text('Send again')),
+    items: [
+      PopupMenuItem(
+        value: 'copy',
+        height: _menuRow,
+        child: const Text('Copy link'),
+      ),
+      PopupMenuItem(
+        value: 'resend',
+        height: _menuRow,
+        child: const Text('Send again'),
+      ),
       PopupMenuDivider(),
-      PopupMenuItem(value: 'cancel', child: Text('Cancel invitation…')),
+      PopupMenuItem(
+        value: 'cancel',
+        height: _menuRow,
+        child: const Text('Cancel invitation…'),
+      ),
     ],
     child: _AccessButton('Invited', chevron: enabled),
   );
 }
+
+/// A line's height in these menus: 28 with a pointer, a tap's on touch.
+double get _menuRow =>
+    AppControlMetrics.menuRow(touch: kMinInteractiveDimension);
 
 /// A row's menu, which hides a notice showing while it is open. The notice
 /// comes back when the menu's route ends, however it ends, even when the
 /// row has gone from under it.
 class _RowMenu extends StatelessWidget {
   const _RowMenu({
+    super.key,
     required this.enabled,
     required this.tooltip,
     required this.items,
@@ -2111,24 +2152,10 @@ class _RowMenu extends StatelessWidget {
 
   void _open(BuildContext context) {
     final button = context.findRenderObject()! as RenderBox;
-    final overlay =
-        Navigator.of(context).overlay!.context.findRenderObject()! as RenderBox;
-    final under =
-        PopupMenuTheme.of(context).position == PopupMenuPosition.under;
-    final offset = Offset(0, under ? button.size.height : 0);
     Toast.hide(true);
-    showMenu<String>(
+    showKapyContextMenu<String>(
       context: context,
-      position: RelativeRect.fromRect(
-        Rect.fromPoints(
-          button.localToGlobal(offset, ancestor: overlay),
-          button.localToGlobal(
-            button.size.bottomRight(Offset.zero) + offset,
-            ancestor: overlay,
-          ),
-        ),
-        Offset.zero & overlay.size,
-      ),
+      globalPosition: button.localToGlobal(Offset(0, button.size.height)),
       items: items,
     ).whenComplete(() => Toast.hide(false)).then((value) {
       if (value != null && context.mounted) onSelected(value);

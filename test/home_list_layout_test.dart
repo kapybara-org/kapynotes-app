@@ -59,8 +59,8 @@ void main() {
   }
 
   testWidgets(
-    "Drawings is cards two to a row, 160 by 140 in a 344 list, 8 apart and 8 "
-    "in from its edges, as board 1UHJ-0 draws them (KAP-526)",
+    "Drawings is cards two to a row, 160 by 110 in a 344 list, 8 apart and 8 "
+    "in from its edges, 16 between rows, as board 4 draws them (KAP-1008)",
     (tester) async {
       final app = await home(tester);
       for (final title in ['Deck flow', 'Shelf plan', 'Logo ideas']) {
@@ -83,12 +83,23 @@ void main() {
                 : a.top.compareTo(b.top),
           );
       expect(list.width, 344);
-      expect(rects[0].size, const Size(160, 140));
+      expect(rects[0].size, const Size(160, 110));
       expect(rects[0].left, list.left + 8);
       expect(rects[1].left - rects[0].right, 8);
       expect(rects[1].top, rects[0].top);
       expect(rects[2].left, rects[0].left);
-      expect(rects[2].top - rects[0].bottom, 8);
+      expect(rects[2].top - rects[0].bottom, 16);
+      expect(
+        tester
+            .getSize(
+              inside(
+                cards,
+                find.byKey(const ValueKey('drawing-card-thumbnail')),
+              ).first,
+            )
+            .height,
+        88,
+      );
       final title = tester.widget<Text>(inside(cards, find.text('Deck flow')));
       expect(title.style?.fontSize, 13);
       expect(title.style?.fontWeight, FontWeight.w400);

@@ -151,6 +151,7 @@ class TagPopover extends StatelessWidget {
           color: palette.menuBackground,
           border: Border.fromBorderSide(palette.menuEdge),
           borderRadius: BorderRadius.circular(AppRadii.menu),
+          boxShadow: palette.menuShadow,
         ),
         child: child,
       ),
@@ -902,7 +903,7 @@ Future<void> showTagActions(
   PopupMenuItem<String> item(KapyMenuAction action) => PopupMenuItem(
     key: ValueKey('tag-action-${action.value}'),
     value: action.value,
-    height: 36,
+    height: AppControlMetrics.menuRow(),
     child: KapyMenuActionRow(action, touch: false),
   );
   final choice = await showKapyContextMenu<String>(
@@ -948,7 +949,7 @@ Future<void> showTagActions(
             PopupMenuItem(
               key: ValueKey('tag-colour-$key'),
               value: key,
-              height: 32,
+              height: AppControlMetrics.menuRow(touch: 32),
               child: Row(
                 children: [
                   TagDot(tagColourOf(key), size: 10),
