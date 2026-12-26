@@ -32,23 +32,28 @@ function Install-Sound {
     Set-ItemProperty -Path $key -Name Value -Value 'Allow'
   }
 
+  # The cable's names change between installs ("CABLE Input" or "Speakers",
+  # "CABLE In 16ch" or "CABLE In 16 Ch"): render endpoints are {0.0.0.*},
+  # capture ones {0.0.1.*}.
   $endpoints = @()
+  $vb = { $_.FriendlyName -like '*VB-Audio*' }
   foreach ($attempt in 1..30) {
-    $endpoints = @(Get-PnpDevice -Class AudioEndpoint -Status OK -ErrorAction SilentlyContinue)
-    if (@($endpoints | Where-Object FriendlyName -like 'CABLE Output*').Count -ge 1) { break }
+    $endpoints = @(Get-PnpDevice -Class AudioEndpoint -Status OK -ErrorAction SilentlyContinue | Where-Object $vb)
+    if (@($endpoints | Where-Object InstanceId -like '*{0.0.1.*').Count -ge 1) { break }
     Start-Sleep 1
   }
   $endpoints | Format-Table -AutoSize FriendlyName, Status, InstanceId | Out-Host
-  $inputs = @($endpoints | Where-Object FriendlyName -like 'CABLE In*')
-  $outputs = @($endpoints | Where-Object FriendlyName -like 'CABLE Output*')
+  $inputs = @($endpoints | Where-Object InstanceId -like '*{0.0.0.*')
+  $outputs = @($endpoints | Where-Object InstanceId -like '*{0.0.1.*')
   if ($inputs.Count -lt 1 -or $outputs.Count -lt 1) { throw 'VB-CABLE installed no devices' }
-  # One cable: "CABLE Input" and "CABLE In 16ch" both feed "CABLE Output",
-  # and only one of the two can be open at once. So the call plays into the
-  # microphone too, as on a PC without headphones, and the speakers change
-  # between the two inputs.
-  $a_in = ($inputs | Where-Object FriendlyName -notlike '*16ch*' | Select-Object -First 1).FriendlyName
+  # One cable: its stereo input and its 16-channel input both feed its
+  # output, and only one of the two can be open at once. So the call plays
+  # into the microphone too, as on a PC without headphones, and the speakers
+  # change between the two inputs.
+  $sixteen = { $_.FriendlyName -like '*16*Ch*' }
+  $a_in = ($inputs | Where-Object { -not (& $sixteen) } | Select-Object -First 1).FriendlyName
   $a_out = ($outputs | Select-Object -First 1).FriendlyName
-  $alt = ($inputs | Where-Object FriendlyName -like '*16ch*' | Select-Object -First 1).FriendlyName
+  $alt = ($inputs | Where-Object $sixteen | Select-Object -First 1).FriendlyName
   if (-not $a_in) { $a_in = $inputs[0].FriendlyName }
   if (-not $alt) { $alt = $a_in }
   $b_in = $a_in
