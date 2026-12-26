@@ -126,7 +126,7 @@ wanted() {
 }
 
 tests=(phone_v2 phone_back phone_format_bar phone_sharing phone_home kapy_ask_box phone_ask_bar kapy_ai_sheet kapy_ai_notice phone_keyboard phone_cursor phone_tasks phone_note_page phone_when phone_about phone_note_swipe phone_trash phone_voice_chip phone_card_move phone_voice_window phone_time_line phone_video phone_video_shrink ai_media_native phone_camera phone_page_turn phone_glass_motion phone_recap_story phone_note_open phone_recap_rail phone_update_notice phone_calendar phone_link phone_tab_swipe link_pill_emoji phone_share)
-phone_tests=" ${tests[*]} phone_reminders_refused phone_reminders phone_remove_noise phone_recording_away phone_bar_android "
+phone_tests=" ${tests[*]} phone_reminders_refused phone_reminders phone_talk phone_remove_noise phone_recording_away phone_bar_android "
 picked=
 set -f
 for name in ${PHONE_TESTS:-}; do
@@ -699,13 +699,14 @@ if ! $android; then
   fi
 fi
 
-# The tests that record come last, phone_recording_away the very last: it
+# The tests that use the microphone come last, phone_recording_away the
+# very last (phone_talk, a made-up talk, locks the phone too): it
 # records, locks the phone and opens Settings over the app, none of which the
 # others expect. An iPhone ends an app whose permissions change while it runs,
 # so a simulator's microphone is granted before each of them starts: flutter
 # drive uninstalls the app when a file ends, and its permissions go with it.
 # An emulator's is granted by the test's host.
-for test in phone_remove_noise phone_recording_away; do
+for test in phone_talk phone_remove_noise phone_recording_away; do
   if wanted "$test" && ! $android && ! adb -s "$device" get-state >/dev/null 2>&1; then
     set_privacy grant microphone || status=1
   fi
