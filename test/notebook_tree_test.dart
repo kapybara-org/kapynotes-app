@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/data/folders.dart';
 import 'package:kapy_notes/data/notes_store.dart';
 import 'package:kapy_notes/data/shortcut_prefs.dart';
+import 'package:kapy_notes/ui/note_tabs.dart' show NoteTabRow;
 import 'package:kapy_notes/ui/notebook_actions.dart';
 import 'package:kapy_notes/ui/notebook_page.dart';
 import 'package:kapy_notes/ui/notebook_tree.dart';
@@ -345,6 +346,10 @@ void main() {
       await tapKey(tester, 'notebooks-loose');
       final page = find.byType(NotebookPage);
       expect(page, findsOneWidget);
+      expect(
+        tester.widget<NoteTabRow>(find.byType(NoteTabRow)).tabs.single.title,
+        'Not in a notebook',
+      );
       expect(
         find.descendant(of: page, matching: find.text('Not in a notebook')),
         findsOneWidget,

@@ -9108,7 +9108,18 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       tabs: [
         for (final tab in _workspace.tabs)
           if (tab.folderId case final folderId?) ...[
-            if (widget.folders?.tree.byId(folderId) case final folder?)
+            if (widget.folders != null && isNotebooksPage(folderId))
+              NoteTab(
+                id: '${tab.id}',
+                title: folderId == looseNotesPageId
+                    ? 'Not in a notebook'
+                    : 'Notebooks',
+                icon: folderId == looseNotesPageId
+                    ? KapyIcons.noteOutlined
+                    : KapyIcons.notebooksRail,
+                pinned: tab.pinned,
+              )
+            else if (widget.folders?.tree.byId(folderId) case final folder?)
               NoteTab(
                 id: '${tab.id}',
                 title: folder.name,
