@@ -470,7 +470,8 @@ void main() {
     });
 
     test('agreed already, a search on words from the notes still asks; Search '
-        'sends those words with the mark, and Not now answers without, '
+        'sends those words with the mark, and Answer without searching answers '
+        'without, '
         'leaving the setting as it is', () async {
       store.data['kapyAi.v1'] = {
         'cloudLatestConsent': true,
@@ -496,6 +497,7 @@ void main() {
       final notice = ai.pending! as KapyWebSearchAsk;
       expect(notice.words, [flat]);
       expect(notice.fromNotes, ['Rua dos Remédios 41']);
+      expect(notice.first, isFalse);
       await ai.proceed();
       expect(asked.last['webSearch'], 'on');
       expect(asked.last['searchFor'], [flat]);
@@ -510,6 +512,44 @@ void main() {
       expect(ai.webSearch, isTrue);
       expect(settings()['webSearchAgreed'], isTrue);
     });
+
+    test(
+      'a first search on words from the notes is one card, and Search '
+      'there agrees for the device and sends the words and the mark',
+      () async {
+        store.data['kapyAi.v1'] = {'cloudLatestConsent': true};
+        const dinner = 'Bombay Canteen opening hours Friday';
+        reply = (request) {
+          final sent = jsonDecode(request.body) as Map<String, Object?>;
+          asked.add(sent);
+          if (sent['webSearch'] == 'ask') {
+            return json({
+              'ask': {
+                'words': [dinner],
+                'fromNotes': ['Bombay Canteen'],
+                'agreed': {'mark': 9},
+              },
+            });
+          }
+          return json({
+            'answer': 'Till midnight.',
+            'credits': 3,
+            'usage': usage,
+          });
+        };
+        final ai = await build();
+        await ask(ai, 'Is it open late on Fridays?');
+        final notice = ai.pending! as KapyWebSearchAsk;
+        expect(notice.first, isTrue);
+        expect(notice.fromNotes, ['Bombay Canteen']);
+        await ai.proceed();
+        expect(settings()['webSearchAgreed'], isTrue);
+        expect(asked.last['webSearch'], 'on');
+        expect(asked.last['searchFor'], [dinner]);
+        expect(asked.last['searchAgreed'], {'mark': 9});
+        expect(answerOf(ai).text, 'Till midnight.');
+      },
+    );
 
     test('with the switch off it sends off, never asks, and the answer says '
         'searching is off', () async {

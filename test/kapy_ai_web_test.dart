@@ -102,35 +102,96 @@ void main() {
       expect(ai.calls, ['proceed', 'answerWithoutSearching']);
     });
 
-    testWidgets('words from the notes are named, with Search and Not now', (
+    Widget noteWords(List<String> fromNotes, {bool first = false}) =>
+        KapyAiNotice(
+          kapyAi: ai,
+          pending: KapyWebSearchAsk(
+            const ['Bombay Canteen opening hours Friday'],
+            fromNotes: fromNotes,
+            agreed: 'mark',
+            first: first,
+          ),
+          onPickAnother: () {},
+          onManageAccounts: () {},
+        );
+
+    testWidgets('words from the notes get their own card, word for word, '
+        'with Search and Answer without searching', (tester) async {
+      await pump(tester, noteWords(['Bombay Canteen']));
+      expect(find.text('Search with words from your notes?'), findsOneWidget);
+      expect(find.text('Search the web for this?'), findsNothing);
+      expect(
+        find.text(
+          'Kapy would search for “Bombay Canteen opening hours Friday”. '
+          '“Bombay Canteen” is from your notes. Only these words go to the '
+          'web search, which doesn’t keep them. Searching adds 2 credits.',
+          findRichText: true,
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.text('Kapy asks every time a search needs words from your notes.'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('Kapy asks once'), findsNothing);
+      expect(find.text('Not now'), findsNothing);
+      await tester.tap(find.text('Search'));
+      await tester.tap(find.text('Answer without searching'));
+      expect(ai.calls, ['proceed', 'answerWithoutSearching']);
+    });
+
+    testWidgets('several words from the notes are named together', (
       tester,
     ) async {
+      await pump(tester, noteWords(['Bombay Canteen', 'Meera']));
+      expect(
+        find.text(
+          'Kapy would search for “Bombay Canteen opening hours Friday”. '
+          '“Bombay Canteen” and “Meera” are from your notes. Only these words '
+          'go to the web search, which doesn’t keep them. Searching adds 2 '
+          'credits.',
+          findRichText: true,
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('on the first search too, only this card shows, with the '
+        'first search line under its own', (tester) async {
+      await pump(tester, noteWords(['Bombay Canteen'], first: true));
+      expect(find.byKey(const ValueKey('kapy-ai-web-notice')), findsOneWidget);
+      expect(find.text('Search with words from your notes?'), findsOneWidget);
+      expect(find.text('Search the web for this?'), findsNothing);
+      const every =
+          'Kapy asks every time a search needs words from your notes.';
+      const once =
+          'Kapy asks once on this device. You can turn searching off in '
+          'Settings › Kapy AI.';
+      expect(find.text(every), findsOneWidget);
+      expect(find.text(once), findsOneWidget);
+      expect(
+        tester.getTopLeft(find.text(once)).dy,
+        greaterThan(tester.getTopLeft(find.text(every)).dy),
+      );
+    });
+
+    testWidgets('for a change, words from the notes say Change without '
+        'searching', (tester) async {
       await pump(
         tester,
         KapyAiNotice(
           kapyAi: ai,
           pending: const KapyWebSearchAsk(
-            ['Rua dos Remédios 41 Lisbon tram'],
-            fromNotes: ['Rua dos Remédios 41'],
-            agreed: 'mark',
+            ['Bombay Canteen opening hours Friday'],
+            fromNotes: ['Bombay Canteen'],
+            change: true,
           ),
           onPickAnother: () {},
           onManageAccounts: () {},
         ),
       );
-      expect(
-        find.text(
-          'Kapy would search for “Rua dos Remédios 41 Lisbon tram”. '
-          '“Rua dos Remédios 41” is from your notes.',
-          findRichText: true,
-        ),
-        findsOneWidget,
-      );
-      expect(find.textContaining('Kapy asks once'), findsNothing);
+      expect(find.text('Change without searching'), findsOneWidget);
       expect(find.text('Answer without searching'), findsNothing);
-      await tester.tap(find.text('Search'));
-      await tester.tap(find.text('Not now'));
-      expect(ai.calls, ['proceed', 'answerWithoutSearching']);
     });
 
     testWidgets('for a change, the other way is Change without searching', (

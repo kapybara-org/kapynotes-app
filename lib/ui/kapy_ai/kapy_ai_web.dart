@@ -24,9 +24,11 @@ Future<void> _openOutside(Uri uri) async {
 }
 
 /// Before the first search on this device: the words Kapy would search
-/// for, what goes where and what it costs, then Search, and Answer (or
-/// Change) without searching. Before a search whose words come partly from
-/// the notes: those words named, then Search or Not now.
+/// for, what goes where and what it costs. Before a search whose words come
+/// partly from the notes: those words named, and that Kapy asks each time;
+/// when that is also the first search, only this card, with the first
+/// search's line under it too. Then Search, and Answer (or Change) without
+/// searching.
 class KapyWebSearchNotice extends StatelessWidget {
   const KapyWebSearchNotice({
     super.key,
@@ -47,8 +49,12 @@ class KapyWebSearchNotice extends StatelessWidget {
     final body = compact
         ? kapyText(14, 21, palette.textSecondary)
         : kapyText(13, 19, palette.textSecondary);
+    final words = compact
+        ? kapyText(14, 21, palette.textPrimary, weight: FontWeight.w500)
+        : kapyText(13, 19, palette.textPrimary, weight: FontWeight.w500);
+    final under = kapyText(12, 16, palette.textTertiary);
     final fromNotes = ask.fromNotes;
-    final first = fromNotes.isEmpty;
+    final noteWords = fromNotes.isNotEmpty;
     return DecoratedBox(
       key: const ValueKey('kapy-ai-web-notice'),
       decoration: BoxDecoration(
@@ -71,7 +77,9 @@ class KapyWebSearchNotice extends StatelessWidget {
                 const SizedBox(width: 10),
                 Expanded(
                   child: Text(
-                    'Search the web for this?',
+                    noteWords
+                        ? 'Search with words from your notes?'
+                        : 'Search the web for this?',
                     style: kapyText(
                       16,
                       22,
@@ -87,32 +95,24 @@ class KapyWebSearchNotice extends StatelessWidget {
               TextSpan(
                 text: 'Kapy would search for ',
                 children: [
-                  TextSpan(
-                    text: kapySearchWords(ask.words),
-                    style: compact
-                        ? kapyText(
-                            14,
-                            21,
-                            palette.textPrimary,
-                            weight: FontWeight.w500,
-                          )
-                        : kapyText(
-                            13,
-                            19,
-                            palette.textPrimary,
-                            weight: FontWeight.w500,
-                          ),
-                  ),
-                  TextSpan(
-                    text: first
-                        ? '. Only those words go to a web search service, '
-                              'which doesn’t keep them. Your notes never do. '
-                              'Searching adds 2 credits, however many '
-                              'searches it takes.'
-                        : '. ${kapySearchWords(fromNotes)} '
-                              '${fromNotes.length == 1 ? 'is' : 'are'} from '
-                              'your notes.',
-                  ),
+                  TextSpan(text: kapySearchWords(ask.words), style: words),
+                  if (noteWords) ...[
+                    const TextSpan(text: '. '),
+                    TextSpan(text: kapySearchWords(fromNotes), style: words),
+                    TextSpan(
+                      text:
+                          ' ${fromNotes.length == 1 ? 'is' : 'are'} from your '
+                          'notes. Only these words go to the web search, '
+                          'which doesn’t keep them. Searching adds 2 credits.',
+                    ),
+                  ] else
+                    const TextSpan(
+                      text:
+                          '. Only those words go to a web search service, '
+                          'which doesn’t keep them. Your notes never do. '
+                          'Searching adds 2 credits, however many searches '
+                          'it takes.',
+                    ),
                 ],
               ),
               style: body,
@@ -152,9 +152,7 @@ class KapyWebSearchNotice extends StatelessWidget {
                   overlayColor: Colors.transparent,
                 ),
                 child: Text(
-                  !first
-                      ? 'Not now'
-                      : ask.change
+                  ask.change
                       ? 'Change without searching'
                       : 'Answer without searching',
                   style: kapyText(
@@ -166,12 +164,19 @@ class KapyWebSearchNotice extends StatelessWidget {
                 ),
               ),
             ),
-            if (first) ...[
+            if (noteWords) ...[
               const SizedBox(height: 12),
+              Text(
+                'Kapy asks every time a search needs words from your notes.',
+                style: under,
+              ),
+            ],
+            if (ask.first || !noteWords) ...[
+              SizedBox(height: noteWords ? 4 : 12),
               Text(
                 'Kapy asks once on this device. You can turn searching off in '
                 'Settings › Kapy AI.',
-                style: kapyText(12, 16, palette.textTertiary),
+                style: under,
               ),
             ],
           ],

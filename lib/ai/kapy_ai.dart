@@ -921,23 +921,24 @@ class KapyAccountConsent extends KapyPending {
   final KapyAccountKind account;
 }
 
-/// Before a search Kapy AI Cloud wants to agree first: the first on this
-/// device, with what searching costs (Search · Answer without searching, or
-/// for a question that asks for a [change], Change without searching), or
-/// one whose [words] take words from the notes, named in [fromNotes]
-/// (Search · Not now). [agreed] is the server's mark, sent back with the
-/// words on Search.
+/// Before a search Kapy AI Cloud wants to agree first: the [first] on this
+/// device, or one whose [words] take words from the notes, named in
+/// [fromNotes]. Search · Answer without searching, or for a question that
+/// asks for a [change], Change without searching. [agreed] is the server's
+/// mark, sent back with the words on Search.
 class KapyWebSearchAsk extends KapyPending {
   const KapyWebSearchAsk(
     this.words, {
     this.fromNotes = const [],
     this.agreed,
     this.change = false,
+    this.first = true,
   });
   final List<String> words;
   final List<String> fromNotes;
   final Object? agreed;
   final bool change;
+  final bool first;
 }
 
 /// Gemma picked before it is downloaded: Download 2.6 GB · Not now.
@@ -1295,8 +1296,8 @@ abstract class KapyAi extends ChangeNotifier {
   /// the note shows it washed when it opens.
   void markTask(KapyMessage answer) {}
 
-  /// Answers the question held at the notice before the first search
-  /// without searching, this once: the next question asks again.
+  /// Answers the question held at a notice before a search without
+  /// searching, this once: the next question asks again.
   Future<void> answerWithoutSearching() async {}
 
   /// Whether [answer]'s held suggestion can still be applied: it was made

@@ -4204,6 +4204,24 @@ void main() {
             );
           });
 
+          testWidgets('before a search on words from the notes, $where', (
+            tester,
+          ) async {
+            await change(
+              tester,
+              'web_notice_note_words_$where',
+              'Is it open late on Fridays?',
+              null,
+              brightness: brightness,
+              phone: phone,
+              pending: const KapyWebSearchAsk(
+                ['Bombay Canteen opening hours Friday'],
+                fromNotes: ['Bombay Canteen'],
+                first: false,
+              ),
+            );
+          });
+
           testWidgets('searching, $where', (tester) async {
             await change(
               tester,
