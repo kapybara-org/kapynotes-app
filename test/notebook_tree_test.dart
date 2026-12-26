@@ -272,7 +272,7 @@ void main() {
         await key(tester, LogicalKeyboardKey.arrowDown);
       }
       await key(tester, LogicalKeyboardKey.enter);
-      expect(find.byType(NotebookPage), findsOneWidget);
+      expect(find.byType(LooseNotesPage), findsOneWidget);
     });
 
     testWidgets('a name that will not do says why under its field, which '
