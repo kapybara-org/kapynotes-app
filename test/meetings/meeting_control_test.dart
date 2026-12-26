@@ -67,6 +67,32 @@ void main() {
     });
   });
 
+  test('a Record that starts after one that couldn\'t is not undone', () {
+    fakeAsync((time) {
+      final recorder = _RefusingOnce();
+      final control = MeetingControl(
+        recorder: recorder,
+        prefs: prefs..chatLineAsked = true,
+        copy: copy,
+      );
+      recorder.value = const Asked(_zoom);
+      unawaited(control.record().catchError((_) {}));
+      time.flushMicrotasks();
+      expect(control.face, isA<ControlFailed>());
+      unawaited(control.record());
+      time.flushMicrotasks();
+      time.elapse(const Duration(seconds: 2));
+      recorder.value = const Ended(EndReason.stopped, null);
+      time.flushMicrotasks();
+      expect(control.face, isNot(isA<ControlFailed>()));
+      recorder.value = const NotRecording();
+      time.flushMicrotasks();
+      expect(control.face, isA<ControlHidden>());
+      control.dispose();
+      recorder.dispose();
+    });
+  });
+
   test('a refused microphone with Settings to offer stays until closed', () {
     fakeAsync((time) {
       final recorder = _Refusing();
@@ -735,6 +761,20 @@ void main() {
 }
 
 /// A recorder whose every start is refused.
+class _RefusingOnce extends _Refusing {
+  var _refused = false;
+
+  @override
+  Future<void> record({CallApp? call, bool byItself = false}) async {
+    if (_refused) {
+      value = _recording(call: call);
+      return;
+    }
+    _refused = true;
+    return super.record(call: call, byItself: byItself);
+  }
+}
+
 class _Refusing extends MeetingRecorder {
   _Refusing()
     : super(
