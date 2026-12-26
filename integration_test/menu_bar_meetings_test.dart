@@ -128,6 +128,7 @@ void main() {
         tester,
         takesKey: false,
         meetings: meetings,
+        handedOn: true,
         window: CalendarScope(
           source: source,
           child: MaterialApp(
@@ -224,6 +225,9 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 300));
       prefs.keepRunningInBackground = true;
       await Future<void>.delayed(const Duration(seconds: 1));
+      // Turning it off brought the window forward, as it does in the app; the
+      // film starts on the icon alone.
+      await windowManager.hide();
       await meetings.start();
       step('meetings on');
 
@@ -301,6 +305,9 @@ void main() {
       shown = await scene('nothing coming', hold: 3);
       expect(shown['title'], '');
       expect(opened, isEmpty, reason: 'nothing asked for the window');
+      // flutter_test pumps once more after the test, and only a window on
+      // screen draws the frame it waits for.
+      await windowManager.show();
     },
     timeout: const Timeout(Duration(minutes: 5)),
   );

@@ -45,11 +45,14 @@ typedef MenuBarPanelParts = ({
 /// The panel as the app wires it, on in-memory stores, with the main window
 /// hidden so that nothing but the panel is ever on screen: listing [meetings]
 /// when given, with [window] drawn in the main window for when it shows.
+/// [handedOn] is for a test that gives the controller to a
+/// DesktopIntegration, whose dispose disposes it.
 Future<MenuBarPanelParts> pumpMenuBarPanel(
   WidgetTester tester, {
   required bool takesKey,
   NextMeetings? meetings,
   Widget window = const SizedBox.shrink(),
+  bool handedOn = false,
 }) async {
   await windowManager.ensureInitialized();
   await windowManager.hide();
@@ -73,8 +76,10 @@ Future<MenuBarPanelParts> pumpMenuBarPanel(
   final controller = MenuBarPanelController(takesKey: takesKey);
   final opened = <String>[];
   addTearDown(() async {
-    await controller.close();
-    controller.dispose();
+    if (!handedOn) {
+      await controller.close();
+      controller.dispose();
+    }
     tasks.dispose();
     library.dispose();
   });

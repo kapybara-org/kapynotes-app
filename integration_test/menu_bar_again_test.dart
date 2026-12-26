@@ -55,8 +55,18 @@ void main() {
         switchChanges: Listenable.merge([calendarPrefs, switches]),
       );
       addTearDown(meetings.dispose);
-      final (:notes, :tasks, :prefs, :controller, :opened) =
-          await pumpMenuBarPanel(tester, takesKey: false, meetings: meetings);
+      final (
+        :notes,
+        :tasks,
+        :prefs,
+        :controller,
+        :opened,
+      ) = await pumpMenuBarPanel(
+        tester,
+        takesKey: false,
+        meetings: meetings,
+        handedOn: true,
+      );
       step('pumped');
       final desktop = integration = DesktopIntegration(
         layoutPrefs: prefs,
