@@ -9,7 +9,6 @@ import 'package:flutter/services.dart'
         KeyDownEvent,
         KeyEvent,
         LogicalKeyboardKey,
-        SystemChannels,
         SystemUiOverlayStyle;
 import 'package:material_ui/material_ui.dart';
 
@@ -916,7 +915,6 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     _shares.arrivals.removeListener(_onShareArrived);
     _shareWait?.cancel();
     _shareCopying?.cancel();
-    _shareKeyboard?.cancel();
     _calendarMemory.removeListener(_onCalendarPanel);
     _kapyPanel.dispose();
     _calendarMemory.dispose();
@@ -1394,52 +1392,6 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// Android may still be copying as Dart starts, before the page shows.
   static const _shareCopyWait = Duration(seconds: 3);
   Timer? _shareCopying;
-
-  /// Gets Kapy AI's field the keyboard a share wants, on an iPhone, where
-  /// the field can take the caret while the app is still coming back to the
-  /// front, from the Share extension's own keyboard, and iOS then opens none
-  /// for it however often it is asked: the field is already the first
-  /// responder. So, once the app is in front with no keyboard up, the field
-  /// lets the caret go and takes it again a frame later, which opens a fresh
-  /// one; what is typed and where the caret is stay as they were. Stops
-  /// once the keyboard is up, or the field has let go of the caret.
-  Timer? _shareKeyboard;
-  static const _shareKeyboardDelays = [
-    Duration(milliseconds: 400),
-    Duration(milliseconds: 400),
-    Duration(milliseconds: 600),
-    Duration(milliseconds: 900),
-    Duration(milliseconds: 1200),
-  ];
-
-  void _askForShareKeyboard([int attempt = 0]) {
-    _shareKeyboard?.cancel();
-    if (!AppPlatform.isIOS || attempt >= _shareKeyboardDelays.length) return;
-    _shareKeyboard = Timer(_shareKeyboardDelays[attempt], () {
-      final focus = _kapyPanel.composerFocus;
-      if (!mounted || !focus.hasPrimaryFocus) return;
-      if (View.of(context).viewInsets.bottom > 0) return;
-      final state = WidgetsBinding.instance.lifecycleState;
-      if (state != null && state != AppLifecycleState.resumed) {
-        // Not in front yet: nothing to open a keyboard over.
-        return _askForShareKeyboard(attempt);
-      }
-      // Twice at most, so a hardware keyboard, under which none comes up,
-      // sees the caret go and come back no more than that.
-      if (attempt == 0 || attempt == 2) {
-        focus.unfocus();
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted && _kapyPanel.isOpen) focus.requestFocus();
-        });
-        WidgetsBinding.instance.ensureVisualUpdate();
-      } else {
-        unawaited(
-          SystemChannels.textInput.invokeMethod<void>('TextInput.show'),
-        );
-      }
-      _askForShareKeyboard(attempt + 1);
-    });
-  }
 
   /// Takes the cover away, as Kapy AI comes up or once nothing will.
   void _uncoverShare() {
@@ -5279,7 +5231,6 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     // note it would leave the files below the keyboard.
     _liftKapySheet();
     _openKapyAi(aboutNote: false, typing: true);
-    _askForShareKeyboard();
     _uncoverShare();
     // Opened on the note on screen with its chip already taken off, so the
     // panel, following that note, doesn't put it back: what was shared is

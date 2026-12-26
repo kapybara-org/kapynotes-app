@@ -239,16 +239,15 @@ void main() {
     expect(ai.handed, hasLength(5));
 
     if (Platform.isIOS) {
-      // The share sheet itself, from Photos, then Kapy Notes opened again,
-      // with the keyboard up as it comes back to the front. Nothing is
-      // typed first: AXe types as a hardware keyboard does, and after that
-      // the simulator shows no keyboard on the screen until it is reset.
+      // The share sheet itself, from Photos, with what Kapy AI should do
+      // typed into Kapy Notes' own sheet by touch, then Kapy Notes opened
+      // again, with the keyboard up as it comes back to the front.
       // ignore: avoid_print
-      print('phone_share: Photos, Share, Kapy Notes, Save');
+      print('phone_share: Photos, Share, Kapy Notes, words, Save');
       expect(await deviceAction('record:share-photo-iphone'), isNull);
       expect(
         await deviceAction(
-          'share-sheet:beach.jpg',
+          'share-sheet:beach.jpg|Where was this taken',
           timeout: const Duration(minutes: 4),
         ),
         isNull,
@@ -257,6 +256,7 @@ void main() {
       expect(got, hasLength(1));
       expect(got.single.mime, startsWith('image/'));
       expect(got.single.bytes, greaterThan(1000));
+      expect(find.text('Where was this taken'), findsOneWidget);
       for (var i = 0; i < 50 && tester.view.viewInsets.bottom == 0; i++) {
         await tester.pump(const Duration(milliseconds: 100));
       }
@@ -266,28 +266,12 @@ void main() {
       expect(await deviceAction('record-stop'), isNull);
       expect(tester.view.viewInsets.bottom, greaterThan(0));
 
-      // What Kapy AI should do, typed into Kapy Notes' own sheet, waits in
-      // Kapy AI's field.
-      // ignore: avoid_print
-      print('phone_share: the same, with words');
       final close = find.byTooltip('Close');
       Future<void> closeKapyAi() async {
         if (close.evaluate().isEmpty) return;
         await tester.tap(close.first);
         await tester.pumpAndSettle();
       }
-
-      await closeKapyAi();
-      expect(
-        await deviceAction(
-          'share-sheet:market.jpg|Where was this taken',
-          timeout: const Duration(minutes: 4),
-        ),
-        isNull,
-      );
-      expect(await handed(['a photo from Photos'], 6), hasLength(1));
-      expect(find.text('Where was this taken'), findsOneWidget);
-      await screenshot('share-sheet-words-iphone', device: true);
 
       // With Kapy AI switched off, the sheet asks for no words, and the
       // photo goes into the note picked.
@@ -304,7 +288,7 @@ void main() {
       expect(mark.existsSync(), isTrue, reason: 'the extension is told');
       expect(
         await deviceAction(
-          'share-sheet:beach.jpg||off',
+          'share-sheet:market.jpg||off',
           timeout: const Duration(minutes: 4),
         ),
         isNull,

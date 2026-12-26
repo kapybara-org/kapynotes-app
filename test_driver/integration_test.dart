@@ -294,7 +294,6 @@ Future<String?> _act(String device, String action) async {
         device,
         action.substring(12),
         answer,
-        (text) => run('axe', ['type', text, '--udid', device]),
         touch,
       ),
       'light' || 'dark' => appearance(action),
@@ -703,15 +702,15 @@ Future<String?> _shareInGroup(String device, List<String> names) async {
 /// in one go, since Kapy Notes and the test in it are put away meanwhile:
 /// `share-sheet:FILE|WORDS` puts integration_test/share_fixtures/FILE in
 /// Photos, opens it there, presses Share and Kapy Notes in the share sheet,
-/// saves the screen as share-sheet-iphone, types WORDS into
-/// Kapy Notes' own sheet, presses Save and opens Kapy Notes again. Each press
-/// is by its label, through AXe's [answer]; where one isn't on the screen
-/// the run's log gets what the screen holds.
+/// saves the screen as share-sheet-iphone, types WORDS into Kapy Notes' own
+/// sheet on its on-screen keys, presses Save and opens Kapy Notes again.
+/// Each press in Photos is by its label, through AXe's [answer]; where one
+/// isn't on the screen the run's log gets what the screen holds. In Kapy
+/// Notes' sheet, which AXe can't see into, each is by place.
 Future<String?> _shareFromPhotos(
   String device,
   String request,
   Future<String?> Function(String label) answer,
-  Future<String?> Function(String text) type,
   Future<String?> Function(int x, int y) touch,
 ) async {
   // FILE|WORDS, or FILE||off with Kapy AI switched off, whose sheet has no
@@ -782,7 +781,6 @@ Future<String?> _shareFromPhotos(
     device,
     words,
     answer,
-    type,
     touch,
     step,
     off: off,
@@ -832,35 +830,21 @@ Future<String?> _sendFromPhotos(
   String device,
   String words,
   Future<String?> Function(String label) answer,
-  Future<String?> Function(String text) type,
   Future<String?> Function(int x, int y) touch,
   Future<String?> Function(String what, Future<String?> Function() press)
   step, {
   bool off = false,
 }) async {
-  // Kapy Notes' sheet, once its Save is on the screen: the extension takes
-  // a moment to start, and its sheet is blank till then.
-  Future<String?> sheetUp() async {
-    for (var attempt = 0; attempt < 15; attempt++) {
-      final screen = await Process.run('axe', [
-        'describe-ui',
-        '--udid',
-        device,
-      ]);
-      if ('${screen.stdout}'.contains('share-save') ||
-          '${screen.stdout}'.contains('"Save"')) {
-        return null;
-      }
-      await Future<void>.delayed(const Duration(seconds: 1));
-    }
-    stderr.writeln(
-      'Kapy Notes\' sheet showed no Save to AXe; pressing by place',
-    );
-    return null;
+  // AXe never sees into the extension, so its sheet is given a moment to
+  // come up, and from there everything is pressed by place on CI's
+  // iPhone 17, each step said in the log.
+  Future<String?> byPlace(String what, Future<String?> Function() press) async {
+    stderr.writeln('Kapy Notes\' sheet: $what');
+    final error = await press();
+    await Future<void>.delayed(const Duration(milliseconds: 800));
+    return error == null ? null : 'could not $what: $error';
   }
 
-  // The sheet's field and Save by their labels, or where the sheet puts
-  // them on CI's iPhone 17 when AXe can't see into the extension.
   // Photos comes back on the photo shared last, if there was one: back to
   // the library first, where the newest photo is.
   if (await answer('Back') == null) {
@@ -876,27 +860,46 @@ Future<String?> _sendFromPhotos(
         return answer('Share');
       }) ??
       await step('choose Kapy Notes', () => answer('Kapy Notes')) ??
-      await sheetUp() ??
+      await byPlace('waiting for it to come up', () async {
+        await Future<void>.delayed(const Duration(seconds: 4));
+        return null;
+      }) ??
       await _readScreen(
         device,
         off ? 'share-sheet-kapy-ai-off-iphone' : 'share-sheet-iphone',
       ) ??
       (words.isEmpty
           ? null
-          : await step(
-                  'reach the words',
-                  () async => await answer('What should Kapy AI do?') == null
-                      ? null
-                      : await touch(201, 268),
-                ) ??
-                await step('type the words', () => type(words))) ??
-      await step(
-        'press Save',
-        // With no field, Save is higher by the field and its gap.
-        () async => await answer('Save') == null
-            ? null
-            : await touch(201, off ? 297 : 409),
-      );
+          : await byPlace('typing "$words" on its keyboard', () async {
+                  // On the keys on the screen, as a person types: a key sent
+                  // as a hardware keyboard's (axe type) makes the simulator
+                  // take one as plugged in, and show none on the screen
+                  // from then on, in every app.
+                  for (final key in words.toLowerCase().split('')) {
+                    final at = _iPhone17Key(key);
+                    if (at == null) return 'no key for "$key"';
+                    final error = await touch(at.x, at.y);
+                    if (error != null) return error;
+                  }
+                  return null;
+                }) ??
+                await _readScreen(device, 'share-sheet-typed-iphone')) ??
+      // With no field, Save is higher by the field and its gap.
+      await byPlace('pressing Save', () => touch(201, off ? 297 : 409));
+}
+
+/// Where [key] is on the on-screen keyboard of CI's iPhone 17 (402 × 874
+/// pt), in points, for a lowercase letter or a space.
+({int x, int y})? _iPhone17Key(String key) {
+  const rows = ['qwertyuiop', 'asdfghjkl', 'zxcvbnm'];
+  const left = [23.0, 42.5, 82.0];
+  const top = [619, 673, 727];
+  if (key == ' ') return (x: 201, y: 781);
+  for (final (row, letters) in rows.indexed) {
+    final at = letters.indexOf(key);
+    if (at >= 0) return (x: (left[row] + at * 39.5).round(), y: top[row]);
+  }
+  return null;
 }
 
 /// Taps the newest photo AXe finds in Photos' library grid on simulator
@@ -989,6 +992,7 @@ Future<String?> _record(String device, String name) async {
   if (!_name.hasMatch(name)) return 'not a recording name: $name';
   if (_recording case final going?) return 'already recording ${going.name}';
   await Directory('build/screenshots').create(recursive: true);
+  if (_isSimulator(device)) await _endLeftoverRecorder(device);
   final process = _isSimulator(device)
       ? await Process.start('xcrun', [
           'simctl',
@@ -1012,6 +1016,21 @@ Future<String?> _record(String device, String name) async {
   // Both recorders take a moment to begin.
   await Future<void>.delayed(const Duration(seconds: 2));
   return null;
+}
+
+/// Ends a recorder a run stopped part way left going on simulator [device]:
+/// the next one on the same screen would otherwise fail as it ends.
+Future<void> _endLeftoverRecorder(String device) async {
+  final pattern = 'simctl io $device recordVideo';
+  final found = await Process.run('pgrep', ['-f', pattern]);
+  if (found.exitCode != 0) return;
+  stderr.writeln('Ending a recorder an earlier run left going');
+  await Process.run('pkill', ['-INT', '-f', pattern]);
+  for (var i = 0; i < 20; i++) {
+    await Future<void>.delayed(const Duration(milliseconds: 500));
+    if ((await Process.run('pgrep', ['-f', pattern])).exitCode != 0) return;
+  }
+  await Process.run('pkill', ['-KILL', '-f', pattern]);
 }
 
 Future<String?> _stopRecording(String device) async {
