@@ -8,7 +8,7 @@
 #
 # /work holds this script, analyze.py and check, built on the host with
 #   dart compile exe tool/ci/meeting_linux/check.dart -o <dir>/check
-# The image needs pipewire, pipewire-pulse, wireplumber, pulseaudio-utils,
+# FFMPEG_DIR=<dir> puts the ffmpeg in <dir> first on PATH. The image needs pipewire, pipewire-pulse, wireplumber, pulseaudio-utils,
 # ffmpeg, dbus and python3-numpy.
 #
 # "The others" are a 440 Hz tone played to the speakers; "you" an 880 Hz
@@ -19,6 +19,10 @@
 # and drift between the tracks.
 set -uo pipefail
 cd /work
+# The ffmpeg the packages ship (packaging/linux/build_ffmpeg.sh), when given:
+# the recorder runs whichever is first on PATH, as the app does.
+[[ -n ${FFMPEG_DIR:-} ]] && export PATH="$FFMPEG_DIR:$PATH"
+echo "recording with $(command -v ffmpeg): $(ffmpeg -hide_banner -version | head -1)"
 export XDG_RUNTIME_DIR=/tmp/xdg
 mkdir -p $XDG_RUNTIME_DIR && chmod 700 $XDG_RUNTIME_DIR
 eval "$(dbus-launch --sh-syntax)"

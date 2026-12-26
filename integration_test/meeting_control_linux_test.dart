@@ -10,6 +10,11 @@
 // A stand-in call is asked about, recorded, taken off the record and
 // stopped, while xwininfo says where the control's window is. With
 // MEETING_SHOTS set to a folder, the screen is saved there at each step.
+//
+// On a Wayland desktop with layer shell (Sway, KDE) the same flow runs, from
+// a bundle built with `flutter build linux -t` this file and started under
+// the compositor, saving the screen with grim; there is no xwininfo to ask
+// where the window went, so the shots say.
 import 'dart:io';
 
 import 'package:flutter/services.dart';
@@ -55,10 +60,18 @@ Future<Rect?> _controlWindow(Size size) async {
   return null;
 }
 
+final _wayland =
+    Platform.environment['WAYLAND_DISPLAY'] != null &&
+    Platform.environment['GDK_BACKEND'] != 'x11';
+
 Future<void> _shot(String name) async {
   final folder = Platform.environment['MEETING_SHOTS'];
   if (folder == null) return;
-  await Process.run('import', ['-window', 'root', '$folder/$name.png']);
+  if (_wayland) {
+    await Process.run('grim', ['$folder/$name.png']);
+  } else {
+    await Process.run('import', ['-window', 'root', '$folder/$name.png']);
+  }
 }
 
 Future<void> _settle(WidgetTester tester) async {
@@ -116,16 +129,21 @@ void main() {
     expect(panel.isShown, isTrue);
     expect(tester.binding.platformDispatcher.views, hasLength(2));
     final asking = panel.view!.physicalSize / panel.view!.devicePixelRatio;
-    final window = await _controlWindow(asking);
-    expect(window, isNotNull, reason: 'the control is on screen');
+    var screenWidth = 0.0;
+    if (!_wayland) {
+      final window = await _controlWindow(asking);
+      expect(window, isNotNull, reason: 'the control is on screen');
+      // ignore: avoid_print
+      print('MEETING_CONTROL asking at $window');
+      final screen = await Process.run('xwininfo', ['-root']);
+      screenWidth = double.parse(
+        RegExp(r'Width: (\d+)').firstMatch('${screen.stdout}')!.group(1)!,
+      );
+      expect(window!.center.dx, closeTo(screenWidth / 2, 2));
+      expect(window.top, closeTo(8, 2));
+    }
     // ignore: avoid_print
-    print('MEETING_CONTROL asking at $window');
-    final screen = await Process.run('xwininfo', ['-root']);
-    final screenWidth = double.parse(
-      RegExp(r'Width: (\d+)').firstMatch('${screen.stdout}')!.group(1)!,
-    );
-    expect(window!.center.dx, closeTo(screenWidth / 2, 2));
-    expect(window.top, closeTo(8, 2));
+    print('MEETING_CONTROL asking, $asking');
     await _shot('1-asking');
 
     await tester.tap(find.byKey(const ValueKey('meeting-record')));
@@ -145,17 +163,24 @@ void main() {
     prefs.place = MeetingPlace.corner;
     await _settle(tester);
     final live = panel.view!.physicalSize / panel.view!.devicePixelRatio;
-    final corner = await _controlWindow(live);
-    // ignore: avoid_print
-    print('MEETING_CONTROL corner at $corner');
-    expect(corner, isNotNull);
-    expect(corner!.right, closeTo(screenWidth - 10, 2));
+    if (!_wayland) {
+      final corner = await _controlWindow(live);
+      // ignore: avoid_print
+      print('MEETING_CONTROL corner at $corner');
+      expect(corner, isNotNull);
+      expect(corner!.right, closeTo(screenWidth - 10, 2));
+    }
     await _shot('3-corner-off-the-record');
 
     await control.stop();
     await _settle(tester);
     expect(control.face, isA<ControlHidden>());
     expect(panel.isShown, isFalse);
-    expect(await _controlWindow(live), isNull, reason: 'hidden once stopped');
+    if (!_wayland) {
+      expect(await _controlWindow(live), isNull, reason: 'hidden once stopped');
+    }
+    await _shot('4-stopped');
+    // ignore: avoid_print
+    print('MEETING_CONTROL done');
   });
 }

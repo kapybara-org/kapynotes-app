@@ -11,7 +11,7 @@ TONES = {'others': 440, 'you': 880, 'others-off': 1320, 'you-off': 1760,
 
 
 def decode(path):
-    raw = subprocess.run(['ffmpeg', '-v', 'error', '-i', path, '-ac', '1', '-ar',
+    raw = subprocess.run(['/usr/bin/ffmpeg', '-v', 'error', '-i', path, '-ac', '1', '-ar',
                           str(RATE), '-f', 'f32le', '-'], capture_output=True,
                          check=True).stdout
     return np.frombuffer(raw, '<f4')
