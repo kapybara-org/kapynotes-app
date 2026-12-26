@@ -817,9 +817,7 @@ void main() {
   });
 
   testWidgets('on an iPhone with no keyboard up, the field lets the caret go '
-      'and takes it again, keeping the words, until the keyboard is up', (
-    tester,
-  ) async {
+      'and takes it again, keeping the words', (tester) async {
     notes.create(body: 'Groceries');
     await _pump(tester, platform: TargetPlatform.iOS);
     await _settle(tester);
@@ -841,15 +839,101 @@ void main() {
       field.controller!.selection,
       const TextSelection.collapsed(offset: 'Where was this taken'.length),
     );
+  });
 
-    // Once the keyboard is up, it is left alone.
+  testWidgets('on an iPhone with the keyboard already up, a share leaves the '
+      'field as it opened, asking for no keyboard', (tester) async {
+    notes.create(body: 'Groceries');
+    await _pump(tester, platform: TargetPlatform.iOS);
+    await _settle(tester);
+    int calls(String method) =>
+        tester.testTextInput.log.where((call) => call.method == method).length;
     tester.view.viewInsets = const FakeViewPadding(bottom: 300);
-    _share('b', [('IMG_2.jpg', 'image/jpeg')]);
+    final taken = calls('TextInput.setClient');
+    final shown = calls('TextInput.show');
+    _share('a', [('IMG_1.jpg', 'image/jpeg')], words: 'Where was this taken');
     inbox.debugArrived();
     await _settle(tester);
-    final up = calls('TextInput.setClient');
+    expect(_panel, findsOneWidget);
     await tester.pump(const Duration(seconds: 4));
-    expect(calls('TextInput.setClient'), up);
+    // Taken once as Kapy AI opened, with the keyboard that brings.
+    expect(calls('TextInput.setClient') - taken, 1);
+    expect(calls('TextInput.show') - shown, 1);
+  });
+
+  testWidgets('on an iPhone with no keyboard up, a share asks for one between '
+      'the times the field takes the caret again', (tester) async {
+    notes.create(body: 'Groceries');
+    await _pump(tester, platform: TargetPlatform.iOS);
+    await _settle(tester);
+    int calls(String method) =>
+        tester.testTextInput.log.where((call) => call.method == method).length;
+    final taken = calls('TextInput.setClient');
+    final shown = calls('TextInput.show');
+    _share('a', [('IMG_1.jpg', 'image/jpeg')], words: 'Where was this taken');
+    inbox.debugArrived();
+    await _settle(tester);
+    await tester.pump(const Duration(seconds: 4));
+    // Taken three times, each with a keyboard, and asked for three times more.
+    expect(calls('TextInput.setClient') - taken, 3);
+    expect(calls('TextInput.show') - shown, 6);
+  });
+
+  Future<void> untilFocused(WidgetTester tester, int Function() taken) async {
+    final before = taken();
+    for (var i = 0; i < 80 && taken() == before; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 5)),
+      );
+      await tester.pump(const Duration(milliseconds: 20));
+    }
+    expect(taken(), before + 1);
+  }
+
+  testWidgets('on an iPhone, once Kapy AI\'s field has let go of the caret '
+      'after a share, it is not taken back', (tester) async {
+    notes.create(body: 'Groceries');
+    await _pump(tester, platform: TargetPlatform.iOS);
+    await _settle(tester);
+    int taken() => tester.testTextInput.log
+        .where((call) => call.method == 'TextInput.setClient')
+        .length;
+    _share('a', [('IMG_1.jpg', 'image/jpeg')], words: 'Where was this taken');
+    inbox.debugArrived();
+    await untilFocused(tester, taken);
+    final field = tester.widget<TextField>(
+      find.byKey(const ValueKey('kapy-ai-field')),
+    );
+    final after = taken();
+    field.focusNode!.unfocus();
+    await _settle(tester);
+    expect(_panel, findsOneWidget);
+    expect(field.focusNode!.hasFocus, isFalse);
+    expect(taken(), after);
+  });
+
+  testWidgets('on an iPhone, a share waits until the app is in front to take '
+      'the caret again, and then still does it twice', (tester) async {
+    notes.create(body: 'Groceries');
+    await _pump(tester, platform: TargetPlatform.iOS);
+    await _settle(tester);
+    int taken() => tester.testTextInput.log
+        .where((call) => call.method == 'TextInput.setClient')
+        .length;
+    final before = taken();
+    _share('a', [('IMG_1.jpg', 'image/jpeg')], words: 'Where was this taken');
+    inbox.debugArrived();
+    await untilFocused(tester, taken);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    await tester.pump(const Duration(seconds: 6));
+    expect(taken() - before, 1);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await _settle(tester);
+    expect(taken() - before, 3);
+    final field = tester.widget<TextField>(
+      find.byKey(const ValueKey('kapy-ai-field')),
+    );
+    expect(field.focusNode!.hasFocus, isTrue);
   });
 
   testWidgets('on an iPhone, the Share extension is told whether Kapy AI is '
