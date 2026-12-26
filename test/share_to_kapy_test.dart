@@ -750,8 +750,10 @@ void main() {
     await _settle(tester);
     await tester.tap(find.text('Weekend').hitTestable().last);
     await _settle(tester);
-    final body = notes.byId(weekend.id)!.body;
-    expect(body, startsWith('Weekend\nWhere was this taken'));
+    // On a later day than the note's, a day's line comes first.
+    final lines = notes.byId(weekend.id)!.body.split('\n');
+    expect(lines.first, 'Weekend');
+    expect(lines, contains('Where was this taken'));
     expect(notes.byId(weekend.id)!.attachments, hasLength(1));
     expect(root.listSync(), isEmpty);
   });
@@ -796,6 +798,21 @@ void main() {
       find.text('1 file couldn’t be read. What you wrote is copied.'),
       findsOneWidget,
     );
+    expect(root.listSync(), isEmpty);
+  });
+
+  testWidgets('words with no file that could be read open Kapy AI with '
+      'them in its field', (tester) async {
+    notes.create(body: 'Groceries');
+    _share('a', const [], unread: 1, words: 'Where was this taken');
+    await _pump(tester);
+    await _settle(tester);
+    expect(_panel, findsOneWidget);
+    final field = tester.widget<TextField>(
+      find.byKey(const ValueKey('kapy-ai-field')),
+    );
+    expect(field.controller!.text, 'Where was this taken');
+    expect(find.text('1 file couldn’t be read.'), findsOneWidget);
     expect(root.listSync(), isEmpty);
   });
 
