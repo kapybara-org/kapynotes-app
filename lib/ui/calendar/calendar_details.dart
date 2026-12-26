@@ -468,25 +468,33 @@ class _RecordChoice extends StatelessWidget {
 
   static String _key(String value) => 'calendar-details-record-$value';
 
-  static String label(MeetingStart start) => switch (start) {
+  /// What the button says the call will do.
+  static String state(MeetingStart start) => switch (start) {
+    MeetingStart.ask => 'Ask to record',
+    MeetingStart.record => 'Records by itself',
+    MeetingStart.never => 'Won’t record',
+  };
+
+  /// The menu's lines, as in Settings › Meetings.
+  static String choice(MeetingStart start) => switch (start) {
     MeetingStart.ask => 'Ask me',
-    MeetingStart.record => 'Record',
+    MeetingStart.record => 'Record by itself',
     MeetingStart.never => 'Never',
   };
 
   Future<void> _choose(BuildContext context, MeetingStart now) async {
     final menu = (
-      heading: 'When its call starts',
+      heading: 'When the call starts',
       groups: [
         [
           for (final (start, about) in [
             (MeetingStart.ask, 'A short question first'),
-            (MeetingStart.record, 'Starts by itself'),
+            (MeetingStart.record, 'Starts on its own'),
             (MeetingStart.never, 'Nothing records'),
           ])
             KapyMenuAction(
               value: start.name,
-              label: label(start),
+              label: choice(start),
               hint: about,
               checked: start == now,
             ),
@@ -531,13 +539,13 @@ class _RecordChoice extends StatelessWidget {
       final now = prefs.meetingStart(meetingSeriesKeys(event)) ?? prefs.start;
       return Builder(
         builder: (context) => Semantics(
-          label: 'When its call starts: ${label(now)}',
+          label: 'When the call starts: ${state(now)}',
           button: true,
           excludeSemantics: true,
           child: CalendarButton(
             key: const ValueKey('calendar-details-record'),
-            label: label(now),
-            dot: now == MeetingStart.never ? null : meetingRed,
+            label: state(now),
+            dot: now == MeetingStart.record ? meetingRed : null,
             large: large,
             onPressed: () => unawaited(_choose(context, now)),
           ),

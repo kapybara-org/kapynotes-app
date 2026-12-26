@@ -25,7 +25,12 @@ class MeetingNoteRecord extends StatelessWidget {
   final NoteMeeting meeting;
   final bool phone;
 
-  static const _amber = Color(0xFFB7791F);
+  /// Off the record's amber, dark enough on a light chip and light enough
+  /// on a dark one to read at 4.5:1.
+  static Color _amber(BuildContext context) =>
+      context.palette.brightness == Brightness.dark
+      ? const Color(0xFFE0A040)
+      : const Color(0xFF8F5D14);
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -57,6 +62,7 @@ class MeetingNoteRecord extends StatelessWidget {
       _ => Duration.zero,
     };
     final words = controlTime(time);
+    final amber = _amber(context);
     return Row(
       mainAxisSize: MainAxisSize.min,
       spacing: 6,
@@ -68,9 +74,10 @@ class MeetingNoteRecord extends StatelessWidget {
           semantics: off
               ? 'Off the record, $words. Resume'
               : 'Recording, $words. Off the record',
-          color: off ? _amber : null,
+          tooltip: off ? 'Resume' : 'Go off the record',
+          color: off ? amber : null,
           lead: off
-              ? const KapyIcon(KapyIcons.pauseRounded, size: 13, color: _amber)
+              ? KapyIcon(KapyIcons.pauseRounded, size: 13, color: amber)
               : const _Dot(meetingRed),
           tabular: true,
           onTap: () =>
@@ -112,6 +119,7 @@ class _Chip extends StatelessWidget {
     required this.lead,
     required this.onTap,
     this.color,
+    this.tooltip,
     this.tabular = false,
   });
 
@@ -121,12 +129,13 @@ class _Chip extends StatelessWidget {
   final Widget lead;
   final VoidCallback onTap;
   final Color? color;
+  final String? tooltip;
   final bool tabular;
 
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
-    return Semantics(
+    final chip = Semantics(
       button: true,
       label: semantics,
       excludeSemantics: true,
@@ -161,6 +170,8 @@ class _Chip extends StatelessWidget {
         ),
       ),
     );
+    final tooltip = this.tooltip;
+    return tooltip == null ? chip : Tooltip(message: tooltip, child: chip);
   }
 }
 

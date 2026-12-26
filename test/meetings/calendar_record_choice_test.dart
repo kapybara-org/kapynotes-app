@@ -80,15 +80,16 @@ void main() {
     prefs.start = MeetingStart.never;
     await details(tester, _sync());
     expect(
-      find.descendant(of: choice, matching: find.text('Never')),
+      find.descendant(of: choice, matching: find.text('Won’t record')),
       findsOneWidget,
     );
 
     await tester.tap(choice);
     await tester.pumpAndSettle();
-    expect(find.text('When its call starts'), findsOneWidget);
+    expect(find.text('When the call starts'), findsOneWidget);
     expect(find.text('A short question first'), findsOneWidget);
-    expect(find.text('Starts by itself'), findsOneWidget);
+    expect(find.text('Starts on its own'), findsOneWidget);
+    expect(find.text('Record by itself'), findsOneWidget);
     expect(find.text('Nothing records'), findsOneWidget);
     await tester.tap(
       find.byKey(const ValueKey('calendar-details-record-record')),
@@ -97,7 +98,7 @@ void main() {
 
     expect(prefs.meetingStart(meetingSeriesKeys(_sync())), MeetingStart.record);
     expect(
-      find.descendant(of: choice, matching: find.text('Record')),
+      find.descendant(of: choice, matching: find.text('Records by itself')),
       findsOneWidget,
     );
   }, variant: onMac);
@@ -109,7 +110,7 @@ void main() {
     await pick(tester, 'record');
     await details(tester, _sync(start: DateTime(2026, 12, 17, 14)));
     expect(
-      find.descendant(of: choice, matching: find.text('Record')),
+      find.descendant(of: choice, matching: find.text('Records by itself')),
       findsOneWidget,
     );
   }, variant: onMac);
@@ -125,7 +126,7 @@ void main() {
     prefs.start = MeetingStart.record;
     await tester.pump();
     expect(
-      find.descendant(of: choice, matching: find.text('Record')),
+      find.descendant(of: choice, matching: find.text('Records by itself')),
       findsOneWidget,
     );
   }, variant: onMac);

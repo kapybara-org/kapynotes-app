@@ -89,10 +89,14 @@ void main() {
     recorder.dispose();
   });
 
-  Future<void> pump(WidgetTester tester, NoteMeeting meeting) async {
+  Future<void> pump(
+    WidgetTester tester,
+    NoteMeeting meeting, {
+    bool dark = false,
+  }) async {
     await tester.pumpWidget(
       MaterialApp(
-        theme: KapyTheme.light(),
+        theme: dark ? KapyTheme.dark() : KapyTheme.light(),
         home: Scaffold(
           body: Center(
             child: MeetingNoteRecord(
@@ -153,11 +157,15 @@ void main() {
       find.bySemanticsLabel('Recording, 1:05. Off the record'),
       findsOneWidget,
     );
+    expect(find.byTooltip('Go off the record'), findsOneWidget);
 
     await tester.tap(key('note-meeting-off-the-record'));
     await tester.pump();
     expect(recorder.asked, ['pause']);
     expect(find.text('Off the record · 0:00'), findsOneWidget);
+    expect(find.byTooltip('Resume'), findsOneWidget);
+    final words = tester.widget<Text>(find.text('Off the record · 0:00'));
+    expect(words.style?.color, const Color(0xFF8F5D14));
 
     await tester.tap(key('note-meeting-off-the-record'));
     await tester.pump();
@@ -168,6 +176,20 @@ void main() {
     expect(recorder.asked, ['pause', 'resume', 'stop']);
     expect(find.text('Record'), findsOneWidget);
     await tester.pump(MeetingControl.startedFor);
+  });
+
+  testWidgets('off the record reads in a lighter amber when dark', (
+    tester,
+  ) async {
+    recorder.value = Recording(
+      call: null,
+      startedAt: clock.now(),
+      hearing: MeetingHearing.callAndRoom,
+    ).offTheRecord;
+    await pump(tester, _meeting(), dark: true);
+    final words = tester.widget<Text>(find.text('Off the record · 0:00'));
+    expect(words.style?.color, const Color(0xFFE0A040));
+    await end(tester);
   });
 
   testWidgets('a meeting that is over, or all day, offers nothing', (
