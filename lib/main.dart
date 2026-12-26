@@ -236,6 +236,7 @@ Future<void> main([List<String> args = const []]) async {
     // side by side rather than one behind the other. Mobile starts Flutter
     // immediately and hydrates behind an editable first frame inside
     // KapyNotesApp.
+    MainWindowScreens.install();
     await Future.wait([
       notes.load(),
       windowManager.ensureInitialized(),
