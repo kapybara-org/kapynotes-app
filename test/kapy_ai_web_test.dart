@@ -102,6 +102,37 @@ void main() {
       expect(ai.calls, ['proceed', 'answerWithoutSearching']);
     });
 
+    testWidgets('words from the notes are named, with Search and Not now', (
+      tester,
+    ) async {
+      await pump(
+        tester,
+        KapyAiNotice(
+          kapyAi: ai,
+          pending: const KapyWebSearchAsk(
+            ['Rua dos Remédios 41 Lisbon tram'],
+            fromNotes: ['Rua dos Remédios 41'],
+            agreed: 'mark',
+          ),
+          onPickAnother: () {},
+          onManageAccounts: () {},
+        ),
+      );
+      expect(
+        find.text(
+          'Kapy would search for “Rua dos Remédios 41 Lisbon tram”. '
+          '“Rua dos Remédios 41” is from your notes.',
+          findRichText: true,
+        ),
+        findsOneWidget,
+      );
+      expect(find.textContaining('Kapy asks once'), findsNothing);
+      expect(find.text('Answer without searching'), findsNothing);
+      await tester.tap(find.text('Search'));
+      await tester.tap(find.text('Not now'));
+      expect(ai.calls, ['proceed', 'answerWithoutSearching']);
+    });
+
     testWidgets('for a change, the other way is Change without searching', (
       tester,
     ) async {

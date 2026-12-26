@@ -469,6 +469,48 @@ void main() {
       expect(ai.pending, isA<KapyWebSearchAsk>());
     });
 
+    test('agreed already, a search on words from the notes still asks; Search '
+        'sends those words with the mark, and Not now answers without, '
+        'leaving the setting as it is', () async {
+      store.data['kapyAi.v1'] = {
+        'cloudLatestConsent': true,
+        'webSearchAgreed': true,
+      };
+      const flat = 'Rua dos Remédios 41 Lisbon tram';
+      reply = (request) {
+        final sent = jsonDecode(request.body) as Map<String, Object?>;
+        asked.add(sent);
+        if (sent['webSearch'] == 'on' && sent['searchAgreed'] == null) {
+          return json({
+            'ask': {
+              'words': [flat],
+              'fromNotes': ['Rua dos Remédios 41'],
+              'agreed': 'mark.7',
+            },
+          });
+        }
+        return json({'answer': 'Take tram 28.', 'credits': 3, 'usage': usage});
+      };
+      final ai = await build();
+      await ask(ai, 'Which tram goes to our flat?');
+      final notice = ai.pending! as KapyWebSearchAsk;
+      expect(notice.words, [flat]);
+      expect(notice.fromNotes, ['Rua dos Remédios 41']);
+      await ai.proceed();
+      expect(asked.last['webSearch'], 'on');
+      expect(asked.last['searchFor'], [flat]);
+      expect(asked.last['searchAgreed'], 'mark.7');
+      expect(answerOf(ai).text, 'Take tram 28.');
+
+      await ask(ai, 'And back to the station?');
+      expect(ai.pending, isA<KapyWebSearchAsk>());
+      await ai.answerWithoutSearching();
+      expect(asked.last['webSearch'], 'off');
+      expect(asked.last.containsKey('searchAgreed'), isFalse);
+      expect(ai.webSearch, isTrue);
+      expect(settings()['webSearchAgreed'], isTrue);
+    });
+
     test('with the switch off it sends off, never asks, and the answer says '
         'searching is off', () async {
       server(

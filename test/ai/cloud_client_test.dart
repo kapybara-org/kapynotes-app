@@ -395,6 +395,71 @@ void main() {
       expect(cloud.web, isNull);
     });
 
+    test('an ask whose words come from the notes names them, and its mark '
+        'goes back as it came with the words', () async {
+      final log = <http.Request>[];
+      var askFirst = true;
+      final cloud = client((_) {
+        if (!askFirst) {
+          return http.Response(
+            jsonEncode({'answer': 'Yes', 'usage': usage}),
+            200,
+          );
+        }
+        return http.Response.bytes(
+          utf8.encode(
+            jsonEncode({
+              'ask': {
+                'words': ['Rua dos Remédios 41 Lisbon'],
+                'fromNotes': ['Rua dos Remédios 41'],
+                'agreed': 'mark.1234',
+              },
+            }),
+          ),
+          200,
+        );
+      }, log: log);
+      await expectLater(
+        cloud.answer(KapyModel.cloud, asking(KapyWebSearch.on)),
+        throwsA(
+          isA<AnswerSearchAsk>()
+              .having((ask) => ask.fromNotes, 'fromNotes', [
+                'Rua dos Remédios 41',
+              ])
+              .having((ask) => ask.agreed, 'agreed', 'mark.1234'),
+        ),
+      );
+      askFirst = false;
+      await cloud.answer(
+        KapyModel.cloud,
+        AnswerRequest(
+          question: request.question,
+          notes: request.notes,
+          today: request.today,
+          webSearch: KapyWebSearch.on,
+          searchFor: const ['Rua dos Remédios 41 Lisbon'],
+          searchAgreed: 'mark.1234',
+        ),
+      );
+      final sent = jsonDecode(log.last.body) as Map;
+      expect(sent['searchFor'], ['Rua dos Remédios 41 Lisbon']);
+      expect(sent['searchAgreed'], 'mark.1234');
+      await cloud.answer(
+        KapyModel.cloud,
+        AnswerRequest(
+          question: request.question,
+          notes: request.notes,
+          today: request.today,
+          webSearch: KapyWebSearch.off,
+          searchAgreed: 'mark.1234',
+        ),
+      );
+      expect(
+        (jsonDecode(log.last.body) as Map).containsKey('searchAgreed'),
+        isFalse,
+      );
+    });
+
     test('what it searched for and found, only pages it can open, once '
         'each', () async {
       final cloud = client(
