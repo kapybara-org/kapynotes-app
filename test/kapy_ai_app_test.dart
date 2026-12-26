@@ -6,6 +6,7 @@ import 'package:kapy_notes/ai/kapy_ai.dart';
 import 'package:kapy_notes/ai/kapy_memory.dart';
 import 'package:kapy_notes/ai/note_actions.dart' show kapyAiResearch;
 import 'package:kapy_notes/app.dart';
+import 'package:kapy_notes/core/appearance.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/core/toast.dart';
@@ -26,6 +27,7 @@ import 'package:kapy_notes/sync/key_store.dart';
 import 'package:kapy_notes/sync/sync_state.dart';
 import 'package:kapy_notes/ui/billing/pro_sheet.dart';
 import 'package:kapy_notes/ui/editor/note_field.dart';
+import 'package:kapy_notes/ui/editor/results_gutter.dart' show ResultChip;
 import 'package:kapy_notes/ui/floating_glass.dart';
 import 'package:kapy_notes/ui/kapy_ai/kapy_ai_conversation.dart'
     show KapyAiEmpty, KapySuggestion;
@@ -609,7 +611,8 @@ void main() {
       expect(
         tester.getRect(field).bottom,
         lessThanOrEqualTo(bar.top),
-        reason: 'the lines scroll inside a page that ends above the bar, so '
+        reason:
+            'the lines scroll inside a page that ends above the bar, so '
             'the caret kept in sight is never under it',
       );
       final scroll = tester.widget<NoteField>(field).scrollController;
@@ -627,6 +630,54 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.getRect(_bar), bar);
     });
+
+    for (final scale in const [2.0, 3.1]) {
+      testWidgets("at the largest text ($scale× and Large), a long note's last "
+          'line and its total still scroll clear of the bar', (tester) async {
+        tester.platformDispatcher.textScaleFactorTestValue = scale;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        notes.create(
+          body: [
+            'Trip budget',
+            for (var line = 1; line <= 30; line++) 'cost$line = $line',
+            'total',
+          ].join('\n'),
+        );
+        for (final size in const [Size(1500, 800), Size(1000, 640)]) {
+          await _pump(tester, sidebar: true, size: size);
+          prefs.appTextSize = AppTextSize.large;
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('Trip budget').first);
+          await tester.pumpAndSettle();
+          expect(tester.takeException(), isNull);
+          expect(_bar, findsOneWidget, reason: '$size');
+          final bar = tester.getRect(_bar);
+          final field = find.byType(NoteField);
+          expect(tester.getRect(field).bottom, lessThanOrEqualTo(bar.top));
+          final scroll = tester.widget<NoteField>(field).scrollController;
+          scroll.jumpTo(scroll.position.maxScrollExtent);
+          await tester.pumpAndSettle();
+          final driver = NoteDriver(tester, field);
+          final end = driver.toGlobal(
+            driver
+                .caretRect(TextPosition(offset: driver.controller.text.length))
+                .bottomLeft,
+          );
+          expect(end.dy, lessThan(bar.top), reason: '$size: total');
+          final chips = find.byType(ResultChip);
+          expect(chips, findsWidgets, reason: '$size: results are drawn');
+          final last = tester
+              .widgetList(chips)
+              .map((chip) => tester.getRect(find.byWidget(chip)))
+              .reduce((a, b) => a.bottom > b.bottom ? a : b);
+          expect(
+            last.bottom,
+            lessThan(bar.top),
+            reason: "$size: the total's result sits above the bar",
+          );
+        }
+      });
+    }
 
     testWidgets('a toast rises above the bar rather than under it', (
       tester,
@@ -2110,6 +2161,42 @@ void main() {
       expect(ai.calls, ['enabled:false']);
       expect(_panel, findsNothing);
     });
+
+    testWidgets("turned off, nothing about the bar promises asking: not its "
+        'words wide or narrow, its tooltip, nor its name to a screen reader', (
+      tester,
+    ) async {
+      ai.enabled = false;
+      notes.create(body: 'Trip budget');
+      final askWord = RegExp(r'\bask', caseSensitive: false);
+      for (final size in const [Size(1500, 800), Size(760, 600)]) {
+        await _pump(tester, sidebar: size.width > 1000, size: size);
+        expect(_bar, findsOneWidget, reason: '$size');
+        for (final text
+            in tester
+                .widgetList<Text>(
+                  find.descendant(of: _bar, matching: find.byType(Text)),
+                )
+                .map((text) => text.data ?? '')) {
+          expect(text, isNot(contains(askWord)), reason: '$size');
+        }
+        final tip = tester
+            .widget<Tooltip>(
+              find.ancestor(of: _bar, matching: find.byType(Tooltip)).first,
+            )
+            .message!;
+        expect(tip, startsWith('Search notes, tasks and events'));
+        expect(tip, isNot(contains(askWord)));
+        expect(
+          tester.getSemantics(find.byKey(const ValueKey('kapy-page-bar-open'))),
+          isSemantics(
+            label: 'Search notes, tasks and events',
+            isButton: true,
+            hasTapAction: true,
+          ),
+        );
+      }
+    }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
 
     testWidgets('the bar says so as the switch flips, and ⌘K follows it', (
       tester,
