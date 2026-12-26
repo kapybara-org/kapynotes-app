@@ -2725,6 +2725,8 @@ class KapyAiController extends KapyAi {
           ),
       audio: audio,
       host: host,
+      speed: _store.talkSpeed,
+      onSpeed: (speed) => _store.talkSpeed = speed,
     )..addListener(_notify);
     host.talk = talk;
     unawaited(talk.start());

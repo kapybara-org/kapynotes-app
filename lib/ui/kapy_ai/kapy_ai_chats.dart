@@ -267,7 +267,7 @@ class _KapyAiChatsState extends State<KapyAiChats> {
                             key: ValueKey('kapy-ai-chat-talk-${chat.id}'),
                             children: [
                               KapyIcon(
-                                KapyIcons.audioWaveOutlined,
+                                KapyIcons.callOutlined,
                                 size: 11,
                                 color: palette.textTertiary,
                               ),

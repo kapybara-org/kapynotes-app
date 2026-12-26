@@ -670,6 +670,19 @@ class KapyIcons {
     0xE10C,
     HugeIcons.strokeRoundedBubbleChat,
   );
+
+  /// Talking with Kapy, as a phone call is: wherever a talk starts or is
+  /// told of.
+  static const callOutlined = KapyIconData(
+    0xE10D,
+    HugeIcons.strokeRoundedCall02,
+  );
+
+  /// Hanging up: the red button that ends a talk.
+  static const callEndOutlined = KapyIconData(
+    0xE10E,
+    HugeIcons.strokeRoundedCallEnd01,
+  );
   static const chatEditOutlined = KapyIconData(
     0xE0DE,
     HugeIcons.strokeRoundedBubbleChatEdit,

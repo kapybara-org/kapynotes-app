@@ -1,6 +1,7 @@
 import '../data/local_store.dart';
 import '../recaps/recap_period.dart';
 import 'kapy_ai.dart';
+import 'talk/talk_protocol.dart';
 
 /// Kapy AI's settings and chats, in the app's [LocalStore].
 ///
@@ -44,6 +45,17 @@ class KapyAiStore {
   /// about a recording only, so the panel still asks before it sends notes.
   bool get recordingCloudConsent => _settings['recordingCloudConsent'] == true;
   set recordingCloudConsent(bool value) => _set('recordingCloudConsent', value);
+
+  /// How fast Kapy speaks in a talk, one of [talkSpeeds]; 1 until the
+  /// person picks another.
+  double get talkSpeed {
+    final speed = _settings['talkSpeed'];
+    return speed is num && talkSpeeds.contains(speed.toDouble())
+        ? speed.toDouble()
+        : 1;
+  }
+
+  set talkSpeed(double value) => _set('talkSpeed', value);
 
   /// Looking things up, agreed to once per device.
   bool get researchConsent => _settings['researchConsent'] == true;

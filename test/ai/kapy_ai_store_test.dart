@@ -169,6 +169,19 @@ void main() {
     expect(store.defaultModel, isNull);
   });
 
+  test('the talking speed is remembered, and one it does not offer reads '
+      'as 1x', () {
+    final local = MemoryStore();
+    final store = KapyAiStore(local);
+    expect(store.talkSpeed, 1);
+    store.talkSpeed = 1.25;
+    expect(KapyAiStore(local).talkSpeed, 1.25);
+    local.data['kapyAi.v1'] = {'talkSpeed': 9};
+    expect(KapyAiStore(local).talkSpeed, 1);
+    local.data['kapyAi.v1'] = {'talkSpeed': 'fast'};
+    expect(KapyAiStore(local).talkSpeed, 1);
+  });
+
   test('no secret field exists in the chat or settings records', () {
     final local = MemoryStore();
     KapyAiStore(local)

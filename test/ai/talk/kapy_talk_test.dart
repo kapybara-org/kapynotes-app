@@ -172,6 +172,42 @@ void main() {
   );
 
   test(
+    'a speed picked during a talk goes to the server and is remembered, and the next talk starts at it',
+    () async {
+      final picked = <double>[];
+      final it = KapyTalk(
+        connect: () async => connection,
+        audio: audio,
+        host: host,
+        onSpeed: picked.add,
+      );
+      await it.start();
+      expect(connection.kinds, ['start']);
+      expect(it.speed, 1);
+      it.setSpeed(1.5);
+      it.setSpeed(1.5);
+      expect(connection.sent.last, {'t': 'speed', 'speed': 1.5});
+      expect(connection.kinds.where((kind) => kind == 'speed'), hasLength(1));
+      expect(picked, [1.5]);
+      expect(it.speed, 1.5);
+      await it.end();
+
+      final next = FakeConnection();
+      final again = KapyTalk(
+        connect: () async => next,
+        audio: FakeAudio(),
+        host: host,
+        speed: 1.5,
+      );
+      await again.start();
+      expect(next.kinds, ['start', 'speed']);
+      expect(next.sent.last, {'t': 'speed', 'speed': 1.5});
+      expect(again.speed, 1.5);
+      await again.end();
+    },
+  );
+
+  test(
     'while the person talks, the notes for what they say go ahead of their turn, once they settle',
     () {
       fakeAsync((async) {
@@ -181,7 +217,7 @@ void main() {
         connection.say({'t': 'ready', 'usage': usage});
         connection.say({'t': 'partial', 'text': 'add milk to'});
         connection.say({'t': 'partial', 'text': 'add milk to my groceries'});
-        async.elapse(const Duration(milliseconds: 399));
+        async.elapse(const Duration(milliseconds: 99));
         expect(connection.kinds, ['start']);
         async.elapse(const Duration(milliseconds: 1));
         expect(connection.kinds, ['start', 'context']);

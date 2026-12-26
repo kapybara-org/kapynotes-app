@@ -266,9 +266,104 @@ void main() {
     expect(talk.muted, isTrue);
     expect(find.text('Muted'), findsOneWidget);
     expect(connection.sent.last, {'t': 'mute', 'muted': true});
+    expect(
+      tester.getSemantics(find.byKey(const ValueKey('kapy-talk-mute'))),
+      matchesSemantics(
+        label: 'Mute',
+        isButton: true,
+        hasTapAction: true,
+        hasToggledState: true,
+        isToggled: true,
+      ),
+    );
+    expect(find.text('Mute'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('kapy-talk-mute')));
     await tester.pump();
     expect(talk.muted, isFalse);
+    await talk.end();
+  });
+
+  testWidgets('the row is a call: Type, Mute, Speed and a red hang-up that '
+      'keeps End as its name, with the call icon on the talk', (tester) async {
+    asDesktop();
+    final talk = await started();
+    final ai = FakeKapyAi(pro: true)..talkShown = talk;
+    await pump(tester, ai, panel());
+    for (final caption in ['Type', 'Mute', 'Speed', 'End']) {
+      expect(find.text(caption), findsOneWidget);
+    }
+    expect(find.text('1×'), findsOneWidget);
+    Finder icon(KapyIconData data) => find.byWidgetPredicate(
+      (widget) => widget is KapyIcon && widget.icon == data,
+    );
+    expect(icon(KapyIcons.callOutlined), findsOneWidget);
+    expect(icon(KapyIcons.callEndOutlined), findsOneWidget);
+    expect(icon(KapyIcons.audioWaveOutlined), findsNothing);
+    final end = find.descendant(
+      of: find.byKey(const ValueKey('kapy-talk-end')),
+      matching: find.byType(Material),
+    );
+    final context = tester.element(end);
+    expect(
+      tester.widget<Material>(end).color,
+      Theme.of(context).colorScheme.error,
+    );
+    expect(find.byTooltip('End'), findsOneWidget);
+    expect(
+      tester.getSemantics(find.byKey(const ValueKey('kapy-talk-end'))),
+      matchesSemantics(label: 'End', isButton: true, hasTapAction: true),
+    );
+    await talk.end();
+  }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
+
+  testWidgets('Speed opens a short choice above it, the words under the wave '
+      'making way, and the speed picked goes to the talk', (tester) async {
+    asDesktop();
+    final talk = await started();
+    final ai = FakeKapyAi(pro: true)..talkShown = talk;
+    await pump(tester, ai, panel());
+    double where() => tester
+        .widget<AnimatedOpacity>(
+          find.ancestor(
+            of: find.byKey(const ValueKey('kapy-talk-where')),
+            matching: find.byType(AnimatedOpacity),
+          ),
+        )
+        .opacity;
+    expect(where(), 1);
+    await tester.tap(find.byKey(const ValueKey('kapy-talk-speed')));
+    await tester.pumpAndSettle();
+    final choice = find.byKey(const ValueKey('kapy-talk-speeds'));
+    expect(choice, findsOneWidget);
+    for (final label in ['0.75×', '1.25×', '1.5×', '2×']) {
+      expect(
+        find.descendant(of: choice, matching: find.text(label)),
+        findsOneWidget,
+      );
+    }
+    expect(
+      tester.getBottomLeft(choice).dy,
+      lessThan(
+        tester.getTopLeft(find.byKey(const ValueKey('kapy-talk-speed'))).dy,
+      ),
+    );
+    expect(where(), 0);
+    await tester.tap(find.byKey(const ValueKey('kapy-talk-speed-1.5')));
+    await tester.pumpAndSettle();
+    expect(choice, findsNothing);
+    expect(where(), 1);
+    expect(talk.speed, 1.5);
+    expect(connection.sent.last, {'t': 'speed', 'speed': 1.5});
+    expect(find.text('1.5×'), findsOneWidget);
+    expect(
+      tester.getSemantics(find.byKey(const ValueKey('kapy-talk-speed'))),
+      matchesSemantics(
+        label: 'Speed',
+        value: '1.5×',
+        isButton: true,
+        hasTapAction: true,
+      ),
+    );
     await talk.end();
   });
 

@@ -1331,7 +1331,7 @@ class _Answer extends StatelessWidget {
               key: const ValueKey('kapy-ai-talked'),
               children: [
                 KapyIcon(
-                  KapyIcons.audioWaveOutlined,
+                  KapyIcons.callOutlined,
                   size: 12,
                   color: palette.textTertiary,
                 ),

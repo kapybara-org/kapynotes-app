@@ -17,6 +17,11 @@ const int talkInputRate = 16000;
 /// What Kapy's voice comes back as: mono 16-bit little-endian PCM.
 const int talkOutputRate = 24000;
 
+/// The speeds the person can choose for Kapy's voice, played at the same
+/// pitch; the server takes any from `VOICE_SPEED_MIN` 0.5 to
+/// `VOICE_SPEED_MAX` 2.
+const List<double> talkSpeeds = [0.75, 1, 1.25, 1.5, 2];
+
 /// Bytes ahead of the PCM in every audio frame the server sends: the turn.
 const int talkAudioHeaderBytes = 4;
 

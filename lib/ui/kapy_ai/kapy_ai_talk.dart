@@ -9,6 +9,7 @@ import '../../ai/talk/talk_protocol.dart';
 import '../../core/platform.dart';
 import '../../core/theme.dart';
 import '../../sync/device_name.dart';
+import '../context_menu.dart';
 import '../touch_sheet.dart';
 import 'kapy_ai_change.dart';
 import 'kapy_ai_parts.dart';
@@ -53,7 +54,7 @@ class KapyTalkButton extends StatelessWidget {
             dimension: extent,
             child: Center(
               child: KapyIcon(
-                KapyIcons.audioWaveOutlined,
+                KapyIcons.callOutlined,
                 size: iconSize,
                 color: on ? palette.totalPillText : palette.textTertiary,
               ),
@@ -219,6 +220,9 @@ class _KapyTalkViewState extends State<KapyTalkView> {
   final _scroll = ScrollController();
   int _seen = 0;
 
+  /// While the speed choice is open, the words under the wave make way.
+  bool _choosingSpeed = false;
+
   @override
   void dispose() {
     _scroll.dispose();
@@ -251,6 +255,28 @@ class _KapyTalkViewState extends State<KapyTalkView> {
       );
     });
   }
+
+  Widget _mark(BuildContext context, KapyIconData icon, {Color? color}) =>
+      KapyIcon(icon, size: 22, color: color ?? context.palette.textPrimary);
+
+  /// The short choice of speeds, above the Speed button.
+  Future<void> _chooseSpeed(KapyTalk talk) async {
+    final button = _speedKey.currentContext?.findRenderObject() as RenderBox?;
+    if (button == null || !button.hasSize) return;
+    final at = button.localToGlobal(Offset.zero) & button.size;
+    setState(() => _choosingSpeed = true);
+    final picked = await showKapyPopover<double>(
+      context: context,
+      barrierLabel: 'Close',
+      pageBuilder: (context, _, _) =>
+          _SpeedChoice(above: at, speed: talk.speed),
+    );
+    if (!mounted) return;
+    setState(() => _choosingSpeed = false);
+    if (picked != null) talk.setSpeed(picked);
+  }
+
+  final _speedKey = GlobalKey();
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -291,7 +317,7 @@ class _KapyTalkViewState extends State<KapyTalkView> {
             child: Row(
               children: [
                 KapyIcon(
-                  KapyIcons.audioWaveOutlined,
+                  KapyIcons.callOutlined,
                   size: 12,
                   color: palette.textTertiary,
                 ),
@@ -338,28 +364,66 @@ class _KapyTalkViewState extends State<KapyTalkView> {
           if (problem != null)
             _Problem(problem: problem, onWayOn: widget.onWayOn)
           else
-            _Where(talk: talk),
+            AnimatedOpacity(
+              opacity: _choosingSpeed ? 0 : 1,
+              duration: const Duration(milliseconds: 150),
+              child: _Where(talk: talk),
+            ),
           Padding(
-            padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
             child: Row(
               mainAxisAlignment: MainAxisAlignment.center,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              spacing: 12,
               children: [
-                _Pill(
+                _CallButton(
                   key: const ValueKey('kapy-talk-type'),
-                  icon: KapyIcons.keyboardOutlined,
-                  label: problem == null ? 'Type' : 'Type instead',
+                  caption: problem == null ? 'Type' : 'Type instead',
                   onPressed: widget.onType,
+                  child: _mark(context, KapyIcons.keyboardOutlined),
                 ),
                 if (stop == null) ...[
-                  const SizedBox(width: 12),
-                  _Mute(talk: talk),
-                  const SizedBox(width: 12),
-                  _Pill(
+                  _CallButton(
+                    key: const ValueKey('kapy-talk-mute'),
+                    caption: 'Mute',
+                    toggled: talk.muted,
+                    pressed: talk.muted,
+                    onPressed: () => talk.mute(!talk.muted),
+                    child: _mark(
+                      context,
+                      talk.muted
+                          ? KapyIcons.micOffRounded
+                          : KapyIcons.micRounded,
+                      color: talk.muted ? palette.cardBackground : null,
+                    ),
+                  ),
+                  _CallButton(
+                    key: const ValueKey('kapy-talk-speed'),
+                    circleKey: _speedKey,
+                    caption: 'Speed',
+                    value: kapyTalkSpeedLabel(talk.speed),
+                    onPressed: () => _chooseSpeed(talk),
+                    child: Text(
+                      kapyTalkSpeedLabel(talk.speed),
+                      style: kapyText(
+                        15,
+                        20,
+                        palette.textPrimary,
+                        weight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  _CallButton(
                     key: const ValueKey('kapy-talk-end'),
-                    icon: KapyIcons.closeRounded,
-                    label: 'End',
-                    filled: true,
+                    caption: 'End',
+                    fill: Theme.of(context).colorScheme.error,
+                    tooltip: AppPlatform.hasPointer ? 'End' : null,
                     onPressed: widget.onEnd,
+                    child: const KapyIcon(
+                      KapyIcons.callEndOutlined,
+                      size: 26,
+                      color: Color(0xFFFFFFFF),
+                    ),
                   ),
                 ],
               ],
@@ -697,84 +761,181 @@ class _Problem extends StatelessWidget {
   }
 }
 
-/// Type and End: a mark and a word in a pill, End filled.
-class _Pill extends StatelessWidget {
-  const _Pill({
+/// How fast Kapy speaks, as the Speed button and its choice show it.
+String kapyTalkSpeedLabel(double speed) {
+  final text = speed == speed.roundToDouble()
+      ? speed.toStringAsFixed(0)
+      : speed.toString();
+  return '$text×';
+}
+
+/// One of the round buttons along the bottom of a talk, as on a phone call:
+/// a mark in a circle and its name under it.
+class _CallButton extends StatelessWidget {
+  const _CallButton({
     super.key,
-    required this.icon,
-    required this.label,
+    required this.caption,
     required this.onPressed,
-    this.filled = false,
+    required this.child,
+    this.circleKey,
+    this.fill,
+    this.pressed = false,
+    this.toggled,
+    this.value,
+    this.tooltip,
   });
 
-  final KapyIconData icon;
-  final String label;
+  final String caption;
   final VoidCallback onPressed;
-  final bool filled;
+  final Widget child;
+  final Key? circleKey;
+
+  /// The circle's own colour, as End's red.
+  final Color? fill;
+
+  /// Filled with the ink, as a button that is on looks.
+  final bool pressed;
+
+  /// For a screen reader: on or off, as Mute.
+  final bool? toggled;
+
+  /// For a screen reader: what the button is set to, as Speed's 1×.
+  final String? value;
+  final String? tooltip;
 
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
-    final ink = filled ? palette.totalPillText : palette.textPrimary;
-    return Material(
-      color: filled ? palette.totalPillBackground : palette.controlBackground,
-      shape: const StadiumBorder(),
+    final color =
+        fill ?? (pressed ? palette.textPrimary : palette.controlBackground);
+    final ink = fill != null
+        ? Colors.white
+        : pressed
+        ? palette.cardBackground
+        : palette.textPrimary;
+    Widget circle = Material(
+      key: circleKey,
+      color: color,
+      shape: const CircleBorder(),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onPressed,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 20),
-          child: SizedBox(
-            height: 48,
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                KapyIcon(icon, size: 17, color: ink),
-                const SizedBox(width: 8),
-                Text(
-                  label,
-                  style: kapyText(15, 20, ink, weight: FontWeight.w600),
-                ),
-              ],
+        overlayColor: WidgetStateProperty.resolveWith(
+          (states) => states.contains(WidgetState.pressed)
+              ? ink.withValues(alpha: KapyTheme.fillPressed)
+              : states.contains(WidgetState.hovered)
+              ? ink.withValues(alpha: KapyTheme.fillHover)
+              : null,
+        ),
+        child: SizedBox.square(dimension: 56, child: Center(child: child)),
+      ),
+    );
+    if (tooltip != null) circle = Tooltip(message: tooltip, child: circle);
+    return Semantics(
+      button: true,
+      label: caption,
+      value: value,
+      toggled: toggled,
+      excludeSemantics: true,
+      onTap: onPressed,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minWidth: 60),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            circle,
+            const SizedBox(height: 6),
+            Text(
+              caption,
+              maxLines: 1,
+              style: kapyText(
+                12,
+                16,
+                palette.textSecondary,
+                weight: FontWeight.w500,
+              ),
             ),
-          ),
+          ],
         ),
       ),
     );
   }
 }
 
-/// The mic: mutes the talk, and unmutes it.
-class _Mute extends StatelessWidget {
-  const _Mute({required this.talk});
+/// The speeds Kapy can speak at, in a short list just above the Speed
+/// button, the one it speaks at ticked.
+class _SpeedChoice extends StatelessWidget {
+  const _SpeedChoice({required this.above, required this.speed});
 
-  final KapyTalk talk;
+  final Rect above;
+  final double speed;
+
+  static const double _width = 140;
 
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
-    final muted = talk.muted;
-    return Tooltip(
-      message: muted ? 'Unmute' : 'Mute',
-      child: Material(
-        color: muted ? palette.totalPillBackground : palette.controlBackground,
-        shape: const CircleBorder(),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          key: const ValueKey('kapy-talk-mute'),
-          onTap: () => talk.mute(!muted),
-          child: SizedBox.square(
-            dimension: 48,
-            child: Center(
-              child: KapyIcon(
-                muted ? KapyIcons.micOffRounded : KapyIcons.micRounded,
-                size: 19,
-                color: muted ? palette.totalPillText : palette.textPrimary,
-              ),
+    final screen = MediaQuery.sizeOf(context);
+    final left = (above.center.dx - _width / 2)
+        .clamp(8.0, math.max(8.0, screen.width - _width - 8))
+        .toDouble();
+    return Stack(
+      children: [
+        Positioned(
+          left: left,
+          bottom: screen.height - above.top + 8,
+          width: _width,
+          child: KapyContextMenuSurface(
+            key: const ValueKey('kapy-talk-speeds'),
+            minWidth: _width,
+            padding: const EdgeInsets.symmetric(vertical: 6),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (final each in talkSpeeds)
+                  Semantics(
+                    selected: each == speed,
+                    button: true,
+                    child: InkWell(
+                      key: ValueKey('kapy-talk-speed-$each'),
+                      onTap: () => Navigator.of(context).pop(each),
+                      child: SizedBox(
+                        height: 42,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 16),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  kapyTalkSpeedLabel(each),
+                                  style: kapyText(
+                                    15,
+                                    20,
+                                    palette.textPrimary,
+                                    weight: each == speed
+                                        ? FontWeight.w600
+                                        : FontWeight.w400,
+                                  ),
+                                ),
+                              ),
+                              if (each == speed)
+                                KapyIcon(
+                                  KapyIcons.checkRounded,
+                                  size: 18,
+                                  color: palette.textPrimary,
+                                ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
             ),
           ),
         ),
-      ),
+      ],
     );
   }
 }
@@ -877,7 +1038,7 @@ class _TalkIntro extends StatelessWidget {
         const _SheetButtons(
           primary: 'Start talking',
           primaryKey: ValueKey('kapy-talk-intro-start'),
-          icon: KapyIcons.audioWaveOutlined,
+          icon: KapyIcons.callOutlined,
         ),
       ],
     );

@@ -5,6 +5,7 @@ import 'package:clock/clock.dart';
 import 'package:flutter/foundation.dart';
 
 import 'talk_audio.dart';
+import 'talk_voice.dart';
 import 'talk_protocol.dart';
 import 'talk_socket.dart';
 
@@ -89,17 +90,26 @@ class KapyTalk extends ChangeNotifier {
     required TalkConnector connect,
     required TalkAudio audio,
     required TalkHost host,
-    Duration contextWait = const Duration(milliseconds: 400),
+    Duration contextWait = const Duration(milliseconds: 100),
     DateTime Function()? now,
+    double speed = 1,
+    ValueChanged<double>? onSpeed,
   }) : _connect = connect,
        _audio = audio,
+       _voice = TalkVoice(audio, speed: speed),
        _host = host,
        _contextWait = contextWait,
-       _now = now ?? clock.now;
+       _now = now ?? clock.now,
+       _onSpeed = onSpeed;
 
   final TalkConnector _connect;
   final TalkAudio _audio;
+  final TalkVoice _voice;
   final TalkHost _host;
+  final ValueChanged<double>? _onSpeed;
+
+  /// How long after the last new word the notes those words pick are sent,
+  /// so the server has them when it asks ahead at the person's pause.
   final Duration _contextWait;
   final DateTime Function() _now;
 
@@ -115,6 +125,9 @@ class KapyTalk extends ChangeNotifier {
 
   bool _muted = false;
   bool get muted => _muted;
+
+  /// How fast Kapy speaks, at the same pitch: one of [talkSpeeds].
+  double get speed => _voice.speed;
 
   /// What the person is saying, as heard so far.
   String _hearing = '';
@@ -167,7 +180,7 @@ class KapyTalk extends ChangeNotifier {
     _subscriptions
       ..add(connection.messages.listen(_onMessage, onDone: _onClosed))
       ..add(
-        connection.voice.listen((frame) => _audio.play(frame.turn, frame.pcm)),
+        connection.voice.listen((frame) => _voice.add(frame.turn, frame.pcm)),
       );
     final context = _host.context('');
     _contextSent = jsonEncode(context);
@@ -178,6 +191,7 @@ class KapyTalk extends ChangeNotifier {
         'lang': lang,
       'context': context,
     });
+    if (speed != 1) _send({'t': 'speed', 'speed': speed});
     final Stream<Uint8List> sound;
     try {
       sound = await _audio.hear();
@@ -219,6 +233,16 @@ class KapyTalk extends ChangeNotifier {
     _muted = muted;
     _send({'t': 'mute', 'muted': muted});
     _showOutside();
+    notifyListeners();
+  }
+
+  /// Kapy speaks at [speed] from the next moment of its voice on, also in
+  /// the middle of an answer.
+  void setSpeed(double speed) {
+    if (speed == _voice.speed || _stopped != null) return;
+    _voice.speed = speed;
+    _send({'t': 'speed', 'speed': speed});
+    _onSpeed?.call(speed);
     notifyListeners();
   }
 
@@ -275,7 +299,7 @@ class KapyTalk extends ChangeNotifier {
       case TalkCutIn(:final turn):
         _kapyLineOrNull(turn)?.cut = true;
         unawaited(
-          _audio.stop(turn).then((heard) {
+          _voice.stop(turn).then((heard) {
             _send({'t': 'played', 'turn': turn, 'ms': heard.inMilliseconds});
           }),
         );
@@ -392,6 +416,7 @@ class KapyTalk extends ChangeNotifier {
     _connection = null;
     if (connection != null) unawaited(connection.close());
     if (_shownOutside != null) _audio.hideOutside();
+    _voice.close();
     unawaited(_audio.close());
     notifyListeners();
   }
