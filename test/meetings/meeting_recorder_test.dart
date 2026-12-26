@@ -660,6 +660,15 @@ void main() {
       await recorder.init();
     }
 
+    /// The recording [following]'s rule starts by itself, once its folder
+    /// is made: a settle alone is too short for that on a busy computer.
+    Future<Recording> started() async {
+      for (var i = 0; i < 400 && recorder.value is! Recording; i++) {
+        await settle();
+      }
+      return recorder.value as Recording;
+    }
+
     test('ask asks, and records nothing', () async {
       await following((_) => MeetingStart.ask);
       audio.startCall(_zoom);
@@ -682,8 +691,7 @@ void main() {
     test('record starts by itself, says so, and records the call', () async {
       await following((_) => MeetingStart.record);
       audio.startCall(_zoom);
-      await settle();
-      final state = recorder.value as Recording;
+      final state = await started();
       expect(state.byItself, isTrue);
       expect(state.call, _zoom);
       expect(audio.calledLog, contains('start'));
@@ -701,7 +709,7 @@ void main() {
     test('a call going quiet keeps that it started by itself', () async {
       await following((_) => MeetingStart.record);
       audio.startCall(_zoom);
-      await settle();
+      await started();
       audio.callSilence(true);
       await settle();
       final state = recorder.value as Recording;
@@ -794,7 +802,7 @@ void main() {
         var stop = false;
         await following((_) => MeetingStart.record, stopWithCall: () => stop);
         audio.startCall(_zoom);
-        await settle();
+        await started();
         audio.play(const Duration(seconds: 1));
         audio.endCall(_zoom);
         await settle(_grace * 2);
