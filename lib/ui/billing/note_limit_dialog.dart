@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/theme.dart';
 import '../store_rating_scope.dart';
+import 'trial_offer.dart';
 
 /// Says why a note will not change, or why a new one will not start, and
 /// what can be done about it. True if the answer was to go and get Pro.
@@ -10,12 +11,14 @@ import '../store_rating_scope.dart';
 /// deleted, pinning chooses which notes stay editable, and deleting one makes
 /// room. Buying is offered wherever this build can sell something, signed in
 /// or not — lifting this limit is the one thing Pro does that needs no
-/// account.
+/// account. Signed out, [trialDays] says what a new account starts with,
+/// which lifts the limit too.
 Future<bool> showNoteLimitDialog(
   BuildContext context, {
   required int limit,
   required bool creating,
   required bool canBuy,
+  int? trialDays,
 }) async {
   StoreRatingScope.maybeOf(context)?.holdBack();
   final number = _spelled(limit);
@@ -39,13 +42,31 @@ Future<bool> showNoteLimitDialog(
       title: Text(title),
       content: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 380),
-        child: Text(
-          body,
-          style: TextStyle(
-            fontSize: AppTypeScale.control,
-            color: context.palette.textPrimary,
-            height: 1.4,
-          ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              body,
+              style: TextStyle(
+                fontSize: AppTypeScale.control,
+                color: context.palette.textPrimary,
+                height: 1.4,
+              ),
+            ),
+            if (trialDays != null) ...[
+              const SizedBox(height: 10),
+              Text(
+                newAccountTrialLine(trialDays),
+                key: const ValueKey('note-limit-trial-offer'),
+                style: TextStyle(
+                  fontSize: AppTypeScale.caption,
+                  color: context.palette.textSecondary,
+                  height: 1.4,
+                ),
+              ),
+            ],
+          ],
         ),
       ),
       actions: [

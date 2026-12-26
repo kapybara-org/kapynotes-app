@@ -207,6 +207,13 @@ class FakeKapyAi extends KapyAi {
   @override
   bool get isPro => _pro;
 
+  /// The days of Pro a new account starts with, for somebody signed out;
+  /// none unless a test sets it.
+  int? trialOffer;
+
+  @override
+  int? get newAccountTrialDays => trialOffer;
+
   /// Set to say Pro's chats are not syncing (signed out, sync off): left
   /// null, they sync whenever the account is Pro.
   bool? syncing;
