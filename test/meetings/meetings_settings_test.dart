@@ -241,6 +241,7 @@ void main() {
 
   for (final (name, size, theme) in [
     ('a small window', const Size(760, 620), KapyTheme.light()),
+    ('a medium window', const Size(1000, 900), KapyTheme.light()),
     ('a narrow window', const Size(520, 700), KapyTheme.light()),
     ('dark', const Size(1280, 1000), KapyTheme.dark()),
   ]) {
