@@ -1,0 +1,77 @@
+# One-off (KAPY-292): what each macOS runner offers for writing speech down
+# on the machine, before the meeting film. Deleted with the branch.
+name: KAPY-292 speech probe
+
+on:
+  push:
+    branches:
+      - kapy292/probe
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15, xcode-27]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    steps:
+      - name: Probe
+        run: |
+          set -uo pipefail
+          sw_vers
+          csrutil status || true
+          sysctl -n machdep.cpu.brand_string hw.memsize || true
+          ls /Applications | grep -i xcode | tail -3
+          cat > "$RUNNER_TEMP/main.swift" <<'SWIFT'
+          import Foundation
+          import Speech
+          setvbuf(stdout, nil, _IONBF, 0)
+          let en = Locale(identifier: "en-US")
+          print("SF auth", SFSpeechRecognizer.authorizationStatus().rawValue)
+          print("SF on-device en-US", SFSpeechRecognizer(locale: en)?.supportsOnDeviceRecognition ?? false)
+          let onDevice = SFSpeechRecognizer.supportedLocales().filter { SFSpeechRecognizer(locale: $0)?.supportsOnDeviceRecognition == true }
+          print("SF on-device locales", onDevice.map(\.identifier).sorted())
+          if #available(macOS 26.0, *) {
+            let sem = DispatchSemaphore(value: 0)
+            Task {
+              let supported = await SpeechTranscriber.supportedLocales
+              print("SA supported has en-US", supported.contains { $0.identifier(.bcp47) == "en-US" }, supported.count)
+              let installed = await SpeechTranscriber.installedLocales
+              print("SA installed", installed.map { $0.identifier(.bcp47) })
+              let t = SpeechTranscriber(locale: en, transcriptionOptions: [], reportingOptions: [], attributeOptions: [.audioTimeRange])
+              do {
+                let start = Date()
+                if let request = try await AssetInventory.assetInstallationRequest(supporting: [t]) {
+                  try await request.downloadAndInstall()
+                  print("SA installed en-US in", Date().timeIntervalSince(start), "s")
+                } else {
+                  print("SA en-US already installed")
+                }
+                let file = CommandLine.arguments[1]
+                let analyzer = SpeechAnalyzer(modules: [t])
+                let audio = try AVAudioFile(forReading: URL(fileURLWithPath: file))
+                let collect = Task { () -> [String] in
+                  var out: [String] = []
+                  for try await r in t.results where r.isFinal { out.append(String(r.text.characters)) }
+                  return out
+                }
+                _ = try await analyzer.analyzeSequence(from: audio)
+                try await analyzer.finalizeAndFinishThroughEndOfInput()
+                print("SA heard", try await collect.value, "in", Date().timeIntervalSince(start), "s")
+              } catch {
+                print("SA failed", error)
+              }
+              sem.signal()
+            }
+            sem.wait()
+          } else {
+            print("no SpeechAnalyzer: macOS", ProcessInfo.processInfo.operatingSystemVersionString)
+          }
+          SWIFT
+          say -o "$RUNNER_TEMP/line.aiff" "Then let's move the launch to the twenty-second."
+          afconvert -f m4af -d aac "$RUNNER_TEMP/line.aiff" "$RUNNER_TEMP/line.m4a"
+          xcrun swiftc -O -o "$RUNNER_TEMP/probe" "$RUNNER_TEMP/main.swift" && "$RUNNER_TEMP/probe" "$RUNNER_TEMP/line.m4a"
