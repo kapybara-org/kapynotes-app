@@ -1566,7 +1566,7 @@ class KapyAiController extends KapyAi {
           : chip != null
           ? kapyAboutQuestion(kapyNoteLine(chip.title), asked)
           : meeting != null
-          ? kapyAboutQuestion(kapyMeetingLine, asked)
+          ? kapyAboutQuestion(meeting.about, asked)
           : asked,
       notes: [
         ...media.notes,
