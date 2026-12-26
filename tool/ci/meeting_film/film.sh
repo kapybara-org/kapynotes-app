@@ -194,7 +194,10 @@ check() { # $1 which meeting, by order, $2 its name in the report, $3 the lines 
   python3 - "$store" "$3" "$1" "$2" <<'PY' | tee -a "$out/report.txt"
 import json, re, sys
 store, lines_file, which, name = sys.argv[1], sys.argv[2], int(sys.argv[3]), sys.argv[4]
-def words(t): return re.findall(r"[a-z0-9]+", t.lower().replace("’", "'").replace("'", ""))
+def words(t):
+    # The same words, however a speech tool writes them.
+    t = t.lower().replace("’", "'").replace("'", "").replace("22nd", "twenty second").replace("all right", "alright")
+    return re.findall(r"[a-z0-9]+", t)
 data = json.load(open(store))
 notes = data.get("notes.v2", {}).get("notes", [])
 meetings = sorted([(a, n) for n in notes for a in n.get("attachments", []) if str(a.get("hash", "")).startswith("meeting-")], key=lambda p: p[0]["startedAt"])
