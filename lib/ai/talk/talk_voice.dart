@@ -19,8 +19,8 @@ class TalkVoice {
   TalkVoice(
     this._audio, {
     this.speed = 1,
-    @visibleForTesting Duration ahead = const Duration(milliseconds: 300),
-    @visibleForTesting Duration step = const Duration(milliseconds: 40),
+    @visibleForTesting Duration ahead = const Duration(milliseconds: 150),
+    @visibleForTesting Duration step = const Duration(milliseconds: 20),
   }) : _ahead = ahead,
        _step = step;
 
@@ -41,6 +41,18 @@ class TalkVoice {
   int? _turn;
   final List<(int, int)> _went = [];
   final Stretcher _stretcher = Stretcher();
+
+  /// How loud the voice goes out: turned down while someone may be cutting
+  /// in, eased to over a few milliseconds so it doesn't click.
+  double _gain = 1;
+  double _gainTo = 1;
+
+  /// The person may be speaking over Kapy: turns the voice down at once, so
+  /// they can be heard, or back up when it was nothing.
+  void duck(bool down) => _gainTo = down ? ducked : 1;
+
+  /// How loud the voice is while turned down.
+  static const double ducked = 0.25;
 
   /// Turns that were stopped: anything more of them is dropped.
   final Set<int> _stopped = {};
@@ -72,8 +84,9 @@ class TalkVoice {
         _turn = turn;
         _went.clear();
       }
-      // About a tenth of a second of the voice at a time.
-      final take = math.min(talkOutputRate ~/ 10, samples.length - _waitingAt);
+      // 40 ms of the voice at a time, so a speed or a turning down is heard
+      // soon.
+      final take = math.min(talkOutputRate ~/ 25, samples.length - _waitingAt);
       final piece = Int16List.sublistView(
         samples,
         _waitingAt,
@@ -100,11 +113,27 @@ class TalkVoice {
 
   void _play(int turn, Int16List samples, DateTime now) {
     if (samples.isEmpty) return;
+    if (_gain != 1 || _gainTo != 1) samples = _loudness(samples);
     final start = _queuedUntil.isAfter(now) ? _queuedUntil : now;
     _queuedUntil = start.add(
       Duration(microseconds: samples.length * 1000000 ~/ talkOutputRate),
     );
     _audio.play(turn, Uint8List.sublistView(samples));
+  }
+
+  /// [samples] at the voice's loudness, eased over 10 ms to a new one.
+  Int16List _loudness(Int16List samples) {
+    const ease = talkOutputRate ~/ 100;
+    final out = Int16List(samples.length);
+    final from = _gain;
+    for (var i = 0; i < samples.length; i++) {
+      final gain = i < ease
+          ? from + (_gainTo - from) * (i + 1) / ease
+          : _gainTo;
+      out[i] = (samples[i] * gain).round().clamp(-32768, 32767);
+    }
+    _gain = _gainTo;
+    return out;
   }
 
   /// What the stretcher still holds of the turn's voice, played as it is.

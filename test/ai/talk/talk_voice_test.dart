@@ -58,8 +58,8 @@ void main() {
       final voice = TalkVoice(speaker);
       final sent = tone(2);
       voice.add(1, sent);
-      // About 0.3 s ahead of the speaker, not the whole answer at once.
-      expect(speaker.samples(1), inInclusiveRange(7200, 9600));
+      // About 0.15 s ahead of the speaker, not the whole answer at once.
+      expect(speaker.samples(1), inInclusiveRange(3600, 4800));
       async.elapse(const Duration(seconds: 3));
       expect(speaker.played[1]!.toBytes(), sent);
       expect(voice.playing, isFalse);
@@ -143,6 +143,30 @@ void main() {
       final played = speaker.samples(1) / 24000;
       final own = atOne / 24000 + (played - atOne / 24000) * 1.5;
       expect(heard.inMilliseconds / 1000, closeTo(own, 0.1));
+    });
+  });
+
+  test('turned down, the voice goes out a quarter as loud from the next '
+      'moment on, eased so it does not click, and back up when told', () {
+    fakeAsync((async) {
+      final speaker = _Speaker();
+      final voice = TalkVoice(speaker);
+      voice.add(
+        1,
+        Uint8List.sublistView(Int16List(24000 * 2)..fillRange(0, 48000, 8000)),
+      );
+      final before = speaker.samples(1);
+      voice.duck(true);
+      async.elapse(const Duration(milliseconds: 500));
+      final out = Int16List.sublistView(speaker.played[1]!.toBytes());
+      expect(out.sublist(0, before).every((v) => v == 8000), isTrue);
+      expect(out[before], lessThan(8000));
+      expect(out[before], greaterThan(2000));
+      expect(out.sublist(before + 240).every((v) => v == 2000), isTrue);
+      voice.duck(false);
+      async.elapse(const Duration(seconds: 2));
+      final rest = Int16List.sublistView(speaker.played[1]!.toBytes());
+      expect(rest.last, 8000);
     });
   });
 

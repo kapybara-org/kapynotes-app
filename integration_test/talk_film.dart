@@ -94,7 +94,12 @@ class _TimedKapyAi extends KapyAiController {
       connect: connect,
     );
     var phase = talk.phase;
+    var down = false;
     talk.addListener(() {
+      if (talk.turnedDown != down) {
+        down = talk.turnedDown;
+        _mark(down ? 'app-duck' : 'app-unduck');
+      }
       if (talk.phase == phase) return;
       phase = talk.phase;
       _mark('app-${phase.name}');

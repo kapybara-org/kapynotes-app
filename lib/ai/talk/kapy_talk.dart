@@ -5,6 +5,7 @@ import 'package:clock/clock.dart';
 import 'package:flutter/foundation.dart';
 
 import 'talk_audio.dart';
+import 'talk_hearing.dart';
 import 'talk_voice.dart';
 import 'talk_protocol.dart';
 import 'talk_socket.dart';
@@ -220,7 +221,59 @@ class KapyTalk extends ChangeNotifier {
     if (_muted || _stopped != null) return;
     _connection?.sendSound(pcm);
     _lastSent = _now();
+    _listen.hear(pcm);
+    _duckOrNot();
   }
+
+  /// The person's voice in what the microphone hears.
+  final TalkHearing _listen = TalkHearing();
+
+  /// Whether Kapy's voice is turned down for someone who may be cutting in,
+  /// and whether words came since.
+  bool _ducked = false;
+  @visibleForTesting
+  bool get turnedDown => _ducked;
+  bool _wordsSinceDucked = false;
+  DateTime? _wordsAt;
+
+  /// Turns Kapy down the moment a voice is heard over it, so the person
+  /// is heard and knows it; words then stop it, through the server. When no
+  /// words come, as for a cough or a door, Kapy comes back up and the answer
+  /// goes on.
+  void _duckOrNot() {
+    if (!_ducked) {
+      if (_voice.playing && _listen.speech >= _duckAfter) {
+        _ducked = true;
+        _wordsSinceDucked = false;
+        _voice.duck(true);
+        notifyListeners();
+      }
+      return;
+    }
+    final words = _wordsAt;
+    final settled = _wordsSinceDucked
+        ? words != null && _now().difference(words) >= _wordsWait
+        : _listen.quiet >= _upAfter;
+    if (!settled) return;
+    if (!_wordsSinceDucked) _listen.harder();
+    _unduck();
+  }
+
+  void _unduck() {
+    if (!_ducked) return;
+    _ducked = false;
+    _voice.duck(false);
+    notifyListeners();
+  }
+
+  /// How long a voice over Kapy is heard before Kapy is turned down.
+  static const Duration _duckAfter = Duration(milliseconds: 60);
+
+  /// How long Kapy stays down once the voice stops with no words.
+  static const Duration _upAfter = Duration(milliseconds: 700);
+
+  /// How long words that don't stop Kapy keep it down.
+  static const Duration _wordsWait = Duration(milliseconds: 1500);
 
   void _send(Map<String, Object?> message) {
     _connection?.send(message);
@@ -231,6 +284,7 @@ class KapyTalk extends ChangeNotifier {
   void mute(bool muted) {
     if (_muted == muted || _stopped != null) return;
     _muted = muted;
+    if (muted) _unduck();
     _send({'t': 'mute', 'muted': muted});
     _showOutside();
     notifyListeners();
@@ -286,10 +340,15 @@ class KapyTalk extends ChangeNotifier {
         };
       case TalkPartial(:final text):
         _hearing = text;
+        if (_ducked) {
+          _wordsSinceDucked = true;
+          _wordsAt = _now();
+        }
         _contextTimer?.cancel();
         _contextTimer = Timer(_contextWait, () => _sendContext(_hearing));
       case TalkFinal(:final turn, :final text):
         _contextTimer?.cancel();
+        _unduck();
         _hearing = '';
         _questions[turn] = text;
         _lines.add(TalkLine(kapy: false, turn: turn, text: text));
@@ -298,6 +357,7 @@ class KapyTalk extends ChangeNotifier {
         line.text = line.text.isEmpty ? text : '${line.text} $text';
       case TalkCutIn(:final turn):
         _kapyLineOrNull(turn)?.cut = true;
+        _unduck();
         unawaited(
           _voice.stop(turn).then((heard) {
             _send({'t': 'played', 'turn': turn, 'ms': heard.inMilliseconds});
