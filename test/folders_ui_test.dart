@@ -2300,6 +2300,8 @@ void main() {
       await tapKey(tester, 'sidebar-new-notebook');
       await submit(tester, 'Ideas');
       expect(names(null), ['Ideas']);
+      // A new notebook wears a cover of its own, the first colour free.
+      expect(goldenFolders.tree.top.single.look, isNotNull);
       expect(page(), findsNothing);
       await tapKey(tester, 'notebook-row-${goldenFolders.tree.top.single.id}');
       expect(pageTitle(tester), 'Ideas');
