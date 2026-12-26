@@ -210,13 +210,13 @@ for raw in open(lines_file).read().splitlines():
     who, record, line = raw.split("|", 2)
     want = words(line)
     best = max([(sum(w in words(s["t"]) for w in want) / len(want), s) for s in segs] or [(0, None)], key=lambda x: x[0])
-    times = sum(1 for s in segs if sum(w in words(s["t"]) for w in want) / len(want) >= 0.6)
+    times = sum(1 for s in segs if sum(w in words(s["t"]) for w in want) / len(want) >= 0.8)
     if record == "off":
         good = best[0] < 0.5
         print(f"  {'PASS' if good else 'FAIL'} off the record, nowhere: {line}")
     else:
         sp = 0 if who == "you" else 1
-        good = best[0] >= 0.6 and best[1].get("sp") == sp and times == 1
+        good = best[0] >= 0.8 and best[1].get("sp") == sp and times == 1
         print(f"  {'PASS' if good else 'FAIL'} once, as {'You' if sp == 0 else 'The others'} ({best[0]:.0%} of its words, {times}x): {line}")
     ok = ok and good
 print(f"{'PASS' if ok else 'FAIL'} {name}: the note holds what was said")
@@ -228,8 +228,8 @@ screencapture -v -C -k -V 170 "$out/film.mov" &
 filming=$!
 film_at="$(ms)"
 sleep 1
-"$call/Contents/MacOS/Video Call" card 9 "${OPENING:?the opening card}" &
-sleep 9.5
+"$call/Contents/MacOS/Video Call" card 10 "${OPENING:?the opening card}" &
+sleep 10.5
 
 open -n --stdout "$out/call.txt" --stderr "$out/call.err" "$call" --args call
 for _ in $(seq 500); do grep -q 'call started' "$out/call.txt" 2>/dev/null && break; sleep 0.02; done
