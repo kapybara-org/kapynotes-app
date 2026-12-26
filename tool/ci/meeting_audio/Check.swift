@@ -14,6 +14,9 @@
 //   kill     records, then dies by SIGKILL; verify-kill reads what is left
 //   quit     records, then quits normally; verify-quit reads it
 //   disk     records onto a small disk and fills it
+//   only     a question, not the recorder: a tap of the call app's process
+//            alone, beside another app's sound, and what it misses when the
+//            call moves to a new process
 import AVFoundation
 import AppKit
 import CoreAudio
@@ -123,6 +126,18 @@ func hear(_ url: URL) -> Heard? {
     low: goertzel(samples, rate, 1000),
     mid: goertzel(samples, rate, 2000),
     high: goertzel(samples, rate, 3000))
+}
+
+/// How loud 1 kHz is between [from] and [to] seconds into a file.
+func oneKilohertz(_ url: URL, from: Double, to: Double) -> Double {
+  guard let file = try? AVAudioFile(forReading: url),
+    let buffer = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: AVAudioFrameCount(file.length)),
+    (try? file.read(into: buffer)) != nil, let data = buffer.floatChannelData
+  else { return -1 }
+  let rate = file.processingFormat.sampleRate
+  let start = min(Int(from * rate), Int(buffer.frameLength))
+  let end = min(Int(to * rate), Int(buffer.frameLength))
+  return goertzel(Array(UnsafeBufferPointer(start: data[0] + start, count: max(0, end - start))), rate, 1000)
 }
 
 /// Whole ADTS frames in a piece, and whether anything follows the last.
@@ -364,6 +379,77 @@ func checkDisk() {
   try? FileManager.default.removeItem(at: filler)
 }
 
+/// A tap of [pids] alone, recorded into [url] while [during] runs.
+@available(macOS 14.2, *)
+func tapOnly(_ pids: [pid_t], into url: URL, during: () -> Void) {
+  let processes = pids.compactMap(CoreAudioQuery.processObject(for:))
+  say("tapping only \(pids) -> audio objects \(processes)")
+  let description = CATapDescription(stereoMixdownOfProcesses: processes)
+  description.isPrivate = true
+  description.muteBehavior = .unmuted
+  var tap = AudioObjectID(kAudioObjectUnknown)
+  guard AudioHardwareCreateProcessTap(description, &tap) == noErr else { return expect(false, "tap") }
+  var address = CoreAudioQuery.property(kAudioTapPropertyFormat)
+  var asbd = AudioStreamBasicDescription()
+  var size = UInt32(MemoryLayout<AudioStreamBasicDescription>.size)
+  AudioObjectGetPropertyData(tap, &address, 0, nil, &size, &asbd)
+  let format = AVAudioFormat(streamDescription: &asbd)!
+  let settings: [String: Any] = [
+    kAudioAggregateDeviceNameKey: "kapy292 only", kAudioAggregateDeviceUIDKey: UUID().uuidString,
+    kAudioAggregateDeviceIsPrivateKey: true, kAudioAggregateDeviceTapAutoStartKey: true,
+    kAudioAggregateDeviceTapListKey: [[kAudioSubTapUIDKey: description.uuid.uuidString]],
+  ]
+  var aggregate = AudioObjectID(kAudioObjectUnknown)
+  AudioHardwareCreateAggregateDevice(settings as CFDictionary, &aggregate)
+  let writer = try! TrackWriter(url: url)
+  let queue = DispatchQueue(label: "only")
+  var proc: AudioDeviceIOProcID?
+  AudioDeviceCreateIOProcIDWithBlock(&proc, aggregate, queue) { _, input, _, _, _ in
+    if let view = AVAudioPCMBuffer(pcmFormat: format, bufferListNoCopy: input, deallocator: nil) {
+      try? writer.write(view)
+    }
+  }
+  AudioDeviceStart(aggregate, proc)
+  during()
+  AudioDeviceStop(aggregate, proc)
+  AudioDeviceDestroyIOProcID(aggregate, proc!)
+  queue.sync {}
+  writer.close()
+  AudioHardwareDestroyAggregateDevice(aggregate)
+  AudioHardwareDestroyProcessTap(tap)
+}
+
+func checkOnly() {
+  guard #available(macOS 14.2, *) else { return expect(false, "macOS 14.2") }
+  // The call app and another app, both on the default output.
+  let callApp = spawn("tone", ["1000"])
+  let other = spawn("tone", ["2000"])
+  let first = folder.appendingPathComponent("only.aac")
+  tapOnly([callApp.processIdentifier], into: first) { wait(4) }
+  let heard = hear(first)
+  say("only the call app: \(String(describing: heard))")
+  expect(heard.map { $0.low > 100 * max($0.mid, 1e-12) } == true, "a tap of the call app alone leaves the other app out")
+  expect(heard.map { $0.low > 1e-6 } == true, "and hears the call app")
+
+  // The call moves to a new process halfway, as a browser can when a tab's
+  // audio moves between helpers: the tap keeps listening to the old one.
+  let moved = folder.appendingPathComponent("moved.aac")
+  var next: Process?
+  tapOnly([callApp.processIdentifier], into: moved) {
+    wait(2)
+    callApp.terminate()
+    next = spawn("tone", ["1000"])
+    wait(2)
+  }
+  let after = hear(moved)
+  say("after the call moved: \(String(describing: after))")
+  let before = oneKilohertz(moved, from: 0.3, to: 1.8)
+  let later = oneKilohertz(moved, from: 2.5, to: 3.8)
+  say(String(format: "RESULT one-process tap, call moved halfway: 1 kHz before %.2e, after %.2e (%.1f s recorded)", before, later, after?.seconds ?? 0))
+  next?.terminate()
+  other.terminate()
+}
+
 final class Check: NSObject, NSApplicationDelegate {
   func applicationDidFinishLaunching(_ notification: Notification) {
     say("macOS \(ProcessInfo.processInfo.operatingSystemVersionString), mode \(mode), folder \(folder.path)")
@@ -382,6 +468,7 @@ final class Check: NSObject, NSApplicationDelegate {
       case "quit": checkQuit(); return
       case "verify-quit": verifyQuit()
       case "disk": checkDisk()
+      case "only": checkOnly()
       default: expect(false, "a mode named \(mode)")
       }
       say(failures == 0 ? "ALL PASSED" : "\(failures) FAILED")

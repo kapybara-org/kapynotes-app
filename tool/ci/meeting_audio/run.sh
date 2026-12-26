@@ -123,6 +123,7 @@ asked="$(within 60 log show --start "$since" --style compact --predicate 'proces
 run sandboxed refused
 grant kTCCServiceAudioCapture sandboxed
 run sandboxed record
+run sandboxed only
 run sandboxed kill; pkill -f "Check-sandboxed.app/Contents/MacOS/tone"; run sandboxed verify-kill
 run sandboxed quit; run sandboxed verify-quit
 
