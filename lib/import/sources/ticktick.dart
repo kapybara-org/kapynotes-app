@@ -6,11 +6,12 @@ import '../../paste/paste_writers.dart';
 import '../content_builder.dart';
 import '../csv.dart';
 import '../import_model.dart';
+import '../repeats.dart';
 import '../task_lists.dart';
 
 /// Reads TickTick from its backup CSV. A list becomes a folder under its
-/// TickTick folder with one note of its tasks (those with a date in a note
-/// for their day); a TickTick note stays a note of its own.
+/// TickTick folder with one note of its tasks, each with its date, reminder
+/// and repeat; a TickTick note stays a note of its own.
 class TickTickSource extends ImportSource {
   const TickTickSource({this.now});
 
@@ -38,6 +39,7 @@ class TickTickSource extends ImportSource {
     final lists = <String, _List>{};
     final seen = <String>{};
     var found = false;
+    var reminders = false;
     final pause = ImportPause();
 
     for (final input in inputs) {
@@ -56,6 +58,7 @@ class TickTickSource extends ImportSource {
         continue;
       }
       found = true;
+      reminders = table.hasColumns(const ['Reminder']);
 
       for (final row in table.rows) {
         await pause();
@@ -121,6 +124,7 @@ class TickTickSource extends ImportSource {
                     ? null
                     : due.hour * 60 + due.minute,
                 repeat: row['Repeat'].trim(),
+                remind: reminders ? row['Reminder'].trim().isNotEmpty : null,
                 tags: tags,
                 created: created,
                 updated: completed,
@@ -131,7 +135,7 @@ class TickTickSource extends ImportSource {
 
     if (!found) throw const ImportNotThisApp(ImportApp.ticktick);
     for (final MapEntry(key: path, value: list) in lists.entries) {
-      notes.addAll(list.notes(path, moment));
+      notes.add(list.note(path, moment));
     }
     return ImportRead(
       app: app,
@@ -153,6 +157,7 @@ class _Row {
     required this.due,
     required this.dueMinute,
     required this.repeat,
+    required this.remind,
     required this.tags,
     required this.created,
     required this.updated,
@@ -167,6 +172,7 @@ class _Row {
   final DateTime? due;
   final int? dueMinute;
   final String repeat;
+  final bool? remind;
   final List<String> tags;
   final DateTime? created;
   final DateTime? updated;
@@ -179,7 +185,7 @@ class _List {
   final List<String> folder;
   final rows = <_Row>[];
 
-  List<ImportedNote> notes(String path, DateTime now) {
+  ImportedNote note(String path, DateTime now) {
     final ids = {for (final r in rows) r.id};
     final children = <String, List<_Row>>{};
     final roots = <_Row>[];
@@ -221,7 +227,11 @@ class _List {
           depth: depth,
           due: row.due,
           dueMinute: row.dueMinute,
+          rule: row.due == null || row.repeat.isEmpty
+              ? null
+              : repeatOfRrule(row.repeat, row.due!),
           repeat: row.repeat.isEmpty ? null : row.repeat,
+          remind: row.remind,
           details: details,
         ),
       );
@@ -245,7 +255,7 @@ class _List {
     final times = [
       for (final r in rows) ...[?r.created, ?r.updated],
     ]..sort();
-    return taskListNotes(
+    return taskListNote(
       key: 'ticktick:list:$path',
       list: folder.last,
       folder: folder,

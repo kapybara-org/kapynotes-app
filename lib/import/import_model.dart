@@ -2,12 +2,15 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import '../data/note_format.dart';
+import '../data/task_index.dart';
+import '../data/task_repeat.dart';
 
 /// The apps Import knows, in the order the dialog lists them.
 enum ImportApp {
   evernote('Evernote'),
   appleNotes('Apple Notes'),
   reminders('Reminders'),
+  microsoftTodo('Microsoft To Do'),
   keep('Google Keep'),
   todoist('Todoist'),
   ticktick('TickTick'),
@@ -71,6 +74,28 @@ class ImportedContent {
   final List<ImportedFilePlace> files;
 }
 
+/// When one of a note's open tasks is due, for its record once the note is
+/// written: the task is found by [words], what its line says after the box,
+/// in the order the note's open tasks read.
+class ImportedTaskTime {
+  const ImportedTaskTime(
+    this.words,
+    this.time, {
+    this.repeat,
+    this.dayOnly = false,
+  });
+
+  final String words;
+  final TaskTime time;
+
+  /// How it repeats, when Kapy Notes can follow the other app's rule.
+  final TaskRepeat? repeat;
+
+  /// The app gave it a day and no time, so its minute is the one an import
+  /// gives such a task.
+  final bool dayOnly;
+}
+
 /// One thing a source read, before it becomes a note.
 class ImportedNote {
   const ImportedNote({
@@ -82,8 +107,9 @@ class ImportedNote {
     this.tags = const [],
     this.pinned = false,
     this.archived = false,
-    this.day,
     this.tasks = 0,
+    this.times = const [],
+    this.repeatsInWords = 0,
   });
 
   /// Names this item within its app and stays the same between exports of
@@ -100,11 +126,15 @@ class ImportedNote {
   final bool pinned;
   final bool archived;
 
-  /// The day the note is given, for tasks with that due date.
-  final DateTime? day;
-
   /// How many tasks the note holds, for the preview's count.
   final int tasks;
+
+  /// The times of its open tasks that have a date, in the order they read.
+  final List<ImportedTaskTime> times;
+
+  /// Open tasks that repeat in a way Kapy Notes can't follow, which keep
+  /// how they repeat in their words.
+  final int repeatsInWords;
 }
 
 /// Gives the event loop a turn once the work since the last one has run long
@@ -136,6 +166,9 @@ enum ImportSkipReason {
 
   /// The note came, but some of its files couldn't and stayed in the app.
   filesStayed,
+
+  /// A flagged email in Microsoft To Do: it stays in Outlook.
+  flaggedEmail,
 }
 
 class ImportSkip {
@@ -145,6 +178,27 @@ class ImportSkip {
   final String? name;
 }
 
+/// A list the person picks or leaves before importing: its key, its name,
+/// and how many of its tasks are open and how many finished.
+class ImportGroup {
+  const ImportGroup({
+    required this.key,
+    required this.name,
+    required this.open,
+    this.finished = 0,
+  });
+
+  final String key;
+  final String name;
+  final int open;
+  final int finished;
+}
+
+/// The notes for one choice of lists: those [keys] name, with their
+/// finished tasks or without.
+typedef ImportPick =
+    List<ImportedNote> Function(Set<String> keys, {required bool finished});
+
 /// What a source found in the person's files.
 class ImportRead {
   const ImportRead({
@@ -153,6 +207,8 @@ class ImportRead {
     this.skipped = const [],
     this.cutOff = const [],
     this.inputNames = const [],
+    this.groups = const [],
+    this.pick,
     this.cleanUp,
   });
 
@@ -164,11 +220,29 @@ class ImportRead {
   final List<String> cutOff;
   final List<String> inputNames;
 
+  /// The lists the person picks from, for a source that offers the choice,
+  /// with [pick] to make their notes; [notes] is then every open task of
+  /// every list.
+  final List<ImportGroup> groups;
+  final ImportPick? pick;
+
   /// Removes whatever the source unpacked to read its files; called once the
   /// import is written or dropped.
   final Future<void> Function()? cleanUp;
 
   int get taskCount => notes.fold(0, (sum, note) => sum + note.tasks);
+
+  /// The same read with [chosen] as its notes, for one choice of [groups].
+  /// What it unpacked stays the first read's to clean up.
+  ImportRead withNotes(List<ImportedNote> chosen) => ImportRead(
+    app: app,
+    notes: chosen,
+    skipped: skipped,
+    cutOff: cutOff,
+    inputNames: inputNames,
+    groups: groups,
+    pick: pick,
+  );
 
   int get fileCount =>
       notes.fold(0, (sum, note) => sum + note.content.files.length);
@@ -203,6 +277,29 @@ class ImportUnreachable implements Exception {
   final ImportApp app;
 }
 
+/// Thrown by a source that signs in when the sign-in ran out before
+/// everything was read.
+class ImportSignedOut implements Exception {
+  const ImportSignedOut(this.app);
+
+  final ImportApp app;
+}
+
+/// Thrown by a source that signs in when the sign-in didn't work.
+class ImportSignInFailed implements Exception {
+  const ImportSignInFailed(this.app);
+
+  final ImportApp app;
+}
+
+/// Thrown by a source that signs in when the person closed the sign-in, or
+/// it was stopped: nothing to say, only back to the steps.
+class ImportCancelled implements Exception {
+  const ImportCancelled(this.app);
+
+  final ImportApp app;
+}
+
 /// Reads one app's export.
 abstract class ImportSource {
   const ImportSource();
@@ -229,4 +326,8 @@ abstract class ImportDirectSource extends ImportSource {
   /// Reads the app. [progress] hears how many of its items are read so far,
   /// out of how many, as the reading goes.
   Future<ImportRead> readHere({void Function(int done, int total)? progress});
+
+  /// Stops a read waiting on something outside the app, such as a sign-in
+  /// in the browser; the read then ends with [ImportCancelled].
+  Future<void> stopReading() async {}
 }

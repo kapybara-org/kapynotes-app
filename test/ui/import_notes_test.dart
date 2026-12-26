@@ -15,6 +15,7 @@ import 'package:kapy_notes/export/archive.dart';
 import 'package:kapy_notes/export/archive_service.dart';
 import 'package:kapy_notes/import/apple_channel.dart';
 import 'package:kapy_notes/import/import_model.dart';
+import 'package:kapy_notes/import/sources/microsoft_todo.dart';
 import 'package:kapy_notes/ui/import/import_notes.dart';
 import 'package:kapy_notes/ui/import/import_parts.dart';
 import 'package:material_ui/material_ui.dart';
@@ -56,6 +57,64 @@ class _Picker extends ImportFilePicker {
 }
 
 const _evernote = 'test/fixtures/import/evernote';
+
+/// Hands over [lists] once signed in, or fails with [fault].
+class _Todo implements TodoConnection {
+  _Todo({this.lists = const [], this.fault});
+
+  List<TodoList> lists;
+  Exception? fault;
+  int closed = 0;
+
+  @override
+  Future<TodoReader> open() async {
+    if (fault case final fault?) throw fault;
+    return _TodoReader(this);
+  }
+
+  @override
+  Future<void> cancel() async {}
+}
+
+class _TodoReader implements TodoReader {
+  _TodoReader(this.from);
+
+  final _Todo from;
+
+  @override
+  Future<List<TodoList>> lists({
+    void Function(int done, int total)? progress,
+  }) async => from.lists;
+
+  @override
+  Future<void> close() async => from.closed++;
+}
+
+List<TodoList> _todoLists() => [
+  const TodoList(
+    id: 'tasks',
+    name: 'Tasks',
+    kind: TodoListKind.tasks,
+    tasks: [
+      TodoTask(title: 'Post a letter'),
+      TodoTask(title: 'Renew passport', done: true),
+    ],
+  ),
+  const TodoList(
+    id: 'L1',
+    name: 'Groceries',
+    tasks: [
+      TodoTask(title: 'Milk', steps: [TodoStep('Oat')]),
+      TodoTask(title: 'Eggs'),
+    ],
+  ),
+  const TodoList(
+    id: 'mail',
+    name: 'Flagged email',
+    kind: TodoListKind.flaggedEmail,
+    tasks: [TodoTask(title: 'Re: invoice')],
+  ),
+];
 
 Note _note(String id, String body) => Note(
   id: id,
@@ -114,6 +173,7 @@ void main() {
     List<ImportInput> dropped = const [],
     ArchiveContents? backup,
     ValueChanged<String>? onShowFolder,
+    List<ImportSource>? sources,
   }) async {
     await tester.pumpWidget(
       MaterialApp(
@@ -131,6 +191,7 @@ void main() {
                   onShowFolder: onShowFolder,
                   archives: _Archives(backup),
                   picker: _Picker(picks),
+                  sources: sources,
                 ),
                 child: const Text('go'),
               ),
@@ -204,7 +265,7 @@ void main() {
           'folders already hold as many notes as an account can (25,000).',
     ),
     (
-      3,
+      4,
       'They’ll go in From Evernote, with a folder for each notebook. 1 note '
           'will go in My notes, because your folders already hold as many '
           'notes as an account can (25,000).',
@@ -221,7 +282,7 @@ void main() {
       ], full.id);
       await open(
         tester,
-        picks: ['$_evernote/Travel.enex'],
+        picks: ['$_evernote/Travel.enex', '$_evernote/Recipes.enex'],
         onShowFolder: (_) {},
       );
       await tapKey(tester, 'import-choose');
@@ -526,14 +587,13 @@ void main() {
         findsOneWidget,
       );
       await tapKey(tester, 'import-read');
-      expect(find.text('3 notes and 4 tasks'), findsOneWidget);
+      expect(find.text('2 notes and 4 tasks'), findsOneWidget);
 
       await tapKey(tester, 'import-confirm');
-      expect(find.text('Imported 3 notes and 4 tasks'), findsOneWidget);
+      expect(find.text('Imported 2 notes and 4 tasks'), findsOneWidget);
       expect(
         find.text(
-          'They’re in From Reminders, with their tasks and dates. The 2 '
-          'tasks with a date are in notes for their days.',
+          'They’re in From Reminders, with their tasks, dates and repeats.',
         ),
         findsOneWidget,
       );
@@ -562,6 +622,149 @@ void main() {
         findsOneWidget,
       );
       expect(find.text('Open Settings'), findsOneWidget);
+    });
+  });
+
+  group('Microsoft To Do, signed in to', () {
+    tearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+
+    Future<void> openTodo(WidgetTester tester, _Todo todo) async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
+      tester.view.physicalSize = const Size(1280, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await open(
+        tester,
+        onShowFolder: (_) {},
+        sources: [MicrosoftTodoSource(todo, now: () => DateTime(2026, 12, 26))],
+      );
+      await tester.tap(find.byKey(const ValueKey('import-app-microsoftTodo')));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('signs in, shows the lists with their counts, and imports '
+        'the ones picked', (tester) async {
+      final todo = _Todo(lists: _todoLists());
+      await openTodo(tester, todo);
+      expect(find.text('Sign in with Microsoft'), findsOneWidget);
+      expect(find.textContaining('Nothing in To Do changes.'), findsOneWidget);
+
+      await tapKey(tester, 'import-read');
+      expect(find.text('Tasks'), findsWidgets);
+      expect(find.text('Groceries'), findsOneWidget);
+      expect(find.text('Flagged email'), findsNothing);
+      expect(find.text('1 task'), findsOneWidget);
+      expect(find.text('2 tasks'), findsOneWidget);
+      expect(find.text('2 notes and 4 tasks'), findsOneWidget);
+      expect(
+        find.text('1 flagged email, which stays in Outlook'),
+        findsOneWidget,
+      );
+      expect(find.text('Import 2 notes'), findsOneWidget);
+
+      await tapKey(tester, 'import-list-L1');
+      expect(find.text('1 note and 1 task'), findsOneWidget);
+      await tapKey(tester, 'import-finished');
+      expect(find.text('2 tasks'), findsNWidgets(2));
+
+      await tapKey(tester, 'import-confirm');
+      expect(find.text('Imported 1 note and 2 tasks'), findsOneWidget);
+      expect(
+        find.text(
+          'They’re in From Microsoft To Do, with their steps, dates, '
+          'reminders and repeats.',
+        ),
+        findsOneWidget,
+      );
+      expect(todo.closed, 1, reason: 'the sign-in is let go after');
+      final note = notes.notes.single;
+      expect(note.body, 'Tasks\n☐ Post a letter\n☑ Renew passport');
+    });
+
+    testWidgets('lists brought before say so and start unpicked', (
+      tester,
+    ) async {
+      final todo = _Todo(lists: _todoLists());
+      await openTodo(tester, todo);
+      await tapKey(tester, 'import-read');
+      await tapKey(tester, 'import-list-L1');
+      await tapKey(tester, 'import-confirm');
+      await tapKey(tester, 'import-show-notes');
+
+      await openTodo(tester, todo);
+      await tapKey(tester, 'import-read');
+      expect(find.text('Already here'), findsOneWidget);
+      expect(find.text('Import 1 note'), findsOneWidget);
+      await tapKey(tester, 'import-list-tasks');
+      expect(find.text('Import 1 note'), findsOneWidget);
+    });
+
+    testWidgets('a work account its organisation hasn’t allowed says what '
+        'to do', (tester) async {
+      await openTodo(
+        tester,
+        _Todo(fault: const ImportNotAllowed(ImportApp.microsoftTodo)),
+      );
+      await tapKey(tester, 'import-read');
+      expect(
+        find.text('Your work or school account needs permission first'),
+        findsOneWidget,
+      );
+      expect(
+        find.text(
+          'Ask whoever looks after that account to allow Kapy Notes, or sign '
+          'in with a personal Microsoft account instead.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('Sign in with Microsoft'), findsOneWidget);
+      expect(find.byKey(const ValueKey('import-open-settings')), findsNothing);
+    });
+
+    testWidgets('an account with no lists says so and offers another', (
+      tester,
+    ) async {
+      await openTodo(
+        tester,
+        _Todo(
+          lists: [const TodoList(id: 'tasks', name: 'Tasks')],
+        ),
+      );
+      await tapKey(tester, 'import-read');
+      expect(find.text('No tasks to import'), findsOneWidget);
+      expect(find.text('Use another account'), findsOneWidget);
+    });
+
+    testWidgets('a sign-in that runs out halfway asks for it again', (
+      tester,
+    ) async {
+      final todo = _Todo(fault: const ImportSignedOut(ImportApp.microsoftTodo));
+      await openTodo(tester, todo);
+      await tapKey(tester, 'import-read');
+      expect(
+        find.text('Microsoft signed you out before your lists were read'),
+        findsOneWidget,
+      );
+      expect(
+        find.text('Sign in again to carry on. Nothing was imported yet.'),
+        findsOneWidget,
+      );
+
+      todo.fault = const ImportUnreachable(ImportApp.microsoftTodo);
+      await tapKey(tester, 'import-read');
+      expect(find.text('Kapy Notes couldn’t reach Microsoft'), findsOneWidget);
+    });
+
+    testWidgets('a closed sign-in goes quietly back to the steps', (
+      tester,
+    ) async {
+      await openTodo(
+        tester,
+        _Todo(fault: const ImportCancelled(ImportApp.microsoftTodo)),
+      );
+      await tapKey(tester, 'import-read');
+      expect(find.text('Sign in with Microsoft'), findsOneWidget);
+      expect(find.byKey(const ValueKey('import-problem')), findsNothing);
     });
   });
 }

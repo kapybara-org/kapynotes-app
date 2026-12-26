@@ -75,8 +75,11 @@ enum AppleReminders {
   }
 
   /// One reminder as `{id, list, title, notes, completed, completionDate,
-  /// due, recurrence, created, modified, url}`. A due date with a time
-  /// becomes the instant it falls at; one without stays a day.
+  /// due, recurrence, alarm, created, modified, url}`. A due date with a
+  /// time becomes the instant it falls at; one without stays a day. The
+  /// recurrence is the first rule whole: its weekdays (1 for Sunday) with
+  /// their week numbers, days of the month, months, set positions, first
+  /// weekday and end, so the import can tell which repeats it can follow.
   private static func shape(_ reminder: EKReminder) -> [String: Any] {
     var due: Any = NSNull()
     if let parts = reminder.dueDateComponents {
@@ -96,10 +99,24 @@ enum AppleReminders {
       case .yearly: frequency = "yearly"
       @unknown default: frequency = ""
       }
+      var end: Any = NSNull()
+      if let ending = rule.recurrenceEnd {
+        if let date = ending.endDate {
+          end = ["date": appleImportDate(date)]
+        } else if ending.occurrenceCount > 0 {
+          end = ["count": ending.occurrenceCount]
+        }
+      }
       recurrence = [
         "frequency": frequency,
         "interval": rule.interval,
         "weekdays": (rule.daysOfTheWeek ?? []).map { $0.dayOfTheWeek.rawValue },
+        "weekNumbers": (rule.daysOfTheWeek ?? []).map { $0.weekNumber },
+        "monthDays": (rule.daysOfTheMonth ?? []).map { $0.intValue },
+        "months": (rule.monthsOfTheYear ?? []).map { $0.intValue },
+        "setPositions": (rule.setPositions ?? []).map { $0.intValue },
+        "firstWeekday": rule.firstDayOfTheWeek,
+        "end": end,
       ]
     }
     return [
@@ -111,6 +128,7 @@ enum AppleReminders {
       "completionDate": appleImportDate(reminder.completionDate),
       "due": due,
       "recurrence": recurrence,
+      "alarm": reminder.hasAlarms,
       "created": appleImportDate(reminder.creationDate),
       "modified": appleImportDate(reminder.lastModifiedDate),
       "url": orNull(reminder.url?.absoluteString),

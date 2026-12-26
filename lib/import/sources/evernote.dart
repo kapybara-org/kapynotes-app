@@ -254,25 +254,23 @@ class _Run {
       if (!used.contains(resource)) html.write(place(resource));
     }
 
-    final dated = <ImportedTask>[];
-    final undated = <_Task>[];
+    final moment = now();
+    final tasks = <({String words, bool done, ImportedTaskTime? time})>[];
     for (final task in draft.tasks) {
       if (task.title.isEmpty) continue;
       final due = _date(task.dueDate)?.toLocal();
-      if (due == null) {
-        undated.add(task);
-        continue;
-      }
-      dated.add(
+      final line = importedTaskLine(
         ImportedTask(
           text: task.title,
           done: task.done,
-          due: DateTime(due.year, due.month, due.day),
-          dueMinute: task.dueDateUiOption.contains('time')
+          due: due == null ? null : DateTime(due.year, due.month, due.day),
+          dueMinute: due != null && task.dueDateUiOption.contains('time')
               ? due.hour * 60 + due.minute
               : null,
         ),
+        moment,
       );
+      tasks.add((words: line.words, done: task.done, time: line.time));
     }
     final out = writePlainPaste(HtmlPasteReader().read(html.toString()));
     var content = contentFromPaste(
@@ -281,14 +279,14 @@ class _Run {
       picture: (image) => pictures[image.src],
       files: files,
     );
-    if (undated.isNotEmpty) {
+    if (tasks.isNotEmpty) {
       final text = StringBuffer(content.text);
       if (content.text.isNotEmpty) text.write('\n\n');
       final start = text.length;
       text.write('Tasks');
       final end = text.length;
-      for (final task in undated) {
-        text.write('\n${task.done ? '☑' : '☐'} ${task.title}');
+      for (final task in tasks) {
+        text.write('\n${task.done ? '☑' : '☐'} ${task.words}');
       }
       content = ImportedContent(
         text: text.toString(),
@@ -299,19 +297,6 @@ class _Run {
         files: content.files,
       );
     }
-    final dayNotes = [
-      if (dated.isNotEmpty)
-        for (final note in taskListNotes(
-          key: '$noteKey:tasks',
-          list: title.isEmpty ? 'Tasks' : title,
-          folder: [notebook],
-          tasks: dated,
-          createdAt: created,
-          updatedAt: updated,
-          now: now(),
-        ))
-          if (note.day != null) note,
-    ];
 
     final name = title.isEmpty ? null : title;
     if (hadCrypt &&
@@ -322,10 +307,7 @@ class _Run {
       return;
     }
     if (content.text.isEmpty && content.files.isEmpty) {
-      if (dayNotes.isEmpty) {
-        skipped.add(ImportSkip(ImportSkipReason.empty, name: name));
-      }
-      notes.addAll(dayNotes);
+      skipped.add(ImportSkip(ImportSkipReason.empty, name: name));
       return;
     }
     notes.add(
@@ -340,9 +322,9 @@ class _Run {
           r'^[ \t]*[☐☑] ',
           multiLine: true,
         ).allMatches(content.text).length,
+        times: [for (final task in tasks) ?task.time],
       ),
     );
-    notes.addAll(dayNotes);
   }
 
   String _uniqueKey(String key) {

@@ -1,10 +1,11 @@
 import '../apple_channel.dart';
 import '../import_model.dart';
+import '../repeats.dart';
 import '../task_lists.dart';
 
 /// Reads Reminders on this device through EventKit, read-only. Each list
-/// becomes a folder and a note of its reminders, with the ones that have a
-/// date in a note for their day. EventKit doesn't give Reminders' tags,
+/// becomes a folder and a note of its reminders, each with its date, alert
+/// and repeat. EventKit doesn't give Reminders' tags,
 /// subtasks, sections, flags or pictures, so those stay behind, and
 /// priorities are dropped as for every task app.
 class RemindersSource extends ImportDirectSource {
@@ -58,8 +59,8 @@ class RemindersSource extends ImportDirectSource {
           if (last == null || at.isAfter(last)) last = at;
         }
       }
-      notes.addAll(
-        taskListNotes(
+      notes.add(
+        taskListNote(
           key: 'reminders:$id',
           list: list.title,
           folder: [list.title],
@@ -78,12 +79,17 @@ ImportedTask _task(Map<String, Object?> item) {
   final due = appleMap(item['due']);
   final at = appleDate(due['at'])?.toLocal();
   final day = at ?? DateTime.tryParse('${due['date']}');
+  final recurrence = appleMap(item['recurrence']);
   return ImportedTask(
     text: appleText(item['title'])!.trim(),
     done: item['completed'] == true,
     due: day == null ? null : DateTime(day.year, day.month, day.day),
     dueMinute: at == null ? null : at.hour * 60 + at.minute,
-    repeat: reminderRepeat(appleMap(item['recurrence'])),
+    rule: day == null || recurrence.isEmpty
+        ? null
+        : repeatOfEventKit(recurrence, day),
+    repeat: reminderRepeat(recurrence),
+    remind: item['alarm'] is bool ? item['alarm']! as bool : null,
     details: [?appleText(item['notes']), ?appleText(item['url'])],
   );
 }

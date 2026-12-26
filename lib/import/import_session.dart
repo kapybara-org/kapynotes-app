@@ -1,16 +1,20 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 
 import '../core/platform.dart';
 import '../data/folders.dart';
-import '../data/note_days.dart';
 import '../data/notes_store.dart';
 import '../data/tags.dart';
+import '../data/task_library.dart';
 import 'import_model.dart';
+import 'import_times.dart';
 import 'import_writer.dart';
 import 'sources/apple_notes.dart';
 import 'sources/evernote.dart';
 import 'sources/keep.dart';
 import 'sources/markdown.dart';
+import 'sources/microsoft_todo.dart';
 import 'sources/reminders.dart';
 import 'sources/ticktick.dart';
 import 'sources/todoist.dart';
@@ -19,6 +23,8 @@ import 'sources/todoist.dart';
 /// asked last when a drop names no app, and a drop of Markdown is read as
 /// Other apps rather than Apple Notes. A Mac reads Notes itself; an iPhone
 /// takes the Markdown files Notes saves. Reminders are read on both.
+/// Microsoft To Do is signed in to, where this build can sign in to
+/// Microsoft.
 List<ImportSource> importSources({DateTime Function()? now}) => [
   EvernoteSource(now: now),
   KeepSource(now: now),
@@ -30,6 +36,7 @@ List<ImportSource> importSources({DateTime Function()? now}) => [
   else
     MarkdownSource(now: now, app: ImportApp.appleNotes),
   RemindersSource(now: now),
+  if (MicrosoftTodoSource.offered) MicrosoftTodoSource.signingIn(now: now),
 ];
 
 /// The limits an import is planned against, read when it is planned.
@@ -65,6 +72,12 @@ enum ImportProblem {
 
   /// The app on this device couldn't be reached, or stopped answering.
   unreachable,
+
+  /// The app's sign-in ran out before everything was read.
+  signedOut,
+
+  /// The app's sign-in didn't work.
+  signInFailed,
 }
 
 /// One run of Import, from the files to the summary, for the dialog and
@@ -75,15 +88,21 @@ class ImportSession extends ChangeNotifier {
     required this.limits,
     this.folders,
     this.tags,
-    this.days,
+    this.tasks,
     List<ImportSource>? sources,
-  }) : sources = sources ?? importSources();
+    DateTime Function()? now,
+  }) : sources = sources ?? importSources(now: now),
+       _now = now ?? DateTime.now;
 
   final NotesStore notes;
   final FolderStore? folders;
   final TagStore? tags;
-  final NoteDayStore? days;
+
+  /// Where the open tasks an import brings get their dates as times; none
+  /// get one without it.
+  final TaskLibrary? tasks;
   final ImportLimits Function() limits;
+  final DateTime Function() _now;
   final List<ImportSource> sources;
 
   ImportStage? _stage;
@@ -94,6 +113,10 @@ class ImportSession extends ChangeNotifier {
   ImportRead? _read;
   int _done = 0;
   int _total = 0;
+  int _reading = 0;
+  ImportSource? _readingFrom;
+  Set<String> _picked = const {};
+  bool _finished = false;
   bool _stopping = false;
   bool _undone = false;
   bool _closed = false;
@@ -106,6 +129,14 @@ class ImportSession extends ChangeNotifier {
   int get done => _done;
   int get total => _total;
   bool get undone => _undone;
+
+  /// The lists the person can pick from before importing, for an app that
+  /// offers the choice; empty otherwise.
+  List<ImportGroup> get groups => _read?.groups ?? const [];
+
+  /// The lists picked, and whether their finished tasks come too.
+  Set<String> get picked => _picked;
+  bool get finished => _finished;
 
   /// Whether [app] is read straight from this device, with no files.
   bool readsHere(ImportApp app) => sourceFor(app) is ImportDirectSource;
@@ -146,12 +177,16 @@ class ImportSession extends ChangeNotifier {
     _stage = ImportStage.reading;
     _done = 0;
     _total = 0;
+    final reading = ++_reading;
+    _readingFrom = source;
     _notify();
+    bool current() => !_closed && reading == _reading;
     final ImportRead read;
     try {
       read = source is ImportDirectSource
           ? await source.readHere(
               progress: (done, total) {
+                if (!current()) return;
                 _done = done;
                 _total = total;
                 _notify();
@@ -159,11 +194,19 @@ class ImportSession extends ChangeNotifier {
             )
           : await source.read(inputs);
     } on Exception catch (e) {
-      if (_closed) return;
+      if (!current()) return;
+      _readingFrom = null;
+      if (e is ImportCancelled) {
+        _stage = null;
+        _notify();
+        return;
+      }
       _problem = switch (e) {
         ImportNotThisApp() => ImportProblem.notThisApp,
         ImportNotAllowed() => ImportProblem.notAllowed,
         ImportUnreachable() => ImportProblem.unreachable,
+        ImportSignedOut() => ImportProblem.signedOut,
+        ImportSignInFailed() => ImportProblem.signInFailed,
         _ => null,
       };
       if (_problem == null) rethrow;
@@ -171,14 +214,32 @@ class ImportSession extends ChangeNotifier {
       _notify();
       return;
     }
-    if (_closed) {
+    if (!current()) {
       await read.cleanUp?.call();
       return;
     }
+    _readingFrom = null;
     _read = read;
+    _finished = false;
+    _picked = {
+      for (final group in read.groups)
+        if (group.open > 0 && _fresh(group.key)) group.key,
+    };
+    _plan = _planOf(read);
+    final empty = read.groups.isEmpty
+        ? read.notes.isEmpty
+        : read.groups.every((g) => g.open == 0 && g.finished == 0);
+    if (empty) _problem = ImportProblem.nothing;
+    _stage = ImportStage.preview;
+    _notify();
+  }
+
+  /// The plan for [read], or for the lists picked from it.
+  ImportPlan _planOf(ImportRead read) {
+    final pick = read.pick;
     final limit = limits();
-    _plan = ImportPlan.of(
-      read,
+    return ImportPlan.of(
+      pick == null ? read : read.withNotes(pick(_picked, finished: _finished)),
       notes,
       maxFileBytes: limit.maxFileBytes,
       noteLimit: limit.noteLimit,
@@ -186,8 +247,61 @@ class ImportSession extends ChangeNotifier {
       storageRoom: limit.storageRoom,
       folders: folders,
     );
-    if (read.notes.isEmpty) _problem = ImportProblem.nothing;
-    _stage = ImportStage.preview;
+  }
+
+  /// Whether the list [key] names would bring anything: it holds tasks the
+  /// choice brings, and an earlier import hasn't brought it already.
+  bool canPick(String key) {
+    final read = _read;
+    final pick = read?.pick;
+    if (read == null || pick == null) return false;
+    final group = read.groups.where((g) => g.key == key).firstOrNull;
+    if (group == null || group.open + (_finished ? group.finished : 0) == 0) {
+      return false;
+    }
+    return _fresh(key);
+  }
+
+  /// Whether the list [key] names came in with an earlier import, and is
+  /// still here or was deleted for good since.
+  bool alreadyHere(String key) => _read?.pick != null && !_fresh(key);
+
+  /// Whether the list [key] names isn't in Kapy Notes from an earlier
+  /// import, that is still here or was deleted for good since.
+  bool _fresh(String key) {
+    final pick = _read?.pick;
+    if (pick == null) return false;
+    for (final note in pick({key}, finished: _finished)) {
+      final id = notes.importedId(note.key);
+      final here = notes.byId(id);
+      if (here != null && !here.isTrashed) return false;
+      if (here == null && notes.tombstones.any((t) => t.id == id)) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  /// Picks the list [key] names, or leaves it.
+  void pickGroup(String key, {required bool picked}) {
+    final read = _read;
+    if (read == null || _stage != ImportStage.preview) return;
+    if (picked && !canPick(key)) return;
+    _picked = picked ? {..._picked, key} : ({..._picked}..remove(key));
+    _plan = _planOf(read);
+    _notify();
+  }
+
+  /// Brings the picked lists' finished tasks too, or leaves them.
+  void bringFinished(bool finished) {
+    final read = _read;
+    if (read == null || _stage != ImportStage.preview) return;
+    _finished = finished;
+    _picked = {
+      for (final key in _picked)
+        if (canPick(key)) key,
+    };
+    _plan = _planOf(read);
     _notify();
   }
 
@@ -201,12 +315,11 @@ class ImportSession extends ChangeNotifier {
     _total = plan.noteTotal;
     _stopping = false;
     _notify();
-    _result = await writeImport(
+    final result = await writeImport(
       plan,
       notes: notes,
       folders: folders,
       tags: tags,
-      days: days,
       progress: (done, total) {
         _done = done;
         _total = total;
@@ -214,6 +327,15 @@ class ImportSession extends ChangeNotifier {
       },
       stopped: () => _stopping,
     );
+    final library = tasks;
+    if (library != null) {
+      final made = result.made.toSet();
+      await timeImportedTasks(library, {
+        for (final entry in plan.writing)
+          if (made.contains(entry.id)) entry.id: entry.note.times,
+      }, now: _now);
+    }
+    _result = result;
     await _release();
     _stage = ImportStage.done;
     _notify();
@@ -253,9 +375,14 @@ class ImportSession extends ChangeNotifier {
     await write();
   }
 
-  /// Back to the list of apps, dropping anything read but not written.
+  /// Back to the list of apps, dropping anything read but not written, and
+  /// stopping a read that waits on a sign-in.
   Future<void> reset() async {
     if (_stage == ImportStage.writing) return;
+    _reading++;
+    final source = _readingFrom;
+    _readingFrom = null;
+    if (source is ImportDirectSource) unawaited(source.stopReading());
     await _release();
     _stage = null;
     _app = null;
@@ -280,6 +407,8 @@ class ImportSession extends ChangeNotifier {
   void dispose() {
     _closed = true;
     _stopping = true;
+    final source = _readingFrom;
+    if (source is ImportDirectSource) unawaited(source.stopReading());
     _release();
     super.dispose();
   }

@@ -158,6 +158,7 @@ void main() {
         account: account,
         dropped: const [
           ImportInput('test/fixtures/import/evernote/Travel.enex'),
+          ImportInput('test/fixtures/import/evernote/Recipes.enex'),
         ],
       ),
     );

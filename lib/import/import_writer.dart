@@ -3,7 +3,6 @@ import 'dart:typed_data';
 import '../data/folders.dart';
 import '../data/note.dart';
 import '../data/note_attachment.dart';
-import '../data/note_days.dart';
 import '../data/note_format.dart';
 import '../data/notes_store.dart';
 import '../data/tags.dart';
@@ -152,9 +151,20 @@ class ImportPlan {
 
   int get taskTotal => writing.fold(0, (sum, e) => sum + e.note.tasks);
 
-  int get datedTaskTotal => writing
-      .where((e) => e.note.day != null)
-      .fold(0, (sum, e) => sum + e.note.tasks);
+  /// Open tasks that will get their date as their own time.
+  int get timedTaskTotal =>
+      writing.fold(0, (sum, e) => sum + e.note.times.length);
+
+  /// Open tasks with a day and no time, which get the minute an import
+  /// gives them.
+  int get dayOnlyTotal => writing.fold(
+    0,
+    (sum, e) => sum + e.note.times.where((t) => t.dayOnly).length,
+  );
+
+  /// Open tasks whose repeat stays as words, which Kapy Notes can't follow.
+  int get repeatsInWords =>
+      writing.fold(0, (sum, e) => sum + e.note.repeatsInWords);
 
   Iterable<ImportedFile> get _files => writing
       .where((e) => e.fate == ImportFate.fresh)
@@ -217,6 +227,10 @@ class ImportResult {
   final List<String> tags = [];
   final List<String> pinned = [];
   final List<String> tooBig = [];
+
+  /// Files that couldn't be read when their note was written, by name: the
+  /// note came without them.
+  final List<String> unread = [];
   String? rootFolderId;
   int unfiled = 0;
   bool stopped = false;
@@ -225,14 +239,13 @@ class ImportResult {
 }
 
 /// Writes [plan] into the stores: notes in batches, then their folders,
-/// tags, days and pins. [stopped] is asked between notes; what is written by
-/// then stays, and [ImportResult] can undo it.
+/// tags and pins. [stopped] is asked between notes; what is written by then
+/// stays, and [ImportResult] can undo it.
 Future<ImportResult> writeImport(
   ImportPlan plan, {
   required NotesStore notes,
   FolderStore? folders,
   TagStore? tags,
-  NoteDayStore? days,
   void Function(int done, int total)? progress,
   bool Function()? stopped,
   int batch = 200,
@@ -268,20 +281,12 @@ Future<ImportResult> writeImport(
 
   folders?.hold();
   tags?.hold();
-  days?.hold();
   try {
     if (folders != null) _file(written, plan, folders, result);
     if (tags != null) _tag(written, tags, result);
-    if (days != null) {
-      for (final entry in written) {
-        final day = entry.note.day;
-        if (day != null) days.setDay(entry.id, day);
-      }
-    }
   } finally {
     folders?.release();
     tags?.release();
-    days?.release();
   }
   if (plan.pinsCarry) {
     final pins = [
@@ -335,6 +340,7 @@ Future<Note> _noteOf(
       bytes = await file.read();
     } on Exception {
       dropped.add(place.offset);
+      result.unread.add(file.name);
       continue;
     }
     if (bytes.length > plan.maxFileBytes) {

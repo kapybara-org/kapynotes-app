@@ -9,9 +9,9 @@ import '../../core/platform.dart';
 import '../../core/theme.dart';
 import '../../data/attachment_limits.dart';
 import '../../data/folders.dart';
-import '../../data/note_days.dart';
 import '../../data/notes_store.dart';
 import '../../data/tags.dart';
+import '../../data/task_library.dart';
 import '../../export/archive.dart';
 import '../../export/archive_service.dart';
 import '../../export/importer.dart' as backup;
@@ -61,7 +61,8 @@ class _SystemPicker extends ImportFilePicker {
 /// files dropped on the window, read straight away as whichever app made
 /// them. [onShowFolder] opens the folder an import went into, and [signIn]
 /// is how the Pro sheet offered past the note limit signs in (see
-/// [showProSheet]). Resolves true
+/// [showProSheet]). [tasks] is where the tasks an import brings get their
+/// dates; [sources] stand in for the apps' readers in a test. Resolves true
 /// when the person finished with Done or Show notes, and false when they
 /// closed it any other way, Esc and the system's back included.
 Future<bool> showImportNotes(
@@ -69,13 +70,14 @@ Future<bool> showImportNotes(
   required NotesStore notes,
   FolderStore? folders,
   TagStore? tags,
-  NoteDayStore? days,
+  TaskLibrary? tasks,
   Account? account,
   List<ImportInput> dropped = const [],
   ValueChanged<String>? onShowFolder,
   Future<void> Function()? signIn,
   NoteArchiveService? archives,
   ImportFilePicker? picker,
+  List<ImportSource>? sources,
 }) => showSharingSheet<bool>(
   context,
   (asSheet) => ImportNotes(
@@ -83,23 +85,27 @@ Future<bool> showImportNotes(
     notes: notes,
     folders: folders,
     tags: tags,
-    days: days,
+    tasks: tasks,
     account: account,
     dropped: dropped,
     onShowFolder: onShowFolder,
     signIn: signIn,
     archives: archives,
     picker: picker,
+    sources: sources,
   ),
 ).then((finished) => finished ?? false);
 
-/// The apps the list offers here: Notes and Reminders only where they are.
-List<ImportApp> get importAppsHere => [
+/// The apps the list offers here: Notes and Reminders only where they are,
+/// and Microsoft To Do where [sources] can read it.
+List<ImportApp> importAppsHere(List<ImportSource> sources) => [
   ImportApp.evernote,
   if (AppPlatform.isMacOS || AppPlatform.isIOS) ...[
     ImportApp.appleNotes,
     ImportApp.reminders,
   ],
+  if (sources.any((source) => source.app == ImportApp.microsoftTodo))
+    ImportApp.microsoftTodo,
   ImportApp.keep,
   ImportApp.todoist,
   ImportApp.ticktick,
@@ -114,26 +120,28 @@ class ImportNotes extends StatefulWidget {
     required this.notes,
     this.folders,
     this.tags,
-    this.days,
+    this.tasks,
     this.account,
     this.dropped = const [],
     this.onShowFolder,
     this.signIn,
     this.archives,
     this.picker,
+    this.sources,
   });
 
   final bool asSheet;
   final NotesStore notes;
   final FolderStore? folders;
   final TagStore? tags;
-  final NoteDayStore? days;
+  final TaskLibrary? tasks;
   final Account? account;
   final List<ImportInput> dropped;
   final ValueChanged<String>? onShowFolder;
   final Future<void> Function()? signIn;
   final NoteArchiveService? archives;
   final ImportFilePicker? picker;
+  final List<ImportSource>? sources;
 
   @override
   State<ImportNotes> createState() => _ImportNotesState();
@@ -144,9 +152,12 @@ class _ImportNotesState extends State<ImportNotes> {
     notes: widget.notes,
     folders: widget.folders,
     tags: widget.tags,
-    days: widget.days,
+    tasks: widget.tasks,
     limits: _limits,
+    sources: widget.sources,
   )..addListener(_changed);
+
+  late final List<ImportApp> _apps = importAppsHere(_session.sources);
 
   /// The app whose steps show. A desktop opens on the first; a phone opens
   /// on the list.
@@ -164,7 +175,7 @@ class _ImportNotesState extends State<ImportNotes> {
   @override
   void initState() {
     super.initState();
-    _app = widget.asSheet ? null : importAppsHere.first;
+    _app = widget.asSheet ? null : _apps.first;
     if (widget.dropped.isNotEmpty) unawaited(_read(widget.dropped));
   }
 
@@ -311,7 +322,7 @@ class _ImportNotesState extends State<ImportNotes> {
   }
 
   Widget _appList() => ImportAppList(
-    apps: importAppsHere,
+    apps: _apps,
     selected: widget.asSheet ? null : _app,
     onPick: _pick,
     asSheet: widget.asSheet,
@@ -387,22 +398,36 @@ class _ImportNotesState extends State<ImportNotes> {
     );
   }
 
-  /// The steps for an app read straight from this device, with the one
-  /// button that reads it, or that opens the setting it needs.
+  /// The steps for an app read straight from this device, or signed in to,
+  /// with the one button that reads it, or that opens the setting it needs.
   ImportView _readHere(
     ImportApp app,
     ImportAppWords words, {
     required bool reading,
   }) {
+    final signsIn = app == ImportApp.microsoftTodo;
     final (String? heading, String? detail) = switch (_session.problem) {
       ImportProblem.notAllowed => (words.notAllowed, words.allowIt),
+      ImportProblem.unreachable when signsIn => (
+        'Kapy Notes couldn’t reach Microsoft',
+        'Check your internet connection and try again. Nothing was imported.',
+      ),
       ImportProblem.unreachable => (
         'Kapy Notes couldn’t read ${words.short}',
         'Try again in a moment.',
       ),
+      ImportProblem.signedOut => (
+        'Microsoft signed you out before your lists were read',
+        'Sign in again to carry on. Nothing was imported yet.',
+      ),
+      ImportProblem.signInFailed => (
+        'That sign-in didn’t work',
+        'Try again, or sign in with another Microsoft account.',
+      ),
       _ => (null, null),
     };
     final total = _session.total;
+    final settings = _session.problem == ImportProblem.notAllowed && !signsIn;
     return ImportView(
       title: widget.asSheet ? app.label : 'Import notes',
       app: app,
@@ -417,7 +442,7 @@ class _ImportNotesState extends State<ImportNotes> {
       ),
       list: widget.asSheet ? null : _appList(),
       actions: [
-        if (_session.problem == ImportProblem.notAllowed)
+        if (settings)
           ImportAction(
             key: const ValueKey('import-open-settings'),
             label: AppPlatform.isMacOS
@@ -439,19 +464,31 @@ class _ImportNotesState extends State<ImportNotes> {
             ),
             primary: true,
           )
-        else
+        else ...[
+          if (signsIn && reading)
+            ImportAction(
+              key: const ValueKey('import-stop-sign-in'),
+              label: 'Cancel',
+              onPressed: () => unawaited(_session.reset()),
+            ),
           ImportAction(
             key: const ValueKey('import-read'),
             label: !reading
-                ? 'Read from ${words.short}'
+                ? (signsIn
+                      ? 'Sign in with Microsoft'
+                      : 'Read from ${words.short}')
                 : total == 0
-                ? 'Reading…'
+                ? (signsIn ? 'Waiting for Microsoft…' : 'Reading…')
+                : signsIn
+                ? 'Reading ${math.min(_session.done + 1, total)} of $total '
+                      '${total == 1 ? 'list' : 'lists'}…'
                 : 'Reading ${_session.done} of $total…',
             onPressed: reading
                 ? null
                 : () => unawaited(_read(const [], app: app)),
             primary: true,
           ),
+        ],
       ],
     );
   }
@@ -463,8 +500,40 @@ class _ImportNotesState extends State<ImportNotes> {
     final title = widget.asSheet ? app.label : 'Import notes';
     final shown = widget.asSheet ? app : null;
 
-    if (_session.problem == ImportProblem.nothing || plan.nothingNew) {
-      final nothing = _session.problem == ImportProblem.nothing;
+    final groups = _session.groups;
+    final choosing =
+        groups.isNotEmpty &&
+        groups.any(
+          (g) => g.open + g.finished > 0 && !_session.alreadyHere(g.key),
+        );
+    final nothing = _session.problem == ImportProblem.nothing;
+    if (nothing && app == ImportApp.microsoftTodo) {
+      return ImportView(
+        title: title,
+        app: shown,
+        back: () => unawaited(_back()),
+        body: const ImportMessage(
+          heading: 'No tasks to import',
+          detail:
+              'This Microsoft account’s lists are empty. If your lists are '
+              'in another account, sign in with that one.',
+        ),
+        actions: [
+          ImportAction(
+            key: const ValueKey('import-sign-in-again'),
+            label: 'Use another account',
+            onPressed: () => unawaited(_read(const [], app: app)),
+          ),
+          ImportAction(
+            key: const ValueKey('import-done'),
+            label: 'Done',
+            onPressed: _finish,
+            primary: true,
+          ),
+        ],
+      );
+    }
+    if (nothing || (plan.nothingNew && !choosing)) {
       final broken = nothing && cut.isNotEmpty;
       return ImportView(
         title: title,
@@ -514,12 +583,29 @@ class _ImportNotesState extends State<ImportNotes> {
           else
             ImportAppWords.of(app).goes(plan),
         ],
+        choice: groups.isEmpty
+            ? null
+            : ImportListChoice(
+                groups: [
+                  for (final group in groups)
+                    (
+                      group: group,
+                      picked: _session.picked.contains(group.key),
+                      here: _session.alreadyHere(group.key),
+                    ),
+                ],
+                finished: _session.finished,
+                onPick: (key, picked) =>
+                    _session.pickGroup(key, picked: picked),
+                onFinished: _session.bringFinished,
+                asSheet: widget.asSheet,
+              ),
         leftOut: _leftOut(plan, app),
         limit: plan.readOnly == 0 || limit == null
             ? null
             : 'You can edit $limit notes on Free. The other '
-                  '${plan.readOnly} you import can be read, copied and '
-                  'exported.',
+                  '${plan.readOnly == 1 ? 'note' : plan.readOnly} you import '
+                  'can be read, copied and exported.',
         onUpgrade: plan.readOnly == 0 || billing == null
             ? null
             : () => unawaited(
@@ -541,8 +627,10 @@ class _ImportNotesState extends State<ImportNotes> {
           ),
         ImportAction(
           key: const ValueKey('import-confirm'),
-          label: 'Import $count ${count == 1 ? 'note' : 'notes'}',
-          onPressed: () => unawaited(_session.write()),
+          label: count == 0
+              ? 'Pick a list'
+              : 'Import $count ${count == 1 ? 'note' : 'notes'}',
+          onPressed: count == 0 ? null : () => unawaited(_session.write()),
           primary: true,
         ),
       ],
@@ -748,6 +836,9 @@ class _ImportNotesState extends State<ImportNotes> {
       ...(result?.tooBig ?? plan.tooBig),
     ];
     final stayed = named(ImportSkipReason.filesStayed);
+    final flagged = count(ImportSkipReason.flaggedEmail);
+    final words = plan.repeatsInWords;
+    final unread = result?.unread ?? const <String>[];
     final them = locked == 1 ? 'it' : 'them';
     final again = _session.readsHere(app) ? 'import' : 'export';
     return [
@@ -761,6 +852,16 @@ class _ImportNotesState extends State<ImportNotes> {
         'Pictures or files stayed in $short for ${stayed.length} '
             '${stayed.length == 1 ? 'note' : 'notes'}: ${stayed.join(', ')}',
       if (empty > 0) '$empty empty ${empty == 1 ? 'note' : 'notes'}',
+      if (flagged > 0)
+        '$flagged flagged ${flagged == 1 ? 'email' : 'emails'}, which '
+            '${flagged == 1 ? 'stays' : 'stay'} in Outlook',
+      if (words > 0)
+        '${words == 1 ? 'A repeat' : '$words repeats'} Kapy Notes can’t '
+            'follow yet, written after ${words == 1 ? 'its task' : 'their tasks'} '
+            'instead',
+      if (unread.isNotEmpty)
+        '${unread.length} ${unread.length == 1 ? 'file' : 'files'} '
+            'couldn’t be brought from $short: ${unread.join(', ')}',
       if (big.isNotEmpty)
         '${big.length} ${big.length == 1 ? 'file' : 'files'} over '
             '${plan.maxFileBytes ~/ (1024 * 1024)} MB: ${big.join(', ')}',
@@ -843,5 +944,6 @@ class _ImportNotesState extends State<ImportNotes> {
     ImportApp.appleNotes ||
     ImportApp.other ||
     ImportApp.reminders => const ['md', 'markdown', 'txt'],
+    ImportApp.microsoftTodo => const [],
   };
 }

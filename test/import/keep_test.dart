@@ -60,7 +60,10 @@ void main() {
       'keep:Wifi password',
     ]);
     expect(read.inputNames, ['takeout-keep.zip']);
-    expect(read.notes.every((n) => n.folder.isEmpty && n.day == null), isTrue);
+    expect(
+      read.notes.every((n) => n.folder.isEmpty && n.times.isEmpty),
+      isTrue,
+    );
     expect(read.notes.every((n) => n.tasks == 0), isTrue);
   });
 

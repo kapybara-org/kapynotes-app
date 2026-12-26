@@ -3,8 +3,11 @@ import 'dart:io';
 import 'package:archive/archive.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/data/note_format.dart';
+import 'package:kapy_notes/data/task_index.dart';
+import 'package:kapy_notes/data/task_repeat.dart';
 import 'package:kapy_notes/import/import_model.dart';
 import 'package:kapy_notes/import/sources/todoist.dart';
+import 'package:kapy_notes/import/task_lists.dart';
 
 const _zip = ImportInput(
   'test/fixtures/import/todoist/Todoist backup 2026-12-01.zip',
@@ -72,24 +75,24 @@ void main() {
       expect(read.app, ImportApp.todoist);
       expect(read.notes.map((n) => n.key).toList(), [
         'todoist:2203306141',
-        'todoist:2203306141:day:2026-12-06',
-        'todoist:2203306141:day:2026-12-10',
-        'todoist:2203306142:day:2026-12-12',
+        'todoist:2203306142',
       ]);
       expect(read.inputNames, ['Todoist backup 2026-12-01.zip']);
     });
 
     test(
-      'keeps undated tasks, sections, repeats and deadlines in the project note',
+      'keeps every task, section, comment and deadline in the project note',
       () async {
         final note = byKey(await source.read([_zip]), 'todoist:2203306141');
         expect(
           note.content.text,
-          'Home\n☐ Water plants · every sat\nRepairs\n☐ Paint the gate · deadline 31 Jan 2027',
+          'Home\n☐ Pay electricity bill\n'
+          '  Account no. is on the last bill [[file https://files.todoist.com/abc/bill.pdf]]\n'
+          '☐ Water plants\nRepairs\n☐ Fix the tap\n  Kitchen, left side\n'
+          '  ☐ Buy washer\n☐ Paint the gate · deadline 31 Jan 2027',
         );
         expect(note.folder, ['Home']);
-        expect(note.day, isNull);
-        expect(note.tasks, 2);
+        expect(note.tasks, 5);
         final section = note.content.formats.single;
         expect(section.format, NoteFormat.subtitle);
         expect(
@@ -99,27 +102,33 @@ void main() {
       },
     );
 
-    test(
-      'puts a dated task in a note for its day with time, details and subtasks',
-      () async {
-        final read = await source.read([_zip]);
-        final dec6 = byKey(read, 'todoist:2203306141:day:2026-12-06');
-        expect(
-          dec6.content.text,
-          'Home · Sun 6 Dec\nRepairs\n☐ Fix the tap · 18:30\n  Kitchen, left side\n  ☐ Buy washer',
-        );
-        expect(dec6.day, DateTime(2026, 12, 6));
-        expect(dec6.tasks, 2);
-        expect(dec6.folder, ['Home']);
-
-        final dec10 = byKey(read, 'todoist:2203306141:day:2026-12-10');
-        expect(
-          dec10.content.text,
-          'Home · Thu 10 Dec\n☐ Pay electricity bill\n  Account no. is on the last bill [[file https://files.todoist.com/abc/bill.pdf]]',
-        );
-        expect(dec10.day, DateTime(2026, 12, 10));
-      },
-    );
+    test('gives each dated task its own time, and a repeat it can follow a '
+        'repeat from its next date', () async {
+      final read = await source.read([_zip]);
+      final home = byKey(read, 'todoist:2203306141');
+      expect(home.times.map((t) => (t.words, t.time, t.repeat)), [
+        (
+          'Pay electricity bill',
+          TaskTime(DateTime(2026, 12, 10), importedTaskMinute, alert: false),
+          null,
+        ),
+        (
+          'Water plants',
+          TaskTime(DateTime(2026, 12, 5), importedTaskMinute, alert: false),
+          TaskRepeat(
+            every: RepeatEvery.week,
+            days: const [DateTime.saturday],
+            start: DateTime(2026, 12, 5),
+          ),
+        ),
+        (
+          'Fix the tap',
+          TaskTime(DateTime(2026, 12, 6), 18 * 60 + 30, alert: true),
+          null,
+        ),
+      ]);
+      expect(home.repeatsInWords, 0);
+    });
 
     test(
       'moves labels out of the words into tags on every note of the project',
@@ -131,21 +140,18 @@ void main() {
           expect(note.tags, ['bills']);
           expect(note.content.text, isNot(contains('@bills')));
         }
-        expect(byKey(read, 'todoist:2203306142:day:2026-12-12').tags, isEmpty);
+        expect(byKey(read, 'todoist:2203306142').tags, isEmpty);
       },
     );
 
     test('reads a date without a year as the next one from now', () async {
-      final note = byKey(
-        await source.read([_zip]),
-        'todoist:2203306142:day:2026-12-12',
-      );
-      expect(note.content.text, 'Work · Sat 12 Dec\n☐ Send the Q4 report');
-      expect(note.day, DateTime(2026, 12, 12));
+      final note = byKey(await source.read([_zip]), 'todoist:2203306142');
+      expect(note.content.text, 'Work\n☐ Send the Q4 report');
+      expect(note.times.single.time.day, DateTime(2026, 12, 12));
       final later = await TodoistSource(
         now: () => DateTime(2026, 12, 20),
       ).read([_zip]);
-      expect(later.notes.last.key, 'todoist:2203306142:day:2027-12-12');
+      expect(later.notes.last.times.single.time.day, DateTime(2027, 12, 12));
     });
 
     test('drops priorities and skips a project with no tasks', () async {
@@ -171,13 +177,12 @@ void main() {
   group('project CSV', () {
     test('keys a project by name when its file has no id', () async {
       final read = await source.read([_csv]);
-      expect(read.notes.map((n) => n.key).toList(), [
-        'todoist:Home',
-        'todoist:Home:day:2026-12-06',
-        'todoist:Home:day:2026-12-10',
-      ]);
+      expect(read.notes.map((n) => n.key).toList(), ['todoist:Home']);
       expect(read.notes.first.folder, ['Home']);
-      expect(read.notes.first.content.text, startsWith('Home\n☐ Water plants'));
+      expect(
+        read.notes.first.content.text,
+        startsWith('Home\n☐ Pay electricity bill'),
+      );
     });
 
     test('reads several CSVs at once', () async {
@@ -196,18 +201,24 @@ void main() {
       final notes = await notesOf([
         _task('Go', {'DATE': date}),
       ], at: at);
-      final dated = notes.where((n) => n.day != null);
-      return (dated.firstOrNull?.day, notes.first.content.text);
+      return (
+        notes.single.times.firstOrNull?.time.day,
+        notes.single.content.text,
+      );
     }
+
+    Future<ImportedTaskTime?> timeOf(String date, {DateTime? at}) async =>
+        (await notesOf([
+          _task('Go', {'DATE': date}),
+        ], at: at)).single.times.firstOrNull;
 
     test('reads ISO dates with and without a time', () async {
       expect((await due('2026-12-10')).$1, DateTime(2026, 12, 10));
       final timed = await due('2026-12-10 18:30');
       expect(timed.$1, DateTime(2026, 12, 10));
-      final text = (await notesOf([
-        _task('Go', {'DATE': '2026-12-10 18:30'}),
-      ])).first.content.text;
-      expect(text, endsWith('☐ Go · 18:30'));
+      expect(timed.$2, 'P\n☐ Go');
+      expect((await timeOf('2026-12-10 18:30'))!.time.minute, 18 * 60 + 30);
+      expect((await timeOf('2026-12-10'))!.dayOnly, isTrue);
     });
 
     test(
@@ -232,27 +243,78 @@ void main() {
     );
 
     test('reads a time of day in English forms', () async {
-      for (final (date, text) in [
-        ('Dec 12 6pm', '18:00'),
-        ('Dec 12 at 6:05 PM', '18:05'),
-        ('12 Dec 12am', '00:00'),
-        ('Dec 12 12pm', '12:00'),
-        ('Dec 12 07:30', '07:30'),
+      for (final (date, minute) in [
+        ('Dec 12 6pm', 18 * 60),
+        ('Dec 12 at 6:05 PM', 18 * 60 + 5),
+        ('12 Dec 12am', 0),
+        ('Dec 12 12pm', 12 * 60),
+        ('Dec 12 07:30', 7 * 60 + 30),
       ]) {
-        final notes = await notesOf([
-          _task('Go', {'DATE': date}),
-        ]);
+        final time = await timeOf(date);
+        expect(time!.words, 'Go', reason: date);
         expect(
-          notes.single.content.text,
-          'P · Sat 12 Dec\n☐ Go · $text',
+          time.time,
+          TaskTime(DateTime(2026, 12, 12), minute, alert: true),
           reason: date,
         );
       }
     });
 
+    test('turns a repeat it can follow into a repeat from its next date, '
+        'with its time', () async {
+      for (final (date, first, minute, rule) in [
+        (
+          'every sat',
+          DateTime(2026, 12, 5),
+          null,
+          TaskRepeat(
+            every: RepeatEvery.week,
+            days: const [6],
+            start: DateTime(2026, 12, 5),
+          ),
+        ),
+        (
+          'every day at 7am',
+          DateTime(2026, 12, 2),
+          7 * 60,
+          TaskRepeat(every: RepeatEvery.day, start: DateTime(2026, 12, 2)),
+        ),
+        (
+          'every 15th',
+          DateTime(2026, 12, 15),
+          null,
+          TaskRepeat(
+            every: RepeatEvery.month,
+            monthDay: 15,
+            start: DateTime(2026, 12, 15),
+          ),
+        ),
+        (
+          'every last friday',
+          DateTime(2026, 12, 25),
+          null,
+          TaskRepeat(
+            every: RepeatEvery.month,
+            nth: const MonthWeekday(-1, 5),
+            start: DateTime(2026, 12, 25),
+          ),
+        ),
+      ]) {
+        final notes = await notesOf([
+          _task('Go', {'DATE': date}),
+        ]);
+        final time = notes.single.times.single;
+        expect(notes.single.content.text, 'P\n☐ Go', reason: date);
+        expect(time.time.day, first, reason: date);
+        expect(time.time.minute, minute ?? importedTaskMinute, reason: date);
+        expect(time.repeat, rule, reason: date);
+      }
+    });
+
     test('keeps anything else as words and leaves the task undated', () async {
       for (final date in [
-        'every sat',
+        'every! 3 days',
+        'every 3 hours',
         'every 2 weeks starting Dec 12',
         'Dec 32',
         'Smarch 4',
@@ -261,7 +323,8 @@ void main() {
         final notes = await notesOf([
           _task('Go', {'DATE': date}),
         ]);
-        expect(notes.single.day, isNull, reason: date);
+        expect(notes.single.times, isEmpty, reason: date);
+        expect(notes.single.repeatsInWords, 1, reason: date);
         expect(notes.single.content.text, 'P\n☐ Go · $date', reason: date);
       }
     });
@@ -277,7 +340,7 @@ void main() {
         ]);
         expect(
           notes.single.content.text,
-          'P\n☐ A · deadline 31 Dec\n☐ B · deadline 5 Jan 2027\n☐ C · deadline next friday\n☐ D · every mon · deadline 24 Dec',
+          'P\n☐ A · deadline 31 Dec\n☐ B · deadline 5 Jan 2027\n☐ C · deadline next friday\n☐ D · deadline 24 Dec',
         );
       },
     );
@@ -358,8 +421,8 @@ void main() {
             'DATE,CONTENT,INDENT,TYPE\n2026-12-10,Moved,1,task\n',
           );
         final read = await source.read([ImportInput(file.path)]);
-        expect(read.notes.single.day, DateTime(2026, 12, 10));
-        expect(read.notes.single.content.text, 'Odd · Thu 10 Dec\n☐ Moved');
+        expect(read.notes.single.times.single.time.day, DateTime(2026, 12, 10));
+        expect(read.notes.single.content.text, 'Odd\n☐ Moved');
       },
     );
   });
@@ -398,7 +461,7 @@ void main() {
         ),
         _csv,
       ]);
-      expect(read.notes, hasLength(3));
+      expect(read.notes, hasLength(1));
       expect(read.skipped.single.reason, ImportSkipReason.unreadable);
     });
 

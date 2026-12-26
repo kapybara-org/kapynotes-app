@@ -112,10 +112,15 @@ class ContentBuilder {
     _titled = true;
   }
 
-  /// Puts [file] on a line of its own.
-  void file(ImportedFile file) {
+  /// Puts [file] on a line of its own, indented [depth] under a list item
+  /// or task.
+  void file(ImportedFile file, {int depth = 0}) {
     _ensureTitle();
-    line();
+    if (depth > 0) {
+      indent(depth);
+    } else {
+      line();
+    }
     _files.add(ImportedFilePlace(_length, file));
     _text.write('${NoteAttachmentRef.placeholder}\n');
   }
