@@ -7,6 +7,8 @@ import '../mcp/mcp_test_helpers.dart';
 
 class _Host implements KapyHost {
   final calls = <String>[];
+  final times = <TaskTime>[];
+  bool timesWork = false;
 
   @override
   bool hiddenOpen = false;
@@ -33,7 +35,8 @@ class _Host implements KapyHost {
   @override
   Future<bool> timeTask(String noteId, String words, TaskTime time) async {
     calls.add('time:$words');
-    return false;
+    times.add(time);
+    return timesWork;
   }
 }
 
@@ -53,12 +56,23 @@ void main() {
     List<KapyAction> actions, {
     Set<String>? within,
     Set<String>? only,
+    KapyAsked? asked,
   }) => takeKapyActions(
     actions,
     library: f.library,
     offered: only ?? {...offered, 'set_setting', 'open_settings'},
     host: host,
     within: within,
+    asked: asked,
+  );
+
+  KapyAsked askedAt(String question, DateTime now, {bool time = true}) => (
+    question: question,
+    now: now,
+    markdownNote: true,
+    files: const <String>[],
+    media: () async => const [],
+    timeTask: time ? host.timeTask : null,
   );
 
   KapyAction act(String name, [Map<String, Object?> input = const {}]) =>
@@ -123,6 +137,104 @@ void main() {
     expect(f.folders.tree.folderOf(f.plain), isNull);
     expect(f.prefs.appearance, isNot(AppearanceMode.dark));
     expect(f.notes.byId(old)!.title, 'Old list');
+  });
+
+  group('a task added to a note that exists, with its date (KAP-1006)', () {
+    final saturday = DateTime(2026, 12, 26, 10);
+    Map<String, Object?> task(
+      String text,
+      String words,
+      String date, [
+      String? time,
+    ]) => {
+      'note': 'Trip budget',
+      'text': text,
+      'when': {'words': words, 'date': date, 'time': time},
+    };
+
+    test('a day alone is 9:00, with Remind me on', () async {
+      host.timesWork = true;
+      final done = await take(
+        [act('add_task', task('Book hotel', 'on Monday', '2026-12-28'))],
+        asked: askedAt('Add book hotel to my trip budget on Monday', saturday),
+      );
+      expect(done.refused, isEmpty);
+      expect(host.times.single.day, DateTime(2026, 12, 28));
+      expect(host.times.single.minute, 9 * 60);
+      expect(host.times.single.alert, isTrue);
+      expect(f.notes.byId(f.plain)!.body, contains('Book hotel'));
+      expect(f.notes.byId(f.plain)!.body, isNot(contains('28 Dec')));
+    });
+
+    test('a day and a time is that time', () async {
+      host.timesWork = true;
+      await take(
+        [
+          act(
+            'add_task',
+            task('Call the hotel', 'tomorrow at 6 pm', '2026-12-27', '18:00'),
+          ),
+        ],
+        asked: askedAt(
+          'Remind me to call the hotel tomorrow at 6 pm',
+          saturday,
+        ),
+      );
+      expect(host.times.single.day, DateTime(2026, 12, 27));
+      expect(host.times.single.minute, 18 * 60);
+    });
+
+    test(
+      'a time already gone today keeps the date in the words instead',
+      () async {
+        await take(
+          [
+            act(
+              'add_task',
+              task('Pack', 'today at 8 am', '2026-12-26', '08:00'),
+            ),
+          ],
+          asked: askedAt('Add pack to my trip budget today at 8 am', saturday),
+        );
+        expect(host.times, isEmpty);
+        expect(f.notes.byId(f.plain)!.body, contains('Pack · 26 Dec 2026, '));
+      },
+    );
+
+    test('a date only the model wrote, not the person, is never set', () async {
+      await take([
+        act('add_task', task('Book hotel', 'on Friday', '2027-01-01')),
+      ], asked: askedAt('Add book hotel to my trip budget', saturday));
+      expect(host.times, isEmpty);
+      final body = f.notes.byId(f.plain)!.body;
+      expect(body, contains('Book hotel'));
+      expect(body, isNot(contains('Jan')));
+    });
+
+    test('without a way to time it, the date goes in the words', () async {
+      await take([
+        act('add_task', task('Book hotel', 'on Monday', '2026-12-28')),
+      ], asked: askedAt('Add book hotel on Monday', saturday, time: false));
+      expect(host.times, isEmpty);
+      expect(f.notes.byId(f.plain)!.body, contains('Book hotel · 28 Dec 2026'));
+    });
+
+    test('and Undo takes the task out', () async {
+      host.timesWork = true;
+      final done = await take([
+        act('add_task', task('Book hotel', 'on Monday', '2026-12-28')),
+      ], asked: askedAt('Add book hotel on Monday', saturday));
+      done.undo!.run();
+      expect(f.notes.byId(f.plain)!.body, isNot(contains('Book hotel')));
+    });
+
+    test('add_task is offered with "when"', () {
+      final spec = kapyActionSpecs().firstWhere(
+        (spec) => spec.name == 'add_task',
+      );
+      expect(spec.about, contains('"when"'));
+      expect(spec.about, contains('9:00'));
+    });
   });
 
   test('anything that deletes, shares, signs out, touches the account or '

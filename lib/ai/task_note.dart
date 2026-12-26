@@ -46,6 +46,33 @@ int taskNoteMinute(DateTime day, DateTime now) {
   return now.hour == 23 ? 23 * 60 + 59 : (now.hour + 1) * 60;
 }
 
+/// When a task asked for at [asked] goes: with [canTime], at its minute or
+/// [taskNoteMinute] when none was said, and `timed` unless that has already
+/// gone, which is `gone`. A task that isn't timed keeps [at] in its words.
+({AskWhen? at, bool gone, bool timed}) taskTiming(
+  AskWhen? asked,
+  DateTime now, {
+  required bool canTime,
+}) {
+  final at = asked == null || !canTime || asked.minute != null
+      ? asked
+      : AskWhen(
+          asked.day,
+          minute: taskNoteMinute(asked.day, now),
+          nextYear: asked.nextYear,
+        );
+  final minute = at?.minute;
+  final gone =
+      canTime &&
+      minute != null &&
+      !DateTime(
+        at!.day.year,
+        at.day.month,
+        at.day.day,
+      ).add(Duration(minutes: minute)).isAfter(now);
+  return (at: at, gone: gone, timed: at != null && canTime && !gone);
+}
+
 /// The most details a note from [taskNoteAction] lists.
 const int taskNoteDetailsMax = 12;
 
@@ -220,11 +247,11 @@ List<String> _detailLines(Object? raw, {required List<String> files}) {
   return lines;
 }
 
-/// The day and minute [raw], the action's "when", names: read by the app's
+/// The day and minute [raw], an action's "when", names: read by the app's
 /// own rules from the person's words, which must be in [question], so a
 /// date written in a picture or a page never sets one. Null for none, and
 /// `dropped` when the words named a date that has passed.
-({AskWhen? when, bool dropped}) _whenOf(
+({AskWhen? when, bool dropped}) taskWhenOf(
   Object? raw,
   String question,
   DateTime now,
@@ -290,25 +317,12 @@ Future<TaskNoteMade> makeTaskNote(
   final taskWords = words == null || words.isEmpty ? null : words;
   final read = taskWords == null
       ? (when: null, dropped: false)
-      : _whenOf(input['when'], question, now);
-  final asked = read.when;
-  final at = asked == null || timeTask == null || asked.minute != null
-      ? asked
-      : AskWhen(
-          asked.day,
-          minute: taskNoteMinute(asked.day, now),
-          nextYear: asked.nextYear,
-        );
-  final minute = at?.minute;
-  final gone =
-      timeTask != null &&
-      minute != null &&
-      !DateTime(
-        at!.day.year,
-        at.day.month,
-        at.day.day,
-      ).add(Duration(minutes: minute)).isAfter(now);
-  final timed = at != null && timeTask != null && !gone;
+      : taskWhenOf(input['when'], question, now);
+  final (:at, :gone, :timed) = taskTiming(
+    read.when,
+    now,
+    canTime: timeTask != null,
+  );
   final title =
       _line(input['title'], taskNoteTitleMax) ??
       noteTitleOf(taskWords ?? question);
@@ -364,10 +378,10 @@ Future<TaskNoteMade> makeTaskNote(
   );
   final reminds =
       timed &&
-      await timeTask(
+      await timeTask!(
         note.id,
         taskWords!,
-        TaskTime(at.day, at.minute!, alert: true),
+        TaskTime(at!.day, at.minute!, alert: true),
       );
   return (
     note: note,
