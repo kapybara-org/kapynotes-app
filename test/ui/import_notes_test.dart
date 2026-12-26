@@ -685,6 +685,19 @@ void main() {
       expect(note.body, 'Tasks\n☐ Post a letter\n☑ Renew passport');
     });
 
+    testWidgets('the summary counts what the picker said, steps and finished '
+        'tasks included', (tester) async {
+      await openTodo(tester, _Todo(lists: _todoLists()));
+      await tapKey(tester, 'import-read');
+      await tapKey(tester, 'import-finished');
+      expect(find.text('2 tasks'), findsOneWidget);
+      expect(find.text('3 tasks'), findsOneWidget);
+      expect(find.text('2 notes and 5 tasks'), findsOneWidget);
+
+      await tapKey(tester, 'import-confirm');
+      expect(find.text('Imported 2 notes and 5 tasks'), findsOneWidget);
+    });
+
     testWidgets('lists brought before say so and start unpicked', (
       tester,
     ) async {
