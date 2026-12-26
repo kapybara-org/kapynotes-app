@@ -304,7 +304,8 @@ class MeetingFolder {
 
   Future<Map<String, dynamic>?> _read() async {
     try {
-      return jsonDecode(await _manifest.readAsString()) as Map<String, dynamic>;
+      return jsonDecode(await _whileHeld(_manifest, _manifest.readAsString))
+          as Map<String, dynamic>;
     } on FileSystemException {
       return null;
     } on FormatException {
@@ -316,7 +317,23 @@ class MeetingFolder {
   Future<void> _save(Map<String, dynamic> manifest) async {
     final next = File('${_manifest.path}.next');
     await next.writeAsString(jsonEncode(manifest), flush: true);
-    await next.rename(_manifest.path);
+    await _whileHeld(next, () => next.rename(_manifest.path));
+  }
+
+  /// Windows won't open or replace a file while another handle has it for
+  /// that moment, as when the manifest is read while it's saved: tried again
+  /// for a little while.
+  static Future<T> _whileHeld<T>(File file, Future<T> Function() io) async {
+    for (var tries = 1; ; tries++) {
+      try {
+        return await io();
+      } on FileSystemException {
+        if (!Platform.isWindows || tries == 10 || !await file.exists()) {
+          rethrow;
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      }
+    }
   }
 }
 
