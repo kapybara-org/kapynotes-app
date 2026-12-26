@@ -1,0 +1,334 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:clock/clock.dart';
+import 'package:flutter/foundation.dart';
+
+import 'talk_audio.dart';
+import 'talk_protocol.dart';
+import 'talk_socket.dart';
+
+/// What a talk needs from the rest of Kapy AI: what Kapy may read, and what
+/// to do with an answer.
+abstract class TalkHost {
+  /// What the person speaks, when the app knows; the listener works it out
+  /// otherwise.
+  String? get lang;
+
+  /// What Kapy reads for the next turn, as `/voice/ws` takes it
+  /// (`VoiceContext`), the notes picked for [heard]: what the person has
+  /// said of the turn so far, empty before they speak.
+  Map<String, Object?> context(String heard);
+
+  /// Makes what [done] asks for [question], and keeps both in the talk's
+  /// chat. Returns the id of the answer kept, whose card and Undo the talk
+  /// shows.
+  Future<String?> answered(String question, TalkDone done);
+}
+
+/// Where a talk is.
+enum TalkPhase { opening, listening, thinking, speaking, paused, ended }
+
+/// One thing said in a talk.
+class TalkLine {
+  TalkLine({required this.kapy, required this.turn, this.text = ''});
+
+  final bool kapy;
+  final int turn;
+  String text;
+
+  /// Kapy's line the person cut in on: [text] is what they heard of it.
+  bool cut = false;
+
+  /// Kapy couldn't answer this turn.
+  bool failed = false;
+
+  /// The answer kept in the chat, once made, for its card and Undo.
+  String? answerId;
+}
+
+/// Why a talk couldn't start, or ended, in the person's terms.
+enum TalkStop {
+  ended,
+  noMicrophone,
+  microphoneDenied,
+  offline,
+  signedOut,
+  proNeeded,
+  notOffered,
+  notNow,
+  elsewhere,
+  usedUp,
+  tooLong,
+  replaced,
+  lost,
+}
+
+/// A talk with Kapy AI, from opening the socket to its end: the phase, what
+/// was said, the talk time left, and the sound both ways.
+///
+/// Kapy's answer to a turn comes as words and voice while it is written, and
+/// once whole as what to make, which goes to [TalkHost.answered] like a typed
+/// answer's changes. The person cutting in stops the voice at once, and the
+/// server is told how much of it was heard.
+class KapyTalk extends ChangeNotifier {
+  KapyTalk({
+    required TalkConnector connect,
+    required TalkAudio audio,
+    required TalkHost host,
+    Duration contextWait = const Duration(milliseconds: 400),
+    DateTime Function()? now,
+  }) : _connect = connect,
+       _audio = audio,
+       _host = host,
+       _contextWait = contextWait,
+       _now = now ?? clock.now;
+
+  final TalkConnector _connect;
+  final TalkAudio _audio;
+  final TalkHost _host;
+  final Duration _contextWait;
+  final DateTime Function() _now;
+
+  TalkConnection? _connection;
+  final List<StreamSubscription<Object?>> _subscriptions = [];
+  Timer? _alive;
+  Timer? _contextTimer;
+  DateTime _lastSent = DateTime.fromMillisecondsSinceEpoch(0);
+  String? _contextSent;
+
+  TalkPhase _phase = TalkPhase.opening;
+  TalkPhase get phase => _phase;
+
+  bool _muted = false;
+  bool get muted => _muted;
+
+  /// What the person is saying, as heard so far.
+  String _hearing = '';
+  String get hearing => _hearing;
+
+  final List<TalkLine> _lines = [];
+  List<TalkLine> get lines => List.unmodifiable(_lines);
+
+  TalkUsage? _usage;
+  TalkUsage? get usage => _usage;
+
+  TalkStop? _stopped;
+
+  /// Why the talk ended or couldn't start; null while it goes on.
+  TalkStop? get stopped => _stopped;
+
+  /// When the talk began, for the time shown.
+  DateTime? _began;
+  DateTime? get began => _began;
+
+  /// The questions not yet answered, by turn.
+  final Map<int, String> _questions = {};
+
+  /// Opens the talk: the microphone, then the socket.
+  Future<void> start() async {
+    if (_phase != TalkPhase.opening || _stopped != null) return;
+    if (!await _audio.allowed()) return _finish(TalkStop.microphoneDenied);
+    final TalkConnection connection;
+    try {
+      connection = await _connect();
+    } on TalkRefused catch (refused) {
+      return _finish(switch (refused) {
+        TalkTimeUsedUp(:final usage) => () {
+          _usage = usage ?? _usage;
+          return TalkStop.usedUp;
+        }(),
+        TalkElsewhere() => TalkStop.elsewhere,
+        TalkSignedOut() => TalkStop.signedOut,
+        TalkProNeeded() => TalkStop.proNeeded,
+        TalkNotOffered() => TalkStop.notOffered,
+        TalkNotNow() => TalkStop.notNow,
+        TalkOffline() => TalkStop.offline,
+      });
+    }
+    if (_stopped != null) {
+      unawaited(connection.close());
+      return;
+    }
+    _connection = connection;
+    _subscriptions
+      ..add(connection.messages.listen(_onMessage, onDone: _onClosed))
+      ..add(
+        connection.voice.listen((frame) => _audio.play(frame.turn, frame.pcm)),
+      );
+    final context = _host.context('');
+    _contextSent = jsonEncode(context);
+    final lang = _host.lang;
+    _send({
+      't': 'start',
+      if (lang != null && lang.length >= 2 && lang.length <= talkLangMaxChars)
+        'lang': lang,
+      'context': context,
+    });
+    final Stream<Uint8List> sound;
+    try {
+      sound = await _audio.hear();
+    } on Object {
+      return end(TalkStop.noMicrophone);
+    }
+    if (_stopped != null) return;
+    _subscriptions.add(sound.listen(_onSound));
+    _alive = Timer.periodic(talkAlive, (_) {
+      if (_now().difference(_lastSent) >= talkAlive) _send({'t': 'alive'});
+    });
+  }
+
+  void _onSound(Uint8List pcm) {
+    if (_muted || _stopped != null) return;
+    _connection?.sendSound(pcm);
+    _lastSent = _now();
+  }
+
+  void _send(Map<String, Object?> message) {
+    _connection?.send(message);
+    _lastSent = _now();
+  }
+
+  /// Stops sending sound, or carries on, and tells the server.
+  void mute(bool muted) {
+    if (_muted == muted || _stopped != null) return;
+    _muted = muted;
+    _send({'t': 'mute', 'muted': muted});
+    notifyListeners();
+  }
+
+  /// Carries on a talk that paused after a quiet spell.
+  void resume() {
+    if (_phase != TalkPhase.paused) return;
+    _send({'t': 'resume'});
+  }
+
+  /// What Kapy may read changed: the next turn reads it.
+  void contextChanged() => _sendContext(_hearing);
+
+  /// Hidden Notes closed: the server forgets every turn that read one.
+  void hiddenClosed() {
+    _send({'t': 'scope', 'hidden': false});
+    _sendContext(_hearing);
+  }
+
+  void _sendContext(String heard) {
+    if (_connection == null || _stopped != null) return;
+    final context = _host.context(heard);
+    final encoded = jsonEncode(context);
+    if (encoded == _contextSent) return;
+    _contextSent = encoded;
+    _send({'t': 'context', 'context': context});
+  }
+
+  void _onMessage(TalkMessage message) {
+    if (_stopped != null) return;
+    switch (message) {
+      case TalkReady(:final usage):
+        _usage = usage;
+        _began ??= _now();
+        _phase = TalkPhase.listening;
+      case TalkStateChanged(:final state):
+        _phase = switch (state) {
+          TalkState.listening => TalkPhase.listening,
+          TalkState.thinking => TalkPhase.thinking,
+          TalkState.speaking => TalkPhase.speaking,
+          TalkState.paused => TalkPhase.paused,
+        };
+      case TalkPartial(:final text):
+        _hearing = text;
+        _contextTimer?.cancel();
+        _contextTimer = Timer(_contextWait, () => _sendContext(_hearing));
+      case TalkFinal(:final turn, :final text):
+        _contextTimer?.cancel();
+        _hearing = '';
+        _questions[turn] = text;
+        _lines.add(TalkLine(kapy: false, turn: turn, text: text));
+      case TalkSay(:final turn, :final text):
+        final line = _kapyLine(turn);
+        line.text = line.text.isEmpty ? text : '${line.text} $text';
+      case TalkCutIn(:final turn):
+        final heard = _audio.stop(turn);
+        _send({'t': 'played', 'turn': turn, 'ms': heard.inMilliseconds});
+        _kapyLineOrNull(turn)?.cut = true;
+      case TalkDone(:final turn, :final cut, :final reply):
+        final question = _questions.remove(turn) ?? '';
+        final line = _kapyLine(turn);
+        line.cut = cut || line.cut;
+        line.text = reply;
+        if (!cut) unawaited(_answer(line, question, message));
+      case TalkTurnFailed(:final turn):
+        _questions.remove(turn);
+        _kapyLine(turn).failed = true;
+      case TalkUsageChanged(:final usage):
+        _usage = usage;
+      case TalkEnded(:final reason, :final usage):
+        _usage = usage ?? _usage;
+        return _finish(switch (reason) {
+          TalkEnd.ended => TalkStop.ended,
+          TalkEnd.usedUp => TalkStop.usedUp,
+          TalkEnd.tooLong => TalkStop.tooLong,
+          TalkEnd.replaced => TalkStop.replaced,
+          TalkEnd.busy => TalkStop.elsewhere,
+          TalkEnd.signedOut => TalkStop.signedOut,
+          TalkEnd.failed || TalkEnd.server || TalkEnd.lost => TalkStop.lost,
+        });
+    }
+    notifyListeners();
+  }
+
+  Future<void> _answer(TalkLine line, String question, TalkDone done) async {
+    final id = await _host.answered(question, done);
+    line.answerId = id;
+    notifyListeners();
+  }
+
+  TalkLine? _kapyLineOrNull(int turn) {
+    for (final line in _lines.reversed) {
+      if (line.kapy && line.turn == turn) return line;
+    }
+    return null;
+  }
+
+  TalkLine _kapyLine(int turn) {
+    final line = _kapyLineOrNull(turn);
+    if (line != null) return line;
+    final made = TalkLine(kapy: true, turn: turn);
+    _lines.add(made);
+    return made;
+  }
+
+  void _onClosed() {
+    if (_stopped == null) _finish(TalkStop.lost);
+  }
+
+  /// Ends the talk from this side.
+  Future<void> end([TalkStop why = TalkStop.ended]) async {
+    if (_stopped != null) return;
+    _send({'t': 'end'});
+    _finish(why);
+  }
+
+  void _finish(TalkStop why) {
+    if (_stopped != null) return;
+    _stopped = why;
+    _phase = TalkPhase.ended;
+    _alive?.cancel();
+    _contextTimer?.cancel();
+    for (final subscription in _subscriptions) {
+      unawaited(subscription.cancel());
+    }
+    _subscriptions.clear();
+    final connection = _connection;
+    _connection = null;
+    if (connection != null) unawaited(connection.close());
+    unawaited(_audio.close());
+    notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    unawaited(end());
+    super.dispose();
+  }
+}

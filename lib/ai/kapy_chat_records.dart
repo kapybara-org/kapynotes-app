@@ -82,6 +82,7 @@ class ChatMeta {
         recordingField: recording.toJson(),
       recapField: ?chat.recap,
       if (chat.scope case final scope?) scopeField: scope.toJson(),
+      if (chat.talk) talkField: true,
     },
   );
 
@@ -107,6 +108,11 @@ class ChatMeta {
   static const String scopeField = 'scope';
 
   RecapPeriod? get scope => RecapPeriod.fromJson(extra[scopeField]);
+
+  /// A talk keeps that here too, as [KapyChat.talk].
+  static const String talkField = 'talk';
+
+  bool get talk => extra[talkField] == true;
 
   Map<String, Object?>? get recap => switch (extra[recapField]) {
     final Map raw => raw.cast<String, Object?>(),

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io' show Directory, File, Platform;
 import 'dart:math';
 
@@ -52,6 +53,10 @@ import 'period_scope.dart';
 import 'recording_context.dart';
 import 'recording_translation.dart';
 import 'retrieval.dart';
+import 'talk/kapy_talk.dart';
+import 'talk/talk_audio.dart';
+import 'talk/talk_protocol.dart';
+import 'talk/talk_socket.dart';
 import 'task_note.dart';
 import 'task_note_media.dart';
 import 'tool_helper.dart';
@@ -114,7 +119,12 @@ class KapyAiController extends KapyAi {
     McpLibrary? library,
     bool Function()? markdownNote,
     CalcEngine? Function()? calculator,
+    String Function()? deviceId,
+    String? Function()? talkLanguage,
   }) : _store = KapyAiStore(store),
+       _deviceId = deviceId ?? (() => ''),
+       _talkLanguage = talkLanguage ?? (() => null),
+       _apiBaseUrl = apiBaseUrl ?? Uri.parse(kApiBaseUrl),
        _attachments = attachments ?? KapyAttachmentStore(),
        _library = library,
        _calculator = calculator,
@@ -148,11 +158,7 @@ class KapyAiController extends KapyAi {
     _codex = codex ?? CodexCli(helper: helper);
     _claudeCode = claudeCode ?? ClaudeCodeCli(helper: helper);
     final web = client ?? http.Client();
-    _cloud = KapyCloudClient(
-      baseUrl: apiBaseUrl ?? Uri.parse(kApiBaseUrl),
-      token: _token,
-      client: web,
-    );
+    _cloud = KapyCloudClient(baseUrl: _apiBaseUrl, token: _token, client: web);
     _openRouter = OpenRouterAccount(
       secrets: secrets ?? defaultSecureStore(),
       client: web,
@@ -169,6 +175,14 @@ class KapyAiController extends KapyAi {
   }
 
   final KapyAiStore _store;
+  final Uri _apiBaseUrl;
+
+  /// This device, as the server knows it, so a talk on another device is
+  /// told apart from this one opening again.
+  final String Function() _deviceId;
+
+  /// What the person speaks, as voice notes are set to, for the listener.
+  final String? Function() _talkLanguage;
 
   /// Reads the pictures, videos and files of the notes a question reads.
   late final NoteMediaReader _media;
@@ -693,6 +707,7 @@ class KapyAiController extends KapyAi {
       recording: chat.recording,
       recap: chat.recap,
       scope: chat.scope,
+      talk: chat.talk,
     );
   }
 
@@ -1660,6 +1675,7 @@ class KapyAiController extends KapyAi {
                     if (note.id.isNotEmpty) note.id,
                 }
               : null,
+          talk: false,
         ));
         said = made.refused ?? reply.reply;
         changed = made.act;
@@ -1848,7 +1864,7 @@ class KapyAiController extends KapyAi {
         files: suggestion.files,
         media: suggestion.media,
         timeTask: _host?.timeTask,
-        talk: false,
+        talk: suggestion.talk,
       ),
     ).then((taken) => _made(id, reply, outcome, taken));
   }
@@ -2662,8 +2678,201 @@ class KapyAiController extends KapyAi {
     _notify();
   }
 
+  KapyTalk? _talk;
+  String? _talkChatId;
+
+  @override
+  KapyTalk? get talk => _talk;
+
+  /// Starts a talk with Kapy AI, about the note [noteId] when the person is
+  /// in one, through [audio]. A talk still going on ends first.
+  @override
+  KapyTalk startTalk(
+    TalkAudio audio, {
+    String? noteId,
+    TalkConnector? connect,
+  }) {
+    unawaited(_talk?.end());
+    _talk?.removeListener(_notify);
+    _talkChatId = null;
+    final talk = _talk = KapyTalk(
+      connect:
+          connect ??
+          () => WebSocketTalkConnection.open(
+            baseUrl: _apiBaseUrl,
+            token: _token(),
+            deviceId: _deviceId(),
+          ),
+      audio: audio,
+      host: _KapyTalkHost(this, noteId),
+    )..addListener(_notify);
+    unawaited(talk.start());
+    _notify();
+    return talk;
+  }
+
+  /// Closes the talk's sheet once it has ended.
+  @override
+  void closeTalk() {
+    final talk = _talk;
+    if (talk == null) return;
+    _talk = null;
+    talk.removeListener(_notify);
+    unawaited(talk.end());
+    _notify();
+  }
+
+  /// What a talk reads for its next turn: the open note first, then the
+  /// notes that fit what the person has said so far, or the latest ones, as
+  /// Kapy AI Cloud reads them for a typed question.
+  Map<String, Object?> _talkContext(String heard, String? noteId) {
+    const budget = RetrievalBudget.cloud;
+    final open = noteId == null
+        ? const <ReadNote>[]
+        : retrieve(
+            store: _notes,
+            question: '',
+            noteId: noteId,
+            budget: budget,
+            hidden: _hiddenOpen,
+          ).notes;
+    final found = retrieve(
+      store: _notes,
+      question: heard,
+      budget: budget,
+      hidden: _hiddenOpen,
+      everything: true,
+    ).notes;
+    final notes = <ReadNote>[];
+    var chars = 0;
+    for (final note in readableNotes(_notes, [
+      ...open,
+      ...found.where((note) => note.id != noteId),
+    ], hidden: _hiddenOpen)) {
+      if (notes.length == budget.notes) break;
+      if (chars + note.text.length > budget.chars) continue;
+      chars += note.text.length;
+      notes.add(note);
+    }
+    final hidden = {
+      for (final note in _notes.allNotes)
+        if (note.isHidden) note.id,
+    };
+    final today = _now();
+    String two(int value) => value.toString().padLeft(2, '0');
+    return {
+      'notes': [
+        for (final note in notes)
+          {
+            'title': note.title,
+            'text': note.text,
+            'edited': note.edited.toUtc().toIso8601String(),
+            if (hidden.contains(note.id)) 'hidden': true,
+          },
+      ],
+      'target': open.isNotEmpty && notes.isNotEmpty && notes.first.id == noteId
+          ? 0
+          : null,
+      'markdownNote': _markdownNote(),
+      'actions': [
+        for (final action in kapyActionSpecs(
+          settings: _library?.settings,
+          host: _host != null,
+        ))
+          {'name': action.name, 'about': action.about},
+      ],
+      'today': '${today.year}-${two(today.month)}-${two(today.day)}',
+    };
+  }
+
+  /// Makes what a talk's answer asks, as a typed answer's are made, and
+  /// keeps the question and the answer in the talk's chat.
+  Future<String?> _talkAnswered(
+    String question,
+    TalkDone done,
+    String? noteId,
+  ) async {
+    final now = _now();
+    final asked = KapyMessage(
+      id: NotesStore.newId(),
+      role: KapyRole.user,
+      text: question,
+      at: now,
+    );
+    final id = NotesStore.newId();
+    var said = done.reply;
+    KapyAct? changed;
+    final reply = parseActReply(
+      jsonEncode({
+        'reply': done.reply,
+        'changes': [
+          for (final change in done.changes)
+            {'op': change.op, 'quote': change.quote, 'text': change.text},
+        ],
+        'newNote': done.newNote == null
+            ? null
+            : {'title': done.newNote!.title, 'body': done.newNote!.body},
+        'actions': [
+          for (final action in done.actions)
+            {'do': action.name, 'input': action.input},
+        ],
+      }),
+    );
+    final library = _library;
+    if (reply != null && reply.doesSomething && library != null) {
+      final made = await _make(id, (
+        reply: reply,
+        question: question,
+        targetId: noteId,
+        markdownNote: _markdownNote(),
+        rewrites: true,
+        offered: {
+          for (final action in kapyActionSpecs(
+            settings: library.settings,
+            host: _host != null,
+          ))
+            action.name,
+        },
+        asked: now,
+        files: const [],
+        media: () async => const [],
+        within: null,
+        talk: true,
+      ));
+      said = made.refused ?? done.reply;
+      changed = made.act;
+    }
+    final answer = KapyMessage(
+      id: id,
+      role: KapyRole.assistant,
+      text: said,
+      at: _now(),
+      model: KapyModel.cloud,
+      act: changed,
+    );
+    final chat = _talkChatId == null ? null : _chat(_talkChatId!);
+    if (chat == null) {
+      final created = KapyChat(
+        id: NotesStore.newId(),
+        title: _titleFor(question),
+        createdAt: now,
+        updatedAt: now,
+        model: KapyModel.cloud,
+        messages: [asked, answer],
+        talk: true,
+      );
+      _talkChatId = created.id;
+      _replace(created);
+    } else {
+      _replace(_edit(chat, messages: [...chat.messages, asked, answer]));
+    }
+    return id;
+  }
+
   @override
   void dispose() {
+    unawaited(_talk?.end());
+    _talk?.removeListener(_notify);
     _stop?.call();
     _disposed = true;
     _device.removeListener(_onDevice);
@@ -2689,6 +2898,7 @@ typedef _Suggestion = ({
   List<String> files,
   Future<List<NoteAttachmentRef>> Function() media,
   Set<String>? within,
+  bool talk,
 });
 
 /// The person stopped an answer before it said anything.
@@ -2699,4 +2909,23 @@ class _Stopped implements Exception {
 /// The device's translator couldn't make a translation it said it could.
 class _DeviceDeclined implements Exception {
   const _DeviceDeclined();
+}
+
+/// Kapy AI's side of a talk: what it reads, and what its answers make.
+class _KapyTalkHost implements TalkHost {
+  _KapyTalkHost(this._ai, this._noteId);
+
+  final KapyAiController _ai;
+  final String? _noteId;
+
+  @override
+  String? get lang => _ai._talkLanguage();
+
+  @override
+  Map<String, Object?> context(String heard) =>
+      _ai._talkContext(heard, _noteId);
+
+  @override
+  Future<String?> answered(String question, TalkDone done) =>
+      _ai._talkAnswered(question, done, _noteId);
 }

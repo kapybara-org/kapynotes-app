@@ -1,0 +1,324 @@
+import 'dart:async';
+import 'dart:typed_data';
+
+import 'package:fake_async/fake_async.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:kapy_notes/ai/talk/kapy_talk.dart';
+import 'package:kapy_notes/ai/talk/talk_protocol.dart';
+import 'package:kapy_notes/ai/talk/talk_socket.dart';
+
+import 'talk_fakes.dart';
+
+class FakeHost implements TalkHost {
+  final asked = <String>[];
+  final answers = <(String, TalkDone)>[];
+
+  @override
+  String? lang = 'en';
+
+  @override
+  Map<String, Object?> context(String heard) {
+    asked.add(heard);
+    return {
+      'notes': [
+        if (heard.contains('groceries'))
+          {
+            'title': 'Groceries',
+            'text': '- [ ] milk',
+            'edited': '2026-12-20T10:00:00.000Z',
+          },
+      ],
+      'target': null,
+      'markdownNote': true,
+    };
+  }
+
+  @override
+  Future<String?> answered(String question, TalkDone done) async {
+    answers.add((question, done));
+    return 'answer-${answers.length}';
+  }
+}
+
+const usage = {
+  'usedSeconds': 60,
+  'quotaSeconds': 1800,
+  'creditSeconds': 0,
+  'resetsAt': '2027-01-01T00:00:00.000Z',
+  'period': 'month',
+};
+
+void main() {
+  late FakeConnection connection;
+  late FakeAudio audio;
+  late FakeHost host;
+  KapyTalk talk({TalkConnector? connect}) => KapyTalk(
+    connect: connect ?? () async => connection,
+    audio: audio,
+    host: host,
+  );
+
+  setUp(() {
+    connection = FakeConnection();
+    audio = FakeAudio();
+    host = FakeHost();
+  });
+
+  test(
+    'starts with the language and the context, then sends what the microphone hears',
+    () async {
+      final it = talk();
+      await it.start();
+      expect(connection.sent.first, {
+        't': 'start',
+        'lang': 'en',
+        'context': host.context(''),
+      });
+      connection.say({'t': 'ready', 'usage': usage});
+      expect(it.phase, TalkPhase.listening);
+      expect(it.usage!.secondsLeft, 1740);
+      audio.mic.add(Uint8List(640));
+      expect(connection.sound, hasLength(1));
+    },
+  );
+
+  test(
+    'a whole turn: heard, answered aloud, then made, with the answer kept',
+    () async {
+      final it = talk();
+      await it.start();
+      connection.say({'t': 'ready', 'usage': usage});
+      connection.say({'t': 'partial', 'text': 'Add eggs'});
+      expect(it.hearing, 'Add eggs');
+      connection.say({
+        't': 'final',
+        'turn': 1,
+        'text': 'Add eggs to my groceries.',
+      });
+      expect(it.hearing, '');
+      connection.say({'t': 'state', 'state': 'thinking'});
+      expect(it.phase, TalkPhase.thinking);
+      connection.say({'t': 'say', 'turn': 1, 'text': 'Done, I added eggs.'});
+      connection.voiceIn.add((turn: 1, pcm: Uint8List(4800)));
+      connection.say({'t': 'state', 'state': 'speaking'});
+      connection.say({'t': 'say', 'turn': 1, 'text': 'Anything else?'});
+      expect(it.lines.map((line) => (line.kapy, line.text)), [
+        (false, 'Add eggs to my groceries.'),
+        (true, 'Done, I added eggs. Anything else?'),
+      ]);
+      expect(audio.played, {1: 4800});
+      connection.say({
+        't': 'done',
+        'turn': 1,
+        'reply': 'Done, I added eggs. Anything else?',
+        'changes': [],
+        'newNote': null,
+        'actions': [
+          {'do': 'add_task', 'input': '{"note":"Groceries","text":"eggs"}'},
+        ],
+        'cut': false,
+      });
+      await pumpEventQueue();
+      expect(host.answers.single.$1, 'Add eggs to my groceries.');
+      expect(host.answers.single.$2.actions.single.name, 'add_task');
+      expect(it.lines.last.answerId, 'answer-1');
+    },
+  );
+
+  test(
+    'cutting in stops the voice at once and tells the server how much was heard, and a cut answer makes nothing',
+    () async {
+      final it = talk();
+      await it.start();
+      connection.say({'t': 'ready', 'usage': usage});
+      connection.say({
+        't': 'final',
+        'turn': 1,
+        'text': 'Tell me about Lisbon.',
+      });
+      connection.say({
+        't': 'say',
+        'turn': 1,
+        'text': 'Your trip is four nights.',
+      });
+      connection.say({'t': 'stop', 'turn': 1});
+      expect(audio.stopped, [1]);
+      expect(connection.sent.last, {'t': 'played', 'turn': 1, 'ms': 1250});
+      connection.say({
+        't': 'done',
+        'turn': 1,
+        'reply': 'Your trip',
+        'changes': [],
+        'newNote': null,
+        'actions': [],
+        'cut': true,
+      });
+      await pumpEventQueue();
+      expect(host.answers, isEmpty);
+      expect(it.lines.last.cut, isTrue);
+      expect(it.lines.last.text, 'Your trip');
+    },
+  );
+
+  test(
+    'while the person talks, the notes for what they say go ahead of their turn, once they settle',
+    () {
+      fakeAsync((async) {
+        final it = talk();
+        unawaited(it.start());
+        async.flushMicrotasks();
+        connection.say({'t': 'ready', 'usage': usage});
+        connection.say({'t': 'partial', 'text': 'add milk to'});
+        connection.say({'t': 'partial', 'text': 'add milk to my groceries'});
+        async.elapse(const Duration(milliseconds: 399));
+        expect(connection.kinds, ['start']);
+        async.elapse(const Duration(milliseconds: 1));
+        expect(connection.kinds, ['start', 'context']);
+        expect(host.asked.last, 'add milk to my groceries');
+        // The same notes again are not sent again.
+        connection.say({
+          't': 'partial',
+          'text': 'add milk to my groceries list',
+        });
+        async.elapse(const Duration(seconds: 1));
+        expect(connection.kinds, ['start', 'context']);
+      });
+    },
+  );
+
+  test(
+    'muted, no sound goes and the talk says it is alive every few seconds',
+    () {
+      fakeAsync((async) {
+        final it = talk();
+        unawaited(it.start());
+        async.flushMicrotasks();
+        it.mute(true);
+        audio.mic.add(Uint8List(640));
+        expect(connection.sound, isEmpty);
+        expect(connection.sent.last, {'t': 'mute', 'muted': true});
+        async.elapse(const Duration(seconds: 11));
+        expect(connection.kinds.where((kind) => kind == 'alive'), hasLength(2));
+        it.mute(false);
+        audio.mic.add(Uint8List(640));
+        expect(connection.sound, hasLength(1));
+      }, initialTime: DateTime(2026, 12, 26));
+    },
+  );
+
+  test(
+    'Hidden Notes closing tells the server to forget what read them',
+    () async {
+      final it = talk();
+      await it.start();
+      it.hiddenClosed();
+      expect(connection.sent.last, {'t': 'scope', 'hidden': false});
+    },
+  );
+
+  test('every refusal before the socket opens says why', () async {
+    for (final (refused, why) in [
+      (const TalkTimeUsedUp(null), TalkStop.usedUp),
+      (const TalkElsewhere(), TalkStop.elsewhere),
+      (const TalkSignedOut(), TalkStop.signedOut),
+      (const TalkProNeeded(), TalkStop.proNeeded),
+      (const TalkNotOffered(), TalkStop.notOffered),
+      (const TalkNotNow(), TalkStop.notNow),
+      (const TalkOffline(), TalkStop.offline),
+    ]) {
+      final it = talk(connect: () async => throw refused);
+      await it.start();
+      expect(it.stopped, why);
+      expect(it.phase, TalkPhase.ended);
+    }
+  });
+
+  test(
+    'a microphone not allowed never opens the socket, and one that will not open ends the talk',
+    () async {
+      audio.allow = false;
+      var opened = false;
+      final denied = talk(
+        connect: () async {
+          opened = true;
+          return connection;
+        },
+      );
+      await denied.start();
+      expect(denied.stopped, TalkStop.microphoneDenied);
+      expect(opened, isFalse);
+
+      audio
+        ..allow = true
+        ..noMicrophone = true;
+      final none = talk();
+      await none.start();
+      expect(none.stopped, TalkStop.noMicrophone);
+      expect(connection.sent.last, {'t': 'end'});
+      expect(connection.closed, isTrue);
+    },
+  );
+
+  test(
+    'the server ending it, the socket dropping, and ending it here',
+    () async {
+      final used = talk();
+      await used.start();
+      connection.say({
+        't': 'end',
+        'reason': 'used-up',
+        'usage': {...usage, 'usedSeconds': 1800},
+      });
+      expect(used.stopped, TalkStop.usedUp);
+      expect(used.usage!.secondsLeft, 0);
+      expect(audio.closed, isTrue);
+
+      connection = FakeConnection();
+      final dropped = talk();
+      await dropped.start();
+      await connection.server.close();
+      expect(dropped.stopped, TalkStop.lost);
+
+      connection = FakeConnection();
+      final ended = talk();
+      await ended.start();
+      await ended.end();
+      expect(connection.sent.last, {'t': 'end'});
+      expect(ended.stopped, TalkStop.ended);
+      expect(connection.closed, isTrue);
+    },
+  );
+
+  test(
+    'a turn Kapy could not answer is marked, and the talk carries on',
+    () async {
+      final it = talk();
+      await it.start();
+      connection.say({'t': 'final', 'turn': 3, 'text': 'Hmm?'});
+      connection.say({'t': 'failed', 'turn': 3});
+      expect(it.lines.last.failed, isTrue);
+      expect(it.stopped, isNull);
+    },
+  );
+
+  test(
+    'messages read as the contract has them, and unknown ones are passed over',
+    () {
+      expect(TalkMessage.fromJson({'t': 'something-new'}), isNull);
+      expect(
+        TalkMessage.fromJson({'t': 'say', 'turn': 'x', 'text': 'a'}),
+        isNull,
+      );
+      final ended =
+          TalkMessage.fromJson({'t': 'end', 'reason': 'who-knows'})!
+              as TalkEnded;
+      expect(ended.reason, TalkEnd.failed);
+      final trial = TalkUsage.fromJson({...usage, 'period': 'trial'})!;
+      expect(trial.period, TalkPeriod.trial);
+      final audio = talkAudioOf(Uint8List.fromList([7, 0, 0, 0, 1, 2]))!;
+      expect(audio.turn, 7);
+      expect(audio.pcm, [1, 2]);
+      expect(talkAudioOf(Uint8List(3)), isNull);
+    },
+  );
+}

@@ -14,6 +14,9 @@ import 'kapy_attachment.dart';
 import 'kapy_actions.dart';
 import 'kapy_memory.dart';
 import 'period_scope.dart';
+import 'talk/kapy_talk.dart';
+import 'talk/talk_audio.dart';
+import 'talk/talk_socket.dart';
 import 'task_note.dart';
 
 export 'kapy_attachment.dart'
@@ -735,6 +738,7 @@ class KapyChat {
     this.recording,
     this.recap,
     this.scope,
+    this.talk = false,
   }) : titleAt = titleAt ?? createdAt,
        modelAt = modelAt ?? createdAt;
 
@@ -767,6 +771,11 @@ class KapyChat {
   /// chat about all the notes. Kept in the chat's sealed record, which
   /// builds that do not know it keep as is.
   final RecapPeriod? scope;
+
+  /// A talk with Kapy AI, said out loud: its questions were heard and its
+  /// answers spoken. Kept in the chat's sealed record, which builds that do
+  /// not know it keep as is.
+  final bool talk;
 }
 
 /// What holds up the last question, drawn inline under it (kapy-ai-7/8).
@@ -928,6 +937,19 @@ class KapyMemoryNote {
 }
 
 abstract class KapyAi extends ChangeNotifier {
+  /// The talk with Kapy AI going on, or ended and still shown.
+  KapyTalk? get talk => null;
+
+  /// Starts a talk, about the note [noteId] when the person is in one.
+  KapyTalk? startTalk(
+    TalkAudio audio, {
+    String? noteId,
+    TalkConnector? connect,
+  }) => null;
+
+  /// Puts the talk away, ending it if it still goes on.
+  void closeTalk() {}
+
   /// The Settings switch. Off hides the toolbar button, ⌘J does nothing and
   /// ⌘K reads "Search". Chats are kept.
   bool get enabled;
