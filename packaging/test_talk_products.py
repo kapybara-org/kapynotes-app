@@ -455,6 +455,19 @@ class AppleTest(Case):
         self.assertEqual(self.apple.localizations[localization_id]["name"], "2 h of talk time")
         self.assertEqual(self.apple.schedules[iap_id]["point"], f"pp-{iap_id}-USA-599")
 
+    def test_a_wrong_base_territory_or_closed_new_territories_is_put_right(self):
+        self.run_script("apple", "--only", "talk_120")
+        [iap_id] = [key for key, value in self.apple.iaps.items() if value["productId"].endswith("talk_120")]
+        self.apple.schedules[iap_id]["base"] = "IND"
+        self.apple.availability[iap_id]["new"] = False
+        self.calls.clear()
+        code, log = self.run_script("apple", "--only", "talk_120")
+        self.assertEqual(code, 0, log)
+        self.assertEqual(self.writes(APPLE_HOST), [("POST", "/v1/inAppPurchasePriceSchedules"),
+                                                   ("POST", "/v1/inAppPurchaseAvailabilities")])
+        self.assertEqual(self.apple.schedules[iap_id]["base"], "USA")
+        self.assertIs(self.apple.availability[iap_id]["new"], True)
+
     def test_an_approved_version_gets_a_new_one(self):
         self.run_script("apple", "--only", "talk_30")
         [version] = self.apple.versions.values()
@@ -580,6 +593,27 @@ class GoogleTest(Case):
                                                   ("PATCH", f"{PLAY_PREFIX}/onetimeproducts/{self.PRODUCT}")])
         self.assertIn("update the IN price", log)
 
+    def test_a_closed_region_or_a_buy_option_not_legacy_compatible_is_put_right(self):
+        for spoil in ("region", "legacy"):
+            with self.subTest(spoil=spoil):
+                self.play = FakePlay()
+                self.run_script("google", "--only", "talk_30")
+                [option] = self.play.products[self.PRODUCT]["purchaseOptions"]
+                if spoil == "region":
+                    for config in option["regionalPricingAndAvailabilityConfigs"]:
+                        if config["regionCode"] == "GB":
+                            config["availability"] = "NO_LONGER_AVAILABLE"
+                else:
+                    option["buyOption"]["legacyCompatible"] = False
+                self.calls.clear()
+                code, log = self.run_script("google", "--only", "talk_30")
+                self.assertEqual(code, 0, log)
+                self.assertEqual(self.writes(PLAY_HOST), [("POST", f"{PLAY_PREFIX}/pricing:convertRegionPrices"),
+                                                          ("PATCH", f"{PLAY_PREFIX}/onetimeproducts/{self.PRODUCT}")])
+                self.calls.clear()
+                self.assertEqual(self.run_script("google", "--only", "talk_30")[0], 0)
+                self.assertEqual(self.writes(PLAY_HOST), [])
+
     def test_403_names_the_permission(self):
         self.refuse[("GET", f"{PLAY_PREFIX}/oneTimeProducts/{self.PRODUCT}")] = (403, {"error": {
             "code": 403, "status": "PERMISSION_DENIED",
@@ -640,6 +674,17 @@ class SecretsTest(Case):
         for token in self.apple_tokens:
             for part in token.split("."):
                 self.assertNotIn(part, everything)
+
+
+    def test_an_address_or_a_long_token_in_an_error_title_is_left_out(self):
+        long_token = "ya29." + "a0B1c2D3e4" * 8
+        self.refuse[("POST", "/v2/inAppPurchases")] = (409, {"errors": [{
+            "code": "ENTITY_ERROR", "title": f"{CLIENT_EMAIL} sent {long_token}"}]})
+        code, log = self.run_script("apple")
+        self.assertEqual(code, 1)
+        self.assertIn("ENTITY_ERROR: <email> sent <redacted>", log)
+        self.assertNotIn(CLIENT_EMAIL, log)
+        self.assertNotIn(long_token, log)
 
 
 if __name__ == "__main__":
