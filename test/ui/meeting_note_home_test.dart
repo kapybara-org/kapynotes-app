@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/ai/kapy_ai.dart';
 import 'package:kapy_notes/ai/meeting_brief.dart' show KapyLinkKind;
+import 'package:kapy_notes/calendar/calendar_http.dart';
 import 'package:kapy_notes/calendar/calendar_model.dart';
 import 'package:kapy_notes/calendar/calendar_region.dart';
 import 'package:kapy_notes/calendar/calendar_source.dart';
@@ -17,6 +18,7 @@ import 'package:kapy_notes/ui/editor/note_field.dart';
 import 'package:kapy_notes/ui/editor/note_header.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../calendar/calendar_fakes.dart';
 import '../fake_kapy_ai.dart';
 import '../golden_test.dart'
     show goldenDays, goldenNotes, goldenTasks, pumpForGolden;
@@ -120,12 +122,14 @@ void main() {
       WidgetTester tester, {
       TargetPlatform platform = TargetPlatform.iOS,
       Size size = const Size(402, 874),
+      CalendarSource? calendars,
     }) async {
       final wasAvailable = kapyAiAvailable;
       kapyAiAvailable = true;
       addTearDown(() => kapyAiAvailable = wasAvailable);
       final kapyAi = FakeKapyAi();
-      final source = await boardSource(tester, events: [pricing()]);
+      final source =
+          calendars ?? await boardSource(tester, events: [pricing()]);
       source.prefs.panelIntroSeen = true;
       await pumpForGolden(
         tester,
@@ -149,6 +153,34 @@ void main() {
     testWidgets('on a phone, before the Calendar tab has shown, the brief '
         'never says the afternoon is empty', (tester) async {
       final kapyAi = await ask(tester);
+      final brief = kapyAi.meetings!('What’s on this afternoon?');
+      expect(
+        brief?.text ?? '',
+        isNot(contains('Nothing is on the calendar then.')),
+      );
+    });
+
+    testWidgets('on a phone, a calendar that couldn’t be read is never told '
+        'as an empty afternoon', (tester) async {
+      final keychain = MemorySecureStore();
+      await tester.runAsync(() => connectAccounts(keychain, [googleAccount()]));
+      final source = fakeSource(
+        keychain: keychain,
+        now: () => calendarNow,
+        providers: [testProvider(CalendarKind.google)],
+        readers: {
+          googleAccount().key: FakeReader(
+            [workCalendar],
+            {
+              'work': [pricing()],
+            },
+          )..fail = const CalendarReadException(CalendarReadProblem.offline),
+        },
+      );
+      addTearDown(source.dispose);
+      final kapyAi = await ask(tester, calendars: source);
+      await tester.tap(key('bar-calendar'));
+      await tester.pumpAndSettle();
       final brief = kapyAi.meetings!('What’s on this afternoon?');
       expect(
         brief?.text ?? '',
