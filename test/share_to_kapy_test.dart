@@ -816,27 +816,40 @@ void main() {
     expect(root.listSync(), isEmpty);
   });
 
-  testWidgets('on an iPhone, the keyboard is asked for again until it is up', (
+  testWidgets('on an iPhone with no keyboard up, the field lets the caret go '
+      'and takes it again, keeping the words, until the keyboard is up', (
     tester,
   ) async {
     notes.create(body: 'Groceries');
     await _pump(tester, platform: TargetPlatform.iOS);
     await _settle(tester);
-    int shows() => tester.testTextInput.log
-        .where((call) => call.method == 'TextInput.show')
-        .length;
-    final before = shows();
-    _share('a', [('IMG_1.jpg', 'image/jpeg')]);
+    int calls(String method) =>
+        tester.testTextInput.log.where((call) => call.method == method).length;
+    final taken = calls('TextInput.setClient');
+    _share('a', [('IMG_1.jpg', 'image/jpeg')], words: 'Where was this taken');
     inbox.debugArrived();
     await _settle(tester);
     expect(_panel, findsOneWidget);
-    expect(shows() - before, greaterThan(2));
+    // Taken once as Kapy AI opened, then twice more.
+    expect(calls('TextInput.setClient') - taken, 3);
+    final field = tester.widget<TextField>(
+      find.byKey(const ValueKey('kapy-ai-field')),
+    );
+    expect(field.focusNode!.hasFocus, isTrue);
+    expect(field.controller!.text, 'Where was this taken');
+    expect(
+      field.controller!.selection,
+      const TextSelection.collapsed(offset: 'Where was this taken'.length),
+    );
 
+    // Once the keyboard is up, it is left alone.
     tester.view.viewInsets = const FakeViewPadding(bottom: 300);
-    await tester.pump(const Duration(seconds: 2));
-    final up = shows();
-    await tester.pump(const Duration(seconds: 2));
-    expect(shows(), up);
+    _share('b', [('IMG_2.jpg', 'image/jpeg')]);
+    inbox.debugArrived();
+    await _settle(tester);
+    final up = calls('TextInput.setClient');
+    await tester.pump(const Duration(seconds: 4));
+    expect(calls('TextInput.setClient'), up);
   });
 
   testWidgets('on an iPhone, the Share extension is told whether Kapy AI is '

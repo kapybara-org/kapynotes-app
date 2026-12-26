@@ -1395,10 +1395,14 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   static const _shareCopyWait = Duration(seconds: 3);
   Timer? _shareCopying;
 
-  /// Asks again for the keyboard Kapy AI's field wants after a share, on an
-  /// iPhone, where one asked for as the app comes back to the front can be
-  /// lost, leaving the caret with no keyboard. Stops once it is up, or the
-  /// field has let go of the caret.
+  /// Gets Kapy AI's field the keyboard a share wants, on an iPhone, where
+  /// the field can take the caret while the app is still coming back to the
+  /// front, from the Share extension's own keyboard, and iOS then opens none
+  /// for it however often it is asked: the field is already the first
+  /// responder. So, once the app is in front with no keyboard up, the field
+  /// lets the caret go and takes it again a frame later, which opens a fresh
+  /// one; what is typed and where the caret is stay as they were. Stops
+  /// once the keyboard is up, or the field has let go of the caret.
   Timer? _shareKeyboard;
   static const _shareKeyboardDelays = [
     Duration(milliseconds: 400),
@@ -1412,9 +1416,27 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     _shareKeyboard?.cancel();
     if (!AppPlatform.isIOS || attempt >= _shareKeyboardDelays.length) return;
     _shareKeyboard = Timer(_shareKeyboardDelays[attempt], () {
-      if (!mounted || !_kapyPanel.composerFocus.hasPrimaryFocus) return;
+      final focus = _kapyPanel.composerFocus;
+      if (!mounted || !focus.hasPrimaryFocus) return;
       if (View.of(context).viewInsets.bottom > 0) return;
-      unawaited(SystemChannels.textInput.invokeMethod<void>('TextInput.show'));
+      final state = WidgetsBinding.instance.lifecycleState;
+      if (state != null && state != AppLifecycleState.resumed) {
+        // Not in front yet: nothing to open a keyboard over.
+        return _askForShareKeyboard(attempt);
+      }
+      // Twice at most, so a hardware keyboard, under which none comes up,
+      // sees the caret go and come back no more than that.
+      if (attempt == 0 || attempt == 2) {
+        focus.unfocus();
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && _kapyPanel.isOpen) focus.requestFocus();
+        });
+        WidgetsBinding.instance.ensureVisualUpdate();
+      } else {
+        unawaited(
+          SystemChannels.textInput.invokeMethod<void>('TextInput.show'),
+        );
+      }
       _askForShareKeyboard(attempt + 1);
     });
   }

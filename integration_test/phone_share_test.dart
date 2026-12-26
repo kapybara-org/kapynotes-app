@@ -254,13 +254,15 @@ void main() {
       expect(got.single.mime, startsWith('image/'));
       expect(got.single.bytes, greaterThan(1000));
       expect(find.text('Where was this taken'), findsOneWidget);
-      // With the keyboard up, as the app comes back to the front.
+      // With the keyboard up, as the app comes back to the front. The film
+      // is kept whatever the check finds.
       for (var i = 0; i < 50 && tester.view.viewInsets.bottom == 0; i++) {
         await tester.pump(const Duration(milliseconds: 100));
       }
-      expect(tester.view.viewInsets.bottom, greaterThan(0));
-      await screenshot('share-sheet-question-iphone', device: true);
+      await tester.pump(const Duration(seconds: 1));
       expect(await deviceAction('record-stop'), isNull);
+      await screenshot('share-sheet-question-iphone', device: true);
+      expect(tester.view.viewInsets.bottom, greaterThan(0));
 
       // With Kapy AI switched off, the sheet asks for no words, and the
       // photo goes into the note picked.
