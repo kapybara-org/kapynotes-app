@@ -205,8 +205,13 @@ class Billing extends ChangeNotifier {
 
   /// Whether this account may buy talk time here: it's on sale, the account
   /// owns Pro, and this build can take money.
-  bool get canBuyTalkTime =>
-      canPurchase && (_entitlements?.talkTime?.canBuy ?? false);
+  bool get canBuyTalkTime => canPurchase && _mayBuyTalk(_entitlements);
+
+  /// Talking needs Pro, and a store grants what it was paid for whoever paid,
+  /// so only an account that owns Pro, and that the server lets buy, is sold
+  /// talk time: never a free account or a trial.
+  static bool _mayBuyTalk(Entitlements? plan) =>
+      (plan?.isPro ?? false) && (plan?.talkTime?.canBuy ?? false);
 
   /// The length of talk time last bought on this device, in minutes, or null
   /// before the first.
@@ -525,6 +530,13 @@ class Billing extends ChangeNotifier {
 
   Future<PurchaseOutcome> buy(Sku sku) async {
     final id = _userId;
+    if (id != null && sku.talkMinutes != null) {
+      final plan = _entitlements ?? await refresh();
+      if (_userId != id) {
+        return const PurchaseFailed('Sign in again to continue.');
+      }
+      if (!_mayBuyTalk(plan)) return const PurchaseFailed(talkNeedsPro);
+    }
     if (usesWebCheckout) return _buyOnWeb(sku, id);
     // Signed out, only the one product that unlocks something without an
     // account: a pack bought with no account to add it to would be money for

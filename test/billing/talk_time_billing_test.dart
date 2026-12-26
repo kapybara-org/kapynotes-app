@@ -341,6 +341,76 @@ void main() {
       await settle();
     }
 
+    group('only an account that owns Pro is sold talk time', () {
+      // Talking needs Pro, and a store grants what it was paid for whoever
+      // paid, so a free account or a trial must never reach a store or a
+      // checkout, whatever the server's answer says.
+      final refused = <String, Entitlements Function()>{
+        'a free account': () =>
+            entitlementsFor(talkTime: talkTimeFor(canBuy: false)),
+        'a trial': () => entitlementsFor(
+          trialEndsAt: DateTime.now().add(const Duration(days: 3)),
+          talkTime: talkTimeFor(period: TalkPeriod.trial, canBuy: false),
+        ),
+        'a free account the server wrongly lets buy': () =>
+            entitlementsFor(talkTime: talkTimeFor()),
+        'Pro the server doesn’t let buy': () =>
+            entitlementsFor(pro: true, talkTime: talkTimeFor(canBuy: false)),
+      };
+
+      for (final platform in [TargetPlatform.iOS, TargetPlatform.macOS]) {
+        group(platform.name, () {
+          setUp(() {
+            AppPlatform.debugTargetPlatformOverride = platform;
+            store.supported = platform == TargetPlatform.iOS;
+          });
+
+          for (final MapEntry(key: who, value: answer) in refused.entries) {
+            test('$who is refused before any store or checkout', () async {
+              api.answer = answer;
+              await signIn();
+              expect(billing.canBuyTalkTime, isFalse);
+
+              final outcome = await billing.buy(Sku.talk60);
+
+              expect((outcome as PurchaseFailed).message, Billing.talkNeedsPro);
+              expect(
+                store.log.where((line) => line.startsWith('buy')),
+                isEmpty,
+              );
+              expect(api.checkoutCalls, 0);
+              expect(opened, isEmpty);
+            });
+          }
+
+          test('Pro, however the plan came to be Pro, is sold it', () async {
+            await signIn();
+            expect(billing.canBuyTalkTime, isTrue);
+
+            await billing.buy(Sku.talk60);
+
+            if (platform == TargetPlatform.iOS) {
+              expect(store.log, contains('buy talk_60 as user-1'));
+            } else {
+              expect(api.checkoutSkus, [Sku.talk60]);
+            }
+          });
+
+          test('an account not answered yet is asked first', () async {
+            api.answer = () =>
+                entitlementsFor(talkTime: talkTimeFor(canBuy: false));
+            session.signIn('user-1');
+
+            final outcome = await billing.buy(Sku.talk60);
+
+            expect((outcome as PurchaseFailed).message, Billing.talkNeedsPro);
+            expect(store.log.where((line) => line.startsWith('buy')), isEmpty);
+            expect(api.checkoutCalls, 0);
+          });
+        });
+      }
+    });
+
     group('in a phone’s store', () {
       setUp(() => AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS);
 
