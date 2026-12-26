@@ -177,7 +177,9 @@ def compose(key):
         def at(value, scale=k):
             return round(value * scale)
         brow = font("Geist-Variable.ttf", at(35, t), 500)
-        head, px, lines = headline_lines(draw, headline, at(84, t), at(920, k if layout != "ipad" else t))
+        # The iPad on its side has the room for each headline on one line.
+        wrap = at(920, k) if layout != "ipad" else at(1700 if size[0] > size[1] else 920, t)
+        head, px, lines = headline_lines(draw, headline, at(84, t), wrap)
         draw.text((size[0] / 2, at(103, t)), eyebrow, font=brow, fill=ORANGE, anchor="mt")
         y = at(167, t)
         for line in lines:
@@ -200,7 +202,7 @@ def compose(key):
                 framed(board, image, (at(left), top + at(drop), at(left) + width, top + at(drop) + height),
                        at(48), at(45))
         elif layout == "ipad":
-            margin = round(size[0] * 0.102)
+            margin = round(size[0] * (0.06 if size[0] > size[1] else 0.102))
             framed(board, shot, (margin, top, size[0] - margin, size[1] + 400), 44, at(45, t))
         elif capture in WHOLE:
             bottom = size[1] - at(60)
