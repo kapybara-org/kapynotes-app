@@ -20,6 +20,16 @@ const int folderDepthMax = 10;
 /// packages/contract, which the server's live cap was raised by.
 const int folderRecordsMax = 25000;
 
+/// Whether [typed], one word of a search, asks for the notebooks themselves:
+/// "notebook" or the word the app used to show, "folder", or the start of
+/// either from four letters on. "note" alone asks for notes, so it doesn't.
+bool namesNotebooks(String typed) {
+  final word = typed.trim().toLowerCase();
+  return word.length >= 4 &&
+      !'notes'.startsWith(word) &&
+      ('notebooks'.startsWith(word) || 'folders'.startsWith(word));
+}
+
 /// Why a change to the folders was refused.
 enum FolderRefusal {
   /// The name is empty once trimmed.
@@ -44,6 +54,89 @@ enum FolderRefusal {
   full,
 }
 
+/// The colours a notebook's cover comes in, by the key a record keeps, with
+/// the cover's face and its spine.
+const Map<String, ({int face, int spine})> notebookColours = {
+  'slate': (face: 0xFFD3DBE8, spine: 0xFFA9B8CF),
+  'sage': (face: 0xFFD5E1CF, spine: 0xFFA9BF9D),
+  'wheat': (face: 0xFFEFE3C8, spine: 0xFFD3BD8F),
+  'peach': (face: 0xFFF3D9C9, spine: 0xFFDEAE90),
+  'lilac': (face: 0xFFE2D9EA, spine: 0xFFBBA9CC),
+  'stone': (face: 0xFFE4E0D8, spine: 0xFFC2BAAB),
+  'sea': (face: 0xFFCFE3E1, spine: 0xFF97C2BE),
+  'rose': (face: 0xFFF2D6DA, spine: 0xFFDBA7AF),
+  'navy': (face: 0xFF3F4B66, spine: 0xFF2D364B),
+  'moss': (face: 0xFF71876A, spine: 0xFF566A50),
+};
+
+/// The covers dark enough that a name on them reads in white.
+const Set<String> notebookDarkColours = {'navy', 'moss'};
+
+/// The patterns a cover may carry.
+const List<String> notebookPatterns = ['dots', 'grid', 'stripes', 'waves'];
+
+/// The Kapy drawings a cover may carry, by the key a record keeps.
+const List<String> notebookKapys = ['peek', 'sleeping', 'standing'];
+
+/// A notebook's cover: a colour, and on it a pattern, a Kapy drawing or
+/// nothing. Read from a record's `look`, whose `colour` is a key of
+/// [notebookColours] and whose `pattern` or `kapy` names one of
+/// [notebookPatterns] or [notebookKapys]. Anything else in it, such as a
+/// later build's photo, is kept in the record and read as plain colour here.
+@immutable
+class NotebookLook {
+  const NotebookLook(this.colour, {this.pattern, this.kapy})
+    : assert(pattern == null || kapy == null);
+
+  final String colour;
+  final String? pattern;
+  final String? kapy;
+
+  /// The colour [index] along [notebookColours]' light ones, for a notebook
+  /// with no look of its own, so neighbours differ.
+  factory NotebookLook.fallback(int index) {
+    final light = [
+      for (final key in notebookColours.keys)
+        if (!notebookDarkColours.contains(key)) key,
+    ];
+    return NotebookLook(light[index % light.length]);
+  }
+
+  /// Null for a look this build can't read at all.
+  static NotebookLook? fromJson(Object? raw) {
+    if (raw is! Map) return null;
+    final colour = raw['colour'];
+    if (colour is! String || !notebookColours.containsKey(colour)) return null;
+    final pattern = raw['pattern'];
+    final kapy = raw['kapy'];
+    if (pattern is String && notebookPatterns.contains(pattern)) {
+      return NotebookLook(colour, pattern: pattern);
+    }
+    if (kapy is String && notebookKapys.contains(kapy)) {
+      return NotebookLook(colour, kapy: kapy);
+    }
+    return NotebookLook(colour);
+  }
+
+  Map<String, Object?> toJson() => {
+    'colour': colour,
+    'pattern': ?pattern,
+    'kapy': ?kapy,
+  };
+
+  bool get dark => notebookDarkColours.contains(colour);
+
+  @override
+  bool operator ==(Object other) =>
+      other is NotebookLook &&
+      other.colour == colour &&
+      other.pattern == pattern &&
+      other.kapy == kapy;
+
+  @override
+  int get hashCode => Object.hash(colour, pattern, kapy);
+}
+
 /// One folder as the person sees it: where it sits once deleted folders and
 /// loops are read past.
 @immutable
@@ -54,6 +147,9 @@ class Folder {
     required this.parentId,
     required this.depth,
     required this.createdAt,
+    this.look,
+    this.pinnedAt,
+    this.order,
   });
 
   final String id;
@@ -65,6 +161,18 @@ class Folder {
   /// 1 for a folder at the top.
   final int depth;
   final int createdAt;
+
+  /// Its cover, or null for one never chosen.
+  final NotebookLook? look;
+
+  /// When it was pinned to Notes, or null while it isn't.
+  final int? pinnedAt;
+
+  /// Where it was put among the folders beside it, or null for one never
+  /// moved there, which follows them by name.
+  final num? order;
+
+  bool get pinned => pinnedAt != null;
 }
 
 /// The latest stamp a folder record may carry: JavaScript's largest safe
@@ -99,6 +207,9 @@ class FolderRecord {
     required this.parent,
     required this.deleted,
     required this.createdAt,
+    this.look = const Stamped(null, 0),
+    this.pinned = const Stamped(false, 0),
+    this.order = const Stamped(null, 0),
     this.extra = const {},
   });
 
@@ -113,6 +224,16 @@ class FolderRecord {
   /// Deleted, with the record kept so what was in it still finds its place.
   final Stamped<bool> deleted;
   final int createdAt;
+
+  /// Its cover, as [NotebookLook.toJson] writes one, or null for none. Never
+  /// set is stamped 0, and isn't written.
+  final Stamped<Map<String, Object?>?> look;
+
+  /// Pinned to Notes, stamped when it was.
+  final Stamped<bool> pinned;
+
+  /// Where it sits among the folders beside it, lowest first, or null.
+  final Stamped<num?> order;
 
   /// Fields a later build wrote, kept and written back untouched.
   final Map<String, Object?> extra;
@@ -130,12 +251,18 @@ class FolderRecord {
     Stamped<String>? name,
     Stamped<String?>? parent,
     Stamped<bool>? deleted,
+    Stamped<Map<String, Object?>?>? look,
+    Stamped<bool>? pinned,
+    Stamped<num?>? order,
   }) => FolderRecord(
     id: id,
     name: name ?? this.name,
     parent: parent ?? this.parent,
     deleted: deleted ?? this.deleted,
     createdAt: createdAt,
+    look: look ?? this.look,
+    pinned: pinned ?? this.pinned,
+    order: order ?? this.order,
     extra: extra,
   );
 
@@ -146,9 +273,15 @@ class FolderRecord {
     parent: parent.merge(other.parent),
     deleted: deleted.merge(other.deleted),
     createdAt: createdAt < other.createdAt ? createdAt : other.createdAt,
+    look: look.merge(other.look),
+    pinned: pinned.merge(other.pinned),
+    order: order.merge(other.order),
     extra: mergeExtra(extra, other.extra),
   );
 
+  /// The cover, pin and order go stamp first, as fields newer than the
+  /// builds that keep them only through [mergeExtra] (see
+  /// [Stamped.toJsonStampFirst]), and only once something set them.
   Map<String, Object?> toPayload() => {
     ...extra,
     'id': id,
@@ -157,6 +290,9 @@ class FolderRecord {
     'parent': parent.toJson(),
     'deleted': deleted.toJson(),
     'createdAt': createdAt,
+    if (look.at > 0) 'look': look.toJsonStampFirst((v) => v),
+    if (pinned.at > 0) 'pinned': pinned.toJsonStampFirst((v) => v),
+    if (order.at > 0) 'order': order.toJsonStampFirst((v) => v),
   };
 
   /// Null for a payload missing anything this build needs, or sealed for
@@ -179,13 +315,26 @@ class FolderRecord {
       _spaced(name.v).runes.take(folderNameMax),
     ).trim();
     if (read.isEmpty) return null;
+    // A cover, pin or order this build can't read stays in [extra], as a
+    // later build's own shape for it would.
+    final look = _stamped<Map<String, Object?>?>(raw['look']);
+    final pinned = _stamped<bool>(raw['pinned']);
+    final order = _stamped<num?>(raw['order']);
     return FolderRecord(
       id: id,
       name: Stamped(read, name.at),
       parent: parent,
       deleted: deleted,
       createdAt: createdAt,
-      extra: extraOf(raw, _known),
+      look: look ?? const Stamped(null, 0),
+      pinned: pinned ?? const Stamped(false, 0),
+      order: order ?? const Stamped(null, 0),
+      extra: extraOf(raw, {
+        ..._known,
+        if (look != null) 'look',
+        if (pinned != null) 'pinned',
+        if (order != null) 'order',
+      }),
     );
   }
 }
@@ -341,14 +490,28 @@ class FolderTree {
           parentId: parentOf[id],
           depth: depth[id]!,
           createdAt: records[id]!.createdAt,
+          look: NotebookLook.fromJson(records[id]!.look.v),
+          pinnedAt: records[id]!.pinned.v ? records[id]!.pinned.at : null,
+          order: switch (records[id]!.order.v) {
+            final num order when order.isFinite => order,
+            _ => null,
+          },
         ),
     };
     final children = <String?, List<Folder>>{};
     for (final folder in folders.values) {
       (children[folder.parentId] ??= []).add(folder);
     }
+    // Those put in place first, by where; then the rest by name.
     for (final list in children.values) {
       list.sort((a, b) {
+        final (oa, ob) = (a.order, b.order);
+        if (oa != null || ob != null) {
+          if (oa == null) return 1;
+          if (ob == null) return -1;
+          final byOrder = oa.compareTo(ob);
+          if (byOrder != 0) return byOrder;
+        }
         final byName = a.name.toLowerCase().compareTo(b.name.toLowerCase());
         if (byName != 0) return byName;
         final byAge = a.createdAt.compareTo(b.createdAt);
@@ -369,11 +532,40 @@ class FolderTree {
   /// Every live folder, at any depth, in no order.
   Iterable<Folder> get folders => _folders.values;
 
-  /// The folders at the top of My notes, by name.
+  /// The folders at the top of My notes, in their order.
   List<Folder> get top => childrenOf(null);
 
-  /// A folder's own folders, by name, ignoring case. Null is the top.
+  /// A folder's own folders: those put in place by their order, then the
+  /// rest by name, ignoring case. Null is the top.
   List<Folder> childrenOf(String? folderId) => _children[folderId] ?? const [];
+
+  /// The live folders pinned to Notes, the first pinned first.
+  List<Folder> get pinned =>
+      [
+        for (final folder in _folders.values)
+          if (folder.pinned) folder,
+      ]..sort((a, b) {
+        final byTime = a.pinnedAt!.compareTo(b.pinnedAt!);
+        return byTime != 0 ? byTime : a.id.compareTo(b.id);
+      });
+
+  /// Every live folder, a parent before its own, in the order the tree
+  /// lists them.
+  List<Folder> get ordered {
+    final out = <Folder>[];
+    void add(Folder folder) {
+      out.add(folder);
+      childrenOf(folder.id).forEach(add);
+    }
+
+    top.forEach(add);
+    return out;
+  }
+
+  /// How many of [notes] sit in [folderId] or any folder inside it, as a
+  /// parent's count reads.
+  int countIn(Iterable<Note> notes, String folderId) =>
+      notesIn(notes, folderId, deep: true).length;
 
   /// A live folder, or null for a deleted or unknown one.
   Folder? byId(String folderId) => _folders[folderId];
@@ -703,6 +895,63 @@ class FolderStore extends ChangeNotifier {
     final folder = _folders.live(folderId);
     if (folder == null || !folder.deleted.v) return;
     _write(folder.copyWith(deleted: _over(folder.deleted, false, _stamp())));
+  }
+
+  /// Gives [folderId] the cover [look]. False for a folder gone.
+  bool setLook(String folderId, NotebookLook look) {
+    final folder = _folders.live(folderId);
+    if (folder == null || tree.byId(folderId) == null) return false;
+    if (NotebookLook.fromJson(folder.look.v) == look) return true;
+    _write(folder.copyWith(look: _over(folder.look, look.toJson(), _stamp())));
+    return true;
+  }
+
+  /// Pins [folderId] to Notes, or with [pinned] false takes it off. False
+  /// for a folder gone.
+  bool setPinned(String folderId, {required bool pinned}) {
+    final folder = _folders.live(folderId);
+    if (folder == null || tree.byId(folderId) == null) return false;
+    if (folder.pinned.v == pinned) return true;
+    _write(folder.copyWith(pinned: _over(folder.pinned, pinned, _stamp())));
+    return true;
+  }
+
+  /// Puts [folderId] at [index] among [parentId]'s folders (null: the top),
+  /// moving it there first if it is elsewhere, as [move] does. Every folder
+  /// beside it takes its place in [FolderRecord.order], so the order reads
+  /// the same on every device.
+  FolderRefusal? place(
+    String folderId, {
+    String? parentId,
+    required int index,
+  }) {
+    final folder = tree.byId(folderId);
+    if (folder == null) return FolderRefusal.gone;
+    if (folder.parentId != parentId) {
+      final refusal = move(folderId, parentId: parentId);
+      if (refusal != null) return refusal;
+    }
+    final siblings = [
+      for (final each in tree.childrenOf(parentId))
+        if (each.id != folderId) each.id,
+    ];
+    siblings.insert(index.clamp(0, siblings.length), folderId);
+    final now = _stamp();
+    var changed = false;
+    for (final (at, id) in siblings.indexed) {
+      final record = _folders.live(id);
+      if (record == null) continue;
+      final order = at + 1;
+      if (record.order.v == order) continue;
+      _folders.write(
+        id,
+        record.copyWith(order: _over(record.order, order, now)),
+        now,
+      );
+      changed = true;
+    }
+    if (changed) _changed();
+    return null;
   }
 
   void _write(FolderRecord folder) {

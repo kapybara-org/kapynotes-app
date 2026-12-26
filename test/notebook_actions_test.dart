@@ -1,0 +1,971 @@
+import 'package:flutter/gestures.dart' show kLongPressTimeout;
+import 'package:flutter_test/flutter_test.dart';
+import 'package:kapy_notes/app.dart';
+import 'package:kapy_notes/core/platform.dart';
+import 'package:kapy_notes/data/folders.dart';
+import 'package:kapy_notes/data/layout_prefs.dart';
+import 'package:kapy_notes/data/notes_store.dart';
+import 'package:kapy_notes/data/onboarding.dart';
+import 'package:kapy_notes/data/rates.dart';
+import 'package:kapy_notes/data/shortcut_prefs.dart';
+import 'package:kapy_notes/data/tags.dart';
+import 'package:kapy_notes/data/task_library.dart';
+import 'package:kapy_notes/sync/doc_store.dart';
+import 'package:kapy_notes/ui/note_lift.dart';
+import 'package:kapy_notes/ui/notebook_actions.dart';
+import 'package:kapy_notes/ui/notebooks_sidebar.dart' show SidebarMenuButton;
+import 'package:kapy_notes/ui/sidebar.dart' show PhonePinnedCards;
+import 'package:material_ui/material_ui.dart';
+
+import 'app_test.dart' show MemoryStore;
+import 'test_fonts.dart';
+
+final _now = DateTime(2025, 11, 19, 9, 41);
+
+late MemoryStore store;
+late NotesStore notes;
+late LayoutPrefs prefs;
+late FolderStore folders;
+late TaskLibrary tasks;
+
+Map<String, Object?> _note(String id, String body) => {
+  'id': id,
+  'body': body,
+  'createdAt': _now.millisecondsSinceEpoch,
+  'updatedAt': _now.millisecondsSinceEpoch,
+};
+
+final _menu = find.byKey(const ValueKey('sidebar-menu'));
+final _panel = find.byKey(const ValueKey('sidebar-panel'));
+final _more = find.byKey(const ValueKey('page-list-more'));
+final _sidebarField = find.byKey(const ValueKey('sidebar-name-field'));
+final _pageField = find.byKey(const ValueKey('page-name-field'));
+
+Finder _row(Folder folder) =>
+    find.byKey(ValueKey('sidebar-notebook-${folder.id}'));
+Finder _cover(Folder folder) =>
+    find.byKey(ValueKey('sidebar-cover-${folder.id}'));
+Finder _page(Folder folder) =>
+    find.byKey(ValueKey('phone-folder-${folder.id}'));
+Finder _item(String action, Folder folder) =>
+    find.byKey(ValueKey('notebook-$action-${folder.id}'));
+Finder _moveRow(Folder folder) =>
+    find.byKey(ValueKey('notebook-move-${folder.id}'));
+
+Future<void> _tap(WidgetTester tester, Finder finder) async {
+  await tester.tap(finder);
+  await tester.pumpAndSettle();
+}
+
+Future<void> _pump(WidgetTester tester, {bool grid = false}) async {
+  tester.view.devicePixelRatio = 1;
+  tester.view.physicalSize = const Size(393, 852);
+  addTearDown(tester.view.reset);
+  await notes.load();
+  prefs.load();
+  if (grid) prefs.notebooksGrid = true;
+  await tester.pumpWidget(
+    KapyNotesApp(
+      store: store,
+      notes: notes,
+      rates: RatesRepository(store),
+      prefs: prefs,
+      shortcuts: ShortcutPrefs(store)..load(),
+      tags: TagStore(store, now: () => _now),
+      folders: folders,
+      tasks: tasks,
+    ),
+  );
+  await tester.runAsync(tasks.reconcileNow);
+  await tester.pumpAndSettle();
+  final back = find.byKey(const ValueKey('note-back'));
+  if (back.evaluate().isNotEmpty) await _tap(tester, back);
+}
+
+Future<void> _open(WidgetTester tester) async {
+  await _tap(tester, _menu.first);
+  expect(_panel, findsOneWidget);
+}
+
+Future<void> _openPage(
+  WidgetTester tester,
+  Folder folder, {
+  bool grid = false,
+}) async {
+  await _open(tester);
+  await _tap(
+    tester,
+    grid
+        ? _cover(folder)
+        : find.descendant(of: _row(folder), matching: find.text(folder.name)),
+  );
+  expect(_page(folder), findsOneWidget);
+}
+
+Future<void> _unfold(WidgetTester tester, Folder folder) =>
+    _tap(tester, find.byKey(ValueKey('sidebar-fold-${folder.id}')));
+
+/// A hold on [finder], let go where it was.
+Future<void> _hold(WidgetTester tester, Finder finder) async {
+  await tester.longPress(finder);
+  await tester.pumpAndSettle();
+}
+
+/// A hold on [from] that then moves past the lift, the menu up meanwhile.
+Future<TestGesture> _lift(
+  WidgetTester tester,
+  Finder from, {
+  Offset by = const Offset(0, 14),
+}) async {
+  final gesture = await tester.startGesture(tester.getCenter(from));
+  await tester.pump(kLongPressTimeout + const Duration(milliseconds: 50));
+  await tester.pump(const Duration(milliseconds: 300));
+  await gesture.moveBy(by);
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 300));
+  return gesture;
+}
+
+/// A hold on [from] that carries it to [to] and lets go there.
+Future<void> _carry(
+  WidgetTester tester,
+  Finder from,
+  Offset Function() to,
+) async {
+  final gesture = await _lift(tester, from);
+  await gesture.moveTo(to());
+  await tester.pump();
+  await gesture.up();
+  await tester.pumpAndSettle();
+}
+
+/// When the stored notebook called [name] got that name, for sync.
+num? _nameStamp(String name) {
+  num? find(Object? node) {
+    if (node is Map) {
+      if (node['name'] case {'v': final v, 'at': final num at} when v == name) {
+        return at;
+      }
+      for (final value in node.values) {
+        if (find(value) case final at?) return at;
+      }
+    } else if (node is List) {
+      for (final value in node) {
+        if (find(value) case final at?) return at;
+      }
+    }
+    return null;
+  }
+
+  return find(store.data['folders.v1']);
+}
+
+/// The actions on [folder]'s menu, in order.
+List<String> _items(Folder folder) => [
+  for (final element in find.byWidgetPredicate((widget) {
+    final key = widget.key;
+    return key is ValueKey<String> &&
+        RegExp(r'^notebook-[a-z]+-').hasMatch(key.value) &&
+        key.value.endsWith('-${folder.id}') &&
+        key.value.split('-').length == 2 + folder.id.split('-').length;
+  }).evaluate())
+    (element.widget.key! as ValueKey<String>).value.split('-')[1],
+];
+
+void main() {
+  setUpAll(loadTestFonts);
+
+  late Folder work;
+  late Folder clients;
+  late Folder trips;
+
+  setUp(() async {
+    AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
+    store = MemoryStore();
+    store.data[Onboarding.storeKey] = Onboarding.welcomeRevision;
+    store.data['notes.v1'] = [
+      _note('groceries', 'Groceries\nOat milk'),
+      _note('brief', 'Acme brief\nScope and dates'),
+      _note('invoice', 'Acme invoice\nNet 30'),
+      _note('lisbon', 'Lisbon\nFlights'),
+      _note('loose', 'Loose ends\nCall the bank'),
+    ];
+    notes = NotesStore(store, now: () => _now);
+    prefs = LayoutPrefs(store);
+    folders = FolderStore(store, now: () => _now);
+    await folders.load();
+    work = folders.create('Work')!;
+    clients = folders.create('Clients', parentId: work.id)!;
+    trips = folders.create('Trips')!;
+    folders.file(['brief'], work.id);
+    folders.file(['invoice'], clients.id);
+    folders.file(['lisbon'], trips.id);
+    tasks = TaskLibrary(
+      notes: notes,
+      store: store,
+      storage: MemoryDocStorage(),
+      now: () => _now,
+    );
+  });
+
+  tearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+
+  group('the menu', () {
+    testWidgets('a hold in the sidebar offers Open first, then the rest, with '
+        'Delete… last', (tester) async {
+      await _pump(tester);
+      await _open(tester);
+      await _hold(tester, _row(trips));
+      expect(_items(trips), [
+        'open',
+        'inside',
+        'rename',
+        'cover',
+        'move',
+        'pin',
+        'add',
+        'delete',
+      ]);
+      expect(find.text('Pin'), findsOneWidget);
+      for (final item in ['open', 'rename', 'delete']) {
+        expect(tester.getSize(_item(item, trips)).height, 44);
+      }
+      await _tap(tester, _item('open', trips));
+      expect(_page(trips), findsOneWidget);
+      expect(_panel, findsNothing);
+    });
+
+    testWidgets("··· on a notebook's page offers the same without Open, and "
+        'Unpin once it is pinned', (tester) async {
+      folders.setPinned(trips.id, pinned: true);
+      await _pump(tester);
+      await _openPage(tester, trips);
+      expect(tester.getSize(_more).width, greaterThanOrEqualTo(44));
+      expect(tester.getSize(_more).height, greaterThanOrEqualTo(44));
+      await _tap(tester, _more);
+      expect(_items(trips), [
+        'inside',
+        'rename',
+        'cover',
+        'move',
+        'pin',
+        'add',
+        'delete',
+      ]);
+      expect(find.text('Unpin'), findsOneWidget);
+    });
+
+    testWidgets('a hold on a cover in the grid offers it too', (tester) async {
+      await _pump(tester, grid: true);
+      await _open(tester);
+      await _hold(tester, _cover(work));
+      expect(_item('open', work), findsOneWidget);
+    });
+
+    testWidgets("Home's Notes has no ···", (tester) async {
+      await _pump(tester);
+      expect(_more, findsNothing);
+    });
+  });
+
+  group('Rename', () {
+    testWidgets('from a hold in the list it is renamed in place, and Return '
+        'saves it, stamped for sync', (tester) async {
+      await _pump(tester);
+      await _open(tester);
+      await _hold(tester, _row(trips));
+      await _tap(tester, _item('rename', trips));
+      expect(_panel, findsOneWidget);
+      expect(
+        find.descendant(of: _row(trips), matching: _sidebarField),
+        findsOneWidget,
+      );
+      final stamped = _nameStamp('Trips')!;
+      await tester.enterText(_sidebarField, 'Holidays');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(folders.tree.byId(trips.id)!.name, 'Holidays');
+      expect(_nameStamp('Holidays'), greaterThan(stamped));
+      expect(
+        find.descendant(of: _row(trips), matching: find.text('Holidays')),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('a tap elsewhere saves it, and a cleared name keeps the old '
+        'one', (tester) async {
+      await _pump(tester);
+      await _open(tester);
+      await _hold(tester, _row(trips));
+      await _tap(tester, _item('rename', trips));
+      await tester.enterText(_sidebarField, 'Away');
+      await tester.tapAt(
+        tester.getRect(_panel).bottomCenter - const Offset(0, 120),
+      );
+      await tester.pumpAndSettle();
+      expect(folders.tree.byId(trips.id)!.name, 'Away');
+
+      await _hold(tester, _row(trips));
+      await _tap(tester, _item('rename', trips));
+      await tester.enterText(_sidebarField, '');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(folders.tree.byId(trips.id)!.name, 'Away');
+    });
+
+    testWidgets('a name already used beside it says so and keeps the old one', (
+      tester,
+    ) async {
+      await _pump(tester);
+      await _open(tester);
+      await _hold(tester, _row(trips));
+      await _tap(tester, _item('rename', trips));
+      await tester.enterText(_sidebarField, 'work');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pump();
+      expect(find.text('There’s already a work here'), findsOneWidget);
+      await tester.pumpAndSettle();
+      expect(folders.tree.byId(trips.id)!.name, 'Trips');
+      // With the sidebar open, the toast sits on it, just above its foot.
+      final toast = tester.getRect(find.byKey(const ValueKey('toast-surface')));
+      final panel = tester.getRect(_panel);
+      final foot = tester.getRect(
+        find.byKey(const ValueKey('sidebar-new-notebook')),
+      );
+      expect(toast.left, greaterThanOrEqualTo(panel.left));
+      expect(toast.right, lessThanOrEqualTo(panel.right));
+      expect(toast.bottom, lessThanOrEqualTo(foot.top));
+      expect(toast.bottom, greaterThan(foot.top - 40));
+    });
+
+    testWidgets("from the page's ··· it is renamed in the page's title", (
+      tester,
+    ) async {
+      await _pump(tester);
+      await _openPage(tester, trips);
+      await _tap(tester, _more);
+      await _tap(tester, _item('rename', trips));
+      expect(_panel, findsNothing);
+      expect(_pageField, findsOneWidget);
+      await tester.enterText(_pageField, 'Holidays');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(folders.tree.byId(trips.id)!.name, 'Holidays');
+      expect(_pageField, findsNothing);
+      expect(find.text('Holidays'), findsWidgets);
+    });
+
+    testWidgets('a notebook inside another, held on its card in the grid '
+        "layout, is renamed on its own page", (tester) async {
+      await _pump(tester, grid: true);
+      await _openPage(tester, work, grid: true);
+      await _hold(tester, find.byKey(ValueKey('page-notebook-${clients.id}')));
+      await _tap(tester, _item('rename', clients));
+      expect(_page(clients), findsOneWidget);
+      await tester.enterText(_pageField, 'Customers');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(folders.tree.byId(clients.id)!.name, 'Customers');
+    });
+  });
+
+  group('New notebook inside', () {
+    testWidgets('from a hold in the list it is named in place under it, '
+        'unfolded, and Return saves it inside', (tester) async {
+      await _pump(tester);
+      await _open(tester);
+      await _hold(tester, _row(trips));
+      await _tap(tester, _item('inside', trips));
+      final naming = find.byKey(const ValueKey('sidebar-naming'));
+      expect(naming, findsOneWidget);
+      expect(
+        tester.getRect(naming).top,
+        greaterThanOrEqualTo(tester.getRect(_row(trips)).bottom - 1),
+      );
+      await tester.enterText(_sidebarField, 'Lisbon');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      final lisbon = folders.tree.childrenOf(trips.id).single;
+      expect(lisbon.name, 'Lisbon');
+      expect(lisbon.look, isNotNull);
+      expect(prefs.openFolders, contains(trips.id));
+      expect(_row(lisbon), findsOneWidget);
+      expect(
+        tester.getTopLeft(find.text('Lisbon').last).dx,
+        greaterThan(tester.getTopLeft(find.text('Trips').last).dx),
+      );
+    });
+
+    testWidgets('an empty name makes nothing', (tester) async {
+      await _pump(tester);
+      await _open(tester);
+      await _hold(tester, _row(trips));
+      await _tap(tester, _item('inside', trips));
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(folders.tree.childrenOf(trips.id), isEmpty);
+    });
+
+    testWidgets("from the page's ··· it is named among the page's own "
+        'notebooks', (tester) async {
+      await _pump(tester);
+      await _openPage(tester, work);
+      await _tap(tester, _more);
+      await _tap(tester, _item('inside', work));
+      expect(find.byKey(const ValueKey('page-naming')), findsOneWidget);
+      await tester.enterText(_pageField, 'Acme');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      final acme = folders.tree
+          .childrenOf(work.id)
+          .singleWhere((f) => f.name == 'Acme');
+      expect(acme.look, isNotNull);
+      expect(find.byKey(ValueKey('page-notebook-${acme.id}')), findsOneWidget);
+      expect(find.byKey(const ValueKey('page-naming')), findsNothing);
+    });
+
+    testWidgets('one already there says so and makes nothing', (tester) async {
+      await _pump(tester);
+      await _openPage(tester, work);
+      await _tap(tester, _more);
+      await _tap(tester, _item('inside', work));
+      await tester.enterText(_pageField, 'clients');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pump();
+      expect(find.text('There’s already a clients here'), findsOneWidget);
+      await tester.pumpAndSettle();
+      expect(folders.tree.childrenOf(work.id), hasLength(1));
+    });
+  });
+
+  group("a notebook's page", () {
+    testWidgets('shows the notebooks inside it as cards over its notes, each '
+        'opening its own page', (tester) async {
+      await _pump(tester);
+      await _openPage(tester, work);
+      final card = find.byKey(ValueKey('page-notebook-${clients.id}'));
+      expect(card, findsOneWidget);
+      expect(
+        find.descendant(of: card, matching: find.text('1 note')),
+        findsOneWidget,
+      );
+      expect(
+        tester.getRect(card).bottom,
+        lessThan(tester.getRect(find.text('Acme brief').first).top),
+      );
+      await _tap(tester, card);
+      expect(_page(clients), findsOneWidget);
+    });
+
+    testWidgets('one with none inside shows no cards', (tester) async {
+      await _pump(tester);
+      await _openPage(tester, trips);
+      expect(find.byKey(const ValueKey('phone-notebook-cards')), findsNothing);
+    });
+  });
+
+  group('Change cover', () {
+    testWidgets('its colour, pattern and Kapy drawing each set the look, and '
+        'Done closes it; there is no photo row yet', (tester) async {
+      await _pump(tester);
+      await _open(tester);
+      await _hold(tester, _row(trips));
+      await _tap(tester, _item('cover', trips));
+      final sheet = find.byKey(const ValueKey('notebook-cover-sheet'));
+      expect(sheet, findsOneWidget);
+      expect(notebookColours, hasLength(10));
+      for (final colour in notebookColours.keys) {
+        expect(find.byKey(ValueKey('cover-colour-$colour')), findsOneWidget);
+      }
+      expect(notebookPatterns, hasLength(4));
+      expect(notebookKapys, hasLength(3));
+      for (final picture in ['plain', ...notebookPatterns, ...notebookKapys]) {
+        expect(find.byKey(ValueKey('cover-picture-$picture')), findsOneWidget);
+      }
+      expect(find.textContaining('photo'), findsNothing);
+      // Each row of choices fits across the sheet.
+      for (final row in [
+        notebookColours.keys.map((colour) => 'cover-colour-$colour'),
+        ['plain', ...notebookPatterns].map((p) => 'cover-picture-$p'),
+        notebookKapys.map((kapy) => 'cover-picture-$kapy'),
+      ]) {
+        final tops = {
+          for (final key in row)
+            tester.getRect(find.byKey(ValueKey(key))).top.round(),
+        };
+        expect(tops.length, lessThanOrEqualTo(2), reason: '$row');
+        for (final key in row) {
+          final rect = tester.getRect(find.byKey(ValueKey(key)));
+          expect(rect.width, greaterThanOrEqualTo(44));
+          expect(rect.width, lessThan(100));
+          expect(rect.bottom, lessThanOrEqualTo(852));
+        }
+      }
+
+      NotebookLook look() => folders.tree.byId(trips.id)!.look!;
+      await _tap(tester, find.byKey(const ValueKey('cover-colour-moss')));
+      expect(look().colour, 'moss');
+      await _tap(tester, find.byKey(const ValueKey('cover-picture-waves')));
+      expect(
+        (look().colour, look().pattern, look().kapy),
+        ('moss', 'waves', null),
+      );
+      await _tap(tester, find.byKey(const ValueKey('cover-picture-sleeping')));
+      expect(
+        (look().colour, look().pattern, look().kapy),
+        ('moss', null, 'sleeping'),
+      );
+      await _tap(tester, find.byKey(const ValueKey('cover-picture-plain')));
+      expect((look().pattern, look().kapy), (null, null));
+
+      await _tap(tester, find.byKey(const ValueKey('notebook-cover-done')));
+      expect(sheet, findsNothing);
+    });
+  });
+
+  group('Move to…', () {
+    testWidgets('lists Notebooks first, then every notebook but itself and '
+        'those inside it, the one it is in ticked', (tester) async {
+      final semantics = tester.ensureSemantics();
+      await _pump(tester);
+      await _open(tester);
+      await _hold(tester, _row(work));
+      await _tap(tester, _item('move', work));
+      expect(find.text('Move Work to'), findsOneWidget);
+      final top = find.byKey(const ValueKey('notebook-move-top'));
+      expect(top, findsOneWidget);
+      expect(_moveRow(work), findsNothing);
+      expect(_moveRow(clients), findsNothing);
+      expect(_moveRow(trips), findsOneWidget);
+      expect(
+        tester.getRect(top).bottom,
+        lessThanOrEqualTo(tester.getRect(_moveRow(trips)).top),
+      );
+      expect(find.byKey(const ValueKey('notebook-move-find')), findsNothing);
+      expect(tester.getSemantics(top), isSemantics(isSelected: true));
+      semantics.dispose();
+    });
+
+    testWidgets('a pick moves it there and says so; Notebooks takes it back '
+        'to the top', (tester) async {
+      await _pump(tester);
+      await _open(tester);
+      await _unfold(tester, work);
+      await _hold(tester, _row(clients));
+      await _tap(tester, _item('move', clients));
+      await tester.tap(_moveRow(trips));
+      await tester.pump();
+      expect(find.text('Moved to Trips'), findsOneWidget);
+      await tester.pumpAndSettle();
+      expect(folders.tree.byId(clients.id)!.parentId, trips.id);
+
+      await _hold(tester, _row(trips));
+      await _tap(tester, _item('move', trips));
+      expect(_moveRow(clients), findsNothing, reason: 'it is inside Trips');
+      await _tap(tester, find.byKey(const ValueKey('notebook-move-cancel')));
+
+      await _hold(tester, _row(clients));
+      await _tap(tester, _item('move', clients));
+      await tester.tap(find.byKey(const ValueKey('notebook-move-top')));
+      await tester.pump();
+      expect(find.text('Moved to Notebooks'), findsOneWidget);
+      await tester.pumpAndSettle();
+      expect(folders.tree.byId(clients.id)!.parentId, isNull);
+    });
+
+    testWidgets('past ten notebooks it has Find a notebook, which narrows at '
+        'any depth and says where each is', (tester) async {
+      for (var i = 1; i <= 9; i++) {
+        folders.create('Shelf $i');
+      }
+      await _pump(tester);
+      await _open(tester);
+      await _hold(tester, _row(trips));
+      await _tap(tester, _item('move', trips));
+      final findField = find.byKey(const ValueKey('notebook-move-find'));
+      expect(findField, findsOneWidget);
+      await tester.enterText(findField, 'cli');
+      await tester.pumpAndSettle();
+      expect(_moveRow(clients), findsOneWidget);
+      expect(_moveRow(work), findsNothing);
+      expect(find.text('In Work'), findsOneWidget);
+      await tester.enterText(findField, 'zzz');
+      await tester.pumpAndSettle();
+      expect(find.text('No notebook is called “zzz”'), findsOneWidget);
+    });
+  });
+
+  group('Pin', () {
+    testWidgets('pins it to Notes, whose Pinned shows it first, and Unpin '
+        'takes it off', (tester) async {
+      await _pump(tester);
+      await _open(tester);
+      await _hold(tester, _row(trips));
+      await tester.tap(_item('pin', trips));
+      await tester.pump();
+      expect(find.text('Pinned to Notes'), findsOneWidget);
+      await tester.pumpAndSettle();
+      expect(folders.tree.byId(trips.id)!.pinned, isTrue);
+      await tester.tapAt(const Offset(385, 400));
+      await tester.pumpAndSettle();
+      expect(_panel, findsNothing);
+      final card = find.byKey(ValueKey('pinned-notebook-${trips.id}'));
+      expect(card, findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('sidebar-pinned-heading')),
+        findsOneWidget,
+      );
+      await _tap(tester, card);
+      expect(_page(trips), findsOneWidget);
+
+      await _tap(tester, _more);
+      await tester.tap(_item('pin', trips));
+      await tester.pump();
+      expect(find.text('Unpinned'), findsOneWidget);
+      await tester.pumpAndSettle();
+      expect(folders.tree.byId(trips.id)!.pinned, isFalse);
+    });
+
+    testWidgets('a pin past the ones Pinned shows says where it went, and '
+        'notebooks still lead', (tester) async {
+      store.data['notes.v1'] = [
+        for (var i = 1; i <= 5; i++) _note('pin$i', 'Pin $i\nBody'),
+      ];
+      await notes.load();
+      notes.pinAll([for (var i = 1; i <= 5; i++) 'pin$i'], pinned: true);
+      await _pump(tester);
+      expect(notes.pinnedNoteIds, hasLength(5));
+      await _open(tester);
+      await _hold(tester, _row(trips));
+      await tester.tap(_item('pin', trips));
+      await tester.pump();
+      expect(
+        find.text('Pinned. Notes shows your first five pins.'),
+        findsOneWidget,
+      );
+      await tester.pumpAndSettle();
+      await tester.tapAt(const Offset(385, 400));
+      await tester.pumpAndSettle();
+      final cards = find.byKey(const ValueKey('phone-pinned-cards'));
+      expect(
+        find.descendant(
+          of: cards,
+          matching: find.byKey(ValueKey('pinned-notebook-${trips.id}')),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        tester.widget<PhonePinnedCards>(cards).children.first.key,
+        ValueKey('pinned-notebook-${trips.id}'),
+        reason: 'notebooks first',
+      );
+      expect(
+        tester.widget<PhonePinnedCards>(cards).children,
+        hasLength(phonePinsShown),
+        reason: 'five cards, a note making room for the notebook',
+      );
+    });
+  });
+
+  group('Add notes', () {
+    testWidgets("opens today's picker, and the chosen notes land inside", (
+      tester,
+    ) async {
+      await _pump(tester);
+      await _open(tester);
+      await _hold(tester, _row(trips));
+      await _tap(tester, _item('add', trips));
+      expect(find.byKey(const ValueKey('add-notes')), findsOneWidget);
+      await _tap(tester, find.byKey(const ValueKey('add-note-loose')));
+      await _tap(tester, find.byKey(const ValueKey('add-notes-add')));
+      expect(folders.tree.folderOf('loose'), trips.id);
+    });
+  });
+
+  group('Delete…', () {
+    test('its words count only its own notes and notebooks and say where '
+        'each goes', () async {
+      await notes.load();
+      final all = notes.search('');
+      expect(
+        deleteNotebookWords(folders.tree, all, work),
+        'Its note moves to Notes. Clients stays, with its notes, under '
+        'Notebooks.',
+      );
+      expect(
+        deleteNotebookWords(folders.tree, all, clients),
+        'Its note moves to Work.',
+      );
+      folders.file(['groceries'], clients.id);
+      final lisbon = folders.create('Lisbon', parentId: clients.id)!;
+      expect(
+        deleteNotebookWords(folders.tree, all, clients),
+        'Its 2 notes and 1 notebook move to Work, with the notebook’s notes.',
+      );
+      expect(deleteNotebookWords(folders.tree, all, lisbon), 'It’s empty.');
+      folders.create('Porto', parentId: clients.id);
+      folders.file(['groceries', 'invoice'], null);
+      expect(
+        deleteNotebookWords(folders.tree, all, clients),
+        'Its 2 notebooks move to Work, with their notes.',
+      );
+      expect(
+        deleteNotebookWords(folders.tree, all, trips),
+        'Its note moves to Notes.',
+      );
+    });
+
+    testWidgets('asks first in plain words, then deletes it, and Undo puts '
+        'it back with everything in it', (tester) async {
+      await _pump(tester);
+      await _open(tester);
+      await _hold(tester, _row(work));
+      await _tap(tester, _item('delete', work));
+      expect(find.text('Delete “Work”?'), findsOneWidget);
+      expect(
+        find.text(
+          'Its note moves to Notes. Clients stays, with its notes, under '
+          'Notebooks.',
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(find.byKey(const ValueKey('notebook-delete-confirm')));
+      await tester.pump();
+      expect(find.text('Deleted “Work”'), findsOneWidget);
+      expect(folders.tree.byId(work.id), isNull);
+      expect(folders.tree.byId(clients.id)!.parentId, isNull);
+      expect(folders.tree.folderOf('brief'), isNull);
+      await tester.pump(const Duration(seconds: 3));
+      await tester.tap(find.byKey(const ValueKey('toast-action')));
+      await tester.pumpAndSettle();
+      expect(folders.tree.byId(work.id), isNotNull);
+      expect(folders.tree.byId(clients.id)!.parentId, work.id);
+      expect(folders.tree.folderOf('brief'), work.id);
+    });
+
+    testWidgets('Cancel leaves it', (tester) async {
+      await _pump(tester);
+      await _open(tester);
+      await _hold(tester, _row(trips));
+      await _tap(tester, _item('delete', trips));
+      await _tap(tester, find.text('Cancel'));
+      expect(folders.tree.byId(trips.id), isNotNull);
+    });
+
+    testWidgets('deleting the notebook open takes its page up to the one it '
+        'sat in', (tester) async {
+      await _pump(tester);
+      await _openPage(tester, work);
+      await _tap(tester, find.byKey(ValueKey('page-notebook-${clients.id}')));
+      await _tap(tester, _more);
+      await _tap(tester, _item('delete', clients));
+      expect(find.text('Its note moves to Work.'), findsOneWidget);
+      await _tap(tester, find.byKey(const ValueKey('notebook-delete-confirm')));
+      expect(_page(work), findsOneWidget);
+    });
+  });
+
+  group('dragging a notebook', () {
+    testWidgets('held and moved, its menu goes and it follows the finger; '
+        'let go at the top of a row it takes that place, written to order', (
+      tester,
+    ) async {
+      await _pump(tester);
+      await _open(tester);
+      expect(folders.tree.top.map((f) => f.name), ['Trips', 'Work']);
+      final gesture = await _lift(tester, _row(work), by: const Offset(0, -14));
+      expect(_item('open', work), findsNothing);
+      expect(find.byKey(const ValueKey('sidebar-drag-card')), findsOneWidget);
+      await gesture.moveTo(
+        tester.getRect(_row(trips)).topCenter + const Offset(0, 4),
+      );
+      await tester.pump();
+      expect(find.byKey(const ValueKey('sidebar-drop-line')), findsOneWidget);
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(folders.tree.top.map((f) => f.name), ['Work', 'Trips']);
+      expect(folders.tree.byId(work.id)!.order, 1);
+      expect(folders.tree.byId(trips.id)!.order, 2);
+      expect(find.textContaining('Moved to'), findsNothing);
+      expect(_panel, findsOneWidget);
+    });
+
+    testWidgets('let go across the middle of a row it goes inside, last, '
+        'and says so', (tester) async {
+      await _pump(tester);
+      await _open(tester);
+      final gesture = await _lift(tester, _row(trips));
+      await gesture.moveTo(tester.getCenter(_row(work)));
+      await tester.pump();
+      expect(find.byKey(const ValueKey('sidebar-drop-line')), findsNothing);
+      await gesture.up();
+      await tester.pump();
+      expect(find.text('Moved to Work'), findsOneWidget);
+      await tester.pumpAndSettle();
+      expect(folders.tree.byId(trips.id)!.parentId, work.id);
+      expect(folders.tree.childrenOf(work.id).map((f) => f.name), [
+        'Clients',
+        'Trips',
+      ]);
+      expect(prefs.openFolders, contains(work.id));
+    });
+
+    testWidgets('let go at the foot of a row it goes after it', (tester) async {
+      await _pump(tester);
+      await _open(tester);
+      final gesture = await _lift(tester, _row(trips));
+      await gesture.moveTo(
+        tester.getRect(_row(work)).bottomCenter - const Offset(0, 4),
+      );
+      await tester.pump();
+      final line = find.byKey(const ValueKey('sidebar-drop-line'));
+      expect(line, findsOneWidget);
+      expect(
+        tester.getRect(line).center.dy,
+        moreOrLessEquals(tester.getRect(_row(work)).bottom, epsilon: 2),
+      );
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(folders.tree.top.map((f) => f.name), ['Work', 'Trips']);
+    });
+
+    testWidgets("it can't go into itself or a notebook inside it", (
+      tester,
+    ) async {
+      await _pump(tester);
+      await _open(tester);
+      await _unfold(tester, work);
+      await _carry(tester, _row(work), () => tester.getCenter(_row(clients)));
+      expect(folders.tree.byId(work.id)!.parentId, isNull);
+      expect(folders.tree.byId(clients.id)!.parentId, work.id);
+      await _carry(tester, _row(work), () => tester.getCenter(_row(work)));
+      expect(folders.tree.byId(work.id)!.parentId, isNull);
+      expect(find.textContaining('Moved to'), findsNothing);
+    });
+
+    testWidgets('one inside another, let go beside a top one, comes out to '
+        'the top and says so', (tester) async {
+      await _pump(tester);
+      await _open(tester);
+      await _unfold(tester, work);
+      final gesture = await _lift(tester, _row(clients));
+      await gesture.moveTo(
+        tester.getRect(_row(trips)).bottomCenter - const Offset(0, 4),
+      );
+      await tester.pump();
+      await gesture.up();
+      await tester.pump();
+      expect(find.text('Moved to Notebooks'), findsOneWidget);
+      await tester.pumpAndSettle();
+      expect(folders.tree.byId(clients.id)!.parentId, isNull);
+      expect(folders.tree.top.map((f) => f.name), ['Trips', 'Clients', 'Work']);
+    });
+
+    testWidgets('in the grid, a cover let go at the left of another goes '
+        'before it', (tester) async {
+      await _pump(tester, grid: true);
+      await _open(tester);
+      await _carry(
+        tester,
+        _cover(work),
+        () => tester.getRect(_cover(trips)).centerLeft + const Offset(6, 0),
+      );
+      expect(folders.tree.top.map((f) => f.name), ['Work', 'Trips']);
+    });
+  });
+
+  group('carrying a note', () {
+    testWidgets('a note held and moved onto ☰ springs the sidebar open, and '
+        'let go on a notebook it goes in, the sidebar closing behind it', (
+      tester,
+    ) async {
+      await _pump(tester);
+      final gesture = await _lift(
+        tester,
+        find.text('Groceries').first,
+        by: const Offset(14, 0),
+      );
+      expect(find.byKey(const ValueKey('note-lift-card')), findsOneWidget);
+      expect(find.text('Oat milk'), findsWidgets);
+      await gesture.moveTo(tester.getCenter(_menu.first));
+      await tester.pump();
+      expect(
+        find.byKey(const ValueKey('sidebar-menu-springing')),
+        findsOneWidget,
+      );
+      expect(_panel, findsNothing);
+      await tester.pump(SidebarMenuButton.spring);
+      await tester.pumpAndSettle();
+      expect(_panel, findsOneWidget);
+      await gesture.moveTo(tester.getCenter(_row(trips)));
+      await tester.pump();
+      await gesture.up();
+      await tester.pump();
+      // Filed as today's Move to files it, with its words and its Undo.
+      expect(find.text('Moved to “Trips”'), findsOneWidget);
+      expect(folders.tree.folderOf('groceries'), trips.id);
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pumpAndSettle();
+      expect(_panel, findsNothing);
+      expect(find.byKey(const ValueKey('note-lift-card')), findsNothing);
+    });
+
+    testWidgets('moved off ☰ before the spring, nothing opens; let go '
+        'nowhere, it stays where it was', (tester) async {
+      await _pump(tester);
+      final gesture = await _lift(
+        tester,
+        find.text('Groceries').first,
+        by: const Offset(14, 0),
+      );
+      await gesture.moveTo(tester.getCenter(_menu.first));
+      await tester.pump(const Duration(milliseconds: 200));
+      await gesture.moveTo(const Offset(200, 500));
+      await tester.pump(SidebarMenuButton.spring);
+      expect(_panel, findsNothing);
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(folders.tree.folderOf('groceries'), isNull);
+      expect(find.byKey(const ValueKey('note-lift-card')), findsNothing);
+    });
+
+    testWidgets('a lifted note the system takes the finger from goes back '
+        'where it was, with no menu', (tester) async {
+      await _pump(tester);
+      final gesture = await _lift(
+        tester,
+        find.text('Groceries').first,
+        by: const Offset(14, 0),
+      );
+      expect(find.byKey(const ValueKey('note-lift-card')), findsOneWidget);
+      await gesture.cancel();
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('note-lift-card')), findsNothing);
+      expect(NoteLift.carrying.value, isNull);
+      expect(folders.tree.folderOf('groceries'), isNull);
+      expect(find.text('Open'), findsNothing);
+    });
+
+    testWidgets('one let go on the notebook it is in says so', (tester) async {
+      await _pump(tester);
+      await _openPage(tester, trips);
+      final gesture = await _lift(
+        tester,
+        find.text('Lisbon').first,
+        by: const Offset(14, 0),
+      );
+      await gesture.moveTo(tester.getCenter(_menu.first));
+      await tester.pump(SidebarMenuButton.spring);
+      await tester.pumpAndSettle();
+      await gesture.moveTo(tester.getCenter(_row(trips)));
+      await tester.pump();
+      await gesture.up();
+      await tester.pump();
+      expect(find.text('Already in Trips'), findsOneWidget);
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pumpAndSettle();
+      expect(_panel, findsNothing);
+      expect(folders.tree.folderOf('lisbon'), trips.id);
+    });
+  });
+}

@@ -258,17 +258,27 @@ class KapyIcons {
     0xE025,
     HugeIcons.strokeRoundedFlag02,
   );
+
+  /// A notebook, wherever one is shown, made or moved to: its row, New
+  /// notebook and Move to notebook… all draw the same notebook.
   static const folderOutlined = KapyIconData(
     0xE0E7,
+    HugeIcons.strokeRoundedNotebook01,
+  );
+
+  /// A folder of files on the computer's disk, such as the one an import
+  /// from another app asks for. Not a notebook.
+  static const diskFolderOutlined = KapyIconData(
+    0xE10C,
     HugeIcons.strokeRoundedFolder01,
   );
   static const folderAddOutlined = KapyIconData(
     0xE0E8,
-    HugeIcons.strokeRoundedFolderAdd,
+    HugeIcons.strokeRoundedNotebook01,
   );
   static const folderMoveOutlined = KapyIconData(
     0xE0E9,
-    HugeIcons.strokeRoundedFolderMoveTo,
+    HugeIcons.strokeRoundedNotebook01,
   );
   static const flashAutoRounded = KapyIconData(
     0xE026,
@@ -354,6 +364,12 @@ class KapyIcons {
     0xE03A,
     HugeIcons.strokeRoundedMail01,
   );
+
+  /// ☰, which opens a phone's sidebar of notebooks.
+  static const menuRounded = KapyIconData(
+    0xE10C,
+    HugeIcons.strokeRoundedMenu01,
+  );
   static const menuOpenRounded = KapyIconData(
     0xE03B,
     HugeIcons.strokeRoundedSidebarLeft,
@@ -433,6 +449,10 @@ class KapyIcons {
   );
   static const playRounded = KapyIconData(0xE04A, HugeIcons.strokeRoundedPlay);
   static const pinOutlined = KapyIconData(0xE04C, HugeIcons.strokeRoundedPin);
+  static const pinOffOutlined = KapyIconData(
+    0xE10D,
+    HugeIcons.strokeRoundedPinOff,
+  );
   static const radioCheckedRounded = KapyIconData(
     0xE04E,
     HugeIcons.strokeRoundedRadioButton,

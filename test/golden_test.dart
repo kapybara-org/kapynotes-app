@@ -188,6 +188,9 @@ Future<void> pumpForGolden(
   /// Settings has its account, its sharing and every one of its categories.
   bool signedIn = false,
 
+  /// How many of those invitations wait: Priya's, then Arjun's.
+  int invitations = 2,
+
   /// What a phone's store says, for About & updates. Left out, a phone's
   /// store says nothing.
   StoreUpdates? storeUpdates,
@@ -514,7 +517,7 @@ Future<void> pumpForGolden(
   // Publish the cached rates without going near the network.
   rates.loadCache();
   final account = signedIn
-      ? await _signIn(tester, store, notes)
+      ? await _signIn(tester, store, notes, invitations: invitations)
       : accountFor?.call(store, notes);
 
   await tester.pumpWidget(
@@ -607,7 +610,8 @@ Future<NoteDayStore> boardDays() async {
 }
 
 /// Sam, signed in on Pro against a server of the test's own, with Priya and
-/// Arjun each waiting on an answer to an invitation.
+/// Arjun each waiting on an answer to an invitation, or only the first
+/// [invitations] of them.
 ///
 /// The account loads its own tags and tasks, on the real clock its sign-in
 /// needs: the image's own were loaded on the test's, and a load awaited
@@ -615,11 +619,15 @@ Future<NoteDayStore> boardDays() async {
 Future<Account> _signIn(
   WidgetTester tester,
   MemoryStore store,
-  NotesStore notes,
-) async {
+  NotesStore notes, {
+  int invitations = 2,
+}) async {
   final server = FakeServer();
   final sam = server.user('user-1')..name = 'Sam';
-  for (final (index, name) in const ['Priya', 'Arjun'].indexed) {
+  for (final (index, name) in const [
+    'Priya',
+    'Arjun',
+  ].take(invitations).indexed) {
     final owner = server.user('user-${index + 2}')..name = name;
     server.spaces['space-$name'] =
         FakeSpace(
@@ -1702,9 +1710,9 @@ void main() {
         await tester.tap(back);
         await tester.pumpAndSettle();
       }
-      await tester.tap(find.byKey(const ValueKey('home-title-folders')));
+      await tester.tap(find.byKey(const ValueKey('sidebar-menu')));
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('folders-drawings-tile')));
+      await tester.tap(find.byKey(const ValueKey('sidebar-place-drawings')));
       await tester.pumpAndSettle();
       await expectLater(
         find.byType(KapyNotesApp),
@@ -2934,6 +2942,7 @@ void main() {
         bool firstRun = false,
         NoteDayStore? days,
         bool signedIn = false,
+        int invitations = 2,
         bool withImageStore = false,
         bool withDays = false,
         StoreUpdates? storeUpdates,
@@ -2959,6 +2968,7 @@ void main() {
           withYesterday: !firstRun,
           days: days,
           signedIn: signedIn,
+          invitations: invitations,
           withImageStore: withImageStore,
           withDays: withDays,
           storeUpdates: storeUpdates,
@@ -3415,31 +3425,71 @@ void main() {
       testWidgets('phone drawings, $name', (tester) async {
         await pumpPhone(tester);
         await tapAndSettle(tester, 'note-back');
-        await tapAndSettle(tester, 'home-title-folders');
-        await tapAndSettle(tester, 'folders-drawings-tile');
+        await tapAndSettle(tester, 'sidebar-menu');
+        await tapAndSettle(tester, 'sidebar-place-drawings');
         await matches('drawings');
       });
 
-      // KAP-753: the tree card as 1ZG9-0 draws it, a folder open on a folder
-      // inside it and three notes, each row a finger's height.
-      testWidgets('phone folders, a folder open, $name', (tester) async {
-        await pumpPhone(tester);
-        final testing = goldenFolders.create('testing')!;
-        goldenFolders.create('Trips', parentId: testing.id);
+      // KAP-1004: the Notebooks sidebar over Notes, its notebooks as a list
+      // and as covers, and at the largest text across the whole phone.
+      /// The sidebar boards' notebooks: Trips, open, with Lisbon's two notes
+      /// in it, then Work and Reading.
+      void seedNotebooks() {
+        final trips = goldenFolders.create('Trips')!;
+        goldenFolders.setLook(trips.id, const NotebookLook('sea'));
+        final lisbon = goldenFolders.create('Lisbon', parentId: trips.id)!;
         goldenFolders.create('Work');
+        final reading = goldenFolders.create('Reading')!;
+        goldenFolders.setLook(
+          reading.id,
+          const NotebookLook('wheat', pattern: 'stripes'),
+        );
+        goldenPrefs.setFolderOpen(trips.id, true);
         goldenFolders.file([
           for (final body in [
-            'Launch checklist\nPress kit',
-            'Standup notes\nBlocked on review',
             'Lisbon trip planning in October, flights and stays\nTAP',
+            'Sintra day\nTrain at nine',
           ])
             goldenNotes.create(body: body).id,
-        ], testing.id);
-        await tapAndSettle(tester, 'note-back');
-        await tapAndSettle(tester, 'home-title-folders');
-        await tapAndSettle(tester, 'folder-chevron-${testing.id}');
-        await matches('folders_open');
-      });
+        ], lisbon.id);
+      }
+
+      for (final view in ['list', 'grid', 'largest_text']) {
+        testWidgets('phone notebooks sidebar, $view, $name', (tester) async {
+          if (view == 'largest_text') {
+            tester.platformDispatcher.textScaleFactorTestValue = 2;
+            addTearDown(
+              tester.platformDispatcher.clearTextScaleFactorTestValue,
+            );
+          }
+          await pumpPhone(tester);
+          goldenPrefs.notebooksGrid = view == 'grid';
+          seedNotebooks();
+          await tapAndSettle(tester, 'note-back');
+          await tapAndSettle(tester, 'sidebar-menu');
+          await matches('notebooks_sidebar_$view');
+        });
+      }
+
+      // KAP-1004: signed in, with one invitation waiting, so the sidebar
+      // has Shared and its dot.
+      if (phone == 'iphone') {
+        testWidgets('phone notebooks sidebar, shared, $name', (tester) async {
+          await pumpPhone(tester, signedIn: true, invitations: 1);
+          seedNotebooks();
+          await tapAndSettle(tester, 'note-back');
+          await tapAndSettle(tester, 'sidebar-menu');
+          expect(
+            find.byKey(const ValueKey('sidebar-place-shared')),
+            findsOneWidget,
+          );
+          expect(
+            find.byKey(const ValueKey('sidebar-shared-dot')),
+            findsOneWidget,
+          );
+          await matches('notebooks_sidebar_shared');
+        });
+      }
 
       // M16: signed in, with the mode chosen rather than followed, as the
       // board has it, and this version's notes not yet looked at.

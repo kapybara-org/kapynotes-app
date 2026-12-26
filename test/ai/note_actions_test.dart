@@ -277,6 +277,18 @@ void main() {
       }
       expect(asksForAppAction('Add milk to my list'), isFalse);
     });
+
+    test('a notebook, what folders are now called, is something the app '
+        'does', () {
+      for (final asked in [
+        'Make a notebook called Travel',
+        'Put Kyoto in my travel notebook',
+        'Make two notebooks for work',
+        'Make a folder called Travel',
+      ]) {
+        expect(asksForAppAction(asked), isTrue, reason: asked);
+      }
+    });
   });
 
   group('noteTextOf', () {

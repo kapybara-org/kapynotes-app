@@ -156,6 +156,7 @@ class LayoutPrefs extends ChangeNotifier {
   static const String _cameraVideoKey = 'cameraVideo.v1';
   static const String _phoneNoteOpenKey = 'phoneNoteOpen.v1';
   static const String _phoneFoldersKey = 'phoneFoldersHeading.v1';
+  static const String _notebooksGridKey = 'notebooksGrid.v1';
   static const String _cameraDeviceKey = 'cameraDevice.v1';
 
   /// The version whose "What's new" notice was closed. A later version shows
@@ -248,6 +249,7 @@ class LayoutPrefs extends ChangeNotifier {
   bool _cameraVideo = false;
   bool _phoneNoteOpen = true;
   bool _phoneFoldersHeading = false;
+  bool _notebooksGrid = false;
   String? _cameraDevice;
   String? _dismissedWhatsNewVersion;
   bool _alwaysOnTop = false;
@@ -668,6 +670,7 @@ class LayoutPrefs extends ChangeNotifier {
     _cameraVideo = _store.read<bool>(_cameraVideoKey) ?? false;
     _phoneNoteOpen = _store.read<bool>(_phoneNoteOpenKey) ?? true;
     _phoneFoldersHeading = _store.read<bool>(_phoneFoldersKey) ?? false;
+    _notebooksGrid = _store.read<bool>(_notebooksGridKey) ?? false;
     _cameraDevice = _store.read<String>(_cameraDeviceKey);
     final dismissed = _store.read<String>(_whatsNewDismissedKey)?.trim();
     _dismissedWhatsNewVersion = dismissed == null || dismissed.isEmpty
@@ -1169,6 +1172,17 @@ class LayoutPrefs extends ChangeNotifier {
     if (value == _phoneFoldersHeading) return;
     _phoneFoldersHeading = value;
     _store.put(_phoneFoldersKey, value);
+  }
+
+  /// Whether a phone's sidebar shows the notebooks as a grid of covers
+  /// rather than a list, as it was last switched.
+  bool get notebooksGrid => _notebooksGrid;
+
+  set notebooksGrid(bool value) {
+    if (value == _notebooksGrid) return;
+    _notebooksGrid = value;
+    _store.put(_notebooksGridKey, value);
+    notifyListeners();
   }
 
   /// Whether the camera was last left in Video, which it opens in next time.

@@ -493,6 +493,14 @@ class _ToastBodyState extends State<_ToastBody> with TickerProviderStateMixin {
       if (clearance.widget.room) {
         return (clear: 0, room: rect.bottom, left: 0, right: width);
       }
+      if (clearance.widget.over) {
+        return (
+          clear: media.size.height - rect.top + 8,
+          room: null,
+          left: rect.left,
+          right: rect.right,
+        );
+      }
       if (!clearance.widget.beside) {
         final above = media.size.height - rect.top + 16;
         final outer = clearance.context
@@ -906,24 +914,36 @@ class _InRoom extends SingleChildLayoutDelegate {
 /// keeps above a [ToastClearance] inside [child], as the list's Notes and
 /// Folders switch. A menu or a popover over them leaves it where it is.
 ///
+/// [ToastClearance.over] keeps toasts on the panel [child] foots, above
+/// it and no wider, as a phone's notebooks sidebar does while it is open.
+///
 /// It lets go as its route starts to leave, so a toast still showing goes
 /// straight to its next place rather than follow a closing sheet.
 class ToastClearance extends StatefulWidget {
   const ToastClearance({super.key, required Widget this.child})
     : room = false,
-      beside = false;
+      beside = false,
+      over = false;
 
   const ToastClearance.room({super.key})
     : room = true,
       beside = false,
+      over = false,
       child = null;
 
   const ToastClearance.beside({super.key, required Widget this.child})
     : room = false,
-      beside = true;
+      beside = true,
+      over = false;
+
+  const ToastClearance.over({super.key, required Widget this.child})
+    : room = false,
+      beside = false,
+      over = true;
 
   final bool room;
   final bool beside;
+  final bool over;
   final Widget? child;
 
   @override
