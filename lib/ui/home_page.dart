@@ -1472,15 +1472,19 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     return _uncoverPage();
   }
 
-  /// What other apps shared, on a new question in Kapy AI, or with Kapy AI
-  /// switched off, into the note the person picks, with any words written
-  /// for Kapy AI above the files. Builds made without Kapy AI take nothing.
+  /// What other apps shared, on a new question in Kapy AI, or, chosen with
+  /// Add to Notes or with Kapy AI switched off, into the note the person
+  /// picks, with any words written for Kapy AI above the files. Builds made
+  /// without Kapy AI take nothing.
   Future<void> _receiveShared(SharedItems items) async {
     final ai = _kapyAi;
     if (ai == null) return;
     final words = items.words;
-    if (!ai.enabled || (items.files.isEmpty && words == null)) {
-      _uncoverShare();
+    final toNote = !ai.enabled || items.toNote;
+    if (toNote || (items.files.isEmpty && words == null)) {
+      // A share that started the app stays covered until the picker is up
+      // over the page.
+      if (items.files.isEmpty) _uncoverShare();
       // Words with nothing to go with them aren't lost either: they are
       // copied, for the person to paste.
       final copied = items.files.isEmpty && words != null;
@@ -1490,7 +1494,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         ai,
         items,
         over: items.over,
-        question: ai.enabled,
+        question: !toNote,
         copied: copied,
       );
       if (items.files.isNotEmpty) {
@@ -1549,6 +1553,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         source: _kapyNoteSource,
         put: (files, {into}) => _putKapyFiles(files, into: into, words: words),
         onOpen: _openKapySource,
+        onPicking: _uncoverShare,
       );
 
   static String _clipShared(String name) =>
@@ -2344,9 +2349,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     WindowLayout.phone => false,
     WindowLayout.regular => true,
     WindowLayout.desktop =>
-      zoomedSizeOf(
-            WidgetsBinding.instance.platformDispatcher.views.first,
-          ).width >=
+      zoomedSizeOf(WidgetsBinding.instance.platformDispatcher.views.first)
+              .width >=
           kTwoPaneBreakpoint,
   };
 
@@ -6747,9 +6751,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     final pinned = widget.notes.pinnedNoteIds;
     if (pinned.isEmpty) return false;
     final listed = _listsAsNote;
-    return _narrowed(
-      widget.notes.search(''),
-    ).any((note) => pinned.contains(note.id) && listed(note));
+    return _narrowed(widget.notes.search(''))
+        .any((note) => pinned.contains(note.id) && listed(note));
   }
 
   List<Note> get _visibleNotes {

@@ -58,6 +58,7 @@ void _share(
   int unread = 0,
   List<String> tooBig = const [],
   String? words,
+  String? into,
 }) {
   final dir = Directory('${root.path}/$id')..createSync(recursive: true);
   for (final (name, _) in files) {
@@ -73,6 +74,7 @@ void _share(
       'unread': unread,
       'tooBig': tooBig,
       'words': ?words,
+      'into': ?into,
     }),
   );
 }
@@ -730,6 +732,27 @@ void main() {
     expect(ai.calls, isNot(contains('newChat')));
     expect(_attached, ['attachFiles:IMG_1.jpg:1']);
     expect(_panel, findsNothing);
+    expect(find.text('New note'), findsOneWidget);
+
+    final before = notes.notes.length;
+    await tester.tap(find.text('New note'));
+    await _settle(tester);
+    expect(notes.notes.length, before + 1);
+    expect(root.listSync(), isEmpty);
+  });
+
+  testWidgets('Add to Notes in the Share extension puts a share into the '
+      'note picked, with Kapy AI on and closed', (tester) async {
+    ai.calls.clear();
+    ai.attachBatches.add(_photo);
+    notes.create(body: 'Groceries');
+    _share('a', [('IMG_1.jpg', 'image/jpeg')], over: 2, into: 'note');
+    await _pump(tester);
+    await _settle(tester);
+    expect(ai.calls, isNot(contains('newChat')));
+    expect(_attached, ['attachFiles:IMG_1.jpg:1']);
+    expect(_panel, findsNothing);
+    expect(find.textContaining('can be shared at once'), findsOneWidget);
     expect(find.text('New note'), findsOneWidget);
 
     final before = notes.notes.length;

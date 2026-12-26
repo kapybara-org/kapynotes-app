@@ -18,9 +18,10 @@
 // On Android, an app that skips the share sheet and sends Kapy Notes one of
 // its own private files gets nothing copied. A share that starts the app
 // from nothing, and waits through the first run, is checked on the release
-// build by tool/ci/android_release_check.sh. On an iPhone the last share
-// goes through the share sheet itself, from Photos, with the Share extension
-// and what Kapy AI should do typed into it, recorded as share-photo-iphone.
+// build by tool/ci/android_release_check.sh. On an iPhone the last shares
+// go through the share sheet itself, from Photos, to the Share extension,
+// whose Ask Kapy and Add to Notes open Kapy Notes themselves: Ask Kapy is
+// recorded as share-photo-iphone.
 import 'dart:io';
 
 import 'package:file_selector/file_selector.dart' show XFile;
@@ -239,11 +240,11 @@ void main() {
     expect(ai.handed, hasLength(5));
 
     if (Platform.isIOS) {
-      // The share sheet itself, from Photos, with what Kapy AI should do
-      // typed into Kapy Notes' own sheet by touch, then Kapy Notes opened
-      // again, with the keyboard up as it comes back to the front.
+      // The share sheet itself, from Photos, and Ask Kapy in Kapy Notes' own
+      // sheet, which opens Kapy Notes on Kapy AI with the photo and the
+      // keyboard up.
       // ignore: avoid_print
-      print('phone_share: Photos, Share, Kapy Notes, words, Save');
+      print('phone_share: Photos, Share, Kapy Notes, Ask Kapy');
       expect(await deviceAction('record:share-photo-iphone'), isNull);
       // The film is kept whatever the checks find.
       late final List<_Handed> got;
@@ -251,7 +252,7 @@ void main() {
       try {
         expect(
           await deviceAction(
-            'share-sheet:beach.jpg|Describe',
+            'share-sheet:beach.jpg|ask',
             timeout: const Duration(minutes: 4),
           ),
           isNull,
@@ -269,7 +270,6 @@ void main() {
       expect(got, hasLength(1));
       expect(got.single.mime, startsWith('image/'));
       expect(got.single.bytes, greaterThan(1000));
-      expect(find.text('Describe'), findsOneWidget);
       expect(tester.view.viewInsets.bottom, greaterThan(0));
 
       final close = find.byTooltip('Close');
@@ -279,11 +279,40 @@ void main() {
         await tester.pumpAndSettle();
       }
 
-      // With Kapy AI switched off, the sheet asks for no words, and the
-      // photo goes into the note picked.
+      final picker = find.text('New note');
+      Future<void> waitForPicker(String shot) async {
+        final until = DateTime.now().add(const Duration(seconds: 30));
+        while (picker.evaluate().isEmpty && DateTime.now().isBefore(until)) {
+          await tester.pump(const Duration(milliseconds: 200));
+        }
+        expect(picker, findsWidgets);
+        await tester.pumpAndSettle();
+        await screenshot(shot, device: true);
+      }
+
+      // Add to Notes, with Kapy AI on: the photo goes into the note picked,
+      // and Kapy AI isn't handed it.
+      // ignore: avoid_print
+      print('phone_share: Add to Notes');
+      await closeKapyAi();
+      expect(
+        await deviceAction(
+          'share-sheet:market.jpg|note',
+          timeout: const Duration(minutes: 4),
+        ),
+        isNull,
+      );
+      await waitForPicker('share-add-to-notes-picker-iphone');
+      expect(ai.handed, hasLength(6));
+      final notesBefore = notes.notes.length;
+      await tester.tap(picker.hitTestable().first);
+      await tester.pumpAndSettle();
+      expect(notes.notes, hasLength(notesBefore + 1));
+
+      // With Kapy AI switched off, the sheet offers only Add to Notes, and
+      // the photo goes into the note picked.
       // ignore: avoid_print
       print('phone_share: with Kapy AI switched off');
-      await closeKapyAi();
       ai.enabled = false;
       final mark = File(
         '${await ShareInbox.instance.debugRoot()}/${ShareInbox.kapyAiOffMark}',
@@ -294,18 +323,13 @@ void main() {
       expect(mark.existsSync(), isTrue, reason: 'the extension is told');
       expect(
         await deviceAction(
-          'share-sheet:market.jpg||off',
+          'share-sheet:beach.jpg|note|off',
           timeout: const Duration(minutes: 4),
         ),
         isNull,
       );
-      final picker = find.text('New note');
-      final until = DateTime.now().add(const Duration(seconds: 30));
-      while (picker.evaluate().isEmpty && DateTime.now().isBefore(until)) {
-        await tester.pump(const Duration(milliseconds: 200));
-      }
-      expect(picker, findsWidgets);
-      await screenshot('share-kapy-ai-off-picker-iphone', device: true);
+      await waitForPicker('share-kapy-ai-off-picker-iphone');
+      expect(ai.handed, hasLength(6));
       return;
     }
 

@@ -702,10 +702,12 @@ Future<String?> _shareInGroup(String device, List<String> names) async {
 
 /// Shares a photo with Kapy Notes as a person does on simulator [device],
 /// in one go, since Kapy Notes and the test in it are put away meanwhile:
-/// `share-sheet:FILE|WORDS` puts integration_test/share_fixtures/FILE in
+/// `share-sheet:FILE|BUTTON` puts integration_test/share_fixtures/FILE in
 /// Photos, opens it there, presses Share and Kapy Notes in the share sheet,
-/// saves the screen as share-sheet-iphone, types WORDS into Kapy Notes' own
-/// sheet on its on-screen keys, presses Save and opens Kapy Notes again.
+/// saves the screen as share-sheet-iphone, and presses BUTTON in Kapy Notes'
+/// own sheet, `ask` for Ask Kapy or `note` for Add to Notes, which opens
+/// Kapy Notes. Where Kapy Notes doesn't come to the front by itself, that is
+/// the error, and it is opened again for the test in it to hear.
 /// Each press in Photos is by its label, through AXe's [answer]; where one
 /// isn't on the screen the run's log gets what the screen holds. In Kapy
 /// Notes' sheet, which AXe can't see into, each is by place.
@@ -715,11 +717,12 @@ Future<String?> _shareFromPhotos(
   Future<String?> Function(String label) answer,
   Future<String?> Function(int x, int y) touch,
 ) async {
-  // FILE|WORDS, or FILE||off with Kapy AI switched off, whose sheet has no
-  // field and is saved as share-sheet-kapy-ai-off-iphone.
+  // FILE|BUTTON, or FILE|note|off with Kapy AI switched off, whose sheet
+  // has only Add to Notes and is saved as share-sheet-kapy-ai-off-iphone.
   final parts = [...request.split('|'), '', ''];
-  final [name, words, mode, ...] = parts;
+  final [name, button, mode, ...] = parts;
   final off = mode == 'off';
+  if (button != 'ask' && button != 'note') return 'no button "$button"';
   Future<String?> xcrun(List<String> arguments) async {
     final result = await Process.run('xcrun', arguments);
     return result.exitCode == 0
@@ -779,17 +782,44 @@ Future<String?> _shareFromPhotos(
     return 'could not $what';
   }
 
-  final error = await _sendFromPhotos(
-    device,
-    words,
-    answer,
-    touch,
-    step,
-    off: off,
-  );
-  if (error != null) await _shareExtensionLog(device);
-  // Kapy Notes is opened again however it went, for the test in it to hear.
+  final error =
+      await _sendFromPhotos(
+        device,
+        ask: button == 'ask',
+        answer,
+        touch,
+        step,
+        off: off,
+      ) ??
+      await _waitForKapyNotes(device);
+  if (error == null) return null;
+  await _shareExtensionLog(device);
+  // Kapy Notes is opened again, for the test in it to hear what went wrong.
   return await xcrun(['simctl', 'launch', device, _app]) ?? error;
+}
+
+/// Waits up to 15 s for Kapy Notes to be the app in front on simulator
+/// [device], as AXe sees it, saying in the log what is in front meanwhile.
+Future<String?> _waitForKapyNotes(String device) async {
+  var front = '';
+  for (var attempt = 0; attempt < 15; attempt++) {
+    await Future<void>.delayed(const Duration(seconds: 1));
+    final screen = await Process.run('axe', ['describe-ui', '--udid', device]);
+    final Object? tree;
+    try {
+      tree = jsonDecode('${screen.stdout}');
+    } on FormatException {
+      continue;
+    }
+    final apps = [
+      for (final node in tree is List ? tree : [tree])
+        if (node is Map && node['type'] == 'Application') '${node['AXLabel']}',
+    ];
+    front = apps.join(', ');
+    stderr.writeln('In front: $front');
+    if (apps.contains('Kapy Notes')) return null;
+  }
+  return 'Kapy Notes did not open from its sheet (in front: $front)';
 }
 
 /// What the Share extension logged on simulator [device], and any crash of
@@ -830,11 +860,11 @@ Future<void> _shareExtensionLog(String device) async {
 
 Future<String?> _sendFromPhotos(
   String device,
-  String words,
   Future<String?> Function(String label) answer,
   Future<String?> Function(int x, int y) touch,
   Future<String?> Function(String what, Future<String?> Function() press)
   step, {
+  required bool ask,
   bool off = false,
 }) async {
   // AXe never sees into the extension, so its sheet is given a moment to
@@ -870,44 +900,12 @@ Future<String?> _sendFromPhotos(
         device,
         off ? 'share-sheet-kapy-ai-off-iphone' : 'share-sheet-iphone',
       ) ??
-      (words.isEmpty
-          ? null
-          : await byPlace('typing "$words" on its keyboard', () async {
-                  // On the keys on the screen, as a person types: a key sent
-                  // as a hardware keyboard's (axe type) makes the simulator
-                  // take one as plugged in, and show none on the screen
-                  // from then on, in every app.
-                  for (final key in words.toLowerCase().split('')) {
-                    final at = _iPhone17Key(key);
-                    if (at == null) return 'no key for "$key"';
-                    final error = await touch(at.x, at.y);
-                    if (error != null) return error;
-                    // A key pressed while the last one is still going up
-                    // can be lost.
-                    await Future<void>.delayed(
-                      const Duration(milliseconds: 400),
-                    );
-                  }
-                  return null;
-                }) ??
-                await _readScreen(device, 'share-sheet-typed-iphone')) ??
-      // With no field, Save is higher by the field and its gap.
-      await byPlace('pressing Save', () => touch(201, off ? 297 : 409));
-}
-
-/// Where [key] is on the on-screen keyboard of CI's iPhone 17 (402 × 874
-/// pt), in points, for a lowercase letter. There is no space bar: a touch
-/// on it that a busy Mac makes last too long is taken as a hold, which
-/// moves the caret instead of typing a space.
-({int x, int y})? _iPhone17Key(String key) {
-  const rows = ['qwertyuiop', 'asdfghjkl', 'zxcvbnm'];
-  const left = [23.0, 42.5, 82.0];
-  const top = [619, 673, 727];
-  for (final (row, letters) in rows.indexed) {
-    final at = letters.indexOf(key);
-    if (at >= 0) return (x: (left[row] + at * 39.5).round(), y: top[row]);
-  }
-  return null;
+      // Ask Kapy leads, with Add to Notes below it; with Kapy AI switched
+      // off, Add to Notes is alone where Ask Kapy would be.
+      await byPlace(
+        ask ? 'pressing Ask Kapy' : 'pressing Add to Notes',
+        () => touch(201, ask || off ? 245 : 307),
+      );
 }
 
 /// Taps the newest photo AXe finds in Photos' library grid on simulator

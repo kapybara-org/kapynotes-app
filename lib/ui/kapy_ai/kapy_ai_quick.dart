@@ -133,12 +133,11 @@ class KapyFilesPut {
 /// Puts [files] into a note: one the person picks, or with [newNote] a new
 /// one for today. Null when nothing went in, cancelled or refused, having
 /// said why.
-typedef KapyFilesToNote =
-    Future<KapyFilesPut?> Function(
-      BuildContext context,
-      List<KapyAttachment> files, {
-      required bool newNote,
-    });
+typedef KapyFilesToNote = Future<KapyFilesPut?> Function(
+  BuildContext context,
+  List<KapyAttachment> files, {
+  required bool newNote,
+});
 
 /// What went in, with Undo and Open. [onUndone] runs once Undo has taken
 /// the files out again, and [onSettled] once they stay in the note.
@@ -242,6 +241,7 @@ Future<void> kapyUseQuickOption(
 /// picked in the picker, New note first, with Undo and Open. Nothing
 /// happens when the picker closes without a pick. [put] is what Add to a
 /// note does with the pick: into its note, or a new one when it names none.
+/// [onPicking] runs as the picker comes up.
 Future<void> kapyShareToNote(
   BuildContext context, {
   required KapyAi kapyAi,
@@ -253,6 +253,7 @@ Future<void> kapyShareToNote(
   })
   put,
   required ValueChanged<String> onOpen,
+  VoidCallback? onPicking,
 }) async {
   if (files.isEmpty) return;
   final batch = await kapyAi.attachFiles(files, room: files.length);
@@ -271,11 +272,9 @@ Future<void> kapyShareToNote(
     Toast.show(context, refused, icon: KapyIcons.attachFileRounded);
   }
   if (attached.isEmpty) return;
-  final pick = await showKapyNotePicker(
-    context,
-    source: source(),
-    offerNew: true,
-  );
+  final picking = showKapyNotePicker(context, source: source(), offerNew: true);
+  onPicking?.call();
+  final pick = await picking;
   final done = pick == null || !context.mounted
       ? null
       : await put(attached, into: pick.noteId);
