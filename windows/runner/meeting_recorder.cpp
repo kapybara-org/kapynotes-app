@@ -1,5 +1,6 @@
 #include "meeting_recorder.h"
 
+#include <appmodel.h>
 #include <audioclient.h>
 #include <audioclientactivationparams.h>
 #include <mfapi.h>
@@ -152,7 +153,8 @@ class AacTrackWriter {
     const UINT32 rate = MeetingRecorder::kSampleRate;
     ComPtr<IMFMediaType> pcm;
     ComPtr<IMFMediaType> aac;
-    if (FAILED(::MFCreateMediaType(&pcm)) || FAILED(::MFCreateMediaType(&aac))) {
+    if (FAILED(::MFCreateMediaType(&pcm)) ||
+        FAILED(::MFCreateMediaType(&aac))) {
       return false;
     }
     pcm->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Audio);
@@ -305,9 +307,8 @@ class ActivationDone
   ComPtr<IAudioClient> client;
 };
 
-using Take =
-    std::function<void(const int16_t* samples, size_t count, uint64_t at,
-                       bool silent)>;
+using Take = std::function<void(const int16_t* samples, size_t count,
+                                uint64_t at, bool silent)>;
 
 // One capture through WASAPI, event-driven, in shared mode, converted by
 // Windows to 48 kHz 16-bit PCM and here to mono.
@@ -372,10 +373,10 @@ class Capture {
       return nullptr;
     }
     std::unique_ptr<Capture> capture(new Capture());
-    if (FAILED(capture->Begin(done->client.Get(),
-                              AUDCLNT_STREAMFLAGS_LOOPBACK |
-                                  AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM,
-                              2))) {
+    if (FAILED(capture->Begin(
+            done->client.Get(),
+            AUDCLNT_STREAMFLAGS_LOOPBACK | AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM,
+            2))) {
       return nullptr;
     }
     return capture;
@@ -405,8 +406,8 @@ class Capture {
           capture_->GetBuffer(&data, &frames, &flags, &position, &qpc);
       if (hr == AUDCLNT_S_BUFFER_EMPTY) return true;
       if (FAILED(hr)) return false;
-      const uint64_t length =
-          static_cast<uint64_t>(frames) * kHundredNs / MeetingRecorder::kSampleRate;
+      const uint64_t length = static_cast<uint64_t>(frames) * kHundredNs /
+                              MeetingRecorder::kSampleRate;
       const uint64_t at = qpc != 0 ? qpc : Now100ns() - length;
       const bool silent = (flags & AUDCLNT_BUFFERFLAGS_SILENT) != 0;
       mono_.assign(frames, 0);
@@ -439,9 +440,9 @@ class Capture {
     format.wBitsPerSample = 16;
     format.nBlockAlign = static_cast<WORD>(2 * channels);
     format.nAvgBytesPerSec = format.nSamplesPerSec * format.nBlockAlign;
-    HRESULT hr = client->Initialize(
-        AUDCLNT_SHAREMODE_SHARED, flags | AUDCLNT_STREAMFLAGS_EVENTCALLBACK,
-        kCaptureBuffer, 0, &format, nullptr);
+    HRESULT hr = client->Initialize(AUDCLNT_SHAREMODE_SHARED,
+                                    flags | AUDCLNT_STREAMFLAGS_EVENTCALLBACK,
+                                    kCaptureBuffer, 0, &format, nullptr);
     if (FAILED(hr)) return hr;
     if (FAILED(hr = client->SetEventHandle(event_))) return hr;
     if (FAILED(hr = client->GetService(IID_PPV_ARGS(&capture_)))) return hr;
@@ -498,10 +499,9 @@ class CaptureWorker {
     if (!thread_.joinable()) return;
     stop_ = true;
     thread_.join();
-    if (!failed_) capture_->Drain([this](const int16_t* s, size_t n,
-                                         uint64_t at, bool silent) {
-      Keep(s, n, at, silent);
-    });
+    if (!failed_)
+      capture_->Drain([this](const int16_t* s, size_t n, uint64_t at,
+                             bool silent) { Keep(s, n, at, silent); });
     capture_->Stop();
   }
 
@@ -511,10 +511,9 @@ class CaptureWorker {
     while (!stop_) {
       ::WaitForSingleObject(capture_->event(), 100);
       if (stop_) break;
-      const bool read = capture_->Drain(
-          [this](const int16_t* s, size_t n, uint64_t at, bool silent) {
-            Keep(s, n, at, silent);
-          });
+      const bool read =
+          capture_->Drain([this](const int16_t* s, size_t n, uint64_t at,
+                                 bool silent) { Keep(s, n, at, silent); });
       if (!read) {
         failed_ = true;
         ::SetEvent(ready_);
@@ -615,9 +614,19 @@ bool MicrophoneRefusedByWindows() {
   constexpr wchar_t kDesktop[] =
       L"Software\\Microsoft\\Windows\\CurrentVersion\\CapabilityAccessManager"
       L"\\ConsentStore\\microphone\\NonPackaged";
-  return DeniedAt(HKEY_LOCAL_MACHINE, kStore) ||
-         DeniedAt(HKEY_CURRENT_USER, kStore) ||
-         DeniedAt(HKEY_CURRENT_USER, kDesktop);
+  if (DeniedAt(HKEY_LOCAL_MACHINE, kStore) ||
+      DeniedAt(HKEY_CURRENT_USER, kStore)) {
+    return true;
+  }
+  // The Microsoft Store build has a switch of its own, under its package
+  // family name; the installer's build is a desktop app.
+  wchar_t family[PACKAGE_FAMILY_NAME_MAX_LENGTH + 1] = {};
+  UINT32 length = PACKAGE_FAMILY_NAME_MAX_LENGTH + 1;
+  if (::GetCurrentPackageFamilyName(&length, family) == ERROR_SUCCESS) {
+    const std::wstring own = std::wstring(kStore) + L"\\" + family;
+    return DeniedAt(HKEY_CURRENT_USER, own.c_str());
+  }
+  return DeniedAt(HKEY_CURRENT_USER, kDesktop);
 }
 
 bool MeetingRecorder::HearsCalls() { return WindowsBuild() >= 20348; }
@@ -639,7 +648,8 @@ class MeetingRecorder::State {
 
   ~State() {
     End(std::nullopt);
-    if (devices_ && watch_) devices_->UnregisterEndpointNotificationCallback(watch_);
+    if (devices_ && watch_)
+      devices_->UnregisterEndpointNotificationCallback(watch_);
     if (watch_) watch_->Release();
   }
 
@@ -844,11 +854,10 @@ class MeetingRecorder::State {
         on_event_(heard);
       }
     }
-    const int64_t due =
-        at > piece_started_
-            ? static_cast<int64_t>((at - piece_started_) * kSampleRate /
-                                   kHundredNs)
-            : 0;
+    const int64_t due = at > piece_started_
+                            ? static_cast<int64_t>((at - piece_started_) *
+                                                   kSampleRate / kHundredNs)
+                            : 0;
     bool ok = true;
     if (due - writer->frames_written() > kLagLimit) {
       ok = writer->WriteSilence(due - writer->frames_written());
@@ -977,7 +986,8 @@ MeetingRecorder::MeetingRecorder(EventHandler on_event, DWORD excluded_tree) {
 
 MeetingRecorder::~MeetingRecorder() {
   if (power_) {
-    ::PowerUnregisterSuspendResumeNotification(static_cast<HPOWERNOTIFY>(power_));
+    ::PowerUnregisterSuspendResumeNotification(
+        static_cast<HPOWERNOTIFY>(power_));
   }
   RunSync([this] { state_->End(std::nullopt); });
   {
