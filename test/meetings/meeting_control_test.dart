@@ -46,6 +46,27 @@ void main() {
 
   Future<void> copy(String text) async => copied.add(text);
 
+  test('what a Record that couldn\'t start says goes by itself', () {
+    fakeAsync((time) {
+      final recorder = _Refusing();
+      final control = MeetingControl(
+        recorder: recorder,
+        prefs: prefs..chatLineAsked = true,
+        copy: copy,
+      );
+      recorder.value = const Asked(_zoom);
+      unawaited(control.record().catchError((_) {}));
+      time.flushMicrotasks();
+      expect(control.face, isA<ControlFailed>());
+      time.elapse(MeetingControl.failedFor - const Duration(milliseconds: 1));
+      expect(control.face, isA<ControlFailed>());
+      time.elapse(const Duration(milliseconds: 1));
+      expect(control.face, isA<ControlHidden>());
+      control.dispose();
+      recorder.dispose();
+    });
+  });
+
   group('over the recorder\'s states', () {
     late MeetingRecorder recorder;
     late MeetingControl control;
@@ -519,8 +540,43 @@ void main() {
         );
         expect(recorder.value, isA<NotRecording>());
         expect(root.listSync().whereType<Directory>(), hasLength(1));
+        final face = control.face as ControlFailed;
+        expect(face.error, MeetingAudioError.microphoneRefused);
+        expect(face.splitKept, isTrue);
+        expect(faces.whereType<ControlHidden>(), isEmpty);
       },
     );
+
+    test('a Record that can\'t start says why, until closed', () async {
+      prefs.chatLineAsked = true;
+      await asked();
+      audio.startError = const MeetingAudioException(MeetingAudioError.noSpace);
+      await expectLater(
+        control.record(),
+        throwsA(isA<MeetingAudioException>()),
+      );
+      final face = control.face as ControlFailed;
+      expect(face.error, MeetingAudioError.noSpace);
+      expect(face.splitKept, isFalse);
+      control.dismiss();
+      expect(control.face, isA<ControlHidden>());
+    });
+
+    test('the first-time sheet\'s Record that can\'t start says why', () async {
+      await asked();
+      await control.record();
+      audio.startError = const MeetingAudioException(
+        MeetingAudioError.microphoneRefused,
+      );
+      await expectLater(
+        control.copyLineAndRecord(),
+        throwsA(isA<MeetingAudioException>()),
+      );
+      expect(control.face, isA<ControlFailed>());
+      await control.recordWithoutLine();
+      expect(control.face, isA<ControlStarted>());
+      await control.stop();
+    });
 
     test('Split here keeps the meeting it was of', () async {
       control.dispose();
@@ -605,4 +661,19 @@ void main() {
     expect(soundLevel(0.316), closeTo(1, 0.01));
     expect(soundLevel(1), 1);
   });
+}
+
+/// A recorder whose every start is refused.
+class _Refusing extends MeetingRecorder {
+  _Refusing()
+    : super(
+        audio: FakeMeetingAudio(),
+        folders: () => throw StateError('never records here'),
+      );
+
+  @override
+  Future<void> record({CallApp? call, bool byItself = false}) async {
+    value = const NotRecording();
+    throw const MeetingAudioException(MeetingAudioError.microphoneRefused);
+  }
 }

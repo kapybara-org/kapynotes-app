@@ -89,6 +89,15 @@ class ControlLive extends ControlFace {
   final bool callSilent;
 }
 
+/// A recording couldn't start, for [error]: nothing was recorded. After
+/// Split here, [splitKept]: the part before the split is kept. Shown for
+/// [MeetingControl.failedFor], or until closed.
+class ControlFailed extends ControlFace {
+  const ControlFailed(this.error, {required this.splitKept});
+  final MeetingAudioError error;
+  final bool splitKept;
+}
+
 /// The recording was stopped and deleted: nothing is kept. Shown for
 /// [MeetingControl.deletedFor].
 class ControlDeleted extends ControlFace {
@@ -125,6 +134,9 @@ class MeetingControl extends ChangeNotifier {
   /// How long Deleted stays.
   static const Duration deletedFor = Duration(seconds: 3);
 
+  /// How long a recording that couldn't start says so.
+  static const Duration failedFor = Duration(seconds: 10);
+
   /// How long "Line copied" shows after More › Copy a line for the chat.
   static const Duration copiedFor = Duration(seconds: 2);
 
@@ -144,6 +156,8 @@ class MeetingControl extends ChangeNotifier {
   bool _deleted = false;
   bool _copied = false;
   bool _splitting = false;
+  ({MeetingAudioError error, bool splitKept})? _failure;
+  Timer? _failedTimer;
   Timer? _startedTimer;
   Timer? _deletedTimer;
   Timer? _copiedTimer;
@@ -205,10 +219,26 @@ class MeetingControl extends ChangeNotifier {
   Future<void> _record(CallApp? call) async {
     try {
       await recorder.record(call: call);
-    } on MeetingAudioException {
-      _rebuild();
+    } on MeetingAudioException catch (error) {
+      _failed(error, splitKept: false);
       rethrow;
     }
+  }
+
+  /// Says why a recording couldn't start, for [failedFor].
+  void _failed(MeetingAudioException error, {required bool splitKept}) {
+    _failure = (error: error.error, splitKept: splitKept);
+    _failedTimer?.cancel();
+    _failedTimer = Timer(failedFor, dismiss);
+    _rebuild();
+  }
+
+  /// Closes what the control says about a recording that couldn't start.
+  void dismiss() {
+    _failedTimer?.cancel();
+    if (_failure == null) return;
+    _failure = null;
+    _rebuild();
   }
 
   /// Don't record, while a recording that started by itself says so:
@@ -235,6 +265,13 @@ class MeetingControl extends ChangeNotifier {
     _splitting = true;
     try {
       await recorder.split();
+    } on MeetingAudioException catch (error) {
+      _splitting = false;
+      _open = false;
+      _started = false;
+      _meeting = null;
+      _failed(error, splitKept: true);
+      rethrow;
     } finally {
       _splitting = false;
       _rebuild();
@@ -277,7 +314,8 @@ class MeetingControl extends ChangeNotifier {
     _rebuild();
   }
 
-  /// A click on the small control, or the keyboard: opens it, or closes it.
+  /// A click on the small control, or VoiceOver's press: opens it, or
+  /// closes it.
   void toggleOpen() {
     _open = !_open;
     if (!_open) _menu = false;
@@ -300,6 +338,7 @@ class MeetingControl extends ChangeNotifier {
     switch (state) {
       case NotRecording():
         _firstTime = false;
+        _hovered = false;
         _stopTicking();
       case Asked():
         if (last is! Asked || last.call != state.call) unawaited(_lookUp());
@@ -324,6 +363,7 @@ class MeetingControl extends ChangeNotifier {
         _started = false;
         _startedTimer?.cancel();
         _open = false;
+        _hovered = false;
         _menu = false;
         _meeting = null;
         if (reason == EndReason.deleted) {
@@ -343,6 +383,8 @@ class MeetingControl extends ChangeNotifier {
     _since = now;
     _deleted = false;
     _deletedTimer?.cancel();
+    _failure = null;
+    _failedTimer?.cancel();
     _byItself = state.byItself;
     _line = null;
     if (prefs.offerChatLine) {
@@ -390,7 +432,12 @@ class MeetingControl extends ChangeNotifier {
     if (_disposed) return;
     final state = recorder.value;
     if (_splitting && state is! InProgress) return;
+    final failure = _failure;
     _face = switch (state) {
+      _ when failure != null && state is! InProgress => ControlFailed(
+        failure.error,
+        splitKept: failure.splitKept,
+      ),
       _ when _deleted && state is! InProgress => const ControlDeleted(),
       Asked(:final call) when _firstTime => ControlFirstTime(call, _meeting),
       NotRecording() ||
@@ -426,6 +473,7 @@ class MeetingControl extends ChangeNotifier {
     prefs.removeListener(notifyListeners);
     _startedTimer?.cancel();
     _deletedTimer?.cancel();
+    _failedTimer?.cancel();
     _copiedTimer?.cancel();
     _ticker?.cancel();
     super.dispose();

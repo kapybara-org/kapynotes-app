@@ -47,6 +47,7 @@ void main() {
   late List<String> copied;
   late List<CalendarEvent> opened;
   late int edits;
+  var settings = 0;
   CalendarEvent? meetingNow;
 
   setUp(() {
@@ -94,6 +95,7 @@ void main() {
                 writtenOnDevice: true,
                 onEditLine: () => edits++,
                 onOpenNotes: opened.add,
+                onMicrophoneSettings: () => settings++,
               ),
             ),
           ),
@@ -344,6 +346,32 @@ void main() {
     await end(tester);
   });
 
+  testWidgets('a refused microphone says so and leads to Settings', (
+    tester,
+  ) async {
+    final refusing = _Refusing();
+    control.dispose();
+    control = MeetingControl(
+      recorder: refusing,
+      prefs: prefs..chatLineAsked = true,
+      copy: (text) async => copied.add(text),
+    );
+    addTearDown(refusing.dispose);
+    refusing.value = const Asked(_zoom);
+    await pump(tester);
+    await tester.tap(find.byKey(const ValueKey('meeting-record')));
+    await tester.pump();
+    expect(find.text('Couldn’t start recording'), findsOneWidget);
+    expect(
+      find.textContaining('isn’t allowed to use the microphone. Nothing was'),
+      findsOneWidget,
+    );
+    await tester.tap(find.byKey(const ValueKey('meeting-failed-settings')));
+    await tester.pump();
+    expect(settings, 1);
+    expect(find.byType(Text), findsNothing);
+  });
+
   testWidgets('Deleted says nothing is kept', (tester) async {
     recorder.value = _recording();
     recorder.value = const Ended(EndReason.deleted, null);
@@ -390,4 +418,18 @@ void main() {
     ]);
     expect(meetingPeople(_meeting('x', ['  ', '  '])), ['2 people']);
   });
+}
+
+class _Refusing extends MeetingRecorder {
+  _Refusing()
+    : super(
+        audio: FakeMeetingAudio(),
+        folders: () => throw StateError('never records here'),
+      );
+
+  @override
+  Future<void> record({CallApp? call, bool byItself = false}) async {
+    value = const NotRecording();
+    throw const MeetingAudioException(MeetingAudioError.microphoneRefused);
+  }
 }

@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import '../calendar/calendar_model.dart';
 import '../core/meeting_control_panel.dart';
 import '../core/theme.dart';
+import '../meetings/meeting_audio.dart';
 import '../meetings/meeting_control.dart';
 import '../meetings/meeting_prefs.dart';
 import 'app_logo.dart';
@@ -103,6 +104,7 @@ class MeetingControlView extends StatelessWidget {
     required this.writtenOnDevice,
     required this.onEditLine,
     required this.onOpenNotes,
+    required this.onMicrophoneSettings,
   });
 
   final MeetingControlPanel panel;
@@ -111,6 +113,9 @@ class MeetingControlView extends StatelessWidget {
   final bool Function() writtenOnDevice;
   final VoidCallback onEditLine;
   final ValueChanged<CalendarEvent> onOpenNotes;
+
+  /// Opens where the computer lets Kapy Notes use the microphone.
+  final VoidCallback onMicrophoneSettings;
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -143,6 +148,7 @@ class MeetingControlView extends StatelessWidget {
                       writtenOnDevice: writtenOnDevice(),
                       onEditLine: onEditLine,
                       onOpenNotes: onOpenNotes,
+                      onMicrophoneSettings: onMicrophoneSettings,
                     ),
                   ),
                 ),
@@ -238,6 +244,7 @@ class MeetingControlFace extends StatelessWidget {
     required this.writtenOnDevice,
     required this.onEditLine,
     required this.onOpenNotes,
+    required this.onMicrophoneSettings,
   });
 
   final ControlFace face;
@@ -248,6 +255,9 @@ class MeetingControlFace extends StatelessWidget {
   final bool writtenOnDevice;
   final VoidCallback onEditLine;
   final ValueChanged<CalendarEvent> onOpenNotes;
+
+  /// Opens where the computer lets Kapy Notes use the microphone.
+  final VoidCallback onMicrophoneSettings;
 
   static const double width = 520;
 
@@ -294,6 +304,7 @@ class MeetingControlFace extends StatelessWidget {
     ControlLive(menu: true) => _menu(),
     final ControlLive live => _open(live),
     ControlDeleted() => _deleted(),
+    ControlFailed(:final error, :final splitKept) => _failed(error, splitKept),
     _ => const SizedBox.shrink(),
   };
 
@@ -585,6 +596,80 @@ class MeetingControlFace extends StatelessWidget {
       ),
     ],
   );
+
+  Widget _failed(MeetingAudioError error, bool splitKept) {
+    final why = switch (error) {
+      MeetingAudioError.microphoneRefused =>
+        'Kapy Notes isn’t allowed to use the microphone.',
+      MeetingAudioError.noMicrophone =>
+        'There’s no microphone on $kapyThisDevice to record from.',
+      MeetingAudioError.noSpace =>
+        'There isn’t enough room on $kapyThisDevice.',
+      MeetingAudioError.other => 'Something on $kapyThisDevice stopped it.',
+    };
+    final kept = splitKept
+        ? 'The part before Split here is kept.'
+        : 'Nothing was recorded.';
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Container(
+              width: 36,
+              height: 36,
+              decoration: const BoxDecoration(
+                color: _Ink.button,
+                shape: BoxShape.circle,
+              ),
+              alignment: Alignment.center,
+              child: KapyIcon(
+                error == MeetingAudioError.microphoneRefused ||
+                        error == MeetingAudioError.noMicrophone
+                    ? KapyIcons.micOffRounded
+                    : KapyIcons.warningRounded,
+                size: 18,
+                color: _Ink.danger,
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: _Words(
+                title: 'Couldn’t start recording',
+                sub: '$why $kept',
+                wraps: true,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 14),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.end,
+          children: [
+            _Button(
+              'Close',
+              key: const ValueKey('meeting-failed-close'),
+              onPressed: control.dismiss,
+            ),
+            if (error == MeetingAudioError.microphoneRefused) ...[
+              const SizedBox(width: 8),
+              _Button(
+                'Open Settings',
+                key: const ValueKey('meeting-failed-settings'),
+                primary: true,
+                onPressed: () {
+                  control.dismiss();
+                  onMicrophoneSettings();
+                },
+              ),
+            ],
+          ],
+        ),
+      ],
+    );
+  }
 
   Widget _deleted() => Row(
     crossAxisAlignment: CrossAxisAlignment.start,

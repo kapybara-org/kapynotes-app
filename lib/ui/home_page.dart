@@ -5724,7 +5724,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     meetingNote: _meetingNote,
     meetingNoteOf: _meetingNoteOf,
     earlierNoteOf: _earlierNoteOf,
-    meetingPrefs: widget.meetingPrefs,
+    meetingPrefs: widget.meetingControl == null ? null : widget.meetingPrefs,
     when: calendarWhen(
       times: _calendarTimes,
       now: widget.notes.now,

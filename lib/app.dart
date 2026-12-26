@@ -5,6 +5,7 @@ import 'dart:ui' show AppExitResponse;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import 'ai/device_model.dart';
 import 'ai/kapy_ai.dart';
@@ -1061,6 +1062,16 @@ class _KapyNotesAppState extends State<KapyNotesApp>
     unawaited(integration.openInWindow((_) => _meetingLineEdits.add(null)));
   }
 
+  static void _openMicrophoneSettings() => unawaited(
+    launchUrl(
+      Uri.parse(
+        'x-apple.systempreferences:com.apple.preference.security'
+        '?Privacy_Microphone',
+      ),
+      mode: LaunchMode.externalApplication,
+    ),
+  );
+
   void _openMeetingNotes(CalendarEvent meeting) {
     final id = meetingReminderId(meeting);
     final integration = widget.desktopIntegration;
@@ -1522,6 +1533,7 @@ class _KapyNotesAppState extends State<KapyNotesApp>
               writtenOnDevice: _meetingsWrittenOnDevice,
               onEditLine: _editMeetingLine,
               onOpenNotes: _openMeetingNotes,
+              onMicrophoneSettings: _openMicrophoneSettings,
             ),
             child: withMcp,
           );
