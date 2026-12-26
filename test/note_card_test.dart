@@ -464,29 +464,57 @@ void main() {
     }
   });
 
-  testWidgets('a section label is 12/16 at 400 in T2, its count in the '
-      'quiet grey, with no rule after it', (tester) async {
+  testWidgets('beside a pointer a time heading is 12/16 in the tertiary '
+      'grey, Today in the secondary at medium, its count in the tertiary, '
+      'with no rule after it (KAP-1008)', (tester) async {
+    AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
+    addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
     await tester.pumpWidget(
       MaterialApp(
         theme: KapyTheme.dark(),
         home: const Material(
           child: SizedBox(
             width: 300,
-            child: NotesGroupHeading(label: 'Yesterday', detail: '2'),
+            child: Column(
+              children: [
+                NotesGroupHeading(label: 'Yesterday', detail: '2'),
+                NotesGroupHeading(label: 'Today', strong: true),
+              ],
+            ),
           ),
         ),
       ),
     );
 
     final label = styleOf(tester, 'Yesterday');
-    expect(label.fontSize, 13);
-    expect(label.height, 16 / 13);
-    expect(label.fontVariations, AppWeight.variations(AppWeight.semibold));
-    expect(label.color, palette.textPrimary);
+    expect(label.fontSize, 12);
+    expect(label.height, 16 / 12);
+    expect(
+      label.fontVariations,
+      chromeStyle(
+        size: 12,
+        line: 16,
+        weight: AppWeight.regular,
+        color: palette.textTertiary,
+      ).fontVariations,
+    );
+    expect(label.color, palette.textTertiary);
+    final today = styleOf(tester, 'Today');
+    expect(today.fontSize, 12);
+    expect(
+      today.fontVariations,
+      chromeStyle(
+        size: 12,
+        line: 16,
+        weight: AppWeight.medium,
+        color: palette.textSecondary,
+      ).fontVariations,
+    );
+    expect(today.color, palette.textSecondary);
     final count = styleOf(tester, '2');
     expect(count.fontSize, 12);
-    expect(count.fontVariations, AppWeight.variations(AppWeight.regular));
-    expect(count.color, palette.textQuiet);
+    expect(count.fontVariations, label.fontVariations);
+    expect(count.color, palette.textTertiary);
     expect(
       find.descendant(
         of: find.byType(NotesGroupHeading),
@@ -559,6 +587,7 @@ void main() {
       WidgetTester tester,
       Note note, {
       bool touch = false,
+      bool previews = false,
     }) => tester.pumpWidget(
       MaterialApp(
         theme: KapyTheme.dark(),
@@ -575,6 +604,7 @@ void main() {
                   selected: false,
                   hovering: false,
                   touch: touch,
+                  previews: previews,
                 ),
               ),
             ),
@@ -821,7 +851,7 @@ void main() {
 
     testWidgets('a desktop row carries markdown tasks as a 12 px pie before '
         'its date, "0 of 2 done" in its tooltip, and its first line alone '
-        'under the title', (tester) async {
+        'under the title with previews on', (tester) async {
       AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
       await pumpRow(
         tester,
@@ -839,6 +869,12 @@ void main() {
       expect(
         tester.getRect(pie).right,
         lessThan(tester.getRect(find.text('11:15')).left),
+      );
+      expect(find.text('Send the renewal scope'), findsNothing);
+      await pumpRow(
+        tester,
+        note('Renewal notes\n- [ ] Send the renewal scope\n- [ ] Read it'),
+        previews: true,
       );
       expect(find.text('Send the renewal scope'), findsOneWidget);
       expect(find.textContaining('done'), findsNothing);

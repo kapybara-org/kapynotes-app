@@ -692,11 +692,11 @@ void main() {
       expect(date.center.dy, bar.center.dy);
     });
 
-    testWidgets('in the list view a filed note says where it is ahead of its '
-        'summary, and a note in no folder only has its summary', (
-      tester,
-    ) async {
+    testWidgets('in the list view with previews on a filed note says where it '
+        'is ahead of its summary, and a note in no folder only has its '
+        'summary', (tester) async {
       await pumpWindow(tester);
+      goldenPrefs.notesPreviews = true;
       final work = goldenFolders.create('Work')!;
       final clients = goldenFolders.create('Clients', parentId: work.id)!;
       final call = goldenNotes.create(

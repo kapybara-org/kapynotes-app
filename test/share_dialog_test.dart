@@ -3630,7 +3630,10 @@ void main() {
     // looking; your own are where you left them.
     double top(String label) => tester.getTopLeft(find.text(label)).dy;
     final ownDay = tester.getTopLeft(today).dy;
-    expect(top('Pinned'), lessThan(top('Waiting for user-2')));
+    final pins = tester
+        .getTopLeft(find.byKey(const ValueKey('sidebar-pins')))
+        .dy;
+    expect(pins, lessThan(top('Waiting for user-2')));
     expect(top('Waiting for user-2'), lessThan(ownDay));
 
     // And a pinned note is lifted out of the section it came from rather
