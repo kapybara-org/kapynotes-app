@@ -827,24 +827,29 @@ class _KapyAskBoxState extends State<KapyAskBox> {
             padding: const EdgeInsets.only(bottom: 4),
             child: Row(spacing: 8, children: chips),
           ),
+        // At large text with the keyboard up the card can be taller than
+        // the room above the box: it scrolls there, its last row nearest.
         if (suggestions.isNotEmpty)
-          DecoratedBox(
-            key: const ValueKey('kapy-ask-suggestions'),
-            decoration: kapyCard(palette, radius: 20),
-            child: Material(
-              type: MaterialType.transparency,
-              borderRadius: BorderRadius.circular(20),
-              clipBehavior: Clip.antiAlias,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 6),
-                child: Column(
-                  children: [
-                    for (final suggestion in suggestions)
-                      _SuggestionRow(
-                        suggestion: suggestion,
-                        onPressed: () => _suggest(suggestion),
-                      ),
-                  ],
+          Flexible(
+            child: DecoratedBox(
+              key: const ValueKey('kapy-ask-suggestions'),
+              decoration: kapyCard(palette, radius: 20),
+              child: Material(
+                type: MaterialType.transparency,
+                borderRadius: BorderRadius.circular(20),
+                clipBehavior: Clip.antiAlias,
+                child: SingleChildScrollView(
+                  reverse: true,
+                  padding: const EdgeInsets.symmetric(vertical: 6),
+                  child: Column(
+                    children: [
+                      for (final suggestion in suggestions)
+                        _SuggestionRow(
+                          suggestion: suggestion,
+                          onPressed: () => _suggest(suggestion),
+                        ),
+                    ],
+                  ),
                 ),
               ),
             ),

@@ -60,9 +60,17 @@ Future<Future<KapyAskOutcome?>> _open(
   _Matches? seen,
   Future<void> Function()? onUpgrade,
   bool still = false,
+  double textScale = 1,
+  double keyboard = 0,
+  Size size = const Size(393, 852),
 }) async {
-  tester.view.physicalSize = const Size(393, 852);
+  tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
+  // The box is a route on the root navigator, so it reads the view's own
+  // keyboard and text size, not the page's MediaQuery.
+  tester.view.viewInsets = FakeViewPadding(bottom: keyboard);
+  tester.platformDispatcher.textScaleFactorTestValue = textScale;
+  addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
   addTearDown(tester.view.reset);
   late BuildContext host;
   await tester.pumpWidget(
@@ -71,7 +79,7 @@ Future<Future<KapyAskOutcome?>> _open(
       debugShowCheckedModeBanner: false,
       home: MediaQuery(
         data: MediaQueryData(
-          size: const Size(393, 852),
+          size: size,
           padding: const EdgeInsets.only(top: 62, bottom: 34),
           disableAnimations: still,
         ),
@@ -682,6 +690,32 @@ void main() {
     ]) {
       expect(tester.getSize(finder).height, greaterThanOrEqualTo(44));
     }
+  });
+
+  // KAP-1000 on an iPhone SE at 2× text, with the keyboard up: the suggestions
+  // scroll in the room left above the box rather than overflow it.
+  testWidgets('at 2× text with the keyboard up, the suggestions scroll', (
+    tester,
+  ) async {
+    await _open(
+      tester,
+      ai: _ai(),
+      textScale: 2,
+      keyboard: 260,
+      size: const Size(375, 667),
+    );
+    expect(tester.takeException(), isNull);
+    final card = tester.getRect(
+      find.byKey(const ValueKey('kapy-ask-suggestions')),
+    );
+    final composer = tester.getRect(
+      find.byKey(const ValueKey('kapy-ask-composer')),
+    );
+    expect(card.bottom, lessThanOrEqualTo(composer.top));
+    final last = find.byKey(
+      ValueKey('kapy-ask-suggestion-${_suggestions.last.text}'),
+    );
+    expect(last.hitTestable(), findsOneWidget, reason: 'nearest the box');
   });
 
   // What a screen reader and phone_v2's check find: each button's own node,
