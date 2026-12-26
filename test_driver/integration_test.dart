@@ -858,6 +858,11 @@ Future<String?> _sendFromPhotos(
 
   // The sheet's field and Save by their labels, or where the sheet puts
   // them on CI's iPhone 17 when AXe can't see into the extension.
+  // Photos comes back on the photo shared last, if there was one: back to
+  // the library first, where the newest photo is.
+  if (await answer('Back') == null) {
+    await Future<void>.delayed(const Duration(seconds: 2));
+  }
   return await step('open the photo', () => _tapNewestPhoto(device)) ??
       // Photos can let the first tap on the photo go while its grid settles,
       // so a photo that didn't open is tapped again.
