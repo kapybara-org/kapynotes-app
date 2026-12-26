@@ -1,3 +1,4 @@
+import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/core/meeting_control_panel.dart';
@@ -5,14 +6,18 @@ import 'package:kapy_notes/meetings/meeting_audio.dart';
 import 'package:kapy_notes/meetings/meeting_control.dart';
 import 'package:kapy_notes/meetings/meeting_prefs.dart';
 import 'package:kapy_notes/meetings/meeting_recorder.dart';
+import 'package:kapy_notes/ui/meeting_control.dart';
 
 import '../calendar/calendar_fakes.dart';
+import '../test_fonts.dart';
 import 'fake_meeting_audio.dart';
 
 const _zoom = CallApp(pid: 501, bundleId: 'us.zoom.xos', name: 'zoom.us');
 const _channel = MethodChannel('kapynotes/meeting_control');
 
 void main() {
+  setUpAll(loadTestFonts);
+
   late MeetingPrefs prefs;
   late MeetingRecorder recorder;
   late MeetingControl control;
@@ -162,5 +167,47 @@ void main() {
     expect((control.face as ControlLive).open, isTrue);
     recorder.value = const Ended(EndReason.stopped, null);
     await tester.pump();
+  });
+
+  testWidgets('the panel takes the size of each face it shows', (tester) async {
+    native(tester);
+    answers['isSupported'] = (_) => true;
+    answers['screen'] = (_) => <String, Object>{};
+    answers['show'] = (_) => tester.view.viewId;
+    make();
+    await tester.pumpWidget(
+      wrapWithView: false,
+      MeetingControlView(
+        panel: panel,
+        control: control,
+        level: ValueNotifier(0),
+        writtenOnDevice: () => true,
+        onEditLine: () {},
+        onOpenNotes: (_) {},
+        onMicrophoneSettings: () {},
+      ),
+    );
+    recorder.value = const Asked(_zoom);
+    await tester.pumpAndSettle();
+    expect(methods(), containsAllInOrder(['show', 'place', 'reveal']));
+    Size placed() {
+      final last = calls.lastWhere((call) => call.method == 'place');
+      final size = last.arguments as Map;
+      return Size(size['width'] as double, size['height'] as double);
+    }
+
+    Size drawn() {
+      final size = tester.getSize(find.byType(MeetingControlFace));
+      return Size(size.width.ceilToDouble(), size.height.ceilToDouble());
+    }
+
+    final question = placed();
+    expect(question, drawn());
+    await tester.tap(find.byKey(const ValueKey('meeting-record')));
+    await tester.pumpAndSettle();
+    expect(control.face, isA<ControlFirstTime>());
+    final sheet = placed();
+    expect(sheet.height, greaterThan(question.height));
+    expect(sheet, drawn());
   });
 }

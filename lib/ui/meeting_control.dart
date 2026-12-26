@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/rendering.dart';
 import 'package:hugeicons/hugeicons.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -207,40 +208,54 @@ class _LogoReadyState extends State<_LogoReady> {
 }
 
 /// Lays [child] out at its own size and says what that is after each
-/// layout that changed it.
-class _Measured extends StatefulWidget {
+/// layout that changed it, whichever face the child has changed to.
+class _Measured extends StatelessWidget {
   const _Measured({required this.onSize, required this.child});
 
   final ValueChanged<Size> onSize;
   final Widget child;
 
   @override
-  State<_Measured> createState() => _MeasuredState();
+  Widget build(BuildContext context) => UnconstrainedBox(
+    alignment: Alignment.topCenter,
+    child: _SizeReporter(onSize: onSize, child: child),
+  );
 }
 
-class _MeasuredState extends State<_Measured> {
-  final _key = GlobalKey();
-  Size? _last;
+class _SizeReporter extends SingleChildRenderObjectWidget {
+  const _SizeReporter({required this.onSize, super.child});
 
-  void _report() {
-    final box = _key.currentContext?.findRenderObject() as RenderBox?;
-    if (box == null || !box.hasSize) return;
-    final size = Size(
-      box.size.width.ceilToDouble(),
-      box.size.height.ceilToDouble(),
-    );
-    if (size == _last) return;
-    _last = size;
-    widget.onSize(size);
-  }
+  final ValueChanged<Size> onSize;
 
   @override
-  Widget build(BuildContext context) {
-    WidgetsBinding.instance.addPostFrameCallback((_) => _report());
-    return UnconstrainedBox(
-      alignment: Alignment.topCenter,
-      child: KeyedSubtree(key: _key, child: widget.child),
+  _RenderSizeReporter createRenderObject(BuildContext context) =>
+      _RenderSizeReporter(onSize);
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    _RenderSizeReporter renderObject,
+  ) => renderObject.onSize = onSize;
+}
+
+class _RenderSizeReporter extends RenderProxyBox {
+  _RenderSizeReporter(this.onSize);
+
+  ValueChanged<Size> onSize;
+  Size? _last;
+
+  @override
+  void performLayout() {
+    super.performLayout();
+    final measured = Size(
+      size.width.ceilToDouble(),
+      size.height.ceilToDouble(),
     );
+    if (measured == _last) return;
+    _last = measured;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (attached && _last == measured) onSize(measured);
+    });
   }
 }
 
