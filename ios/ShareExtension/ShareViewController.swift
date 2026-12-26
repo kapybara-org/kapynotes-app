@@ -130,7 +130,7 @@ final class ShareViewController: UIViewController {
 
     hint.text =
       kapyAiOff
-      ? "Kapy\u{00A0}Notes opens for you to choose a note to add these to."
+      ? "Kapy\u{00A0}Notes opens so you can choose a note for these."
       : "Kapy\u{00A0}Notes opens with these. Nothing is sent until you ask."
     hint.font = geist(13)
     hint.adjustsFontForContentSizeCategory = true
