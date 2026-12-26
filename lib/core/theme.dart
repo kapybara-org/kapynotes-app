@@ -220,6 +220,11 @@ class CalcPalette extends ThemeExtension<CalcPalette> {
   /// change.
   final List<Color> tagDots;
 
+  /// The desktop design system's surfaces and lines (KAP-1008): what the
+  /// notes list, its menus and its dialogs are drawn on beside a pointer and
+  /// on a tablet's list. Phones keep the roles above.
+  final DeskRoles desk;
+
   /// Whether this is Increase contrast's version of the palette, which also
   /// draws the keyboard focus ring wider.
   final bool increasedContrast;
@@ -397,6 +402,10 @@ class CalcPalette extends ThemeExtension<CalcPalette> {
       accentText: _mix(accentText, extreme, 0.3),
       dangerText: _mix(dangerText, extreme, 0.3),
       tonalForeground: _mix(tonalForeground, extreme, 0.45),
+      desk: desk.copyWith(
+        line: _mix(desk.side, ink, dark ? 0.42 : 0.52),
+        shadowEdge: _mix(desk.raised, ink, dark ? 0.42 : 0.52),
+      ),
       increasedContrast: true,
     );
   }
@@ -485,6 +494,7 @@ class CalcPalette extends ThemeExtension<CalcPalette> {
     required this.codeChip,
     required this.quoteBar,
     required this.tagDots,
+    required this.desk,
     this.increasedContrast = false,
     this.translucency = 1,
     this.paperTranslucency = 1,
@@ -575,6 +585,7 @@ class CalcPalette extends ThemeExtension<CalcPalette> {
     Color? codeChip,
     Color? quoteBar,
     List<Color>? tagDots,
+    DeskRoles? desk,
     bool? increasedContrast,
     double? translucency,
     double? paperTranslucency,
@@ -662,6 +673,7 @@ class CalcPalette extends ThemeExtension<CalcPalette> {
     codeChip: codeChip ?? this.codeChip,
     quoteBar: quoteBar ?? this.quoteBar,
     tagDots: tagDots ?? this.tagDots,
+    desk: desk ?? this.desk,
     increasedContrast: increasedContrast ?? this.increasedContrast,
     translucency: translucency ?? this.translucency,
     paperTranslucency: paperTranslucency ?? this.paperTranslucency,
@@ -761,12 +773,130 @@ class CalcPalette extends ThemeExtension<CalcPalette> {
         for (var i = 0; i < tagDots.length; i++)
           mix(tagDots[i], other.tagDots[i]),
       ],
+      desk: desk.lerp(other.desk, t),
       increasedContrast: t < 0.5 ? increasedContrast : other.increasedContrast,
       translucency: translucency + (other.translucency - translucency) * t,
       paperTranslucency:
           paperTranslucency + (other.paperTranslucency - paperTranslucency) * t,
     );
   }
+}
+
+/// The desktop design system's surfaces and lines (KAP-1008, Paper
+/// 01MAS5KJ0F4ZHR22M6VB2RYNSJ), one set a theme a side, each worked out
+/// from that theme's ladder. Rows sit straight on [side] with no card;
+/// [hover] and [selected] are the only fills a row takes. Words keep the
+/// palette's inks: a row's time is [CalcPalette.textTertiary] on [side],
+/// [hover] and [control], and [CalcPalette.textSecondary] on [selected],
+/// where the tertiary grey falls under 4.5:1.
+@immutable
+class DeskRoles {
+  const DeskRoles({
+    required this.side,
+    required this.raised,
+    required this.hover,
+    required this.selected,
+    required this.control,
+    required this.line,
+    required this.scrim,
+    required this.shadow,
+    required this.shadowEdge,
+    required this.coverEdge,
+  });
+
+  /// The one surface the rail and the sidebar share.
+  final Color side;
+
+  /// Menus, popovers and the preview card: anything floating over the
+  /// window.
+  final Color raised;
+
+  /// A row, rail item or quiet button under the pointer.
+  final Color hover;
+
+  /// Where you are: the open note in the list, the open space, the open tab.
+  final Color selected;
+
+  /// Fields, tracks, quiet button fills, count pills, keycaps and a pinned
+  /// tile.
+  final Color control;
+
+  /// Hairlines: the seams between rail, sidebar and page, and between a
+  /// menu's groups.
+  final Color line;
+
+  /// What dims the window behind a dialog.
+  final Color scrim;
+
+  /// The long, soft part of a floating shadow, and its 0.5 px edge.
+  final Color shadow;
+  final Color shadowEdge;
+
+  /// The edge round a notebook's cover, so a pale one holds its shape.
+  final Color coverEdge;
+
+  /// The one shadow anything floating casts: a 0.5 px edge, a soft 8/24
+  /// fall and a 1/2 contact shadow.
+  List<BoxShadow> get floating => [
+    BoxShadow(color: shadowEdge, spreadRadius: 0.5),
+    BoxShadow(color: shadow, offset: const Offset(0, 8), blurRadius: 24),
+    BoxShadow(color: shadowEdge, offset: const Offset(0, 1), blurRadius: 2),
+  ];
+
+  DeskRoles copyWith({
+    Color? side,
+    Color? raised,
+    Color? hover,
+    Color? selected,
+    Color? control,
+    Color? line,
+    Color? scrim,
+    Color? shadow,
+    Color? shadowEdge,
+    Color? coverEdge,
+  }) => DeskRoles(
+    side: side ?? this.side,
+    raised: raised ?? this.raised,
+    hover: hover ?? this.hover,
+    selected: selected ?? this.selected,
+    control: control ?? this.control,
+    line: line ?? this.line,
+    scrim: scrim ?? this.scrim,
+    shadow: shadow ?? this.shadow,
+    shadowEdge: shadowEdge ?? this.shadowEdge,
+    coverEdge: coverEdge ?? this.coverEdge,
+  );
+
+  DeskRoles lerp(DeskRoles other, double t) {
+    Color mix(Color a, Color b) => Color.lerp(a, b, t)!;
+    return DeskRoles(
+      side: mix(side, other.side),
+      raised: mix(raised, other.raised),
+      hover: mix(hover, other.hover),
+      selected: mix(selected, other.selected),
+      control: mix(control, other.control),
+      line: mix(line, other.line),
+      scrim: mix(scrim, other.scrim),
+      shadow: mix(shadow, other.shadow),
+      shadowEdge: mix(shadowEdge, other.shadowEdge),
+      coverEdge: mix(coverEdge, other.coverEdge),
+    );
+  }
+}
+
+/// A notebook's cover colours, the same in every theme and mode, and the
+/// darker band down a cover's left edge.
+class AppCovers {
+  const AppCovers._();
+
+  static const Color slate = Color(0xFFC9D3E6);
+  static const Color sage = Color(0xFFCFE2D1);
+  static const Color sand = Color(0xFFEADCC0);
+  static const Color clay = Color(0xFFE8C4AF);
+  static const Color rose = Color(0xFFF0D0D7);
+  static const Color ink = Color(0xFF33405C);
+  static const List<Color> all = [slate, sage, sand, clay, rose, ink];
+  static const Color spine = Color(0x24000000);
 }
 
 /// The crisp system's fills, worked out from the palette instead of listed
@@ -1001,26 +1131,55 @@ class EditorMetrics {
   }
 }
 
-/// The radii of the design system (handoffs/design-system/tokens.md).
+/// The radii of the design system, resolved per input device as
+/// [AppControlMetrics] is.
 ///
-/// Controls and selected rows share [control]. A card of settings rows is
-/// [group], a note's card is [card], a phone list's card of rows is
-/// [phoneList], and a dialog, menu or floating panel is [surface]. Chips are
-/// full pills. Fills one or two steps apart separate one layer from another:
-/// no borders, no shadows.
+/// Beside a pointer they sit on the desktop's 4 px grid (KAP-1008), and nest:
+/// a menu is 12 because its rows are 8 with 4 round them. Touch keeps the
+/// phone's (handoffs/design-system/tokens.md).
+///
+/// Controls and rows share [control]. A card of settings rows is [group], a
+/// card or tile is [card], a phone list's card of rows is [phoneList], a
+/// floating panel is [surface], a menu or popover is [menu], and a dialog is
+/// [dialog]. A notebook's small cover is [mini]. Chips are full pills.
 class AppRadii {
   const AppRadii._();
 
-  static const double small = 4;
-  static const double control = 7;
-  static const double group = 8;
-  static const double surface = 12;
-  static const double card = 14;
+  static bool get _touch => !AppPlatform.hasPointer;
 
-  /// A menu, quick find or picker floating over the window.
-  static const double menu = 20;
+  static const double mini = 2;
+  static const double small = 4;
+  static double get control => _touch ? 7 : 8;
+  static double get group => _touch ? 8 : 12;
+  static const double surface = 12;
+  static double get card => _touch ? 14 : 12;
+
+  /// A menu, popover, quick find or picker floating over the window.
+  static double get menu => _touch ? 20 : 12;
+
+  /// A dialog, and the window itself.
+  static double get dialog => _touch ? 12 : 16;
   static const double phoneList = 18;
   static const double pill = 999;
+}
+
+/// The desktop's spacing scale (KAP-1008): every gap, inset and padding the
+/// notes list, its menus and dialogs use is one of these steps on the 4 px
+/// grid, with 2 for the finest.
+class AppSpace {
+  const AppSpace._();
+
+  static const double s2 = 2;
+  static const double s4 = 4;
+  static const double s8 = 8;
+  static const double s12 = 12;
+  static const double s16 = 16;
+  static const double s20 = 20;
+  static const double s24 = 24;
+  static const double s32 = 32;
+  static const double s40 = 40;
+  static const double s48 = 48;
+  static const double s64 = 64;
 }
 
 /// A count in a small circle, such as the one beside Notes on a phone's
@@ -1907,6 +2066,11 @@ class KapyTheme {
       Color(0xFF9C77B4),
       Color(0xFFC46F84),
     ],
+    side: Color(0xFF131313),
+    floating: Color(0xFF242424),
+    rowHover: Color(0xFF202020),
+    rowSelected: Color(0xFF2A2A2A),
+    line: Color(0xFF2A2A2A),
   );
 
   /// The dark ladder turned over, each text tier at the contrast its dark
@@ -1949,6 +2113,11 @@ class KapyTheme {
       Color(0xFF8A64A3),
       Color(0xFFB25C72),
     ],
+    side: Color(0xFFF7F7F7),
+    floating: Color(0xFFFFFFFF),
+    rowHover: Color(0xFFEFEFEF),
+    rowSelected: Color(0xFFE8E8E8),
+    line: Color(0xFFE5E5E5),
   );
 
   static final _graphiteDark = _riverbankDark.moved(
@@ -2263,7 +2432,7 @@ class KapyTheme {
         shadowColor: Colors.transparent,
         titleTextStyle: surfaceTitleStyle(palette),
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(AppRadii.surface),
+          borderRadius: BorderRadius.circular(AppRadii.dialog),
           side: BorderSide(color: palette.controlBorder),
         ),
       ),
@@ -2634,6 +2803,11 @@ class _Tones {
     required this.accentFill,
     required this.accentText,
     required this.dots,
+    required this.side,
+    required this.floating,
+    required this.rowHover,
+    required this.rowSelected,
+    required this.line,
   });
 
   /// The sidebar, the rail and the list behind the cards.
@@ -2697,6 +2871,15 @@ class _Tones {
   final Color accentText;
   final List<Color> dots;
 
+  /// The desktop's surfaces and line, for [DeskRoles]: the list's one
+  /// surface, what floats over the window, a row under the pointer and the
+  /// open one, and the hairline.
+  final Color side;
+  final Color floating;
+  final Color rowHover;
+  final Color rowSelected;
+  final Color line;
+
   /// This ladder with every surface, line and ring passed through [move]:
   /// how the other themes shift Riverbank's. Text and the accent stay.
   _Tones moved(Color Function(Color) move, {required List<Color> dots}) =>
@@ -2729,6 +2912,11 @@ class _Tones {
         accentFill: accentFill,
         accentText: accentText,
         dots: dots,
+        side: move(side),
+        floating: move(floating),
+        rowHover: move(rowHover),
+        rowSelected: move(rowSelected),
+        line: move(line),
       );
 }
 
@@ -2860,6 +3048,18 @@ CalcPalette _fromTones(_Tones t) {
     codeChip: t.chip,
     quoteBar: t.ring,
     tagDots: t.dots,
+    desk: DeskRoles(
+      side: t.side,
+      raised: t.floating,
+      hover: t.rowHover,
+      selected: t.rowSelected,
+      control: t.raised,
+      line: t.line,
+      scrim: dark ? const Color(0x80000000) : const Color(0x33000000),
+      shadow: dark ? const Color(0x99000000) : const Color(0x1F000000),
+      shadowEdge: dark ? const Color(0x14FFFFFF) : const Color(0x14000000),
+      coverEdge: dark ? const Color(0x1FFFFFFF) : const Color(0x14000000),
+    ),
   );
 }
 

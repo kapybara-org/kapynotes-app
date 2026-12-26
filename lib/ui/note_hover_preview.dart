@@ -1030,7 +1030,8 @@ class NotePreviewCard extends StatelessWidget {
   static const double _padding = 14;
 
   /// A thumbnail's corners, inside the card's.
-  static const double _inner = FloatingSurface.radius - _padding;
+  static double get _inner =>
+      math.max(AppRadii.small, FloatingSurface.radius - _padding);
 
   @override
   Widget build(BuildContext context) {

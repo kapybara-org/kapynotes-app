@@ -65,15 +65,55 @@ void main() {
     );
   });
 
-  test('the radii are the design system', () {
-    expect(AppRadii.control, 7);
-    expect(AppRadii.group, 8);
-    expect(AppRadii.surface, 12);
-    expect(AppRadii.card, 14);
-    expect(AppRadii.phoneList, 18);
-    final dialog =
-        KapyTheme.dark().dialogTheme.shape! as RoundedRectangleBorder;
-    expect(dialog.borderRadius, BorderRadius.circular(AppRadii.surface));
+  group('the radii', () {
+    tearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+
+    test('sit on the 4 px grid beside a pointer (KAP-1008)', () {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
+      expect(AppRadii.mini, 2);
+      expect(AppRadii.small, 4);
+      expect(AppRadii.control, 8);
+      expect(AppRadii.group, 12);
+      expect(AppRadii.surface, 12);
+      expect(AppRadii.card, 12);
+      expect(AppRadii.menu, 12);
+      expect(AppRadii.dialog, 16);
+      final dialog =
+          KapyTheme.dark().dialogTheme.shape! as RoundedRectangleBorder;
+      expect(dialog.borderRadius, BorderRadius.circular(16));
+    });
+
+    test("keep the phone's under a finger", () {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
+      expect(AppRadii.control, 7);
+      expect(AppRadii.group, 8);
+      expect(AppRadii.surface, 12);
+      expect(AppRadii.card, 14);
+      expect(AppRadii.menu, 20);
+      expect(AppRadii.phoneList, 18);
+      final dialog =
+          KapyTheme.dark().dialogTheme.shape! as RoundedRectangleBorder;
+      expect(dialog.borderRadius, BorderRadius.circular(12));
+    });
+  });
+
+  test('the spacing scale is the 4 px grid, with 2 for the finest', () {
+    expect(
+      [
+        AppSpace.s2,
+        AppSpace.s4,
+        AppSpace.s8,
+        AppSpace.s12,
+        AppSpace.s16,
+        AppSpace.s20,
+        AppSpace.s24,
+        AppSpace.s32,
+        AppSpace.s40,
+        AppSpace.s48,
+        AppSpace.s64,
+      ],
+      [2, 4, 8, 12, 16, 20, 24, 32, 40, 48, 64],
+    );
   });
 
   test('controls are flat, borderless and orange where they are on', () {

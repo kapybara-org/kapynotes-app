@@ -432,14 +432,14 @@ class _CalendarNowState extends State<CalendarNow> {
 /// A row that answers a click and Return, with the tile the lists use under
 /// the pointer and a ring under the keyboard.
 class CalendarTap extends StatefulWidget {
-  const CalendarTap({
+  CalendarTap({
     super.key,
     required this.onTap,
     required this.child,
     this.label,
-    this.radius = AppRadii.group,
+    double? radius,
     this.hover = true,
-  });
+  }) : radius = radius ?? AppRadii.group;
 
   final VoidCallback? onTap;
   final Widget child;

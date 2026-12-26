@@ -154,6 +154,77 @@ void main() {
     });
   });
 
+  group('the desktop roles (KAP-1008)', () {
+    test('Riverbank takes the boards\' surfaces and line', () {
+      final light = KapyTheme.palette(AppTheme.riverbank, Brightness.light);
+      final dark = KapyTheme.palette(AppTheme.riverbank, Brightness.dark);
+      for (final (p, side, raised, hover, selected, control, line) in [
+        (
+          light.desk,
+          0xFFF7F7F7,
+          0xFFFFFFFF,
+          0xFFEFEFEF,
+          0xFFE8E8E8,
+          0xFFEDEDED,
+          0xFFE5E5E5,
+        ),
+        (
+          dark.desk,
+          0xFF131313,
+          0xFF242424,
+          0xFF202020,
+          0xFF2A2A2A,
+          0xFF262626,
+          0xFF2A2A2A,
+        ),
+      ]) {
+        expect(p.side, Color(side));
+        expect(p.raised, Color(raised));
+        expect(p.hover, Color(hover));
+        expect(p.selected, Color(selected));
+        expect(p.control, Color(control));
+        expect(p.line, Color(line));
+      }
+      expect(light.desk.scrim, const Color(0x33000000));
+      expect(dark.desk.scrim, const Color(0x80000000));
+    });
+
+    for (final (theme, side) in sides) {
+      for (final increase in [false, true]) {
+        test('${theme.label} ${side.name}'
+            '${increase ? ' with Increase contrast on' : ''}: a row\'s words '
+            'read at AA on the surfaces the list puts them on', () {
+          final plain = KapyTheme.palette(theme, side);
+          final p = increase ? plain.withIncreasedContrast() : plain;
+          final d = p.desk;
+          for (final (ink, ground, what) in [
+            (p.textPrimary, d.side, 'a name on the list'),
+            (p.textPrimary, d.selected, 'the open row\'s name'),
+            (p.textPrimary, d.raised, 'a menu row'),
+            (p.textSecondary, d.selected, 'the open row\'s time'),
+            (p.textSecondary, d.raised, 'a preview card\'s first words'),
+            (p.textTertiary, d.side, 'a time or heading on the list'),
+            (p.textTertiary, d.hover, 'a time under the pointer'),
+            (p.textTertiary, d.control, 'a time on a pinned tile'),
+            (p.textTertiary, d.raised, 'a key in a menu'),
+            (p.dangerText, d.raised, 'Delete in a menu'),
+          ]) {
+            expect(
+              _contrast(ink, ground),
+              greaterThanOrEqualTo(4.5),
+              reason: what,
+            );
+          }
+          expect(
+            _contrast(p.focusRing, d.side),
+            greaterThanOrEqualTo(3),
+            reason: 'the focus ring on the list',
+          );
+        });
+      }
+    }
+  });
+
   group('contrast', () {
     for (final (theme, side) in sides) {
       test('${theme.label} ${side.name} reads at AA, and well past it with '

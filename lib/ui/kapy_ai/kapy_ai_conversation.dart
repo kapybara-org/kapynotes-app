@@ -991,7 +991,7 @@ class _QuestionState extends State<_Question> {
             child: DecoratedBox(
               decoration: BoxDecoration(
                 color: kapyRaisedFill(context),
-                borderRadius: const BorderRadius.only(
+                borderRadius: BorderRadius.only(
                   topLeft: Radius.circular(AppRadii.card),
                   topRight: Radius.circular(AppRadii.card),
                   bottomLeft: Radius.circular(AppRadii.card),

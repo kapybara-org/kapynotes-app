@@ -223,7 +223,8 @@ class NoteGlance {
   }
 }
 
-const _cardRadius = BorderRadius.all(Radius.circular(AppRadii.card));
+BorderRadius get _cardRadius =>
+    BorderRadius.all(Radius.circular(AppRadii.card));
 
 /// The edge of a card on a desktop list's canvas, as the boards draw it: a
 /// faint ring in dark, and in light a ring over a soft shadow.

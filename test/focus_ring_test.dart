@@ -629,10 +629,7 @@ void main() {
       ring.outerRect,
       rectMoreOrLessEquals(tile.inflate(FocusRing.gap + paint.strokeWidth / 2)),
     );
-    expect(
-      ring.tlRadius,
-      const Radius.circular(AppRadii.control + FocusRing.gap),
-    );
+    expect(ring.tlRadius, Radius.circular(AppRadii.control + FocusRing.gap));
     final label = tester.getRect(name);
     expect(ring.outerRect.contains(label.topLeft), isTrue);
     expect(ring.outerRect.contains(label.bottomRight), isTrue);
