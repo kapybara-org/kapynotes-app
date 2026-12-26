@@ -3503,7 +3503,11 @@ void main() {
         final trips = goldenFolders.create('Trips')!;
         goldenFolders.setLook(trips.id, const NotebookLook('sea'));
         final lisbon = goldenFolders.create('Lisbon', parentId: trips.id)!;
-        goldenFolders.create('Work');
+        // Every cover set, as one left to the notebook's random id would
+        // change from one render to the next.
+        goldenFolders.setLook(lisbon.id, const NotebookLook('lilac'));
+        final work = goldenFolders.create('Work')!;
+        goldenFolders.setLook(work.id, const NotebookLook('slate'));
         final reading = goldenFolders.create('Reading')!;
         goldenFolders.setLook(
           reading.id,
