@@ -14,7 +14,7 @@ import 'note_tabs.dart' show clickOpensTabBehind;
 import 'notebook_cover.dart';
 import 'notebook_tree.dart' show NoteFileDrop, NotebookRowMenu, notebookCounts;
 import 'notes_grouping.dart' show NoteGroup;
-import 'notes_list.dart' show NotesGroupHeading;
+import 'notes_list.dart' show NotesFilterChip, NotesGroupHeading;
 import 'tonal_button.dart';
 
 /// What the pages about notebooks share: the 680 column, as wide as a
@@ -44,11 +44,18 @@ abstract final class NotebookPageLayout {
     color: palette.textTertiary,
   );
 
+  /// Below this a page keeps the narrower margins of a touch screen, so the
+  /// smallest window still has room for a title line.
+  static const double _wideEdgeLeast = 480;
+
   /// [rows] in the column, centred in what the page has.
   static Widget column({required Key key, required List<Widget> rows}) =>
       LayoutBuilder(
         builder: (context, constraints) {
-          final edge = AppPlatform.hasPointer ? AppSpace.s40 : AppSpace.s24;
+          final edge =
+              AppPlatform.hasPointer && constraints.maxWidth >= _wideEdgeLeast
+              ? AppSpace.s40
+              : AppSpace.s24;
           final column = (constraints.maxWidth - 2 * edge).clamp(0.0, width);
           final side = (constraints.maxWidth - column) / 2;
           return ListView(
@@ -376,8 +383,9 @@ class NotebookPage extends StatelessWidget {
     );
     final listed = [for (final each in everything) ...each.notes];
     final own = tree.notesIn(listed, folderId);
-    final empty =
-        inside.isEmpty && tree.notesIn(filed, folderId, deep: true).isEmpty;
+    // Empty only while it holds no notes of its own at all: one waiting for
+    // a later day is still there, so it is never called empty.
+    final empty = own.isEmpty && tree.notesIn(filed, folderId).isEmpty;
     final counts = <String, int>{};
     for (final note in listed) {
       for (
@@ -405,75 +413,15 @@ class NotebookPage extends StatelessWidget {
           onOpenRoot: onOpenRoot,
         ),
         const SizedBox(height: AppSpace.s12),
-        Row(
-          children: [
-            NotebookMark(look: lookOf(folder), width: 36),
-            const SizedBox(width: AppSpace.s16),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Semantics(
-                    header: true,
-                    child: Text(
-                      folder.name,
-                      key: const ValueKey('notebook-page-title'),
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: NotebookPageLayout.titleStyle(palette),
-                    ),
-                  ),
-                  const SizedBox(height: AppSpace.s4),
-                  Text(
-                    meta,
-                    key: const ValueKey('notebook-page-meta'),
-                    style: NotebookPageLayout.metaStyle(palette),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(width: AppSpace.s12),
-            ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 240),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                spacing: AppSpace.s8,
-                children: [
-                  if (filterChip case final chip?) Flexible(child: chip),
-                  view,
-                ],
-              ),
-            ),
-            if (!adding) ...[
-              const SizedBox(width: AppSpace.s8),
-              TonalButton(
-                key: const ValueKey('notebook-page-add-notes'),
-                icon: KapyIcons.noteAddRounded,
-                label: 'Add notes',
-                onPressed: () => onAdding(true),
-              ),
-            ],
-            const SizedBox(width: AppSpace.s4),
-            Builder(
-              builder: (button) => CompactIconButton(
-                key: const ValueKey('notebook-page-more'),
-                tooltip: 'Notebook actions',
-                semanticLabel: 'Notebook actions',
-                extent: 28,
-                radius: AppRadii.control,
-                foregroundColor: palette.textSecondary,
-                onPressed: () {
-                  final box = button.findRenderObject()! as RenderBox;
-                  onMenu(
-                    button,
-                    folder,
-                    box.localToGlobal(Offset(0, box.size.height + 4)),
-                  );
-                },
-                icon: const KapyIcon(KapyIcons.moreHorizontalRounded, size: 16),
-              ),
-            ),
-          ],
+        LayoutBuilder(
+          builder: (context, constraints) => _header(
+            context,
+            folder,
+            meta,
+            constraints.maxWidth,
+            adding,
+            onAdding,
+          ),
         ),
         const SizedBox(height: AppSpace.s32),
         Padding(
@@ -515,7 +463,7 @@ class NotebookPage extends StatelessWidget {
           ),
         ),
         const SizedBox(height: AppSpace.s16),
-        if (own.isEmpty && (empty || inside.isEmpty))
+        if (empty)
           Padding(
             key: const ValueKey('notebook-page-empty'),
             padding: const EdgeInsets.symmetric(
@@ -549,6 +497,132 @@ class NotebookPage extends StatelessWidget {
           )
         else
           ...NotebookPageLayout.groups(group(context, own), noteTile),
+      ],
+    );
+  }
+
+  /// The cover and the gap after it, the View icon, which keeps its width
+  /// however narrow the page is, and ⋯ with the gap before it.
+  static const double _leadWidth = 36 + AppSpace.s16;
+  static const double _viewWidth = 28;
+  static const double _moreWidth = AppSpace.s4 + 28;
+
+  /// The most of the title's line the filter's chip and the View icon take.
+  static const double _controlsWidth = 240;
+
+  /// The notebook's title line. The name keeps the room it needs on one
+  /// line: Add notes is an icon with its label in a tooltip where the name
+  /// and the labelled button would not both fit, and a name longer still
+  /// takes a second line, then ends in an ellipsis. What is left of the line
+  /// goes to the filter's chip, which gives way first.
+  Widget _header(
+    BuildContext context,
+    Folder folder,
+    String meta,
+    double width,
+    bool adding,
+    ValueChanged<bool> onAdding,
+  ) {
+    final palette = context.palette;
+    final style = NotebookPageLayout.titleStyle(palette);
+    final name = TextPainter(
+      text: TextSpan(text: folder.name, style: style),
+      textScaler: MediaQuery.textScalerOf(context),
+      textDirection: Directionality.of(context),
+      maxLines: 1,
+    )..layout();
+    final nameWidth = name.width.ceilToDouble();
+    name.dispose();
+    final full = TonalButton.widthOf(context, 'Add notes');
+    final controlsLeast =
+        _viewWidth +
+        (filterChip == null ? 0 : AppSpace.s8 + NotesFilterChip.least);
+    final labelled =
+        _leadWidth +
+            nameWidth +
+            AppSpace.s12 +
+            controlsLeast +
+            (adding ? 0 : AppSpace.s8 + full) +
+            _moreWidth <=
+        width;
+    final addWidth = labelled ? full : AppControlMetrics.tonalButtonHeight;
+    final controlsWidth =
+        (width -
+                _leadWidth -
+                nameWidth -
+                AppSpace.s12 -
+                (adding ? 0 : AppSpace.s8 + addWidth) -
+                _moreWidth)
+            .clamp(controlsLeast, _controlsWidth);
+    return Row(
+      children: [
+        NotebookMark(look: lookOf(folder), width: 36),
+        const SizedBox(width: AppSpace.s16),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Semantics(
+                header: true,
+                child: Text(
+                  folder.name,
+                  key: const ValueKey('notebook-page-title'),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: style,
+                ),
+              ),
+              const SizedBox(height: AppSpace.s4),
+              Text(
+                meta,
+                key: const ValueKey('notebook-page-meta'),
+                style: NotebookPageLayout.metaStyle(palette),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(width: AppSpace.s12),
+        ConstrainedBox(
+          constraints: BoxConstraints(maxWidth: controlsWidth),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            spacing: AppSpace.s8,
+            children: [
+              if (filterChip case final chip?) Flexible(child: chip),
+              view,
+            ],
+          ),
+        ),
+        if (!adding) ...[
+          const SizedBox(width: AppSpace.s8),
+          TonalButton(
+            key: const ValueKey('notebook-page-add-notes'),
+            icon: KapyIcons.noteAddRounded,
+            label: labelled ? 'Add notes' : null,
+            tooltip: labelled ? null : 'Add notes',
+            onPressed: () => onAdding(true),
+          ),
+        ],
+        const SizedBox(width: AppSpace.s4),
+        Builder(
+          builder: (button) => CompactIconButton(
+            key: const ValueKey('notebook-page-more'),
+            tooltip: 'Notebook actions',
+            semanticLabel: 'Notebook actions',
+            extent: 28,
+            radius: AppRadii.control,
+            foregroundColor: palette.textSecondary,
+            onPressed: () {
+              final box = button.findRenderObject()! as RenderBox;
+              onMenu(
+                button,
+                folder,
+                box.localToGlobal(Offset(0, box.size.height + 4)),
+              );
+            },
+            icon: const KapyIcon(KapyIcons.moreHorizontalRounded, size: 16),
+          ),
+        ),
       ],
     );
   }
@@ -793,8 +867,13 @@ class _NewNotebookCard extends StatelessWidget {
       child: Container(
         key: const ValueKey('notebook-card-new'),
         width: _NotebookCard.width,
-        height: AppControlMetrics.scaleBar(context, _NotebookCard.height),
-        padding: const EdgeInsets.symmetric(horizontal: AppSpace.s12),
+        constraints: BoxConstraints(
+          minHeight: AppControlMetrics.scaleBar(context, _NotebookCard.height),
+        ),
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppSpace.s12,
+          vertical: AppSpace.s4,
+        ),
         decoration: BoxDecoration(
           border: Border.all(color: palette.desk.line),
           borderRadius: BorderRadius.circular(AppRadii.card),
@@ -810,13 +889,15 @@ class _NewNotebookCard extends StatelessWidget {
               ),
             ),
             const SizedBox(width: AppSpace.s12),
-            Text(
-              'New notebook',
-              style: chromeStyle(
-                size: AppTypeScale.row,
-                line: 18,
-                weight: AppWeight.regular,
-                color: palette.textSecondary,
+            Flexible(
+              child: Text(
+                'New notebook',
+                style: chromeStyle(
+                  size: AppTypeScale.row,
+                  line: 18,
+                  weight: AppWeight.regular,
+                  color: palette.textSecondary,
+                ),
               ),
             ),
           ],

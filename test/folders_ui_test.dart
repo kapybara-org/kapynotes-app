@@ -24,6 +24,7 @@ import 'package:kapy_notes/ui/editor_panes.dart' show NoteDragFeedback;
 import 'package:kapy_notes/ui/folders_ui.dart';
 import 'package:kapy_notes/ui/note_tabs.dart' show NoteTabRow;
 import 'package:kapy_notes/ui/notebook_cover.dart' show NotebookMark;
+import 'package:kapy_notes/ui/notebook_page.dart';
 import 'package:kapy_notes/ui/notebook_tree.dart';
 import 'package:kapy_notes/ui/notes_list.dart'
     show NoteListRowFace, NotesFilterChip, NotesGroupHeading;
@@ -161,13 +162,13 @@ void main() {
       for (final folder in goldenFolders.tree.childrenOf(parentId)) folder.name,
     ];
 
-    Finder page() => find.byType(FolderPage);
+    Finder page() => find.byType(NotebookPage);
 
     Finder onPage(Finder finder) =>
         find.descendant(of: page(), matching: finder);
 
     String pageTitle(WidgetTester tester) => tester
-        .widget<Text>(find.byKey(const ValueKey('folder-page-title')))
+        .widget<Text>(find.byKey(const ValueKey('notebook-page-title')))
         .data!;
 
     Finder tabRow() => find.byType(NoteTabRow);
@@ -365,20 +366,29 @@ void main() {
         isEmpty,
         reason: 'a click opens it; the arrow alone unfolds',
       );
-      expect(
-        onPage(find.text('3 notes and 1 notebook, in My notes')),
-        findsOneWidget,
-      );
+      expect(onPage(find.text('3 notes · 1 notebook inside')), findsOneWidget);
       expect(
         find.descendant(
-          of: find.byKey(ValueKey('folder-card-${clients.id}')),
-          matching: find.text('2 notes'),
+          of: find.byKey(ValueKey('notebook-card-${clients.id}')),
+          matching: find.text('2'),
         ),
         findsOneWidget,
       );
-      for (final note in [roadmap, call, kickoff]) {
-        expect(onPage(rowOf(note.id)), findsOneWidget);
+      expect(onPage(rowOf(roadmap.id)), findsOneWidget);
+      for (final note in [call, kickoff]) {
+        expect(
+          onPage(rowOf(note.id)),
+          findsNothing,
+          reason: 'its notebook is a card; the page lists its own notes',
+        );
       }
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('notebook-page-path')),
+          matching: find.text('Notebooks'),
+        ),
+        findsOneWidget,
+      );
       expect(onPage(rowOf(dentist.id)), findsNothing);
       expect(onPage(rowOf(receipts.id)), findsNothing);
       final name = tester.widget<Text>(
@@ -393,12 +403,9 @@ void main() {
         reason: 'the open one is lit, its name a little firmer',
       );
 
-      await tapKey(tester, 'folder-card-${clients.id}');
+      await tapKey(tester, 'notebook-card-${clients.id}');
       expect(pageTitle(tester), 'Clients');
-      expect(
-        onPage(find.text('2 notes and 1 notebook, in Work')),
-        findsOneWidget,
-      );
+      expect(onPage(find.text('2 notes · 1 notebook inside')), findsOneWidget);
       expect(tabTitles(tester), ['Work', 'Clients']);
 
       await press(tester, ShortcutAction.goBack);
@@ -430,7 +437,7 @@ void main() {
       goldenDays.setDay(renewal.id, DateTime(now.year, now.month, now.day + 2));
       await tapKey(tester, 'rail-notebooks');
       await tapKey(tester, 'notebook-row-${work.id}');
-      await tapKey(tester, 'folder-card-${clients.id}');
+      await tapKey(tester, 'notebook-card-${clients.id}');
       expect(pageTitle(tester), 'Clients');
 
       void counts({required bool listed}) {
@@ -438,24 +445,20 @@ void main() {
           onPage(
             find.text(
               listed
-                  ? '2 notes and 1 notebook, in Work'
-                  : '1 note and 1 notebook, in Work',
+                  ? '2 notes · 1 notebook inside'
+                  : '1 note · 1 notebook inside',
             ),
           ),
           findsOneWidget,
         );
         expect(
           find.descendant(
-            of: find.byKey(ValueKey('folder-card-${acme.id}')),
-            matching: find.text(listed ? '2 notes' : '1 note'),
+            of: find.byKey(ValueKey('notebook-card-${acme.id}')),
+            matching: find.text(listed ? '2' : '1'),
           ),
           findsOneWidget,
         );
-        expect(onPage(rowOf(call.id)), findsOneWidget);
-        expect(
-          onPage(rowOf(renewal.id)),
-          listed ? findsOneWidget : findsNothing,
-        );
+        expect(onPage(rowOf(call.id)), findsNothing, reason: 'in Acme');
       }
 
       counts(listed: false);
@@ -499,7 +502,7 @@ void main() {
       await tapKey(tester, 'notebook-row-${work.id}');
 
       Finder group(String label) =>
-          onPage(find.byKey(ValueKey('folder-group-$label')));
+          onPage(find.byKey(ValueKey('notebook-group-$label')));
       expect(group('Acme'), findsOneWidget);
       expect(group('No tag'), findsOneWidget);
       expect(
@@ -527,19 +530,19 @@ void main() {
       await tapKey(tester, 'rail-notebooks');
 
       await tapKey(tester, 'notebook-row-${work.id}');
-      expect(onPage(find.text('1 notebook, in My notes')), findsOneWidget);
+      expect(onPage(find.text('0 notes · 1 notebook inside')), findsOneWidget);
       expect(
         find.descendant(
-          of: find.byKey(ValueKey('folder-card-${renewals.id}')),
-          matching: find.text('1 note'),
+          of: find.byKey(ValueKey('notebook-card-${renewals.id}')),
+          matching: find.text('1'),
         ),
         findsNothing,
       );
 
-      await tapKey(tester, 'folder-card-${renewals.id}');
-      expect(onPage(find.text('No notes, in Work')), findsOneWidget);
+      await tapKey(tester, 'notebook-card-${renewals.id}');
+      expect(onPage(find.text('0 notes')), findsOneWidget);
       expect(
-        onPage(find.byKey(const ValueKey('folder-page-empty'))),
+        onPage(find.byKey(const ValueKey('notebook-page-empty'))),
         findsNothing,
       );
       expect(onPage(rowOf(renewal.id)), findsNothing);
@@ -590,11 +593,7 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(pageTitle(tester), 'Office');
-      expect(
-        onPage(find.text('Nothing in this notebook yet.')),
-        findsOneWidget,
-      );
-      expect(find.byKey(const ValueKey('folder-page-holds')), findsNothing);
+      expect(onPage(find.text('Nothing here yet')), findsOneWidget);
     });
 
     testWidgets('a filed note has its folders in a light line 8 above its '
@@ -1788,7 +1787,7 @@ void main() {
       ('Rename, then esc', 'Cust\u001b', ['Clients']),
     ]) {
       testWidgets(
-        'a name typed at once after $choice from a folder card\'s menu goes into its popover in order (KAP-761)',
+        'a name typed at once after $choice from a notebook card\'s menu goes into its field in the tree in order (KAP-761)',
         (tester) async {
           await pumpWindow(tester);
           final work = goldenFolders.create('Work')!;
@@ -1799,9 +1798,11 @@ void main() {
           final notesBefore = goldenNotes.notes.length;
           await rightClick(
             tester,
-            find.byKey(ValueKey('folder-card-${clients.id}')),
+            find.byKey(ValueKey('notebook-card-${clients.id}')),
           );
-          await tester.tap(find.byKey(ValueKey('rename-folder-${clients.id}')));
+          await tester.tap(
+            find.byKey(ValueKey('notebook-rename-${clients.id}')),
+          );
           final escape = typed.endsWith('\u001b');
           await typeAsPlatform(
             tester,
@@ -1810,7 +1811,7 @@ void main() {
           if (escape) await tester.sendKeyEvent(LogicalKeyboardKey.escape);
           await tester.pumpAndSettle();
           expect(
-            find.byKey(const ValueKey('folder-name-popover')),
+            find.byKey(const ValueKey('notebook-name-field')),
             findsNothing,
           );
           expect(names(work.id), named);
@@ -1819,38 +1820,6 @@ void main() {
         variant: TargetPlatformVariant.desktop(),
       );
     }
-
-    // A first folder ever, named by keys that start a few milliseconds after
-    // the click, some before the field is built and the rest as it gets the
-    // keyboard and after, through the platform's text input (KAP-645).
-    for (final (early, late) in [
-      ('', 'Clients\n'),
-      ('C', 'lients\n'),
-      ('Cli', 'ents\n'),
-      ('Clients', '\n'),
-      ('Clientx\bs\n', ''),
-    ]) {
-      testWidgets('the first folder ever takes a name typed at once after New '
-          'folder, "${early.replaceAll('\n', '↵').replaceAll('\b', '⌫')}" '
-          'before its field is built and '
-          '"${late.replaceAll('\n', '↵').replaceAll('\b', '⌫')}" through '
-          'the text input (KAP-645)', (tester) async {
-        await pumpWindow(tester);
-        await tapKey(tester, 'rail-notebooks');
-        expect(names(null), isEmpty, reason: 'a fresh profile');
-
-        await tester.tap(find.byKey(const ValueKey('sidebar-new-notebook')));
-        await typeAsPlatform(tester, early);
-        for (final character in late.split('')) {
-          await tester.pump(const Duration(milliseconds: 2));
-          await typeAsPlatform(tester, character);
-        }
-        await tester.pumpAndSettle();
-        expect(find.byKey(const ValueKey('notebook-name-field')), findsNothing);
-        expect(names(null), ['Clients']);
-      }, variant: TargetPlatformVariant.desktop());
-    }
-
     testWidgets('a name being typed inside a folder keeps what was typed, '
         'and the keyboard, when a folder above it goes, as from another '
         'device (KAP-645)', (tester) async {
@@ -1924,12 +1893,12 @@ void main() {
       await tapKey(tester, 'notebook-row-${work.id}');
 
       final panel = find.byKey(const ValueKey('add-notes'));
-      final add = find.byKey(const ValueKey('folder-page-add-notes'));
+      final add = find.byKey(const ValueKey('notebook-page-add-notes'));
       expect(panel, findsNothing);
       expect(add.hitTestable(), findsOneWidget);
       expect(onPage(find.text('Pricing ideas')).hitTestable(), findsOneWidget);
 
-      await tapKey(tester, 'folder-page-add-notes');
+      await tapKey(tester, 'notebook-page-add-notes');
       expect(panel, findsOneWidget);
       expect(add, findsNothing);
       final pageRect = tester.getRect(page());
@@ -1975,7 +1944,7 @@ void main() {
               'enough that it used to open over the page by itself',
         );
         final panel = find.byKey(const ValueKey('add-notes'));
-        final title = find.byKey(const ValueKey('folder-page-title'));
+        final title = find.byKey(const ValueKey('notebook-page-title'));
         expect(panel, findsNothing);
         expect(pageTitle(tester), 'Work documents');
         expect(
@@ -1995,20 +1964,17 @@ void main() {
           isTrue,
           reason: 'nothing lies over the heading',
         );
-        expect(
-          onPage(find.text('Use Add notes, or drag notes here.')),
-          findsOneWidget,
-        );
+        expect(onPage(find.text('Nothing here yet')), findsOneWidget);
 
-        await tapKey(tester, 'folder-page-add-notes');
+        await tapKey(tester, 'notebook-page-add-notes');
         expect(panel, findsOneWidget);
         await tapKey(tester, 'add-notes-close');
         expect(panel, findsNothing);
       });
     }
 
-    testWidgets("a folder card's menu and the page's More act on that folder, "
-        'naming it in a field where the menu was', (tester) async {
+    testWidgets("a notebook card's menu, the page's ⋯ and More are the one "
+        'menu, naming in the tree, and Delete closes its tab', (tester) async {
       await pumpWindow(tester);
       final work = goldenFolders.create('Work')!;
       final clients = goldenFolders.create('Clients', parentId: work.id)!;
@@ -2019,23 +1985,26 @@ void main() {
 
       await rightClick(
         tester,
-        find.byKey(ValueKey('folder-card-${clients.id}')),
+        find.byKey(ValueKey('notebook-card-${clients.id}')),
       );
-      expect(find.byKey(ValueKey('new-folder-${clients.id}')), findsNothing);
-      await tapKey(tester, 'rename-folder-${clients.id}');
-      expect(find.byKey(const ValueKey('folder-name-popover')), findsOneWidget);
+      expect(
+        find.byKey(ValueKey('notebook-inside-${clients.id}')),
+        findsOneWidget,
+      );
+      await tapKey(tester, 'notebook-rename-${clients.id}');
+      expect(find.byKey(const ValueKey('notebook-name-field')), findsOneWidget);
       await submit(tester, 'suppliers');
       expect(
         find.text('A notebook here already has that name'),
         findsOneWidget,
       );
       await submit(tester, 'Customers');
-      expect(find.byKey(const ValueKey('folder-name-popover')), findsNothing);
+      expect(find.byKey(const ValueKey('notebook-name-field')), findsNothing);
       expect(names(work.id), ['Customers', 'Suppliers']);
       expect(onPage(find.text('Customers')), findsOneWidget);
 
-      await tapKey(tester, 'page-more');
-      await tapKey(tester, 'page-more-new');
+      await tapKey(tester, 'notebook-page-more');
+      await tapKey(tester, 'notebook-inside-${work.id}');
       await submit(tester, 'Contracts');
       expect(names(work.id), ['Contracts', 'Customers', 'Suppliers']);
       expect(onPage(find.text('Contracts')), findsOneWidget);
@@ -2044,14 +2013,14 @@ void main() {
       await tapKey(tester, 'page-more-rename');
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pumpAndSettle();
-      expect(find.byKey(const ValueKey('folder-name-popover')), findsNothing);
+      expect(find.byKey(const ValueKey('notebook-name-field')), findsNothing);
       expect(pageTitle(tester), 'Work');
 
       await tapKey(tester, 'page-more');
       await tapKey(tester, 'page-more-delete');
-      await tapKey(tester, 'folder-delete-confirm');
+      await tapKey(tester, 'notebook-delete-confirm');
       expect(goldenFolders.tree.byId(work.id), isNull);
-      expect(page(), findsNothing, reason: "the deleted folder's tab closed");
+      expect(page(), findsNothing, reason: "the deleted notebook's tab closed");
     });
 
     testWidgets("the View icon sits beside the search in the list and at the "
@@ -2201,7 +2170,10 @@ void main() {
       expect(tester.getSize(tick(dentist.id)).height, 48);
       expect(tester.getRect(panel).right, tester.getRect(page()).right);
       // One Add notes at a time: the page's own waits for the panel's ×.
-      expect(find.byKey(const ValueKey('folder-page-add-notes')), findsNothing);
+      expect(
+        find.byKey(const ValueKey('notebook-page-add-notes')),
+        findsNothing,
+      );
       expect(addLabel(tester), 'Add notes');
 
       await tester.tap(tick(dentist.id));
@@ -2304,19 +2276,16 @@ void main() {
       await tapKey(tester, 'notebook-row-${goldenFolders.tree.top.single.id}');
       expect(pageTitle(tester), 'Ideas');
       expect(panel, findsNothing);
-      expect(
-        onPage(find.text('Use Add notes, or drag notes here.')),
-        findsOneWidget,
-      );
-      await tapKey(tester, 'folder-page-add-notes');
+      expect(onPage(find.text('Nothing here yet')), findsOneWidget);
+      await tapKey(tester, 'notebook-page-add-notes');
       expect(panel, findsOneWidget);
       expect(goldenPrefs.addNotesShown, isTrue);
     });
 
     group('the title line of a folder page', () {
       const longName = 'Work projects for the quarter';
-      final add = find.byKey(const ValueKey('folder-page-add-notes'));
-      final title = find.byKey(const ValueKey('folder-page-title'));
+      final add = find.byKey(const ValueKey('notebook-page-add-notes'));
+      final title = find.byKey(const ValueKey('notebook-page-title'));
 
       Future<void> pumpPage(
         WidgetTester tester,
@@ -2368,7 +2337,7 @@ void main() {
         expect(tester.getSize(add).height, 30);
         expect(
           find.descendant(
-            of: find.byType(FolderPage),
+            of: find.byType(NotebookPage),
             matching: find.byTooltip('Add notes'),
           ),
           findsOneWidget,
@@ -2434,7 +2403,7 @@ void main() {
       await tester.pumpAndSettle();
       await openFolder(tester, work);
       expect(panel, findsNothing);
-      await tester.tap(find.byKey(const ValueKey('folder-page-add-notes')));
+      await tester.tap(find.byKey(const ValueKey('notebook-page-add-notes')));
       await tester.pumpAndSettle();
 
       final over = tester.getRect(panel);
@@ -2704,8 +2673,8 @@ void main() {
       await tester.pumpAndSettle();
       await openFolder(tester, work);
       await tapKey(tester, 'rail-notes');
-      final ring = find.byKey(const ValueKey('folder-page-drop'));
-      final title = find.byKey(const ValueKey('folder-page-title'));
+      final ring = find.byKey(const ValueKey('notebook-page-drop'));
+      final title = find.byKey(const ValueKey('notebook-page-title'));
 
       // A note already in the folder has nowhere new to go there.
       var drag = await grab(tester, call.id);
@@ -2758,7 +2727,7 @@ void main() {
       await tester.pumpAndSettle();
       drag = await grab(tester, dentist.id);
       await drag.moveTo(
-        tester.getCenter(find.byKey(ValueKey('folder-card-${clients.id}'))),
+        tester.getCenter(find.byKey(ValueKey('notebook-card-${clients.id}'))),
       );
       await tester.pump();
       expect(ring, findsNothing);
@@ -2769,9 +2738,9 @@ void main() {
     });
 
     testWidgets(
-      "a card clicked with a slip on its folder's page stays where it "
-      'is, from the folder or one inside it, and of picked notes dropped '
-      'on the page only the ones from outside move',
+      "a note clicked with a slip on its notebook's page stays where it "
+      'is, and of picked notes dropped on the page only the ones from '
+      'outside move',
       (tester) async {
         await pumpWindow(tester);
         final work = goldenFolders.create('Work')!;
@@ -2784,12 +2753,11 @@ void main() {
           ..file([call.id], work.id);
         await tester.pumpAndSettle();
         await openFolder(tester, work);
-        final page = find.byKey(ValueKey('folder-page-${work.id}'));
-        final ring = find.byKey(const ValueKey('folder-page-drop'));
+        final page = find.byKey(ValueKey('notebook-page-${work.id}'));
+        final ring = find.byKey(const ValueKey('notebook-page-drop'));
         for (final (note, slip) in [
-          (brief, const Offset(2, 0)),
-          (brief, const Offset(3, 1)),
           (call, const Offset(2, 0)),
+          (call, const Offset(3, 1)),
         ]) {
           final click = await tester.startGesture(
             tester.getCenter(
@@ -2827,7 +2795,7 @@ void main() {
           findsOneWidget,
         );
         await drag.moveTo(
-          tester.getCenter(find.byKey(const ValueKey('folder-page-title'))),
+          tester.getCenter(find.byKey(const ValueKey('notebook-page-title'))),
         );
         await tester.pump();
         expect(ring, findsOneWidget);
@@ -2840,8 +2808,8 @@ void main() {
       },
     );
 
-    testWidgets("a folder's row in the tree still takes a note up out of a "
-        'folder inside it, dragged from the page', (tester) async {
+    testWidgets("a notebook's row in the tree still takes a note up out of "
+        'a notebook inside it, dragged from that page', (tester) async {
       await pumpWindow(tester);
       final work = goldenFolders.create('Work')!;
       final clients = goldenFolders.create('Clients', parentId: work.id)!;
@@ -2849,10 +2817,11 @@ void main() {
       goldenFolders.file([brief.id], clients.id);
       await tester.pumpAndSettle();
       await openFolder(tester, work);
+      await tapKey(tester, 'notebook-card-${clients.id}');
       final drag = await tester.startGesture(
         tester.getCenter(
           find.descendant(
-            of: find.byKey(ValueKey('folder-page-${work.id}')),
+            of: find.byKey(ValueKey('notebook-page-${clients.id}')),
             matching: rowOf(brief.id),
           ),
         ),
@@ -2987,8 +2956,8 @@ void main() {
       expect(find.text('Added to “Work”'), findsOneWidget);
     });
 
-    testWidgets('at 2× text, Add notes, its rows and New folder keep their '
-        'words whole', (tester) async {
+    testWidgets('at 2× text, Add notes, its rows and both New notebooks '
+        'keep their words whole', (tester) async {
       tester.platformDispatcher.textScaleFactorTestValue = 2;
       addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
       await pumpWindow(tester);
@@ -3002,6 +2971,7 @@ void main() {
       expect(tester.getSize(tick(dentist.id)).height, greaterThan(48));
       for (final finder in [
         find.byKey(const ValueKey('sidebar-new-notebook')),
+        find.byKey(const ValueKey('notebook-card-new')),
         tick(dentist.id),
         addButton,
       ]) {

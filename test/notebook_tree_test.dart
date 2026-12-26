@@ -102,7 +102,7 @@ void main() {
         find.byKey(ValueKey('notebook-row-${folder.id}'));
 
     String? pageTitle(WidgetTester tester) {
-      final title = find.byKey(const ValueKey('folder-page-title'));
+      final title = find.byKey(const ValueKey('notebook-page-title'));
       return title.evaluate().isEmpty ? null : tester.widget<Text>(title).data;
     }
 
@@ -344,7 +344,7 @@ void main() {
       );
 
       await tapKey(tester, 'notebooks-loose');
-      final page = find.byType(NotebookPage);
+      final page = find.byType(LooseNotesPage);
       expect(page, findsOneWidget);
       expect(
         tester.widget<NoteTabRow>(find.byType(NoteTabRow)).tabs.single.title,

@@ -108,7 +108,7 @@ import 'package:kapy_notes/ui/sidebar_days.dart';
 import 'package:kapy_notes/ui/back_forward.dart';
 import 'package:kapy_notes/ui/floating_glass.dart';
 import 'package:kapy_notes/ui/focus_ring.dart' show FocusRingTarget;
-import 'package:kapy_notes/ui/folders_ui.dart' show FolderPage;
+import 'package:kapy_notes/ui/notebook_page.dart' show NotebookPage;
 import 'package:kapy_notes/ui/notebook_tree.dart' show NotebookTree;
 import 'package:kapy_notes/ui/recaps/recap_rail.dart';
 import 'package:kapy_notes/ui/sidebar_timestamp.dart';
@@ -1043,10 +1043,10 @@ void main() {
       );
 
       String? folderInFront(WidgetTester tester) {
-        final page = find.byType(FolderPage);
+        final page = find.byType(NotebookPage);
         return page.evaluate().isEmpty
             ? null
-            : tester.widget<FolderPage>(page).folderId;
+            : tester.widget<NotebookPage>(page).folderId;
       }
 
       for (final by in StepBy.values) {
@@ -1916,7 +1916,7 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(folders.tree.top.single.name, 'Ideas');
-        expect(find.byType(FolderPage), findsNothing);
+        expect(find.byType(NotebookPage), findsNothing);
         expect(openNoteBody(tester), 'Open note');
       },
       variant: TargetPlatformVariant.desktop(),
@@ -7109,7 +7109,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(ValueKey('notebook-row-${work.id}')));
       await tester.pumpAndSettle();
-      expect(find.byType(FolderPage), findsOneWidget);
+      expect(find.byType(NotebookPage), findsOneWidget);
       expect(tabTitles(tester), ['Standup', 'Work']);
     }
 
@@ -7149,7 +7149,7 @@ void main() {
       expect(find.text('Recording started'), findsOneWidget);
       expect(recording.session?.noteId, made.id);
       expect(folders.tree.folderOf(made.id), work.id);
-      expect(find.byType(FolderPage), findsNothing);
+      expect(find.byType(NotebookPage), findsNothing);
       expect(tabTitles(tester), ['Standup', 'Work', made.title]);
       expect(find.byType(NoteEditor), findsOneWidget);
 
@@ -7185,7 +7185,7 @@ void main() {
       expect(recording.isRecording, isFalse);
       expect(notes.allNotes, hasLength(before));
       expect(tabTitles(tester), ['Standup', 'Work']);
-      expect(find.byType(FolderPage), findsOneWidget);
+      expect(find.byType(NotebookPage), findsOneWidget);
       await tester.pump(const Duration(seconds: 5));
     }, variant: onLinux);
 
@@ -7206,7 +7206,7 @@ void main() {
       expect(recording.isRecording, isFalse);
       expect(notes.allNotes, hasLength(before));
       expect(tabTitles(tester), ['Standup', 'Work']);
-      expect(find.byType(FolderPage), findsOneWidget);
+      expect(find.byType(NotebookPage), findsOneWidget);
       await tester.pump(const Duration(seconds: 5));
     }, variant: onLinux);
 
@@ -7225,7 +7225,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.byType(FolderPage), findsOneWidget);
+      expect(find.byType(NotebookPage), findsOneWidget);
       final tabs = tabTitles(tester);
       expect(tabs, hasLength(3));
       final before = notes.allNotes.length;
@@ -7246,7 +7246,7 @@ void main() {
       expect(recording.isRecording, isFalse);
       expect(notes.allNotes, hasLength(before));
       expect(tabTitles(tester), tabs);
-      expect(find.byType(FolderPage), findsOneWidget, reason: 'back on Work');
+      expect(find.byType(NotebookPage), findsOneWidget, reason: 'back on Work');
       expect(temp.listSync().whereType<File>(), isEmpty);
       await tester.pump(const Duration(seconds: 5));
     }, variant: onLinux);
@@ -7339,7 +7339,7 @@ void main() {
           expect(notes.byId(made), isNull);
           expect(notes.allNotes, hasLength(before));
           expect(tabTitles(tester), tabs);
-          expect(find.byType(FolderPage), findsOneWidget, reason: 'on Work');
+          expect(find.byType(NotebookPage), findsOneWidget, reason: 'on Work');
           expect(notes.byId(standup.id)!.body, 'Standup');
           expect(temp.listSync().whereType<File>(), isEmpty);
           await tester.pump(const Duration(seconds: 5));
@@ -7383,7 +7383,7 @@ void main() {
 
         expect(notes.byId(made)!.body, 'Typed while it recorded');
         expect(tabTitles(tester), hasLength(tabs.length));
-        expect(find.byType(FolderPage), findsNothing);
+        expect(find.byType(NotebookPage), findsNothing);
         expect(openNoteBody(tester), 'Typed while it recorded');
         await tester.pump(const Duration(seconds: 5));
       }, variant: onLinux);
@@ -7430,7 +7430,7 @@ void main() {
         expect(notes.byId(blank), isNotNull);
         expect(notes.allNotes, hasLength(before));
         expect(tabTitles(tester), tabs);
-        expect(find.byType(FolderPage), findsNothing);
+        expect(find.byType(NotebookPage), findsNothing);
         await tester.pump(const Duration(seconds: 5));
       }, variant: onLinux);
     });
@@ -8579,18 +8579,18 @@ void main() {
       prefs.foldersShown = true;
       await tester.pumpAndSettle();
       await tap(tester, find.byKey(ValueKey('notebook-row-${work.id}')));
-      expect(find.byKey(ValueKey('folder-page-${work.id}')), findsOneWidget);
+      expect(find.byKey(ValueKey('notebook-page-${work.id}')), findsOneWidget);
 
       // Today's note is in no folder.
       expect(await marked(tester, 19), 0);
       expect(await marked(tester, 18), 1);
       await pick(tester, 18);
-      expect(find.byKey(ValueKey('folder-page-${work.id}')), findsNothing);
+      expect(find.byKey(ValueKey('notebook-page-${work.id}')), findsNothing);
       expect(openNoteBody(tester), 'Standup notes');
       expect(find.text('Undo'), findsNothing);
 
       await pick(tester, 19);
-      expect(find.byKey(ValueKey('folder-page-${work.id}')), findsOneWidget);
+      expect(find.byKey(ValueKey('notebook-page-${work.id}')), findsOneWidget);
     });
 
     // Every way to start a note on a day picked in the week puts it on that
@@ -9064,7 +9064,7 @@ void main() {
             ),
           ),
         );
-        final page = find.byKey(ValueKey('folder-page-${work.id}'));
+        final page = find.byKey(ValueKey('notebook-page-${work.id}'));
         String pageDate(String title) => tester
             .widget<NoteListRowFace>(
               find.descendant(of: page, matching: row(title)),
@@ -11343,7 +11343,7 @@ void main() {
           );
           expect(
             find.descendant(
-              of: find.byType(FolderPage),
+              of: find.byType(NotebookPage),
               matching: row('Tasks'),
             ),
             findsNothing,
