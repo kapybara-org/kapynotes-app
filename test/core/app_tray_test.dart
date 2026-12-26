@@ -387,6 +387,36 @@ void main() {
       ));
       expect((calls.last.arguments as Map)['title'], '9:30');
 
+      await subject.setMeetings((
+        countdown: (
+          name: null,
+          count: 2,
+          when: 'in 2h 10m',
+          at: '12:30',
+          now: false,
+        ),
+        rows: meetings.rows,
+        join: meetings.join,
+      ));
+      expect(
+        (calls.last.arguments as Map)['title'],
+        '2 meetings · in 2h 10m',
+        reason: 'the label counts down, as the Mac does',
+      );
+
+      await subject.setMeetings((
+        countdown: (
+          name: null,
+          count: 1,
+          when: 'in 19h',
+          at: 'tomorrow 9:30',
+          now: false,
+        ),
+        rows: meetings.rows,
+        join: meetings.join,
+      ));
+      expect((calls.last.arguments as Map)['title'], 'in 19h');
+
       await subject.setMeetings((countdown: null, rows: const [], join: null));
       expect((calls.last.arguments as Map)['title'], '');
     });

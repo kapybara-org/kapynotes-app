@@ -118,6 +118,13 @@ void main() {
       expect(at(morning, [standup])?.when, 'in 12m');
       expect(at(DateTime(2027, 1, 8, 10, 29), [standup])?.when, 'in 1m');
       expect(at(DateTime(2027, 1, 8, 10, 29, 30), [standup])?.when, 'in 1m');
+      final lastSecond = DateTime(2027, 1, 8, 10, 29, 59, 500);
+      expect(
+        at(lastSecond, [standup])?.when,
+        'in 1m',
+        reason: 'part of a second is part of a minute too, never "in 0m"',
+      );
+      expect(at(lastSecond, [standup])?.at, 'in 1 min');
     });
 
     test('now for its first ten minutes, then the next meeting or nothing', () {

@@ -84,8 +84,8 @@ class NextMeetings extends ChangeNotifier {
   /// join late. Then the next one counts down, or the icon stands alone.
   static const Duration nowFor = Duration(minutes: 10);
 
-  /// From how long before it starts a meeting counts down; earlier, the
-  /// time it starts stands still.
+  /// From how long before it starts a meeting counts down in the tooltip,
+  /// the tray menu and VoiceOver; earlier, they give the time it starts.
   static const Duration countdownFrom = Duration(hours: 1);
 
   List<CalendarEvent> _read = const [];
@@ -284,7 +284,7 @@ MeetingCountdown? meetingCountdown(
 String meetingCountdownWhen(CalendarEvent event, DateTime now) {
   final left = event.start.difference(now);
   if (left <= Duration.zero) return 'now';
-  final minutes = (left.inSeconds + 59) ~/ 60;
+  final minutes = (left.inMicroseconds / Duration.microsecondsPerMinute).ceil();
   if (minutes < 60) return 'in ${minutes}m';
   if (minutes < 180) {
     final rest = minutes % 60;
@@ -299,7 +299,7 @@ String meetingCountdownWhen(CalendarEvent event, DateTime now) {
 String meetingWhen(CalendarEvent event, DateTime now, CalendarRegion region) {
   final left = event.start.difference(now);
   if (left <= Duration.zero) return 'now';
-  final minutes = (left.inSeconds + 59) ~/ 60;
+  final minutes = (left.inMicroseconds / Duration.microsecondsPerMinute).ceil();
   if (minutes < NextMeetings.countdownFrom.inMinutes) return 'in $minutes min';
   final start = event.start.toLocal();
   final today = now.toLocal();
