@@ -4149,6 +4149,35 @@ void main() {
             );
           });
 
+          testWidgets('a change asked to look something up, made from what '
+              'the model knows, $where', (tester) async {
+            await change(
+              tester,
+              'change_known_$where',
+              'Research when the cherry blossoms peak and add a section',
+              answer(
+                'Added a Cherry blossoms section after Day 1.',
+                leftOut: const [
+                  'Nothing was looked up online. This comes from what Kapy AI '
+                      'already knows.',
+                ],
+                act: const KapyAct(
+                  status: KapyActStatus.applied,
+                  added: 3,
+                  noteId: 'n1',
+                  lines: [
+                    (added: true, text: 'Cherry blossoms'),
+                    (added: true, text: 'Usually late March to early April.'),
+                    (added: true, text: 'Philosopher’s Path early in the day.'),
+                  ],
+                ),
+              ),
+              brightness: brightness,
+              phone: phone,
+              undoable: true,
+            );
+          });
+
           testWidgets('a change that searched the web, with its words and '
               'sites, $where', (tester) async {
             await change(

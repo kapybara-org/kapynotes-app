@@ -12,7 +12,8 @@ import 'package:kapy_notes/ai/media_native.dart';
 import 'package:kapy_notes/ai/note_media.dart';
 import 'package:kapy_notes/ai/kapy_ai.dart';
 import 'package:kapy_notes/ai/kapy_ai_controller.dart';
-import 'package:kapy_notes/ai/note_actions.dart' show asksForChange;
+import 'package:kapy_notes/ai/note_actions.dart'
+    show asksForChange, kapyAiResearch;
 import 'package:kapy_notes/ai/task_note.dart';
 import 'package:kapy_notes/calc/engine.dart';
 import 'package:kapy_notes/data/blob_store.dart';
@@ -278,7 +279,7 @@ void main() {
 
     final body = sentBody('/ai/act');
     expect(body['target'], 0);
-    expect(body['webSearch'], 'ask');
+    expect(body.containsKey('webSearch'), isFalse);
     expect(body['markdownNote'], isFalse);
     final changed = notes.byId('kyoto')!.body;
     expect(changed, contains('Buy a Suica card'));
@@ -313,7 +314,35 @@ void main() {
     expect(ai.canUndo(answerOf(ai)), isFalse);
   });
 
+  test('while searching the web is held, a question that asks to look '
+      'something up gets its change from what the model knows, says so, and '
+      'sends nothing about searching', () async {
+    act['changes'] = [
+      {'op': 'append', 'text': 'Cherry blossoms\nUsually early April.'},
+    ];
+    final ai = await build();
+    await ask(
+      ai,
+      'Research when the cherry blossoms peak and add a section',
+      noteId: 'kyoto',
+    );
+    expect(ai.pending, isNull);
+    expect(sentBody('/ai/act').containsKey('webSearch'), isFalse);
+    final answer = answerOf(ai);
+    expect(answer.act!.status, KapyActStatus.applied);
+    expect(answer.act!.sources, isEmpty);
+    expect(answer.web, isNull);
+    expect(answer.leftOut, [
+      'Nothing was looked up online. This comes from what Kapy AI already '
+          'knows.',
+    ]);
+    expect(notes.byId('kyoto')!.body, contains('Usually early April.'));
+  });
+
   group('searching the web', () {
+    setUp(() => kapyAiResearch = true);
+    tearDown(() => kapyAiResearch = false);
+
     const pena = 'Pena Palace opening hours Monday';
     final usage = {
       'used': 3,
@@ -1024,6 +1053,12 @@ void main() {
     expect(notes.byId('kyoto')!.body, '$_kyoto\nPassport');
     expect(answerOf(ai).act!.added, 1);
     expect(answerOf(ai).leftOut, isEmpty);
+
+    await ask(ai, 'Look up opening hours and add them', noteId: 'kyoto');
+    expect(answerOf(ai).leftOut, [
+      'Nothing was looked up online. This comes from what Kapy AI already '
+          'knows.',
+    ], reason: 'searching the web is held');
   });
 
   test('a new note nobody asked for waits for Apply, and Undo puts it in '

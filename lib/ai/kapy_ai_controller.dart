@@ -1558,6 +1558,9 @@ class KapyAiController extends KapyAi {
         question.attached.isNotEmpty) {
       notLookedUp(_deviceKeepsNoFiles);
     }
+    if (!kapyAiResearch && act != null && asksForResearch(question.text)) {
+      notLookedUp(_knownOnly);
+    }
     final webSearch = _webSearchFor(question, using);
     final agreed =
         webSearch == KapyWebSearch.on && _searchFor?.id == question.id
@@ -1633,7 +1636,7 @@ class KapyAiController extends KapyAi {
       text = await engine.answer(using, request());
     }
     final cloud = using.kind == KapyModelKind.cloud;
-    final searched = cloud ? _cloud.web : null;
+    final searched = cloud && kapyAiResearch ? _cloud.web : null;
     final id = NotesStore.newId();
     var said = text;
     KapyAct? changed;
@@ -1980,11 +1983,18 @@ class KapyAiController extends KapyAi {
       'Kapy AI on this device can’t put attached files in a note. Pick Kapy '
       'AI Cloud to make a note from them.';
 
+  /// Said under a change that was asked to look something up while
+  /// searching the web is held back.
+  static const _knownOnly =
+      'Nothing was looked up online. This comes from what Kapy AI already '
+      'knows.';
+
   /// What [question], answered with [using], may do about the web: only
   /// Kapy AI Cloud searches, once this device agreed to the notice, and
   /// never with the Settings switch off or after Answer without searching.
+  /// Nothing at all while [kapyAiResearch] holds searching back.
   KapyWebSearch? _webSearchFor(KapyMessage question, KapyModel using) {
-    if (using.kind != KapyModelKind.cloud) return null;
+    if (!kapyAiResearch || using.kind != KapyModelKind.cloud) return null;
     if (!_store.webSearch || question.id == _withoutSearch) {
       return KapyWebSearch.off;
     }

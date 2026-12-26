@@ -186,6 +186,25 @@ final _changeWords = _words([
   'रिमाइंडर',
 ]);
 
+final _researchWords = _words([
+  'research',
+  'look up',
+  'look it up',
+  'look online',
+  'search online',
+  'search the web',
+  'search the internet',
+  'web search',
+  'online',
+  'on the web',
+  'the internet',
+  'internet',
+  'google',
+  'browse',
+  'cite',
+  'इंटरनेट',
+]);
+
 final _noteWords = _words([
   'new note',
   'a note',
@@ -356,6 +375,15 @@ final _appWords = _words([
   'turn off',
   'switch',
 ]);
+
+/// Whether [question] asks Kapy AI to look something up on the web.
+bool asksForResearch(String question) => _researchWords.hasMatch(question);
+
+/// Whether Kapy AI Cloud may search the web (KAP-649). Off until the search
+/// service's terms and the privacy words are settled: nothing about
+/// searching shows or is sent, and a change asked to look something up says
+/// it comes from what the model already knows.
+bool kapyAiResearch = false;
 
 /// Whether [question] asks for a note of its own.
 bool asksForNote(String question) => _noteWords.hasMatch(question);

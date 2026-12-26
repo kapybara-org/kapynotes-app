@@ -60,7 +60,7 @@ extension _KapyAiSection on _SettingsDialogState {
             value: kapyDefaultModelLabel(ai.defaultModel),
             control: KapyDefaultModelButton(kapyAi: ai),
           ),
-          if (ai.isPro)
+          if (ai.isPro && kapyAiResearch)
             _toggle(
               'kapy-ai-web-search',
               'Search the web',

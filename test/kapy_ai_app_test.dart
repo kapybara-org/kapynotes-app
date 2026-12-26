@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hugeicons/hugeicons.dart';
 import 'package:kapy_notes/ai/kapy_ai.dart';
 import 'package:kapy_notes/ai/kapy_memory.dart';
+import 'package:kapy_notes/ai/note_actions.dart' show kapyAiResearch;
 import 'package:kapy_notes/app.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/theme.dart';
@@ -2213,6 +2214,16 @@ void main() {
 
     testWidgets('Search the web: on by default under Answers come from on '
         'Pro, off with a tap, and not there on Free', (tester) async {
+      ai = FakeKapyAi(pro: true);
+      await _openSettings(tester, kapyAi: ai);
+      expect(
+        find.text('Search the web'),
+        findsNothing,
+        reason: 'searching the web is held',
+      );
+
+      kapyAiResearch = true;
+      addTearDown(() => kapyAiResearch = false);
       ai = FakeKapyAi(pro: true);
       await _openSettings(tester, kapyAi: ai);
       final row = find.byWidgetPredicate(
