@@ -27,4 +27,22 @@ abstract class TalkAudio {
 
   /// Ends hearing and playing.
   Future<void> close();
+
+  /// Shows the talk outside the app while it goes on, where the platform
+  /// has a place for it (Android's ongoing notification, on the lock screen
+  /// too): its state and how long since it [began], never what was said.
+  /// Shown again on every change; a platform without one ignores it.
+  void showOutside(TalkOutside state, {required DateTime began});
+
+  /// Takes away what [showOutside] showed.
+  void hideOutside();
+
+  /// Mute, Unmute and End pressed where the talk is shown outside the app.
+  Stream<TalkPress> get presses;
 }
+
+/// A talk's state as it is shown outside the app.
+enum TalkOutside { listening, thinking, speaking, paused, muted }
+
+/// A press on the talk shown outside the app.
+enum TalkPress { mute, unmute, end }

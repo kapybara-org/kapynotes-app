@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/ai/talk/kapy_talk.dart';
+import 'package:kapy_notes/ai/talk/talk_audio.dart';
 import 'package:kapy_notes/ai/talk/talk_protocol.dart';
 import 'package:kapy_notes/ai/talk/talk_socket.dart';
 
@@ -337,5 +338,49 @@ void main() {
     );
     expect(trailedOff('four nights in Alfama,'), 'four nights in Alfama…');
     expect(trailedOff('Is that right? '), 'Is that right?');
+  });
+
+  test('outside the app the talk shows its state and time, never its words, '
+      'and Mute and End there work', () async {
+    final it = talk();
+    await it.start();
+    expect(audio.outside, isEmpty, reason: 'nothing before the talk is ready');
+    connection.say({'t': 'ready', 'usage': usage});
+    expect(audio.outside, [TalkOutside.listening]);
+    expect(audio.shownSince, it.began);
+    connection
+      ..say({'t': 'final', 'turn': 1, 'text': 'What did I promise Arjun?'})
+      ..say({'t': 'state', 'state': 'thinking'})
+      ..say({'t': 'say', 'turn': 1, 'text': 'The pricing page.'})
+      ..say({'t': 'state', 'state': 'speaking'})
+      ..say({'t': 'state', 'state': 'listening'});
+    expect(audio.outside, [
+      TalkOutside.listening,
+      TalkOutside.thinking,
+      TalkOutside.speaking,
+      TalkOutside.listening,
+    ]);
+
+    audio.pressed.add(TalkPress.mute);
+    expect(it.muted, isTrue);
+    expect(connection.sent.last, {'t': 'mute', 'muted': true});
+    expect(audio.outside.last, TalkOutside.muted);
+    audio.pressed.add(TalkPress.unmute);
+    expect(it.muted, isFalse);
+    expect(audio.outside.last, TalkOutside.listening);
+
+    audio.pressed.add(TalkPress.end);
+    await pumpEventQueue();
+    expect(it.stopped, TalkStop.ended);
+    expect(connection.sent.last, {'t': 'end'});
+    expect(audio.outside.last, isNull);
+  });
+
+  test('a talk that never got going shows nothing outside the app', () async {
+    audio.allow = false;
+    final it = talk();
+    await it.start();
+    expect(it.stopped, TalkStop.microphoneDenied);
+    expect(audio.outside, isEmpty);
   });
 }

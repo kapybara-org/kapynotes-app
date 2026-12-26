@@ -165,6 +165,16 @@ class LinuxTalkAudio implements TalkAudio {
   @override
   bool get playing => _ends?.isAfter(clock.now()) ?? false;
 
+  /// A computer has no lock-screen place for a talk: it shows in the app.
+  @override
+  void showOutside(TalkOutside state, {required DateTime began}) {}
+
+  @override
+  void hideOutside() {}
+
+  @override
+  Stream<TalkPress> get presses => const Stream.empty();
+
   @override
   Future<void> close() async {
     _generation++;

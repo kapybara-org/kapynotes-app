@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:record/record.dart';
 
+import '../../core/platform.dart';
 import 'talk_audio.dart';
 
 /// A talk's sound through the app's own code on Android, iOS and macOS
@@ -11,8 +12,13 @@ import 'talk_audio.dart';
 /// call has them, so the system takes the voice back out of what the
 /// microphone hears.
 class ChannelTalkAudio implements TalkAudio {
-  ChannelTalkAudio({@visibleForTesting Future<bool> Function()? allowed})
-    : _allowed = allowed;
+  ChannelTalkAudio({
+    @visibleForTesting Future<bool> Function()? allowed,
+    @visibleForTesting bool? showsOutside,
+  }) : _allowed = allowed,
+       _showsOutside = showsOutside;
+
+  final bool? _showsOutside;
 
   static const MethodChannel _channel = MethodChannel('kapynotes/talk_audio');
   static const EventChannel _sound = EventChannel('kapynotes/talk_audio/sound');
@@ -39,6 +45,7 @@ class ChannelTalkAudio implements TalkAudio {
 
   @override
   Future<Stream<Uint8List>> hear() async {
+    _listenForPresses();
     final opened = await _channel.invokeMethod<bool>('hear');
     if (opened != true) throw StateError('the microphone did not open');
     return _sound.receiveBroadcastStream().map(
@@ -75,6 +82,43 @@ class ChannelTalkAudio implements TalkAudio {
     final turn = _turn;
     if (turn == null) return false;
     return _since.elapsed < (_queued[turn] ?? Duration.zero);
+  }
+
+  /// Shown as an ongoing notification on Android (TalkService.kt). iOS's
+  /// Live Activity and the Mac have nothing yet, so they ignore it.
+  @override
+  void showOutside(TalkOutside state, {required DateTime began}) {
+    if (!_outside) return;
+    unawaited(
+      _channel.invokeMethod<void>('showOutside', {
+        'state': state.name,
+        'began': began.millisecondsSinceEpoch,
+      }),
+    );
+  }
+
+  @override
+  void hideOutside() {
+    if (!_outside) return;
+    unawaited(_channel.invokeMethod<void>('hideOutside'));
+  }
+
+  @override
+  Stream<TalkPress> get presses => _presses.stream;
+
+  bool get _outside => _showsOutside ?? AppPlatform.isAndroid;
+
+  final StreamController<TalkPress> _presses =
+      StreamController<TalkPress>.broadcast();
+
+  /// What the native side says was pressed, while this talk's sound is the
+  /// channel's: the last talk to open it gets its presses.
+  void _listenForPresses() {
+    _channel.setMethodCallHandler((call) async {
+      if (call.method != 'pressed') return;
+      final press = TalkPress.values.asNameMap()[call.arguments];
+      if (press != null) _presses.add(press);
+    });
   }
 
   @override

@@ -181,7 +181,18 @@ class KapyTalk extends ChangeNotifier {
       return end(TalkStop.noMicrophone);
     }
     if (_stopped != null) return;
-    _subscriptions.add(sound.listen(_onSound));
+    _subscriptions
+      ..add(sound.listen(_onSound))
+      ..add(
+        _audio.presses.listen(
+          (press) => switch (press) {
+            TalkPress.mute => mute(true),
+            TalkPress.unmute => mute(false),
+            TalkPress.end => unawaited(end()),
+          },
+        ),
+      );
+    _showOutside();
     _alive = Timer.periodic(talkAlive, (_) {
       if (_now().difference(_lastSent) >= talkAlive) _send({'t': 'alive'});
     });
@@ -203,6 +214,7 @@ class KapyTalk extends ChangeNotifier {
     if (_muted == muted || _stopped != null) return;
     _muted = muted;
     _send({'t': 'mute', 'muted': muted});
+    _showOutside();
     notifyListeners();
   }
 
@@ -288,7 +300,28 @@ class KapyTalk extends ChangeNotifier {
           TalkEnd.failed || TalkEnd.server || TalkEnd.lost => TalkStop.lost,
         });
     }
+    _showOutside();
     notifyListeners();
+  }
+
+  /// The last state shown outside the app, so it is shown again only when
+  /// it changes.
+  TalkOutside? _shownOutside;
+
+  void _showOutside() {
+    final began = _began;
+    if (_stopped != null || began == null) return;
+    final state = switch (_phase) {
+      TalkPhase.opening || TalkPhase.ended => null,
+      TalkPhase.listening when _muted => TalkOutside.muted,
+      TalkPhase.listening => TalkOutside.listening,
+      TalkPhase.thinking => TalkOutside.thinking,
+      TalkPhase.speaking => TalkOutside.speaking,
+      TalkPhase.paused => TalkOutside.paused,
+    };
+    if (state == null || state == _shownOutside) return;
+    _shownOutside = state;
+    _audio.showOutside(state, began: began);
   }
 
   Future<void> _answer(TalkLine line, String question, TalkDone done) async {
@@ -336,6 +369,7 @@ class KapyTalk extends ChangeNotifier {
     final connection = _connection;
     _connection = null;
     if (connection != null) unawaited(connection.close());
+    if (_shownOutside != null) _audio.hideOutside();
     unawaited(_audio.close());
     notifyListeners();
   }

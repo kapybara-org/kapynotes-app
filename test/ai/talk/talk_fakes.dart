@@ -71,4 +71,22 @@ class FakeAudio implements TalkAudio {
   Future<void> close() async {
     closed = true;
   }
+
+  /// Every state shown outside the app, in order, and null where it was
+  /// taken away.
+  final outside = <TalkOutside?>[];
+  DateTime? shownSince;
+  final pressed = StreamController<TalkPress>.broadcast(sync: true);
+
+  @override
+  void showOutside(TalkOutside state, {required DateTime began}) {
+    outside.add(state);
+    shownSince = began;
+  }
+
+  @override
+  void hideOutside() => outside.add(null);
+
+  @override
+  Stream<TalkPress> get presses => pressed.stream;
 }
