@@ -100,7 +100,7 @@ class LinuxTalkAudio implements TalkAudio {
       'Kapy',
     ]));
     if (generation != _generation) {
-      process.kill();
+      process.kill(ProcessSignal.sigkill);
       return null;
     }
     if (_player == null) {
@@ -147,9 +147,14 @@ class LinuxTalkAudio implements TalkAudio {
     _turn = null;
     _began = null;
     _ends = null;
-    player?.kill();
+    _silence(player);
     return heard;
   }
+
+  /// Stops [player] at once. Asked to end politely, ffmpeg plays out all it
+  /// has read of the answer first, two seconds and more of a voice the person
+  /// has already cut in on.
+  static void _silence(Process? player) => player?.kill(ProcessSignal.sigkill);
 
   Duration _heard(int turn) {
     final began = _began;
@@ -180,7 +185,7 @@ class LinuxTalkAudio implements TalkAudio {
     _generation++;
     _starting = null;
     _capture?.kill();
-    _player?.kill();
+    _silence(_player);
     _capture = null;
     _player = null;
     _turn = null;

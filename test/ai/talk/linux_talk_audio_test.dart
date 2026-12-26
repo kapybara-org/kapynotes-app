@@ -13,7 +13,8 @@ class _Ffmpeg implements Process {
   final out = StreamController<List<int>>();
   final written = <List<int>>[];
   final _exit = Completer<int>();
-  bool killed = false;
+  ProcessSignal? killedWith;
+  bool get killed => killedWith != null;
 
   @override
   late final IOSink stdin = IOSink(_Into(written));
@@ -32,7 +33,7 @@ class _Ffmpeg implements Process {
 
   @override
   bool kill([ProcessSignal signal = ProcessSignal.sigterm]) {
-    killed = true;
+    killedWith = signal;
     if (!_exit.isCompleted) _exit.complete(-9);
     return true;
   }
@@ -101,7 +102,8 @@ void main() {
         it.stop(1).then((value) => heard = value);
         async.flushMicrotasks();
         expect(heard, const Duration(milliseconds: 500));
-        expect(started.single.killed, isTrue);
+        // At once, not after playing out what it has read.
+        expect(started.single.killedWith, ProcessSignal.sigkill);
         expect(it.playing, isFalse);
         // The next turn starts a player of its own.
         it.play(2, Uint8List(4800));
@@ -143,5 +145,6 @@ void main() {
     await pumpEventQueue();
     await it.close();
     expect(started.every((process) => process.killed), isTrue);
+    expect(started.last.killedWith, ProcessSignal.sigkill);
   });
 }
