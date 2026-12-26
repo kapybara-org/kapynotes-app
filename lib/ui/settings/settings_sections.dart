@@ -95,7 +95,7 @@ extension SettingsSectionCopy on SettingsSection {
     SettingsSection.notes => 'Paper, font, typing, tags',
     SettingsSection.calendars => 'Your calendars, and what they show',
     SettingsSection.voice => 'Recording, speech to text, translation',
-    SettingsSection.meetings => 'Recording calls, and what happens after',
+    SettingsSection.meetings => 'Recording calls and what happens after',
     SettingsSection.kapyAi =>
       AppPlatform.isMobile
           ? 'Answers, memory, your own key'

@@ -226,7 +226,7 @@ void main() {
     expect(find.text('90 days'), findsOneWidget);
     await tapShown(tester, find.byKey(const ValueKey('meeting-keep-always')));
     expect(prefs.keepSound, isNull);
-    expect(find.text('Always'), findsOneWidget);
+    expect(find.text('Until I delete it'), findsOneWidget);
   });
 
   testWidgets('Write it down follows voice notes, and opens them', (

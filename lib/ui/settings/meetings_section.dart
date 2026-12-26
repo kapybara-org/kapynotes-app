@@ -147,7 +147,7 @@ extension _MeetingsSection on _SettingsDialogState {
   };
 
   static String _keepSoundLabel(Duration? keep) => switch (keep) {
-    null => 'Always',
+    null => 'Until I delete it',
     final keep => '${keep.inDays} days',
   };
 
@@ -478,9 +478,11 @@ class _MeetingScreenPicture extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = context.palette;
     final dark = palette.brightness == Brightness.dark;
-    final desk = dark ? const Color(0xFF3A3A3C) : const Color(0xFFE9E9E9);
-    final bar = dark ? const Color(0xFF48484A) : const Color(0xFFDCDCDC);
-    final window = dark ? const Color(0xFF2C2C2E) : const Color(0xFFFFFFFF);
+    final desk = dark ? const Color(0xFF636367) : const Color(0xFFE9E9E9);
+    final bar = dark ? const Color(0xFF636367) : const Color(0xFFDCDCDC);
+    final window = dark ? const Color(0xFF48484A) : const Color(0xFFFFFFFF);
+    // In dark, an edge keeps the pill apart from the window it overlaps.
+    final edge = dark ? Border.all(color: const Color(0x1FFFFFFF)) : null;
     const kapy = Color(0xFF0B0B0C);
     const line = Color(0xFF5A5A5E);
     const red = Color(0xFFE5484D);
@@ -541,9 +543,10 @@ class _MeetingScreenPicture extends StatelessWidget {
               width: 46,
               height: 13,
               child: Container(
-                decoration: const BoxDecoration(
+                decoration: BoxDecoration(
                   color: kapy,
-                  borderRadius: BorderRadius.vertical(
+                  border: edge,
+                  borderRadius: const BorderRadius.vertical(
                     bottom: Radius.circular(7),
                   ),
                 ),
@@ -563,6 +566,7 @@ class _MeetingScreenPicture extends StatelessWidget {
                 padding: const EdgeInsets.only(left: 5),
                 decoration: BoxDecoration(
                   color: kapy,
+                  border: edge,
                   borderRadius: BorderRadius.circular(5),
                   boxShadow: const [
                     BoxShadow(
