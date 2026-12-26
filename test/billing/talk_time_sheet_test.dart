@@ -750,6 +750,21 @@ void main() {
       expect(length(tester), '4 h');
       semantics.dispose();
     }, variant: _phone);
+
+    testWidgets('a step back goes past them too', (tester) async {
+      final semantics = tester.ensureSemantics();
+      store.offerList = unevenTalkOffers();
+      cache.put('billing.talk.v1', {'minutes': 300});
+      await pumpPage(tester);
+      expect(length(tester), '5 h');
+
+      final node = tester.getSemantics(find.byType(TalkTimeRuler));
+      expect(node.decreasedValue, '4 hours, £9.59');
+      node.owner!.performAction(node.id, SemanticsAction.decrease);
+      await tester.pumpAndSettle();
+      expect(length(tester), '4 h');
+      semantics.dispose();
+    }, variant: _phone);
   });
 
   group('the waiting mark', () {

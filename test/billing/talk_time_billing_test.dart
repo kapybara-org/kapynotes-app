@@ -525,6 +525,24 @@ void main() {
         expect(billing.talkLengths, isNot(contains(570)));
       });
 
+      test('a length with no price is no gap for the ones below it', () async {
+        store.offerList = [
+          for (final offer in unevenTalkOffers())
+            if (offer.sku == Sku.talk570)
+              StoreOffer(sku: offer.sku, price: offer.price)
+            else
+              offer,
+        ];
+        await signIn();
+        await billing.loadTalkPrices();
+        expect(billing.talkLengths, contains(570));
+        expect(
+          billing.talkLengths,
+          isNot(contains(540)),
+          reason: '9 h still costs what 10 h does',
+        );
+      });
+
       test(
         'a store out of reach is offline; one that failed otherwise is not',
         () async {
