@@ -361,7 +361,9 @@ class NotebookMark extends StatelessWidget {
   Widget build(BuildContext context) {
     final height = (width * 1.29).roundToDouble();
     final small = width < 20;
-    final radius = BorderRadius.circular(small ? AppRadii.mini : AppRadii.small);
+    final radius = BorderRadius.circular(
+      small ? AppRadii.mini : AppRadii.small,
+    );
     final spine = small ? 2.0 : 4.0;
     final pattern = look.pattern;
     return ExcludeSemantics(

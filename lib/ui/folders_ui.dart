@@ -15,6 +15,7 @@ import 'context_menu.dart';
 import 'editor/editor_context_menu.dart';
 import 'editor_panes.dart' show NoteDragData, NoteDraggable;
 import 'note_tabs.dart' show clickOpensTabBehind;
+import 'notebook_tree.dart' show NoteDragHold, NoteFileDrop;
 import 'notes_grouping.dart' show NoteGroup;
 import 'notes_list.dart' show NotesFilterChip, NotesGroupHeading, PickBox;
 import 'notes_list.dart' show NoteListRowFace, PhoneCardFace;
@@ -295,7 +296,7 @@ class _NotesFoldersSwitchState extends State<NotesFoldersSwitch> {
       );
       return Expanded(
         child: forFolders && !on
-            ? _DragHold(onHeld: () => onChanged(true), child: face)
+            ? NoteDragHold(onHeld: () => onChanged(true), child: face)
             : face,
       );
     }
@@ -590,7 +591,7 @@ class _FoldersTabState extends State<FoldersTab> {
                 ? field(folder.depth)
                 : widget.phone
                 ? row()
-                : _FolderDrop(
+                : NoteFileDrop(
                     tree: _store.tree,
                     folderId: folder.id,
                     onDrop: (noteIds) =>
@@ -2257,7 +2258,7 @@ class FolderPage extends StatelessWidget {
     if (folder == null) return const SizedBox.shrink();
     final palette = context.palette;
     final loose = tree.notesIn(filed, null);
-    Widget page(bool adding, ValueChanged<bool> onAdding) => _FolderDrop(
+    Widget page(bool adding, ValueChanged<bool> onAdding) => NoteFileDrop(
       tree: tree,
       folderId: folderId,
       deep: true,
@@ -2548,7 +2549,7 @@ class FolderPage extends StatelessWidget {
           gap(22);
           grid(folders.length, 52, (index) {
             final inner = folders[index];
-            return _FolderDrop(
+            return NoteFileDrop(
               tree: tree,
               folderId: inner.id,
               onDrop: (noteIds) => onFile(noteIds, inner.id),
@@ -2597,85 +2598,6 @@ class FolderPage extends StatelessWidget {
       },
     );
   }
-}
-
-/// Files the notes dropped on what [builder] builds in [folderId], and says
-/// while a drag that would file any of them there is over it: one carrying
-/// notes a folder takes, not all of them in [folderId] already.
-class _FolderDrop extends StatelessWidget {
-  const _FolderDrop({
-    required this.tree,
-    required this.folderId,
-    required this.onDrop,
-    required this.builder,
-    this.deep = false,
-  });
-
-  final FolderTree tree;
-  final String folderId;
-  final ValueChanged<List<String>> onDrop;
-  final Widget Function(BuildContext context, bool over) builder;
-
-  /// Whether a note anywhere inside the folder stays where it is. A folder's
-  /// page lists the notes in its folders too, so there a card let go where
-  /// it is listed moves nothing; a folder's row or card still takes a note
-  /// up out of a folder inside it.
-  final bool deep;
-
-  /// Whether letting go of [noteId] here files it somewhere new.
-  bool _moves(String noteId) => switch (tree.folderOf(noteId)) {
-    final at? when deep => !tree.isWithin(at, folderId),
-    final at => at != folderId,
-  };
-
-  @override
-  Widget build(BuildContext context) => DragTarget<NoteDragData>(
-    onWillAcceptWithDetails: (details) => details.data.fileable.any(_moves),
-    onAcceptWithDetails: (details) => onDrop([
-      for (final id in details.data.fileable)
-        if (_moves(id)) id,
-    ]),
-    builder: (context, over, _) => builder(context, over.isNotEmpty),
-  );
-}
-
-/// Calls [onHeld] once a dragged note has been held over [child] a moment.
-class _DragHold extends StatefulWidget {
-  const _DragHold({required this.onHeld, required this.child});
-
-  final VoidCallback onHeld;
-  final Widget child;
-
-  @override
-  State<_DragHold> createState() => _DragHoldState();
-}
-
-class _DragHoldState extends State<_DragHold> {
-  Timer? _hold;
-
-  void _letGo() {
-    _hold?.cancel();
-    _hold = null;
-  }
-
-  @override
-  void dispose() {
-    _letGo();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => DragTarget<NoteDragData>(
-    onWillAcceptWithDetails: (_) {
-      _hold ??= Timer(const Duration(milliseconds: 500), () {
-        _hold = null;
-        widget.onHeld();
-      });
-      return false;
-    },
-    onLeave: (_) => _letGo(),
-    builder: (context, _, _) => widget.child,
-  );
 }
 
 /// Add notes over a phone's folder page, a sheet from the foot of the

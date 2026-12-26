@@ -126,6 +126,7 @@ List<List<KapyMenuAction>> desktopNotebookActions({
       value: 'move',
       label: 'Move to…',
       icon: KapyIcons.folderMoveOutlined,
+      submenu: true,
     ),
   ],
   [
@@ -151,22 +152,30 @@ List<List<KapyMenuAction>> desktopNotebookActions({
 ];
 
 /// [desktopNotebookActions] for [folder] at [at], and the one picked.
+/// [onSubmenu] runs Move to… beside the open menu, which stays open under
+/// it till esc comes back to it (KAP-727).
 Future<String?> showDesktopNotebookMenu(
   BuildContext context,
   Offset at,
-  Folder folder,
-) => showKapyContextMenu<String>(
-  context: context,
-  globalPosition: at,
-  minWidth: 240,
-  items: kapyMenuItems((
-    heading: null,
-    groups: desktopNotebookActions(
-      pinned: folder.pinned,
-      inside: folder.depth < folderDepthMax,
-    ),
-  ), key: (value) => 'notebook-$value-${folder.id}'),
-);
+  Folder folder, {
+  required Future<bool> Function(String action, MenuSpot beside) onSubmenu,
+}) {
+  final groups = desktopNotebookActions(
+    pinned: folder.pinned,
+    inside: folder.depth < folderDepthMax,
+  );
+  return showKapyContextMenu<String>(
+    context: context,
+    globalPosition: at,
+    minWidth: 240,
+    submenus: submenusOf(groups.expand((group) => group)),
+    onSubmenu: onSubmenu,
+    items: kapyMenuItems((
+      heading: null,
+      groups: groups,
+    ), key: (value) => 'notebook-$value-${folder.id}'),
+  );
+}
 
 /// Saves [name] for [naming]: a new notebook, with [look], or a new name.
 /// An empty one makes nothing and keeps an old name, and one already used

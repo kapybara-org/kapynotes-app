@@ -3291,12 +3291,15 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         onOpen: (folderId, {required newTab}) =>
             _openFolder(folderId, behind: newTab),
         onOpenLoose: () => _openFolder(looseNotesPageId, behind: false),
-        onMenu: (folder, at) => unawaited(_desktopNotebookMenu(folder, at)),
+        onMenu: (context, folder, at) =>
+            unawaited(_desktopNotebookMenu(context, folder, at)),
         onNewInside: (folderId) =>
             _nameInTree(SidebarNaming.create(parentId: folderId)),
         onRename: (folderId) =>
             _nameInTree(SidebarNaming.rename(folderId: folderId)),
         onFindNew: _makeFoundNotebook,
+        onFile: (noteIds, folderId) =>
+            fileNotes(context, widget.folders!, noteIds, folderId),
         naming: _treeNaming,
         onNamed: _namedInTree,
       ),
@@ -3308,7 +3311,13 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// Names a notebook in the tree, which shows for it: inside a notebook,
   /// unfolded for it, or a new name in its row. Keys typed straight after
   /// asking go into the field once it is built (KAP-761).
-  void _nameInTree(SidebarNaming naming) {
+  void _nameInTree(SidebarNaming asked) {
+    // A naming of its own each time, so its field and what is typed in it
+    // start afresh, even where the same one was asked for before.
+    final naming = switch (asked.folderId) {
+      final folderId? => SidebarNaming.rename(folderId: folderId),
+      null => SidebarNaming.create(parentId: asked.parentId),
+    };
     final tree = widget.folders!.tree;
     if (naming.parentId case final parentId?) {
       for (final above in tree.pathOf(parentId)) {
@@ -3344,10 +3353,32 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         refusal = store.checkCreate(trimmed, parentId: parentId);
         if (refusal == null) {
           final made = store.create(trimmed, parentId: parentId);
-          if (made != null) store.setLook(made.id, nextLook(store.tree));
+          if (made != null) {
+            store.setLook(made.id, nextLook(store.tree));
+            final into = switch (parentId) {
+              final id? => ' in “${store.tree.byId(id)?.name}”',
+              null => '',
+            };
+            Toast.show(
+              context,
+              'Made “${made.name}”$into',
+              action: 'Undo',
+              onAction: () => store.delete(made.id),
+            );
+          }
         }
       } else {
-        refusal = store.rename(naming.folderId!, trimmed);
+        final folderId = naming.folderId!;
+        final before = store.tree.byId(folderId)?.name;
+        refusal = store.rename(folderId, trimmed);
+        if (refusal == null && before != null && before != trimmed) {
+          Toast.show(
+            context,
+            'Renamed to “$trimmed”',
+            action: 'Undo',
+            onAction: () => store.rename(folderId, before),
+          );
+        }
       }
     }
     if (refusal != null && !leaving) return refusal;
@@ -3378,8 +3409,17 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   }
 
   /// A notebook's one menu on a computer, at [at], and what it picks.
-  Future<void> _desktopNotebookMenu(Folder folder, Offset at) async {
-    final action = await showDesktopNotebookMenu(context, at, folder);
+  Future<void> _desktopNotebookMenu(
+    BuildContext from,
+    Folder folder,
+    Offset at,
+  ) async {
+    final action = await showDesktopNotebookMenu(
+      from,
+      at,
+      folder,
+      onSubmenu: (action, beside) => _runFolderAction(action, folder, beside),
+    );
     if (action == null || !mounted) return;
     final store = widget.folders!;
     switch (action) {
@@ -3393,8 +3433,6 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         _nameInTree(SidebarNaming.rename(folderId: folder.id));
       case 'cover':
         unawaited(showCoverSheet(context, store, folder.id));
-      case 'move':
-        unawaited(_runFolderAction('move', folder, spotAt(at)));
       case 'pin':
         togglePinnedNotebook(
           context,
@@ -3406,9 +3444,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       case 'add':
         unawaited(_openAddNotes(folder));
       case 'delete':
-        unawaited(
-          confirmDeleteNotebook(context, store, _folderNotes, folder),
-        );
+        unawaited(confirmDeleteNotebook(context, store, _folderNotes, folder));
     }
   }
 
@@ -7892,9 +7928,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                         rail: SpacesRail(
                           space: space,
                           onSelected: _showSpaceFromRail,
-                          onNotebooks: _notebooksOnRail
-                              ? _showNotebooks
-                              : null,
+                          onNotebooks: _notebooksOnRail ? _showNotebooks : null,
                           notebooksShown: _foldersShown,
                           notebooksShortcut: widget.shortcuts.hintFor(
                             ShortcutAction.showNotebooks,
@@ -8015,8 +8049,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                                     ? _notebookTree(
                                         windowBar: SidebarWindowBar(
                                           title: 'Notebooks',
-                                          count:
-                                              widget.folders!.tree.folders.length,
+                                          count: widget
+                                              .folders!
+                                              .tree
+                                              .folders
+                                              .length,
                                           noun: 'notebook',
                                           onAskKapy: _kapyAiOn
                                               ? _openKapyAi
@@ -8040,7 +8077,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                                                 'note in ${folder.name}',
                                                 newNoteShortcut,
                                               ),
-                                            null => null,
+                                            null => SidebarWindowBar.newTooltip(
+                                              'note',
+                                              newNoteShortcut,
+                                            ),
                                           },
                                           newNoteShortcut: newNoteShortcut,
                                           onHide: () => _setListShown(false),

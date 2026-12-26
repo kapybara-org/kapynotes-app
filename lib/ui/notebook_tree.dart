@@ -1,6 +1,8 @@
+import 'dart:async';
 import 'dart:math' as math;
 
-import 'package:flutter/gestures.dart' show kMiddleMouseButton, kSecondaryButton;
+import 'package:flutter/gestures.dart'
+    show kMiddleMouseButton, kSecondaryButton;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -9,6 +11,7 @@ import '../core/theme.dart';
 import '../data/folders.dart';
 import '../data/note.dart';
 import 'compact_icon_button.dart';
+import 'editor_panes.dart' show NoteDragData;
 import 'editor/editor_context_menu.dart' show kapyTextFieldMenu;
 import 'folders_ui.dart' show folderRefusalText;
 import 'notebook_cover.dart';
@@ -43,8 +46,10 @@ import 'notes_list.dart' show NoteListRowFace;
   return (deep: deep, loose: loose);
 }
 
-/// A notebook's menu, asked for at a point in the window.
-typedef NotebookRowMenu = void Function(Folder folder, Offset at);
+/// A notebook's menu, asked for at a point in the window from [context],
+/// which places it in the pane the tree is in.
+typedef NotebookRowMenu =
+    void Function(BuildContext context, Folder folder, Offset at);
 
 /// The sidebar while Notebooks is open on a computer (KAP-1008): the tree
 /// at full height under [header]. Each row is the notebook's cover, its
@@ -66,6 +71,7 @@ class NotebookTree extends StatefulWidget {
     required this.onNewInside,
     required this.onRename,
     required this.onFindNew,
+    required this.onFile,
     this.header,
     this.selected,
     this.looseSelected = false,
@@ -101,6 +107,9 @@ class NotebookTree extends StatefulWidget {
   /// top and opened.
   final ValueChanged<String> onFindNew;
 
+  /// Notes dropped on a notebook's row, filed in it.
+  final void Function(List<String> noteIds, String folderId) onFile;
+
   /// The bar over the tree.
   final Widget? header;
 
@@ -117,8 +126,7 @@ class NotebookTree extends StatefulWidget {
   /// Ends [naming] with what was typed, or null for Esc, which keeps the
   /// old name and makes nothing. Gives back why a name won't do, which the
   /// field says under it while it stays open; a click away then leaves it.
-  final FolderRefusal? Function(String? name, {required bool leaving})?
-  onNamed;
+  final FolderRefusal? Function(String? name, {required bool leaving})? onNamed;
 
   /// Whether a notebook's name field in the tree has the keyboard, which
   /// keys typed straight after asking for one wait for (KAP-761).
@@ -176,8 +184,9 @@ class NotebookTreeState extends State<NotebookTree> {
         null => '',
       };
       _drafting = naming;
-      _draft = TextEditingController(text: initial)
-        ..selection = TextSelection(baseOffset: 0, extentOffset: initial.length);
+      _draft = TextEditingController(
+        text: initial,
+      )..selection = TextSelection(baseOffset: 0, extentOffset: initial.length);
     }
     return _draft!;
   }
@@ -204,6 +213,11 @@ class NotebookTreeState extends State<NotebookTree> {
   void initState() {
     super.initState();
     _treeFocus.addListener(_focusChanged);
+    if (widget.naming case final naming?) {
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => _revealNaming(naming),
+      );
+    }
   }
 
   @override
@@ -219,6 +233,56 @@ class NotebookTreeState extends State<NotebookTree> {
 
   void _focusChanged() => setState(() {});
 
+  @override
+  void didUpdateWidget(NotebookTree oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final naming = widget.naming;
+    if (naming != null && !identical(naming, oldWidget.naming)) {
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => _revealNaming(naming),
+      );
+    }
+  }
+
+  final _namingKey = GlobalKey();
+
+  /// Brings [naming]'s field into view, so it is built and takes the
+  /// keyboard, wherever the tree was scrolled to. A row scrolled far away
+  /// is not built yet, so the tree first jumps to where its rows put it.
+  void _revealNaming(SidebarNaming naming, {bool jumped = false}) {
+    if (!mounted || !identical(widget.naming, naming)) return;
+    final row = switch (naming.folderId) {
+      final folderId? => _rowKeys[folderId],
+      null => _namingKey,
+    };
+    if (row?.currentContext case final context?) return _reveal(context);
+    if (jumped || !_scroll.hasClients) return;
+    final index = _rows(widget.store.tree).indexWhere(
+      (row) => naming.creating
+          ? row.folder == null
+          : row.folder?.id == naming.folderId,
+    );
+    if (index < 0) return;
+    final position = _scroll.position;
+    position.jumpTo(
+      (index * _rowHeight(context)).clamp(0, position.maxScrollExtent),
+    );
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => _revealNaming(naming, jumped: true),
+    );
+  }
+
+  void _reveal(BuildContext context) {
+    Scrollable.ensureVisible(
+      context,
+      alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+    );
+    Scrollable.ensureVisible(
+      context,
+      alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtStart,
+    );
+  }
+
   /// Puts the keyboard on [id]'s row and brings it into view.
   void focusRow(String id) {
     setState(() {
@@ -229,14 +293,7 @@ class NotebookTreeState extends State<NotebookTree> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final context = _rowKeys[id]?.currentContext;
       if (context == null || !mounted) return;
-      Scrollable.ensureVisible(
-        context,
-        alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
-      );
-      Scrollable.ensureVisible(
-        context,
-        alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtStart,
-      );
+      _reveal(context);
     });
   }
 
@@ -328,6 +385,16 @@ class NotebookTreeState extends State<NotebookTree> {
     final id = walk[at];
     final key = event.logicalKey;
     final keys = HardwareKeyboard.instance;
+    final arrow =
+        key == LogicalKeyboardKey.arrowDown ||
+        key == LogicalKeyboardKey.arrowUp ||
+        key == LogicalKeyboardKey.arrowLeft ||
+        key == LogicalKeyboardKey.arrowRight;
+    if (arrow &&
+        (keys.isMetaPressed || keys.isControlPressed || keys.isAltPressed)) {
+      // A chord with an arrow is a shortcut, as Go back, not a step.
+      return KeyEventResult.ignored;
+    }
     if (key == LogicalKeyboardKey.arrowDown ||
         key == LogicalKeyboardKey.arrowUp) {
       final step = key == LogicalKeyboardKey.arrowDown ? 1 : -1;
@@ -335,7 +402,8 @@ class NotebookTreeState extends State<NotebookTree> {
       return KeyEventResult.handled;
     }
     final enter =
-        key == LogicalKeyboardKey.enter || key == LogicalKeyboardKey.numpadEnter;
+        key == LogicalKeyboardKey.enter ||
+        key == LogicalKeyboardKey.numpadEnter;
     if (id == _looseRow) {
       if (!enter) return KeyEventResult.ignored;
       widget.onOpenLoose();
@@ -373,7 +441,11 @@ class NotebookTreeState extends State<NotebookTree> {
         (key == LogicalKeyboardKey.f10 && keys.isShiftPressed)) {
       final box = _rowKeys[id]?.currentContext?.findRenderObject();
       if (box is RenderBox) {
-        widget.onMenu(folder, box.localToGlobal(Offset(40, box.size.height)));
+        widget.onMenu(
+          context,
+          folder,
+          box.localToGlobal(Offset(40, box.size.height)),
+        );
       }
       return KeyEventResult.handled;
     }
@@ -403,14 +475,39 @@ class NotebookTreeState extends State<NotebookTree> {
             NoteListRowFace.padding,
             AppSpace.s4,
           ),
-          child: Text(
-            'No notebooks yet',
-            style: NoteListRowFace.nameStyle(palette.textTertiary),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'No notebooks yet',
+                style: NoteListRowFace.nameStyle(palette.textSecondary),
+              ),
+              const SizedBox(height: AppSpace.s2),
+              Text(
+                'Make a notebook, then pick the notes that go in it.',
+                style: NoteListRowFace.timeStyle(palette.textTertiary),
+              ),
+            ],
           ),
         ),
       for (final row in rows)
         if (row.folder case final folder?)
-          _row(context, tree, row, folder, counts.deep[folder.id] ?? 0)
+          widget.naming?.folderId == folder.id
+              ? _row(context, tree, row, folder, counts.deep[folder.id] ?? 0)
+              : NoteFileDrop(
+                  key: ValueKey(('notebook-drop', folder.id)),
+                  tree: tree,
+                  folderId: folder.id,
+                  onDrop: (noteIds) => widget.onFile(noteIds, folder.id),
+                  builder: (context, over) => _row(
+                    context,
+                    tree,
+                    row,
+                    folder,
+                    counts.deep[folder.id] ?? 0,
+                    dropping: over,
+                  ),
+                )
         else
           _namingRow(context, tree, row),
       if (finding) ...[
@@ -573,10 +670,7 @@ class NotebookTreeState extends State<NotebookTree> {
   /// above it, up to [NotebookTree.indentLevels].
   Widget _guides(BuildContext context, int depth) {
     final line = context.palette.desk.line;
-    final levels = math.max(
-      0,
-      math.min(depth - 1, NotebookTree.indentLevels),
-    );
+    final levels = math.max(0, math.min(depth - 1, NotebookTree.indentLevels));
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -600,8 +694,9 @@ class NotebookTreeState extends State<NotebookTree> {
     FolderTree tree,
     _TreeRow row,
     Folder folder,
-    int count,
-  ) {
+    int count, {
+    bool dropping = false,
+  }) {
     final palette = context.palette;
     final desk = palette.desk;
     final id = folder.id;
@@ -663,6 +758,7 @@ class NotebookTreeState extends State<NotebookTree> {
             onPressed: () {
               final box = button.findRenderObject()! as RenderBox;
               widget.onMenu(
+                context,
                 folder,
                 box.localToGlobal(Offset(0, box.size.height + 4)),
               );
@@ -704,7 +800,7 @@ class NotebookTreeState extends State<NotebookTree> {
             if (event.buttons == kMiddleMouseButton) {
               widget.onOpen(id, newTab: true);
             } else if (event.buttons == kSecondaryButton) {
-              widget.onMenu(folder, event.position);
+              widget.onMenu(context, folder, event.position);
             }
           },
           child: GestureDetector(
@@ -719,7 +815,9 @@ class NotebookTreeState extends State<NotebookTree> {
                 horizontal: NoteListRowFace.padding,
               ),
               decoration: BoxDecoration(
-                color: selected
+                color: dropping
+                    ? Theme.of(context).colorScheme.primaryContainer
+                    : selected
                     ? desk.selected
                     : hovered
                     ? desk.hover
@@ -727,6 +825,8 @@ class NotebookTreeState extends State<NotebookTree> {
                 borderRadius: BorderRadius.circular(AppRadii.control),
                 border: focused
                     ? Border.all(color: palette.focusRing, width: 2)
+                    : dropping
+                    ? Border.all(color: palette.accent)
                     : null,
               ),
               child: Row(
@@ -739,11 +839,14 @@ class NotebookTreeState extends State<NotebookTree> {
                   SizedBox(width: NoteListRowFace.gap),
                   Expanded(
                     child: renaming
-                        ? _NameField(
-                            key: ValueKey('notebook-renaming-$id'),
-                            draft: _draftFor(naming),
-                            style: nameStyle,
-                            onDone: _named,
+                        ? KeyedSubtree(
+                            key: ObjectKey(naming),
+                            child: _NameField(
+                              key: ValueKey('notebook-renaming-$id'),
+                              draft: _draftFor(naming),
+                              style: nameStyle,
+                              onDone: _named,
+                            ),
                           )
                         : Row(
                             children: [
@@ -807,7 +910,7 @@ class NotebookTreeState extends State<NotebookTree> {
       null => null,
     };
     return Container(
-      key: const ValueKey('notebook-naming-row'),
+      key: _namingKey,
       constraints: BoxConstraints(minHeight: _rowHeight(context)),
       padding: EdgeInsets.symmetric(horizontal: NoteListRowFace.padding),
       decoration: BoxDecoration(
@@ -827,11 +930,14 @@ class NotebookTreeState extends State<NotebookTree> {
           ),
           SizedBox(width: NoteListRowFace.gap),
           Expanded(
-            child: _NameField(
-              key: const ValueKey('notebook-new-name'),
-              draft: _draftFor(widget.naming!),
-              style: NoteListRowFace.nameStyle(palette.textPrimary),
-              onDone: _named,
+            child: KeyedSubtree(
+              key: ObjectKey(widget.naming),
+              child: _NameField(
+                key: const ValueKey('notebook-new-name'),
+                draft: _draftFor(widget.naming!),
+                style: NoteListRowFace.nameStyle(palette.textPrimary),
+                onDone: _named,
+              ),
             ),
           ),
         ],
@@ -1063,28 +1169,31 @@ class _NameFieldState extends State<_NameField> {
   Widget build(BuildContext context) {
     final palette = context.palette;
     final refusal = _refusal;
-    final field = CallbackShortcuts(
-      bindings: {
-        const SingleActivator(LogicalKeyboardKey.escape): () => _finish(null),
-      },
-      child: TextField(
-        key: const ValueKey('notebook-name-field'),
-        controller: widget.draft,
-        focusNode: _focus,
-        contextMenuBuilder: kapyTextFieldMenu,
-        inputFormatters: [LengthLimitingTextInputFormatter(folderNameMax)],
-        maxLines: 1,
-        textInputAction: TextInputAction.done,
-        onChanged: (_) {
-          if (_refusal != null) setState(() => _refusal = null);
+    final field = TapRegion(
+      onTapOutside: (_) => _finish(widget.draft.text, leaving: true),
+      child: CallbackShortcuts(
+        bindings: {
+          const SingleActivator(LogicalKeyboardKey.escape): () => _finish(null),
         },
-        onEditingComplete: () {},
-        onSubmitted: _finish,
-        style: widget.style,
-        cursorColor: palette.accent,
-        decoration: InputDecoration.collapsed(
-          hintText: 'Notebook name',
-          hintStyle: widget.style.copyWith(color: palette.textTertiary),
+        child: TextField(
+          key: const ValueKey('notebook-name-field'),
+          controller: widget.draft,
+          focusNode: _focus,
+          contextMenuBuilder: kapyTextFieldMenu,
+          inputFormatters: [LengthLimitingTextInputFormatter(folderNameMax)],
+          maxLines: 1,
+          textInputAction: TextInputAction.done,
+          onChanged: (_) {
+            if (_refusal != null) setState(() => _refusal = null);
+          },
+          onEditingComplete: () {},
+          onSubmitted: _finish,
+          style: widget.style,
+          cursorColor: palette.accent,
+          decoration: InputDecoration.collapsed(
+            hintText: 'Notebook name',
+            hintStyle: widget.style.copyWith(color: palette.textTertiary),
+          ),
         ),
       ),
     );
@@ -1109,4 +1218,84 @@ class _NameFieldState extends State<_NameField> {
       ),
     );
   }
+}
+
+/// Files the notes dropped on what [builder] builds in [folderId], and says
+/// while a drag that would file any of them there is over it: one carrying
+/// notes a folder takes, not all of them in [folderId] already.
+class NoteFileDrop extends StatelessWidget {
+  const NoteFileDrop({
+    super.key,
+    required this.tree,
+    required this.folderId,
+    required this.onDrop,
+    required this.builder,
+    this.deep = false,
+  });
+
+  final FolderTree tree;
+  final String folderId;
+  final ValueChanged<List<String>> onDrop;
+  final Widget Function(BuildContext context, bool over) builder;
+
+  /// Whether a note anywhere inside the folder stays where it is. A folder's
+  /// page lists the notes in its folders too, so there a card let go where
+  /// it is listed moves nothing; a folder's row or card still takes a note
+  /// up out of a folder inside it.
+  final bool deep;
+
+  /// Whether letting go of [noteId] here files it somewhere new.
+  bool _moves(String noteId) => switch (tree.folderOf(noteId)) {
+    final at? when deep => !tree.isWithin(at, folderId),
+    final at => at != folderId,
+  };
+
+  @override
+  Widget build(BuildContext context) => DragTarget<NoteDragData>(
+    onWillAcceptWithDetails: (details) => details.data.fileable.any(_moves),
+    onAcceptWithDetails: (details) => onDrop([
+      for (final id in details.data.fileable)
+        if (_moves(id)) id,
+    ]),
+    builder: (context, over, _) => builder(context, over.isNotEmpty),
+  );
+}
+
+/// Calls [onHeld] once a dragged note has been held over [child] a moment.
+class NoteDragHold extends StatefulWidget {
+  const NoteDragHold({super.key, required this.onHeld, required this.child});
+
+  final VoidCallback onHeld;
+  final Widget child;
+
+  @override
+  State<NoteDragHold> createState() => _NoteDragHoldState();
+}
+
+class _NoteDragHoldState extends State<NoteDragHold> {
+  Timer? _hold;
+
+  void _letGo() {
+    _hold?.cancel();
+    _hold = null;
+  }
+
+  @override
+  void dispose() {
+    _letGo();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => DragTarget<NoteDragData>(
+    onWillAcceptWithDetails: (_) {
+      _hold ??= Timer(const Duration(milliseconds: 500), () {
+        _hold = null;
+        widget.onHeld();
+      });
+      return false;
+    },
+    onLeave: (_) => _letGo(),
+    builder: (context, _, _) => widget.child,
+  );
 }

@@ -11,7 +11,6 @@ import 'package:hugeicons/hugeicons.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/data/folders.dart';
-import 'package:kapy_notes/data/note.dart';
 import 'package:kapy_notes/data/layout_prefs.dart';
 import 'package:kapy_notes/data/notes_store.dart';
 import 'package:kapy_notes/data/shortcut_prefs.dart';
@@ -24,8 +23,10 @@ import 'package:kapy_notes/ui/editor/note_header.dart' show NoteMetaRow;
 import 'package:kapy_notes/ui/editor_panes.dart' show NoteDragFeedback;
 import 'package:kapy_notes/ui/folders_ui.dart';
 import 'package:kapy_notes/ui/note_tabs.dart' show NoteTabRow;
+import 'package:kapy_notes/ui/notebook_cover.dart' show NotebookMark;
+import 'package:kapy_notes/ui/notebook_tree.dart';
 import 'package:kapy_notes/ui/notes_list.dart'
-    show NoteCardFace, NoteListRowFace, NotesFilterChip, NotesGroupHeading;
+    show NoteListRowFace, NotesFilterChip, NotesGroupHeading;
 import 'package:kapy_notes/ui/spaces_rail.dart';
 import 'package:kapy_notes/ui/window_pane.dart';
 import 'package:kapy_notes/ui/sidebar.dart';
@@ -136,8 +137,11 @@ void main() {
     }
 
     Future<void> submit(WidgetTester tester, String name) async {
+      final inTree = find.byKey(const ValueKey('notebook-name-field'));
       await tester.enterText(
-        find.byKey(const ValueKey('folder-name-field')),
+        inTree.evaluate().isNotEmpty
+            ? inTree
+            : find.byKey(const ValueKey('folder-name-field')),
         name,
       );
       await tester.testTextInput.receiveAction(TextInputAction.done);
@@ -145,7 +149,7 @@ void main() {
     }
 
     Finder inTab(Finder finder) => find.descendant(
-      of: find.byKey(const ValueKey('folders-tab')),
+      of: find.byKey(const ValueKey('notebooks-tree')),
       matching: finder,
     );
 
@@ -186,9 +190,9 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    testWidgets('the tab and what it offers say notebook: the switch, New '
-        "notebook, a row's New notebook inside and Delete notebook…, and a "
-        "note's Move to notebook…, with the notebook icon", (tester) async {
+    testWidgets('what Notebooks offers says notebook: the rail item, New '
+        "notebook, a row's New notebook inside and Delete…, and a note's "
+        'Move to notebook…, with the notebook icons', (tester) async {
       await pumpWindow(tester);
       final work = goldenFolders.create('Work')!;
       final note = goldenNotes.create(body: 'Pricing ideas');
@@ -207,11 +211,15 @@ void main() {
         expect(icon.paths, same(HugeIcons.strokeRoundedNotebook01));
       }
       expect(
-        within('notes-switch-folders', find.text('Notebooks')),
-        findsOneWidget,
+        KapyIcons.notebooksRail.paths,
+        same(HugeIcons.strokeRoundedBook02),
       );
       expect(
-        within('notes-switch-folders', findKapyIcon(KapyIcons.folderOutlined)),
+        KapyIcons.notebookAdd.paths,
+        same(HugeIcons.strokeRoundedBookPlus),
+      );
+      expect(
+        within('rail-notebooks', findKapyIcon(KapyIcons.notebooksRail)),
         findsOneWidget,
       );
 
@@ -224,125 +232,109 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pumpAndSettle();
 
-      await tapKey(tester, 'notes-switch-folders');
-      expect(within('folders-new', find.text('New notebook')), findsOneWidget);
+      await tapKey(tester, 'rail-notebooks');
       expect(
-        within('folders-new', findKapyIcon(KapyIcons.folderAddOutlined)),
+        within('sidebar-new-notebook', findKapyIcon(KapyIcons.notebookAdd)),
         findsOneWidget,
       );
-      await rightClick(tester, find.byKey(ValueKey('folder-${work.id}')));
+      expect(find.byTooltip('New notebook'), findsOneWidget);
+      await rightClick(tester, find.byKey(ValueKey('notebook-row-${work.id}')));
       expect(
-        within('new-folder-${work.id}', find.text('New notebook inside')),
+        within('notebook-inside-${work.id}', find.text('New notebook inside')),
         findsOneWidget,
       );
       expect(
-        within('delete-folder-${work.id}', find.text('Delete notebook…')),
+        within('notebook-delete-${work.id}', find.text('Delete…')),
         findsOneWidget,
       );
       expect(folderWord, findsNothing);
     });
 
-    testWidgets('the switch at the foot puts the folder tree in place of the '
-        'notes and their filter, and the notes come back as they were', (
-      tester,
-    ) async {
+    testWidgets('Notebooks on the rail puts the tree in place of the notes '
+        'and their filter, "Not in a notebook" last, and Notes brings the '
+        'notes back as they were', (tester) async {
       await pumpWindow(tester);
       goldenFolders.create('Work');
       goldenNotes.create(body: 'Dentist');
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('notes-view')), findsOneWidget);
+      expect(find.byKey(const ValueKey('notes-folders-switch')), findsNothing);
 
-      await tapKey(tester, 'notes-switch-folders');
+      await tapKey(tester, 'rail-notebooks');
       expect(goldenPrefs.foldersShown, isTrue);
       expect(find.byKey(const ValueKey('notes-view')), findsNothing);
       expect(inTab(find.text('Work')), findsOneWidget);
-      // Beside the rail, the notes in no folder are in the notes list and in
-      // a folder's Add notes, not under the tree.
-      expect(find.text('Not in a notebook'), findsNothing);
+      expect(inTab(find.text('Not in a notebook')), findsOneWidget);
+      expect(
+        tester.getRect(inTab(find.text('Not in a notebook'))).top,
+        greaterThan(tester.getRect(inTab(find.text('Work'))).bottom),
+      );
+      // Notes are on a notebook's page, not in the tree.
       expect(inTab(find.text('Dentist')), findsNothing);
 
-      await tapKey(tester, 'notes-switch-notes');
+      await tapKey(tester, 'rail-notes');
       expect(goldenPrefs.foldersShown, isFalse);
-      expect(find.byKey(const ValueKey('folders-tab')), findsNothing);
+      expect(find.byKey(const ValueKey('notebooks-tree')), findsNothing);
       expect(find.byKey(const ValueKey('notes-view')), findsOneWidget);
     });
 
-    testWidgets('Drawings and Archive hold no folders, so they have no '
-        'switch, and the tree is back when the notes are', (tester) async {
+    testWidgets('Drawings leave the tree, and Notebooks brings it back over '
+        'My notes, from the archive too', (tester) async {
       await pumpWindow(tester, drawings: true);
       goldenFolders.create('Work');
       goldenNotes.archive(goldenNotes.create(body: 'Old receipts').id);
       goldenNotes.create(body: 'Dentist');
       await tester.pumpAndSettle();
-      await tapKey(tester, 'rail-notes');
-      await tapKey(tester, 'notes-switch-folders');
+      await tapKey(tester, 'rail-notebooks');
 
       await tapKey(tester, 'rail-drawings');
-      expect(find.byKey(const ValueKey('notes-folders-switch')), findsNothing);
-      expect(find.byKey(const ValueKey('folders-tab')), findsNothing);
-      await tapKey(tester, 'rail-notes');
-      expect(find.byKey(const ValueKey('folders-tab')), findsOneWidget);
+      expect(find.byKey(const ValueKey('notebooks-tree')), findsNothing);
+      await tapKey(tester, 'rail-notebooks');
+      expect(find.byKey(const ValueKey('notebooks-tree')), findsOneWidget);
 
-      await tapKey(tester, 'notes-switch-notes');
+      await tapKey(tester, 'rail-notes');
       await tapKey(tester, 'notes-view');
       await tapKey(tester, 'notes-filter-archive');
       expect(find.byKey(const ValueKey('notes-folders-switch')), findsNothing);
+      await tapKey(tester, 'rail-notebooks');
+      expect(find.byKey(const ValueKey('notebooks-tree')), findsOneWidget);
+      await tapKey(tester, 'rail-notes');
+      expect(find.text('Dentist'), findsWidgets);
     });
 
-    testWidgets('a folder opens and closes in the tree from its chevron, and '
-        'opens as it was left', (tester) async {
+    testWidgets('a notebook folds and unfolds from the arrow after its name, '
+        'which only folds, opens as it was left, and counts everything '
+        'inside', (tester) async {
       await pumpWindow(tester);
       final work = goldenFolders.create('Work')!;
+      final clients = goldenFolders.create('Clients', parentId: work.id)!;
       final note = goldenNotes.create(body: 'Pricing ideas');
-      goldenFolders.file([note.id], work.id);
+      final call = goldenNotes.create(body: 'Call with Arjun');
+      goldenFolders
+        ..file([note.id], work.id)
+        ..file([call.id], clients.id);
       await tester.pumpAndSettle();
-      await tapKey(tester, 'notes-switch-folders');
-      final row = find.byKey(ValueKey('folder-${work.id}'));
+      await tapKey(tester, 'rail-notebooks');
+      final clientsRow = find.byKey(ValueKey('notebook-row-${clients.id}'));
+      expect(find.byKey(ValueKey('notebook-count-${work.id}')), findsOneWidget);
       expect(
-        find.descendant(of: row, matching: find.text('1')),
-        findsOneWidget,
+        tester
+            .widget<Text>(find.byKey(ValueKey('notebook-count-${work.id}')))
+            .data,
+        '2',
       );
-      expect(inTab(find.text('Pricing ideas')), findsNothing);
+      expect(clientsRow, findsNothing);
+      expect(find.byKey(ValueKey('notebook-fold-${clients.id}')), findsNothing);
 
-      await tapKey(tester, 'folder-chevron-${work.id}');
-      expect(inTab(find.text('Pricing ideas')), findsOneWidget);
+      await tapKey(tester, 'notebook-fold-${work.id}');
+      expect(clientsRow, findsOneWidget);
       expect(goldenPrefs.openFolders, {work.id});
       expect(page(), findsNothing);
-
-      await tapKey(tester, 'folder-chevron-${work.id}');
       expect(inTab(find.text('Pricing ideas')), findsNothing);
+
+      await tapKey(tester, 'notebook-fold-${work.id}');
+      expect(clientsRow, findsNothing);
       expect(goldenPrefs.openFolders, isEmpty);
-    });
-
-    // KAP-893: the tree names a note as the list does, so one left titled
-    // New Note is called by its first line of words.
-    testWidgets('a note left titled New Note is named by its first line in '
-        'the tree, as the list does', (tester) async {
-      await pumpWindow(tester);
-      final work = goldenFolders.create('Work')!;
-      final untitled = goldenNotes.create(
-        body: '${Note.untitled}\nGroceries for Sunday',
-      );
-      final titled = goldenNotes.create(body: 'Pricing ideas\nTiers');
-      goldenFolders.file([untitled.id, titled.id], work.id);
-      await tester.pumpAndSettle();
-      await tapKey(tester, 'notes-switch-folders');
-      await tapKey(tester, 'folder-chevron-${work.id}');
-
-      expect(inTab(find.text('Groceries for Sunday')), findsOneWidget);
-      expect(
-        inTab(find.textContaining(Note.untitled, findRichText: true)),
-        findsNothing,
-      );
-      expect(
-        inTab(find.text('Pricing ideas', findRichText: true)),
-        findsOneWidget,
-      );
-      expect(
-        inTab(find.textContaining('Tiers', findRichText: true)),
-        findsNothing,
-        reason: 'a title of its own names the note alone',
-      );
     });
 
     testWidgets('a click on a folder opens it in a tab and in the tree; its '
@@ -364,11 +356,15 @@ void main() {
         ..file([kickoff.id], acme.id);
       goldenNotes.archive(receipts.id);
       await tester.pumpAndSettle();
-      await tapKey(tester, 'notes-switch-folders');
+      await tapKey(tester, 'rail-notebooks');
 
-      await tapKey(tester, 'folder-${work.id}');
+      await tapKey(tester, 'notebook-row-${work.id}');
       expect(pageTitle(tester), 'Work');
-      expect(goldenPrefs.openFolders, {work.id});
+      expect(
+        goldenPrefs.openFolders,
+        isEmpty,
+        reason: 'a click opens it; the arrow alone unfolds',
+      );
       expect(
         onPage(find.text('3 notes and 1 notebook, in My notes')),
         findsOneWidget,
@@ -387,11 +383,15 @@ void main() {
       expect(onPage(rowOf(receipts.id)), findsNothing);
       final name = tester.widget<Text>(
         find.descendant(
-          of: find.byKey(ValueKey('folder-${work.id}')),
+          of: find.byKey(ValueKey('notebook-row-${work.id}')),
           matching: find.text('Work'),
         ),
       );
-      expect(name.style!.fontWeight, FontWeight.w400);
+      expect(
+        name.style!.fontWeight,
+        FontWeight.w500,
+        reason: 'the open one is lit, its name a little firmer',
+      );
 
       await tapKey(tester, 'folder-card-${clients.id}');
       expect(pageTitle(tester), 'Clients');
@@ -417,7 +417,7 @@ void main() {
 
     testWidgets("grouped by day, a folder's page and the list's count leave "
         'out a note for a later day until its day, and grouped by tag or A to '
-        'Z count it; the tree lists and counts it all along', (tester) async {
+        'Z count it; the tree counts it all along', (tester) async {
       await pumpWindow(tester, days: true);
       final work = goldenFolders.create('Work')!;
       final clients = goldenFolders.create('Clients', parentId: work.id)!;
@@ -426,13 +426,10 @@ void main() {
       final renewal = goldenNotes.create(body: 'Renewal notes');
       goldenFolders.file([call.id, renewal.id], acme.id);
       await tester.pumpAndSettle();
-      int listCount() =>
-          tester.widget<SidebarWindowBar>(find.byType(SidebarWindowBar)).count;
-      final all = listCount();
       final now = goldenNotes.now();
       goldenDays.setDay(renewal.id, DateTime(now.year, now.month, now.day + 2));
-      await tapKey(tester, 'notes-switch-folders');
-      await tapKey(tester, 'folder-${work.id}');
+      await tapKey(tester, 'rail-notebooks');
+      await tapKey(tester, 'notebook-row-${work.id}');
       await tapKey(tester, 'folder-card-${clients.id}');
       expect(pageTitle(tester), 'Clients');
 
@@ -459,22 +456,20 @@ void main() {
           onPage(rowOf(renewal.id)),
           listed ? findsOneWidget : findsNothing,
         );
-        expect(listCount(), listed ? all : all - 1);
       }
 
       counts(listed: false);
       goldenPrefs
-        ..setFolderOpen(clients.id, true)
-        ..setFolderOpen(acme.id, true);
+        ..setFolderOpen(work.id, true)
+        ..setFolderOpen(clients.id, true);
       await tester.pumpAndSettle();
       expect(
         find.descendant(
-          of: find.byKey(ValueKey('folder-${acme.id}')),
+          of: find.byKey(ValueKey('notebook-row-${acme.id}')),
           matching: find.text('2'),
         ),
         findsOneWidget,
       );
-      expect(inTab(find.text('Renewal notes')), findsOneWidget);
 
       for (final grouping in [NotesGrouping.byTag, NotesGrouping.aToZ]) {
         goldenPrefs.notesGrouping = grouping;
@@ -500,8 +495,8 @@ void main() {
       goldenTags.addTag(call.id, goldenTags.create('Acme')!.id);
       goldenPrefs.notesGrouping = NotesGrouping.byTag;
       await tester.pumpAndSettle();
-      await tapKey(tester, 'notes-switch-folders');
-      await tapKey(tester, 'folder-${work.id}');
+      await tapKey(tester, 'rail-notebooks');
+      await tapKey(tester, 'notebook-row-${work.id}');
 
       Finder group(String label) =>
           onPage(find.byKey(ValueKey('folder-group-$label')));
@@ -529,9 +524,9 @@ void main() {
       final now = goldenNotes.now();
       goldenDays.setDay(renewal.id, DateTime(now.year, now.month, now.day + 2));
       await tester.pumpAndSettle();
-      await tapKey(tester, 'notes-switch-folders');
+      await tapKey(tester, 'rail-notebooks');
 
-      await tapKey(tester, 'folder-${work.id}');
+      await tapKey(tester, 'notebook-row-${work.id}');
       expect(onPage(find.text('1 notebook, in My notes')), findsOneWidget);
       expect(
         find.descendant(
@@ -560,9 +555,12 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(rowOf(dentist.id));
       await tester.pumpAndSettle();
-      await tapKey(tester, 'notes-switch-folders');
+      await tapKey(tester, 'rail-notebooks');
 
-      await commandClick(tester, find.byKey(ValueKey('folder-${work.id}')));
+      await commandClick(
+        tester,
+        find.byKey(ValueKey('notebook-row-${work.id}')),
+      );
       expect(tabTitles(tester), ['Dentist', 'Work']);
       expect(
         tester.widget<NoteTabRow>(tabRow()).tabs.last.icon,
@@ -572,12 +570,15 @@ void main() {
       expect(openNoteBody(tester), 'Dentist');
 
       await tester.tapAt(
-        tester.getCenter(find.byKey(ValueKey('folder-${personal.id}'))),
+        tester.getCenter(find.byKey(ValueKey('notebook-row-${personal.id}'))),
         buttons: kMiddleMouseButton,
         kind: PointerDeviceKind.mouse,
       );
       await tester.pumpAndSettle();
-      await commandClick(tester, find.byKey(ValueKey('folder-${work.id}')));
+      await commandClick(
+        tester,
+        find.byKey(ValueKey('notebook-row-${work.id}')),
+      );
       expect(tabTitles(tester), ['Dentist', 'Personal', 'Work']);
 
       goldenFolders.rename(work.id, 'Office');
@@ -736,8 +737,8 @@ void main() {
       await pumpWindow(tester);
       final work = goldenFolders.create('Work')!;
       await tester.pumpAndSettle();
-      await tapKey(tester, 'notes-switch-folders');
-      await tapKey(tester, 'folder-${work.id}');
+      await tapKey(tester, 'rail-notebooks');
+      await tapKey(tester, 'notebook-row-${work.id}');
       expect(page(), findsOneWidget);
       final bar = tester.getRect(find.byKey(const ValueKey('page-toolbar')));
       final date = tester.getRect(find.byType(DayNavigator));
@@ -821,8 +822,8 @@ void main() {
       final work = goldenFolders.create('Work')!;
       final personal = goldenFolders.create('Personal')!;
       await tester.pumpAndSettle();
-      await tapKey(tester, 'notes-switch-folders');
-      await tapKey(tester, 'folder-${work.id}');
+      await tapKey(tester, 'rail-notebooks');
+      await tapKey(tester, 'notebook-row-${work.id}');
       final before = {for (final note in goldenNotes.notes) note.id};
 
       await press(tester, ShortcutAction.newNote);
@@ -836,7 +837,7 @@ void main() {
         ['Work', made.title],
       );
 
-      await tapKey(tester, 'folder-${personal.id}');
+      await tapKey(tester, 'notebook-row-${personal.id}');
       expect(pageTitle(tester), 'Personal');
       goldenFolders.delete(personal.id);
       await tester.pumpAndSettle();
@@ -849,9 +850,9 @@ void main() {
       await pumpWindow(tester);
       goldenFolders.create('Work');
       await tester.pumpAndSettle();
-      await tapKey(tester, 'notes-switch-folders');
+      await tapKey(tester, 'rail-notebooks');
 
-      await tapKey(tester, 'folders-new');
+      await tapKey(tester, 'sidebar-new-notebook');
       await submit(tester, 'work');
       expect(
         find.text('A notebook here already has that name'),
@@ -859,16 +860,16 @@ void main() {
       );
       await submit(tester, 'Ideas');
       expect(names(null), ['Ideas', 'Work']);
-      expect(find.byKey(const ValueKey('folder-name-field')), findsNothing);
+      expect(find.byKey(const ValueKey('notebook-name-field')), findsNothing);
 
-      await tapKey(tester, 'folders-new');
+      await tapKey(tester, 'sidebar-new-notebook');
       await tester.enterText(
-        find.byKey(const ValueKey('folder-name-field')),
+        find.byKey(const ValueKey('notebook-name-field')),
         'Later',
       );
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pumpAndSettle();
-      expect(find.byKey(const ValueKey('folder-name-field')), findsNothing);
+      expect(find.byKey(const ValueKey('notebook-name-field')), findsNothing);
       expect(names(null), ['Ideas', 'Work']);
     });
 
@@ -882,17 +883,20 @@ void main() {
       final note = goldenNotes.create(body: 'Pricing ideas');
       goldenFolders.file([note.id], work.id);
       await tester.pumpAndSettle();
-      await tapKey(tester, 'notes-switch-folders');
+      await tapKey(tester, 'rail-notebooks');
       Future<void> choose(String action) async {
-        await rightClick(tester, find.byKey(ValueKey('folder-${work.id}')));
-        await tapKey(tester, '$action-folder-${work.id}');
+        await rightClick(
+          tester,
+          find.byKey(ValueKey('notebook-row-${work.id}')),
+        );
+        await tapKey(tester, 'notebook-$action-${work.id}');
       }
 
       await choose('rename');
       await submit(tester, 'Office');
       expect(names(null), ['Office']);
 
-      await choose('new');
+      await choose('inside');
       expect(goldenPrefs.openFolders, {work.id});
       await submit(tester, 'Suppliers');
       expect(names(work.id), ['Clients', 'Suppliers']);
@@ -900,14 +904,17 @@ void main() {
       await choose('delete');
       expect(find.text('Delete “Office”?'), findsOneWidget);
       expect(
-        find.text('Its 1 note and 2 notebooks move to My notes.'),
+        find.text(
+          'Its note moves to Notes. Its 2 notebooks stay, with their notes, '
+          'under Notebooks.',
+        ),
         findsOneWidget,
       );
       expectDestructive(
         tester,
-        find.byKey(const ValueKey('folder-delete-confirm')),
+        find.byKey(const ValueKey('notebook-delete-confirm')),
       );
-      await tapKey(tester, 'folder-delete-confirm');
+      await tapKey(tester, 'notebook-delete-confirm');
       expect(names(null), ['Clients', 'Suppliers']);
       expect(goldenFolders.tree.folderOf(note.id), isNull);
       expect(find.text('Deleted “Office”'), findsOneWidget);
@@ -926,9 +933,9 @@ void main() {
       final clients = goldenFolders.create('Clients', parentId: work.id)!;
       final personal = goldenFolders.create('Personal')!;
       await tester.pumpAndSettle();
-      await tapKey(tester, 'notes-switch-folders');
-      await rightClick(tester, find.byKey(ValueKey('folder-${work.id}')));
-      await tapKey(tester, 'move-folder-${work.id}');
+      await tapKey(tester, 'rail-notebooks');
+      await rightClick(tester, find.byKey(ValueKey('notebook-row-${work.id}')));
+      await tapKey(tester, 'notebook-move-${work.id}');
 
       await tapKey(tester, 'folder-pick-${clients.id}');
       expect(find.byKey(const ValueKey('folder-picker')), findsOneWidget);
@@ -961,8 +968,10 @@ void main() {
           await tester.tap(show);
           await tester.pumpAndSettle();
         }
-        await tapKey(tester, 'notes-switch-folders');
-        final row = tester.getRect(find.byKey(ValueKey('folder-${work.id}')));
+        await tapKey(tester, 'rail-notebooks');
+        final row = tester.getRect(
+          find.byKey(ValueKey('notebook-row-${work.id}')),
+        );
 
         Future<(Rect, Rect, Rect)> moveFrom(Offset click) async {
           await tester.tapAt(
@@ -974,9 +983,9 @@ void main() {
           final menuFinder = find.byKey(const ValueKey('kapy-context-menu'));
           final menu = tester.getRect(menuFinder);
           final line = tester.getRect(
-            find.byKey(ValueKey('move-folder-${work.id}')),
+            find.byKey(ValueKey('notebook-move-${work.id}')),
           );
-          await tapKey(tester, 'move-folder-${work.id}');
+          await tapKey(tester, 'notebook-move-${work.id}');
           final picker = find.byKey(const ValueKey('folder-picker'));
           final opened = tester.getRect(picker);
           expect(tester.getRect(menuFinder), menu, reason: 'the menu stays');
@@ -985,7 +994,7 @@ void main() {
                 .widget<ColoredBox>(
                   find
                       .ancestor(
-                        of: find.byKey(ValueKey('move-folder-${work.id}')),
+                        of: find.byKey(ValueKey('notebook-move-${work.id}')),
                         matching: find.byType(ColoredBox),
                       )
                       .first,
@@ -1541,21 +1550,24 @@ void main() {
     });
 
     for (final (choice, key) in [
-      ('New notebook inside', 'new-folder'),
-      ('Rename', 'rename-folder'),
+      ('New notebook inside', 'notebook-inside'),
+      ('Rename', 'notebook-rename'),
     ]) {
       testWidgets('$choice from a folder row\'s menu gives its name field the '
           'keyboard (KAP-594)', (tester) async {
         await pumpWindow(tester);
         final work = goldenFolders.create('Work')!;
         await tester.pumpAndSettle();
-        await tapKey(tester, 'notes-switch-folders');
+        await tapKey(tester, 'rail-notebooks');
 
-        await rightClick(tester, find.byKey(ValueKey('folder-${work.id}')));
+        await rightClick(
+          tester,
+          find.byKey(ValueKey('notebook-row-${work.id}')),
+        );
         await tapKey(tester, '$key-${work.id}');
 
         final field = find.descendant(
-          of: find.byKey(const ValueKey('folder-name-field')),
+          of: find.byKey(const ValueKey('notebook-name-field')),
           matching: find.byType(EditableText),
         );
         expect(tester.widget<EditableText>(field).focusNode.hasFocus, isTrue);
@@ -1565,7 +1577,7 @@ void main() {
     testWidgets('a name typed straight after New folder, before the field is '
         'built, lands in it and Enter keeps it (KAP-645)', (tester) async {
       await pumpWindow(tester);
-      await tapKey(tester, 'notes-switch-folders');
+      await tapKey(tester, 'rail-notebooks');
 
       Future<void> typeAtOnce(String typed) async {
         for (final character in typed.split('')) {
@@ -1583,17 +1595,17 @@ void main() {
         }
       }
 
-      final field = find.byKey(const ValueKey('folder-name-field'));
-      await tester.tap(find.byKey(const ValueKey('folders-new')));
+      final field = find.byKey(const ValueKey('notebook-name-field'));
+      await tester.tap(find.byKey(const ValueKey('sidebar-new-notebook')));
       await typeAtOnce('Clientx\bs\n');
       expect(field, findsNothing);
       await tester.pumpAndSettle();
       expect(field, findsNothing);
       expect(names(null), ['Clients']);
 
-      await tapKey(tester, 'folders-new');
+      await tapKey(tester, 'sidebar-new-notebook');
       expect(field, findsOneWidget);
-      await tester.tap(find.byKey(const ValueKey('folders-new')));
+      await tester.tap(find.byKey(const ValueKey('sidebar-new-notebook')));
       await typeAtOnce('Ideas\n');
       await tester.pumpAndSettle();
       expect(field, findsNothing);
@@ -1650,10 +1662,10 @@ void main() {
         'folder and nothing else: no note from the empty page behind '
         '(KAP-761)', (tester) async {
       await pumpWindow(tester);
-      await tapKey(tester, 'notes-switch-folders');
+      await tapKey(tester, 'rail-notebooks');
       final notesBefore = goldenNotes.notes.length;
 
-      await tester.tap(find.byKey(const ValueKey('folders-new')));
+      await tester.tap(find.byKey(const ValueKey('sidebar-new-notebook')));
       await typeAsPlatform(tester, 'Clients\n');
       await tester.pumpAndSettle();
 
@@ -1662,22 +1674,25 @@ void main() {
     }, variant: TargetPlatformVariant.desktop());
 
     for (final (choice, key, typed, named) in [
-      ('New notebook inside', 'new-folder', 'Inner\n', ['Work', 'Inner']),
-      ('Rename', 'rename-folder', 'Clients\n', ['Clients']),
+      ('New notebook inside', 'notebook-inside', 'Inner\n', ['Work', 'Inner']),
+      ('Rename', 'notebook-rename', 'Clients\n', ['Clients']),
     ]) {
       testWidgets('a name typed at once after $choice from a folder row\'s '
           'menu goes into its field in order (KAP-761)', (tester) async {
         await pumpWindow(tester);
         final work = goldenFolders.create('Work')!;
         await tester.pumpAndSettle();
-        await tapKey(tester, 'notes-switch-folders');
-        await rightClick(tester, find.byKey(ValueKey('folder-${work.id}')));
+        await tapKey(tester, 'rail-notebooks');
+        await rightClick(
+          tester,
+          find.byKey(ValueKey('notebook-row-${work.id}')),
+        );
 
         await tester.tap(find.byKey(ValueKey('$key-${work.id}')));
         await typeAsPlatform(tester, typed);
         await tester.pumpAndSettle();
 
-        expect(find.byKey(const ValueKey('folder-name-field')), findsNothing);
+        expect(find.byKey(const ValueKey('notebook-name-field')), findsNothing);
         expect([...names(null), ...names(work.id)], named);
       }, variant: TargetPlatformVariant.desktop());
     }
@@ -1686,17 +1701,17 @@ void main() {
       'esc typed at once after New folder makes no folder and no note (KAP-761)',
       (tester) async {
         await pumpWindow(tester);
-        await tapKey(tester, 'notes-switch-folders');
+        await tapKey(tester, 'rail-notebooks');
         final notesBefore = goldenNotes.notes.length;
         final bodies = [for (final note in goldenNotes.notes) note.body];
 
-        await tester.tap(find.byKey(const ValueKey('folders-new')));
+        await tester.tap(find.byKey(const ValueKey('sidebar-new-notebook')));
         await typeAsPlatform(tester, 'Wo');
         await tester.sendKeyEvent(LogicalKeyboardKey.escape);
         await tester.pumpAndSettle();
 
         expect(names(null), isEmpty);
-        expect(find.byKey(const ValueKey('folder-name-field')), findsNothing);
+        expect(find.byKey(const ValueKey('notebook-name-field')), findsNothing);
         expect(goldenNotes.notes, hasLength(notesBefore));
         expect([for (final note in goldenNotes.notes) note.body], bodies);
       },
@@ -1707,10 +1722,10 @@ void main() {
       '↵ alone at once after New folder makes no folder and no note (KAP-761)',
       (tester) async {
         await pumpWindow(tester);
-        await tapKey(tester, 'notes-switch-folders');
+        await tapKey(tester, 'rail-notebooks');
         final notesBefore = goldenNotes.notes.length;
 
-        await tester.tap(find.byKey(const ValueKey('folders-new')));
+        await tester.tap(find.byKey(const ValueKey('sidebar-new-notebook')));
         await typeAsPlatform(tester, '\n');
         await tester.pumpAndSettle();
 
@@ -1724,11 +1739,11 @@ void main() {
       'keys typed after the name and ↵ neither rename the folder nor make a note (KAP-761)',
       (tester) async {
         await pumpWindow(tester);
-        await tapKey(tester, 'notes-switch-folders');
+        await tapKey(tester, 'rail-notebooks');
         final notesBefore = goldenNotes.notes.length;
         final bodies = [for (final note in goldenNotes.notes) note.body];
 
-        await tester.tap(find.byKey(const ValueKey('folders-new')));
+        await tester.tap(find.byKey(const ValueKey('sidebar-new-notebook')));
         await typeAsPlatform(tester, 'Clients\nxy');
         await tester.pumpAndSettle();
 
@@ -1740,8 +1755,8 @@ void main() {
     );
 
     for (final (choice, key) in [
-      ('New notebook inside', 'new-folder'),
-      ('Rename', 'rename-folder'),
+      ('New notebook inside', 'notebook-inside'),
+      ('Rename', 'notebook-rename'),
     ]) {
       testWidgets(
         'esc typed at once after $choice from a folder row\'s menu closes it and changes nothing (KAP-761)',
@@ -1749,13 +1764,19 @@ void main() {
           await pumpWindow(tester);
           final work = goldenFolders.create('Work')!;
           await tester.pumpAndSettle();
-          await tapKey(tester, 'notes-switch-folders');
-          await rightClick(tester, find.byKey(ValueKey('folder-${work.id}')));
+          await tapKey(tester, 'rail-notebooks');
+          await rightClick(
+            tester,
+            find.byKey(ValueKey('notebook-row-${work.id}')),
+          );
           await tester.tap(find.byKey(ValueKey('$key-${work.id}')));
           await typeAsPlatform(tester, 'Zz');
           await tester.sendKeyEvent(LogicalKeyboardKey.escape);
           await tester.pumpAndSettle();
-          expect(find.byKey(const ValueKey('folder-name-field')), findsNothing);
+          expect(
+            find.byKey(const ValueKey('notebook-name-field')),
+            findsNothing,
+          );
           expect([...names(null), ...names(work.id)], ['Work']);
         },
         variant: TargetPlatformVariant.desktop(),
@@ -1773,8 +1794,8 @@ void main() {
           final work = goldenFolders.create('Work')!;
           final clients = goldenFolders.create('Clients', parentId: work.id)!;
           await tester.pumpAndSettle();
-          await tapKey(tester, 'notes-switch-folders');
-          await tapKey(tester, 'folder-${work.id}');
+          await tapKey(tester, 'rail-notebooks');
+          await tapKey(tester, 'notebook-row-${work.id}');
           final notesBefore = goldenNotes.notes.length;
           await rightClick(
             tester,
@@ -1815,17 +1836,17 @@ void main() {
           '"${late.replaceAll('\n', '↵').replaceAll('\b', '⌫')}" through '
           'the text input (KAP-645)', (tester) async {
         await pumpWindow(tester);
-        await tapKey(tester, 'notes-switch-folders');
+        await tapKey(tester, 'rail-notebooks');
         expect(names(null), isEmpty, reason: 'a fresh profile');
 
-        await tester.tap(find.byKey(const ValueKey('folders-new')));
+        await tester.tap(find.byKey(const ValueKey('sidebar-new-notebook')));
         await typeAsPlatform(tester, early);
         for (final character in late.split('')) {
           await tester.pump(const Duration(milliseconds: 2));
           await typeAsPlatform(tester, character);
         }
         await tester.pumpAndSettle();
-        expect(find.byKey(const ValueKey('folder-name-field')), findsNothing);
+        expect(find.byKey(const ValueKey('notebook-name-field')), findsNothing);
         expect(names(null), ['Clients']);
       }, variant: TargetPlatformVariant.desktop());
     }
@@ -1837,15 +1858,15 @@ void main() {
       final alpha = goldenFolders.create('Alpha')!;
       final work = goldenFolders.create('Work')!;
       await tester.pumpAndSettle();
-      await tapKey(tester, 'notes-switch-folders');
-      await rightClick(tester, find.byKey(ValueKey('folder-${work.id}')));
-      await tapKey(tester, 'new-folder-${work.id}');
+      await tapKey(tester, 'rail-notebooks');
+      await rightClick(tester, find.byKey(ValueKey('notebook-row-${work.id}')));
+      await tapKey(tester, 'notebook-inside-${work.id}');
       await typeAsPlatform(tester, 'Cli');
 
       goldenFolders.delete(alpha.id);
       await tester.pumpAndSettle();
       final field = find.descendant(
-        of: find.byKey(const ValueKey('folder-name-field')),
+        of: find.byKey(const ValueKey('notebook-name-field')),
         matching: find.byType(EditableText),
       );
       expect(tester.widget<EditableText>(field).controller.text, 'Cli');
@@ -1856,41 +1877,31 @@ void main() {
       expect(names(work.id), ['Clients']);
     }, variant: TargetPlatformVariant.desktop());
 
-    testWidgets('New folder with the list scrolled away from its field leaves '
-        'the keyboard alone (KAP-645)', (tester) async {
+    testWidgets('New notebook with the tree scrolled away from where its '
+        'field goes brings the field into view, and what is typed straight '
+        'after goes into it (KAP-645)', (tester) async {
       await pumpWindow(tester);
       for (var i = 0; i < 80; i++) {
         goldenFolders.create('Folder ${i.toString().padLeft(2, '0')}');
       }
       await tester.pumpAndSettle();
-      await tapKey(tester, 'notes-switch-folders');
+      await tapKey(tester, 'rail-notebooks');
       final list = tester.state<ScrollableState>(
         find
             .descendant(
-              of: find.byKey(const ValueKey('folders-tab')),
+              of: find.byKey(const ValueKey('notebooks-tree')),
               matching: find.byType(Scrollable),
             )
             .first,
       );
-      list.position.jumpTo(list.position.maxScrollExtent);
-      await tester.pumpAndSettle();
+      expect(list.position.pixels, 0);
 
-      await tapKey(tester, 'folders-new');
-      await tester.pump(const Duration(seconds: 30));
-      expect(
-        await tester.sendKeyDownEvent(LogicalKeyboardKey.keyH, character: 'h'),
-        isFalse,
-        reason: 'no field took the keyboard, so the key goes where it would',
-      );
-      await tester.sendKeyUpEvent(LogicalKeyboardKey.keyH);
-
-      list.position.jumpTo(0);
+      await tester.tap(find.byKey(const ValueKey('sidebar-new-notebook')));
+      await typeAsPlatform(tester, 'Zebra\n');
       await tester.pumpAndSettle();
-      final field = find.descendant(
-        of: find.byKey(const ValueKey('folder-name-field')),
-        matching: find.byType(EditableText),
-      );
-      expect(tester.widget<EditableText>(field).controller.text, isEmpty);
+      expect(list.position.pixels, greaterThan(0));
+      expect(names(null), contains('Zebra'));
+      expect(goldenFolders.tree.folders, hasLength(81));
     }, variant: TargetPlatformVariant.desktop());
 
     testWidgets('in a 400 wide window, a folder opens to its notes with the '
@@ -1909,8 +1920,8 @@ void main() {
       goldenFolders.file([pricing.id], work.id);
       await tester.pumpAndSettle();
       await tapKey(tester, 'page-show-list');
-      await tapKey(tester, 'notes-switch-folders');
-      await tapKey(tester, 'folder-${work.id}');
+      await tapKey(tester, 'rail-notebooks');
+      await tapKey(tester, 'notebook-row-${work.id}');
 
       final panel = find.byKey(const ValueKey('add-notes'));
       final add = find.byKey(const ValueKey('folder-page-add-notes'));
@@ -1947,9 +1958,14 @@ void main() {
           await tester.tap(show);
           await tester.pumpAndSettle();
         }
-        await tapKey(tester, 'notes-switch-folders');
-        await tapKey(tester, 'folders-new');
+        await tapKey(tester, 'rail-notebooks');
+        await tapKey(tester, 'sidebar-new-notebook');
         await submit(tester, 'Work documents');
+        expect(page(), findsNothing, reason: 'it is named, not opened');
+        await tapKey(
+          tester,
+          'notebook-row-${goldenFolders.tree.top.single.id}',
+        );
 
         expect(
           tester.getSize(page()).width,
@@ -1998,8 +2014,8 @@ void main() {
       final clients = goldenFolders.create('Clients', parentId: work.id)!;
       goldenFolders.create('Suppliers', parentId: work.id);
       await tester.pumpAndSettle();
-      await tapKey(tester, 'notes-switch-folders');
-      await tapKey(tester, 'folder-${work.id}');
+      await tapKey(tester, 'rail-notebooks');
+      await tapKey(tester, 'notebook-row-${work.id}');
 
       await rightClick(
         tester,
@@ -2056,8 +2072,8 @@ void main() {
         findsNothing,
       );
 
-      await tapKey(tester, 'notes-switch-folders');
-      await tapKey(tester, 'folder-${work.id}');
+      await tapKey(tester, 'rail-notebooks');
+      await tapKey(tester, 'notebook-row-${work.id}');
       expect(onPage(view), findsOneWidget);
       await tester.tap(onPage(view));
       await tester.pumpAndSettle();
@@ -2099,93 +2115,26 @@ void main() {
       expect(find.byKey(const ValueKey('notes-grouping-byDate')), findsNothing);
     });
 
-    testWidgets('an empty folder and a note keep the chevron slot, so their '
-        "icons line up with their siblings', 20 wide beside the rail", (
-      tester,
-    ) async {
+    testWidgets("the tree keeps the page's measures: rows as the list's, each "
+        'level 16 further in, and the rail item as the rest', (tester) async {
       await pumpWindow(tester);
       final work = goldenFolders.create('Work')!;
       final clients = goldenFolders.create('Clients', parentId: work.id)!;
-      final acme = goldenFolders.create('Acme', parentId: clients.id)!;
-      final product = goldenFolders.create('Product')!;
-      final offsite = goldenNotes.create(body: 'Offsite agenda');
-      goldenFolders.file([offsite.id], clients.id);
-      goldenPrefs
-        ..setFolderOpen(work.id, true)
-        ..setFolderOpen(clients.id, true);
+      goldenPrefs.setFolderOpen(work.id, true);
       await tester.pumpAndSettle();
-      await tapKey(tester, 'notes-switch-folders');
+      await tapKey(tester, 'rail-notebooks');
 
-      double left(Finder row, KapyIconData data) => tester
-          .getRect(
-            find.descendant(
-              of: row,
-              matching: find.byWidgetPredicate(
-                (widget) => widget is KapyIcon && widget.icon == data,
-              ),
-            ),
-          )
-          .left;
-      Finder rowFor(Folder folder) =>
-          find.byKey(ValueKey('folder-${folder.id}'));
-      double folderIcon(Folder folder) =>
-          left(rowFor(folder), KapyIcons.folderOutlined);
-      expect(folderIcon(product), folderIcon(work));
-      expect(folderIcon(work) - tester.getRect(rowFor(work)).left, 8 + 20);
-      expect(left(rowOf(offsite.id), KapyIcons.noteOutlined), folderIcon(acme));
-    });
-
-    testWidgets("the tree and the switch keep r3's measures", (tester) async {
-      await pumpWindow(tester);
-      final work = goldenFolders.create('Work')!;
-      final clients = goldenFolders.create('Clients', parentId: work.id)!;
-      final filed = goldenNotes.create(body: 'Pricing ideas');
-      goldenFolders.file([filed.id], clients.id);
-      goldenPrefs
-        ..setFolderOpen(work.id, true)
-        ..setFolderOpen(clients.id, true);
-      await tester.pumpAndSettle();
-      await tapKey(tester, 'notes-switch-folders');
-
-      Rect icon(Finder row, KapyIconData data) => tester.getRect(
-        find.descendant(
-          of: row,
-          matching: find.byWidgetPredicate(
-            (widget) => widget is KapyIcon && widget.icon == data,
-          ),
-        ),
+      Rect mark(Finder row) => tester.getRect(
+        find.descendant(of: row, matching: find.byType(NotebookMark)),
       );
-      final workRow = find.byKey(ValueKey('folder-${work.id}'));
-      final clientsRow = find.byKey(ValueKey('folder-${clients.id}'));
-      final clientsIcon = icon(clientsRow, KapyIcons.folderOutlined);
-      expect(tester.getSize(workRow).height, 32);
+      final workRow = find.byKey(ValueKey('notebook-row-${work.id}'));
+      final clientsRow = find.byKey(ValueKey('notebook-row-${clients.id}'));
+      expect(tester.getSize(workRow).height, NoteListRowFace.rowHeight);
+      expect(tester.getSize(clientsRow).height, NoteListRowFace.rowHeight);
+      expect(mark(clientsRow).left - mark(workRow).left, NotebookTree.indent);
       expect(
-        tester.getRect(clientsRow).top - tester.getRect(workRow).bottom,
-        2,
-      );
-      expect(
-        clientsIcon.left - icon(workRow, KapyIcons.folderOutlined).left,
-        16,
-      );
-      expect(
-        icon(rowOf(filed.id), KapyIcons.noteOutlined).left - clientsIcon.left,
-        16,
-      );
-      expect(tester.getSize(rowOf(filed.id)).height, 32);
-
-      // The switch is a 32 tall track, a note and a folder icon before the
-      // words, its sides 3 in from the track.
-      final bar = find.byKey(const ValueKey('notes-folders-switch'));
-      expect(tester.getSize(bar).height, 32);
-      expect(
-        find.descendant(of: bar, matching: find.byType(KapyIcon)),
-        findsNWidgets(2),
-      );
-      expect(
-        tester
-            .getSize(find.byKey(const ValueKey('notes-switch-folders')))
-            .height,
-        26,
+        tester.getSize(find.byKey(const ValueKey('rail-notebooks'))),
+        tester.getSize(find.byKey(const ValueKey('rail-notes'))),
       );
     });
 
@@ -2214,8 +2163,8 @@ void main() {
         .opacity;
 
     Future<void> openFolder(WidgetTester tester, Folder folder) async {
-      await tapKey(tester, 'notes-switch-folders');
-      await tapKey(tester, 'folder-${folder.id}');
+      await tapKey(tester, 'rail-notebooks');
+      await tapKey(tester, 'notebook-row-${folder.id}');
     }
 
     final panel = find.byKey(const ValueKey('add-notes'));
@@ -2320,56 +2269,38 @@ void main() {
       expect(addButton, findsNothing);
     });
 
-    testWidgets('New folder spans the list under the search on the Folders '
-        'side, names a folder at the top of the tree, and opens it with Add '
-        'notes; its × puts Add notes away for the page to bring back', (
-      tester,
-    ) async {
+    testWidgets('with no notebooks the tree says so and how to start; New '
+        'notebook names one in place, with an Undo, and its page opens with '
+        'Add notes put away for the page to bring back', (tester) async {
       await pumpWindow(tester);
       goldenNotes.create(body: 'Dentist');
       goldenPrefs.addNotesShown = false;
       await tester.pumpAndSettle();
-      final button = find.byKey(const ValueKey('folders-new'));
+      final button = find.byKey(const ValueKey('sidebar-new-notebook'));
       expect(button, findsNothing);
 
-      await tapKey(tester, 'notes-switch-folders');
+      await tapKey(tester, 'rail-notebooks');
       expect(find.text('No notebooks yet'), findsOneWidget);
       expect(
         find.text('Make a notebook, then pick the notes that go in it.'),
         findsOneWidget,
       );
-      final search = tester.getRect(
-        find.byKey(const ValueKey('sidebar-search-box')),
-      );
-      final box = tester.getRect(button);
-      expect(box.left, search.left);
-      expect(box.right, search.right);
-      expect(box.top, greaterThan(search.bottom));
-      expect(box.height, 32);
 
-      await tapKey(tester, 'folders-new');
+      await tapKey(tester, 'sidebar-new-notebook');
+      await submit(tester, 'Scratch');
+      expect(names(null), ['Scratch']);
+      expect(find.text('Made “Scratch”'), findsOneWidget);
+      await tester.tap(find.text('Undo'));
+      await tester.pumpAndSettle();
+      expect(names(null), isEmpty);
+
+      await tapKey(tester, 'sidebar-new-notebook');
       await submit(tester, 'Ideas');
       expect(names(null), ['Ideas']);
+      expect(page(), findsNothing);
+      await tapKey(tester, 'notebook-row-${goldenFolders.tree.top.single.id}');
       expect(pageTitle(tester), 'Ideas');
-      expect(goldenPrefs.addNotesShown, isTrue);
-      expect(panel, findsOneWidget);
-      expect(
-        onPage(find.text('Nothing in this notebook yet.')),
-        findsOneWidget,
-      );
-      expect(
-        onPage(
-          find.text(
-            'Tick notes on the right and add them, or drag notes here.',
-          ),
-        ),
-        findsOneWidget,
-      );
-      expect(find.byKey(const ValueKey('folder-page-holds')), findsNothing);
-
-      await tapKey(tester, 'add-notes-close');
       expect(panel, findsNothing);
-      expect(goldenPrefs.addNotesShown, isFalse);
       expect(
         onPage(find.text('Use Add notes, or drag notes here.')),
         findsOneWidget,
@@ -2530,7 +2461,7 @@ void main() {
       for (final width in [1440.0, 1080.0]) {
         tester.view.physicalSize = Size(width, 900);
         await tester.pumpAndSettle();
-        final list = tester.getRect(find.byType(Sidebar)).right;
+        final list = tester.getRect(find.byType(NotebookTree)).right;
         final add = tester.getRect(panel).left;
         expect(
           tester.getCenter(notice).dx,
@@ -2564,7 +2495,7 @@ void main() {
       expect(find.byType(NoteDragFeedback), findsOneWidget);
       expect(fade(tester, dentist.id), 0.45);
       await drag.moveTo(
-        tester.getCenter(find.byKey(const ValueKey('notes-switch-folders'))),
+        tester.getCenter(find.byKey(const ValueKey('rail-notebooks'))),
       );
       await tester.pump(const Duration(milliseconds: 400));
       expect(goldenPrefs.foldersShown, isFalse);
@@ -2573,7 +2504,7 @@ void main() {
       expect(goldenPrefs.foldersShown, isTrue);
 
       await drag.moveTo(
-        tester.getCenter(find.byKey(ValueKey('folder-${work.id}'))),
+        tester.getCenter(find.byKey(ValueKey('notebook-row-${work.id}'))),
       );
       await tester.pump();
       await drag.up();
@@ -2591,7 +2522,7 @@ void main() {
           find.descendant(of: tabRow(), matching: find.text(title));
 
       Finder folderRow(Folder folder) =>
-          find.byKey(ValueKey('folder-${folder.id}'));
+          find.byKey(ValueKey('notebook-row-${folder.id}'));
 
       /// Whether the folder's row is filled as a row a note can drop on is.
       bool lit(WidgetTester tester, Folder folder) {
@@ -2600,7 +2531,8 @@ void main() {
             .first;
         final fill =
             (tester.widget<Container>(row).decoration as BoxDecoration?)?.color;
-        return fill == tester.element(row).palette.selectedBackground;
+        return fill ==
+            Theme.of(tester.element(row)).colorScheme.primaryContainer;
       }
 
       /// Takes hold of the tab [title], steps off the row, and carries it to
@@ -2637,7 +2569,7 @@ void main() {
           await tester.tap(rowOf(id));
           await tester.pumpAndSettle();
         }
-        await tapKey(tester, 'notes-switch-folders');
+        await tapKey(tester, 'rail-notebooks');
         return (work, ids);
       }
 
@@ -2768,7 +2700,7 @@ void main() {
         ..file([call.id], work.id);
       await tester.pumpAndSettle();
       await openFolder(tester, work);
-      await tapKey(tester, 'notes-switch-notes');
+      await tapKey(tester, 'rail-notes');
       final ring = find.byKey(const ValueKey('folder-page-drop'));
       final title = find.byKey(const ValueKey('folder-page-title'));
 
@@ -2872,7 +2804,7 @@ void main() {
         expect(goldenFolders.tree.folderOf(call.id), work.id);
         expect(find.textContaining('Moved'), findsNothing);
 
-        await tapKey(tester, 'notes-switch-notes');
+        await tapKey(tester, 'rail-notes');
         final sweep = await tester.startGesture(
           tester.getCenter(listed(dentist.id)),
           kind: PointerDeviceKind.mouse,
@@ -2926,7 +2858,7 @@ void main() {
       await drag.moveBy(const Offset(12, 2));
       await tester.pump();
       await drag.moveTo(
-        tester.getCenter(find.byKey(ValueKey('folder-${work.id}'))),
+        tester.getCenter(find.byKey(ValueKey('notebook-row-${work.id}'))),
       );
       await tester.pump();
       await drag.up();
@@ -2950,7 +2882,7 @@ void main() {
         await tester.tap(tick(note.id));
         await tester.pump();
       }
-      final personalRow = find.byKey(ValueKey('folder-${personal.id}'));
+      final personalRow = find.byKey(ValueKey('notebook-row-${personal.id}'));
       Future<void> dragRow(String noteId, String count) async {
         final drag = await tester.startGesture(
           tester.getCenter(tick(noteId)),
@@ -3066,7 +2998,7 @@ void main() {
       expect(tester.takeException(), isNull);
       expect(tester.getSize(tick(dentist.id)).height, greaterThan(48));
       for (final finder in [
-        find.byKey(const ValueKey('folders-new')),
+        find.byKey(const ValueKey('sidebar-new-notebook')),
         tick(dentist.id),
         addButton,
       ]) {
@@ -3083,43 +3015,6 @@ void main() {
           );
         }
       }
-    });
-
-    testWidgets('a note in the tree lights its whole row under the pointer, '
-        'not only its words', (tester) async {
-      await pumpWindow(tester);
-      final work = goldenFolders.create('Work')!;
-      final call = goldenNotes.create(body: 'Call');
-      goldenFolders.file([call.id], work.id);
-      goldenPrefs.setFolderOpen(work.id, true);
-      await tester.pumpAndSettle();
-      await tapKey(tester, 'notes-switch-folders');
-      final face = find.descendant(
-        of: rowOf(call.id),
-        matching: find.byType(TreeNoteFace),
-      );
-      final width = tester.getSize(face).width;
-      expect(width, greaterThan(200));
-
-      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
-      await mouse.addPointer(location: tester.getCenter(face));
-      addTearDown(mouse.removePointer);
-      await tester.pumpAndSettle();
-      expect(tester.getSize(face).width, width);
-
-      // The notes list's rows and cards keep theirs too.
-      await mouse.moveTo(Offset.zero);
-      await tapKey(tester, 'notes-switch-notes');
-      final listFace = find.descendant(
-        of: listed(call.id),
-        matching: find.byWidgetPredicate(
-          (widget) => widget is NoteCardFace || widget is NoteListRowFace,
-        ),
-      );
-      final listWidth = tester.getSize(listFace).width;
-      await mouse.moveTo(tester.getCenter(listFace));
-      await tester.pumpAndSettle();
-      expect(tester.getSize(listFace).width, listWidth);
     });
   });
 }

@@ -24,6 +24,7 @@ import 'context_menu.dart';
 import 'floating_glass.dart';
 import 'focus_ring.dart';
 import 'installed_version.dart';
+import 'notebook_tree.dart' show NoteDragHold;
 import 'page_turn.dart' show SidePull, TabPages, TabSwipe, TabSwipeArea;
 import 'phone_home_header.dart' show PhoneTitleBar;
 import 'pro_crown.dart';
@@ -256,19 +257,22 @@ class SpacesRail extends StatelessWidget {
                                 icon: KapyIcons.noteOutlined,
                                 label: 'Notes',
                               ),
-                              if (onNotebooks != null)
-                                _SpaceItem(
-                                  key: const ValueKey('rail-notebooks'),
-                                  icon: KapyIcons.notebooksRail,
-                                  tooltip: [
-                                    'Notebooks',
-                                    ?notebooksShortcut?.keycapLabel,
-                                  ].join('  '),
-                                  selected:
-                                      notebooksShown &&
-                                      space == LibrarySpace.notes,
-                                  onPressed: onNotebooks,
-                                  semanticLabel: 'Notebooks',
+                              if (onNotebooks case final onNotebooks?)
+                                NoteDragHold(
+                                  onHeld: onNotebooks,
+                                  child: _SpaceItem(
+                                    key: const ValueKey('rail-notebooks'),
+                                    icon: KapyIcons.notebooksRail,
+                                    tooltip: [
+                                      'Notebooks',
+                                      ?notebooksShortcut?.keycapLabel,
+                                    ].join('  '),
+                                    selected:
+                                        notebooksShown &&
+                                        space == LibrarySpace.notes,
+                                    onPressed: onNotebooks,
+                                    semanticLabel: 'Notebooks',
+                                  ),
                                 ),
                               if (tasks)
                                 destination(

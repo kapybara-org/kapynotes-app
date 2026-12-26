@@ -1,0 +1,391 @@
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:kapy_notes/data/folders.dart';
+import 'package:kapy_notes/data/notes_store.dart';
+import 'package:kapy_notes/data/shortcut_prefs.dart';
+import 'package:kapy_notes/ui/notebook_actions.dart';
+import 'package:kapy_notes/ui/notebook_page.dart';
+import 'package:kapy_notes/ui/notebook_tree.dart';
+import 'package:kapy_notes/ui/sidebar.dart' show NoteRow;
+import 'package:material_ui/material_ui.dart';
+
+import 'app_test.dart' show MemoryStore, pressShortcut;
+import 'golden_test.dart';
+import 'test_fonts.dart';
+
+void main() {
+  setUpAll(loadTestFonts);
+
+  test('counts take in everything inside a notebook, and the notes in none; '
+      'drawings never count', () async {
+    final store = MemoryStore();
+    final notes = NotesStore(store);
+    await notes.load();
+    final folders = FolderStore(store);
+    final work = folders.create('Work')!;
+    final clients = folders.create('Clients', parentId: work.id)!;
+    final acme = folders.create('Acme', parentId: clients.id)!;
+    final personal = folders.create('Personal')!;
+    final call = notes.create(body: 'Call with Arjun');
+    final kickoff = notes.create(body: 'Acme kickoff');
+    final roadmap = notes.create(body: 'Roadmap');
+    notes
+      ..create(body: 'Dentist')
+      ..create(body: 'Groceries');
+    final sketch = notes.create(drawing: true);
+    folders
+      ..file([call.id, sketch.id], clients.id)
+      ..file([kickoff.id], acme.id)
+      ..file([roadmap.id], work.id);
+
+    final counts = notebookCounts(folders.tree, notes.notes);
+    expect(counts.deep[work.id], 3);
+    expect(counts.deep[clients.id], 2);
+    expect(counts.deep[acme.id], 1);
+    expect(counts.deep[personal.id], isNull);
+    expect(counts.loose, 2);
+  });
+
+  test("a notebook's menu on a computer: open, make, name, cover, move, pin, "
+      'add and delete, with no Share and no photo; the deepest has nothing '
+      'more inside', () {
+    List<String> labels({required bool inside}) => [
+      for (final group in desktopNotebookActions(pinned: false, inside: inside))
+        for (final action in group) action.label,
+    ];
+    expect(labels(inside: true), [
+      'Open',
+      'Open in new tab',
+      'New notebook inside',
+      'Rename',
+      'Change cover…',
+      'Move to…',
+      'Pin',
+      'Add notes…',
+      'Delete…',
+    ]);
+    expect(labels(inside: false), isNot(contains('New notebook inside')));
+    final pinned = desktopNotebookActions(pinned: true, inside: true);
+    expect(pinned.expand((group) => group).map((action) => action.label), [
+      ...labels(inside: true).map((label) => label == 'Pin' ? 'Unpin' : label),
+    ]);
+    final move = desktopNotebookActions(
+      pinned: false,
+      inside: true,
+    ).expand((group) => group).singleWhere((action) => action.value == 'move');
+    expect(move.submenu, isTrue);
+  });
+
+  group('beside the rail', () {
+    Future<void> pumpWindow(WidgetTester tester) => pumpForGolden(
+      tester,
+      size: const Size(1440, 900),
+      brightness: Brightness.dark,
+      withNote: false,
+    );
+
+    Future<void> tapKey(WidgetTester tester, String key) async {
+      await tester.tap(find.byKey(ValueKey(key)));
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> key(WidgetTester tester, LogicalKeyboardKey key) async {
+      await tester.sendKeyEvent(key);
+      await tester.pumpAndSettle();
+    }
+
+    final tree = find.byKey(const ValueKey('notebooks-tree'));
+    Finder inTree(Finder finder) => find.descendant(of: tree, matching: finder);
+    Finder row(Folder folder) =>
+        find.byKey(ValueKey('notebook-row-${folder.id}'));
+
+    String? pageTitle(WidgetTester tester) {
+      final title = find.byKey(const ValueKey('folder-page-title'));
+      return title.evaluate().isEmpty ? null : tester.widget<Text>(title).data;
+    }
+
+    Finder rowOf(String noteId) => find.byWidgetPredicate(
+      (widget) => widget is NoteRow && widget.note.id == noteId,
+    );
+
+    testWidgets('Notebooks on the rail and its shortcut turn the sidebar into '
+        'the tree, lit on the rail in place of Notes', (tester) async {
+      await pumpWindow(tester);
+      final semantics = tester.ensureSemantics();
+      goldenFolders.create('Work');
+      await tester.pumpAndSettle();
+      expect(tree, findsNothing);
+      expect(
+        find.byWidgetPredicate(
+          (widget) =>
+              widget is Tooltip &&
+              (widget.message ?? '').startsWith('Notebooks  '),
+        ),
+        findsOneWidget,
+        reason: 'its tooltip names its shortcut',
+      );
+
+      await pressShortcut(
+        tester,
+        ShortcutPrefs.defaultFor(ShortcutAction.showNotebooks)!,
+      );
+      await tester.pumpAndSettle();
+      expect(tree, findsOneWidget);
+      expect(
+        tester.getSemantics(find.byKey(const ValueKey('rail-notebooks'))),
+        isSemantics(isSelected: true),
+      );
+      expect(
+        tester.getSemantics(find.byKey(const ValueKey('rail-notes'))),
+        isSemantics(isSelected: false),
+      );
+
+      await tapKey(tester, 'rail-notes');
+      expect(tree, findsNothing);
+      await tapKey(tester, 'rail-notebooks');
+      expect(tree, findsOneWidget);
+      semantics.dispose();
+    });
+
+    testWidgets('the bar over the tree reads Notebooks, then New notebook, '
+        'then New note last, whose tooltip names the notebook in front', (
+      tester,
+    ) async {
+      await pumpWindow(tester);
+      final work = goldenFolders.create('Work')!;
+      await tester.pumpAndSettle();
+      await tapKey(tester, 'rail-notebooks');
+      final newNotebook = find.byKey(const ValueKey('sidebar-new-notebook'));
+      final newNote = find.byKey(const ValueKey('sidebar-new-note'));
+      final hide = find.byKey(const ValueKey('sidebar-hide'));
+      expect(
+        tester.getRect(find.text('Notebooks').first).right,
+        lessThan(tester.getRect(newNotebook).left),
+      );
+      expect(
+        tester.getRect(newNotebook).right,
+        lessThanOrEqualTo(tester.getRect(newNote).left),
+      );
+      expect(
+        tester.getRect(newNote).right,
+        lessThanOrEqualTo(tester.getRect(hide).left),
+      );
+      Finder tooltip(String start) => find.byWidgetPredicate(
+        (widget) =>
+            widget is Tooltip && (widget.message ?? '').startsWith(start),
+      );
+      expect(tooltip('New note in'), findsNothing);
+      expect(tooltip('New notebook'), findsOneWidget);
+
+      await tester.tap(row(work));
+      await tester.pumpAndSettle();
+      expect(pageTitle(tester), 'Work');
+      expect(tooltip('New note in Work  '), findsOneWidget);
+    });
+
+    testWidgets('the arrows walk the rows, unfold and step in and out, ↵ '
+        'opens, and F2 names the notebook in place', (tester) async {
+      await pumpWindow(tester);
+      final work = goldenFolders.create('Work')!;
+      final clients = goldenFolders.create('Clients', parentId: work.id)!;
+      final personal = goldenFolders.create('Personal')!;
+      await tester.pumpAndSettle();
+      await tapKey(tester, 'rail-notebooks');
+      final top = goldenFolders.tree.childrenOf(null);
+      expect(top.map((folder) => folder.id), {personal.id, work.id});
+
+      await tester.tap(row(top.first));
+      await tester.pumpAndSettle();
+      expect(pageTitle(tester), top.first.name);
+      await key(tester, LogicalKeyboardKey.arrowDown);
+      await key(tester, LogicalKeyboardKey.enter);
+      expect(pageTitle(tester), top.last.name);
+      await key(tester, LogicalKeyboardKey.arrowUp);
+      await key(tester, LogicalKeyboardKey.enter);
+      expect(pageTitle(tester), top.first.name);
+
+      // Onto Work, whichever place it has.
+      if (top.first.id != work.id) {
+        await key(tester, LogicalKeyboardKey.arrowDown);
+      }
+      await key(tester, LogicalKeyboardKey.arrowRight);
+      expect(goldenPrefs.openFolders, {work.id});
+      expect(row(clients), findsOneWidget);
+      await key(tester, LogicalKeyboardKey.arrowRight);
+      await key(tester, LogicalKeyboardKey.enter);
+      expect(pageTitle(tester), 'Clients');
+      await key(tester, LogicalKeyboardKey.arrowLeft);
+      await key(tester, LogicalKeyboardKey.arrowLeft);
+      expect(goldenPrefs.openFolders, isEmpty);
+      expect(row(clients), findsNothing);
+
+      await key(tester, LogicalKeyboardKey.f2);
+      final field = find.byKey(const ValueKey('notebook-name-field'));
+      expect(tester.widget<TextField>(field).controller!.text, 'Work');
+      await tester.enterText(field, 'Office');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(goldenFolders.tree.byId(work.id)!.name, 'Office');
+      expect(find.text('Renamed to “Office”'), findsOneWidget);
+      await tester.tap(find.text('Undo'));
+      await tester.pumpAndSettle();
+      expect(goldenFolders.tree.byId(work.id)!.name, 'Work');
+    });
+
+    testWidgets('a name that will not do says why under its field, which '
+        'stays till a click away leaves it; a name stops at 64 characters', (
+      tester,
+    ) async {
+      await pumpWindow(tester);
+      goldenFolders.create('Work');
+      await tester.pumpAndSettle();
+      await tapKey(tester, 'rail-notebooks');
+      final field = find.byKey(const ValueKey('notebook-name-field'));
+      final refused = find.byKey(const ValueKey('notebook-name-refused'));
+
+      await tapKey(tester, 'sidebar-new-notebook');
+      await tester.enterText(field, 'work');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(field, findsOneWidget);
+      expect(refused, findsOneWidget);
+      expect(
+        tester.widget<Text>(refused).data,
+        'A notebook here already has that name',
+      );
+      await tester.enterText(field, 'works');
+      await tester.pump();
+      expect(refused, findsNothing, reason: 'typing clears it');
+      await tester.enterText(field, 'work');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(refused, findsOneWidget);
+
+      await tester.tapAt(const Offset(900, 450));
+      await tester.pumpAndSettle();
+      expect(field, findsNothing);
+      expect(goldenFolders.tree.folders, hasLength(1));
+
+      await tapKey(tester, 'sidebar-new-notebook');
+      await tester.enterText(field, 'a' * 80);
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(
+        goldenFolders.tree.folders.map((folder) => folder.name.length),
+        contains(folderNameMax),
+      );
+    });
+
+    testWidgets('Find shows only past ten notebooks, finds at any depth with '
+        "each one's path, ↵ opens the first, and with no match offers a new "
+        'one by that name', (tester) async {
+      await pumpWindow(tester);
+      final work = goldenFolders.create('Work')!;
+      final clients = goldenFolders.create('Clients', parentId: work.id)!;
+      for (var i = 0; i < 8; i++) {
+        goldenFolders.create('Trip $i');
+      }
+      await tester.pumpAndSettle();
+      await tapKey(tester, 'rail-notebooks');
+      final findField = find.byKey(const ValueKey('notebooks-find'));
+      expect(goldenFolders.tree.folders, hasLength(NotebookTree.findPast));
+      expect(findField, findsNothing);
+
+      goldenFolders.create('Personal');
+      await tester.pumpAndSettle();
+      expect(findField, findsOneWidget);
+      await tester.enterText(findField, 'cli');
+      await tester.pumpAndSettle();
+      expect(row(clients), findsOneWidget);
+      expect(
+        find.descendant(of: row(clients), matching: find.text('Work')),
+        findsOneWidget,
+        reason: 'its path',
+      );
+      expect(row(work), findsNothing);
+      expect(inTree(find.text('Not in a notebook')), findsNothing);
+
+      await tester.testTextInput.receiveAction(TextInputAction.search);
+      await tester.pumpAndSettle();
+      expect(pageTitle(tester), 'Clients');
+      expect(tester.widget<TextField>(findField).controller!.text, isEmpty);
+
+      await tester.enterText(findField, 'Zebra');
+      await tester.pumpAndSettle();
+      expect(find.text('No notebook called “Zebra”'), findsOneWidget);
+      await tapKey(tester, 'notebooks-find-new');
+      final zebra = goldenFolders.tree.top.singleWhere(
+        (folder) => folder.name == 'Zebra',
+      );
+      expect(pageTitle(tester), zebra.name);
+    });
+
+    testWidgets('"Not in a notebook" counts and opens the notes in none, by '
+        'time', (tester) async {
+      await pumpWindow(tester);
+      final work = goldenFolders.create('Work')!;
+      final call = goldenNotes.create(body: 'Call with Arjun');
+      final dentist = goldenNotes.create(body: 'Dentist');
+      goldenFolders.file([call.id], work.id);
+      await tester.pumpAndSettle();
+      await tapKey(tester, 'rail-notebooks');
+      final loose = find.byKey(const ValueKey('notebooks-loose'));
+      final looseCount = goldenNotes.notes
+          .where(
+            (note) =>
+                !note.isDrawing && goldenFolders.tree.folderOf(note.id) == null,
+          )
+          .length;
+      expect(
+        find.descendant(of: loose, matching: find.text('$looseCount')),
+        findsOneWidget,
+      );
+
+      await tapKey(tester, 'notebooks-loose');
+      final page = find.byType(NotebookPage);
+      expect(page, findsOneWidget);
+      expect(
+        find.descendant(of: page, matching: find.text('Not in a notebook')),
+        findsOneWidget,
+      );
+      expect(
+        tester
+            .widget<Text>(find.byKey(const ValueKey('notebook-page-meta')))
+            .data,
+        looseCount == 1 ? '1 note' : '$looseCount notes',
+      );
+      expect(
+        find.descendant(of: page, matching: rowOf(dentist.id)),
+        findsOneWidget,
+      );
+      expect(find.descendant(of: page, matching: rowOf(call.id)), findsNothing);
+    });
+
+    testWidgets("a row's ⋯ and the menu key open its menu", (tester) async {
+      await pumpWindow(tester);
+      final work = goldenFolders.create('Work')!;
+      await tester.pumpAndSettle();
+      await tapKey(tester, 'rail-notebooks');
+      final menu = find.byKey(const ValueKey('kapy-context-menu'));
+
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: tester.getCenter(row(work)));
+      addTearDown(mouse.removePointer);
+      await tester.pumpAndSettle();
+      await tapKey(tester, 'notebook-row-more-${work.id}');
+      expect(menu, findsOneWidget);
+      expect(find.text('Change cover…'), findsOneWidget);
+      expect(find.text('Share…'), findsNothing);
+      await key(tester, LogicalKeyboardKey.escape);
+      expect(menu, findsNothing);
+
+      await tester.tap(row(work));
+      await tester.pumpAndSettle();
+      await key(tester, LogicalKeyboardKey.contextMenu);
+      expect(menu, findsOneWidget);
+      await tapKey(tester, 'notebook-inside-${work.id}');
+      expect(find.byKey(const ValueKey('notebook-name-field')), findsOneWidget);
+    });
+  });
+}
