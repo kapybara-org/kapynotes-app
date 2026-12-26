@@ -64,13 +64,17 @@ Future<void> deviceShot(String name, {bool island = false}) async {
 /// Has the run's host do something to the device the app cannot do itself:
 /// lock it, wake it, pull down its shade, press a notification's button. See
 /// `_act` in test_driver/integration_test.dart for what each [action] does.
-/// Returns why the host could not, or null once it has.
-Future<String?> deviceAction(String action) async {
+/// Returns why the host could not, or null once it has, giving up after
+/// [timeout].
+Future<String?> deviceAction(
+  String action, {
+  Duration timeout = const Duration(minutes: 1),
+}) async {
   if (!hostReadsScreens) return 'no host to $action the device';
   final done = _hostActions[action] = Completer<String?>();
   developer.postEvent('kapynotes.deviceAction', {'action': action});
   return done.future.timeout(
-    const Duration(minutes: 1),
+    timeout,
     onTimeout: () => 'the host did not $action the device',
   );
 }
