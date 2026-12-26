@@ -16,8 +16,16 @@
 // the server. Four turns: a question about a note; a task added, and its
 // card's Undo tapped; a long answer, and the person cutting in on it. Then
 // End, and the talk is one chat with all four.
+//
+// Each step's time is printed as "timing <step> <turn> <ms since epoch>",
+// for the film's table of where a turn's time goes: the clips played, the
+// microphone hearing sound and going quiet, the phase, Kapy's first sound
+// handed to the speaker, and each stop.
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -26,6 +34,8 @@ import 'package:integration_test/integration_test.dart';
 import 'package:kapy_notes/ai/kapy_ai.dart';
 import 'package:kapy_notes/ai/kapy_ai_controller.dart';
 import 'package:kapy_notes/ai/talk/kapy_talk.dart';
+import 'package:kapy_notes/ai/talk/talk_audio.dart';
+import 'package:kapy_notes/ai/talk/talk_socket.dart';
 import 'package:kapy_notes/app.dart';
 import 'package:kapy_notes/calc/engine.dart';
 import 'package:kapy_notes/core/appearance.dart';
@@ -49,6 +59,116 @@ const _server = String.fromEnvironment('KAPYNOTES_TALK_SERVER');
 const _token = String.fromEnvironment('KAPYNOTES_TALK_TOKEN');
 const _clips = String.fromEnvironment('KAPYNOTES_TALK_CLIPS');
 const _mic = String.fromEnvironment('KAPYNOTES_TALK_MIC');
+
+void _mark(String step, [Object turn = '-']) =>
+    debugPrint('timing $step $turn ${DateTime.now().millisecondsSinceEpoch}');
+
+/// The controller, with each talk's sound and phase timed.
+class _TimedKapyAi extends KapyAiController {
+  _TimedKapyAi({
+    required super.store,
+    required super.notes,
+    required super.device,
+    super.billing,
+    super.token,
+    super.client,
+    super.secrets,
+    super.codex,
+    super.claudeCode,
+    super.apiBaseUrl,
+    super.library,
+    super.markdownNote,
+    super.deviceId,
+    super.talkLanguage,
+  });
+
+  @override
+  KapyTalk startTalk(
+    TalkAudio audio, {
+    String? noteId,
+    TalkConnector? connect,
+  }) {
+    final talk = super.startTalk(
+      _TimedAudio(audio),
+      noteId: noteId,
+      connect: connect,
+    );
+    var phase = talk.phase;
+    talk.addListener(() {
+      if (talk.phase == phase) return;
+      phase = talk.phase;
+      _mark('app-${phase.name}');
+    });
+    return talk;
+  }
+}
+
+/// A talk's sound, timed: when the microphone first hears sound and when
+/// it goes quiet, Kapy's first sound of each turn, and each stop.
+class _TimedAudio implements TalkAudio {
+  _TimedAudio(this._audio);
+
+  final TalkAudio _audio;
+  final _played = <int>{};
+
+  @override
+  Future<bool> allowed() => _audio.allowed();
+
+  @override
+  Future<Stream<Uint8List>> hear() async {
+    var loud = false;
+    var lastLoud = 0;
+    return (await _audio.hear()).map((pcm) {
+      final samples = pcm.buffer.asInt16List(
+        pcm.offsetInBytes,
+        pcm.length ~/ 2,
+      );
+      var sum = 0.0;
+      for (final sample in samples) {
+        sum += sample * sample;
+      }
+      final rms = math.sqrt(sum / math.max(1, samples.length));
+      final now = DateTime.now().millisecondsSinceEpoch;
+      if (rms > 500) {
+        if (!loud) _mark('app-mic-loud');
+        loud = true;
+        lastLoud = now;
+      } else if (loud && now - lastLoud > 250) {
+        loud = false;
+        debugPrint('timing app-mic-quiet - $lastLoud');
+      }
+      return pcm;
+    });
+  }
+
+  @override
+  void play(int turn, Uint8List pcm) {
+    if (_played.add(turn)) _mark('app-first-sound', turn);
+    _audio.play(turn, pcm);
+  }
+
+  @override
+  Future<Duration> stop(int turn) {
+    _mark('app-stop', turn);
+    return _audio.stop(turn);
+  }
+
+  @override
+  bool get playing => _audio.playing;
+
+  @override
+  Future<void> close() => _audio.close();
+
+  @override
+  void showOutside(TalkOutside state, {required DateTime began}) =>
+      _audio.showOutside(state, began: began);
+
+  @override
+  void hideOutside() => _audio.hideOutside();
+
+  @override
+  Stream<TalkPress> get presses => _audio.presses;
+}
 
 final _usage = {
   'used': 3,
@@ -99,7 +219,7 @@ void main() {
     );
     await tasks.reconcileNow();
     addTearDown(tasks.dispose);
-    final ai = KapyAiController(
+    final ai = _TimedKapyAi(
       store: store,
       notes: notes,
       device: FakeDeviceModel(),
@@ -178,7 +298,8 @@ void main() {
       final file = Directory(
         _clips,
       ).listSync().whereType<File>().firstWhere((f) => f.path.contains(clip));
-      return Process.start('ffmpeg', [
+      _mark('clip-start', clip);
+      final process = await Process.start('ffmpeg', [
         '-nostdin',
         '-hide_banner',
         '-loglevel',
@@ -194,6 +315,8 @@ void main() {
         _mic,
         'person',
       ]);
+      unawaited(process.exitCode.then((_) => _mark('clip-end', clip)));
+      return process;
     }
 
     Future<void> turn(String clip, int before) async {
@@ -262,6 +385,7 @@ void main() {
       );
     }
     await tester.tap(find.byKey(const ValueKey('kapy-talk-end')));
+    _mark('end-tapped');
     await wait(2000);
     expect(ai.talk, isNull);
     final kept = ai.chats.firstWhere((chat) => chat.talk != null);
