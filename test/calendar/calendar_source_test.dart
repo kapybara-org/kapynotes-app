@@ -713,6 +713,31 @@ void main() {
     source.dispose();
   });
 
+  test(
+    'an account waiting to be reconnected leaves the events unread',
+    () async {
+      keychain = MemorySecureStore();
+      await connectAccounts(keychain, [
+        googleAccount(needsReconnecting: true),
+        outlookAccount,
+      ]);
+      final source = fakeSource(
+        keychain: keychain,
+        store: MemoryLocalStore(),
+        device: apple,
+        readers: {googleAccount().key: google, outlookAccount.key: outlook},
+        now: () => now,
+      );
+      source.open();
+      await source.refresh();
+      expect(source.accounts.first.needsReconnecting, isTrue);
+      expect(google.calendarReads, 0, reason: 'it is not read at all');
+      expect(source.eventsRead, isFalse);
+      source.close();
+      source.dispose();
+    },
+  );
+
   test('a token refreshed while the notes were being removed brings no '
       'account back', () async {
     final source = fakeSource(
