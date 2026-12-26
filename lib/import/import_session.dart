@@ -272,10 +272,8 @@ class ImportSession extends ChangeNotifier {
     final pick = _read?.pick;
     if (pick == null) return false;
     for (final note in pick({key}, finished: _finished)) {
-      final id = notes.importedId(note.key);
-      final here = notes.byId(id);
-      if (here != null && !here.isTrashed) return false;
-      if (here == null && notes.tombstones.any((t) => t.id == id)) {
+      final fate = importFateOf(note, notes);
+      if (fate == ImportFate.alreadyHere || fate == ImportFate.deletedSince) {
         return false;
       }
     }

@@ -14,9 +14,11 @@ import 'package:kapy_notes/data/note_format.dart';
 import 'package:kapy_notes/data/notes_store.dart';
 import 'package:kapy_notes/data/task_index.dart';
 import 'package:kapy_notes/data/task_library.dart';
+import 'package:kapy_notes/data/task_lines.dart';
 import 'package:kapy_notes/data/task_repeat.dart';
 import 'package:kapy_notes/import/import_model.dart';
 import 'package:kapy_notes/import/import_session.dart';
+import 'package:kapy_notes/import/import_times.dart';
 import 'package:kapy_notes/import/repeats.dart';
 import 'package:kapy_notes/import/sources/microsoft_todo.dart';
 import 'package:kapy_notes/import/todo_graph.dart';
@@ -1011,6 +1013,24 @@ void main() {
       here.bringFinished(true);
       expect(total(), 6);
       expect(here.plan!.taskTotal, total());
+    });
+
+    test('a time goes to the open task its words name, never a finished '
+        'one with the same words', () async {
+      final note = notes.create(body: 'Home\n☑ Bins\n☐ Bins');
+      final timed = await timeImportedTasks(library, {
+        note.id: [
+          ImportedTaskTime(
+            'Bins',
+            TaskTime(DateTime(2027, 1, 6), 9 * 60, alert: false),
+          ),
+        ],
+      });
+      expect(timed, 1);
+      final entry = library.index.entries.singleWhere((e) => e.time.v != null);
+      final doc = library.docs.get(note.id)!.doc;
+      final lines = taskLines(doc.text);
+      expect(lines[taskLineIndex(doc, lines, entry.anchor)].done, isFalse);
     });
 
     test(

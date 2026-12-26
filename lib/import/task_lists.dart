@@ -171,9 +171,17 @@ ImportedNote taskListNote({
     b.write(description.trim());
   }
   final times = <ImportedTaskTime>[];
+  final formerKeys = <String>{};
+  DateTime? rootDue;
   var inWords = 0;
   String? section;
   for (final task in tasks) {
+    if (task.depth == 0) rootDue = task.due;
+    if (rootDue case final due?) {
+      formerKeys.add(
+        '$key:day:${due.year}-${_two(due.month)}-${_two(due.day)}',
+      );
+    }
     if (task.section != section) {
       section = task.section;
       if (section != null) b.heading(section, 2);
@@ -210,5 +218,6 @@ ImportedNote taskListNote({
     tasks: b.tasks,
     times: times,
     repeatsInWords: inWords,
+    formerKeys: formerKeys.toList(),
   );
 }

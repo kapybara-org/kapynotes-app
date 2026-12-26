@@ -110,6 +110,7 @@ class ImportedNote {
     this.tasks = 0,
     this.times = const [],
     this.repeatsInWords = 0,
+    this.formerKeys = const [],
   });
 
   /// Names this item within its app and stays the same between exports of
@@ -135,6 +136,11 @@ class ImportedNote {
   /// Open tasks that repeat in a way Kapy Notes can't follow, which keep
   /// how they repeat in their words.
   final int repeatsInWords;
+
+  /// Keys an earlier Kapy Notes gave this item's notes instead: 1.35 put a
+  /// task list's dated tasks in a note for each day. When any of them came
+  /// in before, this note did too.
+  final List<String> formerKeys;
 }
 
 /// Gives the event loop a turn once the work since the last one has run long

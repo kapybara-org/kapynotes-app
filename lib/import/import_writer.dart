@@ -25,6 +25,34 @@ enum ImportFate {
   deletedSince,
 }
 
+/// What an import would do with [note], given what earlier imports left in
+/// [notes]. A note whose own key never came in is here already when a note
+/// one of its [ImportedNote.formerKeys] names is, and deleted since when one
+/// was deleted for good; one only in Recently deleted doesn't count.
+ImportFate importFateOf(
+  ImportedNote note,
+  NotesStore notes, {
+  Set<String>? stones,
+}) {
+  final gone = stones ?? {for (final stone in notes.tombstones) stone.id};
+  final id = notes.importedId(note.key);
+  final here = notes.byId(id);
+  if (here != null) {
+    return here.isTrashed ? ImportFate.putBack : ImportFate.alreadyHere;
+  }
+  if (gone.contains(id)) return ImportFate.deletedSince;
+  var former = ImportFate.fresh;
+  for (final key in note.formerKeys) {
+    final formerId = notes.importedId(key);
+    final then = notes.byId(formerId);
+    if (then != null && !then.isTrashed) return ImportFate.alreadyHere;
+    if (then == null && gone.contains(formerId)) {
+      former = ImportFate.deletedSince;
+    }
+  }
+  return former;
+}
+
 class ImportPlanEntry {
   const ImportPlanEntry(this.note, this.id, this.fate);
 
@@ -66,17 +94,8 @@ class ImportPlan {
     for (final note in read.notes) {
       final id = notes.importedId(note.key);
       if (!seen.add(id)) continue;
-      final here = notes.byId(id);
       entries.add(
-        ImportPlanEntry(
-          note,
-          id,
-          here != null
-              ? (here.isTrashed ? ImportFate.putBack : ImportFate.alreadyHere)
-              : stones.contains(id)
-              ? ImportFate.deletedSince
-              : ImportFate.fresh,
-        ),
+        ImportPlanEntry(note, id, importFateOf(note, notes, stones: stones)),
       );
     }
     final rootFolder = _rootFolder(read);
