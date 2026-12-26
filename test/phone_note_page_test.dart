@@ -62,6 +62,7 @@ import 'notify/fakes.dart' show FakeHost;
 import 'support/note_driver.dart';
 import 'sync/fake_server.dart';
 import 'test_fonts.dart';
+import 'support/ask_bar.dart';
 
 /// Wed 19 Nov 2025, 9:41, the week M09's phone draws.
 final _now = DateTime(2025, 11, 19, 9, 41);
@@ -2228,7 +2229,7 @@ void main() {
             notes.trashAll(['mon-a']);
         }
         await tap(tester, 'note-back');
-        await tap(tester, 'phone-filters');
+        await openPageFilters(tester);
         await tap(tester, 'sidebar-notes-filter');
         await tap(tester, 'notes-filter-$filter');
         await backFrom(tester, 'Gym plan');

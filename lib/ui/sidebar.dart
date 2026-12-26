@@ -239,6 +239,7 @@ class Sidebar extends StatelessWidget {
     this.onFiltersToggled,
     this.controls,
     this.filterChip,
+    this.searchField = true,
     this.pinnedOnly = false,
     this.onPinnedOnlyChanged,
     this.pinFilter = false,
@@ -454,9 +455,15 @@ class Sidebar extends StatelessWidget {
   /// does.
   final Widget? controls;
 
-  /// What narrows the list, as one chip under the search beside the rail:
-  /// see [NotesFilterChip]. Null while nothing does.
+  /// What narrows the list, as one chip under the search beside the rail,
+  /// or on a phone's list with no search well, under its title: see
+  /// [NotesFilterChip]. Null while nothing does.
   final Widget? filterChip;
+
+  /// Whether the list has its search well. A phone's Notes has none: the ask
+  /// bar over the tabs finds and asks (KAP-1000), and the filter row opens
+  /// from it.
+  final bool searchField;
 
   /// Whether a phone's filter row is showing. The row is put away by default
   /// so the list keeps the room, and the button beside the search brings it
@@ -556,48 +563,60 @@ class Sidebar extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 windowBar,
-                SidebarSearchField(
-                  onSearch: onSearch,
-                  query: query,
-                  onClear: onClearQuery,
-                  shortcut: searchShortcut,
-                  placeholder: phone && PhoneCardFace.largeText(context)
-                      ? 'Search'
-                      : searchPlaceholder,
-                  phone: phone,
-                  trailing: switch ([
-                    if (!phone && !_foldersTab) ?controls,
-                    if (!phone) ?_pinnedToggle(),
-                    if (phone && controls != null && onFiltersToggled != null)
-                      PhoneFiltersButton(
-                        key: const ValueKey('phone-filters'),
-                        active: filtersActive,
-                        onPressed: onFiltersToggled!,
+                if (!searchField)
+                  if (filterChip case final chip? when !filtersOpen)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: chip,
                       ),
-                    if (onAddNotes case final onAddNotes? when phone)
-                      searchButton(
-                        const ValueKey('phone-add-notes'),
-                        'Add notes',
-                        KapyIcons.noteAddRounded,
-                        onAddNotes,
+                    )
+                  else
+                    const SizedBox.shrink()
+                else
+                  SidebarSearchField(
+                    onSearch: onSearch,
+                    query: query,
+                    onClear: onClearQuery,
+                    shortcut: searchShortcut,
+                    placeholder: phone && PhoneCardFace.largeText(context)
+                        ? 'Search'
+                        : searchPlaceholder,
+                    phone: phone,
+                    trailing: switch ([
+                      if (!phone && !_foldersTab) ?controls,
+                      if (!phone) ?_pinnedToggle(),
+                      if (phone && controls != null && onFiltersToggled != null)
+                        PhoneFiltersButton(
+                          key: const ValueKey('phone-filters'),
+                          active: filtersActive,
+                          onPressed: onFiltersToggled!,
+                        ),
+                      if (onAddNotes case final onAddNotes? when phone)
+                        searchButton(
+                          const ValueKey('phone-add-notes'),
+                          'Add notes',
+                          KapyIcons.noteAddRounded,
+                          onAddNotes,
+                        ),
+                      if (folders?.newFolder case final newFolder?
+                          when phone && _foldersTab)
+                        searchButton(
+                          const ValueKey('phone-new-folder'),
+                          'New folder',
+                          KapyIcons.folderAddOutlined,
+                          () => newFolder.value++,
+                        ),
+                    ]) {
+                      [] => null,
+                      [final button] when phone => button,
+                      final buttons => Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: buttons,
                       ),
-                    if (folders?.newFolder case final newFolder?
-                        when phone && _foldersTab)
-                      searchButton(
-                        const ValueKey('phone-new-folder'),
-                        'New folder',
-                        KapyIcons.folderAddOutlined,
-                        () => newFolder.value++,
-                      ),
-                  ]) {
-                    [] => null,
-                    [final button] when phone => button,
-                    final buttons => Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: buttons,
-                    ),
-                  },
-                ),
+                    },
+                  ),
                 if (folders?.newFolder case final newFolder?
                     when !phone && _foldersTab)
                   NewFolderButton(onPressed: () => newFolder.value++),

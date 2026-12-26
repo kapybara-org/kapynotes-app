@@ -42,6 +42,7 @@ import '../test/support/store_updates.dart';
 import 'offline_binding.dart';
 import 'rates_support.dart';
 import 'screenshot.dart';
+import '../test/support/ask_bar.dart';
 import 'sharing_support.dart' show pumpUntil, shown;
 
 class _MemoryStore extends LocalStore {
@@ -488,8 +489,7 @@ void main() {
     final ways = ['edge swipe', if (AppPlatform.isAndroid) 'system back'];
     for (final way in ways) {
       if (find.byKey(const ValueKey('phone-filter-row')).evaluate().isEmpty) {
-        await tester.tap(find.byKey(const ValueKey('phone-filters')));
-        await tester.pumpAndSettle();
+        await openPageFilters(tester);
       }
       await tester.tap(find.byKey(const ValueKey('sidebar-notes-filter')));
       await tester.pumpAndSettle();

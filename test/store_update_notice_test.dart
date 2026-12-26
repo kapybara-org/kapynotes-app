@@ -99,10 +99,12 @@ void main() {
     final updates = await pumpHome(tester, outAWhile);
     expect(row, findsOneWidget);
     expect(find.text('A new version is ready'), findsOneWidget);
-    final search = tester.getRect(
-      find.byKey(const ValueKey('sidebar-search-box')).first,
+    // No search well over a phone's Notes since the ask bar (KAP-1000): the
+    // row sits under the title.
+    final title = tester.getRect(
+      find.byKey(const ValueKey('home-title-notes')),
     );
-    expect(tester.getRect(row).top, greaterThanOrEqualTo(search.bottom - 1));
+    expect(tester.getRect(row).top, greaterThanOrEqualTo(title.bottom - 1));
 
     await tester.tap(action);
     await tester.pumpAndSettle();
