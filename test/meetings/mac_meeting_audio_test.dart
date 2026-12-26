@@ -126,4 +126,25 @@ void main() {
     expect(got[3], isA<DiskFull>());
     expect((got[4] as RecordingFailed).code, 'writeFailed');
   });
+
+  test('an app\'s icon, or null where the Mac gives none', () async {
+    final png = Uint8List.fromList([0x89, 0x50, 0x4E, 0x47]);
+    answer(
+      (call) =>
+          (call.arguments as Map)['bundleId'] == 'us.zoom.xos' ? png : null,
+    );
+    final audio = MacMeetingAudio();
+    expect(await audio.appIcon('us.zoom.xos'), png);
+    expect(await audio.appIcon('com.example.gone'), isNull);
+    expect(called.map((call) => call.method), ['appIcon', 'appIcon']);
+
+    // No id asks nothing.
+    expect(await audio.appIcon(''), isNull);
+    expect(called, hasLength(2));
+
+    answer((_) => throw PlatformException(code: 'boom'));
+    expect(await audio.appIcon('us.zoom.xos'), isNull);
+    messenger.setMockMethodCallHandler(channel, null);
+    expect(await audio.appIcon('us.zoom.xos'), isNull);
+  });
 }

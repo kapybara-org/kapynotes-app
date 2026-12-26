@@ -712,7 +712,11 @@ void main() {
         MeetingAudioError.microphoneRefused,
       );
       audio.startCall(_zoom);
+      for (var i = 0; i < 200 && !audio.calledLog.contains('start'); i++) {
+        await settle();
+      }
       await settle();
+      expect(audio.calledLog, contains('start'));
       expect(recorder.value, isA<NotRecording>());
       expect(root.listSync(), isEmpty);
     });

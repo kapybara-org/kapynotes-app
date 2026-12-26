@@ -70,6 +70,21 @@ class MacMeetingAudio implements MeetingAudio {
   @override
   Future<void> stop() => _channel.invokeMethod<void>('stop');
 
+  /// The icon of the app [bundleId] names, as a 64-pixel PNG, or null when
+  /// no such app is installed or the system gives none. Asks nothing.
+  Future<Uint8List?> appIcon(String bundleId) async {
+    if (bundleId.isEmpty) return null;
+    try {
+      return await _channel.invokeMethod<Uint8List>('appIcon', {
+        'bundleId': bundleId,
+      });
+    } on PlatformException {
+      return null;
+    } on MissingPluginException {
+      return null;
+    }
+  }
+
   static CallChange? _callChange(Object? event) {
     if (event is! Map) return null;
     final pid = event['pid'];

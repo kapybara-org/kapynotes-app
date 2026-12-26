@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:file_selector/file_selector.dart' show XFile;
 import 'package:flutter/services.dart'
@@ -32,6 +33,7 @@ import '../billing/trial_notice.dart';
 import '../calc/engine.dart' show LineResult;
 import '../crdt/text_diff.dart';
 import '../data/voice_prefs.dart';
+import '../meetings/meeting_prefs.dart';
 import '../export/note_export.dart';
 import '../speech/cloud_access.dart';
 import '../speech/local_model_store.dart';
@@ -268,6 +270,8 @@ class HomePage extends StatefulWidget {
     this.player,
     this.transcriptions,
     this.voicePrefs,
+    this.meetingPrefs,
+    this.meetingAppIcon,
     this.cloudAccess,
     this.localModels,
     this.deviceSummarizer,
@@ -343,6 +347,12 @@ class HomePage extends StatefulWidget {
   final TranscriptionQueue? transcriptions;
 
   final VoicePrefs? voicePrefs;
+
+  /// The person's choices about meetings, on a computer that records them.
+  final MeetingPrefs? meetingPrefs;
+
+  /// An app's own icon by its id, for Settings › Meetings.
+  final Future<Uint8List?> Function(String appId)? meetingAppIcon;
   final CloudAccess? cloudAccess;
 
   /// The speech models this device has downloaded, for the voice pane of
@@ -6067,6 +6077,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         storeUpdates: widget.storeUpdates,
         desktopIntegration: widget.desktopIntegration,
         voicePrefs: widget.voicePrefs,
+        meetingPrefs: widget.meetingPrefs,
+        meetingAppIcon: widget.meetingAppIcon,
         localModels: widget.localModels,
         deviceSummarizer: widget.deviceSummarizer,
         deviceTranscriber: widget.deviceTranscriber,
@@ -6328,6 +6340,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         storeUpdates: widget.storeUpdates,
         desktopIntegration: widget.desktopIntegration,
         voicePrefs: widget.voicePrefs,
+        meetingPrefs: widget.meetingPrefs,
+        meetingAppIcon: widget.meetingAppIcon,
         localModels: widget.localModels,
         deviceSummarizer: widget.deviceSummarizer,
         deviceTranscriber: widget.deviceTranscriber,

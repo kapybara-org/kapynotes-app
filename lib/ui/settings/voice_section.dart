@@ -546,6 +546,15 @@ extension _VoiceSection on _SettingsDialogState {
     return null;
   }
 
+  /// Whether recordings are written down online: the plan's answer where
+  /// there is one, and the device wherever the cloud cannot run yet, signed
+  /// out or before consent.
+  bool _transcribesOnline(VoicePrefs prefs) =>
+      widget.account?.speech != null &&
+      (_speechConsent?.isAccepted ?? false) &&
+      (widget.cloudAccess?.transcription.engine ?? prefs.transcriptEngine) ==
+          TranscriptEngine.cloud;
+
   List<_Group> _voiceGroups() {
     final prefs = widget.voicePrefs;
     if (prefs == null) return const [];
@@ -561,20 +570,12 @@ extension _VoiceSection on _SettingsDialogState {
         .firstOrNull;
     final builtInSpeech = _deviceTranscriptState == TranscriberReadiness.ready;
     final builtInSummary = _deviceSummaryState == SummarizerReadiness.ready;
-    final consented = _speechConsent?.isAccepted ?? false;
     final transcription = access?.transcription;
     final summaries = access?.summaries;
     // Online without Pro still reads as a choice where the page that sells
     // Pro can open: choosing it opens that page.
     final sellsPro = widget.account?.billing != null && access != null;
-    // What runs, said as the choice: the plan's answer where there is one,
-    // and the device wherever the cloud cannot run yet — signed out, or
-    // before consent.
-    final cloudTranscribes =
-        signedIn &&
-        consented &&
-        (transcription?.engine ?? prefs.transcriptEngine) ==
-            TranscriptEngine.cloud;
+    final cloudTranscribes = _transcribesOnline(prefs);
     final cloudSummarises =
         signedIn &&
         (summaries?.engine ?? prefs.summaryEngine) == SummaryEngine.cloud;

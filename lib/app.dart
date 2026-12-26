@@ -26,6 +26,9 @@ import 'audio/noise_removals.dart';
 import 'audio/recording_file.dart';
 import 'audio/voice_player.dart';
 import 'data/voice_prefs.dart';
+import 'meetings/mac_meeting_audio.dart';
+import 'meetings/meeting_audio.dart';
+import 'meetings/meeting_prefs.dart';
 import 'speech/apple_summarizer.dart';
 import 'speech/apple_transcriber.dart';
 import 'speech/cloud_access.dart';
@@ -320,6 +323,12 @@ class _KapyNotesAppState extends State<KapyNotesApp>
   TranscriptionQueue? _transcriptions;
   VoicePrefs? _voicePrefs;
 
+  /// The person's choices about meetings, and what the Mac says of calls:
+  /// only on a Mac, the one computer that records meetings so far.
+  MeetingPrefs? _meetingPrefs;
+  MacMeetingAudio? _meetingAudio;
+  StreamSubscription<CallChange>? _meetingCalls;
+
   /// Kapy AI, built only in builds that carry it. Held here for the reason
   /// [_localModels] is: closing the panel must not drop a chat mid-answer.
   KapyAi? _kapyAi;
@@ -535,6 +544,17 @@ class _KapyNotesAppState extends State<KapyNotesApp>
     _recording.onFlush = _flushAfterHydration;
     _voicePrefs = VoicePrefs(widget.store);
     widget.notes.cleanCopies.onSweep = _voicePrefs!.keepNoiseOff;
+    if (AppPlatform.isMacOS && !AppPlatform.isFlutterTest) {
+      final prefs = _meetingPrefs = MeetingPrefs(widget.store);
+      final audio = _meetingAudio = MacMeetingAudio();
+      // A call adds its app to Settings › Meetings, and that is all for now:
+      // nothing is asked or recorded. Watching asks for no permission.
+      _meetingCalls = audio.calls.listen((change) {
+        if (change is CallStarted) {
+          prefs.sawApp(change.app.bundleId, change.app.name, DateTime.now());
+        }
+      });
+    }
     // Only where the OS has its own engines. Nothing behind it is created
     // until live translation is turned on in Settings.
     if (PlatformLiveTranslation.isPossibleHere) {
@@ -1096,6 +1116,8 @@ class _KapyNotesAppState extends State<KapyNotesApp>
     _cloudAccess?.dispose();
     widget.notes.cleanCopies.onSweep = null;
     _voicePrefs?.dispose();
+    unawaited(_meetingCalls?.cancel());
+    _meetingPrefs?.dispose();
     // Not the injected one: whoever passed it in owns it.
     _recaps?.dispose();
     if (widget.kapyAi == null) _kapyAi?.dispose();
@@ -1366,6 +1388,8 @@ class _KapyNotesAppState extends State<KapyNotesApp>
                     player: _player,
                     transcriptions: _transcriptions,
                     voicePrefs: _voicePrefs,
+                    meetingPrefs: _meetingPrefs,
+                    meetingAppIcon: _meetingAudio?.appIcon,
                     cloudAccess: _cloudAccess,
                     localModels: _localModels,
                     deviceSummarizer: _deviceSummarizer,

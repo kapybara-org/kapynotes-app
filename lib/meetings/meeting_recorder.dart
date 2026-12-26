@@ -448,7 +448,7 @@ class MeetingRecorder extends ValueNotifier<MeetingRecorderState> {
       case MeetingStart.record:
         try {
           await record(call: app, byItself: true);
-        } on MeetingAudioException {
+        } catch (_) {
           // Nothing is kept; the meeting's note can still record.
         }
       case MeetingStart.never || null:

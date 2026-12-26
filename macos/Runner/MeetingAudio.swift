@@ -1,3 +1,4 @@
+import AppKit
 import FlutterMacOS
 import Foundation
 
@@ -35,10 +36,35 @@ enum MeetingAudio {
       case "pause": live().pause { reply(nil) }
       case "resume": live().resume { reply(nil) }
       case "stop": live().stop { reply(nil) }
+      case "appIcon":
+        guard let id = (call.arguments as? [String: Any])?["bundleId"] as? String, !id.isEmpty,
+          let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id)
+        else { return result(nil) }
+        result(iconPNG(of: app).map { FlutterStandardTypedData(bytes: $0) })
       default: result(FlutterMethodNotImplemented)
       }
     }
     return channel
+  }
+
+  /// [app]'s icon drawn at 64 pixels square, as PNG: what Settings › Meetings
+  /// shows beside its name.
+  private static func iconPNG(of app: URL, side: Int = 64) -> Data? {
+    let icon = NSWorkspace.shared.icon(forFile: app.path)
+    guard
+      let bitmap = NSBitmapImageRep(
+        bitmapDataPlanes: nil, pixelsWide: side, pixelsHigh: side, bitsPerSample: 8,
+        samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
+        bytesPerRow: 0, bitsPerPixel: 0),
+      let context = NSGraphicsContext(bitmapImageRep: bitmap)
+    else { return nil }
+    NSGraphicsContext.saveGraphicsState()
+    NSGraphicsContext.current = context
+    icon.draw(
+      in: NSRect(x: 0, y: 0, width: side, height: side), from: .zero, operation: .copy,
+      fraction: 1)
+    NSGraphicsContext.restoreGraphicsState()
+    return bitmap.representation(using: .png, properties: [:])
   }
 
   private static func live() -> MeetingRecorder {
