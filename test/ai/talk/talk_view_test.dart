@@ -166,6 +166,33 @@ void main() {
     await tester.pump();
     expect(find.text('You told Arjun the pricing —'), findsOneWidget);
     expect(find.text('Listening'), findsOneWidget);
+
+    // Kept in the chat as far as it was heard, its dash and all: one dash.
+    ai.chatList = [
+      _talkChat(
+        messages: [
+          KapyMessage(
+            id: 'answer-1',
+            role: KapyRole.assistant,
+            text: 'You told Arjun the pricing —',
+            at: _now,
+          ),
+        ],
+      ),
+    ];
+    connection.say({
+      't': 'done',
+      'turn': 1,
+      'reply': 'You told Arjun the pricing',
+      'changes': [],
+      'newNote': null,
+      'actions': [],
+      'cut': true,
+    });
+    await tester.pump();
+    expect(talk.lines.last.answerId, 'answer-1');
+    expect(find.text('You told Arjun the pricing —'), findsOneWidget);
+    expect(find.textContaining('— —'), findsNothing);
     await talk.end();
   });
 
