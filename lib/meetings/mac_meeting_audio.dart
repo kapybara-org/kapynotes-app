@@ -110,6 +110,10 @@ class MacMeetingAudio implements MeetingAudio {
       ),
       'callSoundLost' => const CallSoundLost(RoomOnlyReason.callSoundFailed),
       'callSilent' => CallSilence(event['silent'] == true),
+      'level' => switch (event['value']) {
+        final num rms => SoundLevel(rms.toDouble()),
+        _ => null,
+      },
       'diskFull' => const DiskFull(),
       'failed' => RecordingFailed(event['code'] as String? ?? ''),
       _ => null,

@@ -14,6 +14,9 @@ enum MeetingRecorderEvent {
   /// silence: most likely System Audio Recording is off or still being
   /// asked. False once it hears something. The track keeps recording.
   case callSilent(Bool)
+  /// How loud the meeting is, the louder track's RMS since the last one, at
+  /// most about eight times a second and only while on the record.
+  case level(Float)
   /// The disk is all but full; the recording has stopped.
   case diskFull
   /// The recording stopped on its own for another reason.
@@ -289,10 +292,23 @@ final class MeetingRecorder {
         try writer.writeSilence(frames: due - writer.framesWritten)
       }
       try writer.write(buffer)
+      noteLevel(buffer)
     } catch {
       guard let folder else { return }
       end(with: Self.freeBytes(at: folder) < Self.reserveBytes ? .diskFull : .failed("writeFailed"))
     }
+  }
+
+  private var loudest: Float = 0
+  private var levelSentAt = Date.distantPast
+
+  private func noteLevel(_ buffer: AVAudioPCMBuffer) {
+    loudest = max(loudest, buffer.rms)
+    let now = Date()
+    guard now.timeIntervalSince(levelSentAt) >= 0.12 else { return }
+    levelSentAt = now
+    onEvent(.level(loudest))
+    loudest = 0
   }
 
   // MARK: - The call's track
@@ -850,6 +866,15 @@ extension AVAudioPCMBuffer {
       if peak > 0 { return true }
     }
     return false
+  }
+
+  /// The first channel's root mean square, 0 for silence and about 0.7 for a
+  /// full-scale tone.
+  var rms: Float {
+    guard let channels = floatChannelData, frameLength > 0 else { return 0 }
+    var value: Float = 0
+    vDSP_rmsqv(channels[0], 1, &value, vDSP_Length(frameLength))
+    return value
   }
 
   /// A copy that owns its samples, for a buffer valid only inside a callback.

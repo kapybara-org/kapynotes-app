@@ -111,13 +111,15 @@ void main() {
             ..success({'type': 'callSilent', 'silent': true})
             ..success({'type': 'diskFull'})
             ..success({'type': 'failed', 'code': 'writeFailed'})
+            ..success({'type': 'level', 'value': 0.25})
+            ..success({'type': 'level', 'value': 'loud'})
             ..success({'type': 'unknown'})
             ..endOfStream();
         },
       ),
     );
     final got = await MacMeetingAudio().events.toList();
-    expect(got, hasLength(5));
+    expect(got, hasLength(6));
     final segment = got[0] as SegmentStarted;
     expect(segment.index, 2);
     expect(segment.at, const Duration(milliseconds: 61500));
@@ -125,6 +127,7 @@ void main() {
     expect((got[2] as CallSilence).silent, isTrue);
     expect(got[3], isA<DiskFull>());
     expect((got[4] as RecordingFailed).code, 'writeFailed');
+    expect((got[5] as SoundLevel).rms, 0.25);
   });
 
   test('an app\'s icon, or null where the Mac gives none', () async {

@@ -92,6 +92,13 @@ class CallSilence extends MeetingAudioEvent {
   final bool silent;
 }
 
+/// How loud the meeting is: the louder track's root mean square, 0 for
+/// silence. Only while on the record, a few times a second.
+class SoundLevel extends MeetingAudioEvent {
+  const SoundLevel(this.rms);
+  final double rms;
+}
+
 /// The disk is all but full. The recording has stopped and every piece
 /// written so far is closed.
 class DiskFull extends MeetingAudioEvent {

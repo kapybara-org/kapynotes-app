@@ -1,0 +1,421 @@
+import 'dart:async';
+
+import 'package:clock/clock.dart';
+import 'package:flutter/foundation.dart';
+
+import '../calendar/calendar_model.dart';
+import 'meeting_audio.dart';
+import 'meeting_prefs.dart';
+import 'meeting_recorder.dart';
+
+/// What the live control shows: one control, at the top edge or in the top
+/// right corner, the same faces in both.
+sealed class ControlFace {
+  const ControlFace();
+}
+
+/// Nothing: no call asked about, nothing recording.
+class ControlHidden extends ControlFace {
+  const ControlHidden();
+}
+
+/// The question, once per call: Not now or Record.
+class ControlAsking extends ControlFace {
+  const ControlAsking(this.call, this.meeting);
+  final CallApp call;
+  final CalendarEvent? meeting;
+}
+
+/// Before the person's first recording: record with the chat line or
+/// without it. Shown once.
+class ControlFirstTime extends ControlFace {
+  const ControlFirstTime(this.call, this.meeting);
+  final CallApp? call;
+  final CalendarEvent? meeting;
+}
+
+/// A recording just started: open for [MeetingControl.startedFor], longer while
+/// pointed at, then it shrinks to [ControlLive].
+class ControlStarted extends ControlFace {
+  const ControlStarted({
+    required this.byItself,
+    required this.line,
+    required this.meeting,
+    required this.recorded,
+  });
+
+  /// Started on its own, the meeting being set to record: says so, with
+  /// Don't record.
+  final bool byItself;
+
+  /// The chat line, already copied; null when the person doesn't offer one.
+  final String? line;
+  final CalendarEvent? meeting;
+  final Duration recorded;
+}
+
+/// A recording under way, small, or open while pointed at.
+class ControlLive extends ControlFace {
+  const ControlLive({
+    required this.offTheRecord,
+    required this.time,
+    required this.open,
+    required this.menu,
+    required this.lineCopied,
+    required this.meeting,
+    required this.roomOnly,
+    required this.callSilent,
+  });
+
+  final bool offTheRecord;
+
+  /// On the record: the time recorded so far. Off it: the time off it.
+  final Duration time;
+
+  /// Opened by pointing at it, a click or the keyboard.
+  final bool open;
+
+  /// More: Split here, Copy a line for the chat, Stop and delete.
+  final bool menu;
+
+  /// The line was just copied from More.
+  final bool lineCopied;
+  final CalendarEvent? meeting;
+
+  /// Only the room is heard.
+  final bool roomOnly;
+
+  /// The call's track hears only silence while others play.
+  final bool callSilent;
+}
+
+/// The recording was stopped and deleted: nothing is kept. Shown for
+/// [MeetingControl.deletedFor].
+class ControlDeleted extends ControlFace {
+  const ControlDeleted();
+}
+
+/// The live control's rules over a [MeetingRecorder]: what it shows, for how
+/// long, and what each button does. The same on every platform; drawing it
+/// and placing it are someone else's.
+class MeetingControl extends ChangeNotifier {
+  MeetingControl({
+    required this.recorder,
+    required this.prefs,
+    required this.copy,
+    this.meetingNow,
+  }) {
+    recorder.addListener(_onRecorder);
+    prefs.addListener(notifyListeners);
+    _onRecorder();
+  }
+
+  final MeetingRecorder recorder;
+  final MeetingPrefs prefs;
+
+  /// Puts text on the clipboard.
+  final Future<void> Function(String text) copy;
+
+  /// The meeting on the person's calendar that is on now, if any.
+  final Future<CalendarEvent?> Function()? meetingNow;
+
+  /// How long a started recording stays open before it shrinks.
+  static const Duration startedFor = Duration(seconds: 8);
+
+  /// How long Deleted stays.
+  static const Duration deletedFor = Duration(seconds: 3);
+
+  /// How long "Line copied" shows after More › Copy a line for the chat.
+  static const Duration copiedFor = Duration(seconds: 2);
+
+  ControlFace _face = const ControlHidden();
+  ControlFace get face => _face;
+
+  CalendarEvent? _meeting;
+  int _lookup = 0;
+
+  bool _firstTime = false;
+  bool _started = false;
+  bool _byItself = false;
+  String? _line;
+  bool _hovered = false;
+  bool _open = false;
+  bool _menu = false;
+  bool _deleted = false;
+  bool _copied = false;
+  bool _splitting = false;
+  Timer? _startedTimer;
+  Timer? _deletedTimer;
+  Timer? _copiedTimer;
+  Timer? _ticker;
+
+  /// Time on the record before the current stretch, and when the current
+  /// stretch, on or off the record, began.
+  Duration _recordedBefore = Duration.zero;
+  DateTime? _since;
+  MeetingRecorderState? _last;
+
+  bool _disposed = false;
+
+  // ---------------------------------------------------------------------------
+  // Buttons
+
+  /// Record, from the question. The first recording ever asks about the
+  /// chat line first.
+  Future<void> record() async {
+    final state = recorder.value;
+    if (state is! Asked && state is! NotRecording && state is! Ended) return;
+    if (!prefs.chatLineAsked) {
+      _firstTime = true;
+      _rebuild();
+      return;
+    }
+    await _record(state is Asked ? state.call : null);
+  }
+
+  /// Not now: quiet until the next call.
+  void notNow() {
+    _firstTime = false;
+    recorder.decline();
+  }
+
+  /// From the first-time sheet: record, offering the line from now on.
+  Future<void> copyLineAndRecord() async {
+    prefs
+      ..offerChatLine = true
+      ..chatLineAsked = true;
+    _firstTime = false;
+    await _record(_call);
+  }
+
+  /// From the first-time sheet: record, and offer no line from now on.
+  Future<void> recordWithoutLine() async {
+    prefs
+      ..offerChatLine = false
+      ..chatLineAsked = true;
+    _firstTime = false;
+    await _record(_call);
+  }
+
+  CallApp? get _call => switch (recorder.value) {
+    Asked(:final call) => call,
+    _ => null,
+  };
+
+  Future<void> _record(CallApp? call) async {
+    try {
+      await recorder.record(call: call);
+    } on MeetingAudioException {
+      _rebuild();
+      rethrow;
+    }
+  }
+
+  /// Don't record, while a recording that started by itself says so:
+  /// nothing is kept.
+  Future<void> dontRecord() => recorder.stopAndDelete();
+
+  Future<void> offTheRecord() => recorder.pause();
+  Future<void> resume() => recorder.resume();
+  Future<void> stop() async {
+    _menu = false;
+    await recorder.stop();
+  }
+
+  /// More › Stop and delete.
+  Future<void> stopAndDelete() async {
+    _menu = false;
+    await recorder.stopAndDelete();
+  }
+
+  /// More › Split here: what was recorded so far is kept as its own
+  /// recording, and recording goes on in a new one.
+  Future<void> split() async {
+    _menu = false;
+    _splitting = true;
+    try {
+      await recorder.split();
+    } finally {
+      _splitting = false;
+      _rebuild();
+    }
+  }
+
+  /// More › Copy a line for the chat.
+  Future<void> copyLine() async {
+    _menu = false;
+    await copy(prefs.chatLine);
+    _copied = true;
+    _copiedTimer?.cancel();
+    _copiedTimer = Timer(copiedFor, () {
+      _copied = false;
+      _rebuild();
+    });
+    _rebuild();
+  }
+
+  /// The pointer came over the control, or left it.
+  void hover(bool over) {
+    if (_hovered == over) return;
+    _hovered = over;
+    if (!over) _menu = false;
+    if (!over && _started && !(_startedTimer?.isActive ?? false)) {
+      _started = false;
+    }
+    _rebuild();
+  }
+
+  /// A click on the small control, or the keyboard: opens it, or closes it.
+  void toggleOpen() {
+    _open = !_open;
+    if (!_open) _menu = false;
+    _rebuild();
+  }
+
+  void toggleMenu() {
+    _menu = !_menu;
+    _rebuild();
+  }
+
+  // ---------------------------------------------------------------------------
+  // Following the recorder
+
+  void _onRecorder() {
+    final state = recorder.value;
+    final last = _last;
+    _last = state;
+    final now = clock.now();
+    switch (state) {
+      case NotRecording():
+        _firstTime = false;
+        _stopTicking();
+      case Asked():
+        if (last is! Asked || last.call != state.call) unawaited(_lookUp());
+      case Recording():
+        if (last is Ended && _splitting) {
+          _recordedBefore = Duration.zero;
+          _since = now;
+        } else if (last is! InProgress) {
+          _beginRecording(state, now);
+        } else if (last is OffTheRecord) {
+          _since = now;
+        }
+      case OffTheRecord():
+        if (last is Recording) {
+          _recordedBefore += now.difference(_since ?? now);
+          _since = now;
+        }
+      case Ended() when _splitting:
+        break;
+      case Ended(:final reason):
+        _stopTicking();
+        _started = false;
+        _startedTimer?.cancel();
+        _open = false;
+        _menu = false;
+        _meeting = null;
+        if (reason == EndReason.deleted) {
+          _deleted = true;
+          _deletedTimer?.cancel();
+          _deletedTimer = Timer(deletedFor, () {
+            _deleted = false;
+            _rebuild();
+          });
+        }
+    }
+    _rebuild();
+  }
+
+  void _beginRecording(Recording state, DateTime now) {
+    _recordedBefore = Duration.zero;
+    _since = now;
+    _deleted = false;
+    _deletedTimer?.cancel();
+    _byItself = state.byItself;
+    _line = null;
+    if (prefs.offerChatLine) {
+      _line = prefs.chatLine;
+      unawaited(copy(_line!));
+    }
+    _started = true;
+    _startedTimer?.cancel();
+    _startedTimer = Timer(startedFor, () {
+      if (!_hovered) _started = false;
+      _rebuild();
+    });
+    _ticker?.cancel();
+    _ticker = Timer.periodic(const Duration(seconds: 1), (_) => _rebuild());
+    if (state.call != null && _meeting == null) unawaited(_lookUp());
+  }
+
+  void _stopTicking() {
+    _ticker?.cancel();
+    _ticker = null;
+  }
+
+  Future<void> _lookUp() async {
+    final find = meetingNow;
+    if (find == null) return;
+    final ask = ++_lookup;
+    CalendarEvent? meeting;
+    try {
+      meeting = await find();
+    } catch (_) {
+      meeting = null;
+    }
+    if (_disposed || ask != _lookup) return;
+    _meeting = meeting;
+    _rebuild();
+  }
+
+  Duration get _recorded {
+    final since = _since;
+    if (since == null) return _recordedBefore;
+    return _recordedBefore + clock.now().difference(since);
+  }
+
+  void _rebuild() {
+    if (_disposed) return;
+    final state = recorder.value;
+    if (_splitting && state is! InProgress) return;
+    _face = switch (state) {
+      _ when _deleted && state is! InProgress => const ControlDeleted(),
+      Asked(:final call) when _firstTime => ControlFirstTime(call, _meeting),
+      NotRecording() ||
+      Ended() when _firstTime => ControlFirstTime(null, _meeting),
+      Asked(:final call) => ControlAsking(call, _meeting),
+      Recording() when _started => ControlStarted(
+        byItself: _byItself,
+        line: _line,
+        meeting: _meeting,
+        recorded: _recorded,
+      ),
+      InProgress(:final roomOnly, :final callSilent) => ControlLive(
+        offTheRecord: state is OffTheRecord,
+        time: state is OffTheRecord
+            ? clock.now().difference(_since ?? clock.now())
+            : _recorded,
+        open: _open || _hovered,
+        menu: _menu,
+        lineCopied: _copied,
+        meeting: _meeting,
+        roomOnly: roomOnly != null,
+        callSilent: callSilent,
+      ),
+      _ => const ControlHidden(),
+    };
+    notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    recorder.removeListener(_onRecorder);
+    prefs.removeListener(notifyListeners);
+    _startedTimer?.cancel();
+    _deletedTimer?.cancel();
+    _copiedTimer?.cancel();
+    _ticker?.cancel();
+    super.dispose();
+  }
+}

@@ -143,6 +143,12 @@ class MeetingPrefs extends ChangeNotifier {
   set offerChatLine(bool value) =>
       _setFlag('offerChatLine', value, byDefault: true);
 
+  /// Whether the person has answered the question before their first
+  /// recording: record with the chat line, or without it.
+  bool get chatLineAsked => _flag('lineAsked', false);
+  set chatLineAsked(bool value) =>
+      _setFlag('lineAsked', value, byDefault: false);
+
   /// The line offered: the person's own, or [meetingChatLineByDefault].
   String get chatLine => switch (_data['chatLine']) {
     final String line when line.trim().isNotEmpty => line,

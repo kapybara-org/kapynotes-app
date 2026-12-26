@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:clock/clock.dart';
 import 'package:flutter/foundation.dart';
@@ -143,6 +144,9 @@ enum EndReason {
   /// The person stopped it.
   stopped,
 
+  /// The person split it: a new recording of the same call follows.
+  split,
+
   /// The call it was recording ended.
   callEnded,
 
@@ -201,6 +205,10 @@ class MeetingRecorder extends ValueNotifier<MeetingRecorderState> {
   final bool Function()? stopWithCall;
 
   MeetingHearing? _hearing;
+
+  /// How loud the recording is, from 0 for silence to 1: what the level
+  /// bars show. 0 while nothing is recorded or off the record.
+  final ValueNotifier<double> level = ValueNotifier(0);
 
   /// What this computer can hear, once [init] has asked.
   MeetingHearing? get hearing => _hearing;
@@ -310,6 +318,23 @@ class MeetingRecorder extends ValueNotifier<MeetingRecorderState> {
   /// Stops and keeps the recording.
   Future<void> stop() => _serial(() => _end(EndReason.stopped));
 
+  /// Keeps what was recorded so far as a recording of its own, and goes on
+  /// recording the same call in a new one, on the record. Does nothing
+  /// unless a recording is under way. Throws as [record] does when the new
+  /// one can't start, with the first kept.
+  Future<void> split() async {
+    CallApp? call;
+    var ended = false;
+    await _serial(() async {
+      final state = value;
+      if (state is! InProgress) return;
+      call = state.call;
+      ended = true;
+      await _end(EndReason.split);
+    });
+    if (ended) await record(call: call);
+  }
+
   /// Stops and throws the recording away: no file of it stays behind.
   Future<void> stopAndDelete() => _serial(() => _end(EndReason.deleted));
 
@@ -379,6 +404,8 @@ class MeetingRecorder extends ValueNotifier<MeetingRecorderState> {
         } else if (_folder != null) {
           _silentAtStart = silent;
         }
+      case SoundLevel(:final rms):
+        if (value is Recording) level.value = soundLevel(rms);
       case DiskFull():
         unawaited(_serial(() => _end(EndReason.diskFull, stopAudio: false)));
       case RecordingFailed():
@@ -479,7 +506,9 @@ class MeetingRecorder extends ValueNotifier<MeetingRecorderState> {
   }
 
   void _set(MeetingRecorderState state) {
-    if (!_disposed) value = state;
+    if (_disposed) return;
+    if (state is! Recording) level.value = 0;
+    value = state;
   }
 
   @override
@@ -491,6 +520,15 @@ class MeetingRecorder extends ValueNotifier<MeetingRecorderState> {
     _ending.clear();
     unawaited(_calls?.cancel());
     unawaited(_events?.cancel());
+    level.dispose();
     super.dispose();
   }
+}
+
+/// [rms] on a scale people hear: −50 dBFS and below is 0, −10 dBFS and
+/// above is 1.
+double soundLevel(double rms) {
+  if (rms <= 0) return 0;
+  final db = 20 * math.log(rms) / math.ln10;
+  return ((db + 50) / 40).clamp(0.0, 1.0);
 }

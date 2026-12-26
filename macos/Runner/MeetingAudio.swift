@@ -78,6 +78,8 @@ enum MeetingAudio {
         message = ["type": "callSoundLost"]
       case .callSilent(let silent):
         message = ["type": "callSilent", "silent": silent]
+      case .level(let level):
+        message = ["type": "level", "value": Double(level)]
       case .diskFull:
         message = ["type": "diskFull"]
       case .failed(let code):

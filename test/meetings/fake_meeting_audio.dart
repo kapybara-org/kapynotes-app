@@ -128,6 +128,9 @@ class FakeMeetingAudio implements MeetingAudio {
     if (callSound) _append(MeetingTrack.call, 'CALL', frames);
   }
 
+  /// The meeting's loudness, as the recorder would say it.
+  void soundLevel(double rms) => _events.add(SoundLevel(rms));
+
   void startCall(CallApp app) => _calls.add(CallStarted(app));
   void endCall(CallApp app) => _calls.add(CallEnded(app));
 
