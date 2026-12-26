@@ -894,12 +894,13 @@ Future<String?> _sendFromPhotos(
 }
 
 /// Where [key] is on the on-screen keyboard of CI's iPhone 17 (402 × 874
-/// pt), in points, for a lowercase letter or a space.
+/// pt), in points, for a lowercase letter. There is no space bar: a touch
+/// on it that a busy Mac makes last too long is taken as a hold, which
+/// moves the caret instead of typing a space.
 ({int x, int y})? _iPhone17Key(String key) {
   const rows = ['qwertyuiop', 'asdfghjkl', 'zxcvbnm'];
   const left = [23.0, 42.5, 82.0];
   const top = [619, 673, 727];
-  if (key == ' ') return (x: 201, y: 781);
   for (final (row, letters) in rows.indexed) {
     final at = letters.indexOf(key);
     if (at >= 0) return (x: (left[row] + at * 39.5).round(), y: top[row]);

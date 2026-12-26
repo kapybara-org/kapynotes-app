@@ -251,7 +251,7 @@ void main() {
       try {
         expect(
           await deviceAction(
-            'share-sheet:beach.jpg|Where was this taken',
+            'share-sheet:beach.jpg|Describe',
             timeout: const Duration(minutes: 4),
           ),
           isNull,
@@ -269,7 +269,7 @@ void main() {
       expect(got, hasLength(1));
       expect(got.single.mime, startsWith('image/'));
       expect(got.single.bytes, greaterThan(1000));
-      expect(find.text('Where was this taken'), findsOneWidget);
+      expect(find.text('Describe'), findsOneWidget);
       expect(tester.view.viewInsets.bottom, greaterThan(0));
 
       final close = find.byTooltip('Close');
