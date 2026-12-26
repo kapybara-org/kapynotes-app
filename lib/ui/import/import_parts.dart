@@ -491,7 +491,7 @@ class ImportAppMark extends StatelessWidget {
           ImportApp.appleNotes => KapyIcons.noteOutlined,
           ImportApp.reminders => KapyIcons.checklistRounded,
           ImportApp.keep => KapyIcons.stickyNoteOutlined,
-          ImportApp.other => KapyIcons.folderOutlined,
+          ImportApp.other => KapyIcons.diskFolderOutlined,
           _ => KapyIcons.archiveOutlined,
         },
         size: size,

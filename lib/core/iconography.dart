@@ -264,6 +264,12 @@ class KapyIcons {
     0xE0E7,
     HugeIcons.strokeRoundedNotebook01,
   );
+  /// A folder of files on the computer's disk, such as the one an import
+  /// from another app asks for. Not a notebook.
+  static const diskFolderOutlined = KapyIconData(
+    0xE10C,
+    HugeIcons.strokeRoundedFolder01,
+  );
   static const folderAddOutlined = KapyIconData(
     0xE0E8,
     HugeIcons.strokeRoundedNotebook01,
