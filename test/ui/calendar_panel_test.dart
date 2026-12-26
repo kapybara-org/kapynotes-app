@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/calendar/calendar_agenda.dart';
@@ -264,18 +266,16 @@ void main() {
         tester.element(key('calendar-intro-apple')).palette.accentFill,
       );
       expect(find.text('Use Apple Calendar'), findsOneWidget);
-      expect(
-        find.text('Google Calendar'),
-        findsNothing,
-        reason: 'not until Google approves the app',
-      );
+      expect(find.text('Google Calendar'), findsOneWidget);
       expect(find.text('Outlook'), findsOneWidget);
       double top(String kind) =>
           tester.getTopLeft(key('calendar-intro-$kind')).dy;
       double left(String kind) =>
           tester.getTopLeft(key('calendar-intro-$kind')).dx;
-      expect(top('outlook'), greaterThan(top('apple')));
-      expect(left('outlook'), left('apple'));
+      expect(top('google'), greaterThan(top('apple')));
+      expect(top('outlook'), top('google'));
+      expect(left('google'), left('apple'));
+      expect(left('outlook'), greaterThan(left('google')));
       expect(
         find.text('Kapy Notes only reads your calendars.'),
         findsOneWidget,
@@ -300,62 +300,9 @@ void main() {
       expect(key('calendar-panel-intro'), findsNothing);
     }, variant: onMac);
 
-    testWidgets('on a Mac test build, Google Calendar and Outlook sit quiet '
-        'side by side under Use Apple Calendar', (tester) async {
-      CalendarProvider.debugOffersGoogle = true;
-      addTearDown(() => CalendarProvider.debugOffersGoogle = null);
-      final source = fakeSource(
-        keychain: MemorySecureStore(),
-        device: FakeDeviceCalendar(),
-        providers: [
-          testProvider(CalendarKind.google),
-          testProvider(CalendarKind.outlook),
-        ],
-        now: () => calendarNow,
-      );
-      addTearDown(source.dispose);
-      await panel(tester, source: source);
-      double top(String kind) =>
-          tester.getTopLeft(key('calendar-intro-$kind')).dy;
-      double left(String kind) =>
-          tester.getTopLeft(key('calendar-intro-$kind')).dx;
-      expect(top('google'), greaterThan(top('apple')));
-      expect(top('outlook'), top('google'));
-      expect(left('google'), left('apple'));
-      expect(left('outlook'), greaterThan(left('google')));
-    }, variant: onMac);
-
-    testWidgets('on Linux, Outlook alone leads until Google approves the app', (
+    testWidgets('on Linux, Google Calendar leads and Outlook is quiet', (
       tester,
     ) async {
-      final source = fakeSource(
-        keychain: MemorySecureStore(),
-        providers: [
-          testProvider(CalendarKind.google),
-          testProvider(CalendarKind.outlook),
-        ],
-        now: () => calendarNow,
-      );
-      addTearDown(source.dispose);
-      await panel(tester, source: source);
-      expect(key('calendar-intro-google'), findsNothing);
-      expect(find.text('Google Calendar'), findsNothing);
-      final outlook = tester.widget<TextButton>(
-        find.descendant(
-          of: key('calendar-intro-outlook'),
-          matching: find.byType(TextButton),
-        ),
-      );
-      expect(
-        outlook.style!.backgroundColor!.resolve({}),
-        tester.element(key('calendar-panel-intro')).palette.accentFill,
-      );
-    }, variant: onLinux);
-
-    testWidgets('on a Linux test build, Google Calendar leads and Outlook is '
-        'quiet', (tester) async {
-      CalendarProvider.debugOffersGoogle = true;
-      addTearDown(() => CalendarProvider.debugOffersGoogle = null);
       final source = fakeSource(
         keychain: MemorySecureStore(),
         providers: [
@@ -385,6 +332,76 @@ void main() {
       final outlook = tester.getTopLeft(key('calendar-intro-outlook'));
       expect(outlook.dy, greaterThan(google.dy));
       expect(outlook.dx, google.dx);
+    }, variant: onLinux);
+
+    testWidgets('while Google is open the first run says to tick both boxes, '
+        'and says why when they were left unticked', (tester) async {
+      final signIn = FakeSignIn(
+        failure: const CalendarAuthException(CalendarAuthProblem.missingAccess),
+      )..hold = Completer<void>();
+      final source = fakeSource(
+        keychain: MemorySecureStore(),
+        providers: [
+          testProvider(CalendarKind.google),
+          testProvider(CalendarKind.outlook),
+        ],
+        signIn: signIn,
+        now: () => calendarNow,
+      );
+      addTearDown(source.dispose);
+      await panel(tester, source: source);
+      String note() =>
+          tester.widget<Text>(key('calendar-intro-note')).data ?? '';
+      expect(note(), 'Kapy Notes only reads your calendars.');
+
+      await tester.tap(key('calendar-intro-google'));
+      await tester.pump();
+      expect(note(), "Tick both boxes on Google's page.");
+
+      signIn.hold!.complete();
+      signIn.hold = null;
+      await tester.pumpAndSettle();
+      expect(
+        note(),
+        'Kapy Notes needs to see your calendars and events. Try again and '
+        "tick both boxes on Google's page.",
+      );
+      expect(
+        tester.widget<Text>(key('calendar-intro-note')).style?.color,
+        tester.element(key('calendar-panel-intro')).palette.dangerText,
+      );
+      expect(source.accounts, isEmpty);
+      expect(key('calendar-panel-intro'), findsOneWidget);
+    }, variant: onLinux);
+
+    testWidgets('connecting Outlook from the first run keeps its line', (
+      tester,
+    ) async {
+      final signIn = FakeSignIn(
+        failure: const CalendarAuthException(CalendarAuthProblem.cancelled),
+      )..hold = Completer<void>();
+      final source = fakeSource(
+        keychain: MemorySecureStore(),
+        providers: [testProvider(CalendarKind.outlook)],
+        signIn: signIn,
+        now: () => calendarNow,
+      );
+      addTearDown(source.dispose);
+      await panel(tester, source: source);
+      await tester.tap(key('calendar-intro-outlook'));
+      await tester.pump();
+      expect(
+        tester.widget<Text>(key('calendar-intro-note')).data,
+        'Kapy Notes only reads your calendars.',
+      );
+      signIn.hold!.complete();
+      signIn.hold = null;
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<Text>(key('calendar-intro-note')).data,
+        'Kapy Notes only reads your calendars.',
+        reason: 'a cancelled sign-in says nothing',
+      );
     }, variant: onLinux);
 
     testWidgets('closing the panel after its intro marks it seen once the '

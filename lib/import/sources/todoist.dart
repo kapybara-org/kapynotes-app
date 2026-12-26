@@ -4,12 +4,14 @@ import 'dart:io';
 import 'package:archive/archive.dart';
 
 import '../csv.dart';
+import '../../data/task_repeat.dart';
 import '../import_model.dart';
+import '../repeats.dart';
 import '../task_lists.dart';
 
 /// Reads Todoist from its backup zip of "Project [id].csv" files, or from
-/// project CSVs. A project becomes a folder and a note of its tasks, with
-/// the tasks that have a date in a note for their day.
+/// project CSVs. A project becomes a folder and a note of its tasks, each
+/// with its date, and its repeat where Kapy Notes can follow it.
 class TodoistSource extends ImportSource {
   const TodoistSource({this.now});
 
@@ -67,8 +69,8 @@ class TodoistSource extends ImportSource {
           skipped.add(ImportSkip(ImportSkipReason.empty, name: list));
           continue;
         }
-        notes.addAll(
-          taskListNotes(
+        notes.add(
+          taskListNote(
             key: 'todoist:${id?.group(2) ?? list}',
             list: list,
             folder: [list],
@@ -167,14 +169,15 @@ _Project _readProject(CsvTable table, DateTime now) {
         if (text.isEmpty) continue;
         final date = _readDate(row['DATE'], now);
         final description = row['DESCRIPTION'].trim();
-        final extras = [?date.repeat, ?_deadline(row['DEADLINE'], now)];
         add(
           ImportedTask(
             text: text,
             depth: ((int.tryParse(row['INDENT'].trim()) ?? 1).clamp(1, 5)) - 1,
             due: date.due,
             dueMinute: date.minute,
-            repeat: extras.isEmpty ? null : extras.join(' · '),
+            rule: date.rule,
+            repeat: date.repeat,
+            aside: _deadline(row['DEADLINE'], now),
             details: [if (description.isNotEmpty) description],
             section: section,
           ),
@@ -191,7 +194,9 @@ ImportedTask _withDetails(ImportedTask task, List<String> details) =>
       depth: task.depth,
       due: task.due,
       dueMinute: task.dueMinute,
+      rule: task.rule,
       repeat: task.repeat,
+      aside: task.aside,
       details: details,
       section: task.section,
     );
@@ -237,7 +242,14 @@ String? _deadline(String raw, DateTime now) {
   return 'deadline ${due.day} ${_months[due.month - 1]}$year';
 }
 
-typedef _Date = ({DateTime? due, int? minute, String? repeat});
+typedef _Date = ({
+  DateTime? due,
+  int? minute,
+  TaskRepeat? rule,
+  String? repeat,
+});
+
+const _Date _noDate = (due: null, minute: null, rule: null, repeat: null);
 
 final RegExp _iso = RegExp(
   r'^(\d{4})-(\d{1,2})-(\d{1,2})(?:[ T]+(\d{1,2}):(\d{2})(?::\d{2})?)?$',
@@ -255,11 +267,13 @@ final RegExp _dayMonth = RegExp(
 
 /// A DATE cell: ISO ("2026-12-10", "2026-12-10 18:30") or common English
 /// ("Dec 12", "12 Dec 2026", "Dec 12 6pm"). Without a year, the next one the
-/// date falls on from [now]. Anything else ("every sat") stays as words in
-/// [_Date.repeat], undated.
+/// date falls on from [now]. A repeat Kapy Notes can follow ("every sat",
+/// "every 15th at 9am") is [_Date.rule], from its first date on or after
+/// today; anything else stays as words in [_Date.repeat], undated.
 _Date _readDate(String raw, DateTime now) {
   final text = raw.trim();
-  if (text.isEmpty) return (due: null, minute: null, repeat: null);
+  if (text.isEmpty) return _noDate;
+  final today = DateTime(now.year, now.month, now.day);
   var rest = text;
   int? minute;
   final iso = _iso.firstMatch(text);
@@ -286,21 +300,33 @@ _Date _readDate(String raw, DateTime now) {
     final index = word == null
         ? -1
         : _monthNames.indexWhere((m) => m.startsWith(word.toLowerCase()));
-    if (index < 0) return (due: null, minute: null, repeat: text);
+    if (index < 0) {
+      final repeat = minute != null && minute >= 24 * 60
+          ? null
+          : repeatOfWords(rest, today);
+      if (repeat == null) {
+        return (due: null, minute: null, rule: null, repeat: text);
+      }
+      return (
+        due: repeat.first,
+        minute: minute,
+        rule: repeat.rule,
+        repeat: text,
+      );
+    }
     month = index + 1;
     day = int.parse((a?.group(2) ?? b?.group(1))!);
     year = int.tryParse((a?.group(3) ?? b?.group(3)) ?? '');
   }
   if (minute != null && minute >= 24 * 60) {
-    return (due: null, minute: null, repeat: text);
+    return (due: null, minute: null, rule: null, repeat: text);
   }
-  final today = DateTime(now.year, now.month, now.day);
   var due = DateTime(year ?? today.year, month, day);
   if (year == null && due.isBefore(today)) {
     due = DateTime(today.year + 1, month, day);
   }
   if (due.month != month || due.day != day) {
-    return (due: null, minute: null, repeat: text);
+    return (due: null, minute: null, rule: null, repeat: text);
   }
-  return (due: due, minute: minute, repeat: null);
+  return (due: due, minute: minute, rule: null, repeat: null);
 }

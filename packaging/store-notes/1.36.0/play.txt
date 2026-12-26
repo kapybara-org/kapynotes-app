@@ -1,0 +1,10 @@
+Your calendar, beside your notes and to-dos.
+
+- Meetings from your phone’s calendars, Google Calendar’s included, and Outlook.
+- A meeting note in one tap, with its time and people.
+- Give any note or to-do a time and get a reminder.
+- To-dos can repeat.
+- Kapy AI makes the note, the to-do and the reminder from a picture, a recording or a file.
+- Kapy AI gets you ready for a meeting.
+- Share photos, videos or audio from other apps.
+- Attach something, then add it to a note or ask Kapy AI.

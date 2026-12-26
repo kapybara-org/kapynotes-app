@@ -349,7 +349,8 @@ void main() {
       await tap('note-back');
     }
     await tap('bar-tasks');
-    expect(find.text('Search or ask Kapy'), findsOneWidget);
+    // No Kapy AI in this app, so the bar only searches (KAP-1000 B7).
+    expect(find.text('Search notes, tasks and events'), findsOneWidget);
     expect(find.text('6'), findsWidgets, reason: 'Tasks 6, Later left out');
     await shot('m13');
 
