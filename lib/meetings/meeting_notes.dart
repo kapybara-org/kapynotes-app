@@ -139,10 +139,14 @@ class MeetingNotes extends ChangeNotifier {
   /// Where this computer keeps its meeting recordings.
   final Future<Directory> Function()? folders;
 
+  /// How [MeetingFolder.create] names a folder. A note's meeting names one
+  /// that may have come from another device, so nothing else is looked for.
+  static final _folderName = RegExp(r'^\d{8}T\d{6}-[0-9a-f]{8}$');
+
   /// [ref]'s sound, where this computer still has it.
   Future<MeetingTracks?> soundOf(NoteMeetingRef ref) async {
     final folders = this.folders;
-    if (folders == null || ref.folder.contains('/')) return null;
+    if (folders == null || !_folderName.hasMatch(ref.folder)) return null;
     try {
       final dir = Directory('${(await folders()).path}/${ref.folder}');
       if (!await dir.exists()) return null;
@@ -321,6 +325,7 @@ class MeetingNotes extends ChangeNotifier {
 
   /// The window's [placer] is there now: what waited for it is placed.
   Future<void> placerReady() async {
+    await open();
     await _placeWaiting();
     await drain();
   }
@@ -377,11 +382,15 @@ class MeetingNotes extends ChangeNotifier {
     _save();
   }
 
-  void _retry(MeetingNoteJob job) {
-    final attempts = job.attempts + 1;
-    if (attempts >= maxAttempts) {
-      _finish(job);
-      return;
+  /// Tries [job] again later, or gives up after [maxAttempts]. Being
+  /// [offline] never gives up: the outline comes once the computer is back,
+  /// however long that takes, asked for no more often than the last tries.
+  void _retry(MeetingNoteJob job, {bool offline = false}) {
+    var attempts = job.attempts + 1;
+    if (offline) {
+      if (attempts >= maxAttempts) attempts = maxAttempts - 1;
+    } else if (attempts >= maxAttempts) {
+      return _giveUp(job);
     }
     var wait = firstWait * (1 << (attempts - 1));
     if (wait > longestWait) wait = longestWait;
@@ -389,6 +398,20 @@ class MeetingNotes extends ChangeNotifier {
     if (index < 0) return;
     _jobs[index] = job.later(attempts, _now().add(wait).millisecondsSinceEpoch);
     _save();
+  }
+
+  /// The note says it's as complete as it will be: with its words, done;
+  /// without them, that they couldn't be written down.
+  void _giveUp(MeetingNoteJob job) {
+    _update(
+      job,
+      (ref) => ref.copyWith(
+        stage: ref.transcript == null
+            ? MeetingNoteStage.unwritten
+            : MeetingNoteStage.done,
+      ),
+    );
+    _finish(job);
   }
 
   Future<void> _work(MeetingNoteJob job) async {
@@ -400,7 +423,9 @@ class MeetingNotes extends ChangeNotifier {
         await _writeWords(job, ref);
       case MeetingNoteStage.outline:
         await _writeOutline(job, ref);
-      case MeetingNoteStage.done || MeetingNoteStage.nothingSaid:
+      case MeetingNoteStage.done ||
+          MeetingNoteStage.nothingSaid ||
+          MeetingNoteStage.unwritten:
         _finish(job);
     }
   }
@@ -500,7 +525,7 @@ class MeetingNotes extends ChangeNotifier {
       );
       _finish(job);
     } on AnswerOffline {
-      _retry(job);
+      _retry(job, offline: true);
     } on AnswerUnreachable {
       _retry(job);
     } on AnswerTooFast {

@@ -165,6 +165,7 @@ void main() {
         _ref(stage: MeetingNoteStage.outline),
         _ref(stage: MeetingNoteStage.needsSpeech, words: false),
         _ref(stage: MeetingNoteStage.nothingSaid, words: false),
+        _ref(stage: MeetingNoteStage.unwritten, words: false),
       ]) {
         for (final width in [320.0, 560.0]) {
           await pump(tester, block(ref, width: width));
@@ -288,6 +289,15 @@ void main() {
         block(_ref(stage: MeetingNoteStage.nothingSaid, words: false)),
       );
       expect(find.text('Nothing anyone said was heard'), findsOneWidget);
+
+      await pump(
+        tester,
+        block(_ref(stage: MeetingNoteStage.unwritten, words: false)),
+      );
+      expect(
+        find.text('What was said couldn’t be written down'),
+        findsOneWidget,
+      );
     });
 
     testWidgets('waiting to write words down offers Set up here only', (

@@ -1352,7 +1352,11 @@ enum MeetingNoteStage {
 
   /// Nothing anyone said was heard: a silent call, or a microphone that gave
   /// nothing.
-  nothingSaid;
+  nothingSaid,
+
+  /// The computer that recorded it tried to write the words down and gave
+  /// up. The sound is still kept there.
+  unwritten;
 
   static MeetingNoteStage? parse(Object? raw) =>
       values.where((stage) => stage.name == raw).firstOrNull;
@@ -1519,10 +1523,20 @@ class MeetingOutline {
       other is MeetingOutline &&
       other.engine == engine &&
       other.at == at &&
-      listEquals(other.todos, todos);
+      other.summary == summary &&
+      listEquals(other.decisions, decisions) &&
+      listEquals(other.todos, todos) &&
+      listEquals(other.timeline, timeline);
 
   @override
-  int get hashCode => Object.hash(engine, at, Object.hashAll(todos));
+  int get hashCode => Object.hash(
+    engine,
+    at,
+    summary,
+    Object.hashAll(decisions),
+    Object.hashAll(todos),
+    Object.hashAll(timeline),
+  );
 }
 
 String _cut(String text, int max) {

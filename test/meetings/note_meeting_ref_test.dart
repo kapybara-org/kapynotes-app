@@ -55,6 +55,30 @@ void main() {
     expect(back.gaps, [(960000, 180000)]);
   });
 
+  test('two outlines are the same only when everything in them is', () {
+    MeetingOutline outline({
+      String summary = 'Launch moves a week.',
+      String decision = 'Launch on Fri 22 Jan',
+      String moment = 'Where the launch stands',
+    }) => MeetingOutline(
+      engine: 'cloud',
+      at: 1799000200000,
+      summary: summary,
+      decisions: [MeetingMoment(960000, decision)],
+      todos: const [MeetingTodo('Confirm the date')],
+      timeline: [MeetingMoment(0, moment)],
+    );
+    expect(outline(), outline());
+    expect(outline().hashCode, outline().hashCode);
+    expect(outline(summary: 'Launch stays.'), isNot(outline()));
+    expect(outline(decision: 'Launch stays'), isNot(outline()));
+    expect(outline(moment: 'Budget'), isNot(outline()));
+    expect(
+      _ref(outline: outline(summary: 'x')),
+      isNot(_ref(outline: outline())),
+    );
+  });
+
   test('it never waits on an upload, under an id the contract takes', () {
     final ref = _ref();
     expect(ref.isUploaded, isTrue);

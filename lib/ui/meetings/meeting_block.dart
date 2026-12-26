@@ -349,6 +349,10 @@ class _Status extends StatelessWidget {
         false,
       ),
       MeetingNoteStage.nothingSaid => ('Nothing anyone said was heard', false),
+      MeetingNoteStage.unwritten => (
+        'What was said couldn’t be written down',
+        false,
+      ),
       MeetingNoteStage.done => ('', false),
     };
     final setUp = scope?.setUpSpeech;

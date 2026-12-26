@@ -86,3 +86,42 @@ String meetingSpan(int ms) {
 /// Who said [segment]: "You", or "The others".
 String meetingSpeaker(int? speaker) =>
     speaker == meetingYou ? 'You' : 'The others';
+
+/// [ref] as plain markdown, for an export or a copy that can't carry the
+/// block: what the meeting came to, then who said what. Times are from the
+/// start of the recording, which reads the same in any time zone.
+String meetingMarkdown(NoteMeetingRef ref) {
+  final out = <String>[];
+  void section(String title, List<String> lines) {
+    if (lines.isEmpty) return;
+    if (out.isNotEmpty) out.add('');
+    out
+      ..add('**$title**')
+      ..addAll(lines);
+  }
+
+  final outline = ref.outline;
+  final summary = outline?.summary.trim() ?? '';
+  if (summary.isNotEmpty) section('Summary', [summary]);
+  section('Decisions', [
+    for (final decision in outline?.decisions ?? const <MeetingMoment>[])
+      '- [${meetingClock(decision.ms)}] ${decision.t}',
+  ]);
+  section('To-dos', [
+    for (final todo in outline?.todos ?? const <MeetingTodo>[])
+      '- [${todo.task == null ? ' ' : 'x'}] ${todo.t}'
+          '${[?todo.who, ?todo.due].isEmpty ? '' : ' (${[?todo.who, ?todo.due].join(', ')})'}',
+  ]);
+  section('Timeline', [
+    for (final row in meetingTimeline(ref))
+      row.notRecorded == null
+          ? '- [${meetingClock(row.ms)}] ${row.t}'
+          : '- [${meetingClock(row.ms)}] ${row.t} · ${meetingSpan(row.notRecorded!)}',
+  ]);
+  final segments = ref.transcript?.segments ?? const <TranscriptSegment>[];
+  section('Transcript', [
+    for (final line in meetingScript(segments).split('\n'))
+      if (line.trim().isNotEmpty) '$line  ',
+  ]);
+  return out.join('\n');
+}

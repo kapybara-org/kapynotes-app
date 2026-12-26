@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/ai/answer_engine.dart';
@@ -358,6 +359,7 @@ void main() {
     // The next launch: the same store, the recording still waiting.
     final next = limited();
     await next.placerReady();
+    await next.placerReady();
     expect(next.waiting, hasLength(1));
     expect(said, 1, reason: 'not again after a quit');
 
@@ -366,6 +368,65 @@ void main() {
     expect(next.waiting, isEmpty);
     expect(only().stage, MeetingNoteStage.done);
     expect(only().transcript!.segments, hasLength(6));
+  });
+
+  test('after a quit, the window being ready places what waited, now there '
+      'is room', () async {
+    var room = false;
+    MeetingNotes limited() {
+      final made = writer();
+      final place = made.placer!;
+      made.placer = ((ref, about, event) async =>
+          room ? place(ref, about, event) : null);
+      return made;
+    }
+
+    final first = limited();
+    await record(first);
+    expect(first.waiting, hasLength(1));
+
+    room = true;
+    final next = limited();
+    await next.placerReady();
+    expect(next.waiting, isEmpty);
+    expect(only().stage, MeetingNoteStage.done);
+  });
+
+  test('the sound is found only in a folder this computer named', () async {
+    final made = MeetingNotes(
+      store: store,
+      notes: notes,
+      transcriber: () => words,
+      ai: () => ai,
+      device: () => 'Sanjay’s MacBook Air',
+      now: () => now,
+      folders: () async => root,
+    );
+    addTearDown(made.dispose);
+    final folder = await _finishedFolder(root);
+    NoteMeetingRef named(String name) => NoteMeetingRef(
+      offset: 0,
+      hash: '${NoteMeetingRef.hashPrefix}$name',
+      key: Uint8List(32),
+      startedAt: 0,
+      durationMs: 0,
+      stage: MeetingNoteStage.done,
+    );
+
+    final name = folder.path.split('/').last;
+    expect(name, '20270108T101500-a9ee088e');
+    final found = await made.soundOf(named(name));
+    expect(found?.call, isNotNull);
+    for (final name in [
+      '..',
+      '../$name',
+      r'..\20270108T101500-a9ee088e',
+      '20270108T101500-a9ee088e/..',
+      '20270108T101500-A9EE088E',
+      '',
+    ]) {
+      expect(await made.soundOf(named(name)), isNull, reason: name);
+    }
   });
 
   test('a deleted note lets its meeting go', () async {
@@ -392,8 +453,27 @@ void main() {
         await made.drain();
       }
       expect(made.jobs, isEmpty);
+      // Given up, the block no longer says the words are being written.
+      expect(only().stage, isNot(MeetingNoteStage.words));
     },
   );
+
+  test('offline for longer than the retries: the outline still comes once '
+      'the computer is back', () async {
+    for (var i = 0; i < MeetingNotes.maxAttempts + 2; i++) {
+      engine.script.add(const AnswerOffline());
+    }
+    final made = writer();
+    await record(made);
+    expect(only().stage, MeetingNoteStage.outline);
+    for (var i = 0; i < MeetingNotes.maxAttempts + 2; i++) {
+      now = now.add(MeetingNotes.longestWait);
+      await made.drain();
+    }
+    expect(only().stage, MeetingNoteStage.done);
+    expect(only().outline, isNotNull);
+    expect(made.jobs, isEmpty);
+  });
 
   test('two hours long: every word in place, the outline in parts', () async {
     final pieces = [

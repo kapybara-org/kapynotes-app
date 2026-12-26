@@ -298,6 +298,7 @@ class _MeetingTranscriptState extends State<MeetingTranscript> {
     MeetingNoteStage.needsSpeech =>
       'What was said gets written down once ${_here ? 'this computer' : ref.device} is set up for it.',
     MeetingNoteStage.nothingSaid => 'Nothing anyone said was heard.',
+    MeetingNoteStage.unwritten => 'What was said couldn’t be written down.',
     _ => 'Nothing was written down.',
   };
 

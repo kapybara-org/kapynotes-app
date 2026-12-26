@@ -767,6 +767,20 @@ void main() {
       expect(audio.calledLog, isNot(contains('start')));
     });
 
+    test(
+      'record asks instead when whether there is room cannot be told',
+      () async {
+        await following((_) => MeetingStart.record);
+        recorder.hasRoom = () async => throw StateError('no account yet');
+        audio.startCall(_zoom);
+        for (var i = 0; i < 400 && recorder.value is! Asked; i++) {
+          await settle();
+        }
+        expect((recorder.value as Asked).call, _zoom);
+        expect(audio.calledLog, isNot(contains('start')));
+      },
+    );
+
     test('a call going quiet keeps that it started by itself', () async {
       await following((_) => MeetingStart.record);
       audio.startCall(_zoom);

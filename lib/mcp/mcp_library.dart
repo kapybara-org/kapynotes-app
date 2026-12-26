@@ -765,6 +765,8 @@ class McpLibrary {
     final source = read(id);
     _checkCreate();
     for (final ref in source.attachments) {
+      // A meeting has no file of its own: its words ride in the note.
+      if (ref is NoteMeetingRef) continue;
       for (final hash in [
         ref.hash,
         if (ref case NoteImageRef(:final thumbHash?)) thumbHash,
