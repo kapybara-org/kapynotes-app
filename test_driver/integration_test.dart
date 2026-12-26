@@ -707,7 +707,14 @@ Future<String?> _shareInGroup(String device, List<String> names) async {
 /// saves the screen as share-sheet-iphone, and presses BUTTON in Kapy Notes'
 /// own sheet, `ask` for Ask Kapy or `note` for Add to Notes, which opens
 /// Kapy Notes. Where Kapy Notes doesn't come to the front by itself, that is
-/// the error, and it is opened again for the test in it to hear.
+/// the error, and it is opened again for the test in it to hear. `cancel`
+/// only looks at the sheet, and opens Kapy Notes again itself.
+///
+/// `|off` after BUTTON is for Kapy AI switched off, whose sheet has only
+/// Add to Notes, saved as share-sheet-kapy-ai-off-iphone; `|dark` names
+/// the screenshot share-sheet-dark-iphone, for a test that went dark first;
+/// `|largest` shows the sheet at the largest text size, as
+/// share-sheet-largest-iphone, and puts the size back.
 /// Each press in Photos is by its label, through AXe's [answer]; where one
 /// isn't on the screen the run's log gets what the screen holds. In Kapy
 /// Notes' sheet, which AXe can't see into, each is by place.
@@ -717,17 +724,37 @@ Future<String?> _shareFromPhotos(
   Future<String?> Function(String label) answer,
   Future<String?> Function(int x, int y) touch,
 ) async {
-  // FILE|BUTTON, or FILE|note|off with Kapy AI switched off, whose sheet
-  // has only Add to Notes and is saved as share-sheet-kapy-ai-off-iphone.
   final parts = [...request.split('|'), '', ''];
   final [name, button, mode, ...] = parts;
   final off = mode == 'off';
-  if (button != 'ask' && button != 'note') return 'no button "$button"';
+  final largest = mode == 'largest';
+  // Ask Kapy leads, with Add to Notes below it; with Kapy AI switched off,
+  // Add to Notes is alone where Ask Kapy would be.
+  final (String what, int x, int y) press = switch (button) {
+    'ask' => ('pressing Ask Kapy', 201, 245),
+    'note' => ('pressing Add to Notes', 201, off ? 245 : 307),
+    'cancel' => ('pressing Cancel', 44, 102),
+    _ => ('', 0, 0),
+  };
+  if (press.$1.isEmpty) return 'no button "$button"';
+  final shot = switch (mode) {
+    'off' => 'share-sheet-kapy-ai-off-iphone',
+    'dark' => 'share-sheet-dark-iphone',
+    'largest' => 'share-sheet-largest-iphone',
+    _ => 'share-sheet-iphone',
+  };
   Future<String?> xcrun(List<String> arguments) async {
     final result = await Process.run('xcrun', arguments);
     return result.exitCode == 0
         ? null
         : 'xcrun ${arguments.join(' ')}: ${result.stderr}'.trim();
+  }
+
+  Future<String?> textSize(String size) =>
+      xcrun(['simctl', 'ui', device, 'content_size', size]);
+  if (largest) {
+    final sized = await textSize('accessibility-extra-extra-extra-large');
+    if (sized != null) return sized;
   }
 
   final added = await xcrun([
@@ -782,16 +809,19 @@ Future<String?> _shareFromPhotos(
     return 'could not $what';
   }
 
-  final error =
-      await _sendFromPhotos(
-        device,
-        ask: button == 'ask',
-        answer,
-        touch,
-        step,
-        off: off,
-      ) ??
-      await _waitForKapyNotes(device);
+  final sent = await _sendFromPhotos(
+    device,
+    answer,
+    touch,
+    step,
+    shot: shot,
+    press: press,
+  );
+  if (largest) await textSize('large');
+  if (button == 'cancel') {
+    return await xcrun(['simctl', 'launch', device, _app]) ?? sent;
+  }
+  final error = sent ?? await _waitForKapyNotes(device);
   if (error == null) return null;
   await _shareExtensionLog(device);
   // Kapy Notes is opened again, for the test in it to hear what went wrong.
@@ -864,8 +894,8 @@ Future<String?> _sendFromPhotos(
   Future<String?> Function(int x, int y) touch,
   Future<String?> Function(String what, Future<String?> Function() press)
   step, {
-  required bool ask,
-  bool off = false,
+  required String shot,
+  required (String what, int x, int y) press,
 }) async {
   // AXe never sees into the extension, so its sheet is given a moment to
   // come up, and from there everything is pressed by place on CI's
@@ -896,16 +926,8 @@ Future<String?> _sendFromPhotos(
         await Future<void>.delayed(const Duration(seconds: 4));
         return null;
       }) ??
-      await _readScreen(
-        device,
-        off ? 'share-sheet-kapy-ai-off-iphone' : 'share-sheet-iphone',
-      ) ??
-      // Ask Kapy leads, with Add to Notes below it; with Kapy AI switched
-      // off, Add to Notes is alone where Ask Kapy would be.
-      await byPlace(
-        ask ? 'pressing Ask Kapy' : 'pressing Add to Notes',
-        () => touch(201, ask || off ? 245 : 307),
-      );
+      await _readScreen(device, shot) ??
+      await byPlace(press.what, () => touch(press.x, press.y));
 }
 
 /// Taps the newest photo AXe finds in Photos' library grid on simulator

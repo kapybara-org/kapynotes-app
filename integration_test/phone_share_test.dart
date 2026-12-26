@@ -290,24 +290,42 @@ void main() {
         await screenshot(shot, device: true);
       }
 
-      // Add to Notes, with Kapy AI on: the photo goes into the note picked,
-      // and Kapy AI isn't handed it.
+      // Add to Notes, with Kapy AI on, and the phone dark: the photo goes
+      // into the note picked, and Kapy AI isn't handed it.
       // ignore: avoid_print
-      print('phone_share: Add to Notes');
+      print('phone_share: Add to Notes, dark');
       await closeKapyAi();
-      expect(
-        await deviceAction(
-          'share-sheet:market.jpg|note',
-          timeout: const Duration(minutes: 4),
-        ),
-        isNull,
-      );
-      await waitForPicker('share-add-to-notes-picker-iphone');
+      expect(await deviceAction('dark'), isNull);
+      try {
+        expect(
+          await deviceAction(
+            'share-sheet:market.jpg|note|dark',
+            timeout: const Duration(minutes: 4),
+          ),
+          isNull,
+        );
+        await waitForPicker('share-add-to-notes-picker-iphone');
+      } finally {
+        await deviceAction('light');
+      }
       expect(ai.handed, hasLength(6));
       final notesBefore = notes.notes.length;
       await tester.tap(picker.hitTestable().first);
       await tester.pumpAndSettle();
       expect(notes.notes, hasLength(notesBefore + 1));
+
+      // The sheet at the largest text size, only looked at.
+      // ignore: avoid_print
+      print('phone_share: the sheet at the largest text size');
+      expect(
+        await deviceAction(
+          'share-sheet:beach.jpg|cancel|largest',
+          timeout: const Duration(minutes: 4),
+        ),
+        isNull,
+      );
+      await tester.pumpAndSettle();
+      expect(ai.handed, hasLength(6));
 
       // With Kapy AI switched off, the sheet offers only Add to Notes, and
       // the photo goes into the note picked.
