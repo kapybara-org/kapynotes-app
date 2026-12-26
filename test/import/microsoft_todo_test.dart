@@ -135,7 +135,12 @@ class _Graph {
       items = lists;
     } else if (path.length == 6 && path[5] == 'tasks') {
       items = tasks[path[4]];
-      expect(request.url.queryParameters[r'$expand'], 'checklistItems');
+      final query = request.url.queryParameters;
+      if (query.containsKey(r'$select')) {
+        expect(query[r'$expand'], isNull);
+      } else {
+        expect(query[r'$expand'], 'checklistItems');
+      }
     } else if (path.length == 8 && path[7] == 'attachments') {
       items = files[path[6]];
     } else if (path.length == 9) {
@@ -514,11 +519,40 @@ void main() {
         ImportSkipReason.flaggedEmail,
         ImportSkipReason.flaggedEmail,
       ]);
+      expect(read.skipped.map((s) => s.name), [null, null]);
+      final mail = graph.requests.singleWhere(
+        (r) => r.url.path == '/v1.0/me/todo/lists/mail/tasks',
+      );
+      expect(mail.url.queryParameters, {
+        r'$select': 'id',
+      }, reason: 'only the emails’ ids are asked for: no subject, no steps');
       expect(
         graph.requests.where((r) => r.url.path.contains('attachments')),
         isEmpty,
         reason: 'an email’s files aren’t asked for',
       );
+      final everything = read.pick!({
+        for (final g in read.groups) g.key,
+      }, finished: true);
+      for (final note in everything) {
+        expect(note.content.text, isNot(contains('Re:')));
+      }
+      expect(read.groups.map((g) => g.name), isNot(contains('Flagged email')));
+    });
+
+    test('even when Graph sends flagged emails whole, only their number is '
+        'kept', () async {
+      final graph = _Graph();
+      graph.lists.add(_list('mail', 'Flagged email', known: 'flaggedEmails'));
+      graph.tasks['mail'] = [
+        _task('m1', 'Re: salary review', body: 'Private words'),
+      ];
+      final source = _Connection(graph);
+      final reader = await source.open();
+      final lists = await reader.lists();
+      expect(lists.single.flagged, 1);
+      expect(lists.single.tasks, isEmpty);
+      expect(lists.single.name, isEmpty);
     });
 
     test('a task’s files come with it, read with the token until the import '
@@ -1102,13 +1136,26 @@ void main() {
       lists();
       graph.lists.add(_list('secret-list', 'Secret list'));
       graph.tasks['secret-list'] = [_task('s1', 'Secret task')];
+      graph.lists.add(_list('mail', 'Flagged email', known: 'flaggedEmails'));
+      graph.tasks['mail'] = [_task('m1', 'Secret email')];
       final logs = <String>[];
       final was = debugPrint;
       debugPrint = (message, {wrapWidth}) => logs.add(message ?? '');
       addTearDown(() => debugPrint = was);
 
       final here = await read();
+      expect(
+        here.plan!.writing.where(
+          (e) => e.note.content.text.contains('Secret email'),
+        ),
+        isEmpty,
+        reason: 'a flagged email’s title never reaches the plan',
+      );
       await here.write();
+      expect(
+        notes.notes.where((n) => n.body.contains('Secret email')),
+        isEmpty,
+      );
       graph.fail = (request, n) => http.Response('', 401);
       await read();
 

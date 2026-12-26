@@ -75,10 +75,7 @@ class _TodoReader implements TodoReader {
       id: 'mail',
       name: 'Flagged email',
       kind: TodoListKind.flaggedEmail,
-      tasks: [
-        TodoTask(title: 'Re: invoice'),
-        TodoTask(title: 'Re: lunch'),
-      ],
+      flagged: 2,
     ),
   ];
 

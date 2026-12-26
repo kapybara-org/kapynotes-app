@@ -108,16 +108,23 @@ class GraphTodoReader implements TodoReader {
         _ => TodoListKind.made,
       };
       final name = list['displayName'];
+      if (kind == TodoListKind.flaggedEmail) {
+        // Flagged emails stay in Outlook: only their number is asked for
+        // and kept, never what they say.
+        final ids = await _all(
+          _uri(['lists', id, 'tasks'], {r'$select': 'id'}),
+          missingIsEmpty: true,
+        );
+        lists.add(TodoList(id: id, name: '', kind: kind, flagged: ids.length));
+        progress?.call(i + 1, raw.length);
+        continue;
+      }
       final tasks = <TodoTask>[];
       for (final item in await _all(
         _uri(['lists', id, 'tasks'], {r'$expand': 'checklistItems'}),
         missingIsEmpty: true,
       )) {
-        final task = await _task(
-          id,
-          item,
-          files: kind != TodoListKind.flaggedEmail,
-        );
+        final task = await _task(id, item);
         if (task != null) tasks.add(task);
       }
       lists.add(
@@ -133,17 +140,10 @@ class GraphTodoReader implements TodoReader {
     return lists;
   }
 
-  Future<TodoTask?> _task(
-    String listId,
-    Map<String, Object?> json, {
-    required bool files,
-  }) async {
+  Future<TodoTask?> _task(String listId, Map<String, Object?> json) async {
     final task = graphTodoTask(json, wallClock: wallClock);
     final id = json['id'];
-    if (task == null ||
-        !files ||
-        json['hasAttachments'] != true ||
-        id is! String) {
+    if (task == null || json['hasAttachments'] != true || id is! String) {
       return task;
     }
     final attached = <ImportedFile>[];

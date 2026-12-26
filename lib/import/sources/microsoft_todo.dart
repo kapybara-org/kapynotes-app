@@ -74,12 +74,17 @@ class TodoList {
     required this.name,
     this.kind = TodoListKind.made,
     this.tasks = const [],
+    this.flagged = 0,
   });
 
   final String id;
   final String name;
   final TodoListKind kind;
   final List<TodoTask> tasks;
+
+  /// For [TodoListKind.flaggedEmail], how many emails it holds: they stay in
+  /// Outlook, so only their number is read, and [tasks] stays empty.
+  final int flagged;
 }
 
 /// Reads To Do's lists, one way or another: signed in to Microsoft now, and
@@ -179,7 +184,7 @@ class MicrosoftTodoSource extends ImportDirectSource {
       skipped: [
         for (final list in lists)
           if (list.kind == TodoListKind.flaggedEmail)
-            for (final _ in list.tasks)
+            for (var i = 0; i < list.flagged; i++)
               const ImportSkip(ImportSkipReason.flaggedEmail),
       ],
       cleanUp: reader.close,

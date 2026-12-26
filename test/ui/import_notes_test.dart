@@ -112,7 +112,7 @@ List<TodoList> _todoLists() => [
     id: 'mail',
     name: 'Flagged email',
     kind: TodoListKind.flaggedEmail,
-    tasks: [TodoTask(title: 'Re: invoice')],
+    flagged: 1,
   ),
 ];
 
