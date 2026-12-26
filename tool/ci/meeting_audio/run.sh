@@ -75,7 +75,9 @@ grant() { # $1 service, $2 variant, [$3 auth_value: 2 allowed, 0 denied]
     "INSERT OR REPLACE INTO access (service, client, client_type, auth_value, auth_reason, auth_version, csreq, indirect_object_identifier_type, indirect_object_identifier, flags, last_modified) VALUES ('$1', '$id', 0, ${3:-2}, 3, 1, X'$hex', 0, 'UNUSED', 0, $now);"
   launchctl kickstart -k "gui/$(id -u)/com.apple.tccd" 2>/dev/null
   sudo killall tccd 2>/dev/null
-  sleep 2
+  # The next permission question waits on tccd starting again: let it, so a
+  # check timing the start measures the recorder, not tccd.
+  sleep 8
   echo "set $1 to ${3:-2} for $id"
 }
 

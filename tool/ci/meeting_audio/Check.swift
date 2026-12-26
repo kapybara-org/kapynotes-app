@@ -373,9 +373,14 @@ func verifyKill() {
   expect(!pieces("room").isEmpty, "a room piece exists")
 }
 
+/// Held past checkQuit's return, as the app holds its recorder, so it is
+/// still there to close its pieces when the app quits.
+var quitting: MeetingRecorder?
+
 func checkQuit() {
   let events = Events()
   let recorder = MeetingRecorder(onEvent: events.add)
+  quitting = recorder
   expect(start(recorder) == nil, "starts")
   wait(4)
   say("quitting")
