@@ -1,5 +1,4 @@
 import 'package:flutter/foundation.dart';
-import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/core/platform.dart';
@@ -18,7 +17,7 @@ void main() {
     (TargetPlatform.windows, 'Ctrl+N', 'Ctrl+N'),
     (TargetPlatform.macOS, '⌘N', '⌘N'),
   ]) {
-    testWidgets('${platform.name}: the bar is the title, then the sparkle, a '
+    testWidgets('${platform.name}: the bar is the title, then View, a '
         '+ and the toggle as icons, with New note, its chord and the count '
         'in tooltips, from 200 to 440 px and at 2x text', (tester) async {
       debugDefaultTargetPlatformOverride = platform;
@@ -44,7 +43,7 @@ void main() {
                       count: 37,
                       onCreate: () {},
                       onHide: () {},
-                      onAskKapy: () {},
+                      view: const _View(),
                       newNoteShortcut: ShortcutBinding(
                         logicalKey: LogicalKeyboardKey.keyN,
                         physicalKey: PhysicalKeyboardKey.keyN,
@@ -64,10 +63,11 @@ void main() {
           expect(find.byTooltip('37 notes'), findsOneWidget);
           expect(find.byTooltip('New note  $chord'), findsOneWidget);
           final newNote = find.byKey(const ValueKey('sidebar-new-note'));
-          final ask = find.byKey(const ValueKey('sidebar-ask-kapy'));
+          final view = find.byKey(const ValueKey('view'));
           final hide = find.byKey(const ValueKey('sidebar-hide'));
           expect(tester.getSize(newNote), const Size(30, 30));
-          expect(tester.getRect(ask).right, tester.getRect(newNote).left);
+          expect(tester.getRect(view).right, tester.getRect(newNote).left);
+          expect(find.byKey(const ValueKey('sidebar-ask-kapy')), findsNothing);
           expect(tester.getRect(newNote).right, tester.getRect(hide).left);
           expect(
             width -
@@ -135,7 +135,7 @@ void main() {
                 count: 2,
                 onCreate: () {},
                 onHide: () {},
-                onAskKapy: () {},
+                view: const _View(),
               ),
             ),
           ),
@@ -145,7 +145,7 @@ void main() {
     final newNote = find.byKey(const ValueKey('sidebar-new-note'));
     expect(
       tester.getRect(newNote).left -
-          tester.getRect(find.byKey(const ValueKey('sidebar-ask-kapy'))).right,
+          tester.getRect(find.byKey(const ValueKey('view'))).right,
       8,
     );
     expect(
@@ -188,121 +188,43 @@ void main() {
     },
   );
 
-  testWidgets("the search field's keycap waits for the pointer, and is T3, "
-      'which Riverbank dark keeps apart from T2', (tester) async {
+  testWidgets('a search carried into Archive shows under the title with '
+      'Clear search, which drops it', (tester) async {
     AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
-    final palette = KapyTheme.darkPalette;
-    expect(palette.textTertiary, isNot(palette.textSecondary));
+    var cleared = 0;
     await tester.pumpWidget(
       MaterialApp(
         theme: KapyTheme.dark(),
         home: Material(
-          child: SidebarSearchField(
-            onSearch: () {},
-            shortcut: const ShortcutBinding(
-              logicalKey: LogicalKeyboardKey.keyK,
-              physicalKey: PhysicalKeyboardKey.keyK,
-              meta: true,
+          child: Align(
+            alignment: Alignment.topLeft,
+            child: SizedBox(
+              width: 200,
+              child: SidebarQueryRow(
+                query: 'lisbon flights and the hotel in alfama',
+                onClear: () => cleared++,
+              ),
             ),
           ),
         ),
       ),
     );
-    final shortcut = find.byKey(const ValueKey('sidebar-search-shortcut'));
-    expect(shortcut, findsNothing);
-    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
-    await mouse.addPointer(location: Offset.zero);
-    addTearDown(mouse.removePointer);
-    await mouse.moveTo(
-      tester.getCenter(find.byKey(const ValueKey('sidebar-search-box'))),
+    expect(tester.takeException(), isNull);
+    expect(find.text('lisbon flights and the hotel in alfama'), findsOneWidget);
+    expect(
+      find.bySemanticsLabel('Search, lisbon flights and the hotel in alfama'),
+      findsOneWidget,
     );
-    await tester.pump();
-    expect(tester.widget<Text>(shortcut).style!.color, palette.textTertiary);
-    await mouse.moveTo(const Offset(799, 599));
-    await tester.pump();
-    expect(shortcut, findsNothing);
+    await tester.tap(find.byTooltip('Clear search'));
+    expect(cleared, 1);
   });
+}
 
-  // Ctrl+Shift+F, Search's chord off a Mac, is longer than the field in a
-  // list dragged to its narrowest has beside the placeholder.
-  testWidgets('a chord too long for a list dragged narrow leaves the field '
-      'to the placeholder', (tester) async {
-    AppPlatform.debugTargetPlatformOverride = TargetPlatform.linux;
-    addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
-    const chord = ShortcutBinding(
-      logicalKey: LogicalKeyboardKey.keyF,
-      physicalKey: PhysicalKeyboardKey.keyF,
-      control: true,
-      shift: true,
-    );
-    final keycap = find.byKey(const ValueKey('sidebar-search-shortcut'));
-    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
-    await mouse.addPointer(location: Offset.zero);
-    addTearDown(mouse.removePointer);
-    for (final (width, shown) in [(150.0, false), (344.0, true)]) {
-      await tester.pumpWidget(
-        MaterialApp(
-          theme: KapyTheme.dark(),
-          home: Material(
-            child: Align(
-              alignment: Alignment.topLeft,
-              child: SizedBox(
-                width: width,
-                child: SidebarSearchField(onSearch: () {}, shortcut: chord),
-              ),
-            ),
-          ),
-        ),
-      );
-      await mouse.moveTo(
-        tester.getCenter(find.byKey(const ValueKey('sidebar-search-box'))),
-      );
-      await tester.pump();
-      expect(keycap, shown ? findsOneWidget : findsNothing, reason: '$width');
-      expect(tester.takeException(), isNull, reason: '$width');
-    }
-  });
+/// A stand-in for the list's View menu, as wide as the bar's buttons.
+class _View extends StatelessWidget {
+  const _View();
 
-  testWidgets(
-    'the Mac search field is 30 high, 10 in, radius 8, on the card fill, with its '
-    '14 px icon in T3',
-    (tester) async {
-      AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
-      final palette = KapyTheme.darkPalette;
-      await tester.pumpWidget(
-        MaterialApp(
-          theme: KapyTheme.dark(),
-          home: Material(
-            child: Align(
-              alignment: Alignment.topLeft,
-              child: SizedBox(
-                width: 344,
-                child: SidebarSearchField(onSearch: () {}),
-              ),
-            ),
-          ),
-        ),
-      );
-      final search = find.byKey(const ValueKey('sidebar-search-box'));
-      final box = tester.widget<Container>(search);
-      expect(tester.getSize(search).height, 30);
-      expect(box.padding, const EdgeInsets.symmetric(horizontal: 10));
-      expect(
-        (box.decoration! as BoxDecoration).borderRadius,
-        BorderRadius.circular(AppRadii.group),
-      );
-      expect((box.decoration! as BoxDecoration).color, palette.cardBackground);
-      expect((box.decoration! as BoxDecoration).border, isNull);
-      final icon = tester.widget<KapyIcon>(
-        find.descendant(of: search, matching: find.byType(KapyIcon)),
-      );
-      expect(icon.size, 14);
-      expect(icon.color, palette.textSecondary);
-      expect(
-        tester.getTopLeft(find.byType(KapyIcon)).dx -
-            tester.getTopLeft(search).dx,
-        10,
-      );
-    },
-  );
+  @override
+  Widget build(BuildContext context) =>
+      const SizedBox(key: ValueKey('view'), width: 30, height: 30);
 }

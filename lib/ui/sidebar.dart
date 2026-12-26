@@ -32,7 +32,6 @@ import 'editor_panes.dart';
 import 'empty_state.dart';
 import 'folders_ui.dart';
 import 'join/joining_ui.dart' show joinedLine;
-import 'keycap.dart';
 import 'member_avatars.dart';
 import 'note_hover_preview.dart';
 import 'note_menu.dart';
@@ -214,7 +213,6 @@ class Sidebar extends StatelessWidget {
     this.onShare,
     this.onExport,
     this.sharing,
-    this.searchShortcut,
     this.searchPlaceholder = 'Search',
     this.archiveShortcut,
     this.archiveMode = false,
@@ -275,10 +273,10 @@ class Sidebar extends StatelessWidget {
   final String query;
   final DateTime Function(DateTime) displayTime;
 
-  /// Opens the ⌘K menu, from the field over the list.
+  /// Opens the ⌘K menu, from a phone's field over the list.
   final VoidCallback onSearch;
 
-  /// Drops [query]. Null leaves the field without its ✕.
+  /// Drops [query]. Null leaves it without its ✕.
   final VoidCallback? onClearQuery;
   final ValueChanged<String> onSelect;
 
@@ -358,10 +356,8 @@ class Sidebar extends StatelessWidget {
   /// Names the spaces shared notes are in. Null until the account is
   /// unlocked; the list then reads exactly as it did before sharing existed.
   final Sharing? sharing;
-  final ShortcutBinding? searchShortcut;
 
-  /// What the search field reads at rest: "Search", or "Search or Ask Kapy
-  /// AI" where ⌘K can ask.
+  /// What a phone's search field reads at rest.
   final String searchPlaceholder;
 
   /// The key that files the open note away, for the row's menu to name.
@@ -458,19 +454,20 @@ class Sidebar extends StatelessWidget {
   /// Folders tab shows under it: see [FoldersTab.below].
   final ({Folder? folder, List<Note> notes})? folderBelow;
 
-  /// The View menu's icon beside the search, or a phone's filter row under
-  /// it: see [NotesListControls]. Null leaves them out, as the compact list
-  /// does.
+  /// A phone's filter row under its search: see [NotesListControls]. Beside
+  /// the rail the View menu's icon is in the [windowBar] instead. Null leaves
+  /// them out, as the compact list does.
   final Widget? controls;
 
-  /// What narrows the list, as one chip under the search beside the rail,
+  /// What narrows the list, as one chip under the title beside the rail,
   /// or on a phone's list with no search well, under its title: see
   /// [NotesFilterChip]. Null while nothing does.
   final Widget? filterChip;
 
-  /// Whether the list has its search well. A phone's Notes has none: the ask
-  /// bar over the tabs finds and asks (KAP-1000), and the filter row opens
-  /// from it.
+  /// Whether a phone's list has its search well. A phone's Notes has none:
+  /// the ask bar over the tabs finds and asks (KAP-1000), and the filter row
+  /// opens from it. Beside the rail there is never one: the bar at the
+  /// page's foot finds and asks (KAP-1008).
   final bool searchField;
 
   /// Whether a phone's filter row is showing. The row is put away by default
@@ -585,7 +582,12 @@ class Sidebar extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 windowBar,
-                if (!searchField)
+                if (!phone)
+                  if (query.isNotEmpty && onClearQuery != null)
+                    SidebarQueryRow(query: query, onClear: onClearQuery!)
+                  else
+                    const SizedBox.shrink()
+                else if (!searchField)
                   if (filterChip case final chip? when !filtersOpen)
                     Padding(
                       padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
@@ -601,20 +603,17 @@ class Sidebar extends StatelessWidget {
                     onSearch: onSearch,
                     query: query,
                     onClear: onClearQuery,
-                    shortcut: searchShortcut,
-                    placeholder: phone && PhoneCardFace.largeText(context)
+                    placeholder: PhoneCardFace.largeText(context)
                         ? 'Search'
                         : searchPlaceholder,
-                    phone: phone,
                     trailing: switch ([
-                      if (!phone && !_foldersTab) ?controls,
-                      if (phone && controls != null && onFiltersToggled != null)
+                      if (controls != null && onFiltersToggled != null)
                         PhoneFiltersButton(
                           key: const ValueKey('phone-filters'),
                           active: filtersActive,
                           onPressed: onFiltersToggled!,
                         ),
-                      if (onAddNotes case final onAddNotes? when phone)
+                      if (onAddNotes case final onAddNotes?)
                         searchButton(
                           const ValueKey('phone-add-notes'),
                           'Add notes',
@@ -622,7 +621,7 @@ class Sidebar extends StatelessWidget {
                           onAddNotes,
                         ),
                       if (folders?.newFolder case final newFolder?
-                          when phone && _foldersTab)
+                          when _foldersTab)
                         searchButton(
                           const ValueKey('phone-new-folder'),
                           'New notebook',
@@ -631,7 +630,7 @@ class Sidebar extends StatelessWidget {
                         ),
                     ]) {
                       [] => null,
-                      [final button] when phone => button,
+                      [final button] => button,
                       final buttons => Row(
                         mainAxisSize: MainAxisSize.min,
                         children: buttons,
@@ -3106,8 +3105,8 @@ class _PickActions extends StatelessWidget {
 }
 
 /// The bar across the top of the notes list in the wide window: the name of
-/// the space the list is showing and how many notes it holds, New note, and
-/// the way to put the list away.
+/// the space the list is showing and how many notes it holds, its View menu,
+/// New note, and the way to put the list away.
 ///
 /// It sits level with the traffic lights over the rail beside it, and like a
 /// title bar it drags the window wherever nothing on it is a button.
@@ -3122,8 +3121,7 @@ class SidebarWindowBar extends StatelessWidget {
     this.newNoteShortcut,
     this.hideShortcut,
     this.countLabel,
-    this.onAskKapy,
-    this.askKapyShortcut,
+    this.view,
     this.onBack,
     this.onNewNotebook,
     this.createTooltip,
@@ -3132,8 +3130,8 @@ class SidebarWindowBar extends StatelessWidget {
 
   final String title;
 
-  /// New notebook, between the sparkle and New, over the notebooks' tree:
-  /// a book with a plus, so it never reads as New. Null leaves it out.
+  /// New notebook, before New, over the notebooks' tree: a book with a
+  /// plus, so it never reads as New. Null leaves it out.
   final VoidCallback? onNewNotebook;
 
   /// What New's tooltip says in place of "New note  ⌘N", as "New note in
@@ -3172,11 +3170,9 @@ class SidebarWindowBar extends StatelessWidget {
   final ShortcutBinding? newNoteShortcut;
   final ShortcutBinding? hideShortcut;
 
-  /// Opens Kapy AI's panel from the sparkle left of the +. Null leaves
-  /// the sparkle out, as over Drawings and Tasks and while Kapy AI is off
-  /// or not in this build.
-  final VoidCallback? onAskKapy;
-  final ShortcutBinding? askKapyShortcut;
+  /// The list's View menu, left of the +: see [NotesListControls]. Null
+  /// leaves it out, as over Tasks, Calendar and the notebooks.
+  final Widget? view;
 
   static const double height = 52;
 
@@ -3189,8 +3185,7 @@ class SidebarWindowBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = context.palette;
     final hideShortcut = this.hideShortcut;
-    final onAskKapy = this.onAskKapy;
-    final askKapyShortcut = this.askKapyShortcut;
+    final view = this.view;
     final onBack = this.onBack;
     final onCreate = this.onCreate;
     final desktop = AppPlatform.hasPointer;
@@ -3199,7 +3194,13 @@ class SidebarWindowBar extends StatelessWidget {
       line: 28,
       color: palette.textHeading,
     );
-    Widget gap() => SizedBox(width: desktop ? 0 : 8);
+    // A tablet's buttons keep 8 between their 44 pt targets while the bar
+    // has room for its title beside them; narrower, they give up both, so
+    // nothing runs off the bar's end.
+    final buttons = [?view, ?onCreate, onHide].length;
+    final touchRow = (onBack == null ? 0 : 52 + 30) + 8 + buttons * 56;
+    var tight = false;
+    Widget gap() => SizedBox(width: desktop || tight ? 0 : 8);
     // A desktop's three buttons sit 30 apart, the last glyph 13 in from the
     // edge, as the board sets them.
     final extent = desktop ? 30.0 : 32.0;
@@ -3217,166 +3218,161 @@ class SidebarWindowBar extends StatelessWidget {
                 start: 16,
                 end: desktop ? 5 : 16,
               ),
-              child: Row(
-                children: [
-                  // Outside the drag region, whose double click would hold
-                  // its tap.
-                  if (onBack != null) ...[
-                    CompactIconButton(
-                      key: const ValueKey('sidebar-pinned-back'),
-                      tooltip: 'Back to all notes',
-                      extent: 24,
-                      radius: AppRadii.control,
-                      foregroundColor: palette.textSecondary,
-                      onPressed: onBack,
-                      icon: const KapyIcon(
-                        KapyIcons.chevronLeftRounded,
-                        size: 16,
-                      ),
-                    ),
-                    const SizedBox(width: 4),
-                  ],
-                  Expanded(
-                    // Its own drag region, because text takes the pointer
-                    // before the bar's can; but not where the title opens a
-                    // page, as the region's double click would hold its tap.
-                    child: _dragUnlessPressable(
-                      pressable: onTitle != null,
-                      child: Container(
-                        padding: EdgeInsets.only(top: desktop ? 4 : 0),
-                        alignment: AlignmentDirectional.centerStart,
-                        // How many the space holds waits in the tooltip,
-                        // which is also what a screen reader hears after the
-                        // name: "My notes, 36 notes".
-                        child: Tooltip(
-                          message: [
-                            count == 1 ? '1 $noun' : '$count ${noun}s',
-                            ?countLabel,
-                          ].join(' '),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Flexible(
-                                child: switch (onTitle) {
-                                  final onTitle? => Semantics(
-                                    header: true,
-                                    link: true,
-                                    onTap: () => onTitle(behind: false),
-                                    child: MouseRegion(
-                                      cursor: SystemMouseCursors.click,
-                                      child: GestureDetector(
-                                        behavior: HitTestBehavior.opaque,
-                                        onTap: () => onTitle(
-                                          behind: clickOpensTabBehind(),
-                                        ),
-                                        onTertiaryTapUp: (_) =>
-                                            onTitle(behind: true),
-                                        child: Text(
-                                          title,
-                                          key: const ValueKey(
-                                            'sidebar-space-title',
+              child: LayoutBuilder(
+                builder: (context, box) {
+                  tight = !desktop && box.maxWidth - touchRow < 60;
+                  return CompactTargets(
+                    shrink: tight,
+                    child: Row(
+                      children: [
+                        // Outside the drag region, whose double click would hold
+                        // its tap.
+                        if (onBack != null) ...[
+                          CompactIconButton(
+                            key: const ValueKey('sidebar-pinned-back'),
+                            tooltip: 'Back to all notes',
+                            extent: 24,
+                            radius: AppRadii.control,
+                            foregroundColor: palette.textSecondary,
+                            onPressed: onBack,
+                            icon: const KapyIcon(
+                              KapyIcons.chevronLeftRounded,
+                              size: 16,
+                            ),
+                          ),
+                          const SizedBox(width: 4),
+                        ],
+                        Expanded(
+                          // Its own drag region, because text takes the pointer
+                          // before the bar's can; but not where the title opens
+                          // a page, as the region's double click would hold its
+                          // tap.
+                          child: _dragUnlessPressable(
+                            pressable: onTitle != null,
+                            child: Container(
+                              padding: EdgeInsets.only(top: desktop ? 4 : 0),
+                              alignment: AlignmentDirectional.centerStart,
+                              // How many the space holds waits in the tooltip,
+                              // which is also what a screen reader hears after the
+                              // name: "My notes, 36 notes".
+                              child: Tooltip(
+                                message: [
+                                  count == 1 ? '1 $noun' : '$count ${noun}s',
+                                  ?countLabel,
+                                ].join(' '),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Flexible(
+                                      child: switch (onTitle) {
+                                        final onTitle? => Semantics(
+                                          header: true,
+                                          link: true,
+                                          onTap: () => onTitle(behind: false),
+                                          child: MouseRegion(
+                                            cursor: SystemMouseCursors.click,
+                                            child: GestureDetector(
+                                              behavior: HitTestBehavior.opaque,
+                                              onTap: () => onTitle(
+                                                behind: clickOpensTabBehind(),
+                                              ),
+                                              onTertiaryTapUp: (_) =>
+                                                  onTitle(behind: true),
+                                              child: Text(
+                                                title,
+                                                key: const ValueKey(
+                                                  'sidebar-space-title',
+                                                ),
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: titleStyle,
+                                              ),
+                                            ),
                                           ),
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: titleStyle,
+                                        ),
+                                        null => Semantics(
+                                          header: true,
+                                          child: Text(
+                                            title,
+                                            key: const ValueKey(
+                                              'sidebar-space-title',
+                                            ),
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: titleStyle,
+                                          ),
+                                        ),
+                                      },
+                                    ),
+                                    if (onBack != null) ...[
+                                      const SizedBox(width: 6),
+                                      ExcludeSemantics(
+                                        child: UnconstrainedBox(
+                                          child: CountBadge(
+                                            count,
+                                            key: const ValueKey(
+                                              'sidebar-space-count',
+                                            ),
+                                          ),
                                         ),
                                       ),
-                                    ),
-                                  ),
-                                  null => Semantics(
-                                    header: true,
-                                    child: Text(
-                                      title,
-                                      key: const ValueKey(
-                                        'sidebar-space-title',
-                                      ),
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: titleStyle,
-                                    ),
-                                  ),
-                                },
-                              ),
-                              if (onBack != null) ...[
-                                const SizedBox(width: 6),
-                                ExcludeSemantics(
-                                  child: UnconstrainedBox(
-                                    child: CountBadge(
-                                      count,
-                                      key: const ValueKey(
-                                        'sidebar-space-count',
-                                      ),
-                                    ),
-                                  ),
+                                    ],
+                                  ],
                                 ),
-                              ],
-                            ],
+                              ),
+                            ),
                           ),
                         ),
-                      ),
+                        const SizedBox(width: 8),
+                        if (view != null) ...[view, gap()],
+                        if (onNewNotebook case final onNewNotebook?) ...[
+                          CompactIconButton(
+                            key: const ValueKey('sidebar-new-notebook'),
+                            tooltip: 'New notebook',
+                            extent: extent,
+                            radius: AppRadii.control,
+                            onPressed: onNewNotebook,
+                            icon: KapyIcon(
+                              KapyIcons.notebookAdd,
+                              size: AppControlMetrics.iconAction,
+                            ),
+                          ),
+                          gap(),
+                        ],
+                        if (onCreate != null) ...[
+                          CompactIconButton(
+                            key: const ValueKey('sidebar-new-note'),
+                            tooltip:
+                                createTooltip ??
+                                newTooltip(noun, newNoteShortcut),
+                            semanticLabel: 'New $noun',
+                            extent: extent,
+                            radius: AppRadii.control,
+                            onPressed: onCreate,
+                            icon: KapyIcon(
+                              KapyIcons.addRounded,
+                              size: AppControlMetrics.iconAction,
+                            ),
+                          ),
+                          gap(),
+                        ],
+                        CompactIconButton(
+                          key: const ValueKey('sidebar-hide'),
+                          tooltip: hideShortcut == null
+                              ? 'Hide notes'
+                              : 'Hide notes  ${hideShortcut.keycapLabel}',
+                          extent: extent,
+                          radius: AppRadii.control,
+                          onPressed: onHide,
+                          icon: KapyIcon(
+                            KapyIcons.menuOpenRounded,
+                            size: AppControlMetrics.iconAction,
+                          ),
+                        ),
+                      ],
                     ),
-                  ),
-                  const SizedBox(width: 8),
-                  if (onAskKapy != null) ...[
-                    CompactIconButton(
-                      key: const ValueKey('sidebar-ask-kapy'),
-                      tooltip: askKapyShortcut == null
-                          ? 'Ask Kapy'
-                          : 'Ask Kapy  ${askKapyShortcut.keycapLabel}',
-                      extent: extent,
-                      radius: AppRadii.control,
-                      onPressed: onAskKapy,
-                      icon: const KapyIcon(
-                        KapyIcons.sparklesOutlined,
-                        size: 16,
-                      ),
-                    ),
-                    gap(),
-                  ],
-                  if (onNewNotebook case final onNewNotebook?) ...[
-                    CompactIconButton(
-                      key: const ValueKey('sidebar-new-notebook'),
-                      tooltip: 'New notebook',
-                      extent: extent,
-                      radius: AppRadii.control,
-                      onPressed: onNewNotebook,
-                      icon: KapyIcon(
-                        KapyIcons.notebookAdd,
-                        size: AppControlMetrics.iconAction,
-                      ),
-                    ),
-                    gap(),
-                  ],
-                  if (onCreate != null) ...[
-                    CompactIconButton(
-                      key: const ValueKey('sidebar-new-note'),
-                      tooltip:
-                          createTooltip ?? newTooltip(noun, newNoteShortcut),
-                      semanticLabel: 'New $noun',
-                      extent: extent,
-                      radius: AppRadii.control,
-                      onPressed: onCreate,
-                      icon: KapyIcon(
-                        KapyIcons.addRounded,
-                        size: AppControlMetrics.iconAction,
-                      ),
-                    ),
-                    gap(),
-                  ],
-                  CompactIconButton(
-                    key: const ValueKey('sidebar-hide'),
-                    tooltip: hideShortcut == null
-                        ? 'Hide notes'
-                        : 'Hide notes  ${hideShortcut.keycapLabel}',
-                    extent: extent,
-                    radius: AppRadii.control,
-                    onPressed: onHide,
-                    icon: KapyIcon(
-                      KapyIcons.menuOpenRounded,
-                      size: AppControlMetrics.iconAction,
-                    ),
-                  ),
-                ],
+                  );
+                },
               ),
             ),
           ),
@@ -3989,201 +3985,69 @@ class _BelowInvitations extends StatelessWidget {
   }
 }
 
-/// The field at the top of every section's list. It opens the ⌘K menu,
-/// which does the searching; the list itself is never narrowed from here.
+/// A phone's field at the top of its list. It opens Quick find, which does
+/// the searching; the list itself is never narrowed from here.
 ///
 /// The one search a list keeps is the menu's way into Archive, which shows
-/// here as [query] with a ✕ that drops it.
-class SidebarSearchField extends StatefulWidget {
+/// here as [query] with a ✕ that drops it. Beside the rail the bar at the
+/// page's foot finds instead, and [SidebarQueryRow] carries that query.
+class SidebarSearchField extends StatelessWidget {
   const SidebarSearchField({
     super.key,
     required this.onSearch,
     this.query = '',
     this.onClear,
-    this.shortcut,
     this.placeholder = 'Search',
-    this.phone = false,
     this.trailing,
     this.field,
   });
 
-  /// A phone's field: a card on the canvas, the entry to Quick find.
-  final bool phone;
-
-  /// A phone's text field in the well in place of the placeholder, for a
-  /// page that narrows its own list as you type, as Tasks does. A tap
+  /// A text field in the well in place of the placeholder, for a page that
+  /// narrows its own list as you type, as Kapy AI's chats do. A tap
   /// elsewhere in the well calls [onSearch].
   final Widget? field;
 
   /// What sits beside the field, outside its own tap area so pressing it
-  /// never starts a search: a phone's filter button, or the View menu's
-  /// icon beside the rail.
+  /// never starts a search: the filter button.
   final Widget? trailing;
 
   final VoidCallback onSearch;
   final String query;
   final VoidCallback? onClear;
-
-  final ShortcutBinding? shortcut;
   final String placeholder;
 
-  /// The line a phone's placeholder and field are set on.
+  /// The line the placeholder and field are set on.
   static TextStyle phoneLine(Color color) =>
       uiStyle(15, 18, FontWeight.w400, color);
 
-  /// How tall a phone's well stands with the room round it at [scaler]: a
-  /// 40 card at least, taller as its line grows with the text size, in a
-  /// 44 target.
+  /// How tall the well stands with the room round it at [scaler]: a 40 card
+  /// at least, taller as its line grows with the text size, in a 44 target.
   static double phoneExtent(TextScaler scaler) =>
       9 + math.max(40, 8 + scaler.scale(15) * 18 / 15) + 6;
-
-  @override
-  State<SidebarSearchField> createState() => _SidebarSearchFieldState();
-}
-
-class _SidebarSearchFieldState extends State<SidebarSearchField> {
-  /// Whether the pointer is on the field, which brings out its keycap.
-  bool _hovering = false;
-
-  String get query => widget.query;
-  String get placeholder => widget.placeholder;
-
-  /// What ends the field: Clear while it holds a search, else the chord
-  /// that opens it, where the placeholder keeps at least as much of the
-  /// [room] beside the icon as the chord takes. A long one in a list dragged
-  /// narrow is left out rather than crowding the placeholder off the field,
-  /// and Settings still shows it.
-  Widget? _end(
-    BuildContext context,
-    CalcPalette palette,
-    double extent, {
-    double room = double.infinity,
-  }) {
-    final onClear = widget.onClear;
-    if (query.isNotEmpty && onClear != null) {
-      // Inside the field's tap region, so Clear keeps the keyboard up.
-      return TextFieldTapRegion(
-        child: CompactIconButton(
-          tooltip: 'Clear search',
-          extent: extent,
-          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-          foregroundColor: palette.textTertiary,
-          onPressed: onClear,
-          icon: KapyIcon(
-            KapyIcons.cancelRounded,
-            size: AppControlMetrics.iconAdornment,
-          ),
-        ),
-      );
-    }
-    final shortcut = widget.shortcut;
-    if (shortcut == null || !AppPlatform.hasPointer || !_hovering) return null;
-    if (Keycap.widthOf(context, shortcut.keycapLabel, plain: true) * 2 > room) {
-      return null;
-    }
-    return Tooltip(
-      message: '$placeholder · ${shortcut.keycapLabel}',
-      child: Semantics(
-        label: 'Search shortcut ${shortcut.keycapLabel}',
-        excludeSemantics: true,
-        child: Text(
-          shortcut.keycapLabel,
-          key: const ValueKey('sidebar-search-shortcut'),
-          style: chromeStyle(
-            size: AppTypeScale.keycap,
-            line: 14,
-            weight: AppWeight.regular,
-            color: palette.textTertiary,
-          ),
-        ),
-      ),
-    );
-  }
 
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
     final searching = query.isNotEmpty;
-    final phone = widget.phone;
-    final onSearch = widget.onSearch;
-    final trailing = widget.trailing;
-    if (!phone) {
-      const icon = 14.0;
-      const gap = 8.0;
-      final field = Semantics(
-        button: true,
-        label: searching ? 'Search, $query' : placeholder,
-        child: GestureDetector(
-          key: const ValueKey('sidebar-search-field'),
-          behavior: HitTestBehavior.opaque,
-          onTap: onSearch,
-          child: MouseRegion(
-            cursor: SystemMouseCursors.text,
-            // The keycap waits for the pointer, and its tooltip names the
-            // chord too.
-            onEnter: (_) => setState(() => _hovering = true),
-            onExit: (_) => setState(() => _hovering = false),
-            child: Container(
-              key: const ValueKey('sidebar-search-box'),
-              height: 30,
-              padding: const EdgeInsets.symmetric(horizontal: 10),
-              decoration: BoxDecoration(
-                color: palette.cardBackground,
-                borderRadius: BorderRadius.circular(AppRadii.group),
-                boxShadow: palette.brightness == Brightness.dark
-                    ? null
-                    : listCardEdge(palette),
-              ),
-              child: LayoutBuilder(
-                builder: (context, constraints) => Row(
-                  children: [
-                    KapyIcon(
-                      KapyIcons.searchRounded,
-                      size: icon,
-                      color: palette.textSecondary,
-                    ),
-                    const SizedBox(width: gap),
-                    Expanded(
-                      child: Text(
-                        searching ? query : placeholder,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: uiStyle(
-                          AppTypeScale.control,
-                          15,
-                          FontWeight.w400,
-                          searching
-                              ? palette.textPrimary
-                              : palette.textSecondary,
-                        ),
-                      ),
-                    ),
-                    ?_end(
-                      context,
-                      palette,
-                      20,
-                      room: constraints.maxWidth - icon - gap,
-                    ),
-                  ],
-                ),
+    final trailing = this.trailing;
+    final onClear = this.onClear;
+    final field = this.field;
+    // Inside the field's tap region, so Clear keeps the keyboard up.
+    final end = searching && onClear != null
+        ? TextFieldTapRegion(
+            child: CompactIconButton(
+              tooltip: 'Clear search',
+              extent: 32,
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              foregroundColor: palette.textTertiary,
+              onPressed: onClear,
+              icon: KapyIcon(
+                KapyIcons.cancelRounded,
+                size: AppControlMetrics.iconAdornment,
               ),
             ),
-          ),
-        ),
-      );
-      return Padding(
-        padding: EdgeInsets.fromLTRB(16, 0, trailing == null ? 16 : 10, 14),
-        child: Row(
-          children: [
-            Expanded(child: field),
-            if (trailing != null) ...[const SizedBox(width: 5), trailing],
-          ],
-        ),
-      );
-    }
-
-    final end = _end(context, palette, 32);
-    final field = widget.field;
+          )
+        : null;
     // The card is 40 tall, as 2MF7-0 draws it, in a 44 pt target, as every
     // touch target is, and grows with the text size rather than cutting the
     // placeholder's letters off.
@@ -4216,7 +4080,7 @@ class _SidebarSearchFieldState extends State<SidebarSearchField> {
                       searching ? query : placeholder,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: SidebarSearchField.phoneLine(
+                      style: phoneLine(
                         searching ? palette.textPrimary : palette.textTertiary,
                       ),
                     ),
@@ -4253,6 +4117,78 @@ class _SidebarSearchFieldState extends State<SidebarSearchField> {
           ),
           ?trailing,
         ],
+      ),
+    );
+  }
+}
+
+/// The search the ⌘K menu carried into Archive, Hidden Notes or Recently
+/// deleted, under the list's title beside the rail: what the list is
+/// narrowed to, and Clear search, which drops it.
+class SidebarQueryRow extends StatelessWidget {
+  const SidebarQueryRow({
+    super.key,
+    required this.query,
+    required this.onClear,
+  });
+
+  final String query;
+  final VoidCallback onClear;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 10, 8),
+      child: Container(
+        key: const ValueKey('sidebar-query'),
+        constraints: const BoxConstraints(minHeight: 30),
+        padding: const EdgeInsets.only(left: 10),
+        decoration: BoxDecoration(
+          color: palette.cardBackground,
+          borderRadius: BorderRadius.circular(AppRadii.group),
+          boxShadow: palette.brightness == Brightness.dark
+              ? null
+              : listCardEdge(palette),
+        ),
+        child: Row(
+          children: [
+            KapyIcon(
+              KapyIcons.searchRounded,
+              size: 14,
+              color: palette.textSecondary,
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Semantics(
+                label: 'Search, $query',
+                excludeSemantics: true,
+                child: Text(
+                  query,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: uiStyle(
+                    AppTypeScale.control,
+                    15,
+                    FontWeight.w400,
+                    palette.textPrimary,
+                  ),
+                ),
+              ),
+            ),
+            CompactIconButton(
+              key: const ValueKey('sidebar-query-clear'),
+              tooltip: 'Clear search',
+              extent: 30,
+              foregroundColor: palette.textTertiary,
+              onPressed: onClear,
+              icon: KapyIcon(
+                KapyIcons.cancelRounded,
+                size: AppControlMetrics.iconAdornment,
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
