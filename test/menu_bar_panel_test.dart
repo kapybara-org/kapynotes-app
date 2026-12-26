@@ -1147,7 +1147,10 @@ void main() {
           expect(rect, const Rect.fromLTWH(12, 10, 336, 32));
           final decoration =
               tester.widget<DecoratedBox>(track).decoration as BoxDecoration;
-          expect(decoration.borderRadius, BorderRadius.circular(7));
+          expect(
+            decoration.borderRadius,
+            BorderRadius.circular(AppRadii.control),
+          );
         });
 
         testWidgets('the chosen segment is drawn from its own colour, '
@@ -1177,7 +1180,7 @@ void main() {
           expect(fill(tasks, ancestor: false), isNull);
         });
 
-        testWidgets('the field is 38 high at 52, filled, with corners of 7 '
+        testWidgets('the field is 38 high at 52, filled, with corners of 8 '
             'and no outline', (tester) async {
           await pumpPanel(tester, brightness: brightness);
 
@@ -1207,7 +1210,10 @@ void main() {
                       .decoration!
                   as BoxDecoration;
           expect(decoration.color, palette.cardBackground);
-          expect(decoration.borderRadius, BorderRadius.circular(7));
+          expect(
+            decoration.borderRadius,
+            BorderRadius.circular(AppRadii.control),
+          );
           expect(decoration.border, isNull);
         });
 
