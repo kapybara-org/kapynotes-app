@@ -107,8 +107,8 @@ void main() {
         onListen: (_, sink) {
           sink
             ..success({'type': 'segment', 'index': 2, 'atMs': 61500})
-            ..success({'type': 'callSoundLost', 'reason': 'refused'})
-            ..success({'type': 'callSoundLost', 'reason': 'failed'})
+            ..success({'type': 'callSoundLost'})
+            ..success({'type': 'callSilent', 'silent': true})
             ..success({'type': 'diskFull'})
             ..success({'type': 'failed', 'code': 'writeFailed'})
             ..success({'type': 'unknown'})
@@ -121,8 +121,8 @@ void main() {
     final segment = got[0] as SegmentStarted;
     expect(segment.index, 2);
     expect(segment.at, const Duration(milliseconds: 61500));
-    expect((got[1] as CallSoundLost).reason, RoomOnlyReason.callSoundRefused);
-    expect((got[2] as CallSoundLost).reason, RoomOnlyReason.callSoundFailed);
+    expect((got[1] as CallSoundLost).reason, RoomOnlyReason.callSoundFailed);
+    expect((got[2] as CallSilence).silent, isTrue);
     expect(got[3], isA<DiskFull>());
     expect((got[4] as RecordingFailed).code, 'writeFailed');
   });

@@ -48,8 +48,10 @@ enum MeetingAudio {
       switch event {
       case .segment(let index, let at):
         message = ["type": "segment", "index": index, "atMs": Int((at * 1000).rounded())]
-      case .callSoundLost(let refused):
-        message = ["type": "callSoundLost", "reason": refused ? "refused" : "failed"]
+      case .callSoundLost:
+        message = ["type": "callSoundLost"]
+      case .callSilent(let silent):
+        message = ["type": "callSilent", "silent": silent]
       case .diskFull:
         message = ["type": "diskFull"]
       case .failed(let code):

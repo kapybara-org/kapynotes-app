@@ -65,18 +65,18 @@ PLIST
   codesign --force --options runtime --entitlements "$build/$1.entitlements" -s - "$dir"
 }
 
-grant() { # $1 service, $2 variant
+grant() { # $1 service, $2 variant, [$3 auth_value: 2 allowed, 0 denied]
   local id="com.kapybara.kapynotes.kapy292check.$2" req hex now
   req="$(mktemp)"
   codesign -d -r- "$build/Check-$2.app" 2>/dev/null | sed -n 's/^.*designated => //p' | csreq -r- -b "$req"
   hex="$(xxd -p "$req" | tr -d '\n')"
   now="$(date +%s)"
   sudo sqlite3 "$HOME/Library/Application Support/com.apple.TCC/TCC.db" \
-    "INSERT OR REPLACE INTO access (service, client, client_type, auth_value, auth_reason, auth_version, csreq, indirect_object_identifier_type, indirect_object_identifier, flags, last_modified) VALUES ('$1', '$id', 0, 2, 3, 1, X'$hex', 0, 'UNUSED', 0, $now);"
+    "INSERT OR REPLACE INTO access (service, client, client_type, auth_value, auth_reason, auth_version, csreq, indirect_object_identifier_type, indirect_object_identifier, flags, last_modified) VALUES ('$1', '$id', 0, ${3:-2}, 3, 1, X'$hex', 0, 'UNUSED', 0, $now);"
   launchctl kickstart -k "gui/$(id -u)/com.apple.tccd" 2>/dev/null
   sudo killall tccd 2>/dev/null
   sleep 2
-  echo "granted $1 to $id"
+  echo "set $1 to ${3:-2} for $id"
 }
 
 run() { # $1 variant, $2 mode, [$3 folder]
@@ -123,7 +123,11 @@ asked="$(within 60 log show --start "$since" --style compact --predicate 'proces
 [ "$asked" = 0 ] && result "PASS watching calls asked for no System Audio Recording" || result "FAIL watching calls asked for System Audio Recording ($asked lines)"
 
 run sandboxed refused
+grant kTCCServiceAudioCapture sandboxed 0
+run sandboxed denied
 grant kTCCServiceAudioCapture sandboxed
+grant kTCCServiceAudioCapture plain
+run sandboxed idle
 run sandboxed record
 run sandboxed only
 run sandboxed kill; pkill -f "Check-sandboxed.app/Contents/MacOS/tone"; run sandboxed verify-kill

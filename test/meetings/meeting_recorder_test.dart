@@ -150,12 +150,14 @@ void main() {
       expect(text(tracks.room!), contains('ROOM'));
       expect(text(tracks.room!), isNot(contains('CALL')));
       expect(await length(tracks.room!), await length(tracks.call!));
-      expect(tracks.pieces, [
+      final pieces = [
         MeetingPiece(
           Duration.zero,
           frameTime(framesIn(const Duration(seconds: 4))),
         ),
-      ]);
+      ];
+      expect(tracks.roomPieces, pieces);
+      expect(tracks.callPieces, pieces);
       // Only the finished files and the manifest are left.
       expect(
         tracks.folder.listSync().map((e) => e.uri.pathSegments.last).toSet(),
@@ -181,7 +183,7 @@ void main() {
       final tracks = (recorder.value as Ended).tracks!;
       final two = frameTime(framesIn(const Duration(seconds: 2)));
       final three = frameTime(framesIn(const Duration(seconds: 3)));
-      expect(tracks.pieces, [
+      expect(tracks.roomPieces, [
         MeetingPiece(Duration.zero, two),
         MeetingPiece(const Duration(seconds: 7), three),
       ]);
@@ -299,25 +301,126 @@ void main() {
       expect(text(tracks.room!), contains('ROOM'));
     });
 
-    test('refusing the call\'s sound carries on with the room', () async {
+    test('losing the call\'s sound carries on with the room', () async {
       await recorder.record();
-      audio.refuseCallSound();
+      audio.loseCallSound();
       await settle();
       final state = recorder.value as Recording;
       expect(state.hearing, MeetingHearing.roomOnly);
-      expect(state.roomOnly, RoomOnlyReason.callSoundRefused);
+      expect(state.roomOnly, RoomOnlyReason.callSoundFailed);
 
       audio.play(const Duration(seconds: 2));
       await recorder.pause();
       expect(
         (recorder.value as OffTheRecord).roomOnly,
-        RoomOnlyReason.callSoundRefused,
+        RoomOnlyReason.callSoundFailed,
       );
       await recorder.resume();
+      expect(
+        (recorder.value as Recording).roomOnly,
+        RoomOnlyReason.callSoundFailed,
+      );
       await recorder.stop();
       final tracks = (recorder.value as Ended).tracks!;
       expect(tracks.call, isNull);
       expect(tracks.room, isNotNull);
+    });
+
+    test('the call\'s sound lost while the recorder starts still says only '
+        'the room is heard', () async {
+      recorder.dispose();
+      audio = _LosesCallAtStart();
+      recorder = make();
+      await recorder.init();
+
+      await recorder.record();
+      await settle();
+      final state = recorder.value as Recording;
+      expect(state.hearing, MeetingHearing.roomOnly);
+      expect(state.roomOnly, RoomOnlyReason.callSoundFailed);
+    });
+  });
+
+  group('a call track hearing only silence', () {
+    test('is said while it lasts, and recording carries on', () async {
+      await recorder.record();
+      audio.callSilence(true);
+      await settle();
+      var state = recorder.value as Recording;
+      expect(state.callSilent, isTrue);
+      expect(state.hearing, MeetingHearing.callAndRoom);
+
+      await recorder.pause();
+      expect((recorder.value as OffTheRecord).callSilent, isTrue);
+      await recorder.resume();
+
+      audio.callSilence(false);
+      await settle();
+      state = recorder.value as Recording;
+      expect(state.callSilent, isFalse);
+    });
+
+    test('said before the recorder answered still counts', () async {
+      recorder.dispose();
+      audio = _SilentAtStart();
+      recorder = make();
+      await recorder.init();
+      await recorder.record();
+      expect((recorder.value as Recording).callSilent, isTrue);
+    });
+
+    test('is not said once the call\'s sound is lost', () async {
+      await recorder.record();
+      audio.callSilence(true);
+      await settle();
+      audio.loseCallSound();
+      await settle();
+      expect((recorder.value as Recording).callSilent, isFalse);
+      audio.callSilence(true);
+      await settle();
+      expect((recorder.value as Recording).callSilent, isFalse);
+    });
+  });
+
+  group('a call moving to a new process', () {
+    const helper = CallApp(
+      pid: 778,
+      bundleId: 'com.google.Chrome',
+      name: 'Google Chrome',
+    );
+
+    test('is the same call: its recording goes on', () async {
+      audio.startCall(_chrome);
+      await settle();
+      await recorder.record();
+      audio
+        ..startCall(helper)
+        ..endCall(_chrome);
+      await settle(_grace * 2);
+      final state = recorder.value as Recording;
+      expect(state.call, helper);
+
+      audio.endCall(helper);
+      expect((await whenEnded()).reason, EndReason.callEnded);
+    });
+
+    test('the same call, when asked about, is asked about once', () async {
+      audio.startCall(_chrome);
+      await settle();
+      audio
+        ..endCall(_chrome)
+        ..startCall(helper);
+      await settle(_grace * 2);
+      expect((recorder.value as Asked).call, helper);
+    });
+
+    test('the same call, once declined, is not asked about again', () async {
+      audio.startCall(_chrome);
+      await settle();
+      recorder.decline();
+      audio.startCall(helper);
+      await settle();
+      expect(recorder.value, isA<NotRecording>());
     });
   });
 
@@ -389,7 +492,8 @@ void main() {
       final recovered = await recorder.recover();
       final tracks = recovered.single;
       final two = frameTime(framesIn(const Duration(seconds: 2)));
-      expect(tracks.pieces.map((p) => p.length), [two, two]);
+      expect(tracks.roomPieces.map((p) => p.length), [two, two]);
+      expect(tracks.callPieces.map((p) => p.length), [two, two]);
       expect(_near(await length(tracks.room!), two * 2), isTrue);
       expect(_near(await length(tracks.call!), two * 2), isTrue);
       expect(await recorder.recover(), isEmpty, reason: 'finished once');
@@ -406,7 +510,7 @@ void main() {
         audio.play(const Duration(seconds: 2));
         await settle();
         await recorder.stop();
-        final pieces = (recorder.value as Ended).tracks!.pieces;
+        final pieces = (recorder.value as Ended).tracks!.roomPieces;
         expect(pieces.map((p) => p.at), [
           Duration.zero,
           const Duration(minutes: 10, seconds: 2),
@@ -442,3 +546,23 @@ Map<String, int> _sizes(Directory root) => {
   for (final f in root.listSync(recursive: true).whereType<File>())
     f.path: f.lengthSync(),
 };
+
+/// A recorder that says the call's sound is lost before `start` answers,
+/// as MeetingRecorder.swift can when the tap can't be made.
+class _LosesCallAtStart extends FakeMeetingAudio {
+  @override
+  Future<void> start(String folder) async {
+    await super.start(folder);
+    loseCallSound();
+    await Future<void>.delayed(Duration.zero);
+  }
+}
+
+class _SilentAtStart extends FakeMeetingAudio {
+  @override
+  Future<void> start(String folder) async {
+    await super.start(folder);
+    callSilence(true);
+    await Future<void>.delayed(Duration.zero);
+  }
+}

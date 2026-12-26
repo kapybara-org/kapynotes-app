@@ -17,10 +17,11 @@ enum RoomOnlyReason {
   /// The system is too old to hear other apps.
   olderSystem,
 
-  /// The person said no to the system's question, or said it before.
+  /// The person said no to the system's question, where the system says
+  /// so. A Mac never does: see [CallSilence].
   callSoundRefused,
 
-  /// The call's sound stopped and could not be got back.
+  /// The call's sound could not be got.
   callSoundFailed,
 }
 
@@ -84,6 +85,15 @@ class SegmentStarted extends MeetingAudioEvent {
 class CallSoundLost extends MeetingAudioEvent {
   const CallSoundLost(this.reason);
   final RoomOnlyReason reason;
+}
+
+/// Other apps are playing, yet the call's track has heard only silence:
+/// most likely the person hasn't allowed the call's sound, or the system is
+/// still asking. The track keeps recording; [silent] goes false once it
+/// hears something.
+class CallSilence extends MeetingAudioEvent {
+  const CallSilence(this.silent);
+  final bool silent;
 }
 
 /// The disk is all but full. The recording has stopped and every piece
@@ -152,8 +162,8 @@ abstract class MeetingAudio {
 
   /// Starts recording into [folder], asking for the microphone and the
   /// call's sound if the person hasn't answered yet. Answers once the room
-  /// is being recorded; whether the call is follows as [events], and its
-  /// refusal as [CallSoundLost]. Throws [MeetingAudioException].
+  /// is being recorded; trouble with the call's sound follows as [events],
+  /// possibly before this answers. Throws [MeetingAudioException].
   Future<void> start(String folder);
 
   /// Off the record: both tracks stop capturing at once, and nothing at all

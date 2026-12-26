@@ -93,11 +93,8 @@ class MacMeetingAudio implements MeetingAudio {
         event['index'] as int,
         Duration(milliseconds: event['atMs'] as int),
       ),
-      'callSoundLost' => CallSoundLost(
-        event['reason'] == 'refused'
-            ? RoomOnlyReason.callSoundRefused
-            : RoomOnlyReason.callSoundFailed,
-      ),
+      'callSoundLost' => const CallSoundLost(RoomOnlyReason.callSoundFailed),
+      'callSilent' => CallSilence(event['silent'] == true),
       'diskFull' => const DiskFull(),
       'failed' => RecordingFailed(event['code'] as String? ?? ''),
       _ => null,

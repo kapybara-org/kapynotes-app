@@ -63,10 +63,11 @@ void main() {
       final ms = mp4DurationMs(tracks.room!.readAsBytesSync())!;
       final expected = whole.frames * 1024 * 1000 ~/ 16000;
       expect((ms - expected).abs(), lessThanOrEqualTo(1));
-      expect(tracks.pieces, hasLength(2));
-      expect(tracks.pieces[1].at, const Duration(seconds: 30));
+      expect(tracks.roomPieces, hasLength(2));
+      expect(tracks.roomPieces[1].at, const Duration(seconds: 30));
       expect(
-        (tracks.pieces[0].length + tracks.pieces[1].length).inMilliseconds,
+        (tracks.roomPieces[0].length + tracks.roomPieces[1].length)
+            .inMilliseconds,
         closeTo(expected, 1),
       );
     },
@@ -85,10 +86,69 @@ void main() {
       put(folder, MeetingTrack.room, 2, [...frame]);
       final tracks = (await folder.finish())!;
       final frameLength = Duration(microseconds: 1024 * 1000000 ~/ 16000);
-      expect(tracks.pieces.map((p) => p.length), [
+      expect(tracks.roomPieces.map((p) => p.length), [
         frameLength * 2,
         frameLength,
       ]);
+    },
+  );
+
+  test('tracks filled unevenly each keep their own pieces: one the room gave '
+      'no frame to, and a call piece shorter than its room piece', () async {
+    final folder = await MeetingFolder.create(root, DateTime.utc(2026));
+    final room = adtsFrame('ROOM');
+    final call = adtsFrame('CALL');
+    put(folder, MeetingTrack.room, 1, [for (var i = 0; i < 20; i++) ...room]);
+    put(folder, MeetingTrack.room, 2, const []);
+    put(folder, MeetingTrack.room, 3, [for (var i = 0; i < 20; i++) ...room]);
+    put(folder, MeetingTrack.call, 1, [for (var j = 0; j < 10; j++) ...call]);
+    for (final i in [2, 3]) {
+      put(folder, MeetingTrack.call, i, [for (var j = 0; j < 20; j++) ...call]);
+    }
+    await folder.notePiece(1, Duration.zero);
+    await folder.notePiece(2, const Duration(seconds: 10));
+    await folder.notePiece(3, const Duration(seconds: 20));
+
+    final tracks = (await folder.finish())!;
+    for (final (file, pieces) in [
+      (tracks.call!, tracks.callPieces),
+      (tracks.room!, tracks.roomPieces),
+    ]) {
+      final sum = pieces.fold(Duration.zero, (sum, p) => sum + p.length);
+      expect(
+        mp4DurationMs(file.readAsBytesSync()),
+        closeTo(sum.inMilliseconds, 1),
+        reason: '${file.uri.pathSegments.last} is its pieces back to back',
+      );
+    }
+    expect(tracks.roomPieces.map((p) => p.at), [
+      Duration.zero,
+      const Duration(seconds: 20),
+    ]);
+    expect(tracks.callPieces.map((p) => p.at), [
+      Duration.zero,
+      const Duration(seconds: 10),
+      const Duration(seconds: 20),
+    ]);
+  });
+
+  test(
+    'a piece with no start noted follows the longer track\'s last',
+    () async {
+      final folder = await MeetingFolder.create(root, DateTime.utc(2026));
+      final frame = Duration(microseconds: 1024 * 1000000 ~/ 16000);
+      put(folder, MeetingTrack.room, 1, [
+        for (var i = 0; i < 2; i++) ...adtsFrame('ROOM'),
+      ]);
+      put(folder, MeetingTrack.call, 1, [
+        for (var i = 0; i < 5; i++) ...adtsFrame('CALL'),
+      ]);
+      put(folder, MeetingTrack.room, 2, adtsFrame('ROOM'));
+      put(folder, MeetingTrack.call, 2, adtsFrame('CALL'));
+      await folder.notePiece(1, Duration.zero);
+      final tracks = (await folder.finish())!;
+      expect(tracks.roomPieces.last.at, frame * 5);
+      expect(tracks.callPieces.last.at, frame * 5);
     },
   );
 
@@ -105,7 +165,7 @@ void main() {
       await folder.notePiece(2, const Duration(seconds: 5));
       final tracks = (await folder.finish())!;
       final frame = Duration(microseconds: 1024 * 1000000 ~/ 16000);
-      expect(tracks.pieces, [
+      expect(tracks.roomPieces, [
         MeetingPiece(Duration.zero, frame),
         MeetingPiece(const Duration(seconds: 5), frame * 2),
         MeetingPiece(const Duration(seconds: 5) + frame * 2, frame * 10),
@@ -118,7 +178,7 @@ void main() {
     put(folder, MeetingTrack.room, 1, Uint8List(100));
     put(folder, MeetingTrack.room, 2, adtsFrame('ROOM'));
     final tracks = (await folder.finish())!;
-    expect(tracks.pieces, hasLength(1));
+    expect(tracks.roomPieces, hasLength(1));
   });
 
   test('finishing twice gives the same tracks', () async {
@@ -129,7 +189,8 @@ void main() {
     final again = (await MeetingFolder(folder.dir).finish())!;
     expect(again.room!.path, first.room!.path);
     expect(again.call!.path, first.call!.path);
-    expect(again.pieces, first.pieces);
+    expect(again.roomPieces, first.roomPieces);
+    expect(again.callPieces, first.callPieces);
   });
 
   test('only unfinished meeting folders are found', () async {

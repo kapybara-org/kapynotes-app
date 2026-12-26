@@ -1,4 +1,5 @@
 import AVFoundation
+import Accelerate
 import AppKit
 import CoreAudio
 import Foundation
@@ -7,8 +8,12 @@ import Foundation
 enum MeetingRecorderEvent {
   /// Both tracks began piece [index], [at] seconds after the start.
   case segment(index: Int, at: TimeInterval)
-  /// The call's track stopped for good: refused by the person, or lost.
-  case callSoundLost(refused: Bool)
+  /// The call's sound could not be got at all: from here on only the room.
+  case callSoundLost
+  /// Other apps are playing, yet the call's track has heard nothing but
+  /// silence: most likely System Audio Recording is off or still being
+  /// asked. False once it hears something. The track keeps recording.
+  case callSilent(Bool)
   /// The disk is all but full; the recording has stopped.
   case diskFull
   /// The recording stopped on its own for another reason.
@@ -41,7 +46,14 @@ enum MeetingRecorderError: Error {
 /// this one (macOS 14.2 and later), so Kapy Notes' own sounds, a voice note
 /// playing, never land in it. A sandboxed app may do this once the person
 /// allows System Audio Recording, which macOS asks about the first time a tap
-/// starts, so nothing asks before a recording does.
+/// is made, so nothing asks before a recording does.
+///
+/// macOS says nothing of a refusal: the tap is made and then hears silence,
+/// and while the question is up, making it waits (60 s on a CI runner, with
+/// nobody to answer). A tap also gets no buffers at all while nothing plays.
+/// So neither silence nor a gap means a refusal. What does is other apps
+/// playing while the track has heard nothing: that is reported as
+/// [MeetingRecorderEvent.callSilent], and the track keeps going.
 ///
 /// Each track is written in pieces, `call-001.aac` and `room-001.aac` and
 /// on, as ADTS: every AAC frame carries its own header, so a quit, a crash
@@ -49,11 +61,15 @@ enum MeetingRecorderError: Error {
 /// lib/meetings/meeting_folder.dart joins them. A new piece starts at every
 /// resume, wake and change of sound device. Off the record, asleep and
 /// stopped, both sources are stopped outright: nothing is captured, not
-/// captured and thrown away.
+/// captured and thrown away. Within a piece both tracks follow the clock: a
+/// stretch a source gave nothing for (the call while nothing plays, or while
+/// macOS asks) is written as silence, so the two stay lined up.
 ///
 /// Everything happens on [queue]; the sources' buffers are copied and sent
 /// there, tagged with the piece they belong to, and any from a piece already
-/// closed are dropped.
+/// closed are dropped. The call's tap is made, started and stopped on
+/// [callControl] instead, in order, because making and starting it can wait
+/// on the person.
 final class MeetingRecorder {
   /// Whether this Mac can hear other apps at all.
   static var hearsCalls: Bool {
@@ -66,26 +82,35 @@ final class MeetingRecorder {
   /// take: an hour of both tracks is about 30 MB.
   static let reserveBytes: Int64 = 200 * 1024 * 1024
 
-  /// How long the call's track may go without a buffer. A tap delivers
-  /// silence while nothing plays, so a gap this long means it stopped, or,
-  /// at the start, that the person refused it.
-  static let callSilenceLimit: TimeInterval = 3
+  /// Seconds of other apps playing while the call's track hears nothing
+  /// before that is reported.
+  static let callSilenceLimit = 10
+
+  /// A track this far behind the clock is caught up with silence.
+  static let lagLimit: Int64 = 1600
 
   private let queue = DispatchQueue(label: "com.kapybara.kapynotes.meeting", qos: .userInitiated)
+  private let callControl = DispatchQueue(label: "com.kapybara.kapynotes.meeting.tap", qos: .userInitiated)
   private let onEvent: (MeetingRecorderEvent) -> Void
-  private let alsoExcluded: [pid_t]
+  private let excluded: [pid_t]
 
   /// [alsoExcluded] keeps more processes out of the call's track than Kapy
   /// Notes itself. Only the Swift check on CI uses it.
   init(alsoExcluded: [pid_t] = [], onEvent: @escaping (MeetingRecorderEvent) -> Void) {
-    self.alsoExcluded = alsoExcluded
+    excluded = [getpid()] + alsoExcluded
     self.onEvent = onEvent
   }
 
   private enum Track { case call, room }
 
+  /// The call's tap, touched only on [callControl].
+  private final class CallHandle {
+    var source: AnyObject?
+  }
+
   private var folder: URL?
   private var startedAt = Date()
+  private var pieceStartedAt = Date()
   private var index = 0
   /// Changes whenever a piece opens or closes.
   private var generation = 0
@@ -93,18 +118,17 @@ final class MeetingRecorder {
   private var asleep = false
   private var room: RoomSound?
   private var roomWriter: TrackWriter?
-  private var callSource: AnyObject?
+  private var callHandle: CallHandle?
   private var callWriter: TrackWriter?
-  /// False once the call's sound was refused or lost, or on an older Mac.
+  /// False once the call's sound was lost, or on an older Mac.
   private var callWanted = false
-  private var callEverHeard = false
-  private var callRetried = false
-  /// When the call's track last had a buffer, or its source last started.
-  /// Nil while macOS may be asking the person.
-  private var callLastHeard: Date?
+  /// The call's track has had a sample that isn't zero.
+  private var callHeardSound = false
+  private var callSilentFor = 0
+  private var callSilentReported = false
   private var health: DispatchSourceTimer?
   private var observers: [(NotificationCenter, NSObjectProtocol)] = []
-  private var outputListener: AudioObjectPropertyListenerBlock?
+  private var systemListeners: [(AudioObjectPropertySelector, AudioObjectPropertyListenerBlock)] = []
   private var pendingRoll: DispatchWorkItem?
 
   // MARK: - What the channel calls
@@ -123,8 +147,9 @@ final class MeetingRecorder {
           self.paused = false
           self.asleep = false
           self.callWanted = Self.hearsCalls
-          self.callEverHeard = false
-          self.callRetried = false
+          self.callHeardSound = false
+          self.callSilentFor = 0
+          self.callSilentReported = false
           do {
             try self.openPiece()
           } catch {
@@ -174,6 +199,7 @@ final class MeetingRecorder {
     index += 1
     generation += 1
     let piece = generation
+    pieceStartedAt = Date()
     roomWriter = try TrackWriter(url: folder.appendingPathComponent(Self.name(.room, index)))
     let room = RoomSound()
     room.onBuffer = { [weak self] buffer in
@@ -188,8 +214,9 @@ final class MeetingRecorder {
     onEvent(.segment(index: index, at: Date().timeIntervalSince(startedAt)))
   }
 
-  /// Stops both sources and closes both pieces. Buffers already on their way
-  /// belong to a closed piece and are dropped.
+  /// Stops both sources and closes both pieces, the shorter track filled out
+  /// with silence to the longer. Buffers already on their way belong to a
+  /// closed piece and are dropped.
   private func closePiece() {
     generation += 1
     pendingRoll?.cancel()
@@ -197,6 +224,11 @@ final class MeetingRecorder {
     room?.stop()
     room = nil
     stopCall()
+    if let roomWriter, let callWriter {
+      let length = max(roomWriter.framesWritten, callWriter.framesWritten)
+      try? roomWriter.writeSilence(frames: length - roomWriter.framesWritten)
+      try? callWriter.writeSilence(frames: length - callWriter.framesWritten)
+    }
     roomWriter?.close()
     roomWriter = nil
     callWriter?.close()
@@ -227,14 +259,24 @@ final class MeetingRecorder {
   }
 
   private func write(_ buffer: AVAudioPCMBuffer, to track: Track, piece: Int) {
-    guard piece == generation, folder != nil, !paused, !asleep else { return }
-    if track == .call {
-      callLastHeard = Date()
-      callEverHeard = true
-      callRetried = false
+    guard piece == generation, folder != nil, !paused, !asleep,
+      let writer = track == .call ? callWriter : roomWriter
+    else { return }
+    if track == .call, !callHeardSound, buffer.hasSound {
+      callHeardSound = true
+      callSilentFor = 0
+      if callSilentReported {
+        callSilentReported = false
+        onEvent(.callSilent(false))
+      }
     }
     do {
-      try (track == .call ? callWriter : roomWriter)?.write(buffer)
+      let incoming = Int64((Double(buffer.frameLength) * TrackWriter.sampleRate / buffer.format.sampleRate).rounded())
+      let due = Int64(Date().timeIntervalSince(pieceStartedAt) * TrackWriter.sampleRate) - incoming
+      if due - writer.framesWritten > Self.lagLimit {
+        try writer.writeSilence(frames: due - writer.framesWritten)
+      }
+      try writer.write(buffer)
     } catch {
       guard let folder else { return }
       end(with: Self.freeBytes(at: folder) < Self.reserveBytes ? .diskFull : .failed("writeFailed"))
@@ -248,59 +290,73 @@ final class MeetingRecorder {
     guard let folder else { return }
     do {
       callWriter = try TrackWriter(url: folder.appendingPathComponent(Self.name(.call, index)))
-      let source = try CallSound(excluding: [getpid()] + alsoExcluded)
-      source.onBuffer = { [weak self] buffer in
-        self?.queue.async { self?.write(buffer, to: .call, piece: piece) }
-      }
-      callSource = source
-      callLastHeard = nil
-      // The first start waits while macOS asks the person, so it can't hold
-      // this queue.
-      DispatchQueue.global(qos: .userInitiated).async {
-        let started = source.start()
-        self.queue.async {
-          guard piece == self.generation else { return }
-          if started {
-            self.callLastHeard = Date()
-          } else {
-            self.loseCall(refused: false)
-          }
+    } catch {
+      return loseCall()
+    }
+    let handle = CallHandle()
+    callHandle = handle
+    let excluded = self.excluded
+    callControl.async { [weak self] in
+      do {
+        // Waits while macOS asks the person, the first time.
+        let source = try CallSound(excluding: excluded)
+        source.onBuffer = { buffer in
+          self?.queue.async { self?.write(buffer, to: .call, piece: piece) }
+        }
+        handle.source = source
+        guard source.start() else { throw MeetingRecorderError.failed("tapStart") }
+      } catch {
+        (handle.source as? CallSound)?.stop()
+        handle.source = nil
+        self?.queue.async {
+          guard let self, piece == self.generation else { return }
+          self.loseCall()
         }
       }
-    } catch {
-      loseCall(refused: false)
     }
   }
 
+  /// Stops the tap after anything already asked of it, without waiting.
   private func stopCall() {
-    if #available(macOS 14.2, *) { (callSource as? CallSound)?.stop() }
-    callSource = nil
-    callLastHeard = nil
+    guard let handle = callHandle else { return }
+    callHandle = nil
+    callControl.async {
+      if #available(macOS 14.2, *) { (handle.source as? CallSound)?.stop() }
+      handle.source = nil
+    }
   }
 
-  private func loseCall(refused: Bool) {
+  private func loseCall() {
     stopCall()
     callWriter?.close()
     callWriter?.removeIfEmpty()
     callWriter = nil
     guard callWanted else { return }
     callWanted = false
-    onEvent(.callSoundLost(refused: refused))
+    onEvent(.callSoundLost)
   }
 
-  /// A call track gone quiet: never heard at all is a refusal; heard and then
-  /// lost is tried once more in a new piece, then given up.
   private func checkCall() {
-    guard callWanted, callSource != nil, !paused, !asleep, let last = callLastHeard,
-      Date().timeIntervalSince(last) > Self.callSilenceLimit
-    else { return }
-    if !callEverHeard {
-      loseCall(refused: true)
-    } else if !callRetried {
-      callRetried = true
-      reopen()
-    } else {
-      loseCall(refused: false)
+    guard callWanted, callWriter != nil, !paused, !asleep, !callHeardSound, !callSilentReported else { return }
+    guard #available(macOS 14.2, *), othersPlaying() else {
+      callSilentFor = 0
+      return
+    }
+    callSilentFor += 1
+    if callSilentFor >= Self.callSilenceLimit {
+      callSilentReported = true
+      onEvent(.callSilent(true))
+    }
+  }
+
+  /// Whether any process this recording doesn't leave out is playing sound.
+  @available(macOS 14.2, *)
+  private func othersPlaying() -> Bool {
+    CoreAudioQuery.objects(CoreAudioQuery.system, kAudioHardwarePropertyProcessObjectList).contains {
+      guard CoreAudioQuery.uint32($0, kAudioProcessPropertyIsRunningOutput) == 1,
+        let pid = CoreAudioQuery.pid($0)
+      else { return false }
+      return !excluded.contains(pid)
     }
   }
 
@@ -337,16 +393,18 @@ final class MeetingRecorder {
         }
       ),
     ]
-    var address = AudioObjectPropertyAddress(
-      mSelector: kAudioHardwarePropertyDefaultOutputDevice,
-      mScope: kAudioObjectPropertyScopeGlobal,
-      mElement: kAudioObjectPropertyElementMain)
-    let listener: AudioObjectPropertyListenerBlock = { [weak self] _, _ in
-      guard let self else { return }
-      self.soundDevicesChanged(piece: self.generation)
-    }
-    if AudioObjectAddPropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &address, queue, listener) == noErr {
-      outputListener = listener
+    // Headphones in or out, and a new default microphone.
+    for selector in [kAudioHardwarePropertyDefaultOutputDevice, kAudioHardwarePropertyDefaultInputDevice] {
+      var address = AudioObjectPropertyAddress(
+        mSelector: selector, mScope: kAudioObjectPropertyScopeGlobal,
+        mElement: kAudioObjectPropertyElementMain)
+      let listener: AudioObjectPropertyListenerBlock = { [weak self] _, _ in
+        guard let self else { return }
+        self.soundDevicesChanged(piece: self.generation)
+      }
+      if AudioObjectAddPropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &address, queue, listener) == noErr {
+        systemListeners.append((selector, listener))
+      }
     }
     let timer = DispatchSource.makeTimerSource(queue: queue)
     timer.schedule(deadline: .now() + 1, repeating: 1)
@@ -358,14 +416,13 @@ final class MeetingRecorder {
   private func unwatch() {
     for (center, observer) in observers { center.removeObserver(observer) }
     observers = []
-    if let listener = outputListener {
+    for (selector, listener) in systemListeners {
       var address = AudioObjectPropertyAddress(
-        mSelector: kAudioHardwarePropertyDefaultOutputDevice,
-        mScope: kAudioObjectPropertyScopeGlobal,
+        mSelector: selector, mScope: kAudioObjectPropertyScopeGlobal,
         mElement: kAudioObjectPropertyElementMain)
       AudioObjectRemovePropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &address, queue, listener)
     }
-    outputListener = nil
+    systemListeners = []
     health?.cancel()
     health = nil
   }
@@ -376,9 +433,9 @@ final class MeetingRecorder {
     checkCall()
   }
 
-  /// Headphones in or out, a headset taking over: the room's engine has
-  /// stopped, and the call's sound may have changed format. A new piece
-  /// rebuilds both, once the system has settled.
+  /// Headphones in or out, a headset dropping to its call mode: the room's
+  /// engine may have stopped, and the call's sound may have changed format.
+  /// A new piece rebuilds both, once the system has settled.
   private func soundDevicesChanged(piece: Int) {
     guard piece == generation, folder != nil, !paused, !asleep else { return }
     pendingRoll?.cancel()
@@ -404,9 +461,11 @@ final class MeetingRecorder {
 
   // MARK: - Helpers
 
+  /// From the file system each time: a URL's resource values are cached.
   static func freeBytes(at url: URL) -> Int64 {
-    let values = try? url.resourceValues(forKeys: [.volumeAvailableCapacityKey])
-    return Int64(values?.volumeAvailableCapacity ?? Int.max)
+    var stats = statfs()
+    guard statfs(url.path, &stats) == 0 else { return Int64.max }
+    return Int64(stats.f_bavail) * Int64(stats.f_bsize)
   }
 
   /// Asks for the microphone only if the person hasn't answered yet.
@@ -429,6 +488,8 @@ final class TrackWriter {
   static let bitRate: UInt32 = 32000
 
   let url: URL
+  /// 16 kHz frames handed to the encoder so far.
+  private(set) var framesWritten: Int64 = 0
   private var file: ExtAudioFileRef?
   private let clientFormat = AVAudioFormat(
     commonFormat: .pcmFormatFloat32, sampleRate: TrackWriter.sampleRate, channels: 1, interleaved: false)!
@@ -464,15 +525,17 @@ final class TrackWriter {
       if AudioConverterSetProperty(
         encoder, kAudioConverterEncodeBitRate, UInt32(MemoryLayout<UInt32>.size), &bitRate) == noErr
       {
-        var config: CFArray?
+        // A null configuration makes the file pick up the converter's new
+        // settings.
+        var config: UnsafeRawPointer?
         ExtAudioFileSetProperty(
-          ref, kExtAudioFileProperty_ConverterConfig, UInt32(MemoryLayout<CFArray?>.size), &config)
+          ref, kExtAudioFileProperty_ConverterConfig, UInt32(MemoryLayout<UnsafeRawPointer?>.size), &config)
       }
     }
   }
 
   func write(_ buffer: AVAudioPCMBuffer) throws {
-    guard let file, buffer.frameLength > 0 else { return }
+    guard file != nil, buffer.frameLength > 0 else { return }
     if converter?.inputFormat != buffer.format {
       converter = AVAudioConverter(from: buffer.format, to: clientFormat)
       converter?.downmix = true
@@ -493,10 +556,28 @@ final class TrackWriter {
       return buffer
     }
     if status == .error { throw MeetingRecorderError.failed("convert") }
-    guard out.frameLength > 0 else { return }
+    try put(out)
+  }
+
+  /// [frames] of silence, for a stretch a source gave nothing for.
+  func writeSilence(frames: Int64) throws {
+    var left = frames
+    while left > 0 {
+      let count = AVAudioFrameCount(min(left, 16000))
+      guard let out = AVAudioPCMBuffer(pcmFormat: clientFormat, frameCapacity: count) else { return }
+      out.frameLength = count
+      memset(out.floatChannelData![0], 0, Int(count) * MemoryLayout<Float>.size)
+      try put(out)
+      left -= Int64(count)
+    }
+  }
+
+  private func put(_ out: AVAudioPCMBuffer) throws {
+    guard let file, out.frameLength > 0 else { return }
     guard ExtAudioFileWrite(file, out.frameLength, out.audioBufferList) == noErr else {
       throw MeetingRecorderError.failed("writeFailed")
     }
+    framesWritten += Int64(out.frameLength)
   }
 
   /// Writes out what the encoder still holds and closes the file.
@@ -505,7 +586,7 @@ final class TrackWriter {
     file = nil
   }
 
-  /// A piece that never got a frame, as when the call's sound was refused.
+  /// A piece that never got a frame.
   func removeIfEmpty() {
     let size = (try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? Int) ?? 0
     if size < 7 { try? FileManager.default.removeItem(at: url) }
@@ -515,11 +596,20 @@ final class TrackWriter {
 /// The room: the default microphone, through AVAudioEngine.
 final class RoomSound {
   var onBuffer: ((AVAudioPCMBuffer) -> Void)?
-  /// The engine stopped because the sound devices changed.
+  /// The engine stopped, or the microphone's rate changed, because the sound
+  /// devices changed.
   var onChange: (() -> Void)?
 
   private let engine = AVAudioEngine()
   private var observer: NSObjectProtocol?
+  private var device = AudioObjectID(kAudioObjectUnknown)
+  private var rateListener: AudioObjectPropertyListenerBlock?
+
+  private static var rateAddress: AudioObjectPropertyAddress {
+    AudioObjectPropertyAddress(
+      mSelector: kAudioDevicePropertyNominalSampleRate, mScope: kAudioObjectPropertyScopeGlobal,
+      mElement: kAudioObjectPropertyElementMain)
+  }
 
   func start() throws {
     let input = engine.inputNode
@@ -531,6 +621,17 @@ final class RoomSound {
     observer = NotificationCenter.default.addObserver(
       forName: .AVAudioEngineConfigurationChange, object: engine, queue: nil
     ) { [weak self] _ in self?.onChange?() }
+    // A headset dropping to its call mode changes the microphone's rate
+    // without the engine always saying so.
+    var address = AudioObjectPropertyAddress(
+      mSelector: kAudioHardwarePropertyDefaultInputDevice, mScope: kAudioObjectPropertyScopeGlobal,
+      mElement: kAudioObjectPropertyElementMain)
+    var size = UInt32(MemoryLayout<AudioObjectID>.size)
+    if AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &size, &device) == noErr {
+      var rate = Self.rateAddress
+      let listener: AudioObjectPropertyListenerBlock = { [weak self] _, _ in self?.onChange?() }
+      if AudioObjectAddPropertyListenerBlock(device, &rate, nil, listener) == noErr { rateListener = listener }
+    }
     engine.prepare()
     do {
       try engine.start()
@@ -543,6 +644,11 @@ final class RoomSound {
   func stop() {
     if let observer { NotificationCenter.default.removeObserver(observer) }
     observer = nil
+    if let listener = rateListener {
+      var rate = Self.rateAddress
+      AudioObjectRemovePropertyListenerBlock(device, &rate, nil, listener)
+    }
+    rateListener = nil
     engine.inputNode.removeTap(onBus: 0)
     engine.stop()
   }
@@ -550,7 +656,8 @@ final class RoomSound {
 
 /// The call: every process's sound but the excluded ones, through a private
 /// process tap and a private aggregate device made of nothing but the tap,
-/// so neither shows in Sound settings or any other app.
+/// so neither shows in Sound settings or any other app. Made, started and
+/// stopped on one queue only, the recorder's tap queue.
 @available(macOS 14.2, *)
 final class CallSound {
   var onBuffer: ((AVAudioPCMBuffer) -> Void)?
@@ -608,8 +715,6 @@ final class CallSound {
     }
   }
 
-  /// Waits while macOS asks the person, the first time. Answers whether the
-  /// device started; a refusal starts it too, and then delivers nothing.
   func start() -> Bool {
     guard let proc else { return false }
     return AudioDeviceStart(aggregate, proc) == noErr
@@ -718,6 +823,19 @@ enum CoreAudioQuery {
 }
 
 extension AVAudioPCMBuffer {
+  /// Whether any sample isn't exactly zero. A tap macOS won't let hear
+  /// anything delivers exact zeros; real sound, even quiet, almost never is.
+  var hasSound: Bool {
+    guard let channels = floatChannelData else { return false }
+    let count = vDSP_Length(frameLength) * vDSP_Length(format.isInterleaved ? format.channelCount : 1)
+    for channel in 0..<(format.isInterleaved ? 1 : Int(format.channelCount)) {
+      var peak: Float = 0
+      vDSP_maxmgv(channels[channel], 1, &peak, count)
+      if peak > 0 { return true }
+    }
+    return false
+  }
+
   /// A copy that owns its samples, for a buffer valid only inside a callback.
   func copied() -> AVAudioPCMBuffer? {
     guard let copy = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frameLength) else { return nil }

@@ -32,6 +32,7 @@ sealed class InProgress extends MeetingRecorderState {
     required this.startedAt,
     required this.hearing,
     required this.roomOnly,
+    required this.callSilent,
   });
 
   /// The call it records, which ends it by ending. Null for one the person
@@ -43,6 +44,35 @@ sealed class InProgress extends MeetingRecorderState {
 
   /// Why only the room is heard, when it is.
   final RoomOnlyReason? roomOnly;
+
+  /// Other apps are playing and the call's track hears only silence: see
+  /// [CallSilence]. Still recording both tracks.
+  final bool callSilent;
+
+  /// The same, on the record.
+  Recording get onTheRecord => Recording(
+    call: call,
+    startedAt: startedAt,
+    hearing: hearing,
+    roomOnly: roomOnly,
+    callSilent: callSilent,
+  );
+
+  /// The same, off the record.
+  OffTheRecord get offTheRecord => OffTheRecord(
+    call: call,
+    startedAt: startedAt,
+    hearing: hearing,
+    roomOnly: roomOnly,
+    callSilent: callSilent,
+  );
+
+  InProgress copyWith({
+    CallApp? call,
+    MeetingHearing? hearing,
+    RoomOnlyReason? roomOnly,
+    bool? callSilent,
+  });
 }
 
 /// Recording: both tracks, or the room alone where [hearing] says so.
@@ -52,7 +82,22 @@ class Recording extends InProgress {
     required super.startedAt,
     required super.hearing,
     super.roomOnly,
+    super.callSilent = false,
   });
+
+  @override
+  Recording copyWith({
+    CallApp? call,
+    MeetingHearing? hearing,
+    RoomOnlyReason? roomOnly,
+    bool? callSilent,
+  }) => Recording(
+    call: call ?? this.call,
+    startedAt: startedAt,
+    hearing: hearing ?? this.hearing,
+    roomOnly: roomOnly ?? this.roomOnly,
+    callSilent: callSilent ?? this.callSilent,
+  );
 }
 
 /// Off the record: nothing at all is captured until the person goes back
@@ -63,7 +108,22 @@ class OffTheRecord extends InProgress {
     required super.startedAt,
     required super.hearing,
     super.roomOnly,
+    super.callSilent = false,
   });
+
+  @override
+  OffTheRecord copyWith({
+    CallApp? call,
+    MeetingHearing? hearing,
+    RoomOnlyReason? roomOnly,
+    bool? callSilent,
+  }) => OffTheRecord(
+    call: call ?? this.call,
+    startedAt: startedAt,
+    hearing: hearing ?? this.hearing,
+    roomOnly: roomOnly ?? this.roomOnly,
+    callSilent: callSilent ?? this.callSilent,
+  );
 }
 
 /// Why a recording ended.
@@ -134,6 +194,11 @@ class MeetingRecorder extends ValueNotifier<MeetingRecorderState> {
   /// Calls that let go of the microphone, each until [callEndGrace] passes.
   final _ending = <CallApp, Timer>{};
 
+  /// What the recorder said about the call's sound while [record] was still
+  /// waiting for it to start, applied once it has.
+  RoomOnlyReason? _lostAtStart;
+  bool? _silentAtStart;
+
   /// Everything that changes the recording runs one at a time, in order.
   Future<void> _last = Future.value();
 
@@ -162,6 +227,8 @@ class MeetingRecorder extends ValueNotifier<MeetingRecorderState> {
       write: _write,
     );
     _folder = folder;
+    _lostAtStart = null;
+    _silentAtStart = null;
     _events = _audio.events.listen(_onEvent);
     try {
       await _audio.start(folder.path);
@@ -173,14 +240,16 @@ class MeetingRecorder extends ValueNotifier<MeetingRecorderState> {
       _set(const NotRecording());
       rethrow;
     }
+    final lost = _lostAtStart;
     _set(
       Recording(
         call: recorded,
         startedAt: startedAt,
-        hearing: hearing,
+        hearing: lost != null ? MeetingHearing.roomOnly : hearing,
         roomOnly: hearing == MeetingHearing.roomOnly
             ? RoomOnlyReason.olderSystem
-            : null,
+            : lost,
+        callSilent: _silentAtStart ?? false,
       ),
     );
   });
@@ -198,14 +267,8 @@ class MeetingRecorder extends ValueNotifier<MeetingRecorderState> {
     final state = value;
     if (state is! Recording) return;
     await _audio.pause();
-    _set(
-      OffTheRecord(
-        call: state.call,
-        startedAt: state.startedAt,
-        hearing: state.hearing,
-        roomOnly: state.roomOnly,
-      ),
-    );
+    final now = value;
+    if (now is Recording) _set(now.offTheRecord);
   });
 
   /// Back on the record.
@@ -213,14 +276,8 @@ class MeetingRecorder extends ValueNotifier<MeetingRecorderState> {
     final state = value;
     if (state is! OffTheRecord) return;
     await _audio.resume();
-    _set(
-      Recording(
-        call: state.call,
-        startedAt: state.startedAt,
-        hearing: state.hearing,
-        roomOnly: state.roomOnly,
-      ),
-    );
+    final now = value;
+    if (now is OffTheRecord) _set(now.onTheRecord);
   });
 
   /// Stops and keeps the recording.
@@ -238,7 +295,7 @@ class MeetingRecorder extends ValueNotifier<MeetingRecorderState> {
       try {
         final tracks = await MeetingFolder(folder.dir, write: _write).finish();
         if (tracks != null) finished.add(tracks);
-      } on FileSystemException {
+      } catch (_) {
         continue;
       }
     }
@@ -258,7 +315,8 @@ class MeetingRecorder extends ValueNotifier<MeetingRecorderState> {
     } else {
       try {
         tracks = await folder.finish();
-      } on FileSystemException {
+      } catch (_) {
+        // The pieces stay for [recover]; the recording is over either way.
         tracks = null;
       }
     }
@@ -274,24 +332,25 @@ class MeetingRecorder extends ValueNotifier<MeetingRecorderState> {
         }
       case CallSoundLost(:final reason):
         final state = value;
-        if (state is Recording) {
+        if (state is InProgress) {
           _set(
-            Recording(
-              call: state.call,
-              startedAt: state.startedAt,
+            state.copyWith(
               hearing: MeetingHearing.roomOnly,
               roomOnly: reason,
+              callSilent: false,
             ),
           );
-        } else if (state is OffTheRecord) {
-          _set(
-            OffTheRecord(
-              call: state.call,
-              startedAt: state.startedAt,
-              hearing: MeetingHearing.roomOnly,
-              roomOnly: reason,
-            ),
-          );
+        } else if (_folder != null) {
+          _lostAtStart = reason;
+        }
+      case CallSilence(:final silent):
+        final state = value;
+        if (state is InProgress) {
+          if (state.hearing == MeetingHearing.callAndRoom) {
+            _set(state.copyWith(callSilent: silent));
+          }
+        } else if (_folder != null) {
+          _silentAtStart = silent;
         }
       case DiskFull():
         unawaited(_serial(() => _end(EndReason.diskFull, stopAudio: false)));
@@ -309,8 +368,21 @@ class MeetingRecorder extends ValueNotifier<MeetingRecorderState> {
           back.cancel();
           return;
         }
-        if (_declined.contains(app)) return;
+        if (_declined.any((no) => no == app || _sameApp(no, app))) return;
         final state = value;
+        // A browser can move a call's sound to a new helper process: the
+        // same app under a new pid is the same call.
+        final current = switch (state) {
+          InProgress(:final call) => call,
+          Asked(:final call) => call,
+          _ => null,
+        };
+        if (current != null && current != app && _sameApp(current, app)) {
+          _ending.remove(current)?.cancel();
+          if (state is InProgress) _set(state.copyWith(call: app));
+          if (state is Asked) _set(Asked(app));
+          return;
+        }
         if (state is NotRecording || state is Ended) _set(Asked(app));
       case CallEnded():
         _ending[app]?.cancel();
@@ -320,6 +392,9 @@ class MeetingRecorder extends ValueNotifier<MeetingRecorderState> {
         });
     }
   }
+
+  static bool _sameApp(CallApp a, CallApp b) =>
+      a.bundleId.isNotEmpty && a.bundleId == b.bundleId;
 
   void _callGone(CallApp app) {
     _declined.remove(app);

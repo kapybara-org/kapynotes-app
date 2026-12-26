@@ -33,7 +33,8 @@ class MeetingTracks {
     required this.startedAt,
     required this.call,
     required this.room,
-    required this.pieces,
+    required this.callPieces,
+    required this.roomPieces,
   });
 
   final Directory folder;
@@ -47,8 +48,15 @@ class MeetingTracks {
   /// call track and no microphone frames at all.
   final File? room;
 
-  /// Each track's audio is these pieces back to back.
-  final List<MeetingPiece> pieces;
+  /// [call]'s audio is these pieces back to back.
+  ///
+  /// Each track has its own list: a recorder keeps both tracks of a piece
+  /// the same length, the Mac's by filling a gap with silence, but a track
+  /// can still lack a piece the other has, or end a frame short.
+  final List<MeetingPiece> callPieces;
+
+  /// [room]'s audio is these pieces back to back.
+  final List<MeetingPiece> roomPieces;
 }
 
 /// Writes [bytes] to [file] in full, or throws with the file absent or
@@ -147,14 +155,25 @@ class MeetingFolder {
           in (manifest['pieces'] as Map<String, dynamic>).entries)
         int.parse(key): Duration(milliseconds: value as int),
     };
-    final lengths = (room ?? call)!.lengths;
-    final pieces = <MeetingPiece>[];
+    // Where each piece starts: as noted, or else where the one before ended
+    // on whichever track was longer.
+    final indices = {...?room?.lengths.keys, ...?call?.lengths.keys}.toList()
+      ..sort();
+    final at = <int, Duration>{};
     var end = Duration.zero;
-    for (final MapEntry(key: index, value: length) in lengths.entries) {
-      final at = starts[index] ?? end;
-      pieces.add(MeetingPiece(at, length));
-      end = at + length;
+    for (final index in indices) {
+      final start = at[index] = starts[index] ?? end;
+      final longest = [
+        room?.lengths[index] ?? Duration.zero,
+        call?.lengths[index] ?? Duration.zero,
+      ].reduce((a, b) => a > b ? a : b);
+      end = start + longest;
     }
+    List<List<int>> pieces(_Joined? track) => [
+      for (final MapEntry(key: index, value: length)
+          in track?.lengths.entries ?? const <MapEntry<int, Duration>>[])
+        [at[index]!.inMilliseconds, length.inMicroseconds],
+    ];
 
     final written = <File>[];
     try {
@@ -174,9 +193,10 @@ class MeetingFolder {
     manifest
       ..['finished'] = true
       ..['tracks'] = [for (final f in written) f.uri.pathSegments.last]
-      ..['pieceList'] = [
-        for (final p in pieces) [p.at.inMilliseconds, p.length.inMilliseconds],
-      ];
+      ..['pieceList'] = {
+        MeetingTrack.call.name: pieces(call),
+        MeetingTrack.room.name: pieces(room),
+      };
     await _save(manifest);
     for (final files in paths.values) {
       for (final path in files.values) {
@@ -210,18 +230,21 @@ class MeetingFolder {
     File? file(MeetingTrack track) => names.contains('${track.name}.m4a')
         ? File('${dir.path}/${track.name}.m4a')
         : null;
+    final lists = manifest['pieceList'] as Map<String, dynamic>;
+    List<MeetingPiece> pieces(MeetingTrack track) => [
+      for (final p in (lists[track.name] as List).cast<List>())
+        MeetingPiece(
+          Duration(milliseconds: p[0] as int),
+          Duration(microseconds: p[1] as int),
+        ),
+    ];
     return MeetingTracks(
       folder: dir,
       startedAt: startedAt,
       call: file(MeetingTrack.call),
       room: file(MeetingTrack.room),
-      pieces: [
-        for (final p in (manifest['pieceList'] as List).cast<List>())
-          MeetingPiece(
-            Duration(milliseconds: p[0] as int),
-            Duration(milliseconds: p[1] as int),
-          ),
-      ],
+      callPieces: pieces(MeetingTrack.call),
+      roomPieces: pieces(MeetingTrack.room),
     );
   }
 

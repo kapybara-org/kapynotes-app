@@ -10,6 +10,10 @@ import Foundation
 /// nothing; only recording the call's sound does. A process here is the one
 /// holding the microphone, which for a call in a browser is a helper, so each
 /// is reported as the app it lives in.
+///
+/// The audio server's notices are listened for, and the list is read again
+/// every second too: on GitHub's macOS 15 runner a process taking the
+/// microphone raised none that reached this.
 @available(macOS 14.2, *)
 final class CallWatcher {
   struct MicUser: Equatable {
@@ -31,6 +35,8 @@ final class CallWatcher {
   private var users: [pid_t: MicUser] = [:]
   private var watched: [AudioObjectID: AudioObjectPropertyListenerBlock] = [:]
   private var listListener: AudioObjectPropertyListenerBlock?
+  private var poll: DispatchSourceTimer?
+  private var watching = false
 
   /// [alsoIgnored] leaves out more processes than Kapy Notes itself. Only
   /// the Swift check on CI uses it.
@@ -42,12 +48,18 @@ final class CallWatcher {
   /// Reports every app already using the microphone, then each change.
   func start() {
     queue.async {
-      guard self.listListener == nil else { return }
+      guard !self.watching else { return }
+      self.watching = true
       var address = CoreAudioQuery.property(kAudioHardwarePropertyProcessObjectList)
       let listener: AudioObjectPropertyListenerBlock = { [weak self] _, _ in self?.rescan() }
       if AudioObjectAddPropertyListenerBlock(CoreAudioQuery.system, &address, self.queue, listener) == noErr {
         self.listListener = listener
       }
+      let poll = DispatchSource.makeTimerSource(queue: self.queue)
+      poll.schedule(deadline: .now() + 1, repeating: 1)
+      poll.setEventHandler { [weak self] in self?.rescan() }
+      poll.resume()
+      self.poll = poll
       self.rescan()
     }
   }
@@ -60,6 +72,9 @@ final class CallWatcher {
         AudioObjectRemovePropertyListenerBlock(CoreAudioQuery.system, &address, queue, listener)
       }
       listListener = nil
+      poll?.cancel()
+      poll = nil
+      watching = false
       for (process, listener) in watched { forget(process, listener) }
       watched = [:]
       users = [:]
@@ -67,7 +82,7 @@ final class CallWatcher {
   }
 
   private func rescan() {
-    guard listListener != nil else { return }
+    guard watching else { return }
     let processes = CoreAudioQuery.objects(CoreAudioQuery.system, kAudioHardwarePropertyProcessObjectList)
     let present = Set(processes)
     for (process, listener) in watched where !present.contains(process) {

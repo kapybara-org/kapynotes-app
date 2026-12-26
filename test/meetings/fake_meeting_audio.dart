@@ -124,11 +124,15 @@ class FakeMeetingAudio implements MeetingAudio {
   void startCall(CallApp app) => _calls.add(CallStarted(app));
   void endCall(CallApp app) => _calls.add(CallEnded(app));
 
-  /// The person said no to the system's question once it showed.
-  void refuseCallSound() {
+  /// The call's sound can't be got, and its track stops.
+  void loseCallSound() {
     callSound = false;
-    _events.add(const CallSoundLost(RoomOnlyReason.callSoundRefused));
+    _events.add(const CallSoundLost(RoomOnlyReason.callSoundFailed));
   }
+
+  /// Other apps play while the call's track hears only silence, or no
+  /// longer.
+  void callSilence(bool silent) => _events.add(CallSilence(silent));
 
   void fillDisk() {
     capturing = false;

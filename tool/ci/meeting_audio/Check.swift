@@ -9,8 +9,11 @@
 //            this one, which holds it too
 //   writer   the track writer across format changes, as a headset's call
 //            mode makes
-//   refused  without System Audio Recording: the call is lost as refused
-//            and the room carries on
+//   idle     nothing playing at all: no call buffers come, and the call's
+//            piece is still as long as the room's
+//   refused  System Audio Recording not answered, another app playing: the
+//            call's silence is reported and the room carries on
+//   denied   the same with System Audio Recording turned off
 //   kill     records, then dies by SIGKILL; verify-kill reads what is left
 //   quit     records, then quits normally; verify-quit reads it
 //   disk     records onto a small disk and fills it
@@ -128,8 +131,8 @@ func hear(_ url: URL) -> Heard? {
     high: goertzel(samples, rate, 3000))
 }
 
-/// How loud 1 kHz is between [from] and [to] seconds into a file.
-func oneKilohertz(_ url: URL, from: Double, to: Double) -> Double {
+/// How loud [hertz] is between [from] and [to] seconds into a file.
+func loudness(_ url: URL, _ hertz: Double, from: Double, to: Double) -> Double {
   guard let file = try? AVAudioFile(forReading: url),
     let buffer = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: AVAudioFrameCount(file.length)),
     (try? file.read(into: buffer)) != nil, let data = buffer.floatChannelData
@@ -137,7 +140,7 @@ func oneKilohertz(_ url: URL, from: Double, to: Double) -> Double {
   let rate = file.processingFormat.sampleRate
   let start = min(Int(from * rate), Int(buffer.frameLength))
   let end = min(Int(to * rate), Int(buffer.frameLength))
-  return goertzel(Array(UnsafeBufferPointer(start: data[0] + start, count: max(0, end - start))), rate, 1000)
+  return goertzel(Array(UnsafeBufferPointer(start: data[0] + start, count: max(0, end - start))), rate, hertz)
 }
 
 /// Whole ADTS frames in a piece, and whether anything follows the last.
@@ -199,9 +202,14 @@ func segments(_ events: [MeetingRecorderEvent]) -> Int {
   events.filter { if case .segment = $0 { return true } else { return false } }.count
 }
 
-func lost(_ events: [MeetingRecorderEvent]) -> Bool? {
-  for event in events { if case .callSoundLost(let refused) = event { return refused } }
-  return nil
+func lost(_ events: [MeetingRecorderEvent]) -> Bool {
+  events.contains { if case .callSoundLost = $0 { return true } else { return false } }
+}
+
+func silent(_ events: [MeetingRecorderEvent]) -> Bool? {
+  var last: Bool?
+  for event in events { if case .callSilent(let value) = event { last = value } }
+  return last
 }
 
 func checkWriter() {
@@ -237,7 +245,7 @@ func checkRecord() {
   let began = Date()
   expect(start(recorder) == nil, "starts")
   wait(5)
-  expect(lost(events.list) == nil, "nothing playing for 5 s is still the call's sound, not a refusal")
+  expect(!lost(events.list) && silent(events.list) == nil, "only an excluded app playing for 5 s: nothing said about the call")
   let others = spawn("tone", ["1000"])
   // Two outputs at once: another app playing to a device that isn't the
   // default. The loopback carries it to the microphone too, which is fine;
@@ -269,7 +277,7 @@ func checkRecord() {
   room.terminate()
 
   let list = events.list
-  expect(lost(list) == nil, "the call's sound was never lost")
+  expect(!lost(list) && silent(list) != true, "the call's sound was never lost or silent")
   expect(segments(list) >= 4, "a piece for the start, the resume, the rate change and the wake (\(segments(list)))")
   let calls = pieces("call"), rooms = pieces("room")
   expect(calls.count == rooms.count && calls.count >= 4, "\(calls.count) call and \(rooms.count) room pieces")
@@ -283,7 +291,7 @@ func checkRecord() {
       callURL.lastPathComponent, c.seconds, c.low, c.mid, c.high,
       roomURL.lastPathComponent, r.seconds, r.low, r.mid, r.high))
     expect(c.mid > 10 * max(c.high, 1e-12), "\(callURL.lastPathComponent): an app on a second output is in the call")
-    expect(abs(c.seconds - r.seconds) < 0.6, "\(callURL.lastPathComponent) as long as its room piece")
+    expect(abs(c.seconds - r.seconds) < 0.25, "\(callURL.lastPathComponent) as long as its room piece")
     expect(c.high * 100 < max(c.low, 1e-9), "\(callURL.lastPathComponent): the room's tone is not in the call")
     expect(r.low * 100 < max(r.high, 1e-9), "\(roomURL.lastPathComponent): the call's tone is not in the room")
     total += r.seconds
@@ -308,16 +316,40 @@ func checkWatch() {
   _ = events
 }
 
+/// System Audio Recording not allowed, while another app plays.
 func checkRefused() {
   let events = Events()
+  let others = spawn("tone", ["1000"])
   let recorder = MeetingRecorder(onEvent: events.add)
+  let began = Date()
   expect(start(recorder) == nil, "starts without System Audio Recording")
-  wait(7)
+  expect(Date().timeIntervalSince(began) < 5, "and doesn't wait on the question to start the room")
+  wait(15)
   call(recorder.stop)
-  expect(lost(events.list) == true, "the call's sound is lost as refused")
-  expect(pieces("call").isEmpty, "no empty call piece left behind")
+  others.terminate()
+  say("stopped \(String(format: "%.1f", Date().timeIntervalSince(began))) s after starting")
+  expect(silent(events.list) == true, "the call's silence is reported while another app plays")
+  expect(!lost(events.list), "and the call isn't given up")
   let room = pieces("room").first.flatMap(hear)
-  expect(room.map { $0.seconds > 5 } == true, "the room recorded on (\(room?.seconds ?? 0) s)")
+  expect(room.map { $0.seconds > 12 } == true, "the room recorded on (\(room?.seconds ?? 0) s)")
+  for url in pieces("call") {
+    let heard = hear(url)
+    say("\(url.lastPathComponent): \(String(describing: heard))")
+    expect(heard.map { $0.low < 1e-9 } ?? true, "\(url.lastPathComponent) holds none of the other app's sound")
+  }
+}
+
+/// Nothing playing anywhere: a tap gets no buffers then.
+func checkIdle() {
+  let events = Events()
+  let recorder = MeetingRecorder(onEvent: events.add)
+  expect(start(recorder) == nil, "starts")
+  wait(6)
+  call(recorder.stop)
+  expect(!lost(events.list) && silent(events.list) == nil, "six silent seconds: nothing said about the call")
+  let c = pieces("call").first.flatMap(hear), r = pieces("room").first.flatMap(hear)
+  say("idle: call \(String(describing: c)), room \(String(describing: r))")
+  expect(c != nil && r != nil && abs(c!.seconds - r!.seconds) < 0.25, "the call's piece is filled out to the room's length")
 }
 
 func checkKill() {
@@ -438,14 +470,15 @@ func checkOnly() {
   tapOnly([callApp.processIdentifier], into: moved) {
     wait(2)
     callApp.terminate()
-    next = spawn("tone", ["1000"])
+    next = spawn("tone", ["1500"])
     wait(2)
   }
   let after = hear(moved)
   say("after the call moved: \(String(describing: after))")
-  let before = oneKilohertz(moved, from: 0.3, to: 1.8)
-  let later = oneKilohertz(moved, from: 2.5, to: 3.8)
-  say(String(format: "RESULT one-process tap, call moved halfway: 1 kHz before %.2e, after %.2e (%.1f s recorded)", before, later, after?.seconds ?? 0))
+  let before = loudness(moved, 1000, from: 0.3, to: 1.8)
+  let gone = loudness(moved, 1000, from: 3.3, to: 4.8)
+  let replacement = loudness(moved, 1500, from: 3.3, to: 4.8)
+  say(String(format: "RESULT one-process tap, call moved to a new process: old call before %.2e, after %.2e; new process after %.2e (%.1f s recorded)", before, gone, replacement, after?.seconds ?? 0))
   next?.terminate()
   other.terminate()
 }
@@ -462,7 +495,8 @@ final class Check: NSObject, NSApplicationDelegate {
       case "record": checkRecord()
       case "watch": checkWatch()
       case "writer": checkWriter()
-      case "refused": checkRefused()
+      case "refused", "denied": checkRefused()
+      case "idle": checkIdle()
       case "kill": checkKill()
       case "verify-kill": verifyKill()
       case "quit": checkQuit(); return
