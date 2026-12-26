@@ -529,6 +529,7 @@ func checkStall() {
   var opened = 0.0
   for event in events.list { if case .segment(1, let at) = event { opened = at } }
   expect(segments(events.list) == 1, "one piece: holding the queue is not a change of device")
+  var ends: [Double] = []
   for (track, hertz) in [("call", 1000.0), ("room", 3000.0)] {
     guard let url = pieces(track).first else {
       expect(false, "a \(track) piece")
@@ -552,8 +553,13 @@ func checkStall() {
       track, seconds, stopped - opened, hole * 20, end, silenced - opened))
     expect(abs(seconds - (stopped - opened)) < 0.35, "\(track): as long as the time it covered, nothing added for the holds")
     expect(hole * 20 < 100, "\(track): no hole where the queue was held")
-    expect(abs(end - (silenced - opened)) < 0.3, "\(track): the tone ends in the file when it ended in the room")
+    // A tone process takes a moment to die, and the AAC encoder's priming
+    // puts 0.13 s in front: 0.35 s late on macos-15, the same on both
+    // tracks. Arrival timing would make it 1.5 s.
+    expect(end - (silenced - opened) < 0.6, "\(track): the tone ends in the file about when it ended in the room")
+    ends.append(end)
   }
+  expect(ends.count == 2 && abs(ends[0] - ends[1]) < 0.1, "both tones end at the same place in their tracks")
 }
 
 final class Check: NSObject, NSApplicationDelegate {
