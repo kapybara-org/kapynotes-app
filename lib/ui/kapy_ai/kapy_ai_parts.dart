@@ -37,20 +37,19 @@ Color kapyRaisedFill(BuildContext context) => context.palette.cardBackground;
 /// Refine D's card: the card colour, a half-point ring and, in light, a
 /// soft shadow under it. The notes an answer read, the composer, and a
 /// phone's groups of chats and its ask box.
-BoxDecoration kapyCard(CalcPalette palette, {double radius = AppRadii.card}) =>
-    BoxDecoration(
-      color: palette.cardBackground,
-      borderRadius: BorderRadius.circular(radius),
-      boxShadow: [
-        if (palette.brightness == Brightness.light)
-          const BoxShadow(
-            color: Color(0x0A000000),
-            offset: Offset(0, 1),
-            blurRadius: 2,
-          ),
-        BoxShadow(color: palette.kapyCardEdge, spreadRadius: 0.5),
-      ],
-    );
+BoxDecoration kapyCard(CalcPalette palette, {double? radius}) => BoxDecoration(
+  color: palette.cardBackground,
+  borderRadius: BorderRadius.circular(radius ?? AppRadii.card),
+  boxShadow: [
+    if (palette.brightness == Brightness.light)
+      const BoxShadow(
+        color: Color(0x0A000000),
+        offset: Offset(0, 1),
+        blurRadius: 2,
+      ),
+    BoxShadow(color: palette.kapyCardEdge, spreadRadius: 0.5),
+  ],
+);
 
 /// The interface face at [size] on a [line] px line.
 TextStyle kapyText(

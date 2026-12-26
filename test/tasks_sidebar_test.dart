@@ -136,13 +136,17 @@ void main() {
     expect(find.text('All tasks'), findsNothing);
   });
 
-  testWidgets('rows are 32 tall in 13 on 18, From notes is a 12 on 16 label, '
-      'and the credit reads 12 on 16 at 20 in', (tester) async {
+  testWidgets('rows are 30 tall in 13 on 18 with no gap, From notes is a '
+      '12 on 16 heading, and the credit reads 12 on 16 at 16 in', (
+    tester,
+  ) async {
     await setUpTasks();
     await pumpSidebar(tester);
 
     final today = find.byKey(const ValueKey('tasks-filter-all'));
-    expect(tester.getSize(today).height, 32);
+    final done = find.byKey(const ValueKey('tasks-filter-done'));
+    expect(tester.getSize(today).height, 30);
+    expect(tester.getTopLeft(done).dy, tester.getBottomLeft(today).dy);
     final label = tester.widget<Text>(
       find.descendant(of: today, matching: find.text('Today')),
     );
@@ -150,12 +154,13 @@ void main() {
     expect(label.style!.height! * 13, closeTo(18, 0.01));
     final heading = tester.widget<Text>(find.text('From notes'));
     expect(heading.style!.fontSize, 12);
+    expect(heading.style!.height! * 12, closeTo(16, 0.01));
     final credit = find.text('Based on FVP by Mark Forster');
     expect(tester.widget<Text>(credit).style!.fontSize, 12);
     expect(
       tester.getTopLeft(credit).dx -
           tester.getTopLeft(find.byType(TasksSidebar)).dx,
-      20,
+      16,
     );
     expect(
       tester.getTopLeft(today).dx -
@@ -164,36 +169,32 @@ void main() {
     );
   });
 
-  testWidgets('the chosen list sits on the selected fill, drawn over the '
-      "sidebar's colour, and the others on none", (tester) async {
+  testWidgets('the chosen list sits on the selected fill and the others on '
+      'none', (tester) async {
     await setUpTasks();
     await pumpSidebar(tester);
     final palette = tester.element(find.byType(TasksSidebar)).palette;
     final today = find.byKey(const ValueKey('tasks-filter-all'));
     Color? fill(Finder row) =>
         (tester
-                    .widget<Ink>(
-                      find.descendant(of: row, matching: find.byType(Ink)),
+                    .widget<Container>(
+                      find
+                          .descendant(of: row, matching: find.byType(Container))
+                          .first,
                     )
                     .decoration
                 as BoxDecoration?)
             ?.color;
 
-    expect(fill(today), palette.selectedBackground);
+    expect(fill(today), palette.desk.selected);
     expect(fill(find.byKey(const ValueKey('tasks-filter-done'))), isNull);
     expect(
       fill(find.byKey(ValueKey('tasks-filter-${note('Lisbon trip').id}'))),
       isNull,
     );
-    final ink = find.ancestor(of: today, matching: find.byType(Material)).first;
     expect(
-      find.descendant(of: find.byType(TasksSidebar), matching: ink),
-      findsOneWidget,
-      reason: 'the fill lands on a Material over the sidebar, not under it',
-    );
-    expect(
-      tester.renderObject(ink),
-      paints..rrect(color: palette.selectedBackground),
+      tester.renderObject(today),
+      paints..rrect(color: palette.desk.selected),
     );
   });
 

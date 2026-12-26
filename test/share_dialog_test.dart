@@ -3630,7 +3630,10 @@ void main() {
     // looking; your own are where you left them.
     double top(String label) => tester.getTopLeft(find.text(label)).dy;
     final ownDay = tester.getTopLeft(today).dy;
-    expect(top('Pinned'), lessThan(top('Waiting for user-2')));
+    final pins = tester
+        .getTopLeft(find.byKey(const ValueKey('sidebar-pins')))
+        .dy;
+    expect(pins, lessThan(top('Waiting for user-2')));
     expect(top('Waiting for user-2'), lessThan(ownDay));
 
     // And a pinned note is lifted out of the section it came from rather
@@ -4495,6 +4498,69 @@ void main() {
       expect(switchedTo, SidebarTab.shared);
       expect(card, findsNothing);
       // Joining asks for a sync soon; the timer must not outlive the test.
+      bob.dispose();
+      await tester.pump(const Duration(seconds: 3));
+    });
+
+    testWidgets('on a computer an invitation is a row under Waiting for you: '
+        "the sender's initial, what they share and from whom at the row's "
+        'end, then their address, Accept, Decline and the menu (KAP-1008)', (
+      tester,
+    ) async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      await tester.runAsync(() async {
+        await alice.boot();
+        await bob.boot();
+        final note = alice.notes.create(body: 'Plans');
+        await alice.sync.syncNow();
+        await alice.sharing.shareNoteWith(note.id, email: bob.email);
+        await bob.sharing.refresh();
+      });
+      final token = server.outbox.single.token;
+      await tester.pumpWidget(tabbed(bob, tab: SidebarTab.shared));
+      await tester.pumpAndSettle();
+
+      final heading = tester.widget<Text>(find.text('Waiting for you'));
+      final palette = tester.element(find.byType(Sidebar)).palette;
+      expect(heading.style!.fontSize, 12);
+      expect(heading.style!.color, palette.textTertiary);
+      final row = find.byKey(ValueKey('sidebar-invite-$token'));
+      final from = find.descendant(
+        of: row,
+        matching: find.textContaining(RegExp(r'^from ')),
+      );
+      expect(from, findsOneWidget);
+      expect(
+        find.descendant(of: row, matching: find.textContaining('Can edit')),
+        findsOneWidget,
+        reason: 'who sent it stays on the invitation',
+      );
+      final more = tester.getRect(
+        find.descendant(
+          of: find.byKey(ValueKey('sidebar-invite-more-$token')),
+          matching: find.byType(KapyIcon),
+        ),
+      );
+      expect(
+        tester.getRect(from).right,
+        moreOrLessEquals(more.right, epsilon: 1),
+      );
+      final accept = tester.getRect(
+        find.byKey(ValueKey('sidebar-invite-accept-$token')),
+      );
+      expect(accept.height, 28);
+      expect(
+        accept.left - tester.getRect(row).left,
+        8 + 16 + 8,
+        reason: "under the row's name",
+      );
+      expect(
+        tester
+            .getTopLeft(find.byKey(ValueKey('sidebar-invite-decline-$token')))
+            .dy,
+        accept.top,
+      );
       bob.dispose();
       await tester.pump(const Duration(seconds: 3));
     });

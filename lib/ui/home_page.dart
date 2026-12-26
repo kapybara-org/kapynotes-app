@@ -473,9 +473,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// How far back that list reaches, kept the same way.
   NotesWhen _when = NotesWhen.anyTime;
 
-  /// Whether that list shows only the pinned notes: a desktop's from the pin
-  /// beside the filter, a phone's and Drawings' from View all. Every launch
-  /// starts on all of them, as the list's other filters do.
+  /// Whether that list shows only the pinned notes, from View all under
+  /// the pinned tiles or cards. Every launch starts on all of them, as the
+  /// list's other filters do.
   bool _pinnedOnly = false;
 
   /// Whether a phone's filter row is showing. It starts put away, so the list
@@ -2317,9 +2317,6 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   }
 
   void _onNotesChanged() {
-    // A desktop's Pinned with no pinned note left in its list, as after the
-    // last is unpinned, goes back to All notes, so a later pin opens nothing.
-    if (_pinnedOnly && !_pinnedApart && !_pinnedListed) _pinnedOnly = false;
     if (widget.days case final days?) {
       for (final id in days.unwrittenIds.toList()) {
         final note = widget.notes.byId(id);
@@ -6400,6 +6397,14 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     onGroupingChanged: sort
         ? (grouping) => widget.prefs.notesGrouping = grouping
         : null,
+    previews: widget.prefs.notesPreviews,
+    onPreviewsChanged:
+        phone ||
+            onFolder ||
+            space == LibrarySpace.drawings ||
+            space == LibrarySpace.shared
+        ? null
+        : (shown) => widget.prefs.notesPreviews = shown,
     phone: phone,
   );
 
@@ -7016,17 +7021,6 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       ? (_) => true
       : TaskBoard.listsAsNote(widget.notes.notes);
 
-  /// Whether the list's own notes, before the filter and a search narrow
-  /// them, include a pinned one.
-  bool get _pinnedListed {
-    final pinned = widget.notes.pinnedNoteIds;
-    if (pinned.isEmpty) return false;
-    final listed = _listsAsNote;
-    return _narrowed(
-      widget.notes.search(''),
-    ).any((note) => pinned.contains(note.id) && listed(note));
-  }
-
   List<Note> get _visibleNotes {
     final notes = _filtered(
       _archiveMode
@@ -7268,13 +7262,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                             extent: PageToolbar.buttonExtent,
                             pageBar: true,
                           );
-                    // Pinned from View all, in Drawings and on a phone on its
-                    // side, is a list of its own under its own title; the pin's
-                    // Pinned keeps the list's title over its bar.
-                    final pinFilter = !phoneWindow(context);
-                    final pinnedPage =
-                        _showingPinnedOnly &&
-                        (space == LibrarySpace.drawings || !pinFilter);
+                    // Pinned from View all is a list of its own under its own
+                    // title.
+                    final pinnedPage = _showingPinnedOnly;
                     Sidebar sidebar(double width) => Sidebar(
                       width: width,
                       textScaler: MediaQuery.textScalerOf(context),
@@ -7359,6 +7349,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                       ),
                       filterChip: _notesFilterChip(space),
                       grouping: widget.prefs.notesGrouping,
+                      previews: widget.prefs.notesPreviews,
                       ownDay: widget.days == null ? null : _ownDayOf,
                       timeline: _timeline(
                         home:
@@ -7413,8 +7404,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                       pinnedOnly: _showingPinnedOnly,
                       onPinnedOnlyChanged: (value) =>
                           setState(() => _pinnedOnly = value),
-                      pinFilter: pinFilter,
-                      pinnedListed: _pinnedListed,
+                      pinnedInDays: !_pinnedApart,
                       windowBar: SidebarWindowBar(
                         title: pinnedPage ? 'Pinned' : _listTitle,
                         count: pinnedPage
@@ -7468,6 +7458,22 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                           onTopShortcut: widget.shortcuts.hintFor(
                             ShortcutAction.toggleAlwaysOnTop,
                           ),
+                          spaceShortcuts: {
+                            for (final (space, action) in const [
+                              (LibrarySpace.notes, ShortcutAction.showNotes),
+                              (LibrarySpace.tasks, ShortcutAction.showTasks),
+                              (
+                                LibrarySpace.calendar,
+                                ShortcutAction.showCalendar,
+                              ),
+                              (
+                                LibrarySpace.drawings,
+                                ShortcutAction.showDrawings,
+                              ),
+                              (LibrarySpace.shared, ShortcutAction.showShared),
+                            ])
+                              space: ?widget.shortcuts.hintFor(action),
+                          },
                         ),
                         railWidth:
                             SpacesRail.width +
@@ -10639,8 +10645,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       });
 
   /// Whether the list keeps pinned notes apart from their days: a phone's,
-  /// either way up, under its Pinned cards, and Drawings under its Pinned. A
-  /// desktop's notes list, and a tablet's, has each in its day.
+  /// either way up, under its Pinned cards or tiles, and Drawings under its
+  /// Pinned. A desktop's notes list, and a tablet's, has each in its day as
+  /// well as in its tile.
   bool get _pinnedApart => _onPhone || _drawingsOnly;
 
   /// Whether [note] is pinned and so, on a phone, under Pinned rather than

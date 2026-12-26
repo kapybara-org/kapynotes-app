@@ -40,7 +40,7 @@ class FloatingSurface extends StatelessWidget {
   final BorderSide? edge;
 
   /// One radius for everything that floats, the menus' (Paper 1TRM-0).
-  static const double radius = AppRadii.menu;
+  static double get radius => AppRadii.menu;
 
   /// The style a floating panel's text starts from.
   ///
