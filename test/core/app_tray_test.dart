@@ -281,6 +281,18 @@ void main() {
         (item as Map)['type'] == 'separator' ? '—' : item['label'],
     ];
 
+    test('on a Mac: beside the icon only, the menu as it was', () async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
+      final subject = tray();
+      await subject.setMeetings(meetings);
+      await subject.setVisible(true);
+      final menu = calls.lastWhere((call) => call.method == 'setContextMenu');
+      expect(menuLabels(menu), isNot(contains('Standup · in 12 min')));
+      expect(menuLabels(menu), isNot(contains('Join Standup')));
+      expect(menuLabels(menu).first, 'Open Kapy Notes');
+      expect(iconCalls.map((call) => call.method), contains('setCountdown'));
+    });
+
     test('on Windows: at the top of the menu, and the countdown in the '
         'tooltip', () async {
       AppPlatform.debugTargetPlatformOverride = TargetPlatform.windows;

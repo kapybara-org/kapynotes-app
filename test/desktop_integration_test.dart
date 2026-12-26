@@ -1167,6 +1167,15 @@ void main() {
       },
     );
 
+    test('no Join for a call more than an hour away', () async {
+      calendar = [pricing, review];
+      await start();
+      expect(
+        menuLabels().where((label) => '$label'.startsWith('Join')),
+        isEmpty,
+      );
+    });
+
     test(
       'Only the time keeps the name out of the tooltip, not the menu',
       () async {

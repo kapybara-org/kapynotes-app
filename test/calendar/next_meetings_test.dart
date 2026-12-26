@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -328,6 +330,118 @@ void main() {
         }, initialTime: morning);
       },
     );
+
+    test('two reads that overlap: the later one stands, whichever answers '
+        'last', () {
+      fakeAsync((async) {
+        final answers = <Completer<List<CalendarEvent>>>[];
+        on.value = true;
+        final meetings = NextMeetings(
+          read: (from, to) {
+            final answer = Completer<List<CalendarEvent>>();
+            answers.add(answer);
+            return answer.future;
+          },
+          isOn: () => on.value,
+          switchChanges: on,
+        )..start();
+        async.flushMicrotasks();
+        unawaited(meetings.refresh());
+        async.flushMicrotasks();
+        expect(answers, hasLength(2));
+        answers[1].complete([_meeting('Planning', DateTime(2027, 1, 8, 11))]);
+        async.flushMicrotasks();
+        answers[0].complete([
+          _meeting('Standup', DateTime(2027, 1, 8, 10, 30)),
+        ]);
+        async.flushMicrotasks();
+        expect(meetings.meetings.map((m) => m.title), ['Planning']);
+        meetings.dispose();
+      }, initialTime: morning);
+    });
+
+    test('a clock set back reads again, as one set forward does', () {
+      fakeAsync((async) {
+        var now = morning;
+        on.value = true;
+        final meetings = NextMeetings(
+          read: calendars.read,
+          isOn: () => on.value,
+          switchChanges: on,
+          now: () => now,
+        )..start();
+        async.flushMicrotasks();
+        now = now.add(const Duration(seconds: 15));
+        async.elapse(const Duration(seconds: 15));
+        expect(calendars.reads, hasLength(1));
+        now = now.subtract(const Duration(hours: 2));
+        async.elapse(const Duration(seconds: 15));
+        expect(calendars.reads, hasLength(2));
+        meetings.dispose();
+      }, initialTime: morning);
+    });
+
+    test('a change that leaves it on reads nothing more', () {
+      fakeAsync((async) {
+        final changes = ValueNotifier(0);
+        final meetings = NextMeetings(
+          read: calendars.read,
+          isOn: () => true,
+          switchChanges: changes,
+        )..start();
+        async.flushMicrotasks();
+        expect(calendars.reads, hasLength(1));
+        changes.value++;
+        async.flushMicrotasks();
+        expect(calendars.reads, hasLength(1));
+        meetings.dispose();
+      }, initialTime: morning);
+    });
+
+    test('an all-day event is never one of the meetings', () {
+      fakeAsync((async) {
+        calendars.meetings = [
+          _meeting(
+            'Holiday',
+            DateTime(2027, 1, 9),
+            length: const Duration(days: 1),
+            allDay: true,
+          ),
+          _meeting('Standup', DateTime(2027, 1, 8, 10, 30)),
+        ];
+        on.value = true;
+        final meetings = next()..start();
+        async.flushMicrotasks();
+        expect(meetings.meetings.map((m) => m.title), ['Standup']);
+        meetings.dispose();
+      }, initialTime: morning);
+    });
+
+    test('a later meeting renamed is listed by its new name', () {
+      fakeAsync((async) {
+        calendars.meetings = [
+          _meeting('Standup', DateTime(2027, 1, 8, 10, 30)),
+          _meeting('Planning', DateTime(2027, 1, 8, 14), id: 'p'),
+        ];
+        on.value = true;
+        final meetings = next()..start();
+        async.flushMicrotasks();
+        var told = 0;
+        meetings.addListener(() => told++);
+        calendars.meetings = [
+          _meeting('Standup', DateTime(2027, 1, 8, 10, 30)),
+          _meeting('Planning, moved room', DateTime(2027, 1, 8, 14), id: 'p'),
+        ];
+        unawaited(meetings.refresh());
+        async.flushMicrotasks();
+        expect(told, 1);
+        expect(meetings.meetings.map((m) => m.title), [
+          'Standup',
+          'Planning, moved room',
+        ]);
+        meetings.dispose();
+      }, initialTime: morning);
+    });
 
     test('far away, it tells its listeners once an hour', () {
       fakeAsync((async) {
