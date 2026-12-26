@@ -115,6 +115,7 @@ List<SettingsSearchEntry<SettingsSection>> calendarSearchEntries(
           for (final account in source.accounts) account.kind.label,
           'connect',
           'Microsoft',
+          'Google',
         ],
       ),
     entry(
@@ -245,7 +246,8 @@ class _CalendarsPaneState extends State<CalendarsPane> {
                   account: account,
                   problem: source.problemOf(account),
                   onReconnect:
-                      source.connecting == null && source.canReconnect(account)
+                      source.connecting == null &&
+                          source.providers.any((p) => p.kind == account.kind)
                       ? () => unawaited(source.connect(account.kind))
                       : null,
                   onRemove: () => unawaited(source.remove(account)),

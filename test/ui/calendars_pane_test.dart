@@ -108,7 +108,6 @@ void main() {
 
   tearDown(() {
     AppPlatform.debugTargetPlatformOverride = null;
-    CalendarProvider.debugOffersGoogle = null;
     KeyringStatus.debugReset();
   });
 
@@ -174,14 +173,12 @@ void main() {
         expect(find.text(words), findsWidgets, reason: words);
       }
       expect(find.text('iCloud'), findsOneWidget, reason: 'two groups');
-      expect(
-        find.text('Google Calendar'),
-        findsOneWidget,
-        reason: 'the account from a test build, with no button to add one',
-      );
+      expect(find.text('Google Calendar'), findsNWidgets(2));
       expect(find.text('Outlook'), findsNWidgets(2));
       expect(
-        find.text('Windows and Linux connect Outlook below.'),
+        find.text(
+          'Windows and Linux connect Google Calendar or Outlook below.',
+        ),
         findsOneWidget,
       );
       expect(find.text('Remove'), findsNWidgets(2));
@@ -226,11 +223,18 @@ void main() {
     KeyringStatus.debugReset(available: false);
     final source = make(
       withApple: false,
-      providers: [testProvider(CalendarKind.outlook)],
+      providers: [
+        testProvider(CalendarKind.google),
+        testProvider(CalendarKind.outlook),
+      ],
     );
     await _open(tester, source);
     expect(find.text('On this Mac'), findsNothing);
     expect(find.text(KeyringNotice.connect), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('calendars-connect-google')),
+      findsOneWidget,
+    );
     expect(
       find.byKey(const ValueKey('calendars-connect-outlook')),
       findsOneWidget,
@@ -255,11 +259,11 @@ void main() {
     expect(find.text('Open System Settings'), findsOneWidget);
   }, variant: _on(TargetPlatform.macOS));
 
-  testWidgets("an iPhone test build: On this iPhone with Apple Calendar, then "
-      'Google Calendar and Outlook; refused, Open Settings goes to the app\'s '
-      'page', (tester) async {
+  testWidgets("an iPhone: On this iPhone with Apple Calendar, then Google "
+      'Calendar and Outlook; refused, Open Settings goes to the app\'s page', (
+    tester,
+  ) async {
     _follow();
-    CalendarProvider.debugOffersGoogle = true;
     var opened = 0;
     apple = FakeDeviceCalendar(grant: false)..list = [_home];
     final source = fakeSource(
@@ -419,8 +423,8 @@ void main() {
   }, variant: _on(TargetPlatform.macOS));
 
   testWidgets(
-    'an account that needs reconnecting says so and offers it, '
-    'Google included where a new one isn\'t offered',
+    'a Google account connected earlier, as in a beta, that needs '
+    'reconnecting says so and signs in again',
     (tester) async {
       _follow();
       await connectAccounts(keychain, [googleAccount(needsReconnecting: true)]);
@@ -442,10 +446,6 @@ void main() {
       await _open(tester, source);
       expect(find.text('sam@rivera.studio · Signed out'), findsOneWidget);
       expect(
-        find.byKey(const ValueKey('calendars-connect-google')),
-        findsNothing,
-      );
-      expect(
         [for (final entry in calendarSearchEntries(source)) ...entry.keywords],
         contains('Google Calendar'),
         reason: 'search still finds the account that is listed',
@@ -457,10 +457,7 @@ void main() {
       expect(find.text('sam@rivera.studio'), findsOneWidget);
       expect(find.text('Work'), findsOneWidget);
       expect(source.accounts.single.needsReconnecting, isFalse);
-      expect(
-        find.byKey(const ValueKey('calendars-connect-google')),
-        findsNothing,
-      );
+      expect(find.text('sam@rivera.studio · Signed out'), findsNothing);
     },
     variant: TargetPlatformVariant({
       TargetPlatform.macOS,
@@ -828,7 +825,7 @@ void main() {
     }, variant: _on(platform));
   }
 
-  group('Google Calendar, until Google approves the app', () {
+  group('Google Calendar and Outlook', () {
     List<CalendarProvider> both() => [
       testProvider(CalendarKind.google),
       testProvider(CalendarKind.outlook),
@@ -843,8 +840,7 @@ void main() {
     ];
 
     testWidgets(
-      'a public build offers Outlook alone and never names Google '
-      'Calendar',
+      'a computer, an iPhone and an iPad offer both, and search finds them',
       (tester) async {
         _follow();
         final source = make(
@@ -854,19 +850,22 @@ void main() {
         await _open(tester, source);
         expect(
           find.byKey(const ValueKey('calendars-connect-google')),
-          findsNothing,
+          findsOneWidget,
         );
         expect(
           find.byKey(const ValueKey('calendars-connect-outlook')),
           findsOneWidget,
         );
-        expect(find.textContaining('Google Calendar'), findsNothing);
         expect(
-          find.text('Windows and Linux connect Outlook below.'),
+          find.text(
+            'Windows and Linux connect Google Calendar or Outlook below.',
+          ),
           AppPlatform.isMacOS ? findsOneWidget : findsNothing,
         );
-        expect(searchWords(source), isNot(contains('Google Calendar')));
-        expect(searchWords(source), contains('Outlook'));
+        expect(
+          searchWords(source),
+          containsAll(['Google Calendar', 'Outlook']),
+        );
       },
       variant: TargetPlatformVariant({
         TargetPlatform.macOS,
@@ -875,6 +874,26 @@ void main() {
         TargetPlatform.iOS,
       }),
     );
+
+    testWidgets('a build with no Google client id leaves Google out', (
+      tester,
+    ) async {
+      _follow();
+      final source = make(providers: [testProvider(CalendarKind.outlook)]);
+      await _open(tester, source);
+      expect(
+        find.byKey(const ValueKey('calendars-connect-google')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const ValueKey('calendars-connect-outlook')),
+        findsOneWidget,
+      );
+      expect(
+        find.text('Windows and Linux connect Outlook below.'),
+        findsOneWidget,
+      );
+    }, variant: _on(TargetPlatform.macOS));
 
     testWidgets('a Mac build with no account to connect points nowhere '
         'below', (tester) async {
@@ -885,11 +904,10 @@ void main() {
       expect(find.textContaining('Windows and Linux connect'), findsNothing);
     }, variant: _on(TargetPlatform.macOS));
 
-    testWidgets('a test build offers Google Calendar too, and connects it', (
+    testWidgets('connecting Google lists the account and its calendars', (
       tester,
     ) async {
       _follow();
-      CalendarProvider.debugOffersGoogle = true;
       signIn.answer = (
         account: googleAccount(),
         tokens: CalendarTokens(
@@ -900,19 +918,12 @@ void main() {
       );
       final source = make(providers: both());
       await _open(tester, source);
-      expect(
-        find.text(
-          'Windows and Linux connect Google Calendar or Outlook below.',
-        ),
-        findsOneWidget,
-      );
-      expect(searchWords(source), contains('Google Calendar'));
       await tester.tap(find.byKey(const ValueKey('calendars-connect-google')));
       await tester.pumpAndSettle();
       expect(source.accounts, [googleAccount()]);
       expect(find.text('sam@rivera.studio'), findsOneWidget);
       expect(find.text('Work'), findsOneWidget);
-    }, variant: _on(TargetPlatform.macOS));
+    }, variant: _on(TargetPlatform.linux));
   });
 
   testWidgets('settings opens the source for calendars only, and closes it', (
