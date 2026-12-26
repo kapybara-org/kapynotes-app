@@ -291,7 +291,8 @@ void main() {
       }
 
       // Add to Notes, with Kapy AI on, and the phone dark: the photo goes
-      // into the note picked, and Kapy AI isn't handed it.
+      // into the note picked, kept on the device as the composer keeps what
+      // it attaches, with Kapy AI left closed.
       // ignore: avoid_print
       print('phone_share: Add to Notes, dark');
       await closeKapyAi();
@@ -308,7 +309,9 @@ void main() {
       } finally {
         await deviceAction('light');
       }
-      expect(ai.handed, hasLength(6));
+      expect(ai.handed, hasLength(6 + 1));
+      expect(ai.handed.last.single.mime, startsWith('image/'));
+      expect(find.byKey(const ValueKey('kapy-ai-panel')), findsNothing);
       final notesBefore = notes.notes.length;
       await tester.tap(picker.hitTestable().first);
       await tester.pumpAndSettle();
@@ -325,7 +328,7 @@ void main() {
         isNull,
       );
       await tester.pumpAndSettle();
-      expect(ai.handed, hasLength(6));
+      expect(ai.handed, hasLength(7));
 
       // With Kapy AI switched off, the sheet offers only Add to Notes, and
       // the photo goes into the note picked.
@@ -347,7 +350,8 @@ void main() {
         isNull,
       );
       await waitForPicker('share-kapy-ai-off-picker-iphone');
-      expect(ai.handed, hasLength(6));
+      expect(ai.handed, hasLength(7 + 1));
+      expect(find.byKey(const ValueKey('kapy-ai-panel')), findsNothing);
       return;
     }
 
