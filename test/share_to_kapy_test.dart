@@ -124,6 +124,26 @@ Future<void> _pump(
   if (settle) await tester.pumpAndSettle();
 }
 
+/// The inbox, holding the answer of the next look for a share until
+/// [gate] completes: the look has listed the folder, and anything that
+/// lands in it meanwhile isn't in its answer.
+class _GatedInbox extends ShareInbox {
+  _GatedInbox() : super(root: () async => root);
+
+  Completer<void>? gate;
+
+  @override
+  Future<bool> get hasWaiting async {
+    final waiting = await super.hasWaiting;
+    final held = gate;
+    if (held != null) {
+      gate = null;
+      await held.future;
+    }
+    return waiting;
+  }
+}
+
 Iterable<String> get _attached =>
     ai.calls.where((call) => call.startsWith('attachFiles:'));
 
@@ -535,6 +555,58 @@ void main() {
     await tester.pump();
     expect(cover, findsNothing);
     expect(find.text('Groceries').hitTestable(), findsWidgets);
+  });
+
+  group('a share that lands, and says so, while the app looks for one', () {
+    final cover = find.byKey(const ValueKey('share-cover'));
+
+    testWidgets('is taken, with the app open', (tester) async {
+      final gated = _GatedInbox();
+      ShareInbox.debugInstance = gated;
+      notes.create(body: 'Groceries');
+      await _pump(tester);
+      await _settle(tester);
+
+      final gate = Completer<void>();
+      gated.gate = gate;
+      gated.debugArrived();
+      await _settle(tester);
+      // The look has found the inbox empty; the share lands, and its word
+      // comes, before that look ends.
+      _share('a', [('IMG_1.jpg', 'image/jpeg')]);
+      gated.debugArrived();
+      await _settle(tester);
+      expect(_attached, isEmpty);
+
+      gate.complete();
+      await _settle(tester);
+      expect(_attached, ['attachFiles:IMG_1.jpg:8']);
+      expect(_panel, findsOneWidget);
+    });
+
+    testWidgets('is taken on a launch by share, with the page covered until '
+        'Kapy AI is up', (tester) async {
+      final gate = Completer<void>();
+      final gated = _GatedInbox()..gate = gate;
+      ShareInbox.debugInstance = gated;
+      notes.create(body: 'Groceries');
+      QuickCapture.startedWith(['share']);
+      await _pump(tester, settle: false);
+      await _settle(tester);
+      expect(cover, findsOneWidget);
+
+      _share('a', [('IMG_1.jpg', 'image/jpeg')]);
+      gated.debugArrived();
+      await _settle(tester);
+      expect(_attached, isEmpty);
+      expect(cover, findsOneWidget);
+
+      gate.complete();
+      await _settle(tester);
+      expect(_attached, ['attachFiles:IMG_1.jpg:8']);
+      expect(_panel, findsOneWidget);
+      expect(cover, findsNothing);
+    });
   });
 
   testWidgets('two shares waiting go on one question', (tester) async {

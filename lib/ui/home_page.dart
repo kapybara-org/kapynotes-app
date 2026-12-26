@@ -1385,6 +1385,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// platform's word that one arrived take each share once between them.
   bool _takingShares = false;
 
+  /// Whether a share arrived, or the app came back, while shares were being
+  /// looked for: the look under way may have listed the inbox before that
+  /// share was whole in it, so it looks once more before it ends.
+  bool _lookForSharesAgain = false;
+
   /// Whether a share that started the app still hides the page on a phone,
   /// under Kapy AI's colour, until Kapy AI comes up over it at once: the
   /// person goes from the app they shared from to Kapy AI, with no note or
@@ -1457,28 +1462,35 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// over the page. Until then they wait, and are looked for each second.
   /// [sweep], on a launch, clears away shares kept too long.
   Future<void> _takeShares({bool sweep = false}) async {
-    if (_takingShares || !mounted) return;
+    if (!mounted) return;
+    if (_takingShares) {
+      _lookForSharesAgain = true;
+      return;
+    }
     _takingShares = true;
     var settled = false;
     try {
       if (sweep) await _shares.sweep();
-      while (mounted && await _shares.hasWaiting) {
-        if (!mounted) return;
-        if (!await _readyForShare()) {
+      do {
+        _lookForSharesAgain = false;
+        while (mounted && await _shares.hasWaiting) {
+          if (!mounted) return;
+          if (!await _readyForShare()) {
+            settled = true;
+            _waitToTakeShares();
+            return;
+          }
+          final batch = await _shares.take();
+          if (batch == null) return;
+          if (!mounted) return;
           settled = true;
-          _waitToTakeShares();
-          return;
+          try {
+            await _receiveShared(batch.items);
+          } finally {
+            await batch.done();
+          }
         }
-        final batch = await _shares.take();
-        if (batch == null) return;
-        if (!mounted) return;
-        settled = true;
-        try {
-          await _receiveShared(batch.items);
-        } finally {
-          await batch.done();
-        }
-      }
+      } while (_lookForSharesAgain && mounted);
     } finally {
       _takingShares = false;
       // Nothing yet from a share that started the app: Android may still be
