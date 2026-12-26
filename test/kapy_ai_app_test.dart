@@ -559,6 +559,25 @@ void main() {
       expect(_bar, findsOneWidget);
     });
 
+    testWidgets('on a tablet the bar stands down while the keyboard leaves '
+        'the page cramped, and comes back when it goes', (tester) async {
+      await _pump(
+        tester,
+        size: const Size(1180, 820),
+        platform: TargetPlatform.iOS,
+        sidebar: true,
+      );
+      expect(_bar, findsOneWidget);
+
+      tester.view.viewInsets = const FakeViewPadding(bottom: 620);
+      await tester.pumpAndSettle();
+      expect(_bar, findsNothing);
+
+      tester.view.resetViewInsets();
+      await tester.pumpAndSettle();
+      expect(_bar, findsOneWidget);
+    });
+
     testWidgets("while the panel is open the bar is its composer, at the "
         "panel's foot, so there is one place to ask", (tester) async {
       notes.create(body: 'Trip budget');

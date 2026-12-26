@@ -2088,11 +2088,16 @@ void main() {
       expect(panel, findsOneWidget);
       expect(tester.getRect(bar).right, lessThan(tester.getRect(panel).left));
 
+      // At 900 the page left of Add notes is under the bar's least width,
+      // so the bar stands down; at 700, with the list put away, it is back.
       tester.view.physicalSize = const Size(900, 900);
       await tester.pumpAndSettle();
-      if (panel.evaluate().isNotEmpty && bar.evaluate().isNotEmpty) {
-        expect(tester.getRect(bar).right, lessThan(tester.getRect(panel).left));
-      }
+      expect(panel, findsOneWidget);
+      expect(bar, findsNothing);
+      tester.view.physicalSize = const Size(700, 900);
+      await tester.pumpAndSettle();
+      expect(panel, findsOneWidget);
+      expect(tester.getRect(bar).right, lessThan(tester.getRect(panel).left));
 
       tester.view.physicalSize = const Size(1440, 900);
       await tester.pumpAndSettle();
