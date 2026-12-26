@@ -100,6 +100,7 @@ class ShareInbox {
     if (root == null && _supported) {
       _channel.setMethodCallHandler((call) async {
         if (call.method == 'arrived') _arrivals.value++;
+        if (call.method == 'opening') _openings.value++;
       });
     }
   }
@@ -126,6 +127,15 @@ class ShareInbox {
   /// Says a share has arrived, for a test.
   @visibleForTesting
   void debugArrived() => _arrivals.value++;
+
+  /// Ticks each time the Share extension on an iPhone or iPad brings the
+  /// running app back to the front with a share.
+  ValueListenable<int> get openings => _openings;
+  final ValueNotifier<int> _openings = ValueNotifier(0);
+
+  /// Says the Share extension brought the app back, for a test.
+  @visibleForTesting
+  void debugOpening() => _openings.value++;
 
   /// The folders this run has taken and not yet let go of, by name.
   final Set<String> _taking = {};

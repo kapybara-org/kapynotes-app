@@ -75,11 +75,17 @@ final class ShareViewController: UIViewController {
   private var chip: UIColor { dark ? UIColor(hex: 0x262626) : UIColor(hex: 0xF1F1F1) }
   private var accentFill: UIColor { dark ? UIColor(hex: 0xC05815) : UIColor(hex: 0xBD5A22) }
 
-  private func geist(_ size: CGFloat, _ weight: UIFont.Weight = .regular) -> UIFont {
+  /// Geist at [size], scaled with the person's text size up to [most]
+  /// points, where given.
+  private func geist(
+    _ size: CGFloat, _ weight: UIFont.Weight = .regular, most: CGFloat? = nil
+  ) -> UIFont {
     let base = UIFont(name: "Geist", size: size) ?? .systemFont(ofSize: size)
     let traits = [UIFontDescriptor.TraitKey.weight: weight]
     let descriptor = base.fontDescriptor.addingAttributes([.traits: traits])
-    return UIFontMetrics.default.scaledFont(for: UIFont(descriptor: descriptor, size: size))
+    let font = UIFont(descriptor: descriptor, size: size)
+    guard let most else { return UIFontMetrics.default.scaledFont(for: font) }
+    return UIFontMetrics.default.scaledFont(for: font, maximumPointSize: most)
   }
 
   override func viewDidLoad() {
@@ -101,16 +107,22 @@ final class ShareViewController: UIViewController {
   private func build() {
     let cancel = UIButton(type: .system)
     cancel.setTitle("Cancel", for: .normal)
-    cancel.titleLabel?.font = geist(17)
+    // Held at the largest size before the accessibility sizes, as the
+    // system's own bars are.
+    cancel.titleLabel?.font = geist(17, most: 23)
     cancel.addTarget(self, action: #selector(cancelTapped), for: .touchUpInside)
     cancel.accessibilityIdentifier = "share-cancel"
 
     let title = UILabel()
     title.text = "Kapy Notes"
-    title.font = geist(17, .semibold)
+    title.font = geist(17, .semibold, most: 23)
+    title.setContentCompressionResistancePriority(.defaultHigh - 1, for: .horizontal)
     title.textAlignment = .center
     title.tag = 1
 
+    // Centred, unless that would run it into Cancel.
+    let centered = title.centerXAnchor.constraint(equalTo: bar.centerXAnchor)
+    centered.priority = .defaultHigh
     let bar = UIView()
     for view in [cancel, title] {
       view.translatesAutoresizingMaskIntoConstraints = false
@@ -119,7 +131,9 @@ final class ShareViewController: UIViewController {
     NSLayoutConstraint.activate([
       cancel.leadingAnchor.constraint(equalTo: bar.leadingAnchor),
       cancel.centerYAnchor.constraint(equalTo: bar.centerYAnchor),
-      title.centerXAnchor.constraint(equalTo: bar.centerXAnchor),
+      title.leadingAnchor.constraint(greaterThanOrEqualTo: cancel.trailingAnchor, constant: 8),
+      title.trailingAnchor.constraint(lessThanOrEqualTo: bar.trailingAnchor),
+      centered,
       title.centerYAnchor.constraint(equalTo: bar.centerYAnchor),
       bar.heightAnchor.constraint(equalToConstant: 52),
     ])
@@ -133,6 +147,10 @@ final class ShareViewController: UIViewController {
     hint.font = geist(13)
     hint.adjustsFontForContentSizeCategory = true
     hint.numberOfLines = 0
+    // The hint and the buttons keep their own height, and the stage takes
+    // the rest; where there's none left, the hint gives way, never a button.
+    hint.setContentHuggingPriority(.required, for: .vertical)
+    hint.setContentCompressionResistancePriority(.required - 1, for: .vertical)
 
     // The way most people go first, where Save was; with Kapy AI switched
     // off, Add to Notes takes its place.
@@ -166,6 +184,7 @@ final class ShareViewController: UIViewController {
       actions.trailingAnchor.constraint(equalTo: guide.trailingAnchor, constant: -20),
       actions.bottomAnchor.constraint(equalTo: guide.bottomAnchor, constant: -16),
     ])
+    stage.heightAnchor.constraint(greaterThanOrEqualToConstant: 0).isActive = true
 
     if !single {
       // Tiles as tall as the stage up to 160 points, square, in a row that
@@ -178,8 +197,9 @@ final class ShareViewController: UIViewController {
       scroller.translatesAutoresizingMaskIntoConstraints = false
       scroller.addSubview(strip)
       stage.addSubview(scroller)
+      // Above everything inside a tile, below the hint's own height.
       let tall = scroller.heightAnchor.constraint(equalToConstant: 160)
-      tall.priority = .defaultHigh
+      tall.priority = UILayoutPriority(900)
       NSLayoutConstraint.activate([
         strip.leadingAnchor.constraint(equalTo: scroller.contentLayoutGuide.leadingAnchor),
         strip.trailingAnchor.constraint(equalTo: scroller.contentLayoutGuide.trailingAnchor),
@@ -215,6 +235,8 @@ final class ShareViewController: UIViewController {
     button.addTarget(self, action: action, for: .touchUpInside)
     button.accessibilityIdentifier = id
     button.heightAnchor.constraint(greaterThanOrEqualToConstant: 50).isActive = true
+    button.setContentHuggingPriority(.required, for: .vertical)
+    button.setContentCompressionResistancePriority(.required, for: .vertical)
   }
 
   /// The button that leads, filled with the accent: Ask Kapy, or Add to
@@ -416,12 +438,14 @@ final class ShareViewController: UIViewController {
       strip.addArrangedSubview(tile)
       return tile
     }
-    // As big as the stage lets it be, until its picture gives it its shape.
+    // As big as the stage lets it be, until its picture gives it its shape;
+    // weaker than the hint's and the buttons' heights, so the stage, and the
+    // tile in it, gives way first.
     stage.addSubview(tile)
     let wide = tile.widthAnchor.constraint(equalTo: stage.widthAnchor)
-    wide.priority = .defaultHigh
+    wide.priority = UILayoutPriority(300)
     let tall = tile.heightAnchor.constraint(equalTo: stage.heightAnchor)
-    tall.priority = UILayoutPriority(UILayoutPriority.defaultHigh.rawValue - 1)
+    tall.priority = UILayoutPriority(299)
     NSLayoutConstraint.activate([
       tile.centerXAnchor.constraint(equalTo: stage.centerXAnchor),
       tile.centerYAnchor.constraint(equalTo: stage.centerYAnchor),
@@ -452,6 +476,11 @@ final class ShareViewController: UIViewController {
     if let picture {
       let image = UIImageView(image: picture)
       image.contentMode = .scaleAspectFill
+      // Sized by its tile, never by the picture's own pixels.
+      for axis in [NSLayoutConstraint.Axis.horizontal, .vertical] {
+        image.setContentHuggingPriority(UILayoutPriority(1), for: axis)
+        image.setContentCompressionResistancePriority(UILayoutPriority(1), for: axis)
+      }
       shown = image
     } else {
       let label = UILabel()

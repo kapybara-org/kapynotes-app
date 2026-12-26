@@ -498,6 +498,45 @@ void main() {
     expect(_attached, ['attachFiles:Memo.m4a:8']);
   });
 
+  testWidgets('the Share extension bringing the app back covers the page '
+      'until Kapy AI is up over it, with no slide', (tester) async {
+    final cover = find.byKey(const ValueKey('share-cover'));
+    notes.create(body: 'Groceries');
+    await _pump(tester);
+    await _settle(tester);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    _share('a', [('IMG_1.jpg', 'image/jpeg')]);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    inbox.debugOpening();
+    await tester.pump();
+    expect(cover, findsOneWidget);
+    expect(_panel, findsNothing);
+
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await _settle(tester);
+    expect(_attached, ['attachFiles:IMG_1.jpg:8']);
+    expect(_panel, findsOneWidget);
+    expect(cover, findsNothing);
+  });
+
+  testWidgets('the cover goes after a while when the Share extension brought '
+      'the app back and nothing came', (tester) async {
+    final cover = find.byKey(const ValueKey('share-cover'));
+    notes.create(body: 'Groceries');
+    await _pump(tester);
+    await _settle(tester);
+    inbox.debugOpening();
+    await tester.pump();
+    expect(cover, findsOneWidget);
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pump();
+    expect(cover, findsNothing);
+    expect(find.text('Groceries').hitTestable(), findsWidgets);
+  });
+
   testWidgets('two shares waiting go on one question', (tester) async {
     notes.create(body: 'Groceries');
     _share('a', [('IMG_1.jpg', 'image/jpeg')]);
