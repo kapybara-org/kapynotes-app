@@ -132,8 +132,12 @@ class _GatedInbox extends ShareInbox {
 
   Completer<void>? gate;
 
+  /// How many times the inbox has been looked in.
+  int looks = 0;
+
   @override
   Future<bool> get hasWaiting async {
+    looks++;
     final waiting = await super.hasWaiting;
     final held = gate;
     if (held != null) {
@@ -582,6 +586,17 @@ void main() {
       await _settle(tester);
       expect(_attached, ['attachFiles:IMG_1.jpg:8']);
       expect(_panel, findsOneWidget);
+
+      // The look that went round again has ended, and the next share's word
+      // starts one of its own.
+      final looks = gated.looks;
+      await _settle(tester);
+      expect(gated.looks, looks);
+      _share('b', [('IMG_2.jpg', 'image/jpeg')]);
+      gated.debugArrived();
+      await _settle(tester);
+      expect(_attached, ['attachFiles:IMG_1.jpg:8', 'attachFiles:IMG_2.jpg:8']);
+      expect(gated.looks, greaterThan(looks));
     });
 
     testWidgets('is taken on a launch by share, with the page covered until '
