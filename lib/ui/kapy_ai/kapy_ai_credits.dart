@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/phone_keyboard.dart';
+import '../../core/platform.dart';
 import '../../core/theme.dart';
 import '../checklist_pie.dart';
 import 'kapy_ai_parts.dart';
@@ -168,14 +169,16 @@ class _KapyAiCreditsState extends State<KapyAiCredits> {
           color: palette.menuBackground,
           border: Border.fromBorderSide(palette.menuEdge),
           borderRadius: BorderRadius.circular(AppRadii.surface),
-          boxShadow: [
-            BoxShadow(
-              color: palette.shadowAt(0x80),
-              offset: const Offset(0, 16),
-              blurRadius: 32,
-              spreadRadius: -16,
-            ),
-          ],
+          boxShadow: AppPlatform.hasPointer
+              ? palette.menuShadow
+              : [
+                  BoxShadow(
+                    color: palette.shadowAt(0x80),
+                    offset: const Offset(0, 16),
+                    blurRadius: 32,
+                    spreadRadius: -16,
+                  ),
+                ],
         ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
