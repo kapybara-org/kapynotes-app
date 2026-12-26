@@ -1,0 +1,446 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:kapy_notes/ai/kapy_ai.dart';
+import 'package:kapy_notes/ai/talk/kapy_talk.dart';
+import 'package:kapy_notes/ai/talk/talk_protocol.dart';
+import 'package:kapy_notes/core/theme.dart';
+import 'package:kapy_notes/ui/kapy_ai/kapy_ai_chats.dart';
+import 'package:kapy_notes/ui/kapy_ai/kapy_ai_conversation.dart';
+import 'package:kapy_notes/ui/kapy_ai/kapy_ai_panel.dart';
+import 'package:kapy_notes/ui/kapy_ai/kapy_ai_talk.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../fake_kapy_ai.dart';
+import '../../support/back_forward.dart';
+import '../../test_fonts.dart';
+import 'talk_fakes.dart';
+
+/// A talk on screen (V2–V7): the words both ways, what Kapy changed with
+/// its card, where the talk is, Type, the mic and End, what stops a talk,
+/// and Talk in Ask's slot.
+
+final _now = DateTime(2026, 12, 26, 10, 15);
+
+class _Host implements TalkHost {
+  @override
+  String? get lang => 'en';
+
+  @override
+  Map<String, Object?> context(String heard) => const {'notes': []};
+
+  @override
+  Future<String?> answered(String question, TalkDone done) async => 'answer-1';
+}
+
+const _usage = {
+  'usedSeconds': 60,
+  'quotaSeconds': 1800,
+  'creditSeconds': 0,
+  'resetsAt': '2027-01-01T00:00:00.000Z',
+  'period': 'month',
+};
+
+KapyChat _talkChat({List<KapyMessage> messages = const []}) => KapyChat(
+  id: 'talk',
+  title: 'What did I promise Arjun?',
+  createdAt: _now,
+  updatedAt: _now,
+  model: KapyModel.cloud,
+  messages: messages,
+  talk: _now,
+);
+
+void main() {
+  setUpAll(loadTestFonts);
+
+  late bool wasAvailable;
+  late FakeConnection connection;
+  late FakeAudio audio;
+  setUp(() {
+    wasAvailable = kapyAiAvailable;
+    kapyAiAvailable = true;
+    connection = FakeConnection();
+    audio = FakeAudio();
+  });
+  tearDown(() => kapyAiAvailable = wasAvailable);
+
+  Future<KapyTalk> started({bool ready = true}) async {
+    final talk = KapyTalk(
+      connect: () async => connection,
+      audio: audio,
+      host: _Host(),
+      now: () => _now,
+    );
+    await talk.start();
+    if (ready) connection.say({'t': 'ready', 'usage': _usage});
+    return talk;
+  }
+
+  Future<void> pump(
+    WidgetTester tester,
+    FakeKapyAi ai,
+    KapyAiPanelController controller, {
+    ValueChanged<String?>? onTalk,
+    void Function({required bool saved})? onTalkEnded,
+    VoidCallback? onUpgrade,
+    bool inSheet = false,
+  }) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: KapyTheme.light(),
+        debugShowCheckedModeBanner: false,
+        home: MediaQuery(
+          data: const MediaQueryData(
+            size: Size(400, 800),
+            disableAnimations: true,
+          ),
+          child: Scaffold(
+            body: Center(
+              child: SizedBox(
+                width: 380,
+                height: 720,
+                child: KapyAiPanel(
+                  kapyAi: ai,
+                  controller: controller,
+                  inSheet: inSheet,
+                  noteOf: (id) => id == 'arjun'
+                      ? (title: 'Call with Arjun', archived: false)
+                      : null,
+                  onOpenNote: (_) {},
+                  onManageAccounts: () {},
+                  onUpgrade: onUpgrade == null ? null : () async => onUpgrade(),
+                  onClose: controller.close,
+                  now: () => _now,
+                  onTalk: onTalk,
+                  onTalkEnded: onTalkEnded,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+  }
+
+  KapyAiPanelController panel() {
+    final controller = KapyAiPanelController()..open();
+    addTearDown(controller.dispose);
+    return controller;
+  }
+
+  testWidgets('the words both ways as they are said, a cut-in ending in a '
+      'dash, and where the talk is', (tester) async {
+    asDesktop();
+    final talk = await started();
+    final ai = FakeKapyAi(pro: true)..talkShown = talk;
+    await pump(tester, ai, panel());
+
+    expect(find.byKey(const ValueKey('kapy-talk-view')), findsOneWidget);
+    expect(find.text('Talking · All notes'), findsOneWidget);
+    expect(find.text('Listening'), findsOneWidget);
+    expect(find.byKey(const ValueKey('kapy-talk-wave')), findsOneWidget);
+
+    connection.say({'t': 'partial', 'text': 'What did I'});
+    await tester.pump();
+    expect(find.byKey(const ValueKey('kapy-talk-hearing')), findsOneWidget);
+    expect(find.text('What did I'), findsOneWidget);
+
+    connection
+      ..say({'t': 'final', 'turn': 1, 'text': 'What did I promise Arjun?'})
+      ..say({'t': 'state', 'state': 'thinking'});
+    await tester.pump();
+    expect(find.byKey(const ValueKey('kapy-talk-hearing')), findsNothing);
+    expect(find.text('What did I promise Arjun?'), findsOneWidget);
+    expect(find.text('Thinking'), findsOneWidget);
+
+    connection
+      ..say({'t': 'state', 'state': 'speaking'})
+      ..say({'t': 'say', 'turn': 1, 'text': 'You told Arjun the pricing'});
+    await tester.pump();
+    expect(find.text('Speak any time to cut in'), findsOneWidget);
+    expect(find.text('You told Arjun the pricing'), findsOneWidget);
+
+    connection
+      ..say({'t': 'stop', 'turn': 1})
+      ..say({'t': 'state', 'state': 'listening'});
+    await tester.pump();
+    expect(find.text('You told Arjun the pricing —'), findsOneWidget);
+    expect(find.text('Listening'), findsOneWidget);
+    await talk.end();
+  });
+
+  testWidgets('a talk about a note says so', (tester) async {
+    asDesktop();
+    final talk = await started();
+    final ai = FakeKapyAi(pro: true)
+      ..talkShown = talk
+      ..talkAbout = 'arjun';
+    await pump(tester, ai, panel(), inSheet: true);
+    expect(find.text('Call with Arjun'), findsOneWidget);
+    expect(find.text('Talking · This note'), findsOneWidget);
+    await talk.end();
+  });
+
+  testWidgets('what Kapy changed shows as the card a typed answer has', (
+    tester,
+  ) async {
+    asDesktop();
+    final talk = await started();
+    final ai = FakeKapyAi(
+      pro: true,
+      chatList: [
+        _talkChat(
+          messages: [
+            KapyMessage(
+              id: 'answer-1',
+              role: KapyRole.assistant,
+              text: 'Done. It’s on your list for tomorrow at nine.',
+              at: _now,
+              act: const KapyAct(
+                status: KapyActStatus.applied,
+                noteId: 'arjun',
+                tasks: 1,
+                added: 1,
+              ),
+            ),
+          ],
+        ),
+      ],
+    )..talkShown = talk;
+    await pump(tester, ai, panel());
+    connection.say({
+      't': 'done',
+      'turn': 1,
+      'reply': 'Done. It’s on your list for tomorrow at nine.',
+      'actions': [
+        {'do': 'add_task', 'input': '{}'},
+      ],
+    });
+    await tester.pump();
+    await tester.pump();
+    expect(
+      find.text('Done. It’s on your list for tomorrow at nine.'),
+      findsOneWidget,
+    );
+    expect(find.text('Added a task'), findsOneWidget);
+    await talk.end();
+  });
+
+  testWidgets('the mic mutes and unmutes', (tester) async {
+    asDesktop();
+    final talk = await started();
+    final ai = FakeKapyAi(pro: true)..talkShown = talk;
+    await pump(tester, ai, panel());
+    await tester.tap(find.byKey(const ValueKey('kapy-talk-mute')));
+    await tester.pump();
+    expect(talk.muted, isTrue);
+    expect(find.text('Muted'), findsOneWidget);
+    expect(connection.sent.last, {'t': 'mute', 'muted': true});
+    await tester.tap(find.byKey(const ValueKey('kapy-talk-mute')));
+    await tester.pump();
+    expect(talk.muted, isFalse);
+    await talk.end();
+  });
+
+  testWidgets('paused, a tap carries on', (tester) async {
+    asDesktop();
+    final talk = await started();
+    final ai = FakeKapyAi(pro: true)..talkShown = talk;
+    await pump(tester, ai, panel());
+    connection.say({'t': 'state', 'state': 'paused'});
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('kapy-talk-resume')));
+    expect(connection.sent.last, {'t': 'resume'});
+    await talk.end();
+  });
+
+  testWidgets('Type puts the talk away for the chat; End says whether its '
+      'words were kept', (tester) async {
+    asDesktop();
+    var talk = await started();
+    final ai = FakeKapyAi(pro: true)..talkShown = talk;
+    final ended = <bool>[];
+    await pump(
+      tester,
+      ai,
+      panel(),
+      onTalkEnded: ({required saved}) => ended.add(saved),
+    );
+    await tester.tap(find.byKey(const ValueKey('kapy-talk-type')));
+    await tester.pump();
+    expect(ai.calls, contains('closeTalk'));
+    expect(find.byKey(const ValueKey('kapy-talk-view')), findsNothing);
+    expect(find.byKey(const ValueKey('kapy-ai-field')), findsOneWidget);
+
+    connection = FakeConnection();
+    talk = await started();
+    ai
+      ..talkShown = talk
+      ..notifyListeners();
+    await tester.pump();
+    connection
+      ..say({'t': 'final', 'turn': 1, 'text': 'Add milk'})
+      ..say({'t': 'done', 'turn': 1, 'reply': 'Added.'});
+    await tester.pump();
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('kapy-talk-end')));
+    await tester.pump();
+    expect(ended, [true]);
+    expect(connection.kinds, contains('end'));
+  });
+
+  testWidgets('talk time used up says when more comes, with no way to buy', (
+    tester,
+  ) async {
+    asDesktop();
+    final talk = await started();
+    final ai = FakeKapyAi(pro: true)..talkShown = talk;
+    await pump(tester, ai, panel());
+    connection.say({
+      't': 'end',
+      'reason': 'used-up',
+      'usage': {..._usage, 'usedSeconds': 1800},
+    });
+    await tester.pump();
+    expect(find.text('This month’s talk time is used up'), findsOneWidget);
+    expect(find.textContaining('More comes on 1 January.'), findsOneWidget);
+    expect(find.byKey(const ValueKey('kapy-talk-end')), findsNothing);
+    expect(find.text('Type instead'), findsOneWidget);
+    expect(find.byKey(const ValueKey('kapy-talk-way-pro')), findsNothing);
+    await talk.end();
+  });
+
+  testWidgets('a microphone that is off says where to turn it on', (
+    tester,
+  ) async {
+    asDesktop();
+    audio.allow = false;
+    final talk = await started(ready: false);
+    final ai = FakeKapyAi(pro: true)..talkShown = talk;
+    await pump(tester, ai, panel());
+    expect(find.text('Kapy can’t hear you'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('kapy-talk-way-settings')),
+      findsOneWidget,
+    );
+    await talk.end();
+  });
+
+  testWidgets('lost, Try again starts a new talk about the same note', (
+    tester,
+  ) async {
+    asDesktop();
+    final talk = await started();
+    final ai = FakeKapyAi(pro: true)
+      ..talkShown = talk
+      ..talkAbout = 'arjun';
+    final again = <String?>[];
+    await pump(tester, ai, panel(), onTalk: again.add);
+    await connection.server.close();
+    await tester.pump();
+    expect(find.text('The talk was cut off'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('kapy-talk-way-again')));
+    expect(again, ['arjun']);
+    await talk.end();
+  });
+
+  testWidgets('Talk sits in Ask’s slot while nothing is typed', (tester) async {
+    asDesktop();
+    final ai = FakeKapyAi(pro: true);
+    final controller = KapyAiPanelController()..open(noteId: 'arjun');
+    addTearDown(controller.dispose);
+    final asked = <String?>[];
+    await pump(tester, ai, controller, onTalk: asked.add);
+    final talk = find.byKey(const ValueKey('kapy-talk'));
+    expect(talk, findsOneWidget);
+    expect(find.byKey(const ValueKey('kapy-ai-send')), findsNothing);
+    await tester.tap(talk);
+    expect(asked, ['arjun']);
+
+    await tester.enterText(find.byKey(const ValueKey('kapy-ai-field')), 'hi');
+    await tester.pump();
+    expect(talk, findsNothing);
+    expect(find.byKey(const ValueKey('kapy-ai-send')), findsOneWidget);
+  });
+
+  testWidgets('without a way to talk, Ask keeps its slot', (tester) async {
+    asDesktop();
+    await pump(tester, FakeKapyAi(pro: true), panel());
+    expect(find.byKey(const ValueKey('kapy-talk')), findsNothing);
+    expect(find.byKey(const ValueKey('kapy-ai-send')), findsOneWidget);
+  });
+
+  testWidgets('a talk is a chat with a voice mark and its length', (
+    tester,
+  ) async {
+    asDesktop();
+    final chat = _talkChat(
+      messages: [
+        KapyMessage(
+          id: 'q',
+          role: KapyRole.user,
+          text: 'What did I promise Arjun?',
+          at: _now,
+        ),
+        KapyMessage(
+          id: 'a',
+          role: KapyRole.assistant,
+          text: 'The pricing page by Friday.',
+          at: _now.add(const Duration(minutes: 3, seconds: 20)),
+          model: KapyModel.cloud,
+        ),
+      ],
+    );
+    final ai = FakeKapyAi(pro: true, chatList: [chat]);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: KapyTheme.light(),
+        home: Scaffold(
+          body: SizedBox(
+            width: 380,
+            height: 700,
+            child: Column(
+              children: [
+                Expanded(
+                  child: KapyAiChats(kapyAi: ai, now: _now, onOpened: () {}),
+                ),
+                Expanded(
+                  child: KapyAiConversation(
+                    kapyAi: ai,
+                    chat: chat,
+                    noteOf: (_) => null,
+                    onOpenNote: (_) {},
+                    onPickAnother: () {},
+                    onManageAccounts: () {},
+                    now: _now,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.text('Talk · 3 min'), findsOneWidget);
+    expect(find.text('Talked · 3 min'), findsOneWidget);
+  });
+
+  test('what stops a talk says what still works, with at most one way on', () {
+    for (final stop in TalkStop.values) {
+      final problem = kapyTalkProblem(stop, null);
+      if (stop == TalkStop.ended || stop == TalkStop.replaced) {
+        expect(problem, isNull);
+        continue;
+      }
+      expect(problem!.title, isNotEmpty);
+      expect(problem.line, isNotEmpty);
+    }
+    final trial = kapyTalkProblem(
+      TalkStop.usedUp,
+      TalkUsage.fromJson({..._usage, 'period': 'trial'}),
+    )!;
+    expect(trial.way, KapyTalkWayOn.pro);
+    expect(trial.line, contains('30 minutes'));
+  });
+}

@@ -129,7 +129,7 @@ Map<String, Object?> chatToJson(KapyChat chat) => {
   if (chat.recording case final recording?) 'recording': recording.toJson(),
   'recap': ?chat.recap,
   if (chat.scope case final scope?) 'scope': scope.toJson(),
-  if (chat.talk) 'talk': true,
+  if (chat.talk case final talk?) 'talk': talk.millisecondsSinceEpoch,
 };
 
 KapyChat? chatFromJson(Object? raw) {
@@ -153,7 +153,7 @@ KapyChat? chatFromJson(Object? raw) {
     recording: KapyRecordingRef.fromJson(raw['recording']),
     recap: _map(raw['recap']),
     scope: RecapPeriod.fromJson(raw['scope']),
-    talk: raw['talk'] == true,
+    talk: raw['talk'] is int ? _date(raw['talk']) : null,
   );
 }
 

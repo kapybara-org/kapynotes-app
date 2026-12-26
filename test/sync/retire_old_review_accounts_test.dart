@@ -85,7 +85,11 @@ void main() {
       reason: 'could not sign in as $email: ${account.lastError}',
     );
     if (account.state == AccountState.locked) {
-      expect(await account.unlock(passphrase), isTrue, reason: account.lastError ?? '');
+      expect(
+        await account.unlock(passphrase),
+        isTrue,
+        reason: account.lastError ?? '',
+      );
     }
     expect(account.state, AccountState.ready);
     await account.sync!.syncNow();
@@ -116,9 +120,17 @@ void main() {
       }
     }
 
-    expect(await b.account.deleteAccount(emailB), isTrue, reason: b.account.lastError ?? '');
+    expect(
+      await b.account.deleteAccount(emailB),
+      isTrue,
+      reason: b.account.lastError ?? '',
+    );
     stdout.writeln('closed $emailB');
-    expect(await a.account.deleteAccount(emailA), isTrue, reason: a.account.lastError ?? '');
+    expect(
+      await a.account.deleteAccount(emailA),
+      isTrue,
+      reason: a.account.lastError ?? '',
+    );
     stdout.writeln('closed $emailA');
 
     a.account.dispose();

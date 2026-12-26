@@ -26,6 +26,7 @@ import '../mobile_data_sheet.dart';
 import '../settings_rows.dart' show SettingsPie;
 import '../store_rating_scope.dart';
 import 'kapy_ai_attach.dart' show KapyAttachedChip;
+import '../billing/talk_time_format.dart';
 import 'kapy_ai_change.dart';
 import 'kapy_ai_links.dart';
 import 'kapy_ai_markdown.dart';
@@ -622,6 +623,11 @@ class _KapyAiConversationState extends State<KapyAiConversation> {
           now: widget.now,
           compact: compact,
           actions: actions,
+          talked: switch (chat.talked) {
+            final talked? when message.id == chat.messages.last.id =>
+              'Talked · ${talkTimeLength(talked)}',
+            _ => null,
+          },
         );
     Widget question(KapyMessage message) => Semantics(
       container: true,
@@ -1061,11 +1067,15 @@ class _Answer extends StatelessWidget {
     required this.now,
     required this.compact,
     this.actions = const [],
+    this.talked,
   });
 
   final KapyAi kapyAi;
   final KapyMessage message;
   final String sources;
+
+  /// Under a talk's last answer, that it was a talk and how long it went.
+  final String? talked;
   final bool Function(String answer)? onAddToNote;
 
   /// The note Add to note writes into.
@@ -1309,6 +1319,23 @@ class _Answer extends StatelessWidget {
                   ?addToNote,
                   if (said) copy,
                 ],
+              ],
+            ),
+          ),
+        ],
+        if (talked case final talked?) ...[
+          const SizedBox(height: 8),
+          SelectionContainer.disabled(
+            child: Row(
+              key: const ValueKey('kapy-ai-talked'),
+              children: [
+                KapyIcon(
+                  KapyIcons.audioWaveOutlined,
+                  size: 12,
+                  color: palette.textTertiary,
+                ),
+                const SizedBox(width: 4),
+                Text(talked, style: kapyText(11.5, 16, palette.textTertiary)),
               ],
             ),
           ),

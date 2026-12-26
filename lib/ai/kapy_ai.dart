@@ -738,7 +738,7 @@ class KapyChat {
     this.recording,
     this.recap,
     this.scope,
-    this.talk = false,
+    this.talk,
   }) : titleAt = titleAt ?? createdAt,
        modelAt = modelAt ?? createdAt;
 
@@ -772,10 +772,18 @@ class KapyChat {
   /// builds that do not know it keep as is.
   final RecapPeriod? scope;
 
-  /// A talk with Kapy AI, said out loud: its questions were heard and its
-  /// answers spoken. Kept in the chat's sealed record, which builds that do
-  /// not know it keep as is.
-  final bool talk;
+  /// When the talk with Kapy AI this chat holds began: its questions were
+  /// heard and its answers spoken. Null for a typed chat. Kept in the chat's
+  /// sealed record, which builds that do not know it keep as is.
+  final DateTime? talk;
+
+  /// How long the talk went on, to its last answer; null for a typed chat.
+  Duration? get talked {
+    final began = talk;
+    if (began == null) return null;
+    final last = messages.isEmpty ? began : messages.last.at;
+    return last.isAfter(began) ? last.difference(began) : Duration.zero;
+  }
 }
 
 /// What holds up the last question, drawn inline under it (kapy-ai-7/8).
@@ -940,6 +948,9 @@ abstract class KapyAi extends ChangeNotifier {
   /// The talk with Kapy AI going on, or ended and still shown.
   KapyTalk? get talk => null;
 
+  /// The note the talk is about; null for all the notes.
+  String? get talkNoteId => null;
+
   /// Starts a talk, about the note [noteId] when the person is in one.
   KapyTalk? startTalk(
     TalkAudio audio, {
@@ -947,7 +958,8 @@ abstract class KapyAi extends ChangeNotifier {
     TalkConnector? connect,
   }) => null;
 
-  /// Puts the talk away, ending it if it still goes on.
+  /// Puts the talk away, ending it if it still goes on, and opens the chat
+  /// that keeps its words.
   void closeTalk() {}
 
   /// The Settings switch. Off hides the toolbar button, ⌘J does nothing and

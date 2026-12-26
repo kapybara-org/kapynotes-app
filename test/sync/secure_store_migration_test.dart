@@ -176,28 +176,41 @@ void main() {
       expect(hiddenNotesSecureStore(), isA<MigratingSecureStore>());
     });
 
-    test('a crash between the copy and the delete leaves no old entry after the next launch', () async {
-      final current = InMemorySecureStore();
-      await current.write(token, 'old-session');
+    test(
+      'a crash between the copy and the delete leaves no old entry after the next launch',
+      () async {
+        final current = InMemorySecureStore();
+        await current.write(token, 'old-session');
 
-      final read = await MigratingSecureStore(current, legacy, sweep: true).read(token);
+        final read = await MigratingSecureStore(
+          current,
+          legacy,
+          sweep: true,
+        ).read(token);
 
-      expect(read, 'old-session');
-      expect(await legacy.read(token), isNull);
-    });
+        expect(read, 'old-session');
+        expect(await legacy.read(token), isNull);
+      },
+    );
 
-    test('at launch every entry that moves is moved, read before or not', () async {
-      const aiKey = 'kapynotes.openRouterKey';
-      await legacy.write(aiKey, 'sk-or-test');
-      final current = InMemorySecureStore();
+    test(
+      'at launch every entry that moves is moved, read before or not',
+      () async {
+        const aiKey = 'kapynotes.openRouterKey';
+        await legacy.write(aiKey, 'sk-or-test');
+        final current = InMemorySecureStore();
 
-      await moveEntries(MigratingSecureStore(current, legacy, sweep: true), [token, aiKey]);
+        await moveEntries(MigratingSecureStore(current, legacy, sweep: true), [
+          token,
+          aiKey,
+        ]);
 
-      expect(await current.read(token), 'old-session');
-      expect(await current.read(aiKey), 'sk-or-test');
-      expect(await legacy.read(token), isNull);
-      expect(await legacy.read(aiKey), isNull);
-    });
+        expect(await current.read(token), 'old-session');
+        expect(await current.read(aiKey), 'sk-or-test');
+        expect(await legacy.read(token), isNull);
+        expect(await legacy.read(aiKey), isNull);
+      },
+    );
 
     test('iOS entries stay on the device and open after the first unlock', () {
       expect(
@@ -215,7 +228,10 @@ void main() {
       final manifest = File(
         'android/app/src/main/AndroidManifest.xml',
       ).readAsStringSync();
-      expect(manifest, contains('android:fullBackupContent="@xml/backup_rules"'));
+      expect(
+        manifest,
+        contains('android:fullBackupContent="@xml/backup_rules"'),
+      );
       expect(
         manifest,
         contains('android:dataExtractionRules="@xml/data_extraction_rules"'),

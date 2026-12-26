@@ -54,17 +54,20 @@ void main() {
       expect(sherpa.calls, 0, reason: 'the second one is never asked');
     });
 
-    test('an unready first choice steps aside for the one that works', () async {
-      final apple = _Fake(TranscriberReadiness.unsupported);
-      final sherpa = _Fake(TranscriberReadiness.ready, engine: 'sherpa');
+    test(
+      'an unready first choice steps aside for the one that works',
+      () async {
+        final apple = _Fake(TranscriberReadiness.unsupported);
+        final sherpa = _Fake(TranscriberReadiness.ready, engine: 'sherpa');
 
-      final draft = await DeviceTranscriber([
-        apple,
-        sherpa,
-      ]).transcribe(audio: _anyFile, requestId: 'r1');
+        final draft = await DeviceTranscriber([
+          apple,
+          sherpa,
+        ]).transcribe(audio: _anyFile, requestId: 'r1');
 
-      expect(draft.engine, 'sherpa');
-    });
+        expect(draft.engine, 'sherpa');
+      },
+    );
 
     test('the failure reported is the one the user can act on', () async {
       // An old Mac with no recogniser and no model downloaded: "download a
@@ -209,12 +212,7 @@ void main() {
 
     test('question and exclamation marks end one too', () {
       expect(
-        segmentsFromWords(
-          words([
-            ('Ready?', 0, 500),
-            ('Go!', 600, 900),
-          ]),
-        ),
+        segmentsFromWords(words([('Ready?', 0, 500), ('Go!', 600, 900)])),
         hasLength(2),
       );
     });
@@ -261,75 +259,87 @@ void main() {
       }
     });
 
-    test('the older engine\'s refused permission is the one fixable answer', () async {
-      answerWith((_) => 'denied');
-      expect(
-        await AppleTranscriber().readiness(),
-        TranscriberReadiness.needsSystemFeature,
-      );
-
-      answerWith((call) {
-        if (call.method == 'availability') return 'ready';
-        throw PlatformException(
-          code: 'denied',
-          message: 'Kapy Notes was not allowed to use speech recognition.',
+    test(
+      'the older engine\'s refused permission is the one fixable answer',
+      () async {
+        answerWith((_) => 'denied');
+        expect(
+          await AppleTranscriber().readiness(),
+          TranscriberReadiness.needsSystemFeature,
         );
-      });
-      await expectLater(
-        AppleTranscriber().transcribe(
+
+        answerWith((call) {
+          if (call.method == 'availability') return 'ready';
+          throw PlatformException(
+            code: 'denied',
+            message: 'Kapy Notes was not allowed to use speech recognition.',
+          );
+        });
+        await expectLater(
+          AppleTranscriber().transcribe(
+            audio: File('/tmp/note.m4a'),
+            requestId: 'r-denied',
+          ),
+          throwsA(
+            isA<TranscriberUnavailable>()
+                .having(
+                  (e) => e.readiness,
+                  'readiness',
+                  TranscriberReadiness.needsSystemFeature,
+                )
+                .having((e) => e.isTemporary, 'temporary', isTrue),
+          ),
+        );
+      },
+    );
+
+    test(
+      'words from the older engine become the same segments Parakeet\'s do',
+      () async {
+        answerWith(
+          (call) => call.method == 'availability'
+              ? 'ready'
+              : {
+                  'lang': 'en',
+                  'engine': 'apple/speech-recognizer',
+                  'words': [
+                    {'t': 'Remember', 's': 0, 'e': 400},
+                    {'t': 'milk.', 's': 500, 'e': 900},
+                    {'t': 'The', 's': 1200, 'e': 1300},
+                    {'t': 'meeting', 's': 1300, 'e': 1700},
+                    {'t': 'moved.', 's': 1800, 'e': 2200},
+                    {'not': 'a word'},
+                  ],
+                },
+        );
+
+        final draft = await AppleTranscriber().transcribe(
           audio: File('/tmp/note.m4a'),
-          requestId: 'r-denied',
-        ),
-        throwsA(
-          isA<TranscriberUnavailable>()
-              .having(
-                (e) => e.readiness,
-                'readiness',
-                TranscriberReadiness.needsSystemFeature,
-              )
-              .having((e) => e.isTemporary, 'temporary', isTrue),
-        ),
-      );
-    });
+          requestId: 'r2',
+        );
 
-    test('words from the older engine become the same segments Parakeet\'s do', () async {
-      answerWith(
-        (call) => call.method == 'availability'
-            ? 'ready'
-            : {
-                'lang': 'en',
-                'engine': 'apple/speech-recognizer',
-                'words': [
-                  {'t': 'Remember', 's': 0, 'e': 400},
-                  {'t': 'milk.', 's': 500, 'e': 900},
-                  {'t': 'The', 's': 1200, 'e': 1300},
-                  {'t': 'meeting', 's': 1300, 'e': 1700},
-                  {'t': 'moved.', 's': 1800, 'e': 2200},
-                  {'not': 'a word'},
-                ],
-              },
-      );
+        // The transcript says which engine wrote it, so a note can still tell
+        // after the phone has been upgraded to the newer one.
+        expect(draft.engine, 'apple/speech-recognizer');
+        expect(draft.segments.map((s) => s.t), [
+          'Remember milk.',
+          'The meeting moved.',
+        ]);
+        expect(draft.segments.first.s, 0);
+        expect(draft.segments.first.e, 900);
+        expect(draft.segments.last.s, 1200);
+        expect(draft.segments.last.e, 2200);
+      },
+    );
 
-      final draft = await AppleTranscriber().transcribe(
-        audio: File('/tmp/note.m4a'),
-        requestId: 'r2',
-      );
-
-      // The transcript says which engine wrote it, so a note can still tell
-      // after the phone has been upgraded to the newer one.
-      expect(draft.engine, 'apple/speech-recognizer');
-      expect(draft.segments.map((s) => s.t), ['Remember milk.', 'The meeting moved.']);
-      expect(draft.segments.first.s, 0);
-      expect(draft.segments.first.e, 900);
-      expect(draft.segments.last.s, 1200);
-      expect(draft.segments.last.e, 2200);
-    });
-
-    test('a shipping build never asks the runner for a particular engine', () async {
-      answerWith((_) => 'ready');
-      await AppleTranscriber().readiness();
-      expect(calls.single.arguments, isNot(contains('engine')));
-    });
+    test(
+      'a shipping build never asks the runner for a particular engine',
+      () async {
+        answerWith((_) => 'ready');
+        await AppleTranscriber().readiness();
+        expect(calls.single.arguments, isNot(contains('engine')));
+      },
+    );
 
     test('a runner with no such channel is a device that cannot', () async {
       // No mock handler at all, which is what an older runner looks like.
@@ -393,10 +403,9 @@ void main() {
             : {'lang': 'de', 'segments': <Object?>[]},
       );
 
-      await AppleTranscriber(language: () => 'de').transcribe(
-        audio: File('/tmp/note.m4a'),
-        requestId: 'r1',
-      );
+      await AppleTranscriber(
+        language: () => 'de',
+      ).transcribe(audio: File('/tmp/note.m4a'), requestId: 'r1');
 
       expect(calls.first.arguments['language'], 'de');
       expect(calls.last.arguments['language'], 'de');

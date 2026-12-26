@@ -9,6 +9,7 @@ import '../../core/theme.dart';
 import '../../sync/device_name.dart';
 import '../context_menu.dart';
 import '../editor/editor_context_menu.dart';
+import '../billing/talk_time_format.dart';
 import 'kapy_ai_parts.dart';
 import '../empty_state.dart';
 
@@ -232,8 +233,8 @@ class _KapyAiChatsState extends State<KapyAiChats> {
               padding: EdgeInsets.only(
                 left: 10,
                 right: 4,
-                top: match == null ? 0 : 6,
-                bottom: match == null ? 0 : 6,
+                top: match == null && chat.talk == null ? 0 : 6,
+                bottom: match == null && chat.talk == null ? 0 : 6,
               ),
               child: Row(
                 children: [
@@ -260,6 +261,26 @@ class _KapyAiChatsState extends State<KapyAiChats> {
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: kapyText(12, 16, palette.textTertiary),
+                          )
+                        else if (chat.talked case final talked?)
+                          Row(
+                            key: ValueKey('kapy-ai-chat-talk-${chat.id}'),
+                            children: [
+                              KapyIcon(
+                                KapyIcons.audioWaveOutlined,
+                                size: 11,
+                                color: palette.textTertiary,
+                              ),
+                              const SizedBox(width: 4),
+                              Flexible(
+                                child: Text(
+                                  'Talk · ${talkTimeLength(talked)}',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: kapyText(12, 16, palette.textTertiary),
+                                ),
+                              ),
+                            ],
                           ),
                       ],
                     ),

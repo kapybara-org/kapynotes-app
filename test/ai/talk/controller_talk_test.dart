@@ -123,7 +123,7 @@ void main() {
         notes.allNotes.firstWhere((note) => note.id == 'kyoto').body,
         contains('Buy a rail pass'),
       );
-      final chat = ai.chats.firstWhere((chat) => chat.talk);
+      final chat = ai.chats.firstWhere((chat) => chat.talk != null);
       expect(chat.messages.map((message) => (message.role, message.text)), [
         (KapyRole.user, 'Add buy a rail pass to my Kyoto note.'),
         (KapyRole.assistant, 'Done, I added it.'),
@@ -142,8 +142,11 @@ void main() {
         'cut': false,
       });
       await pumpEventQueue();
-      expect(ai.chats.where((chat) => chat.talk), hasLength(1));
-      expect(ai.chats.firstWhere((chat) => chat.talk).messages, hasLength(4));
+      expect(ai.chats.where((chat) => chat.talk != null), hasLength(1));
+      expect(
+        ai.chats.firstWhere((chat) => chat.talk != null).messages,
+        hasLength(4),
+      );
     },
   );
 

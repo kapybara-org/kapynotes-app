@@ -664,6 +664,12 @@ class KapyIcons {
     0xE0F7,
     HugeIcons.strokeRoundedMessageAdd01,
   );
+
+  /// A chat kept, as the first talk says its words are.
+  static const chatOutlined = KapyIconData(
+    0xE10C,
+    HugeIcons.strokeRoundedBubbleChat,
+  );
   static const chatEditOutlined = KapyIconData(
     0xE0DE,
     HugeIcons.strokeRoundedBubbleChatEdit,

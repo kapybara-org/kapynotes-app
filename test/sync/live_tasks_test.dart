@@ -107,7 +107,11 @@ void main() {
   }
 
   setUpAll(() async {
-    final api = HttpSyncApi(baseUrl: base, token: () async => token, deviceId: 'tasks-$run');
+    final api = HttpSyncApi(
+      baseUrl: base,
+      token: () async => token,
+      deviceId: 'tasks-$run',
+    );
     var bundle = await api.fetchKeyBundle();
     if (bundle == null) {
       final setup = await Vault.create(passphrase: passphrase);
@@ -127,26 +131,35 @@ void main() {
     ))!;
   });
 
-  test('1. a device writes tasks; the server holds only sealed records', () async {
-    final a = device(vault);
-    await a.notes.load();
-    noteId = a.notes.create(body: '$run errands\n☐ Buy milk\n- [ ] Call mum').id;
-    await a.sync.syncNow();
-    expect(a.sync.status, SyncStatus.idle, reason: a.sync.lastError ?? '');
-    expect(ofThisRun(a.tasks), hasLength(2));
-    expect(a.tasks.owed, isEmpty, reason: 'every record acknowledged');
+  test(
+    '1. a device writes tasks; the server holds only sealed records',
+    () async {
+      final a = device(vault);
+      await a.notes.load();
+      noteId = a.notes
+          .create(body: '$run errands\n☐ Buy milk\n- [ ] Call mum')
+          .id;
+      await a.sync.syncNow();
+      expect(a.sync.status, SyncStatus.idle, reason: a.sync.lastError ?? '');
+      expect(ofThisRun(a.tasks), hasLength(2));
+      expect(a.tasks.owed, isEmpty, reason: 'every record acknowledged');
 
-    final request = await HttpClient().getUrl(base.resolve('tasks'));
-    request.headers.set('authorization', 'Bearer $token');
-    request.headers.set('x-kapynotes-protocol', '$protocolVersion');
-    final response = await request.close();
-    final raw = await response.transform(utf8.decoder).join();
-    expect(response.statusCode, 200);
-    for (final secret in ['milk', 'mum', noteId, 'anchor']) {
-      expect(raw, isNot(contains(secret)), reason: '"$secret" left the device');
-    }
-    a.sync.dispose();
-  });
+      final request = await HttpClient().getUrl(base.resolve('tasks'));
+      request.headers.set('authorization', 'Bearer $token');
+      request.headers.set('x-kapynotes-protocol', '$protocolVersion');
+      final response = await request.close();
+      final raw = await response.transform(utf8.decoder).join();
+      expect(response.statusCode, 200);
+      for (final secret in ['milk', 'mum', noteId, 'anchor']) {
+        expect(
+          raw,
+          isNot(contains(secret)),
+          reason: '"$secret" left the device',
+        );
+      }
+      a.sync.dispose();
+    },
+  );
 
   test('2. a fresh device pulls the same tasks under the same ids', () async {
     final a = device(vault);
@@ -162,54 +175,64 @@ void main() {
     b.sync.dispose();
   });
 
-  test('3. a dot on one device reaches a listening one over the socket', () async {
-    final a = device(vault);
-    final b = device(vault);
-    for (final d in [a, b]) {
-      await d.notes.load();
-      await d.sync.syncNow();
-    }
-    b.sync.resume();
-    await until(() => b.sync.isLive);
+  test(
+    '3. a dot on one device reaches a listening one over the socket',
+    () async {
+      final a = device(vault);
+      final b = device(vault);
+      for (final d in [a, b]) {
+        await d.notes.load();
+        await d.sync.syncNow();
+      }
+      b.sync.resume();
+      await until(() => b.sync.isLive);
 
-    final task = ofThisRun(a.tasks).first;
-    final at = DateTime.now().millisecondsSinceEpoch;
-    a.tasks.update(task.copyWith(dot: Stamped(true, at)));
-    await a.sync.syncNow();
-    expect(a.tasks.owed, isEmpty);
+      final task = ofThisRun(a.tasks).first;
+      final at = DateTime.now().millisecondsSinceEpoch;
+      a.tasks.update(task.copyWith(dot: Stamped(true, at)));
+      await a.sync.syncNow();
+      expect(a.tasks.owed, isEmpty);
 
-    await until(() => b.tasks.byId(task.id)?.dot.v == true);
-    expect(b.tasks.byId(task.id)?.dot, Stamped(true, at));
-    a.sync.dispose();
-    b.sync.dispose();
-  });
+      await until(() => b.tasks.byId(task.id)?.dot.v == true);
+      expect(b.tasks.byId(task.id)?.dot, Stamped(true, at));
+      a.sync.dispose();
+      b.sync.dispose();
+    },
+  );
 
-  test('4. a tick on one device and a change on another both survive', () async {
-    final a = device(vault);
-    final b = device(vault);
-    for (final d in [a, b]) {
-      await d.notes.load();
-      await d.sync.syncNow();
-    }
-    final task = ofThisRun(a.tasks).firstWhere((e) => !e.dot.v);
-    final at = DateTime.now().millisecondsSinceEpoch;
-    b.tasks.update(task.copyWith(doNow: Stamped(true, at)));
-    a.notes.updateBody(
-      noteId,
-      a.notes.byId(noteId)!.body.replaceAll('☐', '☑').replaceAll('- [ ]', '- [x]'),
-    );
+  test(
+    '4. a tick on one device and a change on another both survive',
+    () async {
+      final a = device(vault);
+      final b = device(vault);
+      for (final d in [a, b]) {
+        await d.notes.load();
+        await d.sync.syncNow();
+      }
+      final task = ofThisRun(a.tasks).firstWhere((e) => !e.dot.v);
+      final at = DateTime.now().millisecondsSinceEpoch;
+      b.tasks.update(task.copyWith(doNow: Stamped(true, at)));
+      a.notes.updateBody(
+        noteId,
+        a.notes
+            .byId(noteId)!
+            .body
+            .replaceAll('☐', '☑')
+            .replaceAll('- [ ]', '- [x]'),
+      );
 
-    await a.sync.syncNow();
-    await b.sync.syncNow();
-    await a.sync.syncNow();
-    for (final d in [a, b]) {
-      final entry = d.tasks.byId(task.id)!;
-      expect(entry.doNow.v, isTrue);
-      expect(entry.doneAt.v, isNotNull);
-      expect(d.tasks.owed, isEmpty);
-    }
-    expect(a.tasks.byId(task.id), b.tasks.byId(task.id));
-    a.sync.dispose();
-    b.sync.dispose();
-  });
+      await a.sync.syncNow();
+      await b.sync.syncNow();
+      await a.sync.syncNow();
+      for (final d in [a, b]) {
+        final entry = d.tasks.byId(task.id)!;
+        expect(entry.doNow.v, isTrue);
+        expect(entry.doneAt.v, isNotNull);
+        expect(d.tasks.owed, isEmpty);
+      }
+      expect(a.tasks.byId(task.id), b.tasks.byId(task.id));
+      a.sync.dispose();
+      b.sync.dispose();
+    },
+  );
 }

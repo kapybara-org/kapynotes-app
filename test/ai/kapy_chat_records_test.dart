@@ -513,4 +513,38 @@ void main() {
       expect(act.sources, ['https://example.org/']);
     });
   });
+
+  test('a talk carries when it began in the chat record, and how long it '
+      'went is read from its last answer', () {
+    final began = DateTime.fromMillisecondsSinceEpoch(1000);
+    final talk = KapyChat(
+      id: _chatId,
+      title: 'What did I promise Arjun?',
+      createdAt: began,
+      updatedAt: began,
+      model: KapyModel.cloud,
+      talk: began,
+      messages: [
+        KapyMessage(
+          id: 'a',
+          role: KapyRole.assistant,
+          text: 'The pricing page.',
+          at: began.add(const Duration(minutes: 2)),
+        ),
+      ],
+    );
+    final payload = jsonDecode(jsonEncode(ChatMeta.of(talk).toPayload()));
+    final pulled = ChatMeta.fromPayload(payload)!;
+    expect(pulled.talk, began);
+    expect(talk.talked, const Duration(minutes: 2));
+    final typed = KapyChat(
+      id: _chatId,
+      title: 'Typed',
+      createdAt: began,
+      updatedAt: began,
+      model: KapyModel.cloud,
+    );
+    expect(ChatMeta.of(typed).toPayload().toString(), isNot(contains('talk')));
+    expect(typed.talked, isNull);
+  });
 }

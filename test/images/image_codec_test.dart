@@ -135,18 +135,12 @@ void main() {
   group('encodeThumbnail', () {
     test('is skipped for an image that is already small', () {
       final source = fakePhoto(width: 400, height: 300);
-      expect(
-        encodeThumbnail(decoded: source, storedBytes: 20 * 1024),
-        isNull,
-      );
+      expect(encodeThumbnail(decoded: source, storedBytes: 20 * 1024), isNull);
     });
 
     test('scales a large photo down to the preview edge', () {
       final source = fakePhoto(width: 2400, height: 1600);
-      final thumb = encodeThumbnail(
-        decoded: source,
-        storedBytes: 900 * 1024,
-      )!;
+      final thumb = encodeThumbnail(decoded: source, storedBytes: 900 * 1024)!;
       expect(thumb.width, 600);
       expect(thumb.height, 400);
       expect(thumb.mime, 'image/jpeg');

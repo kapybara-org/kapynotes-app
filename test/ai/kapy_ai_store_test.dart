@@ -203,4 +203,32 @@ void main() {
     expect(back.messages.single.readTo, const Duration(minutes: 12));
     expect(chatToJson(back), chatToJson(chat));
   });
+
+  test('a talk reads back with when it began', () {
+    final began = DateTime.fromMillisecondsSinceEpoch(5000);
+    final chat = KapyChat(
+      id: 'talk',
+      title: 'Talk',
+      createdAt: began,
+      updatedAt: began,
+      model: KapyModel.cloud,
+      talk: began,
+    );
+    final back = chatFromJson(jsonDecode(jsonEncode(chatToJson(chat))))!;
+    expect(back.talk, began);
+    expect(
+      chatFromJson(
+        chatToJson(
+          KapyChat(
+            id: 'typed',
+            title: 'Typed',
+            createdAt: began,
+            updatedAt: began,
+            model: KapyModel.cloud,
+          ),
+        ),
+      )!.talk,
+      isNull,
+    );
+  });
 }

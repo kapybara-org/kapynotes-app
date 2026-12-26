@@ -38,9 +38,7 @@ void main() {
 
     test('a long recording is spread across the whole width', () {
       // Loud only in the last tenth: the shape has to land at the end.
-      final samples = [
-        for (var i = 0; i < 10000; i++) i < 9000 ? -45.0 : 0.0,
-      ];
+      final samples = [for (var i = 0; i < 10000; i++) i < 9000 ? -45.0 : 0.0];
       final peaks = bucketPeaks(samples);
       expect(peaks.first, 0);
       expect(peaks.last, 255);
@@ -50,9 +48,7 @@ void main() {
 
     test('a NaN sample is ignored rather than poisoning its bucket', () {
       // Two samples per bucket, one of them unusable: the real one still wins.
-      final mixed = [
-        for (var i = 0; i < 200; i++) i.isEven ? double.nan : 0.0,
-      ];
+      final mixed = [for (var i = 0; i < 200; i++) i.isEven ? double.nan : 0.0];
       expect(bucketPeaks(mixed).every((byte) => byte == 255), isTrue);
     });
 

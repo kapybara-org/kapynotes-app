@@ -2679,10 +2679,13 @@ class KapyAiController extends KapyAi {
   }
 
   KapyTalk? _talk;
-  String? _talkChatId;
+  _KapyTalkHost? _talkHost;
 
   @override
   KapyTalk? get talk => _talk;
+
+  @override
+  String? get talkNoteId => _talkHost?.noteId;
 
   /// Starts a talk with Kapy AI, about the note [noteId] when the person is
   /// in one, through [audio]. A talk still going on ends first.
@@ -2694,7 +2697,7 @@ class KapyAiController extends KapyAi {
   }) {
     unawaited(_talk?.end());
     _talk?.removeListener(_notify);
-    _talkChatId = null;
+    final host = _talkHost = _KapyTalkHost(this, noteId);
     final talk = _talk = KapyTalk(
       connect:
           connect ??
@@ -2704,14 +2707,16 @@ class KapyAiController extends KapyAi {
             deviceId: _deviceId(),
           ),
       audio: audio,
-      host: _KapyTalkHost(this, noteId),
+      host: host,
     )..addListener(_notify);
+    host.talk = talk;
     unawaited(talk.start());
     _notify();
     return talk;
   }
 
-  /// Closes the talk's sheet once it has ended.
+  /// Puts the talk away, ending it if it still goes on, and opens its chat,
+  /// which holds what was said, when anything was.
   @override
   void closeTalk() {
     final talk = _talk;
@@ -2719,7 +2724,13 @@ class KapyAiController extends KapyAi {
     _talk = null;
     talk.removeListener(_notify);
     unawaited(talk.end());
-    _notify();
+    final chatId = _talkHost?.chatId;
+    _talkHost = null;
+    if (chatId != null) {
+      openChat(chatId);
+    } else {
+      _notify();
+    }
   }
 
   /// What a talk reads for its next turn: the open note first, then the
@@ -2790,8 +2801,9 @@ class KapyAiController extends KapyAi {
   Future<String?> _talkAnswered(
     String question,
     TalkDone done,
-    String? noteId,
+    _KapyTalkHost host,
   ) async {
+    final noteId = host.noteId;
     final now = _now();
     final asked = KapyMessage(
       id: NotesStore.newId(),
@@ -2850,7 +2862,7 @@ class KapyAiController extends KapyAi {
       model: KapyModel.cloud,
       act: changed,
     );
-    final chat = _talkChatId == null ? null : _chat(_talkChatId!);
+    final chat = host.chatId == null ? null : _chat(host.chatId!);
     if (chat == null) {
       final created = KapyChat(
         id: NotesStore.newId(),
@@ -2859,9 +2871,9 @@ class KapyAiController extends KapyAi {
         updatedAt: now,
         model: KapyModel.cloud,
         messages: [asked, answer],
-        talk: true,
+        talk: host.began ?? now,
       );
-      _talkChatId = created.id;
+      host.chatId = created.id;
       _replace(created);
     } else {
       _replace(_edit(chat, messages: [...chat.messages, asked, answer]));
@@ -2913,19 +2925,27 @@ class _DeviceDeclined implements Exception {
 
 /// Kapy AI's side of a talk: what it reads, and what its answers make.
 class _KapyTalkHost implements TalkHost {
-  _KapyTalkHost(this._ai, this._noteId);
+  _KapyTalkHost(this._ai, this.noteId);
 
   final KapyAiController _ai;
-  final String? _noteId;
+  final String? noteId;
+
+  /// The chat that keeps the talk's words, once there are any.
+  String? chatId;
+
+  /// The talk this is the side of.
+  KapyTalk? talk;
+
+  /// When the talk began, once it has.
+  DateTime? get began => talk?.began;
 
   @override
   String? get lang => _ai._talkLanguage();
 
   @override
-  Map<String, Object?> context(String heard) =>
-      _ai._talkContext(heard, _noteId);
+  Map<String, Object?> context(String heard) => _ai._talkContext(heard, noteId);
 
   @override
   Future<String?> answered(String question, TalkDone done) =>
-      _ai._talkAnswered(question, done, _noteId);
+      _ai._talkAnswered(question, done, this);
 }
