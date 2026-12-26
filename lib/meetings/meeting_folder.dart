@@ -101,7 +101,9 @@ class MeetingFolder {
         .replaceAll(RegExp(r'[^0-9T]'), '')
         .substring(0, 15);
     final suffix = Random().nextInt(1 << 32).toRadixString(16).padLeft(8, '0');
-    final dir = Directory('${root.path}/$stamp-$suffix');
+    final dir = Directory(
+      '${root.path}${Platform.pathSeparator}$stamp-$suffix',
+    );
     await dir.create(recursive: true);
     final folder = MeetingFolder(dir, write: write);
     await folder._save({
@@ -218,11 +220,7 @@ class MeetingFolder {
     final found = <MeetingFolder>[];
     await for (final entry in root.list()) {
       if (entry is! Directory) continue;
-      // Named as [create] names it, so a folder found here is the same path
-      // as the one being recorded into: on Windows the listing joins with a
-      // backslash.
-      final name = entry.path.substring(root.path.length + 1);
-      final folder = MeetingFolder(Directory('${root.path}/$name'));
+      final folder = MeetingFolder(entry);
       if (await folder.unfinished) found.add(folder);
     }
     found.sort((a, b) => a.path.compareTo(b.path));
@@ -245,11 +243,7 @@ class MeetingFolder {
     var swept = 0;
     await for (final entry in root.list()) {
       if (entry is! Directory) continue;
-      // Named as [create] names it, so a folder found here is the same path
-      // as the one being recorded into: on Windows the listing joins with a
-      // backslash.
-      final name = entry.path.substring(root.path.length + 1);
-      final folder = MeetingFolder(Directory('${root.path}/$name'));
+      final folder = MeetingFolder(entry);
       final manifest = await folder._read();
       if (manifest == null || manifest['finished'] != true) continue;
       final started = DateTime.tryParse('${manifest['startedAt']}');

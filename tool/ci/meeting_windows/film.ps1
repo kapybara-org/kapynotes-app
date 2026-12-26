@@ -5,10 +5,13 @@
 #   powershell -File tool/ci/meeting_windows/film.ps1 -Exe <kapy_notes.exe> -Bin <check tools> -Out <dir>
 #
 # The call (Call.exe) holds the microphone, fills the screen, and plays the
-# others to the speakers and "you" into the microphone's cable, with a quiet
+# others to the speakers; a second Call.exe plays "you" into the microphone's
+# cable. The speakers are that cable too, as on a PC without headphones. A quiet
 # 250 Hz hum on both throughout (to find holes), a 2 kHz beep on both at four
 # moments (to compare the tracks' timing) and a 5 kHz tone on both while off
-# the record (which must be in neither track). Needs sound.ps1's devices.
+# the record (which must be in neither track), and a 3 kHz tone in the room
+# alone at 8 s (which must not be in the call's track). Needs sound.ps1's
+# devices.
 param(
   [Parameter(Mandatory = $true)] [string] $Exe,
   [Parameter(Mandatory = $true)] [string] $Bin,
@@ -61,6 +64,7 @@ $me = if ($installed.Count -gt 1) { $installed[1] } else { $installed[0] }
 $script = @(
   "0 both tone 250 75000 0.05",
   "2 speakers $(Say-To 'o1' $them 'Morning everyone. Shall we start with the launch plan?' 0)",
+  "8 room tone 3000 300 0.3",
   "9 both tone 2000 100",
   "10 room $(Say-To 'y1' $me 'Morning. Yes, lets start with the launch.' 1)",
   "14 speakers $(Say-To 'o2' $them 'Priya, can you take the release notes this week?' 0)",
@@ -89,7 +93,12 @@ $recorder = Start-Process $ffmpeg -ArgumentList '-y', '-loglevel', 'error', '-f'
 Start-Sleep 2
 
 $callOut = Join-Path $Out 'call.log'
-$call = Start-Process (Join-Path $Bin 'Call.exe') -ArgumentList '60', $scriptFile -PassThru -RedirectStandardOutput $callOut
+# The room is its own process, as a person in the room is: the call's own
+# sound is all the call's track may hear.
+$startAt = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() + 1500
+$call = Start-Process (Join-Path $Bin 'Call.exe') -ArgumentList '60', $scriptFile, 'call', $startAt -PassThru -RedirectStandardOutput $callOut
+$roomVoice = Start-Process (Join-Path $Bin 'Call.exe') -ArgumentList '60', $scriptFile, 'room', $startAt -PassThru -WindowStyle Hidden -RedirectStandardOutput (Join-Path $Out 'room.log')
+while ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() -lt $startAt) { Start-Sleep -Milliseconds 5 }
 $began = Get-Date
 Note 'call starting'
 
@@ -99,6 +108,8 @@ function Until([double] $seconds) {
   $left = $seconds - ((Get-Date) - $began).TotalSeconds
   if ($left -gt 0) { Start-Sleep -Milliseconds ([int]($left * 1000)) }
 }
+# A button by the name a screen reader is given: through UI Automation, then
+# straight through MSAA. Returns its box, or $null.
 function Find-Named([string] $name, [double] $within = 6) {
   $deadline = (Get-Date).AddSeconds($within)
   while ((Get-Date) -lt $deadline) {
@@ -108,33 +119,60 @@ function Find-Named([string] $name, [double] $within = 6) {
         $root = [System.Windows.Automation.AutomationElement]::FromHandle($handle)
         $condition = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::NameProperty, $name)
         $found = $root.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $condition)
-        if ($found) { return $found }
+        if ($found) {
+          $r = $found.Current.BoundingRectangle
+          return [pscustomobject]@{ By = 'UI Automation'; X = $r.X; Y = $r.Y; W = $r.Width; H = $r.Height }
+        }
+      } catch { }
+      try {
+        foreach ($n in [KapyAccess]::List($handle)) {
+          if ($n.Name -eq $name) { return [pscustomobject]@{ By = 'MSAA'; X = $n.X; Y = $n.Y; W = $n.W; H = $n.H } }
+        }
       } catch { }
     }
     Start-Sleep -Milliseconds 150
   }
   return $null
 }
-function Dump-Tree([string] $why) {
-  $handle = Control
-  if ($handle -eq [IntPtr]::Zero) { Note "tree ($why): no control"; return }
+function Dump-Tree([string] $why, [string] $class = 'KapyNotesMeetingControl') {
+  $handle = [KapyScreen]::Find($class)
+  if ($handle -eq [IntPtr]::Zero) { Note "tree ($why): no $class"; return }
   try {
     $root = [System.Windows.Automation.AutomationElement]::FromHandle($handle)
     $all = $root.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
-    foreach ($e in $all) {
+    Note "tree ($why): $class, UI Automation, $($all.Count) elements"
+    foreach ($e in ($all | Select-Object -First 25)) {
       $r = $e.Current.BoundingRectangle
       Note "tree ($why): '$($e.Current.Name)' $($e.Current.ControlType.ProgrammaticName) at $([int]$r.X),$([int]$r.Y) $([int]$r.Width)x$([int]$r.Height)"
     }
-  } catch { Note "tree ($why): $_" }
+  } catch { Note "tree ($why): UI Automation: $_" }
+  try {
+    $nodes = [KapyAccess]::List($handle)
+    Note "tree ($why): $class, MSAA, $($nodes.Count) elements"
+    foreach ($n in ($nodes | Select-Object -First 25)) {
+      Note "tree ($why): msaa $('  ' * $n.Depth)'$($n.Name)' role $($n.Role) at $($n.X),$($n.Y) $($n.W)x$($n.H)"
+    }
+  } catch { Note "tree ($why): MSAA: $_" }
 }
-function Click-Named([string] $name, [double] $within = 6) {
+# $fallback: where the button is from the control's top right, measured from
+# an earlier film, for when no name is found.
+function Click-Named([string] $name, [double] $within = 6, [int[]] $fallback = $null) {
   $element = Find-Named $name $within
-  if (-not $element) { Note "FAIL no '$name' to click"; Dump-Tree $name; return $false }
-  $r = $element.Current.BoundingRectangle
-  $x = [int]($r.X + $r.Width / 2); $y = [int]($r.Y + $r.Height / 2)
+  if ($element) {
+    $x = [int]($element.X + $element.W / 2); $y = [int]($element.Y + $element.H / 2)
+    [KapyPointer]::Click($x, $y)
+    Note "clicked '$name' found through $($element.By) at $x,$y; front: $(Front)"
+    return $true
+  }
+  Note "FAIL no '$name' a screen reader can reach"
+  Dump-Tree $name
+  if (-not $fallback) { return $false }
+  $rect = New-Object KapyScreen+RECT
+  [KapyScreen]::GetWindowRect((Control), [ref] $rect) | Out-Null
+  $x = $rect.Right - $fallback[0]; $y = $rect.Top + $fallback[1]
   [KapyPointer]::Click($x, $y)
-  Note "clicked '$name' at $x,$y; front: $(Front)"
-  return $true
+  Note "clicked where '$name' was last time, $x,$y; front: $(Front)"
+  return $false
 }
 
 # The question.
@@ -145,11 +183,13 @@ while (((Get-Date) - $began).TotalSeconds -lt 10) {
   Start-Sleep -Milliseconds 50
 }
 if ($asked) { Note "asked after $([int](($asked - $began).TotalMilliseconds)) ms: $([KapyScreen]::Describe((Control)))" } else { Note 'FAIL no question' }
+Dump-Tree 'just asked'
 Until 4
 [KapyScreen]::Shot((Join-Path $Out 'shot-1-asked.png'))
 Dump-Tree 'asked'
+Dump-Tree 'the app' 'FLUTTER_RUNNER_WIN32_WINDOW'
 Note "front before Record: $(Front)"
-Click-Named 'Record' | Out-Null
+Click-Named 'Record' 6 @(63, 36) | Out-Null
 Start-Sleep -Milliseconds 900
 [KapyScreen]::Shot((Join-Path $Out 'shot-2-first-time.png'))
 Dump-Tree 'first time'
@@ -198,6 +238,7 @@ Until 45
 
 # The call ends by itself at 60 s; the recording should stop about 5 s later.
 $call.WaitForExit()
+$roomVoice.WaitForExit()
 Note 'call ended'
 $ended = $null
 while (((Get-Date) - $began).TotalSeconds -lt 75) {

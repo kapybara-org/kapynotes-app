@@ -101,7 +101,8 @@ class Events {
   void Add(const MeetingEvent& event) {
     std::lock_guard<std::mutex> lock(mutex_);
     all_.push_back(event);
-    if (event.type != MeetingEvent::Type::kLevel) Say("event " + Describe(event));
+    if (event.type != MeetingEvent::Type::kLevel)
+      Say("event " + Describe(event));
   }
   int Count(MeetingEvent::Type type) {
     std::lock_guard<std::mutex> lock(mutex_);
@@ -127,9 +128,9 @@ std::string StartNow(MeetingRecorder& recorder) {
   });
   WaitForSingleObject(done, 30000);
   CloseHandle(done);
-  const double took = std::chrono::duration<double>(
-                          std::chrono::steady_clock::now() - began)
-                          .count();
+  const double took =
+      std::chrono::duration<double>(std::chrono::steady_clock::now() - began)
+          .count();
   Say("start took " + std::to_string(took) + " s" +
       (failure.empty() ? "" : ", error " + failure));
   return failure;
@@ -166,6 +167,10 @@ double Seconds(const Heard& heard) {
 // Each piece: the call's tone on the call's track and not the room's, and
 // the other way round; both tracks the same length.
 double CheckPieces(double call_hz, double room_hz, bool call_quiet) {
+  // With one cable the call plays into the microphone as well, as on a PC
+  // without headphones: only the call's track must keep the other out.
+  const bool call_in_room =
+      Env(L"KAPY_SPEAKERS", L"") == Env(L"KAPY_ROOM_OUT", L"");
   double total = 0;
   const int pieces = PieceCount(L"room");
   Expect(pieces == PieceCount(L"call"),
@@ -190,8 +195,12 @@ double CheckPieces(double call_hz, double room_hz, bool call_quiet) {
            n + ": both tracks the same length");
     const double room_own = Loudness(room, room_hz, 0.3, length - 0.3);
     const double room_other = Loudness(room, call_hz, 0.3, length - 0.3);
-    Expect(room_own > 1e-3 && room_own > 20 * room_other,
-           n + ": the room hears its own tone, not the call's");
+    if (call_in_room) {
+      Expect(room_own > 1e-3, n + ": the room hears its own tone");
+    } else {
+      Expect(room_own > 1e-3 && room_own > 20 * room_other,
+             n + ": the room hears its own tone, not the call's");
+    }
     const double call_own = Loudness(call, call_hz, 0.3, Seconds(call) - 0.3);
     const double call_other = Loudness(call, room_hz, 0.3, Seconds(call) - 0.3);
     if (call_quiet) {
@@ -265,8 +274,8 @@ void CheckWatch() {
       }
       if (user.pid == GetCurrentProcessId()) own = true;
     }
-    const double delay = noticed - std::chrono::duration<double>(
-                                       spawned - began).count();
+    const double delay =
+        noticed - std::chrono::duration<double>(spawned - began).count();
     Say("noticed " + std::to_string(delay) + " s after the stand-in started");
     Expect(started, "the stand-in call's start was seen");
     Expect(ended, "the stand-in call's end was seen");
@@ -280,7 +289,8 @@ void CheckWatch() {
 }
 
 void CheckRecord(bool idle) {
-  PROCESS_INFORMATION room = Spawn(L"tone 3000 120 \"" + Env(L"KAPY_ROOM_OUT", L"CABLE Input") + L"\" 0.4");
+  PROCESS_INFORMATION room = Spawn(
+      L"tone 3000 120 \"" + Env(L"KAPY_ROOM_OUT", L"CABLE Input") + L"\" 0.4");
   {
     MeetingRecorder recorder([](const MeetingEvent& e) { events.Add(e); });
     Expect(StartNow(recorder).empty(), "the recording started");
@@ -309,14 +319,15 @@ void CheckRecord(bool idle) {
          "the call's sound was never lost");
   const double total = CheckPieces(1000, 3000, idle);
   if (!idle) {
-    // run.ps1 plays 2 kHz into the microphone's cable from outside this tree:
-    // whether the call's track hears a process playing to a device that
-    // isn't the default speakers.
+    // run.ps1 plays 2 kHz into the room's cable from another process: the
+    // call's track hears only the call.
     const Heard call = Decode(Piece(L"call", 1));
+    const double other = Loudness(call, 2000, 0.3, Seconds(call) - 0.3);
     char line[128];
-    snprintf(line, sizeof(line), "call track, 2 kHz played to the other device: %.2e",
-             Loudness(call, 2000, 0.3, Seconds(call) - 0.3));
+    snprintf(line, sizeof(line), "call track, 2 kHz from another app: %.2e",
+             other);
     Say(line);
+    Expect(other < 1e-4, "the call's track doesn't hear another app");
   }
   const double expected = idle ? 6 : 12;
   Say("recorded " + std::to_string(total) + " s");
@@ -326,7 +337,8 @@ void CheckRecord(bool idle) {
 }
 
 void CheckStall() {
-  PROCESS_INFORMATION room = Spawn(L"tone 3000 60 \"" + Env(L"KAPY_ROOM_OUT", L"CABLE Input") + L"\" 0.4");
+  PROCESS_INFORMATION room = Spawn(
+      L"tone 3000 60 \"" + Env(L"KAPY_ROOM_OUT", L"CABLE Input") + L"\" 0.4");
   {
     MeetingRecorder recorder([](const MeetingEvent& e) { events.Add(e); });
     Expect(StartNow(recorder).empty(), "the recording started");
@@ -338,7 +350,8 @@ void CheckStall() {
     Call(recorder, &MeetingRecorder::Stop);
   }
   Kill(room);
-  for (auto [track, hz] : {std::pair{L"call", 1000.0}, std::pair{L"room", 3000.0}}) {
+  for (auto [track, hz] :
+       {std::pair{L"call", 1000.0}, std::pair{L"room", 3000.0}}) {
     const Heard heard = Decode(Piece(track, 1));
     const double length = Seconds(heard);
     double longest = 0, hole = 0;
@@ -352,22 +365,26 @@ void CheckStall() {
     }
     Say(Narrow(track) + ": " + std::to_string(length) + " s, longest hole " +
         std::to_string(longest * 1000) + " ms");
-    Expect(longest <= 0.05, Narrow(track) + ": no hole while the thread was held");
+    Expect(longest <= 0.05,
+           Narrow(track) + ": no hole while the thread was held");
     Expect(std::abs(length - 6.5) < 0.7, Narrow(track) + ": nothing added");
   }
 }
 
 void CheckDevice() {
-  PROCESS_INFORMATION room = Spawn(L"tone 3000 60 \"" + Env(L"KAPY_ROOM_OUT", L"CABLE Input") + L"\" 0.4");
+  PROCESS_INFORMATION room = Spawn(
+      L"tone 3000 60 \"" + Env(L"KAPY_ROOM_OUT", L"CABLE Input") + L"\" 0.4");
   {
     MeetingRecorder recorder([](const MeetingEvent& e) { events.Add(e); });
     Expect(StartNow(recorder).empty(), "the recording started");
     Wait(3);
     Say(SetDefault(Env(L"KAPY_ALT_SPEAKERS", L"CABLE Input"), false)
-            ? "speakers changed" : "speakers not changed");
+            ? "speakers changed"
+            : "speakers not changed");
     Wait(3);
     Say(SetDefault(Env(L"KAPY_SPEAKERS", L"CABLE-B Input"), false)
-            ? "speakers changed back" : "speakers not changed back");
+            ? "speakers changed back"
+            : "speakers not changed back");
     Wait(3);
     Call(recorder, &MeetingRecorder::Stop);
   }
@@ -375,7 +392,8 @@ void CheckDevice() {
   const int segments = events.Count(MeetingEvent::Type::kSegment);
   Expect(segments >= 2, "a new piece after the speakers changed (" +
                             std::to_string(segments) + " pieces)");
-  Expect(events.Count(MeetingEvent::Type::kFailed) == 0, "the recording went on");
+  Expect(events.Count(MeetingEvent::Type::kFailed) == 0,
+         "the recording went on");
   const int pieces = PieceCount(L"room");
   for (int i = 1; i <= pieces; ++i) {
     const double call = Seconds(Decode(Piece(L"call", i)));
@@ -388,14 +406,19 @@ void CheckDevice() {
 
 void CheckRefused() {
   MeetingRecorder recorder([](const MeetingEvent& e) { events.Add(e); });
-  Expect(MicrophoneRefusedByWindows(), "Windows says the microphone is refused");
-  Expect(StartNow(recorder) == "microphoneRefused", "start said microphoneRefused");
-  Expect(PieceCount(L"room") == 0 && PieceCount(L"call") == 0, "nothing written");
+  Expect(MicrophoneRefusedByWindows(),
+         "Windows says the microphone is refused");
+  Expect(StartNow(recorder) == "microphoneRefused",
+         "start said microphoneRefused");
+  Expect(PieceCount(L"room") == 0 && PieceCount(L"call") == 0,
+         "nothing written");
 }
 
 void CheckKillOrQuit(bool kill) {
-  PROCESS_INFORMATION room = Spawn(L"tone 3000 30 \"" + Env(L"KAPY_ROOM_OUT", L"CABLE Input") + L"\" 0.4");
-  auto* recorder = new MeetingRecorder([](const MeetingEvent& e) { events.Add(e); });
+  PROCESS_INFORMATION room = Spawn(
+      L"tone 3000 30 \"" + Env(L"KAPY_ROOM_OUT", L"CABLE Input") + L"\" 0.4");
+  auto* recorder =
+      new MeetingRecorder([](const MeetingEvent& e) { events.Add(e); });
   Expect(StartNow(*recorder).empty(), "the recording started");
   Wait(5);
   Kill(room);
@@ -412,7 +435,8 @@ void VerifyKillOrQuit(bool kill) {
     const auto [frames, whole] = Frames(Piece(track, 1));
     const double seconds = frames * 1024.0 / 48000;
     Say(Narrow(track) + ": " + std::to_string(frames) + " frames, " +
-        std::to_string(seconds) + " s, last frame " + (whole ? "whole" : "cut"));
+        std::to_string(seconds) + " s, last frame " +
+        (whole ? "whole" : "cut"));
     Expect(seconds > 4, Narrow(track) + ": the sound before the end is there");
     if (!kill) Expect(whole, Narrow(track) + ": closed whole");
   }
@@ -424,7 +448,8 @@ void VerifyKillOrQuit(bool kill) {
 }
 
 void CheckDisk() {
-  PROCESS_INFORMATION room = Spawn(L"tone 3000 30 \"" + Env(L"KAPY_ROOM_OUT", L"CABLE Input") + L"\" 0.4");
+  PROCESS_INFORMATION room = Spawn(
+      L"tone 3000 30 \"" + Env(L"KAPY_ROOM_OUT", L"CABLE Input") + L"\" 0.4");
   {
     MeetingRecorder recorder([](const MeetingEvent& e) { events.Add(e); });
     Expect(StartNow(recorder).empty(), "the recording started");
@@ -432,7 +457,8 @@ void CheckDisk() {
     const int64_t filled = Filler(folder, 190ll * 1024 * 1024);
     Say("filled " + std::to_string(filled / 1048576) + " MB, " +
         std::to_string(FreeBytesAt(folder) / 1048576) + " MB free");
-    for (int i = 0; i < 50 && events.Count(MeetingEvent::Type::kDiskFull) == 0; ++i) {
+    for (int i = 0; i < 50 && events.Count(MeetingEvent::Type::kDiskFull) == 0;
+         ++i) {
       Wait(0.1);
     }
     Expect(events.Count(MeetingEvent::Type::kDiskFull) == 1,
@@ -441,7 +467,8 @@ void CheckDisk() {
   }
   Kill(room);
   const auto [frames, whole] = Frames(Piece(L"room", 1));
-  Say("room: " + std::to_string(frames) + " frames, last " + (whole ? "whole" : "cut"));
+  Say("room: " + std::to_string(frames) + " frames, last " +
+      (whole ? "whole" : "cut"));
   Expect(whole && frames > 50, "the room's piece is whole");
 }
 
@@ -452,13 +479,15 @@ int wmain(int argc, wchar_t** argv) {
   MFStartup(MF_VERSION);
   const std::wstring mode = argc > 1 ? argv[1] : L"record";
   std::wstring base = mode.rfind(L"verify-", 0) == 0 ? mode.substr(7) : mode;
-  folder = argc > 2 ? argv[2] : Env(L"RUNNER_TEMP", L"C:\\Temp") + L"\\check-" + base;
+  folder = argc > 2 ? argv[2]
+                    : Env(L"RUNNER_TEMP", L"C:\\Temp") + L"\\check-" + base;
   if (mode.rfind(L"verify-", 0) != 0) {
     CreateDirectoryW(folder.c_str(), nullptr);
   }
   Say("== " + Narrow(mode) + " into " + Narrow(folder));
   if (mode == L"hearing") {
-    Say(std::string("hears calls: ") + (MeetingRecorder::HearsCalls() ? "yes" : "no"));
+    Say(std::string("hears calls: ") +
+        (MeetingRecorder::HearsCalls() ? "yes" : "no"));
     Expect(MeetingRecorder::HearsCalls(), "this Windows hears other apps");
   } else if (mode == L"watch") {
     CheckWatch();

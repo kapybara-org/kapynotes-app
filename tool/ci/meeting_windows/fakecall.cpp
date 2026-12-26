@@ -1,13 +1,15 @@
-// A stand-in call for the Windows meeting film (KAP-1009), CI only: a window
-// in front, the microphone held, and a script of sounds played at set times
-// to the speakers (the others) and into the microphone's cable (you), both
-// from one clock so a sound sent to both lands in both at the same instant.
+// A stand-in call for the Windows meeting film (KAP-1009), CI only. As the
+// call: a window in front, the microphone held, and the script's sounds for
+// the speakers (the others). As the room, a separate process as a person
+// is: the script's sounds for the microphone's cable (you). Both start at
+// the same moment, so a sound sent to both lands in both at once.
 //
-//   Call.exe <seconds> <script>
+//   Call.exe <seconds> <script> <call|room> <start, unix ms>
 //
 // Each script line: <seconds from start> <speakers|room|both> <file.wav>
-// or <seconds> <speakers|room|both> tone <hertz> <milliseconds> [amplitude]. Prints when
-// it started, by the performance counter, and each sound as it is queued.
+// or <seconds> <speakers|room|both> tone <hertz> <milliseconds> [amplitude].
+// Prints when it started, by the performance counter, and each sound as it is
+// queued.
 #include <atomic>
 #include <chrono>
 #include <fstream>
@@ -75,11 +77,11 @@ class Output {
                      reinterpret_cast<void**>(client_.GetAddressOf()));
     WAVEFORMATEX format{WAVE_FORMAT_PCM, 2, 48000, 48000 * 4, 4, 16, 0};
     ready_ = CreateEventW(nullptr, FALSE, FALSE, nullptr);
-    if (FAILED(client_->Initialize(
-            AUDCLNT_SHAREMODE_SHARED,
-            AUDCLNT_STREAMFLAGS_EVENTCALLBACK | AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM |
-                AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY,
-            1000000, 0, &format, nullptr))) {
+    if (FAILED(client_->Initialize(AUDCLNT_SHAREMODE_SHARED,
+                                   AUDCLNT_STREAMFLAGS_EVENTCALLBACK |
+                                       AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM |
+                                       AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY,
+                                   1000000, 0, &format, nullptr))) {
       return false;
     }
     client_->SetEventHandle(ready_);
@@ -144,11 +146,13 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wparam,
     DeleteObject(tile);
     SetBkMode(dc, TRANSPARENT);
     SetTextColor(dc, RGB(230, 230, 230));
-    HFONT font = CreateFontW(26, 0, 0, 0, FW_SEMIBOLD, 0, 0, 0, 0, 0, 0, 0, 0, L"Segoe UI");
+    HFONT font = CreateFontW(26, 0, 0, 0, FW_SEMIBOLD, 0, 0, 0, 0, 0, 0, 0, 0,
+                             L"Segoe UI");
     HGDIOBJ old = SelectObject(dc, font);
     RECT title{20, 16, r.right, 56};
     DrawTextW(dc, L"Weekly design sync", -1, &title, DT_LEFT | DT_SINGLELINE);
-    DrawTextW(dc, L"Arjun Mehta", -1, &left, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+    DrawTextW(dc, L"Arjun Mehta", -1, &left,
+              DT_CENTER | DT_VCENTER | DT_SINGLELINE);
     DrawTextW(dc, L"You", -1, &right, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
     SelectObject(dc, old);
     DeleteObject(font);
@@ -168,6 +172,8 @@ int wmain(int argc, wchar_t** argv) {
   CoInitializeEx(nullptr, COINIT_MULTITHREADED);
   SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
   const double seconds = argc > 1 ? _wtof(argv[1]) : 60;
+  const bool as_room = argc > 3 && std::wstring(argv[3]) == L"room";
+  const uint64_t start_at = argc > 4 ? _wcstoui64(argv[4], nullptr, 10) : 0;
   std::vector<Clip> speakers, room;
   if (argc > 2) {
     std::wifstream script(argv[2]);
@@ -185,18 +191,44 @@ int wmain(int argc, wchar_t** argv) {
         if (words >> given) amplitude = given;
         clip.samples.resize((size_t)(ms * 48));
         for (size_t i = 0; i < clip.samples.size(); ++i) {
-          clip.samples[i] = (float)amplitude * (float)std::sin(2 * 3.14159265358979 * hertz * i / 48000.0);
+          clip.samples[i] =
+              (float)amplitude *
+              (float)std::sin(2 * 3.14159265358979 * hertz * i / 48000.0);
         }
       } else {
         clip.samples = LoadWav(what);
       }
-      if (where != L"room") speakers.push_back(clip);
-      if (where != L"speakers") room.push_back(clip);
+      if (where != L"room" && !as_room) speakers.push_back(clip);
+      if (where != L"speakers" && as_room) room.push_back(clip);
     }
   }
   wchar_t room_device[512];
   if (!GetEnvironmentVariableW(L"KAPY_ROOM_OUT", room_device, 512)) {
     wcscpy(room_device, L"CABLE Input");
+  }
+
+  const auto unix_now = [] {
+    FILETIME now;
+    GetSystemTimePreciseAsFileTime(&now);
+    return ((((uint64_t)now.dwHighDateTime) << 32) | now.dwLowDateTime) /
+               10000 -
+           11644473600000ull;
+  };
+  const auto wait_for_start = [&] {
+    while (unix_now() < start_at) Sleep(1);
+  };
+  const int64_t total = (int64_t)(seconds * 48000);
+  if (as_room) {
+    Output out_room(room_device, room);
+    const bool opened = out_room.Open();
+    wait_for_start();
+    std::printf("room started, pid %lu, unix ms %llu, output %s\n",
+                GetCurrentProcessId(), unix_now(), opened ? "open" : "FAILED");
+    std::fflush(stdout);
+    std::atomic<bool> stop{false};
+    out_room.Run(total, &stop);
+    std::printf("room ended\n");
+    return 0;
   }
 
   WNDCLASSW window_class{};
@@ -229,22 +261,17 @@ int wmain(int argc, wchar_t** argv) {
   LARGE_INTEGER started, frequency;
   QueryPerformanceFrequency(&frequency);
   Output out_speakers(L"default", speakers);
-  Output out_room(room_device, room);
-  const bool opened = out_speakers.Open() && out_room.Open();
+  const bool opened = out_speakers.Open();
+  wait_for_start();
   QueryPerformanceCounter(&started);
-  FILETIME now;
-  GetSystemTimePreciseAsFileTime(&now);
-  const uint64_t unix_ms =
-      ((((uint64_t)now.dwHighDateTime) << 32) | now.dwLowDateTime) / 10000 -
-      11644473600000ull;
-  std::printf("call started, pid %lu, unix ms %llu, qpc %lld/%lld, outputs %s\n",
-              GetCurrentProcessId(), unix_ms, started.QuadPart,
-              frequency.QuadPart, opened ? "open" : "FAILED");
+  const uint64_t unix_ms = unix_now();
+  std::printf(
+      "call started, pid %lu, unix ms %llu, qpc %lld/%lld, outputs %s\n",
+      GetCurrentProcessId(), unix_ms, started.QuadPart, frequency.QuadPart,
+      opened ? "open" : "FAILED");
   std::fflush(stdout);
   std::atomic<bool> stop{false};
-  const int64_t total = (int64_t)(seconds * 48000);
   std::thread a([&] { out_speakers.Run(total, &stop); });
-  std::thread b([&] { out_room.Run(total, &stop); });
   SetTimer(window, 1, (UINT)(seconds * 1000), nullptr);
   MSG message;
   while (GetMessageW(&message, nullptr, 0, 0)) {
@@ -254,7 +281,6 @@ int wmain(int argc, wchar_t** argv) {
   }
   stop = true;
   a.join();
-  b.join();
   if (capture) capture->Stop();
   std::printf("call ended\n");
   return 0;
