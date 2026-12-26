@@ -84,7 +84,7 @@ class TalkTimeSheet extends StatefulWidget {
       'Waiting for the payment to be approved. Your talk time is added as '
       'soon as it is.';
   static const offline = 'You’re offline. Connect to buy talk time.';
-  static const priceDidntLoad = 'The price didn’t load. Try again in a moment.';
+  static const priceDidntLoad = 'The price didn’t load.';
 
   /// From this text size on, the sheet opens full height and the failure
   /// line scrolls with the rest instead of sitting over the button.
@@ -629,7 +629,7 @@ class _TalkTimeSheetState extends State<TalkTimeSheet> {
                   color: palette.selectedBackground,
                   shape: BoxShape.circle,
                 ),
-                child: KapyIcon(
+                child: _glyph(
                   _loadingIcon,
                   size: 22,
                   color: palette.textSecondary,
@@ -711,6 +711,55 @@ class _TalkTimeSheetState extends State<TalkTimeSheet> {
 }
 
 const _loadingIcon = KapyIcons.loadingRounded;
+
+/// [icon] at [size]: the waiting mark turns, everything else holds still.
+Widget _glyph(KapyIconData icon, {required double size, required Color color}) {
+  final glyph = KapyIcon(icon, size: size, color: color);
+  return icon == _loadingIcon ? TurningWhileWaiting(child: glyph) : glyph;
+}
+
+/// Turns [child] slowly, once every [period], so a wait reads as under way
+/// rather than stuck. Holds still when the platform asks for less motion.
+class TurningWhileWaiting extends StatefulWidget {
+  const TurningWhileWaiting({super.key, required this.child});
+
+  final Widget child;
+
+  static const period = Duration(milliseconds: 2400);
+
+  @override
+  State<TurningWhileWaiting> createState() => _TurningWhileWaitingState();
+}
+
+class _TurningWhileWaitingState extends State<TurningWhileWaiting>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _turns = AnimationController(
+    vsync: this,
+    duration: TurningWhileWaiting.period,
+  );
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _turns
+        ..stop()
+        ..value = 0;
+    } else if (!_turns.isAnimating) {
+      unawaited(_turns.repeat());
+    }
+  }
+
+  @override
+  void dispose() {
+    _turns.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      RotationTransition(turns: _turns, child: widget.child);
+}
 
 /// The sizes the boards give a phone and a computer.
 class _Metrics {
@@ -1129,12 +1178,17 @@ class _Hero extends StatelessWidget {
       tabular: true,
       letterSpacing: -0.055 * metrics.heroSize,
     );
+    // The number keeps its size; its units grow with the text, as far as
+    // the largest text's board draws them (26 to 40 on a phone).
+    final unitSize = MediaQuery.textScalerOf(context)
+        .scale(metrics.unitSize)
+        .clamp(metrics.unitSize, metrics.unitSize * 40 / 26);
     final unit = chromeStyle(
-      size: metrics.unitSize,
+      size: unitSize,
       line: metrics.heroSize,
       weight: AppWeight.medium,
       color: palette.textSecondary,
-      letterSpacing: -0.01 * metrics.unitSize,
+      letterSpacing: -0.01 * unitSize,
     );
     return Semantics(
       label: talkTimeSpoken(length),
@@ -1222,7 +1276,7 @@ class _Line extends StatelessWidget {
           children: [
             Padding(
               padding: const EdgeInsets.only(top: 1),
-              child: KapyIcon(icon, size: 18, color: palette.textPrimary),
+              child: _glyph(icon, size: 18, color: palette.textPrimary),
             ),
             const SizedBox(width: 10),
             Expanded(
@@ -1295,7 +1349,7 @@ class _MainButton extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           if (icon != null) ...[
-            KapyIcon(icon, size: 18, color: ink),
+            _glyph(icon, size: 18, color: ink),
             const SizedBox(width: 8),
           ],
           Flexible(child: Text(label, textAlign: TextAlign.center)),

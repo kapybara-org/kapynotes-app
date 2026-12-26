@@ -30,6 +30,13 @@ class AddOnsGroup extends StatefulWidget {
       'Buy them in Kapy Notes on an iPhone, iPad or Android phone, paid once. '
       'They’re added to this account everywhere.';
 
+  /// The same, while talk time is listed: that one a computer sells, in the
+  /// browser.
+  static const whereWithTalk =
+      'Storage and transcription minutes are bought in Kapy Notes on an '
+      'iPhone, iPad or Android phone; talk time here, in your browser. Each '
+      'is paid once and added to this account everywhere.';
+
   @override
   State<AddOnsGroup> createState() => _AddOnsGroupState();
 }
@@ -68,10 +75,13 @@ class _AddOnsGroupState extends State<AddOnsGroup> {
     // Only a computer is sent elsewhere: a phone without its store, such as
     // a build from outside it, just doesn't sell.
     final elsewhere = !billing.canBuyPacks && AppPlatform.isDesktop;
+    final where = plan.talkTime != null
+        ? AddOnsGroup.whereWithTalk
+        : AddOnsGroup.where;
     final note = switch ((pro, elsewhere)) {
       (false, false) => 'Add-ons need Pro Lifetime. Each is paid once.',
-      (false, true) => 'Add-ons need Pro Lifetime. ${AddOnsGroup.where}',
-      (true, true) => AddOnsGroup.where,
+      (false, true) => 'Add-ons need Pro Lifetime. $where',
+      (true, true) => where,
       _ when billing.offersFailed => null,
       _ => 'Each is paid once, with no subscription.',
     };

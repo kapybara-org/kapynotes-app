@@ -301,6 +301,7 @@ void main() {
 
       expect(find.text('On your phone'), findsNWidgets(2));
       expect(find.text(AddOnsGroup.where), findsOneWidget);
+      expect(find.text(AddOnsGroup.whereWithTalk), findsNothing);
       expect(find.text(r'$10.00'), findsNothing);
       expect(buy(Sku.storage5gb), findsNothing);
       expect(buy(Sku.voice1000), findsNothing);
@@ -339,6 +340,64 @@ void main() {
 
       expect(find.text('On your phone'), findsNWidgets(2));
       expect(find.byKey(const ValueKey('add-on-choose-talk')), findsOneWidget);
+      expect(find.text(AddOnsGroup.whereWithTalk), findsOneWidget);
+      expect(find.text(AddOnsGroup.where), findsNothing);
+      release(account);
+    });
+
+    testWidgets('on a computer without Pro, the note leads with Pro, then '
+        'where each is bought', (tester) async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      final account = await pumpSettings(
+        tester,
+        purchases: FakePurchaseStore(supported: false),
+        answer: () => entitlementsFor(talkTime: talkTimeFor(canBuy: false)),
+      );
+      expect(
+        find.text(
+          'Add-ons need Pro Lifetime. Storage and transcription minutes are '
+          'bought in Kapy Notes on an iPhone, iPad or Android phone; talk '
+          'time here, in your browser. Each is paid once and added to this '
+          'account everywhere.',
+        ),
+        findsOneWidget,
+      );
+      release(account);
+    });
+
+    testWidgets('on a computer without Pro and no talk time, the note is as '
+        'it was', (tester) async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      final account = await pumpSettings(
+        tester,
+        purchases: FakePurchaseStore(supported: false),
+      );
+      expect(
+        find.text('Add-ons need Pro Lifetime. ${AddOnsGroup.where}'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('talk time here'), findsNothing);
+      release(account);
+    });
+
+    testWidgets('on a phone, talk time changes nothing in the note', (
+      tester,
+    ) async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      final account = await pumpSettings(
+        tester,
+        purchases: FakePurchaseStore()..offerList = talkOffers(),
+        answer: proWithTalk,
+      );
+      await tester.ensureVisible(find.byKey(const ValueKey('add-ons')));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Each is paid once, with no subscription.'),
+        findsOneWidget,
+      );
       release(account);
     });
 

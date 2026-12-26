@@ -77,6 +77,7 @@ void main() {
     double textScale = 1,
     TalkTimeFrom from = TalkTimeFrom.settings,
     bool open = true,
+    bool reduceMotion = true,
   }) async {
     final platform = debugDefaultTargetPlatformOverride;
     AppPlatform.debugTargetPlatformOverride = platform;
@@ -94,9 +95,12 @@ void main() {
             ? KapyTheme.dark()
             : KapyTheme.light(),
         builder: (context, child) => MediaQuery(
-          data: MediaQuery.of(
-            context,
-          ).copyWith(textScaler: TextScaler.linear(textScale)),
+          data: MediaQuery.of(context).copyWith(
+            textScaler: TextScaler.linear(textScale),
+            // Held still unless a test is about the motion, so waiting
+            // states settle.
+            disableAnimations: reduceMotion,
+          ),
           child: child!,
         ),
         home: Builder(
@@ -661,6 +665,100 @@ void main() {
       await tester.pumpAndSettle();
       expect(length(tester), '3 h');
       semantics.dispose();
+    }, variant: _phone);
+  });
+
+  group('the waiting mark', () {
+    double turns(WidgetTester tester) => tester
+        .widget<RotationTransition>(
+          find.descendant(
+            of: main(),
+            matching: find.byType(RotationTransition),
+          ),
+        )
+        .turns
+        .value;
+
+    Future<void> openWaiting(WidgetTester tester, {required bool still}) async {
+      store.offersGate = Completer<void>();
+      await pumpPage(tester, open: false, reduceMotion: still);
+      await tester.tap(find.text('Open'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(mainLabel(tester), 'Getting the price');
+    }
+
+    testWidgets('turns slowly while the price is on its way', (tester) async {
+      await openWaiting(tester, still: false);
+      final before = turns(tester);
+      await tester.pump(const Duration(milliseconds: 600));
+      final after = turns(tester);
+      expect(after, isNot(before));
+      // Slowly: a quarter of a turn takes 600 ms.
+      expect((after - before) % 1, closeTo(0.25, 0.01));
+
+      store.offersGate!.complete();
+      await tester.pumpAndSettle();
+      expect(mainLabel(tester), r'Buy for $7.49');
+      expect(find.byType(TurningWhileWaiting), findsNothing);
+    }, variant: _phone);
+
+    testWidgets('holds still when the platform asks for less motion', (
+      tester,
+    ) async {
+      await openWaiting(tester, still: true);
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(turns(tester), 0);
+      // Nothing repeats, so the sheet settles while it waits.
+      await tester.pumpAndSettle();
+      expect(mainLabel(tester), 'Getting the price');
+      store.offersGate!.complete();
+      await tester.pumpAndSettle();
+    }, variant: _phone);
+  });
+
+  group('the number', () {
+    double unitSize(WidgetTester tester) {
+      final span =
+          tester
+                  .widget<Text>(find.byKey(const ValueKey('talk-length')))
+                  .textSpan!
+              as TextSpan;
+      final unit = span.children!.cast<TextSpan>().firstWhere(
+        (part) => part.text!.trim() == 'h',
+      );
+      return unit.style!.fontSize!;
+    }
+
+    double numberSize(WidgetTester tester) {
+      final span =
+          tester
+                  .widget<Text>(find.byKey(const ValueKey('talk-length')))
+                  .textSpan!
+              as TextSpan;
+      return (span.children!.first as TextSpan).style!.fontSize!;
+    }
+
+    testWidgets('its units are a quarter of it at the usual size', (
+      tester,
+    ) async {
+      await pumpPage(tester);
+      expect(numberSize(tester), 96);
+      expect(unitSize(tester), 26);
+    }, variant: _phone);
+
+    testWidgets('at the largest text its units grow and it keeps its size', (
+      tester,
+    ) async {
+      await pumpPage(tester, textScale: 3.1);
+      expect(numberSize(tester), 96);
+      expect(unitSize(tester), 40);
+      expect(tester.takeException(), isNull);
+    }, variant: _phone);
+
+    testWidgets('a little larger text, a little larger units', (tester) async {
+      await pumpPage(tester, textScale: 1.3);
+      expect(unitSize(tester), closeTo(26 * 1.3, 0.01));
     }, variant: _phone);
   });
 

@@ -69,6 +69,7 @@ void main() {
     double textScale = 1,
     TalkTimeFrom from = TalkTimeFrom.settings,
     bool open = true,
+    bool reduceMotion = true,
   }) async {
     final platform = debugDefaultTargetPlatformOverride;
     AppPlatform.debugTargetPlatformOverride = platform;
@@ -82,13 +83,17 @@ void main() {
     session.signIn('user-1');
     await tester.pumpWidget(
       MaterialApp(
+        debugShowCheckedModeBanner: false,
         theme: brightness == Brightness.dark
             ? KapyTheme.dark()
             : KapyTheme.light(),
         builder: (context, child) => MediaQuery(
-          data: MediaQuery.of(
-            context,
-          ).copyWith(textScaler: TextScaler.linear(textScale)),
+          data: MediaQuery.of(context).copyWith(
+            textScaler: TextScaler.linear(textScale),
+            // Held still unless a test is about the motion, so waiting
+            // states settle.
+            disableAnimations: reduceMotion,
+          ),
           child: child!,
         ),
         home: Builder(
