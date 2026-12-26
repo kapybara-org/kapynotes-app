@@ -592,6 +592,9 @@ void main() {
       notes.create(body: 'Groceries');
       QuickCapture.startedWith(['share']);
       await _pump(tester, settle: false);
+      // Collected, as a resume would, so no later test starts as a launch
+      // by share.
+      addTearDown(QuickCapture.launchIntent);
       await _settle(tester);
       expect(cover, findsOneWidget);
 
