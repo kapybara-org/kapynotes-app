@@ -272,7 +272,7 @@ void main() {
       final work = kapyMentionOffers('wor', place).single;
       expect(work.mention.kind, KapyMentionKind.folder);
       expect(work.mention.noteIds, ['trip', 'est']);
-      expect(work.detail, 'Folder · 2 notes');
+      expect(work.detail, 'Notebook · 2 notes');
       expect(work.mention.beyond, 0);
 
       final big = KapyMentionPlace(
@@ -424,7 +424,7 @@ void main() {
       expect(controller.mentions, isEmpty);
 
       await _type(tester, '@zzz');
-      expect(find.text('No notes, days or folders match'), findsOneWidget);
+      expect(find.text('No notes, days or notebooks match'), findsOneWidget);
     });
 
     testWidgets('a question sends its picks with This note, and the next '

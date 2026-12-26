@@ -1706,7 +1706,7 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
                                       size: 15,
                                       color: palette.textSecondary,
                                     ),
-                                    tooltip: 'Add a note, day or folder',
+                                    tooltip: 'Add a note, day or notebook',
                                     onPressed: () => unawaited(_add()),
                                   ),
                                 ),
