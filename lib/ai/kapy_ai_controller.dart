@@ -1848,6 +1848,7 @@ class KapyAiController extends KapyAi {
         files: suggestion.files,
         media: suggestion.media,
         timeTask: _host?.timeTask,
+        talk: false,
       ),
     ).then((taken) => _made(id, reply, outcome, taken));
   }

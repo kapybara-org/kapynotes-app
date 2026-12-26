@@ -327,7 +327,8 @@ class KapyActionsDone {
 
 /// What [takeKapyActions] needs to make a note from what the person sent:
 /// their own words, the moment they asked, whether new notes are Markdown,
-/// and the files they attached, by name and as a note holds them.
+/// and the files they attached, by name and as a note holds them. [talk]
+/// when they said it out loud, in a talk with Kapy AI.
 typedef KapyAsked = ({
   String question,
   DateTime now,
@@ -335,6 +336,7 @@ typedef KapyAsked = ({
   List<String> files,
   Future<List<NoteAttachmentRef>> Function() media,
   TimeTask? timeTask,
+  bool talk,
 });
 
 /// Takes [actions] for Kapy AI, in order, through the same tools connected
@@ -377,6 +379,7 @@ Future<KapyActionsDone> takeKapyActions(
           files: asked.files,
           markdownNote: asked.markdownNote,
           timeTask: asked.timeTask,
+          talk: asked.talk,
         );
         made = (note: note.note, task: note.task);
         undos.add(note.undo);
@@ -422,7 +425,7 @@ Future<_Taken> _addTask(
 }) async {
   final read = asked == null
       ? null
-      : taskWhenOf(when, asked.question, asked.now).when;
+      : taskWhenOf(when, asked.question, asked.now, talk: asked.talk).when;
   final timeTask = asked?.timeTask;
   final (:at, gone: _, :timed) = read == null
       ? (at: null, gone: false, timed: false)

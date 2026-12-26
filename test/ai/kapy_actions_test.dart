@@ -66,13 +66,19 @@ void main() {
     asked: asked,
   );
 
-  KapyAsked askedAt(String question, DateTime now, {bool time = true}) => (
+  KapyAsked askedAt(
+    String question,
+    DateTime now, {
+    bool time = true,
+    bool talk = false,
+  }) => (
     question: question,
     now: now,
     markdownNote: true,
     files: const <String>[],
     media: () async => const [],
     timeTask: time ? host.timeTask : null,
+    talk: talk,
   );
 
   KapyAction act(String name, [Map<String, Object?> input = const {}]) =>
@@ -226,6 +232,81 @@ void main() {
       ], asked: askedAt('Add book hotel on Monday', saturday));
       done.undo!.run();
       expect(f.notes.byId(f.plain)!.body, isNot(contains('Book hotel')));
+    });
+
+    group('in a talk, which reading of the day wins', () {
+      Future<TaskTime> timed(
+        String question,
+        Map<String, Object?> when, {
+        required bool talk,
+      }) async {
+        host.timesWork = true;
+        await take([
+          act('add_task', {
+            'note': 'Trip budget',
+            'text': 'Book the train',
+            'when': when,
+          }),
+        ], asked: askedAt(question, saturday, talk: talk));
+        return host.times.last;
+      }
+
+      test('a weekday the talk settled on later is the model\'s day', () async {
+        final time = await timed(
+          'Okay, Monday it is. Add a task to book the Sintra train for that day.',
+          {'words': 'Monday', 'date': '2027-01-18', 'time': null},
+          talk: true,
+        );
+        expect(time.day, DateTime(2027, 1, 18));
+        expect(time.minute, 9 * 60);
+      });
+
+      test(
+        'the app\'s reading of a word the model gets wrong stays the app\'s',
+        () async {
+          final time = await timed('परसों शाम को दूध लाने की याद दिला देना।', {
+            'words': 'परसों शाम को',
+            'date': '2026-12-27',
+            'time': '18:00',
+          }, talk: true);
+          expect(time.day, DateTime(2026, 12, 28));
+          expect(time.minute, 18 * 60);
+        },
+      );
+
+      test('"two days before" an event is never "in two days"', () async {
+        final time = await timed(
+          'Remind me two days before we fly to Lisbon to print the tickets.',
+          {
+            'words': 'two days before we fly to Lisbon',
+            'date': '2027-01-13',
+            'time': null,
+          },
+          talk: true,
+        );
+        expect(time.day, DateTime(2027, 1, 13));
+      });
+
+      test(
+        'a model day on another weekday, or earlier, loses to the words',
+        () async {
+          final other = await timed('Remind me on Monday to book the train.', {
+            'words': 'on Monday',
+            'date': '2027-01-19',
+            'time': null,
+          }, talk: true);
+          expect(other.day, DateTime(2026, 12, 28));
+        },
+      );
+
+      test('typed asks stay as they are: the first Monday after today', () async {
+        final typed = await timed(
+          'Okay, Monday it is. Add a task to book the Sintra train for that day.',
+          {'words': 'Monday', 'date': '2027-01-18', 'time': null},
+          talk: false,
+        );
+        expect(typed.day, DateTime(2026, 12, 28));
+      });
     });
 
     test('add_task is offered with "when"', () {

@@ -250,12 +250,14 @@ List<String> _detailLines(Object? raw, {required List<String> files}) {
 /// The day and minute [raw], an action's "when", names: read by the app's
 /// own rules from the person's words, which must be in [question], so a
 /// date written in a picture or a page never sets one. Null for none, and
-/// `dropped` when the words named a date that has passed.
+/// `dropped` when the words named a date that has passed. In a [talk], a
+/// weekday may be the later one the talk settled on (see [readAskWhen]).
 ({AskWhen? when, bool dropped}) taskWhenOf(
   Object? raw,
   String question,
-  DateTime now,
-) {
+  DateTime now, {
+  bool talk = false,
+}) {
   const none = (when: null, dropped: false);
   if (raw is! Map) return none;
   final words = raw['words'];
@@ -277,6 +279,7 @@ List<String> _detailLines(Object? raw, {required List<String> files}) {
     modelMinute: time == null
         ? null
         : int.parse(time[1]!) * 60 + int.parse(time[2]!),
+    talk: talk,
   );
   final today = DateTime(now.year, now.month, now.day);
   return (
@@ -307,6 +310,7 @@ Future<TaskNoteMade> makeTaskNote(
   required bool markdownNote,
   List<String> files = const [],
   TimeTask? timeTask,
+  bool talk = false,
 }) async {
   final words = asksForTask(question)
       ? _line(
@@ -317,7 +321,7 @@ Future<TaskNoteMade> makeTaskNote(
   final taskWords = words == null || words.isEmpty ? null : words;
   final read = taskWords == null
       ? (when: null, dropped: false)
-      : taskWhenOf(input['when'], question, now);
+      : taskWhenOf(input['when'], question, now, talk: talk);
   final (:at, :gone, :timed) = taskTiming(
     read.when,
     now,
