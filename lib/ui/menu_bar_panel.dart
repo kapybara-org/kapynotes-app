@@ -1317,10 +1317,10 @@ class _MenuBarPanelState extends State<MenuBarPanel> {
                   onNow ? 'Now' : region.time(start),
                   style: onNow
                       ? quiet.copyWith(
-                          color: palette.accentText,
-                          fontWeight: AppWeight.font(AppWeight.medium),
+                          color: palette.textPrimary,
+                          fontWeight: AppWeight.font(AppWeight.semibold),
                           fontVariations: AppWeight.wght(
-                            AppWeight.medium,
+                            AppWeight.semibold,
                             size: 12,
                             ratio: ratio,
                           ),

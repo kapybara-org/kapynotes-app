@@ -69,14 +69,22 @@ void main() {
         expect(at(evening, [standup]), (
           name: 'Standup',
           count: 1,
-          when: '9:30',
+          when: 'tomorrow 9:30',
           now: false,
         ));
         expect(
           at(evening.add(const Duration(hours: 5)), [standup])?.when,
-          '9:30',
+          'tomorrow 9:30',
         );
-        expect(at(evening, [standup], region: _clock12)?.when, '9:30 AM');
+        expect(
+          at(evening, [standup], region: _clock12)?.when,
+          'tomorrow 9:30 AM',
+        );
+        expect(
+          at(DateTime(2027, 1, 8, 7, 30), [standup])?.when,
+          '9:30',
+          reason: 'the same day says only the time',
+        );
       },
     );
 
@@ -164,11 +172,19 @@ void main() {
     test('the sentence for a tooltip or a label, and what VoiceOver reads', () {
       const soon = (name: 'Standup', count: 1, when: 'in 1 min', now: false);
       const later = (name: 'Standup', count: 1, when: '9:30', now: false);
+      const tomorrow = (
+        name: 'Standup',
+        count: 1,
+        when: 'tomorrow 9:30',
+        now: false,
+      );
       const started = (name: 'Standup', count: 1, when: 'now', now: true);
       const unnamed = (name: null, count: 1, when: 'in 12 min', now: false);
       expect(meetingCountdownSentence(soon), 'Standup in 1 min');
       expect(meetingCountdownSentence(later), 'Standup at 9:30');
       expect(meetingCountdownSentence(started), 'Standup now');
+      expect(meetingCountdownSentence(tomorrow), 'Standup tomorrow at 9:30');
+      expect(meetingCountdownSpoken(tomorrow), 'Standup, tomorrow at 9:30');
       expect(meetingCountdownSentence(unnamed), 'Meeting in 12 min');
       expect(meetingCountdownSpoken(soon), 'Standup, in 1 minute');
       expect(meetingCountdownSpoken(later), 'Standup, at 9:30');
@@ -275,7 +291,7 @@ void main() {
         meetings.addListener(() => told++);
         async.elapse(const Duration(hours: 3));
         expect(told, 0);
-        expect(meetings.countdown?.when, '9:30');
+        expect(meetings.countdown?.when, 'tomorrow 9:30');
         meetings.dispose();
       }, initialTime: DateTime(2027, 1, 8, 14, 30));
     });

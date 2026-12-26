@@ -260,13 +260,30 @@ MeetingCountdown? meetingCountdown(
 
 /// When [event] starts, seen from [now]: "now" once it has, "in 12 min" in
 /// the last hour (part of a minute counts as a minute), else the time it
-/// starts, "9:30" or "9:30 AM".
+/// starts, "9:30" or "9:30 AM", or "tomorrow 9:30" when that's tomorrow.
 String meetingWhen(CalendarEvent event, DateTime now, CalendarRegion region) {
   final left = event.start.difference(now);
   if (left <= Duration.zero) return 'now';
   final minutes = (left.inSeconds + 59) ~/ 60;
   if (minutes < NextMeetings.countdownFrom.inMinutes) return 'in $minutes min';
-  return region.time(event.start.toLocal());
+  final start = event.start.toLocal();
+  final today = now.toLocal();
+  final sameDay =
+      start.year == today.year &&
+      start.month == today.month &&
+      start.day == today.day;
+  return sameDay ? region.time(start) : 'tomorrow ${region.time(start)}';
+}
+
+/// [when] as a sentence's end: "in 12 min", "now", "at 9:30", "tomorrow at
+/// 9:30".
+String _at(String when) {
+  if (when == 'now' || when.startsWith('in ')) return when;
+  const tomorrow = 'tomorrow ';
+  if (when.startsWith(tomorrow)) {
+    return 'tomorrow at ${when.substring(tomorrow.length)}';
+  }
+  return 'at $when';
 }
 
 /// [countdown] as one line for the tray's tooltip or an indicator's label:
@@ -276,9 +293,7 @@ String meetingCountdownSentence(MeetingCountdown countdown) {
   final who =
       countdown.name ??
       (countdown.count > 1 ? '${countdown.count} meetings' : 'Meeting');
-  final when = countdown.when;
-  final at = countdown.now || when.startsWith('in ') ? when : 'at $when';
-  return '$who $at';
+  return '$who ${_at(countdown.when)}';
 }
 
 /// [countdown] as VoiceOver reads the icon: "Standup, in 12 minutes".
@@ -290,9 +305,7 @@ String meetingCountdownSpoken(MeetingCountdown countdown) {
   final minutes = RegExp(r'^in (\d+) min$').firstMatch(when)?.group(1);
   final spoken = minutes != null
       ? 'in $minutes ${minutes == '1' ? 'minute' : 'minutes'}'
-      : countdown.now
-      ? 'now'
-      : 'at $when';
+      : _at(when);
   return '$who, $spoken';
 }
 

@@ -353,7 +353,7 @@ class _CalendarsPaneState extends State<CalendarsPane> {
               prefs.menuBarMeetings != MenuBarMeetings.off)
             SettingsNote(
               key: const ValueKey('calendars-menu-bar-keep-running'),
-              'Shows while Kapy Notes keeps running in the '
+              'Shows only while Kapy Notes keeps running in the '
               '${_trayPlace.toLowerCase()}.',
               link: widget.keepRunning == null ? null : 'Keep running',
               linkKey: const ValueKey('calendars-menu-bar-keep-running-link'),

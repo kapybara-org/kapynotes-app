@@ -748,7 +748,7 @@ void main() {
       expect(note, findsOneWidget);
       expect(
         find.textContaining(
-          'Shows while Kapy Notes keeps running in the menu bar.',
+          'Shows only while Kapy Notes keeps running in the menu bar.',
         ),
         findsOneWidget,
       );
