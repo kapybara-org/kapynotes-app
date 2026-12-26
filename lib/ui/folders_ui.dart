@@ -23,6 +23,7 @@ import 'tag_ui.dart' show TagPopover, notesCount;
 import 'tonal_button.dart';
 import 'touch_sheet.dart';
 import 'empty_state.dart';
+import 'kapy_ai/kapy_ask_bar.dart' show KapyBarAside, KapyBarRoom;
 
 TextStyle _chrome(
   double size,
@@ -2302,16 +2303,19 @@ class FolderPage extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Expanded(child: page(true, onAddNotes)),
-                ToastClearance.beside(
-                  child: Container(
-                    width: _panelWidth,
-                    decoration: BoxDecoration(
-                      color: palette.surfaceBackground,
-                      border: Border(
-                        left: BorderSide(color: palette.separator),
+                KapyBarAside(
+                  width: _panelWidth,
+                  child: ToastClearance.beside(
+                    child: Container(
+                      width: _panelWidth,
+                      decoration: BoxDecoration(
+                        color: palette.surfaceBackground,
+                        border: Border(
+                          left: BorderSide(color: palette.separator),
+                        ),
                       ),
+                      child: InkLayer(child: panel(onAddNotes)),
                     ),
-                    child: InkLayer(child: panel(onAddNotes)),
                   ),
                 ),
               ],
@@ -2328,30 +2332,34 @@ class FolderPage extends StatelessWidget {
                   right: 12,
                   bottom: 12,
                   width: math.min(_panelWidth, constraints.maxWidth - 24),
-                  child: ToastClearance.beside(
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        color: palette.wellBackground,
-                        border: Border.all(color: palette.separator),
-                        borderRadius: radius,
-                        boxShadow: [
-                          BoxShadow(
-                            color: palette.shadowAt(0x99),
-                            offset: const Offset(0, 24),
-                            blurRadius: 48,
-                            spreadRadius: -16,
-                          ),
-                          BoxShadow(
-                            color: palette.shadowAt(0x59),
-                            offset: const Offset(0, 2),
-                            blurRadius: 8,
-                          ),
-                        ],
-                      ),
-                      child: InkLayer(
-                        child: ClipRRect(
+                  child: KapyBarAside(
+                    width:
+                        math.min(_panelWidth, constraints.maxWidth - 24) + 12,
+                    child: ToastClearance.beside(
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: palette.wellBackground,
+                          border: Border.all(color: palette.separator),
                           borderRadius: radius,
-                          child: panel(onAdding),
+                          boxShadow: [
+                            BoxShadow(
+                              color: palette.shadowAt(0x99),
+                              offset: const Offset(0, 24),
+                              blurRadius: 48,
+                              spreadRadius: -16,
+                            ),
+                            BoxShadow(
+                              color: palette.shadowAt(0x59),
+                              offset: const Offset(0, 2),
+                              blurRadius: 8,
+                            ),
+                          ],
+                        ),
+                        child: InkLayer(
+                          child: ClipRRect(
+                            borderRadius: radius,
+                            child: panel(onAdding),
+                          ),
                         ),
                       ),
                     ),
@@ -2590,7 +2598,12 @@ class FolderPage extends StatelessWidget {
           }
         }
         return ListView.builder(
-          padding: const EdgeInsets.fromLTRB(_edge, 26, _edge, 40),
+          padding: EdgeInsets.fromLTRB(
+            _edge,
+            26,
+            _edge,
+            math.max(40, KapyBarRoom.of(context)),
+          ),
           itemCount: rows.length,
           itemBuilder: (context, index) => rows[index](context),
         );

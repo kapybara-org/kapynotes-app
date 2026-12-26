@@ -617,7 +617,7 @@ void main() {
       addTearDown(ai.dispose);
       await pumpApp(tester, phone: false, kapyAi: ai);
       await openTab(tester, SidebarTab.mine, phone: false);
-      await tester.tap(find.byKey(const ValueKey('sidebar-ask-kapy')));
+      await tester.tap(find.byKey(const ValueKey('page-kapy-ai')));
       await tester.pumpAndSettle();
 
       await tester.tap(find.byKey(ValueKey('kapy-ai-read-${packing.id}')));

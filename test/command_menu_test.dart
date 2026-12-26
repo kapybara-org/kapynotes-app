@@ -797,32 +797,32 @@ void main() {
     ));
   });
 
-  group('Ask Kapy AI', () {
+  group('Ask Kapy', () {
     testWidgets('is offered only where Kapy AI can be asked', (tester) async {
       await setUpNotes(tester);
       await pumpMenu(tester);
       expect(find.text('Search…'), findsOneWidget);
       await type(tester, 'sintra');
 
-      expect(row('Ask Kapy AI: sintra'), findsNothing);
-      expect(find.text('Ask Kapy AI'), findsNothing);
+      expect(row('Ask Kapy: sintra'), findsNothing);
+      expect(find.text('Ask Kapy'), findsNothing);
       expect(row('New note: sintra'), findsOneWidget);
 
       await tester.pumpWidget(const SizedBox());
       await pumpMenu(tester, askKapyAi: true);
-      expect(find.text('Search or Ask Kapy AI…'), findsOneWidget);
+      expect(find.text('Search or ask Kapy…'), findsOneWidget);
       await type(tester, 'sintra');
-      expect(row('Ask Kapy AI: sintra'), findsOneWidget);
-      expect(keycapOn(tester, 'Ask Kapy AI: sintra'), 'tab');
+      expect(row('Ask Kapy: sintra'), findsOneWidget);
+      expect(keycapOn(tester, 'Ask Kapy: sintra'), 'tab');
       expect(
         find.descendant(
-          of: row('Ask Kapy AI: sintra'),
+          of: row('Ask Kapy: sintra'),
           matching: findKapyIcon(KapyIcons.sparklesOutlined),
         ),
         findsOneWidget,
       );
       // D11: the footer says tab asks, and every key is plain text.
-      expect(find.text('Ask Kapy AI'), findsOneWidget);
+      expect(find.text('Ask Kapy'), findsOneWidget);
       final caps = tester.widgetList<Keycap>(find.byType(Keycap));
       expect([
         for (final cap in caps) cap.label,
@@ -836,8 +836,8 @@ void main() {
       await setUpNotes(tester);
       await pumpMenu(tester, askKapyAi: true);
 
-      expect(find.textContaining('Ask Kapy AI:'), findsNothing);
-      expect(find.text('Ask Kapy AI'), findsNothing);
+      expect(find.textContaining('Ask Kapy:'), findsNothing);
+      expect(find.text('Ask Kapy'), findsNothing);
     });
 
     testWidgets('the row asks the typed words when it is chosen', (
@@ -847,7 +847,7 @@ void main() {
       await pumpMenu(tester, askKapyAi: true);
       await type(tester, 'sintra');
 
-      await tester.tap(row('Ask Kapy AI: sintra'));
+      await tester.tap(row('Ask Kapy: sintra'));
       expect((chosen! as AskKapyAiChoice).text, 'sintra');
     });
 
@@ -869,10 +869,10 @@ void main() {
     ) async {
       await setUpNotes(tester);
       await pumpMenu(tester, askKapyAi: true);
-      expect(find.text('Ask Kapy AI'), findsNothing);
+      expect(find.text('Ask Kapy'), findsNothing);
 
       await type(tester, '  sintra  ');
-      expect(find.text('Ask Kapy AI'), findsOneWidget);
+      expect(find.text('Ask Kapy'), findsOneWidget);
       await tester.sendKeyEvent(LogicalKeyboardKey.tab);
 
       expect((chosen! as AskKapyAiChoice).text, 'sintra');
@@ -912,8 +912,8 @@ void main() {
       await type(tester, 'text size');
 
       expect(find.text('Open in Settings'), findsOneWidget);
-      expect(find.text('Ask Kapy AI'), findsOneWidget);
-      expect(row('Ask Kapy AI: text size'), findsOneWidget);
+      expect(find.text('Ask Kapy'), findsOneWidget);
+      expect(row('Ask Kapy: text size'), findsOneWidget);
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
       expect(chosen, isA<RevealSettingChoice>());
 
@@ -1206,20 +1206,20 @@ void main() {
       await pumpMenu(tester, tags: tags, tagNote: trip, askKapyAi: true);
 
       await type(tester, '#tr');
-      expect(find.textContaining('Ask Kapy AI:'), findsNothing);
-      expect(find.text('Ask Kapy AI'), findsNothing);
+      expect(find.textContaining('Ask Kapy:'), findsNothing);
+      expect(find.text('Ask Kapy'), findsNothing);
       await tester.sendKeyEvent(LogicalKeyboardKey.tab);
       expect(chosen, isNull);
 
       await type(tester, 'tag');
-      expect(row('Ask Kapy AI: tag'), findsOneWidget);
+      expect(row('Ask Kapy: tag'), findsOneWidget);
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
       await tester.pumpAndSettle();
       expect(
         find.byKey(const ValueKey('command-menu-tagging')),
         findsOneWidget,
       );
-      expect(find.text('Ask Kapy AI'), findsNothing);
+      expect(find.text('Ask Kapy'), findsNothing);
       await tester.sendKeyEvent(LogicalKeyboardKey.tab);
       expect(chosen, isNull);
     });

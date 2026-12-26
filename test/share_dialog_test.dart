@@ -4453,7 +4453,7 @@ void main() {
       await tester.pump(const Duration(seconds: 3));
     });
 
-    testWidgets('an invitation waits under the search field until answered', (
+    testWidgets('an invitation waits at the top of the list until answered', (
       tester,
     ) async {
       await tester.runAsync(() async {
@@ -4480,8 +4480,9 @@ void main() {
       expect(card, findsOneWidget);
       double top(Finder finder) => tester.getTopLeft(finder).dy;
       expect(
-        top(card),
-        greaterThan(top(find.byKey(const ValueKey('sidebar-search-field')))),
+        top(card) - top(find.byType(Sidebar)),
+        lessThan(48),
+        reason: 'with no search field over it beside the rail',
       );
 
       await tester.runAsync(() async {

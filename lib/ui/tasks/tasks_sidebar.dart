@@ -5,11 +5,9 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/theme.dart';
 import '../../data/note.dart';
-import '../../data/shortcut_prefs.dart';
 import '../../data/task_board.dart';
 import '../notes_list.dart' show NotesGroupHeading;
 import '../side_list_row.dart';
-import '../sidebar.dart';
 import 'task_choice_cards.dart';
 import 'task_marks.dart';
 
@@ -120,9 +118,6 @@ class TasksSidebar extends StatelessWidget {
     required this.onFilter,
     required this.labelOf,
     required this.windowBar,
-    required this.onSearch,
-    this.searchShortcut,
-    this.searchPlaceholder = 'Search',
     this.onGotIt,
     this.onNoteMenu,
   });
@@ -135,11 +130,6 @@ class TasksSidebar extends StatelessWidget {
   final ValueChanged<TaskFilter> onFilter;
   final String Function(Note note) labelOf;
   final Widget windowBar;
-
-  /// Opens the ⌘K menu, from the field over the filters.
-  final VoidCallback onSearch;
-  final ShortcutBinding? searchShortcut;
-  final String searchPlaceholder;
 
   /// While set, "How Tasks works" sits at the foot until Got it, which
   /// calls this.
@@ -164,11 +154,6 @@ class TasksSidebar extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             windowBar,
-            SidebarSearchField(
-              onSearch: onSearch,
-              shortcut: searchShortcut,
-              placeholder: searchPlaceholder,
-            ),
             Expanded(
               // The rows' fill and hover are ink, which lands on the nearest
               // Material: this one, over the sidebar's colour, not the

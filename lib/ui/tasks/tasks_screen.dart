@@ -24,6 +24,7 @@ import '../context_menu.dart';
 import '../editor/editor_context_menu.dart';
 import '../editor/note_editor.dart' show NoteEditorState;
 import '../kapy_ai/kapy_ai_panel.dart' show KapyAiDock;
+import '../kapy_ai/kapy_ask_bar.dart' show KapyBarRoom;
 import '../sidebar.dart' show FadingFoot;
 import '../note_day_scope.dart';
 import '../notes_list.dart' show PhoneFilteredChip;
@@ -842,7 +843,7 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
             controller: widget.scrollController,
             padding: EdgeInsets.only(
               top: phone ? 0 : 20,
-              bottom: phone ? 120 : 48,
+              bottom: phone ? 120 : math.max(48, KapyBarRoom.of(context)),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,

@@ -57,6 +57,7 @@ import '../page_toolbar.dart' show NotePathLine, PagePlace, RowInset;
 import '../page_turn.dart' show HiddenWhileTurning, PageTurn;
 import '../celebrate.dart';
 import '../kapy_cursor_peek.dart';
+import '../kapy_ai/kapy_ask_bar.dart' show KapyBarRoom;
 import '../kapy_page_peek.dart';
 import 'card_mover.dart';
 import 'change_wash.dart';
@@ -440,7 +441,8 @@ class NoteEditor extends StatefulWidget {
   final VoidCallback? onAskKapy;
 
   /// Room under the note's last line, so it scrolls above what floats over
-  /// the page's foot: a phone's Ask about this note pill.
+  /// the page's foot: a phone's Ask about this note pill. On a computer the
+  /// bar at the page's foot says its own room through [KapyBarRoom].
   final double askRoom;
 
   /// Whether the page around this editor is too short for its top and bottom
@@ -10433,10 +10435,15 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     // A phone on its side, with the keyboard up, has no room to spare: the
     // lines take the padding rather than being pushed out of sight.
     if (widget.cramped) basePadding = basePadding.copyWith(top: 0, bottom: 0);
-    if (widget.askRoom > 0 && !widget.cramped) {
-      basePadding = basePadding.copyWith(
-        bottom: basePadding.bottom + widget.askRoom,
-      );
+    // On a computer the bar at the page's foot covers the note's last lines,
+    // or, while a recording runs, sits under its bar, which stands above it.
+    final barRoom = widget.phone ? 0.0 : KapyBarRoom.of(context);
+    final recordingShown = !widget.readOnly && _liveSession != null;
+    final askRoom = recordingShown
+        ? widget.askRoom
+        : math.max(widget.askRoom, barRoom);
+    if (askRoom > 0 && !widget.cramped) {
+      basePadding = basePadding.copyWith(bottom: basePadding.bottom + askRoom);
     }
     // Under the window's toolbar row the words start 12 below it and slide
     // under it as the note scrolls; with the find bar open, the bar and the
@@ -11103,7 +11110,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
               },
             ),
           ),
-          if (!widget.readOnly && _liveSession != null) ...[
+          if (recordingShown) ...[
             if (widget.recording?.liveText case final text?)
               LiveTextCard(
                 text: text,
@@ -11120,6 +11127,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
               onKeep: widget.recording?.keepThroughSilence,
               onChooseMicrophone: () => unawaited(_chooseMicrophone()),
             ),
+            if (barRoom > 0) SizedBox(height: barRoom),
           ] else if (!AppPlatform.isMobile)
             SizedBox(height: MediaQuery.paddingOf(context).bottom)
           else ...[

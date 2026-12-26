@@ -7,7 +7,7 @@ extension _KapyAiSection on _SettingsDialogState {
   /// What Search is called: it also asks Kapy AI while that is on.
   String _shortcutLabel(ShortcutAction action) =>
       action == ShortcutAction.findNotes && (_kapyAi?.enabled ?? false)
-      ? 'Search or Ask Kapy AI'
+      ? 'Search or ask Kapy'
       : action.label;
 
   List<_Group> _kapyAiGroups() {
