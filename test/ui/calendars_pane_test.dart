@@ -19,6 +19,7 @@ import 'package:kapy_notes/notify/reminder_scheduler.dart';
 import 'package:kapy_notes/ui/calendars_pane.dart';
 import 'package:kapy_notes/ui/reminders/reminder_scope.dart';
 import 'package:kapy_notes/ui/settings_dialog.dart';
+import 'package:kapy_notes/ui/settings_rows.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../calendar/calendar_fakes.dart';
@@ -891,6 +892,32 @@ void main() {
       );
       expect(
         find.text('Windows and Linux connect Outlook below.'),
+        findsOneWidget,
+      );
+    }, variant: _on(TargetPlatform.macOS));
+
+    test('search knows the section and Add an account by Google', () {
+      expect(SettingsSection.calendars.keywords, contains('Google Calendar'));
+      final source = make(providers: both());
+      final add = calendarSearchEntries(
+        source,
+      ).singleWhere((entry) => entry.title == 'Add an account');
+      expect(add.keywords, containsAll(['Google', 'Google Calendar']));
+    });
+
+    testWidgets('a Google account signed out in a build with no Google client '
+        'id is listed, with Reconnect that does nothing', (tester) async {
+      _follow();
+      await connectAccounts(keychain, [googleAccount(needsReconnecting: true)]);
+      final source = make(providers: [testProvider(CalendarKind.outlook)]);
+      await _open(tester, source);
+      expect(find.text('sam@rivera.studio · Signed out'), findsOneWidget);
+      final reconnect = tester.widget<SettingsRowButton>(
+        find.byKey(ValueKey('calendars-reconnect-${googleAccount().key}')),
+      );
+      expect(reconnect.onPressed, isNull);
+      expect(
+        find.byKey(const ValueKey('calendars-connect-outlook')),
         findsOneWidget,
       );
     }, variant: _on(TargetPlatform.macOS));
