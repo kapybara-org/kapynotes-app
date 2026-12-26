@@ -169,6 +169,22 @@ void main() {
 
   Finder row(String title) => find.byKey(ValueKey('command-menu-row-$title'));
 
+  /// A group's heading among the results, never the scope pill of the same
+  /// name over them.
+  Finder groupHeading(String words) => find.byElementPredicate((element) {
+    if (element.widget case Text(:final data) when data == words) {
+      var pill = false;
+      element.visitAncestorElements((above) {
+        final key = above.widget.key;
+        pill =
+            key is ValueKey<String> && key.value.startsWith('command-scope-');
+        return !pill;
+      });
+      return !pill;
+    }
+    return false;
+  });
+
   /// The words [title]'s row lights in the accent, with their weights.
   List<(String, FontWeight?)> marked(WidgetTester tester, String title) {
     final accent = tester.element(row(title)).palette.accentText;
@@ -485,7 +501,7 @@ void main() {
     await type(tester, 'sintra');
 
     for (final heading in ['Notes', 'Tasks', 'Drawings', 'Use “sintra”']) {
-      expect(find.text(heading), findsOneWidget, reason: heading);
+      expect(groupHeading(heading), findsOneWidget, reason: heading);
     }
     expect(row('Trip budget'), findsOneWidget);
     expect(
@@ -528,7 +544,7 @@ void main() {
     );
     expect(
       tester.getTopLeft(find.text('Notebooks')).dy,
-      greaterThan(tester.getTopLeft(find.text('Notes')).dy),
+      greaterThan(tester.getTopLeft(groupHeading('Notes')).dy),
     );
 
     await tester.tap(row('Sintra clients'));
@@ -635,7 +651,7 @@ void main() {
     await pumpMenu(tester);
     await type(tester, 'buy stamps');
 
-    expect(find.text('Notes'), findsNothing);
+    expect(groupHeading('Notes'), findsNothing);
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     expect((chosen! as NewTaskChoice).text, 'buy stamps');
   });
@@ -714,7 +730,7 @@ void main() {
     notes.create(body: 'Shortcuts for the trip');
     await tester.pumpAndSettle();
     await type(tester, 'shortcuts');
-    final notesHeading = tester.getTopLeft(find.text('Notes'));
+    final notesHeading = tester.getTopLeft(groupHeading('Notes'));
     final settingsHeading = tester.getTopLeft(find.text('Settings'));
     expect(settingsHeading.dy < notesHeading.dy, isTrue);
 
@@ -1641,7 +1657,7 @@ void main() {
       await setUpNotes(tester);
       await pumpMenu(tester, meetings: found);
       await type(tester, 'arjun');
-      expect(find.text('Meetings'), findsOneWidget);
+      expect(groupHeading('Meetings'), findsOneWidget);
       expect(row('Pricing review'), findsOneWidget);
       expect(
         find.descendant(
