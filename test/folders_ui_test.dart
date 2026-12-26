@@ -29,6 +29,7 @@ import 'package:kapy_notes/ui/notes_list.dart'
     show NoteListRowFace, NotesFilterChip, NotesGroupHeading;
 import 'package:kapy_notes/ui/spaces_rail.dart';
 import 'package:kapy_notes/ui/window_pane.dart';
+import 'package:kapy_notes/ui/page_pane.dart';
 import 'package:kapy_notes/ui/sidebar.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -2054,19 +2055,20 @@ void main() {
       expect(page(), findsNothing, reason: "the deleted folder's tab closed");
     });
 
-    testWidgets("the View icon sits beside the search in the list and at the "
-        "end of a folder's page header, and Group by is in its menu, on no "
-        "day's heading", (tester) async {
+    testWidgets("the View icon sits in the list's title row before New note, "
+        "and at the end of a folder's page header, and Group by is in its "
+        "menu, on no day's heading", (tester) async {
       await pumpWindow(tester);
       final work = goldenFolders.create('Work')!;
       goldenFolders.file([goldenNotes.create(body: 'Roadmap').id], work.id);
       await tester.pumpAndSettle();
       final view = find.byKey(const ValueKey('notes-view'));
-      final search = tester.getRect(
-        find.byKey(const ValueKey('sidebar-search-box')),
+      final newNote = tester.getRect(
+        find.byKey(const ValueKey('sidebar-new-note')),
       );
-      expect(tester.getCenter(view).dy, closeTo(search.center.dy, 0.5));
-      expect(tester.getRect(view).left, greaterThan(search.right));
+      expect(tester.getCenter(view).dy, closeTo(newNote.center.dy, 0.5));
+      expect(tester.getRect(view).right, lessThanOrEqualTo(newNote.left));
+      expect(find.byKey(const ValueKey('sidebar-search-box')), findsNothing);
       expect(
         find.descendant(of: find.byType(NotesGroupHeading), matching: view),
         findsNothing,
@@ -2086,8 +2088,43 @@ void main() {
       expect(find.byKey(const ValueKey('notes-filter-archive')), findsNothing);
     });
 
-    testWidgets("a span's chip sits under the search, and the archive's View "
-        'menu has no Group by', (tester) async {
+    testWidgets("the bar at the page's foot keeps left of Add notes, beside "
+        'the page or over it, and comes back to the middle once it goes', (
+      tester,
+    ) async {
+      await pumpWindow(tester);
+      final work = goldenFolders.create('Work')!;
+      goldenFolders.file([goldenNotes.create(body: 'Roadmap').id], work.id);
+      goldenPrefs.addNotesShown = true;
+      await tester.pumpAndSettle();
+      await tapKey(tester, 'rail-notebooks');
+      await tapKey(tester, 'notebook-row-${work.id}');
+      final bar = find.byKey(const ValueKey('kapy-page-bar'));
+      final panel = find.byKey(const ValueKey('add-notes'));
+      expect(panel, findsOneWidget);
+      expect(tester.getRect(bar).right, lessThan(tester.getRect(panel).left));
+
+      // At 900 the page left of Add notes is under the bar's least width,
+      // so the bar stands down; at 700, with the list put away, it is back.
+      tester.view.physicalSize = const Size(900, 900);
+      await tester.pumpAndSettle();
+      expect(panel, findsOneWidget);
+      expect(bar, findsNothing);
+      tester.view.physicalSize = const Size(700, 900);
+      await tester.pumpAndSettle();
+      expect(panel, findsOneWidget);
+      expect(tester.getRect(bar).right, lessThan(tester.getRect(panel).left));
+
+      tester.view.physicalSize = const Size(1440, 900);
+      await tester.pumpAndSettle();
+      await tapKey(tester, 'add-notes-close');
+      expect(panel, findsNothing);
+      final page = tester.getRect(find.byType(PagePane));
+      expect(tester.getCenter(bar).dx, closeTo(page.center.dx, 1));
+    });
+
+    testWidgets("a span's chip sits under the list's title, and the "
+        "archive's View menu has no Group by", (tester) async {
       await pumpWindow(tester);
       goldenNotes.archive(goldenNotes.create(body: 'Old receipts').id);
       goldenNotes.create(body: 'Dentist');
@@ -2099,14 +2136,14 @@ void main() {
       ]) {
         await tapKey(tester, key);
       }
-      final search = tester.getRect(
-        find.byKey(const ValueKey('sidebar-search-box')),
+      final title = tester.getRect(
+        find.byKey(const ValueKey('sidebar-space-title')),
       );
       final chip = tester.getRect(
         find.byKey(const ValueKey('notes-filter-chip')),
       );
-      expect(chip.top, greaterThanOrEqualTo(search.bottom));
-      expect(chip.left, search.left);
+      expect(chip.top, greaterThanOrEqualTo(title.bottom));
+      expect(chip.left, title.left);
 
       await tapKey(tester, 'notes-view');
       await tapKey(tester, 'notes-filter-archive');
