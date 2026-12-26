@@ -258,17 +258,19 @@ class KapyIcons {
     0xE025,
     HugeIcons.strokeRoundedFlag02,
   );
+  /// A notebook, wherever one is shown, made or moved to: its row, New
+  /// notebook and Move to notebook… all draw the same notebook.
   static const folderOutlined = KapyIconData(
     0xE0E7,
-    HugeIcons.strokeRoundedFolder01,
+    HugeIcons.strokeRoundedNotebook01,
   );
   static const folderAddOutlined = KapyIconData(
     0xE0E8,
-    HugeIcons.strokeRoundedFolderAdd,
+    HugeIcons.strokeRoundedNotebook01,
   );
   static const folderMoveOutlined = KapyIconData(
     0xE0E9,
-    HugeIcons.strokeRoundedFolderMoveTo,
+    HugeIcons.strokeRoundedNotebook01,
   );
   static const flashAutoRounded = KapyIconData(
     0xE026,

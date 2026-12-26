@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart'
 import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:hugeicons/hugeicons.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/data/folders.dart';
@@ -39,6 +40,7 @@ import 'golden_test.dart'
         goldenPrefs,
         goldenTags,
         pumpForGolden;
+import 'kapy_icon_finder.dart';
 import 'support/confirm_buttons.dart';
 import 'test_fonts.dart';
 
@@ -183,6 +185,62 @@ void main() {
       await tester.sendKeyUpEvent(key);
       await tester.pumpAndSettle();
     }
+
+    testWidgets('the tab and what it offers say notebook: the switch, New '
+        "notebook, a row's New notebook inside and Delete notebook…, and a "
+        "note's Move to notebook…, with the notebook icon", (tester) async {
+      await pumpWindow(tester);
+      final work = goldenFolders.create('Work')!;
+      final note = goldenNotes.create(body: 'Pricing ideas');
+      await tester.pumpAndSettle();
+      Finder within(String key, Finder finder) =>
+          find.descendant(of: find.byKey(ValueKey(key)), matching: finder);
+      final folderWord = find.textContaining(
+        RegExp('folder', caseSensitive: false),
+      );
+
+      for (final icon in [
+        KapyIcons.folderOutlined,
+        KapyIcons.folderAddOutlined,
+        KapyIcons.folderMoveOutlined,
+      ]) {
+        expect(icon.paths, same(HugeIcons.strokeRoundedNotebook01));
+      }
+      expect(
+        within('notes-switch-folders', find.text('Notebooks')),
+        findsOneWidget,
+      );
+      expect(
+        within('notes-switch-folders', findKapyIcon(KapyIcons.folderOutlined)),
+        findsOneWidget,
+      );
+
+      await rightClick(tester, rowOf(note.id));
+      expect(
+        within('folder-note-${note.id}', find.text('Move to notebook…')),
+        findsOneWidget,
+      );
+      expect(folderWord, findsNothing);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+
+      await tapKey(tester, 'notes-switch-folders');
+      expect(within('folders-new', find.text('New notebook')), findsOneWidget);
+      expect(
+        within('folders-new', findKapyIcon(KapyIcons.folderAddOutlined)),
+        findsOneWidget,
+      );
+      await rightClick(tester, find.byKey(ValueKey('folder-${work.id}')));
+      expect(
+        within('new-folder-${work.id}', find.text('New notebook inside')),
+        findsOneWidget,
+      );
+      expect(
+        within('delete-folder-${work.id}', find.text('Delete notebook…')),
+        findsOneWidget,
+      );
+      expect(folderWord, findsNothing);
+    });
 
     testWidgets('the switch at the foot puts the folder tree in place of the '
         'notes and their filter, and the notes come back as they were', (
