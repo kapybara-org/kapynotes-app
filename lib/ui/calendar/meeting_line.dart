@@ -127,6 +127,7 @@ class MeetingLine extends StatelessWidget {
     );
     return Align(
       alignment: Alignment.centerLeft,
+      widthFactor: 1,
       child: CalendarTap(
         key: const ValueKey('note-meeting-line'),
         onTap: onTap,
