@@ -159,10 +159,19 @@ class MeetingNotes extends ChangeNotifier {
   }
 
   /// Set by the window that can put a ref where the person sees it; while
-  /// none is, a recording waits in its folder for one.
+  /// none is, or while it has no room for one, a recording waits in its
+  /// folder, across launches, until [placerReady].
   MeetingNotePlacer? placer;
 
   static const String _key = 'meetingNotes.v1';
+  static const String _waitingKey = 'meetingNotes.waiting.v1';
+
+  /// Says, once for each recording that has to wait for room for its note,
+  /// why: the notice New note shows at the limit.
+  VoidCallback? noRoom;
+
+  /// The waiting recordings [noRoom] has been said for, by folder.
+  final Set<String> _told = {};
   static const int maxAttempts = 6;
   static const Duration firstWait = Duration(seconds: 30);
   static const Duration longestWait = Duration(minutes: 30);
@@ -171,11 +180,17 @@ class MeetingNotes extends ChangeNotifier {
   final List<({MeetingTracks tracks, MeetingAbout about, CalendarEvent? event})>
   _waiting = [];
   bool _loaded = false;
+  bool _placing = false;
   bool _draining = false;
   bool _again = false;
   Timer? _wakeup;
 
   List<MeetingNoteJob> get jobs => List.unmodifiable(_jobs);
+
+  /// The recordings still waiting for a note, by folder.
+  List<String> get waiting => [
+    for (final held in _waiting) held.tracks.folder.path,
+  ];
 
   /// Whether [hash]'s words or outline are being written now or later.
   bool writing(String hash) => _jobs.any((job) => job.hash == hash);
@@ -190,10 +205,43 @@ class MeetingNotes extends ChangeNotifier {
         if (MeetingNoteJob.fromJson(item) case final job?) _jobs.add(job);
       }
     }
+    final waited = _store.data[_waitingKey];
+    if (waited is! List) return;
+    for (final item in waited) {
+      // The same shape as a job, without its note.
+      final job = MeetingNoteJob.fromJson(
+        item is Map ? {...item, 'noteId': '', 'hash': ''} : item,
+      );
+      if (job == null ||
+          _waiting.any((w) => w.tracks.folder.path == job.folder)) {
+        continue;
+      }
+      try {
+        final tracks = await MeetingFolder(Directory(job.folder)).finish();
+        if (tracks != null) {
+          _waiting.add((tracks: tracks, about: job.about, event: null));
+          if (item case {'told': true}) _told.add(job.folder);
+        }
+      } catch (_) {
+        continue;
+      }
+    }
   }
 
   void _save() {
     _store.put(_key, [for (final job in _jobs) job.toJson()]);
+    _store.put(_waitingKey, [
+      for (final held in _waiting)
+        {
+          ...MeetingNoteJob(
+            folder: held.tracks.folder.path,
+            noteId: '',
+            hash: '',
+            about: held.about,
+          ).toJson(),
+          if (_told.contains(held.tracks.folder.path)) 'told': true,
+        }..removeWhere((key, _) => key == 'noteId' || key == 'hash'),
+    ]);
     notifyListeners();
   }
 
@@ -206,7 +254,12 @@ class MeetingNotes extends ChangeNotifier {
     CalendarEvent? event,
   }) async {
     await open();
-    _waiting.add((tracks: tracks, about: about, event: event));
+    if (!_waiting.any(
+      (held) => held.tracks.folder.path == tracks.folder.path,
+    )) {
+      _waiting.add((tracks: tracks, about: about, event: event));
+      _save();
+    }
     await _placeWaiting();
     await drain();
   }
@@ -214,12 +267,25 @@ class MeetingNotes extends ChangeNotifier {
   /// Places recordings that waited for a window.
   Future<void> _placeWaiting() async {
     final placer = this.placer;
-    if (placer == null) return;
-    while (_waiting.isNotEmpty) {
-      final (:tracks, :about, :event) = _waiting.removeAt(0);
+    if (placer == null || _placing) return;
+    _placing = true;
+    try {
+      await _placeEach(placer);
+    } finally {
+      _placing = false;
+    }
+  }
+
+  Future<void> _placeEach(MeetingNotePlacer placer) async {
+    for (final held in [..._waiting]) {
+      final (:tracks, :about, :event) = held;
       final hash =
           '${NoteMeetingRef.hashPrefix}${tracks.folder.uri.pathSegments.where((s) => s.isNotEmpty).last}';
-      if (_jobs.any((job) => job.hash == hash)) continue;
+      if (_jobs.any((job) => job.hash == hash)) {
+        _waiting.remove(held);
+        _save();
+        continue;
+      }
       final ref = NoteMeetingRef(
         offset: 0,
         hash: hash,
@@ -231,7 +297,16 @@ class MeetingNotes extends ChangeNotifier {
         device: device(),
       );
       final noteId = await placer(ref, about, event);
-      if (noteId == null) continue;
+      // No room for a note yet: it waits for the next [placerReady].
+      if (noteId == null) {
+        if (_told.add(tracks.folder.path)) {
+          _save();
+          noRoom?.call();
+        }
+        continue;
+      }
+      _waiting.remove(held);
+      _told.remove(tracks.folder.path);
       _jobs.add(
         MeetingNoteJob(
           folder: tracks.folder.path,

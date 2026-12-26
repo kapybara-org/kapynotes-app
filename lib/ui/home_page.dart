@@ -819,10 +819,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       ),
     );
     FocusManager.instance.addListener(_syncStatusBar);
-    if (widget.meetingNotes case final writer?) {
-      writer.placer = _placeMeeting;
-      unawaited(writer.placerReady());
-    }
+    _wireMeetings();
     if (_taskController != null) unawaited(_loadTaskFolds());
     _kapyAiWasOn = _kapyAiOn;
     _kapyAi?.addListener(_onKapyAi);
@@ -939,14 +936,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   @override
   void didUpdateWidget(HomePage oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.meetingNotes != widget.meetingNotes) {
-      if (oldWidget.meetingNotes?.placer == _placeMeeting) {
-        oldWidget.meetingNotes?.placer = null;
-      }
-      if (widget.meetingNotes case final writer?) {
-        writer.placer = _placeMeeting;
-        unawaited(writer.placerReady());
-      }
+    if (oldWidget.meetingNotes != widget.meetingNotes ||
+        oldWidget.meetingControl != widget.meetingControl) {
+      _unwireMeetings(oldWidget);
+      _wireMeetings();
     }
   }
 
@@ -954,9 +947,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   void dispose() {
     widget.reminderTaps?.removeListener(_openReminderTap);
     unawaited(_meetingLineEdits?.cancel());
-    if (widget.meetingNotes?.placer == _placeMeeting) {
-      widget.meetingNotes?.placer = null;
-    }
+    _unwireMeetings(widget);
     _meetingTranscript.dispose();
     _tasksScroll.dispose();
     _writingBack?.cancel();
@@ -5850,6 +5841,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     openTranscript: _openMeetingTranscript,
     addTodos: _addMeetingTodos,
     thisDevice: () => widget.meetingNotes?.device() ?? '',
+    displayTime: widget.prefs.displayTime,
     setUpSpeech: widget.meetingNotes == null
         ? null
         : () => _showSettings(section: SettingsSection.voice),
@@ -6019,6 +6011,58 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// A note's meeting line: the meeting's Details, in the panel on a
   /// computer and as a sheet on a phone, from the calendar where this device
   /// has it and from the note's copy where it doesn't.
+  /// Hands the meeting recorder what only the window knows: where a kept
+  /// recording goes, and whether there is room for its note.
+  void _wireMeetings() {
+    if (widget.meetingNotes case final writer?) {
+      writer
+        ..placer = _placeMeeting
+        ..noRoom = _explainMeetingLimit;
+      _noteLimit?.addListener(_meetingRoomChanged);
+      unawaited(writer.placerReady());
+    }
+    if (widget.meetingControl case final control?) {
+      control
+        ..hasRoom = _meetingHasRoom
+        ..noRoom = _explainMeetingLimit;
+      control.recorder.hasRoom = _meetingHasRoom;
+    }
+  }
+
+  void _unwireMeetings(HomePage old) {
+    if (old.meetingNotes case final writer?
+        when writer.placer == _placeMeeting) {
+      writer
+        ..placer = null
+        ..noRoom = null;
+    }
+    _noteLimit?.removeListener(_meetingRoomChanged);
+    if (old.meetingControl case final control?
+        when control.noRoom == _explainMeetingLimit) {
+      control
+        ..hasRoom = null
+        ..noRoom = null;
+      control.recorder.hasRoom = null;
+    }
+  }
+
+  /// Room for a note again, or Pro: a recording that waited gets its note.
+  void _meetingRoomChanged() {
+    if (_noteLimit?.canCreate ?? true) {
+      unawaited(widget.meetingNotes?.placerReady());
+    }
+  }
+
+  /// Whether what would be recorded now can have a note: a new one, or the
+  /// note of the meeting on now.
+  Future<bool> _meetingHasRoom() async {
+    if (_noteLimit?.canCreate ?? true) return true;
+    final event = await widget.meetingControl?.meetingNow?.call();
+    return event != null && _meetingNoteOf(event) != null;
+  }
+
+  void _explainMeetingLimit() => unawaited(_explainNoteLimit(creating: true));
+
   /// Puts a kept meeting recording into its note: [event]'s, made now on
   /// its day and linked to it when it has none, or for a call no meeting
   /// was on, a note of its own. Opens nothing: the person may be in another
@@ -6031,6 +6075,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     var noteId = event == null ? null : _meetingNoteOf(event);
     final note = noteId == null ? null : widget.notes.byId(noteId);
     if (note == null || !_canWriteNote(note) || note.isDrawing) {
+      // Kept, and placed once there's room: [_meetingRoomChanged].
       if (!(_noteLimit?.canCreate ?? true)) return null;
       final days = widget.days;
       final made = widget.notes.create(
@@ -6128,6 +6173,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
               : JustAudioBackend(),
         ),
         keptDays: widget.meetingKeptDays?.call(),
+        displayTime: widget.prefs.displayTime,
         onClose: onClose,
       );
     },

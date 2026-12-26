@@ -220,6 +220,11 @@ class MeetingRecorder extends ValueNotifier<MeetingRecorderState> {
   /// Whether a call ending ends its recording. Without one, it does.
   final bool Function()? stopWithCall;
 
+  /// Whether what is recorded now can have a note: false when no new note
+  /// can be made and the meeting on now has none. A call set to record by
+  /// itself is asked about instead, so the person hears why first.
+  Future<bool> Function()? hasRoom;
+
   MeetingHearing? _hearing;
 
   /// How loud the recording is, from 0 for silence to 1: what the level
@@ -509,6 +514,13 @@ class MeetingRecorder extends ValueNotifier<MeetingRecorderState> {
       start = await rule!(app);
     } catch (_) {
       start = MeetingStart.ask;
+    }
+    if (start == MeetingStart.record && hasRoom != null) {
+      try {
+        if (!await hasRoom!()) start = MeetingStart.ask;
+      } catch (_) {
+        start = MeetingStart.ask;
+      }
     }
     final state = value;
     if (_disposed ||

@@ -6,7 +6,7 @@ import 'dart:ui' show PointerDeviceKind;
 import 'package:clock/clock.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/audio/voice_player.dart';
-import 'package:kapy_notes/calendar/calendar_region.dart';
+import 'package:kapy_notes/core/region_time.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/data/note_attachment.dart';
 import 'package:kapy_notes/meetings/meeting_folder.dart';
@@ -124,13 +124,8 @@ class _Backend implements VoicePlayerBackend {
 
 void main() {
   setUpAll(loadTestFonts);
-  setUp(
-    () => CalendarRegion.debugOverride = const CalendarRegion(
-      firstWeekday: DateTime.monday,
-      use24Hour: false,
-    ),
-  );
-  tearDown(() => CalendarRegion.debugOverride = null);
+  setUp(() => RegionTime.current.value = const RegionTime(use24Hour: false));
+  tearDown(() => RegionTime.current.value = const RegionTime());
 
   Future<_Opened> pump(
     WidgetTester tester,
@@ -208,6 +203,33 @@ void main() {
       expect(opened.transcripts, [('n', 29 * 60000), ('n', 0)]);
     });
 
+    testWidgets('every time follows the one clock and the notes’ time zone', (
+      tester,
+    ) async {
+      RegionTime.current.value = const RegionTime(use24Hour: true);
+      await pump(tester, block(_ref(outline: _outline)));
+      expect(find.text('10:31'), findsOneWidget);
+      expect(find.text('10:31 AM'), findsNothing);
+
+      // Notes dated an hour and a half east of this device.
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: KapyTheme.light(),
+          home: Scaffold(
+            body: MeetingNoteScope(
+              openTranscript: (_, _, {atMs}) {},
+              addTodos: (_, _, _) async {},
+              thisDevice: () => _device,
+              displayTime: (at) =>
+                  at.toLocal().add(const Duration(minutes: 90)),
+              child: block(_ref(outline: _outline)),
+            ),
+          ),
+        ),
+      );
+      expect(find.text('12:01'), findsOneWidget);
+    });
+
     testWidgets('one to-do at a time, from its row', (tester) async {
       final opened = await pump(tester, block(_ref(outline: _outline)));
       final gesture = await tester.createGesture(kind: PointerDeviceKind.mouse);
@@ -241,6 +263,11 @@ void main() {
         block(_ref(stage: MeetingNoteStage.words, words: false)),
       );
       expect(find.text('Writing down what was said…'), findsOneWidget);
+      expect(
+        find.text('Timeline'),
+        findsNothing,
+        reason: 'not a timeline of only what wasn’t recorded',
+      );
 
       await pump(
         tester,
@@ -274,7 +301,9 @@ void main() {
       await pump(tester, block(ref), thisDevice: 'Sanjay’s iPhone');
       expect(find.text('Set up'), findsNothing);
       expect(
-        find.textContaining('on Sanjay’s MacBook Air once it can'),
+        find.text(
+          'What was said gets written down once Sanjay’s MacBook Air is set up for it',
+        ),
         findsOneWidget,
       );
     });

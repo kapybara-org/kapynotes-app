@@ -292,6 +292,32 @@ void main() {
       });
     });
 
+    test('with no room for its note, Record says so and records nothing', () {
+      fakeAsync((time) {
+        make();
+        var said = 0;
+        control
+          ..hasRoom = (() async => false)
+          ..noRoom = () => said++;
+        recorder.value = const Asked(_zoom);
+        unawaited(control.record());
+        time.flushMicrotasks();
+        expect(said, 1);
+        expect(
+          control.face,
+          isA<ControlAsking>(),
+          reason: 'the question stays',
+        );
+        expect(recorder.value, isA<Asked>());
+
+        control.hasRoom = () async => true;
+        unawaited(control.record());
+        time.flushMicrotasks();
+        expect(said, 1);
+        expect(control.face, isA<ControlFirstTime>());
+      });
+    });
+
     test('Not now from the first-time sheet goes quiet', () {
       fakeAsync((time) {
         make();

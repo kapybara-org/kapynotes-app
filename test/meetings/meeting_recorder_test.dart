@@ -756,6 +756,17 @@ void main() {
       expect(root.listSync(), isEmpty);
     });
 
+    test('record asks instead while its note would have no room', () async {
+      await following((_) => MeetingStart.record);
+      recorder.hasRoom = () async => false;
+      audio.startCall(_zoom);
+      for (var i = 0; i < 400 && recorder.value is! Asked; i++) {
+        await settle();
+      }
+      expect((recorder.value as Asked).call, _zoom);
+      expect(audio.calledLog, isNot(contains('start')));
+    });
+
     test('a call going quiet keeps that it started by itself', () async {
       await following((_) => MeetingStart.record);
       audio.startCall(_zoom);

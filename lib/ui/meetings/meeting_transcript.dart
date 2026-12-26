@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../../calendar/calendar_region.dart';
 import '../../core/platform.dart';
 import '../../core/theme.dart';
 import '../../data/note_attachment.dart';
@@ -13,6 +12,7 @@ import '../../meetings/meeting_timeline.dart';
 import '../../meetings/meeting_words.dart';
 import '../compact_icon_button.dart';
 import '../side_panel.dart';
+import 'meeting_block.dart' show meetingClockTime;
 
 /// The width the Transcript panel opens at beside a note.
 const double meetingTranscriptWidth = 360;
@@ -84,7 +84,13 @@ class MeetingTranscript extends StatefulWidget {
     required this.onClose,
     this.atMs,
     this.keptDays,
+    this.displayTime = _local,
   });
+
+  static DateTime _local(DateTime instant) => instant.toLocal();
+
+  /// An instant in the time zone the person's notes are dated in.
+  final DateTime Function(DateTime instant) displayTime;
 
   final NoteMeetingRef ref;
 
@@ -193,9 +199,7 @@ class _MeetingTranscriptState extends State<MeetingTranscript> {
   Widget build(BuildContext context) {
     final palette = context.palette;
     final ref = widget.ref;
-    final region = CalendarRegion.of(context);
-    final start = DateTime.fromMillisecondsSinceEpoch(ref.startedAt);
-    String clock(int ms) => region.time(start.add(Duration(milliseconds: ms)));
+    String clock(int ms) => meetingClockTime(ref, ms, widget.displayTime);
     final target = _targetRow;
     final segments = ref.transcript?.segments ?? const [];
     return Column(
@@ -289,7 +293,7 @@ class _MeetingTranscriptState extends State<MeetingTranscript> {
   String _empty(NoteMeetingRef ref) => switch (ref.stage) {
     MeetingNoteStage.words => 'Writing down what was said…',
     MeetingNoteStage.needsSpeech =>
-      'What was said is written down once ${_here ? 'this computer' : ref.device} can write words down.',
+      'What was said gets written down once ${_here ? 'this computer' : ref.device} is set up for it.',
     MeetingNoteStage.nothingSaid => 'Nothing anyone said was heard.',
     _ => 'Nothing was written down.',
   };

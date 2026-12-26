@@ -3,7 +3,7 @@ import 'dart:math' as math;
 import 'package:clock/clock.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../../calendar/calendar_region.dart';
+import '../../core/region_time.dart';
 import '../../core/platform.dart';
 import '../../core/theme.dart';
 import '../../data/note_attachment.dart';
@@ -18,8 +18,15 @@ class MeetingNoteScope extends InheritedWidget {
     required this.addTodos,
     required this.thisDevice,
     this.setUpSpeech,
+    this.displayTime = _local,
     required super.child,
   });
+
+  static DateTime _local(DateTime instant) => instant.toLocal();
+
+  /// An instant in the time zone the person's notes are dated in, the same
+  /// on every device that opens the note.
+  final DateTime Function(DateTime instant) displayTime;
 
   /// Opens the words of [ref], in [noteId], at [atMs] after its start.
   final void Function(String noteId, NoteMeetingRef ref, {int? atMs})
@@ -46,7 +53,8 @@ class MeetingNoteScope extends InheritedWidget {
   bool updateShouldNotify(MeetingNoteScope oldWidget) =>
       openTranscript != oldWidget.openTranscript ||
       addTodos != oldWidget.addTodos ||
-      setUpSpeech != oldWidget.setUpSpeech;
+      setUpSpeech != oldWidget.setUpSpeech ||
+      displayTime != oldWidget.displayTime;
 }
 
 /// The sizes the block is laid out at: the same in [MeetingBlock.heightOf]
@@ -149,9 +157,8 @@ class MeetingBlock extends StatelessWidget {
     final m = _Metrics();
     final parts = _Parts.of(ref);
     final scope = MeetingNoteScope.maybeOf(context);
-    final region = CalendarRegion.of(context);
-    final start = DateTime.fromMillisecondsSinceEpoch(ref.startedAt);
-    String timeOf(int ms) => region.time(start.add(Duration(milliseconds: ms)));
+    final shown = scope?.displayTime ?? MeetingNoteScope._local;
+    String timeOf(int ms) => meetingClockTime(ref, ms, shown);
     void open(int? ms) => scope?.openTranscript(noteId, ref, atMs: ms);
 
     final children = <Widget>[];
@@ -225,7 +232,7 @@ class MeetingBlock extends StatelessWidget {
           _TodoRow(
             todo: parts.todos[i],
             height: m.row,
-            today: clock.now(),
+            today: shown(clock.now()),
             onAdd: add == null || parts.todos[i].task != null
                 ? null
                 : () => add(noteId, ref, [i]),
@@ -274,15 +281,16 @@ class _Parts {
   factory _Parts.of(NoteMeetingRef ref) {
     final outline = ref.outline;
     final summary = outline?.summary.trim() ?? '';
-    final words =
-        ref.stage == MeetingNoteStage.outline ||
-        ref.stage == MeetingNoteStage.done;
+    // A timeline of only what wasn't recorded would read as if nothing
+    // else was kept: it waits for a line someone said.
+    final timeline = meetingTimeline(ref);
+    final said = timeline.any((row) => row.notRecorded == null);
     return _Parts(
       status: ref.stage != MeetingNoteStage.done,
       summary: summary.isEmpty ? null : summary,
       decisions: outline?.decisions ?? const [],
       todos: outline?.todos ?? const [],
-      timeline: words || ref.gaps.isNotEmpty ? meetingTimeline(ref) : const [],
+      timeline: said ? timeline : const [],
     );
   }
 
@@ -336,8 +344,8 @@ class _Status extends StatelessWidget {
       MeetingNoteStage.outline => ('Writing the summary…', true),
       MeetingNoteStage.needsSpeech => (
         here
-            ? 'What was said is written down once this computer can write words down'
-            : 'What was said is written down$where once it can write words down',
+            ? 'What was said gets written down once this computer is set up for it'
+            : 'What was said gets written down once ${ref.device} is set up for it',
         false,
       ),
       MeetingNoteStage.nothingSaid => ('Nothing anyone said was heard', false),
@@ -590,6 +598,18 @@ const _months = [
   'Nov',
   'Dec',
 ];
+
+/// The time of day [ms] into [ref], as the app writes every time: in the
+/// notes' time zone, on the region's clock (KAP-293).
+String meetingClockTime(
+  NoteMeetingRef ref,
+  int ms,
+  DateTime Function(DateTime instant) displayTime,
+) => clockTime(
+  displayTime(
+    DateTime.fromMillisecondsSinceEpoch(ref.startedAt + ms, isUtc: true),
+  ),
+);
 
 /// A to-do's due day, `YYYY-MM-DD`, as a person reads it beside [today]:
 /// "Today", "Tomorrow", "Mon 11 Jan".

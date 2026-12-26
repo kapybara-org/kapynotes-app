@@ -333,6 +333,41 @@ void main() {
     expect(store.data['meetingNotes.v1'], isEmpty);
   });
 
+  test('no room for a note: it waits, says so once, even after a quit, '
+      'and gets its note once there is room', () async {
+    var room = false;
+    var said = 0;
+    MeetingNotes limited() {
+      final made = writer();
+      final place = made.placer!;
+      made
+        ..placer = ((ref, about, event) async =>
+            room ? place(ref, about, event) : null)
+        ..noRoom = (() => said++);
+      return made;
+    }
+
+    final first = limited();
+    await record(first);
+    expect(notes.notes, isEmpty);
+    expect(first.waiting, hasLength(1));
+    expect(said, 1);
+    await first.placerReady();
+    expect(said, 1, reason: 'said once');
+
+    // The next launch: the same store, the recording still waiting.
+    final next = limited();
+    await next.placerReady();
+    expect(next.waiting, hasLength(1));
+    expect(said, 1, reason: 'not again after a quit');
+
+    room = true;
+    await next.placerReady();
+    expect(next.waiting, isEmpty);
+    expect(only().stage, MeetingNoteStage.done);
+    expect(only().transcript!.segments, hasLength(6));
+  });
+
   test('a deleted note lets its meeting go', () async {
     ai = null;
     words.ready = TranscriberReadiness.needsDownload;

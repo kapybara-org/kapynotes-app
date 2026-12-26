@@ -187,11 +187,24 @@ class MeetingControl extends ChangeNotifier {
   // ---------------------------------------------------------------------------
   // Buttons
 
+  /// Whether what would be recorded now can have a note; see
+  /// [MeetingRecorder.hasRoom].
+  Future<bool> Function()? hasRoom;
+
+  /// Says why there's no room, as New note does at the limit.
+  VoidCallback? noRoom;
+
   /// Record, from the question. The first recording ever asks about the
-  /// chat line first.
+  /// chat line first. Where the recording could have no note, nothing is
+  /// recorded and [noRoom] says why.
   Future<void> record() async {
+    if (!_canRecord) return;
+    if (hasRoom case final room? when !await room()) {
+      noRoom?.call();
+      return;
+    }
     final state = recorder.value;
-    if (state is! Asked && state is! NotRecording && state is! Ended) return;
+    if (!_canRecord) return;
     if (!prefs.chatLineAsked) {
       _firstTime = true;
       _rebuild();
@@ -223,6 +236,11 @@ class MeetingControl extends ChangeNotifier {
     _firstTime = false;
     await _record(_call);
   }
+
+  bool get _canRecord => switch (recorder.value) {
+    Asked() || NotRecording() || Ended() => true,
+    _ => false,
+  };
 
   CallApp? get _call => switch (recorder.value) {
     Asked(:final call) => call,

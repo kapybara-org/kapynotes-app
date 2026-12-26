@@ -39,7 +39,6 @@ import 'meetings/meeting_folder.dart';
 import 'meetings/meeting_notes.dart';
 import 'meetings/meeting_outline.dart';
 import 'sync/device_name.dart';
-import 'calendar/calendar_region.dart';
 import 'meetings/meeting_prefs.dart';
 import 'meetings/meeting_recorder.dart';
 import 'meetings/meeting_rules.dart';
@@ -1105,12 +1104,12 @@ class _KapyNotesAppState extends State<KapyNotesApp>
   }
 
   /// What a recording is of: [event], or a call at [startedAt].
-  static MeetingAbout _meetingAbout(DateTime startedAt, CalendarEvent? event) {
+  MeetingAbout _meetingAbout(DateTime startedAt, CalendarEvent? event) {
     final title = event?.title.trim() ?? '';
     return MeetingAbout(
       title: title.isNotEmpty
           ? title
-          : 'Call at ${CalendarRegion(firstWeekday: DateTime.monday, use24Hour: RegionTime.clock24).time(startedAt)}',
+          : 'Call at ${clockTime(widget.prefs.displayTime(startedAt))}',
       startedAt: startedAt,
       people: [
         for (final person in event?.attendees ?? const <CalendarPerson>[])
