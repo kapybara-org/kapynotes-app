@@ -1769,8 +1769,8 @@ void main() {
     expect(find.byKey(const ValueKey('link-popover')), findsOneWidget);
     expect(find.text(linkText), findsOneWidget);
     expect(launched, isEmpty);
-    // Flat, like every panel that floats here: the shared FloatingSurface
-    // separates with a hairline rather than a shadow.
+    // It floats as every panel here does: the shared FloatingSurface, on the
+    // menus' shadow beside a pointer and flat with a hairline on touch.
     final panel = tester.widget<Container>(
       find
           .descendant(
@@ -1779,10 +1779,11 @@ void main() {
           )
           .first,
     );
-    expect(
-      (panel.decoration! as BoxDecoration).boxShadow,
-      anyOf(isNull, isEmpty),
-    );
+    final palette = tester
+        .element(find.byKey(const ValueKey('link-popover')))
+        .palette;
+    expect((panel.decoration! as BoxDecoration).boxShadow, palette.menuShadow);
+    expect(palette.menuShadow, isNotEmpty, reason: 'a test host has a pointer');
     // And its text starts from a complete style rather than merging with the
     // fallback an overlay entry would otherwise inherit — red, and underlined
     // twice in yellow.

@@ -3382,13 +3382,13 @@ class _InvitationsState extends State<_Invitations> {
         PopupMenuItem(
           key: ValueKey('invite-report-${invite.token}'),
           value: 'report',
-          height: 36,
+          height: AppControlMetrics.menuRow(),
           child: const Text('Report…'),
         ),
         PopupMenuItem(
           key: ValueKey('invite-block-${invite.token}'),
           value: 'block',
-          height: 36,
+          height: AppControlMetrics.menuRow(),
           // Phones ask first, as the member menu's Block… does.
           child: Text(
             AppPlatform.isMobile

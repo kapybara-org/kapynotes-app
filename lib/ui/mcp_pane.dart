@@ -340,7 +340,7 @@ class _McpPaneState extends State<McpPane> {
     PopupMenuItem<String> item(KapyMenuAction action) => PopupMenuItem(
       key: ValueKey('mcp-$key-${action.value}'),
       value: action.value,
-      height: 36,
+      height: AppControlMetrics.menuRow(),
       child: KapyMenuActionRow(action, touch: false),
     );
     final choice = await showKapyContextMenu<String>(

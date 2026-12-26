@@ -670,10 +670,7 @@ void main() {
               final button = find.byKey(ValueKey('member-menu-${bob.userId}'));
               await tester.tap(button);
               await tester.pumpAndSettle();
-              final menu = find.byWidgetPredicate(
-                (widget) =>
-                    widget.runtimeType.toString().startsWith('_PopupMenu<'),
-              );
+              final menu = find.byType(KapyContextMenuSurface);
               expect(tester.getRect(menu).top, tester.getRect(button).bottom);
               await tester.tapAt(const Offset(4, 4));
               await tester.pumpAndSettle();

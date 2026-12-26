@@ -57,7 +57,6 @@ void main() {
     expect(theme.textTheme.displayLarge?.fontWeight, FontWeight.w400);
     expect(theme.dialogTheme.titleTextStyle?.fontWeight, FontWeight.w600);
     expect(theme.shadowColor, Colors.transparent);
-    expect(theme.dialogTheme.elevation, 0);
     expect(theme.popupMenuTheme.elevation, 0);
     expect(
       (theme.tooltipTheme.decoration! as BoxDecoration).boxShadow,
@@ -571,38 +570,83 @@ void main() {
     }
   });
 
-  test('every menu and popover stands on the card, ringed by the in-card '
-      'hairline', () {
-    for (final theme in AppTheme.values) {
-      for (final side in Brightness.values) {
-        final p = KapyTheme.palette(theme, side);
-        expect(
-          p.menuBackground,
-          p.cardBackground,
-          reason: '${theme.name} ${side.name}',
-        );
-        expect(
-          p.menuEdge.color,
-          side == Brightness.dark ? p.pageBorder : p.separator,
-        );
-        if (side == Brightness.dark) {
+  group('menus, popovers and dialogs (KAP-1008)', () {
+    tearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+
+    test('with a pointer float on the raised surface with the one shadow, '
+        'menu lines 28 tall', () {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
+      for (final theme in AppTheme.values) {
+        for (final side in Brightness.values) {
+          final p = KapyTheme.palette(theme, side);
+          final why = '${theme.name} ${side.name}';
+          expect(p.menuBackground, p.desk.raised, reason: why);
+          expect(p.menuShadow, p.desk.floating, reason: why);
+          expect(p.menuEdge, BorderSide.none, reason: why);
+          expect(p.menuRule, p.desk.line, reason: why);
           expect(
-            p.menuHighlight.computeLuminance(),
-            greaterThan(p.menuBackground.computeLuminance()),
-            reason: 'a row lifts off the menu in ${theme.name}',
+            p.menuHighlight,
+            side == Brightness.dark ? p.desk.selected : p.desk.hover,
+            reason: why,
           );
+          final app = side == Brightness.dark
+              ? KapyTheme.dark(theme: theme)
+              : KapyTheme.light(theme: theme);
+          expect(app.popupMenuTheme.color, p.menuBackground, reason: why);
+          final dialog = app.dialogTheme;
+          expect(dialog.elevation, greaterThan(0), reason: why);
+          expect(dialog.shadowColor, p.desk.shadow, reason: why);
+          final shape = dialog.shape! as RoundedRectangleBorder;
+          expect(shape.side.color, p.desk.shadowEdge, reason: why);
+          expect(shape.side.width, 0.5, reason: why);
         }
-        expect(p.menuEdge.width, 1);
-        expect(p.menuShadow, isEmpty);
-        final popup =
-            (side == Brightness.dark
-                    ? KapyTheme.dark(theme: theme)
-                    : KapyTheme.light(theme: theme))
-                .popupMenuTheme;
-        expect(popup.color, p.menuBackground);
-        expect((popup.shape as RoundedRectangleBorder).side, p.menuEdge);
       }
-    }
+      expect(AppControlMetrics.menuRow(), 28);
+      expect(AppControlMetrics.menuRow(touch: 44), 28);
+    });
+
+    test(
+      'on touch stand on the card, ringed by the in-card hairline, flat',
+      () {
+        AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
+        for (final theme in AppTheme.values) {
+          for (final side in Brightness.values) {
+            final p = KapyTheme.palette(theme, side);
+            final why = '${theme.name} ${side.name}';
+            expect(p.menuBackground, p.cardBackground, reason: why);
+            expect(
+              p.menuEdge.color,
+              side == Brightness.dark ? p.pageBorder : p.separator,
+              reason: why,
+            );
+            expect(p.menuEdge.width, 1);
+            expect(p.menuRule, p.menuEdge.color, reason: why);
+            expect(p.menuShadow, isEmpty);
+            if (side == Brightness.dark) {
+              expect(
+                p.menuHighlight.computeLuminance(),
+                greaterThan(p.menuBackground.computeLuminance()),
+                reason: 'a row lifts off the menu in ${theme.name}',
+              );
+            }
+            final app = side == Brightness.dark
+                ? KapyTheme.dark(theme: theme)
+                : KapyTheme.light(theme: theme);
+            final popup = app.popupMenuTheme;
+            expect(popup.color, p.menuBackground);
+            expect((popup.shape as RoundedRectangleBorder).side, p.menuEdge);
+            expect(app.dialogTheme.elevation, 0, reason: why);
+            expect(app.dialogTheme.shadowColor, Colors.transparent);
+            expect(
+              (app.dialogTheme.shape! as RoundedRectangleBorder).side,
+              BorderSide(color: p.controlBorder),
+            );
+          }
+        }
+        expect(AppControlMetrics.menuRow(), 36);
+        expect(AppControlMetrics.menuRow(touch: 44), 44);
+      },
+    );
   });
 
   testWidgets('a sheet with no colour of its own takes the surface, with no '

@@ -242,18 +242,30 @@ class CalcPalette extends ThemeExtension<CalcPalette> {
   /// strength so the dark values stay exact and light ones soften with it.
   Color shadowAt(int alpha) => shadow.withAlpha((shadow.a * alpha).round());
 
-  /// What every menu and popover stands on: the card colour, one step off
-  /// the window (Paper 1SUW-0, 1V10-0).
-  Color get menuBackground => cardBackground;
+  /// What every menu and popover stands on: with a pointer the raised
+  /// surface (KAP-1008); on touch the card colour, one step off the window
+  /// (Paper 1SUW-0, 1V10-0).
+  Color get menuBackground =>
+      AppPlatform.hasPointer ? desk.raised : cardBackground;
 
-  /// Menus and popovers are flat: no shadow in either theme.
-  List<BoxShadow> get menuShadow => const [];
+  /// The one shadow a menu or popover casts with a pointer, whose 0.5 px
+  /// edge is its ring. On touch they are flat.
+  List<BoxShadow> get menuShadow =>
+      AppPlatform.hasPointer ? desk.floating : const [];
 
-  /// The ring round a menu or popover: the in-card hairline, one pixel, so a
-  /// card-coloured menu still stands off a card-coloured note (Paper 1TGR-0's
-  /// bubble).
+  /// The ring round a menu or popover on touch: the in-card hairline, one
+  /// pixel, so a card-coloured menu still stands off a card-coloured note
+  /// (Paper 1TGR-0's bubble). With a pointer [menuShadow]'s edge is the ring.
   BorderSide get menuEdge =>
-      BorderSide(color: brightness == Brightness.dark ? pageBorder : separator);
+      AppPlatform.hasPointer ? BorderSide.none : BorderSide(color: menuRule);
+
+  /// The hairline between a menu's parts: [DeskRoles.line] with a pointer,
+  /// the in-card hairline on touch.
+  Color get menuRule => AppPlatform.hasPointer
+      ? desk.line
+      : brightness == Brightness.dark
+      ? pageBorder
+      : separator;
 
   /// The find's match it is on, over the page. The others are [clay] at a
   /// fifth; this is the accent at over half, so the one you are on stands out
@@ -272,10 +284,16 @@ class CalcPalette extends ThemeExtension<CalcPalette> {
   Color highlightOn(Color surface) => Color.alphaBlend(hoverWash, surface);
 
   /// What lifts a row off [menuBackground]: its hover, its keyboard
-  /// highlight, its chosen choice. The pointer's wash on the card, so a row
-  /// the keys are on looks like the one under the pointer: about the
-  /// selected fill in both themes.
-  Color get menuHighlight => highlightOn(menuBackground);
+  /// highlight, its chosen choice, so a row the keys are on looks like the
+  /// one under the pointer. With a pointer the hover fill in light and the
+  /// selected fill in dark, where the hover would sink below the raised menu
+  /// and red words need the lift to read at 4.5:1; on touch the pointer's
+  /// wash on the card.
+  Color get menuHighlight => !AppPlatform.hasPointer
+      ? highlightOn(menuBackground)
+      : brightness == Brightness.dark
+      ? desk.selected
+      : desk.hover;
 
   /// How much of the desktop the window's chrome lets through: a multiplier on
   /// the alpha of every [GlassSurface]. 1 is fully opaque.
@@ -1250,6 +1268,10 @@ class AppControlMetrics {
   /// Material's 48, so the target satisfies both guidelines while the painted
   /// surface stays the size the layout was drawn around.
   static double get iconButtonExtent => _touch ? 44 : 24;
+
+  /// A menu line's height: 28 with a pointer (KAP-1008), and [touch], each
+  /// menu's own, on a touch screen.
+  static double menuRow({double touch = 36}) => _touch ? touch : 28;
 
   /// The space an icon action occupies during layout.
   ///
@@ -2428,12 +2450,18 @@ class KapyTheme {
         backgroundColor: palette.surfaceBackground,
         barrierColor: palette.scrim,
         surfaceTintColor: Colors.transparent,
-        elevation: 0,
-        shadowColor: Colors.transparent,
+        // With a pointer a dialog floats on one soft shadow whose edge is
+        // its ring (KAP-1008); on touch it is flat, with a hairline.
+        elevation: AppPlatform.hasPointer ? 16 : 0,
+        shadowColor: AppPlatform.hasPointer
+            ? palette.desk.shadow
+            : Colors.transparent,
         titleTextStyle: surfaceTitleStyle(palette),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(AppRadii.dialog),
-          side: BorderSide(color: palette.controlBorder),
+          side: AppPlatform.hasPointer
+              ? BorderSide(color: palette.desk.shadowEdge, width: 0.5)
+              : BorderSide(color: palette.controlBorder),
         ),
       ),
       bottomSheetTheme: BottomSheetThemeData(
