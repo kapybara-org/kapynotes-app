@@ -1281,8 +1281,10 @@ class DrawingCardFace extends StatelessWidget {
     this.picking,
   });
 
-  /// The thumbnail, the 4 under it and the name's line.
-  static const double height = thumbnail + AppSpace.s4 + 18;
+  /// The thumbnail, the 4 under it and the name's line: 18 beside a
+  /// pointer, 20 under a finger.
+  static double get height =>
+      thumbnail + AppSpace.s4 + (AppPlatform.hasPointer ? 18 : 20);
   static const double thumbnail = 88;
 
   final Note note;
@@ -1306,38 +1308,46 @@ class DrawingCardFace extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: AppSpace.s4,
       children: [
-        Container(
-          key: const ValueKey('drawing-card-thumbnail'),
-          height: thumbnail,
-          clipBehavior: Clip.antiAlias,
-          decoration: BoxDecoration(
-            color: palette.editorBackground,
-            borderRadius: radius,
-          ),
-          foregroundDecoration: BoxDecoration(
-            borderRadius: radius,
-            border: marked
-                ? Border.all(
-                    color: palette.textPrimary,
-                    width: 2,
-                    strokeAlign: BorderSide.strokeAlignOutside,
-                  )
-                : ringed
-                ? Border.all(
-                    color: palette.selectedBorder.withValues(alpha: 0.5),
-                    width: 1.5,
-                  )
-                : Border.all(
-                    color: hovering ? palette.textTertiary : palette.desk.line,
+        // The thumbnail takes what the name leaves, 88 at the card's height.
+        Expanded(
+          child: Container(
+            key: const ValueKey('drawing-card-thumbnail'),
+            clipBehavior: Clip.antiAlias,
+            decoration: BoxDecoration(
+              color: palette.editorBackground,
+              borderRadius: radius,
+            ),
+            foregroundDecoration: BoxDecoration(
+              borderRadius: radius,
+              border: marked
+                  ? Border.all(
+                      color: palette.textPrimary,
+                      width: 2,
+                      strokeAlign: BorderSide.strokeAlignOutside,
+                    )
+                  : ringed
+                  ? Border.all(
+                      color: palette.selectedBorder.withValues(alpha: 0.5),
+                      width: 1.5,
+                    )
+                  : Border.all(
+                      color: hovering
+                          ? palette.textTertiary
+                          : palette.desk.line,
+                    ),
+            ),
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                DrawingThumbnail(drawing: note.drawing),
+                if (picking != null)
+                  Positioned(
+                    top: 4,
+                    right: 4,
+                    child: PickBox(checked: picking),
                   ),
-          ),
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              DrawingThumbnail(drawing: note.drawing),
-              if (picking != null)
-                Positioned(top: 4, right: 4, child: PickBox(checked: picking)),
-            ],
+              ],
+            ),
           ),
         ),
         Padding(

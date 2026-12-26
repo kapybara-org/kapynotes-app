@@ -1858,7 +1858,7 @@ extension on Sidebar {
     }) {
       final list = notes.toList();
       if (gridded) {
-        const height = DrawingCardFace.height;
+        final height = DrawingCardFace.height;
         Widget card(Note note) => _row(
           note,
           shared: sharing != null && note.isShared,
