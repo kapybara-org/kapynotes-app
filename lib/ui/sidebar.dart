@@ -745,11 +745,11 @@ class Sidebar extends StatelessWidget {
     );
   }
 
-  /// A note's card, or its row in the list view, away from the list: on a
-  /// folder's page, with the face, clicks and menu it has here, giving only
-  /// its time under a heading that names its day ([clockOnly]).
+  /// A note's row away from the list: on a notebook's page, with the face,
+  /// clicks and menu it has here, giving only its time under a heading that
+  /// names its day ([clockOnly]). One line, as View › Show previews has it,
+  /// since the notebook's name would say the same on every row.
   Widget noteTile(Note note, {bool clockOnly = false}) => _row(
-    previews: true,
     note,
     shared: sharing != null && note.isShared,
     style: NoteRowStyle.row,
@@ -3143,6 +3143,11 @@ class SidebarWindowBar extends StatelessWidget {
   /// The title as a link, as "Notebooks" opens the page of all of them.
   final void Function({required bool behind})? onTitle;
 
+  static Widget _dragUnlessPressable({
+    required bool pressable,
+    required Widget child,
+  }) => pressable ? child : WindowDragArea(child: child);
+
   /// Set on the Pinned list from View all, in Drawings and on a phone on its
   /// side: an arrow before the title goes back, as Esc does, and the count
   /// shows in a [CountBadge].
@@ -3233,8 +3238,10 @@ class SidebarWindowBar extends StatelessWidget {
                   ],
                   Expanded(
                     // Its own drag region, because text takes the pointer
-                    // before the bar's can.
-                    child: WindowDragArea(
+                    // before the bar's can; but not where the title opens a
+                    // page, as the region's double click would hold its tap.
+                    child: _dragUnlessPressable(
+                      pressable: onTitle != null,
                       child: Container(
                         padding: EdgeInsets.only(top: desktop ? 4 : 0),
                         alignment: AlignmentDirectional.centerStart,

@@ -1973,6 +1973,72 @@ void main() {
       });
     }
 
+    testWidgets('"Notebooks" over the tree opens the Notebooks page at '
+        'once: the top notebooks as covers with their counts, each opening '
+        'its page, and New notebook naming one at the top', (tester) async {
+      await pumpWindow(tester);
+      final work = goldenFolders.create('Work')!;
+      final clients = goldenFolders.create('Clients', parentId: work.id)!;
+      final home = goldenFolders.create('Home')!;
+      final roadmap = goldenNotes.create(body: 'Roadmap');
+      final call = goldenNotes.create(body: 'Call with Arjun');
+      goldenNotes.create(body: 'Dentist');
+      goldenFolders
+        ..file([roadmap.id], work.id)
+        ..file([call.id], clients.id);
+      await tester.pumpAndSettle();
+      await tapKey(tester, 'rail-notebooks');
+
+      await tester.tap(find.byKey(const ValueKey('sidebar-space-title')));
+      await tester.pump();
+      expect(
+        find.byType(NotebooksRootPage),
+        findsOneWidget,
+        reason: 'the title is no window drag area, whose double click waits',
+      );
+      await tester.pumpAndSettle();
+      expect(tabTitles(tester).last, 'Notebooks');
+      expect(pageTitle(tester), 'Notebooks');
+      expect(find.text('3 notebooks · 2 notes in them'), findsOneWidget);
+      Finder cover(String id) => find.byKey(ValueKey('notebook-cover-$id'));
+      expect(cover(work.id), findsOneWidget);
+      expect(cover(home.id), findsOneWidget);
+      expect(cover(clients.id), findsNothing, reason: 'only the top ones');
+      expect(
+        find.descendant(of: cover(work.id), matching: find.text('2')),
+        findsOneWidget,
+      );
+
+      await tester.tapAt(
+        tester.getCenter(cover(home.id)),
+        buttons: kMiddleMouseButton,
+        kind: PointerDeviceKind.mouse,
+      );
+      await tester.pumpAndSettle();
+      expect(tabTitles(tester), containsAllInOrder(['Notebooks', 'Home']));
+      expect(pageTitle(tester), 'Notebooks', reason: 'Home opened behind');
+
+      await tapKey(tester, 'notebook-cover-${work.id}');
+      expect(pageTitle(tester), 'Work');
+      expect(find.byKey(ValueKey('notebook-page-${work.id}')), findsOneWidget);
+      expect(
+        onPage(
+          find.descendant(of: rowOf(roadmap.id), matching: find.text('Work')),
+        ),
+        findsNothing,
+        reason:
+            "a row inside a notebook is one line, without the notebook's name",
+      );
+
+      await tester.tap(find.byKey(const ValueKey('sidebar-space-title')));
+      await tester.pumpAndSettle();
+      await tapKey(tester, 'notebook-cover-new');
+      expect(find.byKey(const ValueKey('notebook-name-field')), findsOneWidget);
+      await submit(tester, 'Trips');
+      expect(names(null), ['Home', 'Trips', 'Work']);
+      expect(find.text('Made “Trips”'), findsOneWidget);
+    });
+
     testWidgets("a notebook card's menu, the page's ⋯ and More are the one "
         'menu, naming in the tree, and Delete closes its tab', (tester) async {
       await pumpWindow(tester);
