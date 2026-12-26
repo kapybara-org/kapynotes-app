@@ -238,6 +238,9 @@ class KapyWeb {
   static const int wordsMax = 2;
   static const int wordsChars = 100;
 
+  /// Words from the notes a notice names, at most.
+  static const int fromNotesMax = 10;
+
   /// Pages an answer keeps, characters of each address, and of each title
   /// kept, which is cut there.
   static const int sourcesMax = 10;
@@ -918,12 +921,22 @@ class KapyAccountConsent extends KapyPending {
   final KapyAccountKind account;
 }
 
-/// Before the first search on this device: the [words] Kapy AI Cloud would
-/// search for, and what searching costs. Search · Answer without searching,
-/// or for a question that asks for a [change], Change without searching.
+/// Before a search Kapy AI Cloud wants to agree first: the first on this
+/// device, with what searching costs (Search · Answer without searching, or
+/// for a question that asks for a [change], Change without searching), or
+/// one whose [words] take words from the notes, named in [fromNotes]
+/// (Search · Not now). [agreed] is the server's mark, sent back with the
+/// words on Search.
 class KapyWebSearchAsk extends KapyPending {
-  const KapyWebSearchAsk(this.words, {this.change = false});
+  const KapyWebSearchAsk(
+    this.words, {
+    this.fromNotes = const [],
+    this.agreed,
+    this.change = false,
+  });
   final List<String> words;
+  final List<String> fromNotes;
+  final Object? agreed;
   final bool change;
 }
 

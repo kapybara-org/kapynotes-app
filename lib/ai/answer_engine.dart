@@ -41,6 +41,7 @@ class AnswerRequest {
     this.memories = const [],
     this.webSearch,
     this.searchFor = const [],
+    this.searchAgreed,
   });
 
   final String question;
@@ -78,6 +79,10 @@ class AnswerRequest {
   /// With [webSearch] on, the words the person agreed to at the notice,
   /// searched as they are.
   final List<String> searchFor;
+
+  /// With [searchFor], the server's mark on the notice those words came
+  /// from, sent back as it came so they aren't checked again.
+  final Object? searchAgreed;
 
   static const int maxHistory = 8;
   static const int maxHistoryChars = 4000;
@@ -190,11 +195,19 @@ class AnswerLimitReached extends AnswerFailure {
 
 /// Kapy AI Cloud would search the web for [words], and this device hasn't
 /// agreed to that yet. Nothing was searched or counted, and nothing of an
-/// answer came: the question waits at the notice. [change] when the
-/// question asked for a change.
+/// answer came: the question waits at the notice. [fromNotes] are the words
+/// among them that come from the notes, [agreed] the server's mark to send
+/// back with them, and [change] whether the question asked for a change.
 class AnswerSearchAsk extends AnswerFailure {
-  const AnswerSearchAsk(this.words, {this.change = false});
+  const AnswerSearchAsk(
+    this.words, {
+    this.fromNotes = const [],
+    this.agreed,
+    this.change = false,
+  });
   final List<String> words;
+  final List<String> fromNotes;
+  final Object? agreed;
   final bool change;
 }
 

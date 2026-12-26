@@ -250,7 +250,7 @@ class KapyAiController extends KapyAi {
 
   /// The question to search the web for, with the words agreed to at the
   /// notice.
-  ({String id, List<String> words})? _searchFor;
+  ({String id, List<String> words, Object? agreed})? _searchFor;
 
   /// Each search for the answer on its way.
   List<KapySearchLine> _searching = const [];
@@ -1331,7 +1331,12 @@ class KapyAiController extends KapyAi {
       failed = _cloudLocked(using, upgrade: true, device: !cloudOnly);
     } on AnswerSearchAsk catch (ask) {
       _askedFirst = question.id;
-      failed = KapyWebSearchAsk(ask.words, change: ask.change);
+      failed = KapyWebSearchAsk(
+        ask.words,
+        fromNotes: ask.fromNotes,
+        agreed: ask.agreed,
+        change: ask.change,
+      );
     } on AnswerFailed catch (failure) {
       failed = KapyFailed(
         failure.message,
@@ -1553,10 +1558,11 @@ class KapyAiController extends KapyAi {
       notLookedUp(_deviceKeepsNoFiles);
     }
     final webSearch = _webSearchFor(question, using);
-    final searchFor =
+    final agreed =
         webSearch == KapyWebSearch.on && _searchFor?.id == question.id
-        ? _searchFor!.words
-        : const <String>[];
+        ? _searchFor
+        : null;
+    final searchFor = agreed?.words ?? const <String>[];
     if (act != null) {
       _working = 'Writing it into the note…';
       _searching = [for (final words in searchFor) (words: words, done: false)];
@@ -1611,6 +1617,7 @@ class KapyAiController extends KapyAi {
       memories: memories,
       webSearch: webSearch,
       searchFor: searchFor,
+      searchAgreed: agreed?.agreed,
     );
     String text;
     KapyEnd? end;
@@ -2632,9 +2639,11 @@ class KapyAiController extends KapyAi {
       case KapyAccountConsent(:final account):
         _store.giveAccountConsent(account);
         await _answer();
-      case KapyWebSearchAsk(:final words):
+      case KapyWebSearchAsk(:final words, :final agreed):
         _store.webSearchAgreed = true;
-        if (_askedFirst case final id?) _searchFor = (id: id, words: words);
+        if (_askedFirst case final id?) {
+          _searchFor = (id: id, words: words, agreed: agreed);
+        }
         await _answer();
       case KapyDownloadAsk():
         _downloadMoved = false;

@@ -25,7 +25,8 @@ Future<void> _openOutside(Uri uri) async {
 
 /// Before the first search on this device: the words Kapy would search
 /// for, what goes where and what it costs, then Search, and Answer (or
-/// Change) without searching.
+/// Change) without searching. Before a search whose words come partly from
+/// the notes: those words named, then Search or Not now.
 class KapyWebSearchNotice extends StatelessWidget {
   const KapyWebSearchNotice({
     super.key,
@@ -46,6 +47,8 @@ class KapyWebSearchNotice extends StatelessWidget {
     final body = compact
         ? kapyText(14, 21, palette.textSecondary)
         : kapyText(13, 19, palette.textSecondary);
+    final fromNotes = ask.fromNotes;
+    final first = fromNotes.isEmpty;
     return DecoratedBox(
       key: const ValueKey('kapy-ai-web-notice'),
       decoration: BoxDecoration(
@@ -100,12 +103,15 @@ class KapyWebSearchNotice extends StatelessWidget {
                             weight: FontWeight.w500,
                           ),
                   ),
-                  const TextSpan(
-                    text:
-                        '. Only those words go to a web search service, '
-                        'which doesn’t keep them. Your notes never do. '
-                        'Searching adds 2 credits, however many searches it '
-                        'takes.',
+                  TextSpan(
+                    text: first
+                        ? '. Only those words go to a web search service, '
+                              'which doesn’t keep them. Your notes never do. '
+                              'Searching adds 2 credits, however many '
+                              'searches it takes.'
+                        : '. ${kapySearchWords(fromNotes)} '
+                              '${fromNotes.length == 1 ? 'is' : 'are'} from '
+                              'your notes.',
                   ),
                 ],
               ),
@@ -146,7 +152,9 @@ class KapyWebSearchNotice extends StatelessWidget {
                   overlayColor: Colors.transparent,
                 ),
                 child: Text(
-                  ask.change
+                  !first
+                      ? 'Not now'
+                      : ask.change
                       ? 'Change without searching'
                       : 'Answer without searching',
                   style: kapyText(
@@ -158,12 +166,14 @@ class KapyWebSearchNotice extends StatelessWidget {
                 ),
               ),
             ),
-            const SizedBox(height: 12),
-            Text(
-              'Kapy asks once on this device. You can turn searching off in '
-              'Settings › Kapy AI.',
-              style: kapyText(12, 16, palette.textTertiary),
-            ),
+            if (first) ...[
+              const SizedBox(height: 12),
+              Text(
+                'Kapy asks once on this device. You can turn searching off in '
+                'Settings › Kapy AI.',
+                style: kapyText(12, 16, palette.textTertiary),
+              ),
+            ],
           ],
         ),
       ),

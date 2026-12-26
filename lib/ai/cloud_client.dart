@@ -183,7 +183,18 @@ class KapyCloudClient implements StreamingAnswerEngine {
   static void _stopAtNotice(Map<String, Object?> body, {bool change = false}) {
     if (body['ask'] case final Map ask) {
       if (_wordsIn(ask['words']) case final words?) {
-        throw AnswerSearchAsk(words, change: change);
+        throw AnswerSearchAsk(
+          words,
+          fromNotes: [
+            for (final word in (ask['fromNotes'] as List?) ?? const [])
+              if (word is String && word.trim().isNotEmpty)
+                word.length <= KapyWeb.wordsChars
+                    ? word.trim()
+                    : word.substring(0, KapyWeb.wordsChars).trim(),
+          ].take(KapyWeb.fromNotesMax).toList(),
+          agreed: ask['agreed'],
+          change: change,
+        );
       }
     }
   }
@@ -310,8 +321,10 @@ class KapyCloudClient implements StreamingAnswerEngine {
           if (request.leftOut.isNotEmpty) 'leftOut': request.leftOut,
           'webSearch': ?request.webSearch?.name,
           if (request.webSearch == KapyWebSearch.on &&
-              request.searchFor.isNotEmpty)
+              request.searchFor.isNotEmpty) ...{
             'searchFor': request.searchFor.take(KapyWeb.wordsMax).toList(),
+            'searchAgreed': ?request.searchAgreed,
+          },
         });
 
   Future<Map<String, Object?>> _send(http.Request request) async =>
