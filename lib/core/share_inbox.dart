@@ -152,6 +152,36 @@ class ShareInbox {
     }
   }
 
+  /// The mark the Share extension on an iPhone or iPad looks for: with
+  /// Kapy AI switched off, a share goes into a note, so it asks for no
+  /// words and says so (ios/ShareExtension).
+  static const String kapyAiOffMark = '.kapy-ai-off';
+
+  /// Leaves word for the Share extension of whether Kapy AI is on. Only an
+  /// iPhone or iPad has one.
+  Future<void> tellKapyAi({required bool on}) async {
+    if (!AppPlatform.isIOS) return;
+    final root = await _folder();
+    if (root == null) return;
+    final mark = File('${root.path}${Platform.pathSeparator}$kapyAiOffMark');
+    try {
+      if (on) {
+        if (await mark.exists()) await mark.delete();
+      } else {
+        await root.create(recursive: true);
+        await mark.writeAsString('');
+      }
+    } on FileSystemException catch (error) {
+      debugPrint(
+        'KapyNotes: could not tell the Share extension: ${error.osError?.errorCode}',
+      );
+    }
+  }
+
+  /// Where the inbox is, for a test on a device.
+  @visibleForTesting
+  Future<String?> debugRoot() async => (await _folder())?.path;
+
   /// Whether a share is waiting.
   Future<bool> get hasWaiting async => (await _waiting()).isNotEmpty;
 

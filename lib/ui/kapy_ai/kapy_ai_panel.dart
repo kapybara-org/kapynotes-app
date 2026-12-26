@@ -26,6 +26,7 @@ import '../regular_width.dart';
 import '../side_panel.dart';
 import '../window_pane.dart';
 import '../touch_reach.dart';
+import '../touch_sheet.dart';
 import 'kapy_ai_attach.dart';
 import 'kapy_ai_chats.dart';
 import 'kapy_ai_conversation.dart';
@@ -2143,8 +2144,8 @@ class _KapyAiSheetState extends State<_KapyAiSheet> {
     // The sheet lives in the space above the keyboard, so its rest and full
     // height are shares of that space and the field always sits just above
     // the keyboard; with the keyboard down, that is the whole screen.
-    return Padding(
-      padding: EdgeInsets.only(bottom: keyboard),
+    return SheetOverKeyboard(
+      color: context.palette.sidebarBackground,
       child: DraggableScrollableSheet(
         controller: _sheet,
         expand: false,

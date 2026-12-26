@@ -2035,8 +2035,8 @@ class _SettingsDialogState extends State<SettingsDialog>
     final bottomInset = keyboard > 0 ? 0.0 : media.padding.bottom;
 
     return LayoutBuilder(
-      builder: (context, constraints) => Padding(
-        padding: EdgeInsets.only(bottom: keyboard),
+      builder: (context, constraints) => SheetOverKeyboard(
+        color: palette.sidebarBackground,
         child: SizedBox(
           key: const ValueKey('settings-sheet'),
           height: card

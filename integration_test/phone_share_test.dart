@@ -1,27 +1,33 @@
-// Sharing photos, videos and audio from another app to Kapy Notes on a real
-// Android emulator: the whole app over notes kept in memory, and a Kapy AI
-// that reads what it's handed and answers nothing.
+// Sharing photos, videos and audio from another app to Kapy Notes on an
+// Android emulator or an iPhone simulator: the whole app over notes kept in
+// memory, and a Kapy AI that reads what it's handed and answers nothing.
 //
 //   flutter drive --driver test_driver/integration_test.dart \
-//     --target integration_test/phone_share_test.dart -d <emulator> \
+//     --target integration_test/phone_share_test.dart -d <device> \
 //     --dart-define=KAPYNOTES_SYNC=false --dart-define=KAPYNOTES_DEVICE_SHOTS=1
 //
 // The run's host shares integration_test/share_fixtures as another app
-// does (test_driver's `share:` action), through Android's own SEND and
-// SEND_MULTIPLE intents with a read grant for each file: one photo before
-// Kapy Notes' home has opened, then with it open several photos, a video
-// while another app is in front, an audio file, and all three kinds at once.
-// Each time Kapy AI opens on a new question with the files in its composer,
-// as copies the app reads in full. An app that skips the share sheet and
-// sends Kapy Notes one of its own private files gets nothing copied. A
-// share that starts the app from nothing, and waits through the first run,
-// is checked on the release build by tool/ci/android_release_check.sh.
+// does (test_driver's `share:` action): on Android through Android's own
+// SEND and SEND_MULTIPLE intents with a read grant for each file, on an
+// iPhone by leaving them in the App Group as the Share extension does. One
+// photo before Kapy Notes' home has opened, then with it open several
+// photos, a video while another app is in front, an audio file, and all
+// three kinds at once. Each time Kapy AI opens on a new question with the
+// files in its composer, as copies the app reads in full.
+//
+// On Android, an app that skips the share sheet and sends Kapy Notes one of
+// its own private files gets nothing copied. A share that starts the app
+// from nothing, and waits through the first run, is checked on the release
+// build by tool/ci/android_release_check.sh. On an iPhone the last share
+// goes through the share sheet itself, from Photos, with the Share extension
+// and what Kapy AI should do typed into it, recorded as share-photo-iphone.
 import 'dart:io';
 
 import 'package:file_selector/file_selector.dart' show XFile;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/ai/kapy_ai.dart';
 import 'package:kapy_notes/app.dart';
+import 'package:kapy_notes/core/share_inbox.dart';
 import 'package:kapy_notes/data/layout_prefs.dart';
 import 'package:kapy_notes/data/local_store.dart';
 import 'package:kapy_notes/data/notes_store.dart';
@@ -65,11 +71,14 @@ class _ReadingAi extends FakeKapyAi {
   }) async {
     final read = <_Handed>[];
     for (final file in files) {
-      read.add((
-        name: file.name,
-        mime: file.mimeType,
-        bytes: (await file.readAsBytes()).length,
-      ));
+      final bytes = await file.readAsBytes();
+      read.add((name: file.name, mime: file.mimeType, bytes: bytes.length));
+      // Kept, as Kapy AI keeps what it attaches, for the chip to show it.
+      final kept = File(
+        '${Directory.systemTemp.createTempSync('kept-').path}/${file.name}',
+      );
+      await kept.writeAsBytes(bytes);
+      attachmentFiles[file.name] = kept;
     }
     handed.add(read);
     return KapyAttachBatch(
@@ -96,11 +105,6 @@ void main() {
 
   testWidgets('photos, videos and audio shared from another app open Kapy AI '
       'with them', (tester) async {
-    expect(
-      Platform.isAndroid,
-      isTrue,
-      reason: 'Android only until the Share extension',
-    );
     expect(hostReadsScreens, isTrue, reason: 'the host shares the files');
     kapyAiAvailable = true;
     final store = _MemoryStore();
@@ -204,10 +208,17 @@ void main() {
     });
     await close();
 
-    // A video, shared while another app is in front: Kapy Notes comes back.
+    // A video, shared while another app is in front. On Android the share
+    // brings Kapy Notes back; on an iPhone it waits for the app to be opened.
     expect(await deviceAction('other-app'), isNull);
     await Future<void>.delayed(const Duration(seconds: 2));
-    expectRead(await share(['walk.mp4']), {'walk.mp4': 'video/mp4'});
+    if (Platform.isIOS) {
+      expect(await deviceAction('share:walk.mp4'), isNull);
+      expect(await deviceAction('back'), isNull);
+      expectRead(await handed(['walk.mp4'], 2), {'walk.mp4': 'video/mp4'});
+    } else {
+      expectRead(await share(['walk.mp4']), {'walk.mp4': 'video/mp4'});
+    }
     await screenshot('share-video-from-another-app', device: true);
     await close();
 
@@ -226,6 +237,77 @@ void main() {
 
     // Every share was taken once.
     expect(ai.handed, hasLength(5));
+
+    if (Platform.isIOS) {
+      // The share sheet itself, from Photos, with what Kapy AI should do
+      // typed into Kapy Notes' own sheet by touch, then Kapy Notes opened
+      // again, with the keyboard up as it comes back to the front.
+      // ignore: avoid_print
+      print('phone_share: Photos, Share, Kapy Notes, words, Save');
+      expect(await deviceAction('record:share-photo-iphone'), isNull);
+      // The film is kept whatever the checks find.
+      late final List<_Handed> got;
+      String? stopped;
+      try {
+        expect(
+          await deviceAction(
+            'share-sheet:beach.jpg|Describe',
+            timeout: const Duration(minutes: 4),
+          ),
+          isNull,
+        );
+        got = await handed(['a photo from Photos'], 5);
+        for (var i = 0; i < 50 && tester.view.viewInsets.bottom == 0; i++) {
+          await tester.pump(const Duration(milliseconds: 100));
+        }
+        await tester.pump(const Duration(seconds: 1));
+        await screenshot('share-sheet-question-iphone', device: true);
+      } finally {
+        stopped = await deviceAction('record-stop');
+      }
+      expect(stopped, isNull);
+      expect(got, hasLength(1));
+      expect(got.single.mime, startsWith('image/'));
+      expect(got.single.bytes, greaterThan(1000));
+      expect(find.text('Describe'), findsOneWidget);
+      expect(tester.view.viewInsets.bottom, greaterThan(0));
+
+      final close = find.byTooltip('Close');
+      Future<void> closeKapyAi() async {
+        if (close.evaluate().isEmpty) return;
+        await tester.tap(close.first);
+        await tester.pumpAndSettle();
+      }
+
+      // With Kapy AI switched off, the sheet asks for no words, and the
+      // photo goes into the note picked.
+      // ignore: avoid_print
+      print('phone_share: with Kapy AI switched off');
+      await closeKapyAi();
+      ai.enabled = false;
+      final mark = File(
+        '${await ShareInbox.instance.debugRoot()}/${ShareInbox.kapyAiOffMark}',
+      );
+      for (var i = 0; i < 50 && !mark.existsSync(); i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(mark.existsSync(), isTrue, reason: 'the extension is told');
+      expect(
+        await deviceAction(
+          'share-sheet:market.jpg||off',
+          timeout: const Duration(minutes: 4),
+        ),
+        isNull,
+      );
+      final picker = find.text('New note');
+      final until = DateTime.now().add(const Duration(seconds: 30));
+      while (picker.evaluate().isEmpty && DateTime.now().isBefore(until)) {
+        await tester.pump(const Duration(milliseconds: 200));
+      }
+      expect(picker, findsWidgets);
+      await screenshot('share-kapy-ai-off-picker-iphone', device: true);
+      return;
+    }
 
     // An app that skips the share sheet and names one of Kapy Notes' own
     // files, straight to its exported activity: nothing is copied, and the

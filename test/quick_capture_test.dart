@@ -231,6 +231,33 @@ void main() {
       expect(await QuickCapture.launchIntent(), LaunchIntent.capture);
     });
 
+    test('on an iPhone, a share waiting is named in the environment', () async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      stubLaunchIntent('capture');
+      QuickCapture.startedWith(
+        const [],
+        environment: {QuickCapture.launchVariable: 'share'},
+      );
+      expect(QuickCapture.startedForShare, isTrue);
+      expect(await QuickCapture.launchIntent(), LaunchIntent.share);
+
+      QuickCapture.startedWith(const [], environment: const {});
+      expect(await QuickCapture.launchIntent(), LaunchIntent.capture);
+    });
+
+    test('Android goes by its arguments, not the environment', () async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.android;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      stubLaunchIntent('capture');
+      QuickCapture.startedWith(
+        const [],
+        environment: {QuickCapture.launchVariable: 'share'},
+      );
+      expect(QuickCapture.startedForShare, isFalse);
+      expect(await QuickCapture.launchIntent(), LaunchIntent.capture);
+    });
+
     test(
       'an argument this version has never heard of opens normally',
       () async {

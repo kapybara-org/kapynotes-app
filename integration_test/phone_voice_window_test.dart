@@ -121,6 +121,14 @@ void main() {
   testWidgets('the sheet, light', (tester) async {
     await open(tester, AppearanceMode.light);
     await screenshot('phone-voice-window-summary-light', device: true);
+
+    // The keyboard's round corners show the window's own colour behind them.
+    await tester.tap(find.byKey(const ValueKey('voice-ask-field')));
+    await settleKeyboard(tester, up: true);
+    expect(tester.takeException(), isNull);
+    await screenshot('phone-voice-window-keyboard-light', device: true);
+    FocusManager.instance.primaryFocus?.unfocus();
+    await settleKeyboard(tester, up: false);
   });
 
   testWidgets('the sheet, dark', (tester) async {

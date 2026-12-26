@@ -302,6 +302,26 @@ void main() {
       );
     });
 
+    testWidgets('on an iPhone, named by the app as it starts, goes from a '
+        'plain page to Kapy AI with no caret, note or list between', (
+      tester,
+    ) async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
+      notes.create(body: 'Groceries');
+      _share('a', [('IMG_1.jpg', 'image/jpeg')]);
+      QuickCapture.startedWith(
+        const [],
+        environment: {QuickCapture.launchVariable: 'share'},
+      );
+      await _pump(tester, settle: false, platform: TargetPlatform.iOS);
+      expect(find.byKey(InstantCaptureApp.editorKey), findsNothing);
+      expect(await watchFrames(tester), isNotNull);
+      await _settle(tester);
+      expect(cover, findsNothing);
+      final field = find.byKey(const ValueKey('kapy-ai-field'));
+      expect(tester.widget<TextField>(field).focusNode!.hasFocus, isTrue);
+    });
+
     testWidgets('with nothing left to take, shows the page', (tester) async {
       notes.create(body: 'Groceries');
       QuickCapture.startedWith(['share']);
@@ -427,8 +447,8 @@ void main() {
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
     _share('a', [('Memo.m4a', 'audio/mp4')]);
-    // Word of it, as Android passes a share on before the app is back in
-    // front, leaves it for the app's return, for Kapy AI to get the keyboard.
+    // Word of it, as Android or the Share extension sends while the app
+    // runs behind another, leaves it for the app's return.
     inbox.debugArrived();
     await _settle(tester);
     expect(_attached, isEmpty);
@@ -717,6 +737,99 @@ void main() {
     await _settle(tester);
     expect(notes.notes.length, before + 1);
     expect(root.listSync(), isEmpty);
+  });
+
+  testWidgets('with Kapy AI switched off, words written with a share go '
+      'into the note picked, above the files', (tester) async {
+    ai.enabled = false;
+    ai.attachBatches.add(_photo);
+    final weekend = notes.create(body: 'Weekend');
+    notes.create(body: 'Groceries');
+    _share('a', [('IMG_1.jpg', 'image/jpeg')], words: 'Where was this taken');
+    await _pump(tester);
+    await _settle(tester);
+    await tester.tap(find.text('Weekend').hitTestable().last);
+    await _settle(tester);
+    // On a later day than the note's, a day's line comes first.
+    final lines = notes.byId(weekend.id)!.body.split('\n');
+    expect(lines.first, 'Weekend');
+    expect(lines, contains('Where was this taken'));
+    expect(notes.byId(weekend.id)!.attachments, hasLength(1));
+    expect(root.listSync(), isEmpty);
+  });
+
+  testWidgets('with Kapy AI switched off, words go into a new note too', (
+    tester,
+  ) async {
+    ai.enabled = false;
+    ai.attachBatches.add(_photo);
+    notes.create(body: 'Groceries');
+    _share('a', [('IMG_1.jpg', 'image/jpeg')], words: 'Where was this taken');
+    await _pump(tester);
+    await _settle(tester);
+    final before = notes.notes.map((note) => note.id).toSet();
+    await tester.tap(find.text('New note'));
+    await _settle(tester);
+    final made = notes.notes.singleWhere((note) => !before.contains(note.id));
+    expect(made.body, startsWith('Photo\nWhere was this taken'));
+  });
+
+  testWidgets('words with no file that could be read are copied, and the '
+      'toast says so', (tester) async {
+    ai.enabled = false;
+    String? copied;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(SystemChannels.platform, (call) async {
+          if (call.method == 'Clipboard.setData') {
+            copied = (call.arguments as Map)['text'] as String?;
+          }
+          return null;
+        });
+    addTearDown(
+      () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(SystemChannels.platform, null),
+    );
+    notes.create(body: 'Groceries');
+    _share('a', const [], unread: 1, words: 'Where was this taken');
+    await _pump(tester);
+    await _settle(tester);
+    expect(copied, 'Where was this taken');
+    expect(
+      find.text('1 file couldn’t be read. What you wrote is copied.'),
+      findsOneWidget,
+    );
+    expect(root.listSync(), isEmpty);
+  });
+
+  testWidgets('words with no file that could be read open Kapy AI with '
+      'them in its field', (tester) async {
+    notes.create(body: 'Groceries');
+    _share('a', const [], unread: 1, words: 'Where was this taken');
+    await _pump(tester);
+    await _settle(tester);
+    expect(_panel, findsOneWidget);
+    final field = tester.widget<TextField>(
+      find.byKey(const ValueKey('kapy-ai-field')),
+    );
+    expect(field.controller!.text, 'Where was this taken');
+    expect(find.text('1 file couldn’t be read.'), findsOneWidget);
+    expect(root.listSync(), isEmpty);
+  });
+
+  testWidgets('on an iPhone, the Share extension is told whether Kapy AI is '
+      'on', (tester) async {
+    final mark = File('${root.path}/${ShareInbox.kapyAiOffMark}');
+    await _pump(tester, platform: TargetPlatform.iOS);
+    await _settle(tester);
+    expect(mark.existsSync(), isFalse);
+
+    ai.enabled = false;
+    await _settle(tester);
+    expect(mark.existsSync(), isTrue);
+
+    ai.enabled = true;
+    await _settle(tester);
+    expect(mark.existsSync(), isFalse);
   });
 
   testWidgets('with Kapy AI switched off, closing the picker adds nothing', (
