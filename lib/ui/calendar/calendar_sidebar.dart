@@ -6,6 +6,7 @@ import '../../calendar/calendar_region.dart';
 import '../../calendar/calendar_source.dart';
 import '../../core/theme.dart';
 import '../../sync/device_name.dart';
+import '../notes_list.dart' show NoteListRowFace, NotesGroupHeading;
 import 'calendar_memory.dart';
 import 'calendar_page.dart';
 import 'calendar_parts.dart';
@@ -37,15 +38,9 @@ class CalendarSidebar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final palette = context.palette;
     final source = this.source;
     final today = dateOf(now());
     final toPlan = agenda.toPlan(today);
-    Widget rule() => Container(
-      height: AppHairline.of(context),
-      margin: const EdgeInsets.symmetric(vertical: 16),
-      color: palette.separator,
-    );
     return SafeArea(
       right: false,
       child: Column(
@@ -54,12 +49,11 @@ class CalendarSidebar extends StatelessWidget {
           windowBar,
           Expanded(
             child: SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(16, 10, 16, 20),
+              padding: const EdgeInsets.fromLTRB(8, 0, 8, 12),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   _SmallMonth(memory: memory, today: today),
-                  rule(),
                   if (source == null)
                     _Calendars(source: null, onConnect: actions.connect)
                   else
@@ -71,26 +65,61 @@ class CalendarSidebar extends StatelessWidget {
                       ),
                     ),
                   if (toPlan.isNotEmpty) ...[
-                    rule(),
-                    CalendarHeading(title: 'To plan', count: toPlan.length),
-                    CalendarCard(
-                      children: [
-                        for (final (index, task) in toPlan.indexed) ...[
-                          if (index > 0)
-                            Container(
-                              height: AppHairline.of(context),
-                              margin: const EdgeInsets.symmetric(
-                                horizontal: 16,
-                              ),
-                              color: palette.pageBorder,
-                            ),
-                          _PlanRow(task: task, actions: actions),
-                        ],
-                      ],
-                    ),
+                    _heading('To plan', detail: '${toPlan.length}'),
+                    for (final task in toPlan)
+                      _PlanRow(task: task, actions: actions),
                   ],
                 ],
               ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// A heading over a part of the sidebar, 16 under what is over it.
+Widget _heading(String label, {String? detail, double above = 16}) => Padding(
+  padding: EdgeInsets.only(top: above, bottom: AppSpace.s4),
+  child: NotesGroupHeading(label: label, detail: detail),
+);
+
+/// One line of the sidebar on the notes list's row metrics, its [mark] in
+/// the mark's slot, as a calendar or a day to plan.
+class _Line extends StatelessWidget {
+  const _Line({required this.mark, required this.label});
+
+  final Widget mark;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    return Container(
+      constraints: BoxConstraints(
+        minHeight: MediaQuery.textScalerOf(
+          context,
+        ).scale(NoteListRowFace.rowHeight),
+      ),
+      padding: EdgeInsets.symmetric(horizontal: NoteListRowFace.padding),
+      child: Row(
+        spacing: NoteListRowFace.gap,
+        children: [
+          SizedBox.square(
+            dimension: NoteListRowFace.markSlot,
+            child: OverflowBox(
+              maxWidth: double.infinity,
+              maxHeight: double.infinity,
+              child: mark,
+            ),
+          ),
+          Expanded(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: NoteListRowFace.nameStyle(palette.textPrimary),
             ),
           ),
         ],
@@ -107,7 +136,6 @@ class _PlanRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final palette = context.palette;
     return CalendarDraggable(
       drag: TaskDrag(task),
       label: task.words,
@@ -115,7 +143,8 @@ class _PlanRow extends StatelessWidget {
         builder: (row) => CalendarTap(
           key: ValueKey('calendar-plan-${task.id}'),
           label: task.words,
-          radius: 0,
+          radius: AppRadii.control,
+          hoverColor: context.palette.desk.hover,
           onTap: () {
             final box = row.findRenderObject() as RenderBox?;
             actions.when(
@@ -126,23 +155,9 @@ class _PlanRow extends StatelessWidget {
                   : box.localToGlobal(Offset.zero) & box.size,
             );
           },
-          child: Container(
-            height: 36,
-            padding: const EdgeInsets.only(left: 10, right: 12),
-            child: Row(
-              spacing: 8,
-              children: [
-                CalendarTick(task: task, onChanged: actions.setDone),
-                Expanded(
-                  child: Text(
-                    task.words,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: taskWordsStyle(palette, done: false),
-                  ),
-                ),
-              ],
-            ),
+          child: _Line(
+            mark: CalendarTick(task: task, onChanged: actions.setDone),
+            label: task.words,
           ),
         ),
       ),
@@ -179,54 +194,25 @@ class _Calendars extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const CalendarHeading(title: 'Calendars'),
+        _heading('Calendars'),
         if (groups.isEmpty)
           CalendarTap(
             key: const ValueKey('calendar-connect'),
             onTap: onConnect,
             label: 'Connect a calendar',
             radius: AppRadii.control,
-            child: SizedBox(
-              height: 28,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 4),
-                child: Row(
-                  spacing: 10,
-                  children: [
-                    KapyIcon(
-                      KapyIcons.addRounded,
-                      size: 14,
-                      color: palette.textTertiary,
-                    ),
-                    Text(
-                      'Connect a calendar',
-                      style: chromeStyle(
-                        size: 13,
-                        line: 17,
-                        weight: AppWeight.regular,
-                        color: palette.textPrimary,
-                      ),
-                    ),
-                  ],
-                ),
+            hoverColor: palette.desk.hover,
+            child: _Line(
+              mark: KapyIcon(
+                KapyIcons.addRounded,
+                size: NoteListRowFace.markSlot,
+                color: palette.textSecondary,
               ),
+              label: 'Connect a calendar',
             ),
           ),
-        for (final (name, calendars) in groups) ...[
-          Padding(
-            padding: const EdgeInsets.fromLTRB(4, 4, 4, 2),
-            child: Text(
-              name,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: chromeStyle(
-                size: 12,
-                line: 16,
-                weight: AppWeight.regular,
-                color: palette.textTertiary,
-              ),
-            ),
-          ),
+        for (final (index, (name, calendars)) in groups.indexed) ...[
+          _heading(name, above: index == 0 ? 0 : AppSpace.s8),
           for (final calendar in calendars)
             _CalendarRow(source: source!, calendar: calendar),
         ],
@@ -253,47 +239,27 @@ class _CalendarRow extends StatelessWidget {
         onTap: () => source.setShown(calendar, !shown),
         label: calendar.name,
         radius: AppRadii.control,
-        child: SizedBox(
-          height: 28,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 4),
-            child: Row(
-              spacing: 10,
-              children: [
-                Container(
-                  width: 14,
-                  height: 14,
-                  decoration: BoxDecoration(
-                    color: shown ? color : null,
-                    border: shown
-                        ? null
-                        : Border.all(color: palette.checkboxBorder, width: 1.3),
-                    borderRadius: BorderRadius.circular(AppRadii.small),
-                  ),
-                  child: shown
-                      ? const KapyIcon(
-                          KapyIcons.checkRounded,
-                          size: 10,
-                          color: Color(0xFFFFFFFF),
-                        )
-                      : null,
-                ),
-                Expanded(
-                  child: Text(
-                    calendar.name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: chromeStyle(
-                      size: 13,
-                      line: 17,
-                      weight: AppWeight.regular,
-                      color: palette.textPrimary,
-                    ),
-                  ),
-                ),
-              ],
+        hoverColor: palette.desk.hover,
+        child: _Line(
+          mark: Container(
+            width: 14,
+            height: 14,
+            decoration: BoxDecoration(
+              color: shown ? color : null,
+              border: shown
+                  ? null
+                  : Border.all(color: palette.checkboxBorder, width: 1.3),
+              borderRadius: BorderRadius.circular(AppRadii.small),
             ),
+            child: shown
+                ? const KapyIcon(
+                    KapyIcons.checkRounded,
+                    size: 10,
+                    color: Color(0xFFFFFFFF),
+                  )
+                : null,
           ),
+          label: calendar.name,
         ),
       ),
     );
@@ -340,11 +306,11 @@ class _SmallMonthState extends State<_SmallMonth> {
             setState(() => _month = DateTime(month.year, month.month + by)),
         label: tooltip,
         radius: AppRadii.control,
-        child: SizedBox(
-          width: 22,
-          height: 22,
+        hoverColor: palette.desk.hover,
+        child: SizedBox.square(
+          dimension: 28,
           child: Center(
-            child: KapyIcon(icon, size: 13, color: palette.textTertiary),
+            child: KapyIcon(icon, size: 16, color: palette.textSecondary),
           ),
         ),
       );
@@ -358,132 +324,134 @@ class _SmallMonthState extends State<_SmallMonth> {
           );
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
-        spacing: 2,
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(4, 0, 0, 4),
+            padding: const EdgeInsets.fromLTRB(8, 0, 8, 4),
             child: Row(
-              spacing: 6,
               children: [
-                Text(
-                  monthName(month),
-                  style: chromeStyle(
-                    size: 13,
-                    line: 17,
-                    weight: AppWeight.semibold,
-                    color: palette.textPrimary,
+                Expanded(
+                  child: Text(
+                    '${monthName(month)} ${month.year}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: NoteListRowFace.nameStyle(
+                      palette.textPrimary,
+                      open: true,
+                    ),
                   ),
                 ),
-                Text(
-                  '${month.year}',
-                  style: chromeStyle(
-                    size: 13,
-                    line: 17,
-                    weight: AppWeight.regular,
-                    color: palette.textTertiary,
-                  ),
-                ),
-                const Spacer(),
                 arrow(KapyIcons.chevronLeftRounded, 'Previous month', -1),
                 arrow(KapyIcons.chevronRightRounded, 'Next month', 1),
               ],
             ),
           ),
-          Row(
-            children: [
-              for (final weekday in region.weekdays)
-                Expanded(
-                  child: Center(
-                    child: Text(
-                      'MTWTFSS'[weekday - 1],
-                      style: chromeStyle(
-                        size: 11,
-                        line: 14,
-                        weight: AppWeight.regular,
-                        color: palette.textTertiary,
-                      ),
-                    ),
-                  ),
-                ),
-            ],
-          ),
-          for (var week = 0; week < weeks; week++)
-            Builder(
-              builder: (context) {
-                final start = DateTime(
-                  first.year,
-                  first.month,
-                  first.day + 7 * week,
-                );
-                return Container(
-                  decoration: BoxDecoration(
-                    color: lit != null && sameDay(lit, start)
-                        ? palette.selectedBackground
-                        : null,
-                    borderRadius: BorderRadius.circular(AppRadii.group),
-                  ),
-                  child: Row(
-                    children: [
-                      for (var i = 0; i < 7; i++)
-                        Expanded(
-                          child: Builder(
-                            builder: (context) {
-                              final date = DateTime(
-                                start.year,
-                                start.month,
-                                start.day + i,
-                              );
-                              final isToday = sameDay(date, widget.today);
-                              final inMonth = date.month == month.month;
-                              return CalendarTap(
-                                key: ValueKey(
-                                  'calendar-small-${date.month}-${date.day}',
-                                ),
-                                onTap: () => widget.memory.showDay(date),
-                                label: longDate(date),
-                                radius: AppRadii.group,
-                                child: SizedBox(
-                                  height: 28,
-                                  child: Center(
-                                    child: isToday
-                                        ? Container(
-                                            width: 24,
-                                            height: 24,
-                                            alignment: Alignment.center,
-                                            decoration: BoxDecoration(
-                                              color: palette.accentFill,
-                                              shape: BoxShape.circle,
-                                            ),
-                                            child: Text(
-                                              '${date.day}',
-                                              style: small(
-                                                palette.onAccent,
-                                                weight: AppWeight.semibold,
-                                              ),
-                                            ),
-                                          )
-                                        : Opacity(
-                                            opacity: inMonth ? 1 : 0.5,
-                                            child: Text(
-                                              '${date.day}',
-                                              style: small(
-                                                inMonth
-                                                    ? palette.textPrimary
-                                                    : palette.textTertiary,
-                                              ),
-                                            ),
-                                          ),
-                                  ),
-                                ),
-                              );
-                            },
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: AppSpace.s4),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: AppSpace.s2,
+              children: [
+                Row(
+                  children: [
+                    for (final weekday in region.weekdays)
+                      Expanded(
+                        child: Center(
+                          child: Text(
+                            'MTWTFSS'[weekday - 1],
+                            style: chromeStyle(
+                              size: 11,
+                              line: 14,
+                              weight: AppWeight.regular,
+                              color: palette.textTertiary,
+                            ),
                           ),
                         ),
-                    ],
+                      ),
+                  ],
+                ),
+                for (var week = 0; week < weeks; week++)
+                  Builder(
+                    builder: (context) {
+                      final start = DateTime(
+                        first.year,
+                        first.month,
+                        first.day + 7 * week,
+                      );
+                      return Container(
+                        decoration: BoxDecoration(
+                          color: lit != null && sameDay(lit, start)
+                              ? palette.desk.selected
+                              : null,
+                          borderRadius: BorderRadius.circular(AppRadii.control),
+                        ),
+                        child: Row(
+                          children: [
+                            for (var i = 0; i < 7; i++)
+                              Expanded(
+                                child: Builder(
+                                  builder: (context) {
+                                    final date = DateTime(
+                                      start.year,
+                                      start.month,
+                                      start.day + i,
+                                    );
+                                    final isToday = sameDay(date, widget.today);
+                                    final inMonth = date.month == month.month;
+                                    return CalendarTap(
+                                      key: ValueKey(
+                                        'calendar-small-'
+                                        '${date.month}-${date.day}',
+                                      ),
+                                      onTap: () => widget.memory.showDay(date),
+                                      label: longDate(date),
+                                      radius: AppRadii.pill,
+                                      hoverColor: palette.desk.hover,
+                                      child: SizedBox(
+                                        height: 24,
+                                        child: Center(
+                                          child: isToday
+                                              ? Container(
+                                                  width: 24,
+                                                  height: 24,
+                                                  alignment: Alignment.center,
+                                                  decoration: BoxDecoration(
+                                                    color: palette.accentFill,
+                                                    shape: BoxShape.circle,
+                                                  ),
+                                                  child: Text(
+                                                    '${date.day}',
+                                                    style: small(
+                                                      palette.onAccent,
+                                                      weight: AppWeight.medium,
+                                                    ),
+                                                  ),
+                                                )
+                                              : Opacity(
+                                                  opacity: inMonth ? 1 : 0.6,
+                                                  child: Text(
+                                                    '${date.day}',
+                                                    style: small(
+                                                      inMonth
+                                                          ? palette.textPrimary
+                                                          : palette
+                                                                .textTertiary,
+                                                    ),
+                                                  ),
+                                                ),
+                                        ),
+                                      ),
+                                    );
+                                  },
+                                ),
+                              ),
+                          ],
+                        ),
+                      );
+                    },
                   ),
-                );
-              },
+              ],
             ),
+          ),
         ],
       );
     },
