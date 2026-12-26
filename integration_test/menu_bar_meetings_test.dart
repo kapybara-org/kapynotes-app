@@ -218,13 +218,18 @@ void main() {
       );
       addTearDown(integration.dispose);
       integration.showMeetings(meetings, calendarPrefs);
+      // On by default on a computer: off first, so turning it on puts the
+      // icon up, as Keep running does.
+      prefs.keepRunningInBackground = false;
+      await Future<void>.delayed(const Duration(milliseconds: 300));
       prefs.keepRunningInBackground = true;
       await Future<void>.delayed(const Duration(seconds: 1));
       await meetings.start();
       step('meetings on');
 
+      // Only a window on screen draws a frame, so a pump waits for ever while
+      // the panel and the window are both away: the scenes only wait.
       Future<Map<String, Object?>> scene(String name, {double hold = 2}) async {
-        await tester.pumpAndSettle();
         await Future<void>.delayed(
           Duration(milliseconds: (hold * 1000).round()),
         );
@@ -241,7 +246,6 @@ void main() {
         await meetings.refresh();
       }
 
-      await tester.pumpAndSettle();
       expect(integration.showsTrayIcon, isTrue);
       var shown = await scene('far');
       expect(shown['title'], 'Design review · in 2h 10m');
@@ -287,6 +291,7 @@ void main() {
       await tester.tap(
         find.byKey(const ValueKey('calendars-menu-bar-timeOnly')),
       );
+      await tester.pumpAndSettle();
       shown = await scene('only the time', hold: 2.5);
       expect(calendarPrefs.menuBarMeetings, MenuBarMeetings.timeOnly);
       expect(shown['title'], 'in 12m');
