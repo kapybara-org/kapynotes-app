@@ -324,103 +324,55 @@ void main() {
     },
   );
 
-  group('a change', () {
-    AnswerRequest acting({required bool research}) => AnswerRequest(
-      question: 'Research when the blossoms peak and add a section',
-      notes: request.notes,
-      history: const [],
-      today: request.today,
-      act: (
-        target: 0,
-        markdownNote: true,
-        research: research,
-        actions: const [],
-      ),
-    );
-    late List<Map<String, Object?>> asked;
-
-    setUp(() {
-      asked = [];
+  test(
+    'a change is one call that searches nothing and links nothing new',
+    () async {
+      final asked = <Map<String, Object?>>[];
       final keys = server;
       server = (request) {
         if (!request.url.path.endsWith('/chat/completions')) {
           return keys(request);
         }
-        final body = jsonDecode(request.body) as Map<String, Object?>;
-        asked.add(body);
-        final message = body.containsKey('tools')
-            ? {
-                'content': 'Early April, says https://made.up/page',
-                'annotations': [
-                  {
-                    'type': 'url_citation',
-                    'url_citation': {
-                      'url': 'https://www.japan.travel/en/',
-                      'title': 'JNTO',
-                    },
-                  },
-                ],
-              }
-            : {
-                'content': jsonEncode({
-                  'reply': 'Added.',
-                  'changes': [
-                    {'op': 'append', 'text': 'Early April'},
-                  ],
-                  'sources': ['https://made.up/page'],
-                }),
-              };
+        asked.add(jsonDecode(request.body) as Map<String, Object?>);
         return http.Response(
           jsonEncode({
             'choices': [
-              {'message': message},
+              {
+                'message': {
+                  'content': jsonEncode({
+                    'reply': 'Added.',
+                    'changes': [
+                      {'op': 'append', 'text': 'Early April'},
+                    ],
+                    'sources': ['https://made.up/page'],
+                  }),
+                },
+              },
             ],
           }),
           200,
         );
       };
-    });
-
-    test('research searches first, then asks for the change, linking only '
-        'pages the search fetched', () async {
       final openRouter = account();
       await openRouter.save(_key);
-      final text = await openRouter.answer(gemini, acting(research: true));
-
-      expect(asked, hasLength(2));
-      final search = asked.first;
-      final tool = (search['tools'] as List).single as Map;
-      expect((tool['parameters'] as Map)['max_uses'], 2);
-      expect(search.containsKey('response_format'), isFalse);
-      expect(jsonEncode(search['messages']), isNot(contains('Lisbon flights')));
-
-      final change = asked.last;
-      expect(change.containsKey('tools'), isFalse);
-      expect((change['response_format'] as Map)['type'], 'json_schema');
-      final prompt = jsonEncode(change['messages']);
-      expect(prompt, contains('<results>'));
-      expect(prompt, contains('https://www.japan.travel/en/'));
-
-      final reply = jsonDecode(text) as Map;
-      expect(reply['sources'], ['https://www.japan.travel/en/']);
-    });
-
-    test(
-      'a change without research is one call that links nothing new',
-      () async {
-        final openRouter = account();
-        await openRouter.save(_key);
-        final text = await openRouter.answer(gemini, acting(research: false));
-        expect(asked, hasLength(1));
-        final call = asked.single;
-        expect(call.containsKey('tools'), isFalse);
-        expect(call.containsKey('plugins'), isFalse);
-        expect('${call['model']}', isNot(contains(':online')));
-        final prompt = jsonEncode(call['messages']);
-        expect(prompt, contains('You cannot look anything up on the web'));
-        expect(prompt, isNot(contains('<results>')));
-        expect((jsonDecode(text) as Map)['sources'], isEmpty);
-      },
-    );
-  });
+      final text = await openRouter.answer(
+        gemini,
+        AnswerRequest(
+          question: 'Look up when the blossoms peak and add a section',
+          notes: request.notes,
+          history: const [],
+          today: request.today,
+          act: (target: 0, markdownNote: true, actions: const []),
+        ),
+      );
+      expect(asked, hasLength(1));
+      final call = asked.single;
+      expect(call.containsKey('tools'), isFalse);
+      expect(call.containsKey('plugins'), isFalse);
+      expect('${call['model']}', isNot(contains(':online')));
+      final prompt = jsonEncode(call['messages']);
+      expect(prompt, contains('You cannot look anything up on the web'));
+      expect((jsonDecode(text) as Map)['sources'], isEmpty);
+    },
+  );
 }

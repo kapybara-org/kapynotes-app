@@ -15184,7 +15184,6 @@ void main() {
           PhoneTab.notes,
         );
         expect(find.byType(PhoneCardFace), findsNothing);
-        expect(find.byType(NoteCardFace), findsNothing);
         expect(heading, findsNothing, reason: 'no heading over the rows');
         final rows = tester.widgetList<NoteRow>(find.byType(NoteRow)).toList();
         expect(rows.every((row) => row.style == NoteRowStyle.touch), isTrue);
@@ -17070,7 +17069,6 @@ void main() {
             393 - 2 * 20,
             reason: 'a row across the list card',
           );
-          expect(find.byType(NoteCardFace), findsNothing);
           expect(find.byType(NoteListRowFace), findsOneWidget);
           expect(
             find.descendant(

@@ -136,6 +136,7 @@ class KapyAiPanelController extends ChangeNotifier {
   void close() {
     if (!_open) return;
     _open = false;
+    ChangeWash.letGo();
     notifyListeners();
   }
 

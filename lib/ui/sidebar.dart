@@ -1747,9 +1747,9 @@ extension on Sidebar {
     final pinned = _shownPinned(groups);
     final rows = <WidgetBuilder>[];
     // A phone's rows swipe; a desktop's sit straight on the list, except in
-    // Drawings and Shared, whose notes are cards two to a row.
+    // Drawings, whose drawings are cards two to a row.
     final style = phone ? NoteRowStyle.touch : NoteRowStyle.row;
-    final gridded = !phone && (drawings || _onSharedTab);
+    final gridded = !phone && drawings;
     final desk = !phone && !gridded;
     final touchList = !AppPlatform.hasPointer;
     final margin = phone ? 20.0 : AppSpace.s8;
@@ -1874,8 +1874,8 @@ extension on Sidebar {
     }
 
     // A run of notes, [lead] in: on a desktop one row each, straight on the
-    // list; in Drawings and Shared two cards to a row; on a phone one card a
-    // section, built a row at a time so a long folder stays lazy.
+    // list; in Drawings two cards to a row; on a phone one card a section,
+    // built a row at a time so a long folder stays lazy.
     void section(
       Iterable<Note> notes, {
       bool clockOnly = false,
@@ -1885,21 +1885,16 @@ extension on Sidebar {
     }) {
       final list = notes.toList();
       if (gridded) {
-        final face = drawings
-            ? NoteRowStyle.drawingCard
-            : NoteRowStyle.gridCard;
-        final height = drawings
-            ? DrawingCardFace.height
-            : NoteCardFace.smallHeight;
+        final height = DrawingCardFace.height;
         Widget card(Note note) => _row(
           note,
           shared: sharing != null && note.isShared,
-          style: face,
+          style: NoteRowStyle.drawingCard,
           clockOnly: clockOnly,
           reveals: !headed,
         );
         for (var index = 0; index < list.length; index += 2) {
-          if (index > 0) gap(8);
+          if (index > 0) gap(AppSpace.s16);
           final pair = list.skip(index).take(2).toList();
           rows.add(
             (context) => Padding(
@@ -2501,8 +2496,8 @@ extension on Sidebar {
         }
       }
     } else {
-      // Home's pinned notes as tiles over the rest (KAP-1008); in Drawings
-      // and Shared, pinned cards under Pinned, with View all for more than
+      // Home's and Shared's pinned notes as tiles over the rest (KAP-1008);
+      // in Drawings, pinned cards under Pinned, with View all for more than
       // fit.
       if (desk) {
         pinTiles();
@@ -2542,12 +2537,7 @@ extension on Sidebar {
         section(notes, clockOnly: true, headed: true);
       }
       for (final key in groups.groupOrder) {
-        // A grid's people heading carries its own room over and under it.
-        heading(
-          _groupHeading(groups, key),
-          above: gridded ? 0 : null,
-          below: gridded ? 0 : null,
-        );
+        heading(_groupHeading(groups, key), above: AppSpace.s16);
         section(groups.byGroup[key]!);
       }
       if (_timeline case final timeline?) {
@@ -3498,13 +3488,13 @@ class _InvitationsState extends State<_Invitations> {
         PopupMenuItem(
           key: ValueKey('invite-report-${invite.token}'),
           value: 'report',
-          height: 36,
+          height: AppControlMetrics.menuRow(),
           child: const Text('Report…'),
         ),
         PopupMenuItem(
           key: ValueKey('invite-block-${invite.token}'),
           value: 'block',
-          height: 36,
+          height: AppControlMetrics.menuRow(),
           // Phones ask first, as the member menu's Block… does.
           child: Text(
             AppPlatform.isMobile
@@ -3549,12 +3539,23 @@ class _InvitationsState extends State<_Invitations> {
   @override
   Widget build(BuildContext context) {
     final sharing = widget.sharing;
+    final desk = AppPlatform.hasPointer;
     return Column(
       key: const ValueKey('sidebar-invitations'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (desk && sharing.invites.isNotEmpty)
+          const Padding(
+            padding: EdgeInsets.fromLTRB(
+              AppSpace.s8,
+              AppSpace.s8,
+              AppSpace.s8,
+              AppSpace.s4,
+            ),
+            child: NotesGroupHeading(label: 'Waiting for you', section: true),
+          ),
         for (final invite in sharing.invites)
-          _InvitationCard(
+          (desk ? _DeskInvitation.new : _InvitationCard.new)(
             key: ValueKey('sidebar-invite-${invite.token}'),
             invite: invite,
             busy: _busy != null,
@@ -3573,6 +3574,199 @@ class _InvitationsState extends State<_Invitations> {
             ),
             onMore: (position) => unawaited(_more(invite, position)),
           ),
+      ],
+    );
+  }
+}
+
+/// An invitation in a computer's Shared list (KAP-1008): a row with the
+/// sender's initial, what they share and "from Priya", then under it who
+/// they are and what they let you do, Accept, Decline, and the menu with
+/// Report and Block.
+class _DeskInvitation extends StatelessWidget {
+  const _DeskInvitation({
+    super.key,
+    required this.invite,
+    required this.busy,
+    required this.onAccept,
+    required this.onDecline,
+    required this.onMore,
+  });
+
+  final PendingInvite invite;
+  final bool busy;
+  final VoidCallback onAccept;
+  final VoidCallback onDecline;
+  final ValueChanged<Offset> onMore;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final who = invite.inviterDisplayName;
+    final name = invite.hasGeneratedSpaceName
+        ? 'Shared notes'
+        : invite.spaceName;
+    // The address stays on an invitation: it comes from somebody who may be
+    // a stranger, and a name is only what they call themselves.
+    final detail = [
+      if (invite.invitedByName != null) invite.invitedBy,
+      invite.role.accessLabel,
+    ].join(' · ');
+    final initial = who.trim().isEmpty ? '?' : who.trim()[0].toUpperCase();
+    final scale = MediaQuery.textScalerOf(context);
+    final indent =
+        NoteListRowFace.padding +
+        NoteListRowFace.markSlot +
+        NoteListRowFace.gap;
+    Widget button(
+      String label, {
+      required Key key,
+      required VoidCallback onPressed,
+      bool quiet = false,
+    }) => TextButton(
+      key: key,
+      style: TextButton.styleFrom(
+        minimumSize: Size(0, scale.scale(28)),
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        padding: const EdgeInsets.symmetric(horizontal: AppSpace.s12),
+        backgroundColor: quiet ? palette.desk.control : null,
+        foregroundColor: palette.textPrimary,
+        textStyle: NoteListRowFace.nameStyle(palette.textPrimary, open: true),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppRadii.control),
+        ),
+      ),
+      onPressed: busy ? null : onPressed,
+      child: Text(label),
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Semantics(
+          container: true,
+          label: '$who invited you to $name. $detail',
+          excludeSemantics: true,
+          child: Container(
+            constraints: BoxConstraints(
+              minHeight: scale.scale(NoteListRowFace.rowHeight),
+            ),
+            padding: EdgeInsets.symmetric(horizontal: NoteListRowFace.padding),
+            child: Row(
+              spacing: NoteListRowFace.gap,
+              children: [
+                Container(
+                  width: NoteListRowFace.markSlot,
+                  height: NoteListRowFace.markSlot,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: palette.desk.control,
+                  ),
+                  child: Text(
+                    initial,
+                    textScaler: TextScaler.noScaling,
+                    style: chromeStyle(
+                      size: 9,
+                      line: 12,
+                      weight: AppWeight.medium,
+                      color: palette.textPrimary,
+                    ),
+                  ),
+                ),
+                Expanded(
+                  child: Text(
+                    name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: NoteListRowFace.nameStyle(palette.textPrimary),
+                  ),
+                ),
+                ConstrainedBox(
+                  constraints: BoxConstraints(maxWidth: scale.scale(120)),
+                  child: Text(
+                    'from $who',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: NoteListRowFace.timeStyle(palette.textTertiary),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        // The row above already says this to a screen reader.
+        ExcludeSemantics(
+          child: Padding(
+            padding: EdgeInsets.only(
+              left: indent,
+              right: NoteListRowFace.padding,
+            ),
+            child: Text(
+              detail,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: NoteListRowFace.timeStyle(palette.textTertiary),
+            ),
+          ),
+        ),
+        Padding(
+          padding: EdgeInsets.fromLTRB(
+            indent,
+            AppSpace.s4,
+            NoteListRowFace.padding - 6,
+            AppSpace.s8,
+          ),
+          child: Row(
+            spacing: AppSpace.s8,
+            children: [
+              // Stacked where the sidebar is dragged too narrow for both.
+              Expanded(
+                child: Wrap(
+                  spacing: AppSpace.s8,
+                  runSpacing: AppSpace.s4,
+                  children: [
+                    button(
+                      'Accept',
+                      key: ValueKey('sidebar-invite-accept-${invite.token}'),
+                      onPressed: onAccept,
+                      quiet: true,
+                    ),
+                    button(
+                      'Decline',
+                      key: ValueKey('sidebar-invite-decline-${invite.token}'),
+                      onPressed: onDecline,
+                    ),
+                  ],
+                ),
+              ),
+              Builder(
+                builder: (buttonContext) => CompactIconButton(
+                  key: ValueKey('sidebar-invite-more-${invite.token}'),
+                  tooltip: 'More',
+                  extent: 28,
+                  foregroundColor: palette.textSecondary,
+                  onPressed: busy
+                      ? null
+                      : () {
+                          final box =
+                              buttonContext.findRenderObject() as RenderBox?;
+                          onMore(
+                            box == null
+                                ? Offset.zero
+                                : box.localToGlobal(
+                                    box.size.bottomRight(Offset.zero),
+                                  ),
+                          );
+                        },
+                  icon: KapyIcon(
+                    KapyIcons.moreVerticalRounded,
+                    size: AppControlMetrics.iconAdornment,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
       ],
     );
   }
@@ -3597,7 +3791,6 @@ class _InvitationCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
-    final touch = !AppPlatform.hasPointer;
     final who = invite.inviterDisplayName;
     final title = invite.hasGeneratedSpaceName
         ? '$who invited you to share notes'
@@ -3608,49 +3801,38 @@ class _InvitationCard extends StatelessWidget {
       if (invite.invitedByName != null) invite.invitedBy,
       invite.role.accessLabel,
     ].join(' · ');
-    final avatar = touch ? 32.0 : 28.0;
-    final button = touch ? 36.0 : 28.0;
+    final avatar = 32.0;
+    final button = 36.0;
     // A button's text style replaces the theme's rather than adding to it,
     // so the face is named here.
     final label = TextStyle(
       fontFamily: AppFonts.ui,
       fontFamilyFallback: AppFonts.uiFallback,
-      fontSize: touch ? 15 : 13,
-      height: touch ? 20 / 15 : 18 / 13,
-      letterSpacing: touch ? null : 0.1,
+      fontSize: 15,
+      height: 20 / 15,
       fontWeight: AppWeight.font(AppWeight.regular),
       fontVariations: AppWeight.wght(AppWeight.regular),
     );
     final buttonStyle = TextButton.styleFrom(
       minimumSize: Size(0, button),
-      tapTargetSize: touch
-          ? MaterialTapTargetSize.padded
-          : MaterialTapTargetSize.shrinkWrap,
+      tapTargetSize: MaterialTapTargetSize.padded,
       padding: const EdgeInsets.symmetric(horizontal: 12),
       textStyle: label,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(
-          touch ? AppRadii.control : AppRadii.control,
-        ),
+        borderRadius: BorderRadius.circular(AppRadii.control),
       ),
     );
     final initial = who.trim().isEmpty ? '?' : who.trim()[0].toUpperCase();
     // A phone's card stands on the list's edges and rounds as its notes'
     // cards do, its face in line with their titles.
     return Padding(
-      padding: touch
-          ? const EdgeInsets.fromLTRB(20, 0, 20, 8)
-          : const EdgeInsets.fromLTRB(8, 0, 8, 8),
+      padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
       child: Container(
-        padding: touch
-            ? const EdgeInsets.fromLTRB(16, 12, 12, 10)
-            : const EdgeInsets.fromLTRB(12, 12, 12, 10),
+        padding: const EdgeInsets.fromLTRB(16, 12, 12, 10),
         decoration: BoxDecoration(
           color: palette.cardBackground,
           boxShadow: listCardEdge(palette),
-          borderRadius: BorderRadius.circular(
-            touch ? AppRadii.phoneList : AppRadii.control,
-          ),
+          borderRadius: BorderRadius.circular(AppRadii.phoneList),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -3669,9 +3851,8 @@ class _InvitationCard extends StatelessWidget {
                   child: Text(
                     initial,
                     style: TextStyle(
-                      fontSize: touch ? 14 : 12,
-                      height: touch ? 18 / 14 : 16 / 12,
-                      letterSpacing: touch ? null : 0.15,
+                      fontSize: 14,
+                      height: 18 / 14,
                       fontWeight: AppWeight.font(AppWeight.regular),
                       fontVariations: AppWeight.wght(AppWeight.regular),
                       color: palette.textPrimary,
@@ -3693,9 +3874,8 @@ class _InvitationCard extends StatelessWidget {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                          fontSize: touch ? 13 : 12,
-                          height: touch ? 18 / 13 : 16 / 12,
-                          letterSpacing: touch ? null : 0.15,
+                          fontSize: 13,
+                          height: 18 / 13,
                           color: palette.textSecondary,
                         ),
                       ),
@@ -3706,7 +3886,7 @@ class _InvitationCard extends StatelessWidget {
                   builder: (buttonContext) => CompactIconButton(
                     key: ValueKey('sidebar-invite-more-${invite.token}'),
                     tooltip: 'More',
-                    extent: touch ? 32 : 28,
+                    extent: 32,
                     foregroundColor: palette.textSecondary,
                     onPressed: busy
                         ? null
@@ -4135,7 +4315,6 @@ class PhoneFiltersButton extends StatelessWidget {
 enum NoteRowStyle {
   row,
   tile,
-  gridCard,
   drawingCard,
   phoneCard,
   touch,
@@ -4882,10 +5061,6 @@ class _NoteRowState extends State<NoteRow> {
         ? listWhen(timeDay, noteTime.minute, today: today)
         : ends != null
         ? SidebarTimestamp.daysLeft(ends, now: widget.now())
-        : widget.style == NoteRowStyle.gridCard
-        ? listedDay == today
-              ? SidebarTimestamp.clock(widget.displayTime(note.updatedAt))
-              : SidebarTimestamp.briefDay(listedDay, today: today)
         : widget.clockOnly
         ? !touch || !listedDay.isBefore(today)
               ? SidebarTimestamp.clock(widget.displayTime(note.updatedAt))
@@ -4918,20 +5093,6 @@ class _NoteRowState extends State<NoteRow> {
         selected: selected,
         hovering: lit,
         ringed: ringed,
-        picking: picking,
-      ),
-      NoteRowStyle.gridCard => NoteCardFace(
-        note: note,
-        glance: glance,
-        date: date,
-        snippet: snippet,
-        selected: selected,
-        hovering: lit,
-        ringed: ringed,
-        locked: widget.locked,
-        pinned: widget.pinMark,
-        viewOnly: widget.viewOnly,
-        small: true,
         picking: picking,
       ),
       NoteRowStyle.drawingCard => DrawingCardFace(
@@ -5248,12 +5409,13 @@ String? presenceStatusText(List<String> names) => switch (names.length) {
   _ => '${names[0]} and ${names.length - 1} others are here',
 };
 
-/// The heading over a group of the Shared list beside the rail: whose notes
-/// they are, and their faces at the far end, ringed while they are in one of
-/// the notes. A phone heads its groups with [_PhoneShareHeading].
-/// The heading opens the page of the person it names in Settings → Sharing,
-/// which is where what they can see is changed.
-class _ShareGroupHeader extends StatelessWidget {
+/// The heading over a group of the Shared list beside the rail (KAP-1008):
+/// their faces, ringed while they are in one of the notes, then whose notes
+/// they are, "With Priya", in a heading's grey. A phone heads
+/// its groups with [_PhoneShareHeading]. The heading opens the page of the
+/// person it names in Settings → Sharing, which is where what they can see
+/// is changed.
+class _ShareGroupHeader extends StatefulWidget {
   const _ShareGroupHeader({
     super.key,
     required this.group,
@@ -5275,34 +5437,37 @@ class _ShareGroupHeader extends StatelessWidget {
   final VoidCallback? onTap;
 
   @override
+  State<_ShareGroupHeader> createState() => _ShareGroupHeaderState();
+}
+
+class _ShareGroupHeaderState extends State<_ShareGroupHeader> {
+  bool _hovering = false;
+
+  @override
   Widget build(BuildContext context) {
     final palette = context.palette;
     final brightness = palette.brightness;
+    final widget = this.widget;
+    final group = widget.group;
+    final present = widget.present;
+    final onTap = widget.onTap;
     final people = group?.people ?? const <SharePerson>[];
     final heading = Row(
+      spacing: AppSpace.s4,
       children: [
-        if (attention) ...[
+        if (widget.attention)
           Tooltip(
             message: "A member's safety code changed",
             child: KapyIcon(
               KapyIcons.warningRounded,
-              size: AppControlMetrics.iconInline,
+              size: 14,
               color: Theme.of(context).colorScheme.error,
             ),
           ),
-          const SizedBox(width: 6),
-        ] else if (people.isEmpty) ...[
-          KapyIcon(
-            KapyIcons.groupOutlined,
-            size: AppControlMetrics.iconInline,
-            color: palette.textTertiary,
-          ),
-          const SizedBox(width: 6),
-        ],
-        if (people.isNotEmpty) ...[
+        if (people.isNotEmpty)
           AvatarStack(
             keyPrefix: 'share-group-avatar-${group!.key}',
-            extent: 20,
+            extent: 16,
             avatars: [
               for (final person in people)
                 StackedAvatar(
@@ -5319,24 +5484,20 @@ class _ShareGroupHeader extends StatelessWidget {
                 ),
             ],
           ),
-          const SizedBox(width: 6),
-        ],
-        Flexible(
+        Expanded(
           child: Text(
-            title,
+            widget.title,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: uiStyle(12, 16, FontWeight.w400, palette.textTertiary),
+            style: NotesGroupHeading.style(palette),
           ),
         ),
-        if (onTap != null) ...[
-          const SizedBox(width: 6),
+        if (onTap != null)
           KapyIcon(
             KapyIcons.chevronRightRounded,
             size: 12,
             color: palette.textTertiary,
           ),
-        ],
       ],
     );
     final here = [
@@ -5344,25 +5505,36 @@ class _ShareGroupHeader extends StatelessWidget {
         if (present.contains(person.userId)) person.firstName,
     ];
 
-    return Padding(
-      // 14 over its faces and 6 under them, as board 1WZ9-0 draws it, part
-      // of that inside what a tap lights up.
-      padding: const EdgeInsets.fromLTRB(0, 10, 0, 2),
-      child: Semantics(
-        header: true,
-        button: onTap != null,
-        onTap: onTap,
-        label: [
-          title,
-          ?presenceStatusText(here),
-          if (attention) "A member's safety code changed",
-        ].join('. '),
-        child: ExcludeSemantics(
-          child: InkWell(
+    return Semantics(
+      header: true,
+      button: onTap != null,
+      onTap: onTap,
+      label: [
+        widget.title,
+        ?presenceStatusText(here),
+        if (widget.attention) "A member's safety code changed",
+      ].join('. '),
+      child: ExcludeSemantics(
+        child: MouseRegion(
+          cursor: onTap == null ? MouseCursor.defer : SystemMouseCursors.click,
+          onEnter: (_) => setState(() => _hovering = true),
+          onExit: (_) => setState(() => _hovering = false),
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
             onTap: onTap,
-            borderRadius: BorderRadius.circular(AppRadii.control),
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(8, 4, 8, 4),
+            child: Container(
+              constraints: BoxConstraints(
+                minHeight: MediaQuery.textScalerOf(
+                  context,
+                ).scale(NotesGroupHeading.height),
+              ),
+              padding: EdgeInsets.symmetric(
+                horizontal: NoteListRowFace.padding,
+              ),
+              decoration: BoxDecoration(
+                color: _hovering && onTap != null ? palette.desk.hover : null,
+                borderRadius: BorderRadius.circular(AppRadii.control),
+              ),
               child: heading,
             ),
           ),

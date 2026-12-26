@@ -188,6 +188,21 @@ void main() {
     shortcuts = ShortcutPrefs(store)..load();
   });
 
+  testWidgets('beside a pointer the dialog floats at 12 on the one shadow '
+      '(KAP-1008)', (tester) async {
+    await _open(tester, platform: TargetPlatform.macOS);
+    final content = tester.widget<Container>(
+      find.byKey(const ValueKey('settings-dialog-content')),
+    );
+    final decoration = content.decoration! as BoxDecoration;
+    final palette = tester
+        .element(find.byKey(const ValueKey('settings-dialog-content')))
+        .palette;
+    expect(decoration.borderRadius, BorderRadius.circular(AppRadii.surface));
+    expect(AppRadii.surface, 12);
+    expect(decoration.boxShadow, palette.desk.floating);
+  });
+
   for (final by in StepBy.values) {
     testWidgets('${by.name}: a swipe or the mouse buttons walk the pages '
         'seen, and Back leaves a search', (tester) async {

@@ -293,6 +293,10 @@ class CommandMenu extends StatefulWidget {
     this.box,
   });
 
+  /// Whether only the note shows, for the action that turns it on or off.
+  /// Null where there is nothing around the note to put away.
+  final bool? justTheNote;
+
   /// Inside the ask bar's box (KAP-1000): the results alone, under the box's
   /// own [field], in one card that lists from the bottom, with Ask Kapy last,
   /// nearest the thumb, and a note whose title is exactly what was typed just
@@ -300,10 +304,6 @@ class CommandMenu extends StatefulWidget {
   /// without Kapy AI, whose suggestions take their place. The box's return
   /// opens the first row through it while Kapy AI is off.
   final KapyAskMatches? box;
-
-  /// Whether only the note shows, for the action that turns it on or off.
-  /// Null where there is nothing around the note to put away.
-  final bool? justTheNote;
 
   /// A phone's Quick find: full height, with Cancel (or Android's back
   /// arrow), scope pills, and tasks that check off in place.
@@ -1532,7 +1532,10 @@ class _CommandMenuState extends State<CommandMenu> {
       padding: const EdgeInsets.symmetric(horizontal: 16),
       decoration: BoxDecoration(
         border: Border(
-          bottom: palette.menuEdge.copyWith(width: AppHairline.of(context)),
+          bottom: BorderSide(
+            color: palette.menuRule,
+            width: AppHairline.of(context),
+          ),
         ),
       ),
       child: Row(
@@ -2042,7 +2045,10 @@ class _CommandMenuState extends State<CommandMenu> {
       padding: const EdgeInsets.symmetric(horizontal: 16),
       decoration: BoxDecoration(
         border: Border(
-          top: palette.menuEdge.copyWith(width: AppHairline.of(context)),
+          top: BorderSide(
+            color: palette.menuRule,
+            width: AppHairline.of(context),
+          ),
         ),
       ),
       child: Row(

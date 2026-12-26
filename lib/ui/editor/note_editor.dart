@@ -685,6 +685,10 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
   List<TextRange> _washRanges = const [];
   double _washLeft = 0;
   Timer? _washTimer;
+
+  /// Whether the wash is held whole while the assistant's card is on
+  /// screen, rather than fading.
+  bool _washHeld = false;
   bool _findOpen = false;
 
   /// Whether this note is being written in; see [_editingNote].
@@ -1513,7 +1517,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
             start: merge.mapRemoteStart(range.start),
             end: merge.mapRemoteEnd(range.end),
           ),
-      ]);
+      ], hold: mark.hold);
     } else {
       _endWash();
     }
@@ -5144,17 +5148,26 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
   /// it: at once when it already does, or as it takes the store's text.
   void _onChangeWash() {
     final mark = ChangeWash.latest.value;
-    if (mark == null || mark.noteId != widget.noteId) return;
+    if (mark == null) {
+      if (_washPending?.hold ?? false) _washPending = null;
+      if (_washHeld) _endWash();
+      return;
+    }
+    if (mark.noteId != widget.noteId) return;
     if (_storeBase != mark.body) {
       _washPending = mark;
       return;
     }
-    if (_controller.text == mark.body) _startWash(mark.ranges);
+    if (_controller.text == mark.body) {
+      _startWash(mark.ranges, hold: mark.hold);
+    }
   }
 
   /// Washes [ranges] in the accent, fading over 4 seconds or gone at the
-  /// next keystroke, and brings the first into view.
-  void _startWash(List<TextRange> ranges) {
+  /// next keystroke, and brings the first into view. With [hold], the wash
+  /// stays whole for [ChangeWash.holdFor] unless an edit, or the assistant
+  /// closing, ends it first.
+  void _startWash(List<TextRange> ranges, {bool hold = false}) {
     final shown = [
       for (final range in ranges)
         if (range.isValid && range.end > range.start) range,
@@ -5164,7 +5177,13 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     setState(() {
       _washRanges = shown;
       _washLeft = 1;
+      _washHeld = hold;
     });
+    _reveal(shown.first.start, () => identical(_washRanges, shown));
+    if (hold) {
+      _washTimer = Timer(ChangeWash.holdFor, _endWash);
+      return;
+    }
     _washTimer = Timer.periodic(_washStep, (_) {
       if (_washLeft <= _washStep.inMilliseconds / _washFade.inMilliseconds) {
         _endWash();
@@ -5175,7 +5194,6 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
         );
       }
     });
-    _reveal(shown.first.start, () => identical(_washRanges, shown));
   }
 
   static const _washFade = Duration(seconds: 4);
@@ -5188,6 +5206,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     setState(() {
       _washRanges = const [];
       _washLeft = 0;
+      _washHeld = false;
     });
   }
 

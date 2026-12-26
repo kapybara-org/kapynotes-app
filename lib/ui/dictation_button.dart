@@ -578,14 +578,16 @@ class _DictationButtonState extends State<DictationButton>
           color: palette.menuBackground,
           border: Border.fromBorderSide(palette.menuEdge),
           borderRadius: BorderRadius.circular(AppRadii.surface),
-          boxShadow: [
-            BoxShadow(
-              color: palette.shadowAt(0x80),
-              offset: const Offset(0, 16),
-              blurRadius: 32,
-              spreadRadius: -16,
-            ),
-          ],
+          boxShadow: AppPlatform.hasPointer
+              ? palette.menuShadow
+              : [
+                  BoxShadow(
+                    color: palette.shadowAt(0x80),
+                    offset: const Offset(0, 16),
+                    blurRadius: 32,
+                    spreadRadius: -16,
+                  ),
+                ],
         ),
         child: Column(
           mainAxisSize: MainAxisSize.min,

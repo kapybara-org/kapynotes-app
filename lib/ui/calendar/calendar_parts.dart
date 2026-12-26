@@ -439,6 +439,7 @@ class CalendarTap extends StatefulWidget {
     this.label,
     double? radius,
     this.hover = true,
+    this.hoverColor,
   }) : radius = radius ?? AppRadii.group;
 
   final VoidCallback? onTap;
@@ -446,6 +447,10 @@ class CalendarTap extends StatefulWidget {
   final String? label;
   final double radius;
   final bool hover;
+
+  /// The fill under the pointer, where it isn't a card row's: a sidebar's
+  /// rows take [DeskRoles.hover].
+  final Color? hoverColor;
 
   @override
   State<CalendarTap> createState() => _CalendarTapState();
@@ -491,7 +496,7 @@ class _CalendarTapState extends State<CalendarTap> {
             child: DecoratedBox(
               decoration: BoxDecoration(
                 color: widget.hover && _hovered && onTap != null
-                    ? palette.cardRowHover
+                    ? widget.hoverColor ?? palette.cardRowHover
                     : null,
                 borderRadius: BorderRadius.circular(widget.radius),
               ),

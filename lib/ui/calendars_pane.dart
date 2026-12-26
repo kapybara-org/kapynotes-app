@@ -381,7 +381,7 @@ class _CalendarsPaneState extends State<CalendarsPane> {
           PopupMenuItem(
             key: ValueKey('calendars-meeting-lead-${lead.inMinutes}'),
             value: lead,
-            height: 34,
+            height: AppControlMetrics.menuRow(touch: 34),
             child: Row(
               children: [
                 SizedBox(

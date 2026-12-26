@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/ui/floating_surface.dart';
 import 'package:material_ui/material_ui.dart';
@@ -62,32 +63,50 @@ void main() {
     expect(style.decorationStyle, TextDecorationStyle.double);
   });
 
-  testWidgets('it is flat, and the same shape as the app it floats over', (
-    tester,
-  ) async {
-    await _pumpInOverlay(
-      tester,
-      const FloatingSurface(child: Text('total')),
+  for (final pointer in [true, false]) {
+    testWidgets(
+      pointer
+          ? 'with a pointer it floats on the raised surface with the one '
+                'shadow, at the menus\' corners'
+          : 'on touch it is flat, ringed, at the menus\' corners',
+      (tester) async {
+        AppPlatform.debugTargetPlatformOverride = pointer
+            ? TargetPlatform.macOS
+            : TargetPlatform.iOS;
+        addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+        await _pumpInOverlay(
+          tester,
+          const FloatingSurface(child: Text('total')),
+        );
+        final palette = tester.element(find.text('total')).palette;
+        final box = tester.widget<Container>(
+          find
+              .descendant(
+                of: find.byType(FloatingSurface),
+                matching: find.byType(Container),
+              )
+              .first,
+        );
+        final decoration = box.decoration! as BoxDecoration;
+        expect(
+          decoration.borderRadius,
+          BorderRadius.circular(FloatingSurface.radius),
+        );
+        expect(FloatingSurface.radius, AppRadii.menu);
+        if (pointer) {
+          expect(decoration.color, palette.desk.raised);
+          expect(decoration.boxShadow, palette.desk.floating);
+          expect(
+            decoration.border,
+            const Border.fromBorderSide(BorderSide.none),
+          );
+        } else {
+          expect(decoration.color, palette.cardBackground);
+          expect(decoration.boxShadow, anyOf(isNull, isEmpty));
+          expect(decoration.border, Border.fromBorderSide(palette.menuEdge));
+          expect(palette.menuEdge.width, 1);
+        }
+      },
     );
-
-    final box = tester.widget<Container>(
-      find
-          .descendant(
-            of: find.byType(FloatingSurface),
-            matching: find.byType(Container),
-          )
-          .first,
-    );
-    final decoration = box.decoration! as BoxDecoration;
-    expect(
-      decoration.boxShadow,
-      anyOf(isNull, isEmpty),
-      reason: 'the theme sets a transparent shadow colour throughout',
-    );
-    expect(
-      decoration.borderRadius,
-      BorderRadius.circular(FloatingSurface.radius),
-    );
-    expect(decoration.border, isNotNull);
-  });
+  }
 }

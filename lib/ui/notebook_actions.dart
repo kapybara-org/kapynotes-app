@@ -509,6 +509,9 @@ class _NotebookSheet extends StatelessWidget {
                   ),
                 ),
               ),
+              // A toast still showing waits under its last row, rather
+              // than over its choices.
+              const ToastClearance.room(),
             ],
           ),
         ),

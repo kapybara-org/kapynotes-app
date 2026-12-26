@@ -819,7 +819,7 @@ class PageToolbar extends StatelessWidget {
             PopupMenuItem(
               key: const ValueKey('page-more-update'),
               value: _updateValue,
-              height: AppPlatform.hasPointer ? 36 : 44,
+              height: AppControlMetrics.menuRow(touch: 44),
               child: const KapyMenuActionRow(
                 KapyMenuAction(
                   value: _updateValue,
@@ -835,7 +835,7 @@ class PageToolbar extends StatelessWidget {
               value: action.value,
               enabled: action.enabled,
               // A touch screen gives each action a 44 pt target.
-              height: AppPlatform.hasPointer ? 36 : 44,
+              height: AppControlMetrics.menuRow(touch: 44),
               child: KapyMenuActionRow(action, touch: false),
             ),
         ],
@@ -1117,7 +1117,7 @@ class _PathState extends State<_Path> {
             PopupMenuItem(
               key: ValueKey('$keyName-$folderId'),
               value: folderId,
-              height: 32,
+              height: AppControlMetrics.menuRow(touch: 32),
               child: Padding(
                 padding: EdgeInsets.only(left: 12.0 * depth),
                 child: Row(
