@@ -516,6 +516,40 @@ void main() {
     );
   }, variant: _on(TargetPlatform.windows));
 
+  testWidgets('connecting Google says to tick both boxes on its page, and '
+      'says so again when they were left unticked', (tester) async {
+    _follow();
+    final source = make(
+      withApple: false,
+      providers: [
+        testProvider(CalendarKind.google),
+        testProvider(CalendarKind.outlook),
+      ],
+    );
+    signIn.hold = Completer<void>();
+    signIn.failure = const CalendarAuthException(
+      CalendarAuthProblem.missingAccess,
+    );
+    await _open(tester, source);
+    await tester.tap(find.byKey(const ValueKey('calendars-connect-google')));
+    await tester.pump();
+    expect(find.text("Tick both boxes on Google's page"), findsOneWidget);
+    expect(find.textContaining('in your browser'), findsNothing);
+
+    signIn.hold!.complete();
+    signIn.hold = null;
+    await tester.pumpAndSettle();
+    expect(find.text("Tick both boxes on Google's page"), findsNothing);
+    expect(
+      find.text(
+        'Kapy Notes needs to see your calendars and events. Try again and '
+        "tick both boxes on Google's page.",
+      ),
+      findsOneWidget,
+    );
+    expect(source.accounts, isEmpty);
+  }, variant: _on(TargetPlatform.linux));
+
   testWidgets('Show and Meeting notes switch and stay on this device', (
     tester,
   ) async {

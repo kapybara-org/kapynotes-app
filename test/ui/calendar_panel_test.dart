@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/calendar/calendar_agenda.dart';
 import 'package:flutter/rendering.dart';
 import 'package:kapy_notes/calendar/calendar_model.dart';
+import 'package:kapy_notes/calendar/calendar_oauth.dart';
 import 'package:kapy_notes/calendar/calendar_region.dart';
 import 'package:kapy_notes/calendar/calendar_source.dart';
 import 'package:kapy_notes/core/theme.dart';
@@ -329,6 +332,76 @@ void main() {
       final outlook = tester.getTopLeft(key('calendar-intro-outlook'));
       expect(outlook.dy, greaterThan(google.dy));
       expect(outlook.dx, google.dx);
+    }, variant: onLinux);
+
+    testWidgets('while Google is open the first run says to tick both boxes, '
+        'and says why when they were left unticked', (tester) async {
+      final signIn = FakeSignIn(
+        failure: const CalendarAuthException(CalendarAuthProblem.missingAccess),
+      )..hold = Completer<void>();
+      final source = fakeSource(
+        keychain: MemorySecureStore(),
+        providers: [
+          testProvider(CalendarKind.google),
+          testProvider(CalendarKind.outlook),
+        ],
+        signIn: signIn,
+        now: () => calendarNow,
+      );
+      addTearDown(source.dispose);
+      await panel(tester, source: source);
+      String note() =>
+          tester.widget<Text>(key('calendar-intro-note')).data ?? '';
+      expect(note(), 'Kapy Notes only reads your calendars.');
+
+      await tester.tap(key('calendar-intro-google'));
+      await tester.pump();
+      expect(note(), "Tick both boxes on Google's page.");
+
+      signIn.hold!.complete();
+      signIn.hold = null;
+      await tester.pumpAndSettle();
+      expect(
+        note(),
+        'Kapy Notes needs to see your calendars and events. Try again and '
+        "tick both boxes on Google's page.",
+      );
+      expect(
+        tester.widget<Text>(key('calendar-intro-note')).style?.color,
+        tester.element(key('calendar-panel-intro')).palette.dangerText,
+      );
+      expect(source.accounts, isEmpty);
+      expect(key('calendar-panel-intro'), findsOneWidget);
+    }, variant: onLinux);
+
+    testWidgets('connecting Outlook from the first run keeps its line', (
+      tester,
+    ) async {
+      final signIn = FakeSignIn(
+        failure: const CalendarAuthException(CalendarAuthProblem.cancelled),
+      )..hold = Completer<void>();
+      final source = fakeSource(
+        keychain: MemorySecureStore(),
+        providers: [testProvider(CalendarKind.outlook)],
+        signIn: signIn,
+        now: () => calendarNow,
+      );
+      addTearDown(source.dispose);
+      await panel(tester, source: source);
+      await tester.tap(key('calendar-intro-outlook'));
+      await tester.pump();
+      expect(
+        tester.widget<Text>(key('calendar-intro-note')).data,
+        'Kapy Notes only reads your calendars.',
+      );
+      signIn.hold!.complete();
+      signIn.hold = null;
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<Text>(key('calendar-intro-note')).data,
+        'Kapy Notes only reads your calendars.',
+        reason: 'a cancelled sign-in says nothing',
+      );
     }, variant: onLinux);
 
     testWidgets('closing the panel after its intro marks it seen once the '
