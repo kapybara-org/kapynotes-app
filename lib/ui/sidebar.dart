@@ -1557,16 +1557,69 @@ extension on Sidebar {
     final groups = _noteGroups;
     if (pinnedOnly) return groups.pinned;
     final timeline = _timeline;
-    // A pinned note in its day as well as in a tile is walked once, at its
-    // tile.
-    return {
-      ..._shownPinned(groups),
-      for (final key in groups.groupOrder) ...groups.byGroup[key]!,
-      if (timeline == null)
-        ...groups.mine
-      else
+    final List<Note> days;
+    if (timeline == null) {
+      days = groups.mine;
+    } else if (!phone && !drawings && !_onSharedTab) {
+      final (:rail, :lines) = _onRail(timeline, groups.mine, todayApart: true);
+      final week = _week(timeline, rail, lines);
+      final folded = week.open ? const <DateTime>{} : {...week.days.keys};
+      days = [
+        for (final (row, notes) in lines)
+          if (row is! RecapDayRow || !folded.contains(row.day)) ...notes,
+      ];
+    } else {
+      days = [
         for (final (_, notes) in _onRail(timeline, groups.mine).lines) ...notes,
+      ];
+    }
+    final listed = <Note>[
+      for (final key in groups.groupOrder) ...groups.byGroup[key]!,
+      ...days,
+    ];
+    final inPlace = {for (final note in listed) note.id};
+    // A pinned note shown in its day is walked there, between the rows
+    // painted either side of it; one whose day is folded away, at its tile.
+    return {
+      for (final note in _shownPinned(groups))
+        if (!inPlace.contains(note.id)) note,
+      ...listed,
     }.toList();
+  }
+
+  /// The days "Earlier this week" heads among [lines], each with its notes,
+  /// and whether they are open: always up to [_weekFoldsPast] notes, and past
+  /// it once the week is unfolded or holds the note being revealed.
+  ({Map<DateTime, List<Note>> days, bool folds, bool open}) _week(
+    SidebarTimeline timeline,
+    RecapTimeline rail,
+    List<(RecapRow, List<Note>)> lines,
+  ) {
+    final days = <DateTime, List<Note>>{};
+    var inWeek = false;
+    for (final (row, notes) in lines) {
+      switch (row) {
+        case RecapSectionRow(thisWeek: true):
+          inWeek = true;
+        case RecapDayRow(:final day) when inWeek:
+          days[day] = notes;
+        case RecapDayRow():
+          break;
+        default:
+          inWeek = false;
+      }
+    }
+    final count = days.values.fold(0, (sum, notes) => sum + notes.length);
+    final folds = count > _weekFoldsPast;
+    final revealing = revealId;
+    final open =
+        !folds ||
+        timeline.folds.isOpen(rail.week) ||
+        (revealing != null &&
+            days.values.any(
+              (notes) => notes.any((note) => note.id == revealing),
+            ));
+    return (days: days, folds: folds, open: open);
   }
 
   /// [timeline], unless this list isn't one it lays out.
@@ -2010,33 +2063,13 @@ extension on Sidebar {
         padding: EdgeInsets.only(left: margin, right: end),
         child: child,
       );
-      // The days "Earlier this week" heads, up to the next heading.
-      final weekDays = <(DateTime, List<Note>)>[];
-      {
-        var inWeek = false;
-        for (final (row, notes) in lines) {
-          switch (row) {
-            case RecapSectionRow(thisWeek: true):
-              inWeek = true;
-            case RecapDayRow(:final day) when inWeek:
-              weekDays.add((day, notes));
-            case RecapDayRow():
-              break;
-            default:
-              inWeek = false;
-          }
-        }
-      }
+      final week = _week(timeline, rail, lines);
+      final weekDays = [
+        for (final day in week.days.entries) (day.key, day.value),
+      ];
       final weekNotes = weekDays.fold(0, (sum, day) => sum + day.$2.length);
-      final weekFolds = weekNotes > _weekFoldsPast;
-      final revealing0 = revealId;
-      final weekOpen =
-          !weekFolds ||
-          timeline.folds.isOpen(rail.week) ||
-          (revealing0 != null &&
-              weekDays.any(
-                (day) => day.$2.any((note) => note.id == revealing0),
-              ));
+      final weekFolds = week.folds;
+      final weekOpen = week.open;
       final opened =
           <({RecapPeriod period, int start, WidgetBuilder header})>[];
       void close(bool Function(RecapPeriod period) ends) {

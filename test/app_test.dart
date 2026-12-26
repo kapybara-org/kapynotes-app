@@ -19333,10 +19333,12 @@ void main() {
     );
 
     // Home's pinned tiles on a phone on its side, which lays out as a
-    // tablet does (KAP-1008).
+    // tablet does (KAP-1008), with rows one line each so a short window
+    // still holds every pinned note's row.
     void onItsSide() {
       AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
       addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      store.data['notesPreviews.v1'] = false;
     }
 
     final tiles = find.byType(NotePinTile);
