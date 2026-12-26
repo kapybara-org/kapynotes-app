@@ -127,7 +127,7 @@ class ImportFrame extends StatelessWidget {
     final Widget content;
     if (list != null) {
       content = SizedBox(
-        height: math.min(452, media.height - 82),
+        height: math.min(472, media.height - 82),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -1415,13 +1415,16 @@ class ImportAppWords {
       ImportApp.appleNotes when AppPlatform.isMacOS => 'dates and tags',
       _ => 'dates, tags and pictures',
     };
+    final untouched = plan.read.app == ImportApp.microsoftTodo
+        ? ' Your lists in To Do are just as they were.'
+        : '';
     if (unfiled >= notes && unfiled > 0) {
-      return 'They’re in My notes with their $what, $_noRoom.';
+      return 'They’re in My notes with their $what, $_noRoom.$untouched';
     }
     final rest = unfiled == 0
         ? ''
         : ' ${_notes(unfiled)} ${unfiled == 1 ? 'is' : 'are'} in My notes, '
               '$_noRoom.';
-    return 'They’re in ${plan.rootFolder}, with their $what.$rest';
+    return 'They’re in ${plan.rootFolder}, with their $what.$rest$untouched';
   }
 }

@@ -672,7 +672,7 @@ void main() {
       expect(
         find.text(
           'They’re in From Microsoft To Do, with their steps, dates, '
-          'reminders and repeats.',
+          'reminders and repeats. Your lists in To Do are just as they were.',
         ),
         findsOneWidget,
       );
