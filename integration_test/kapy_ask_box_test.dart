@@ -125,11 +125,13 @@ void main() {
             final asked = outcomes.single! as KapyAskQuestion;
             expect(asked.text, 'What did I plan for this week?');
           } else {
-            await tester.tap(
-              find.byKey(
-                ValueKey('kapy-ask-suggestion-${suggestions[1].text}'),
-              ),
+            // At large text with the keyboard up the card scrolls.
+            final suggestion = find.byKey(
+              ValueKey('kapy-ask-suggestion-${suggestions[1].text}'),
             );
+            await tester.ensureVisible(suggestion);
+            await tester.pumpAndSettle();
+            await tester.tap(suggestion);
             await tester.pumpAndSettle();
             final asked = outcomes.single! as KapyAskQuestion;
             expect(asked.noteId, 'n1');

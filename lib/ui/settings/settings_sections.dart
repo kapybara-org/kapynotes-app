@@ -45,6 +45,7 @@ extension SettingsSectionCopy on SettingsSection {
     SettingsSection.calendars => const [
       'meetings',
       'events',
+      'Google Calendar',
       'Outlook',
       'Apple Calendar',
     ],

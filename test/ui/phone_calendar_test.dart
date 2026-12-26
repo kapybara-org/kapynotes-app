@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/calendar/calendar_model.dart';
@@ -329,58 +331,38 @@ void main() {
   });
 
   group('the first run', () {
-    testWidgets("on an iPhone, Use Apple Calendar leads, with Outlook quiet "
-        'until Google approves the app, and one line on reading', (
-      tester,
-    ) async {
-      final store = MemoryLocalStore();
-      final apple = FakeDeviceCalendar();
+    testWidgets("on an iPhone, while Google's page is open the card says to "
+        'tick both boxes there', (tester) async {
+      final signIn = FakeSignIn(
+        failure: const CalendarAuthException(CalendarAuthProblem.cancelled),
+      )..hold = Completer<void>();
       final source = fakeSource(
         keychain: MemorySecureStore(),
-        store: store,
-        device: apple,
+        device: FakeDeviceCalendar(),
         providers: [
           testProvider(CalendarKind.google),
           testProvider(CalendarKind.outlook),
         ],
+        signIn: signIn,
         now: () => calendarNow,
       );
       addTearDown(source.dispose);
       await pumpPhoneCalendar(tester, source: source);
-
-      expect(find.text('See your meetings here'), findsOneWidget);
-      final use = key('calendar-intro-apple');
-      expect(find.text('Use Apple Calendar'), findsOneWidget);
-      expect(key('calendar-intro-google'), findsNothing);
-      expect(find.text('Google Calendar'), findsNothing);
-      expect(
-        y(tester, use),
-        lessThan(y(tester, key('calendar-intro-outlook'))),
-      );
-      expect(
-        tester.getSize(key('calendar-intro-outlook')).width,
-        tester.getSize(use).width,
-        reason: 'the one quiet button spans the card, as Use Apple Calendar',
-      );
+      await tester.tap(key('calendar-intro-google'));
+      await tester.pump();
+      expect(find.text("Tick both boxes on Google's page."), findsOneWidget);
+      expect(find.text('Kapy Notes only reads your calendars.'), findsNothing);
+      signIn.hold!.complete();
+      signIn.hold = null;
+      await tester.pumpAndSettle();
       expect(
         find.text('Kapy Notes only reads your calendars.'),
         findsOneWidget,
       );
-      expect(tester.getSize(use).height, greaterThanOrEqualTo(44));
-
-      await tester.tap(use);
-      await tester.pumpAndSettle();
-      expect(apple.requests, 1);
-      expect(source.prefs.deviceCalendarsOn, isTrue);
-
-      await tester.pumpWidget(const SizedBox());
-      expect(source.prefs.panelIntroSeen, isTrue);
     }, variant: onIPhone);
 
-    testWidgets("on an iPhone test build, Use Apple Calendar leads, with "
-        'Google Calendar and Outlook quiet', (tester) async {
-      CalendarProvider.debugOffersGoogle = true;
-      addTearDown(() => CalendarProvider.debugOffersGoogle = null);
+    testWidgets("on an iPhone, Use Apple Calendar leads, with Google Calendar "
+        'and Outlook quiet, and one line on reading', (tester) async {
       final store = MemoryLocalStore();
       final apple = FakeDeviceCalendar();
       final source = fakeSource(

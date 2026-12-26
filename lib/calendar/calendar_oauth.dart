@@ -75,6 +75,7 @@ class CalendarProvider {
       'https://www.googleapis.com/auth/calendar.events.readonly';
   static const String _graphCalendars =
       'https://graph.microsoft.com/Calendars.Read';
+  static const String _graphTasks = 'https://graph.microsoft.com/Tasks.Read';
 
   /// Google's desktop clients accept http://127.0.0.1 on any port.
   static const String googleLoopbackHost = '127.0.0.1';
@@ -126,6 +127,20 @@ class CalendarProvider {
     extraParameters: const {'prompt': 'select_account'},
   );
 
+  /// Microsoft again, for reading Microsoft To Do's lists once to import
+  /// them: Tasks.Read alone, and no offline access, so nothing outlives the
+  /// import. A sign-in of its own, apart from the Outlook calendar's.
+  static final CalendarProvider microsoftTasks = CalendarProvider(
+    kind: CalendarKind.outlook,
+    clientId: _microsoftClientId,
+    authorizeUrl: microsoft.authorizeUrl,
+    tokenUrl: microsoft.tokenUrl,
+    scopes: const [_graphTasks],
+    wantedScopes: const [],
+    loopbackHost: microsoftLoopbackHost,
+    extraParameters: const {'prompt': 'select_account'},
+  );
+
   /// This device's provider for [kind]: an iPhone has a Google client of
   /// its own.
   static CalendarProvider forKind(CalendarKind kind) =>
@@ -162,23 +177,6 @@ class CalendarProvider {
   }
 
   static bool _saidMissing = false;
-
-  /// Whether this build offers a new account of [kind]. Google is still
-  /// reviewing the app's calendar access (KAP-946), so only test builds,
-  /// made with KAPYNOTES_GOOGLE_CALENDAR=true (packaging/release.sh), offer
-  /// Google. A Google account already connected keeps reading and can sign
-  /// in again in every build. Once Google approves, this goes, with the
-  /// define.
-  static bool offersNew(CalendarKind kind) =>
-      kind != CalendarKind.google || (debugOffersGoogle ?? _offersGoogle);
-
-  static const bool _offersGoogle = bool.fromEnvironment(
-    'KAPYNOTES_GOOGLE_CALENDAR',
-  );
-
-  /// Stands in for KAPYNOTES_GOOGLE_CALENDAR in a test.
-  @visibleForTesting
-  static bool? debugOffersGoogle;
 }
 
 /// What came back to the redirect: the loopback address on a computer, or
@@ -384,6 +382,53 @@ class CalendarSignIn {
     Pkce? pkce,
     String? state,
   }) async {
+    final tokens = await _authorize(provider, pkce: pkce, state: state);
+    // Nothing keeps tokens it refuses, so the provider shouldn't either.
+    Future<Never> refuse(CalendarAuthProblem problem) async {
+      await revoke(provider, tokens.refreshToken ?? tokens.accessToken);
+      throw CalendarAuthException(problem);
+    }
+
+    if (!_grants(provider, tokens.scope)) {
+      await refuse(CalendarAuthProblem.missingAccess);
+    }
+    final who = identityIn(tokens.idToken);
+    if (who == null || tokens.refreshToken == null) {
+      await refuse(CalendarAuthProblem.failed);
+    }
+    return (
+      account: CalendarAccount(
+        kind: provider.kind,
+        id: who.id,
+        label: who.label,
+      ),
+      tokens: tokens,
+    );
+  }
+
+  /// Signs in to [provider] for one use, as the To Do import does: the
+  /// access token alone, naming no account. The provider asks for no
+  /// offline access, so no refresh token comes, and the caller keeps the
+  /// token in memory only.
+  Future<CalendarTokens> signInOnce(
+    CalendarProvider provider, {
+    Pkce? pkce,
+    String? state,
+  }) async {
+    final tokens = await _authorize(provider, pkce: pkce, state: state);
+    return CalendarTokens(
+      accessToken: tokens.accessToken,
+      expiresAt: tokens.expiresAt,
+      scope: tokens.scope,
+    );
+  }
+
+  /// The browser's part of a sign-in and the code's exchange for tokens.
+  Future<CalendarTokens> _authorize(
+    CalendarProvider provider, {
+    Pkce? pkce,
+    String? state,
+  }) async {
     final keys = pkce ?? Pkce.generate();
     final tie = state ?? randomUrlSafe();
     final redirect = await _redirects(provider, tie, timeout);
@@ -399,33 +444,12 @@ class CalendarSignIn {
           CalendarAuthProblem.cancelled,
         ),
       };
-      final tokens = await _token(provider, {
+      return await _token(provider, {
         'grant_type': 'authorization_code',
         'code': code,
         'redirect_uri': redirect.redirectUri,
         'code_verifier': keys.verifier,
       });
-      // Nothing keeps tokens it refuses, so the provider shouldn't either.
-      Future<Never> refuse(CalendarAuthProblem problem) async {
-        await revoke(provider, tokens.refreshToken ?? tokens.accessToken);
-        throw CalendarAuthException(problem);
-      }
-
-      if (!_grants(provider, tokens.scope)) {
-        await refuse(CalendarAuthProblem.missingAccess);
-      }
-      final who = identityIn(tokens.idToken);
-      if (who == null || tokens.refreshToken == null) {
-        await refuse(CalendarAuthProblem.failed);
-      }
-      return (
-        account: CalendarAccount(
-          kind: provider.kind,
-          id: who.id,
-          label: who.label,
-        ),
-        tokens: tokens,
-      );
     } finally {
       if (identical(_waiting, redirect)) _waiting = null;
       await redirect.close();
@@ -571,7 +595,7 @@ class CalendarSignIn {
     final words = description ?? '';
     if (error == 'consent_required' ||
         error == 'admin_consent_required' ||
-        RegExp(r'AADSTS(65001|90094)').hasMatch(words)) {
+        RegExp(r'AADSTS(65001|90094|90095)').hasMatch(words)) {
       return CalendarAuthProblem.needsAdmin;
     }
     if (error == 'access_denied') return CalendarAuthProblem.refused;

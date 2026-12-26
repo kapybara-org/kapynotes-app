@@ -121,28 +121,6 @@ void main() {
       }
       AppPlatform.debugTargetPlatformOverride = null;
     });
-
-    test('until Google approves the app, only a test build offers a new '
-        'Google account', () {
-      addTearDown(() => CalendarProvider.debugOffersGoogle = null);
-      expect(
-        CalendarProvider.offersNew(CalendarKind.google),
-        isFalse,
-        reason: 'this build has no KAPYNOTES_GOOGLE_CALENDAR, as a public one',
-      );
-      CalendarProvider.debugOffersGoogle = true;
-      expect(CalendarProvider.offersNew(CalendarKind.google), isTrue);
-      for (final debug in [true, false]) {
-        CalendarProvider.debugOffersGoogle = debug;
-        for (final kind in [
-          CalendarKind.outlook,
-          CalendarKind.apple,
-          CalendarKind.android,
-        ]) {
-          expect(CalendarProvider.offersNew(kind), isTrue, reason: kind.name);
-        }
-      }
-    });
   });
 
   group('a computer\'s redirect', () {
@@ -302,6 +280,94 @@ void main() {
         posted.single.bodyFields['redirect_uri'],
         startsWith('http://localhost:'),
       );
+    });
+
+    test('To Do signs in once: Tasks.Read alone, no offline access, and the '
+        'access token alone comes back', () async {
+      tokenReply = {
+        'access_token': 'access',
+        'refresh_token': 'refresh',
+        'expires_in': 3599,
+        'id_token': idToken(sub: 'o-1', username: 'sam@acme.com'),
+      };
+      final asked = <Uri>[];
+      final signIn = CalendarSignIn(
+        client: tokenEndpoint(),
+        browser: returning((uri) {
+          asked.add(uri);
+          return approve(uri);
+        }),
+      );
+      final real = CalendarProvider.microsoftTasks;
+      final tasks = CalendarProvider(
+        kind: real.kind,
+        clientId: 'client-tasks',
+        authorizeUrl: real.authorizeUrl,
+        tokenUrl: real.tokenUrl,
+        scopes: real.scopes,
+        wantedScopes: real.wantedScopes,
+        loopbackHost: real.loopbackHost,
+        extraParameters: real.extraParameters,
+      );
+      final tokens = await signIn.signInOnce(tasks);
+      expect(tokens.accessToken, 'access');
+      expect(tokens.refreshToken, isNull);
+      expect(tokens.idToken, isNull);
+      final scope = asked.single.queryParameters['scope'];
+      expect(scope, 'https://graph.microsoft.com/Tasks.Read');
+      expect(scope, isNot(contains('offline_access')));
+      expect(asked.single.queryParameters['prompt'], 'select_account');
+      expect(posted.single.bodyFields['grant_type'], 'authorization_code');
+      expect(
+        posted.single.bodyFields['scope'] ?? '',
+        isNot(contains('offline_access')),
+      );
+    });
+
+    test('the calendar sign-in still refuses tokens with no refresh token, '
+        'while To Do takes them', () async {
+      tokenReply = {
+        'access_token': 'access',
+        'expires_in': 3599,
+        'id_token': idToken(sub: 'o-1', username: 'sam@acme.com'),
+      };
+      final signIn = CalendarSignIn(
+        client: tokenEndpoint(),
+        browser: returning(approve),
+      );
+      await expectLater(
+        signIn.signIn(testProvider(CalendarKind.outlook)),
+        throwsA(
+          isA<CalendarAuthException>().having(
+            (e) => e.problem,
+            'problem',
+            CalendarAuthProblem.failed,
+          ),
+        ),
+      );
+    });
+
+    test('an organisation that must approve the app first says an admin is '
+        'needed', () async {
+      final signIn = CalendarSignIn(
+        client: tokenEndpoint(),
+        browser: returning(
+          (uri) =>
+              'error=access_denied&error_description=AADSTS90095%3A+admin'
+              '&state=${uri.queryParameters['state']}',
+        ),
+      );
+      await expectLater(
+        signIn.signInOnce(testProvider(CalendarKind.outlook)),
+        throwsA(
+          isA<CalendarAuthException>().having(
+            (e) => e.problem,
+            'problem',
+            CalendarAuthProblem.needsAdmin,
+          ),
+        ),
+      );
+      expect(posted, isEmpty);
     });
 
     test('a calendar box left unticked on Google\'s page is refused', () async {

@@ -42,6 +42,14 @@ final class ShareInbox {
     )
   }
 
+  /// Tells Dart, as the Share extension's `kapynotes://share` brings the
+  /// running app back to the front, that a share is coming in: the page is
+  /// covered until Kapy AI or the note picker is up over it.
+  func opening(_ urlContexts: Set<UIOpenURLContext>) {
+    let share = urlContexts.contains { $0.url.scheme == "kapynotes" && $0.url.host == "share" }
+    if share { channel?.invokeMethod("opening", arguments: nil) }
+  }
+
   /// The environment variable that tells Dart, as it starts, that shares
   /// are waiting: Kapy AI comes up first, with no note page before it.
   /// lib/core/quick_capture.dart reads it.
