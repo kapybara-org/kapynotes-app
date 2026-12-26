@@ -1494,7 +1494,10 @@ class _CommandMenuState extends State<CommandMenu> {
       padding: const EdgeInsets.symmetric(horizontal: 16),
       decoration: BoxDecoration(
         border: Border(
-          bottom: palette.menuEdge.copyWith(width: AppHairline.of(context)),
+          bottom: BorderSide(
+            color: palette.menuRule,
+            width: AppHairline.of(context),
+          ),
         ),
       ),
       child: Row(
@@ -2004,7 +2007,10 @@ class _CommandMenuState extends State<CommandMenu> {
       padding: const EdgeInsets.symmetric(horizontal: 16),
       decoration: BoxDecoration(
         border: Border(
-          top: palette.menuEdge.copyWith(width: AppHairline.of(context)),
+          top: BorderSide(
+            color: palette.menuRule,
+            width: AppHairline.of(context),
+          ),
         ),
       ),
       child: Row(

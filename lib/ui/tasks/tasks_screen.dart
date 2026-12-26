@@ -2985,7 +2985,7 @@ Future<String?> pickTaskNote(
         PopupMenuItem(
           key: const ValueKey('task-note-choice-none'),
           value: '',
-          height: 36,
+          height: AppControlMetrics.menuRow(),
           child: row(null),
         ),
       for (final note in choices)
@@ -2993,7 +2993,7 @@ Future<String?> pickTaskNote(
           PopupMenuItem(
             key: ValueKey('task-note-choice-${note.id}'),
             value: note.id,
-            height: 36,
+            height: AppControlMetrics.menuRow(),
             child: row(note),
           ),
     ],

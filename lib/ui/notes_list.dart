@@ -4250,13 +4250,15 @@ class _FilterPopoverState extends State<_FilterPopover> {
       FontWeight.w400,
       palette.accentText,
     );
-    return Material(
+    final pointer = AppPlatform.hasPointer;
+    final corners = BorderRadius.circular(pointer ? AppRadii.menu : 14);
+    final popover = Material(
       key: const ValueKey('notes-filter-popover'),
       color: palette.menuBackground,
-      elevation: 8,
-      shadowColor: palette.shadowAt(0x55),
+      elevation: pointer ? 0 : 8,
+      shadowColor: pointer ? null : palette.shadowAt(0x55),
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: corners,
         side: palette.menuEdge,
       ),
       clipBehavior: Clip.antiAlias,
@@ -4326,6 +4328,14 @@ class _FilterPopoverState extends State<_FilterPopover> {
           ),
         ],
       ),
+    );
+    if (!pointer) return popover;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: corners,
+        boxShadow: palette.menuShadow,
+      ),
+      child: popover,
     );
   }
 }

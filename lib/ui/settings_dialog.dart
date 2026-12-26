@@ -1760,7 +1760,7 @@ class _SettingsDialogState extends State<SettingsDialog>
     final width = math.min(_dialogWidth, media.width - 40);
     final height = math.min(_dialogHeight, media.height - 40);
     final paned = width >= _railBreakpoint;
-    const corners = BorderRadius.all(Radius.circular(12));
+    const corners = BorderRadius.all(Radius.circular(AppRadii.surface));
 
     return Dialog(
       insetPadding: const EdgeInsets.all(20),
@@ -1776,17 +1776,23 @@ class _SettingsDialogState extends State<SettingsDialog>
         decoration: BoxDecoration(
           color: palette.sidebarBackground,
           borderRadius: corners,
-          boxShadow: [
-            BoxShadow(
-              color: dark ? const Color(0x1AFFFFFF) : const Color(0x24000000),
-              spreadRadius: 0.5,
-            ),
-            BoxShadow(
-              color: dark ? const Color(0xA6000000) : const Color(0x38000000),
-              offset: const Offset(0, 30),
-              blurRadius: 70,
-            ),
-          ],
+          boxShadow: AppPlatform.hasPointer
+              ? palette.desk.floating
+              : [
+                  BoxShadow(
+                    color: dark
+                        ? const Color(0x1AFFFFFF)
+                        : const Color(0x24000000),
+                    spreadRadius: 0.5,
+                  ),
+                  BoxShadow(
+                    color: dark
+                        ? const Color(0xA6000000)
+                        : const Color(0x38000000),
+                    offset: const Offset(0, 30),
+                    blurRadius: 70,
+                  ),
+                ],
         ),
         // Line heights here are the design's, which centre a line's leading
         // the way CSS does.
