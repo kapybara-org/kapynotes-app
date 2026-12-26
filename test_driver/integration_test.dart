@@ -730,13 +730,13 @@ Future<String?> _shareFromPhotos(
   final largest = mode == 'largest';
   // Ask Kapy leads, with Add to Notes below it; with Kapy AI switched off,
   // Add to Notes is alone where Ask Kapy would be.
-  final (String what, int x, int y) press = switch (button) {
-    'ask' => ('pressing Ask Kapy', 201, 245),
-    'note' => ('pressing Add to Notes', 201, off ? 245 : 307),
-    'cancel' => ('pressing Cancel', 44, 102),
-    _ => ('', 0, 0),
+  final ({String what, int x, int y}) press = switch (button) {
+    'ask' => (what: 'pressing Ask Kapy', x: 201, y: 245),
+    'note' => (what: 'pressing Add to Notes', x: 201, y: off ? 245 : 307),
+    'cancel' => (what: 'pressing Cancel', x: 44, y: 102),
+    _ => (what: '', x: 0, y: 0),
   };
-  if (press.$1.isEmpty) return 'no button "$button"';
+  if (press.what.isEmpty) return 'no button "$button"';
   final shot = switch (mode) {
     'off' => 'share-sheet-kapy-ai-off-iphone',
     'dark' => 'share-sheet-dark-iphone',
@@ -895,7 +895,7 @@ Future<String?> _sendFromPhotos(
   Future<String?> Function(String what, Future<String?> Function() press)
   step, {
   required String shot,
-  required (String what, int x, int y) press,
+  required ({String what, int x, int y}) press,
 }) async {
   // AXe never sees into the extension, so its sheet is given a moment to
   // come up, and from there everything is pressed by place on CI's
