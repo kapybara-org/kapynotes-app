@@ -20,6 +20,16 @@ const int folderDepthMax = 10;
 /// packages/contract, which the server's live cap was raised by.
 const int folderRecordsMax = 25000;
 
+/// Whether [typed], one word of a search, asks for the notebooks themselves:
+/// "notebook" or the word the app used to show, "folder", or the start of
+/// either from four letters on. "note" alone asks for notes, so it doesn't.
+bool namesNotebooks(String typed) {
+  final word = typed.trim().toLowerCase();
+  return word.length >= 4 &&
+      !'notes'.startsWith(word) &&
+      ('notebooks'.startsWith(word) || 'folders'.startsWith(word));
+}
+
 /// Why a change to the folders was refused.
 enum FolderRefusal {
   /// The name is empty once trimmed.

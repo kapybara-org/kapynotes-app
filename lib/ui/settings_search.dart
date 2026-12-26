@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/platform.dart';
 import '../core/theme.dart';
+import '../data/folders.dart' show namesNotebooks;
 import 'compact_icon_button.dart';
 import 'control_surface.dart';
 import 'editor/editor_context_menu.dart';
@@ -87,7 +88,7 @@ class SettingsSearchEntry<S> {
 /// second word narrows rather than widens. A word that begins a word in the
 /// title counts most, one in the explanation least, and a match from the
 /// middle of a word only counts from three letters on, where it stops being
-/// noise.
+/// noise. "Folder", what notebooks used to be called, finds them too.
 List<SettingsSearchEntry<S>> searchSettings<S>(
   List<SettingsSearchEntry<S>> entries,
   String query, {
@@ -135,19 +136,21 @@ int? _score<S>(
   ];
 
   var total = 0;
-  for (final term in terms) {
+  for (final typed in terms) {
     var best = 0;
-    for (final (text, weight) in fields) {
-      if (text.isEmpty) continue;
-      final words = text.split(' ');
-      final found = words.contains(term)
-          ? weight * 3
-          : words.any((word) => word.startsWith(term))
-          ? weight * 2
-          : term.length >= 3 && text.contains(term)
-          ? weight
-          : 0;
-      if (found > best) best = found;
+    for (final term in [typed, if (namesNotebooks(typed)) 'notebook']) {
+      for (final (text, weight) in fields) {
+        if (text.isEmpty) continue;
+        final words = text.split(' ');
+        final found = words.contains(term)
+            ? weight * 3
+            : words.any((word) => word.startsWith(term))
+            ? weight * 2
+            : term.length >= 3 && text.contains(term)
+            ? weight
+            : 0;
+        if (found > best) best = found;
+      }
     }
     if (best == 0) return null;
     total += best;

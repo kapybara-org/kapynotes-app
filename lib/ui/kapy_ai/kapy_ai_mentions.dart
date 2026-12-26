@@ -122,12 +122,18 @@ List<KapyMentionOffer> kapyMentionOffers(
   }
   final inFolder = place.notesInFolder;
   if (inFolder != null) {
+    final kind = namesNotebooks(wanted) ? 100 : 0;
+    int fit(Folder folder) {
+      final byName = _fit(folder.name, wanted);
+      return byName > kind ? byName : kind;
+    }
+
     final named =
         [
           for (final (i, folder) in place.folders.indexed)
-            if (_fit(folder.name, wanted) > 0) (i, folder),
+            if (fit(folder) > 0) (i, folder),
         ]..sort((a, b) {
-          final by = _fit(b.$2.name, wanted).compareTo(_fit(a.$2.name, wanted));
+          final by = fit(b.$2).compareTo(fit(a.$2));
           return by != 0 ? by : a.$1.compareTo(b.$1);
         });
     for (final (_, folder) in named) {

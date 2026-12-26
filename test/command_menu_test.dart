@@ -109,6 +109,7 @@ void main() {
     bool askKapyAi = false,
     TagShelf? tags,
     Note? tagNote,
+    Note? fileNote,
     ({Note note, String action})? timeNote,
     FolderTree? folders,
     bool phone = false,
@@ -144,6 +145,7 @@ void main() {
             askKapyAi: askKapyAi,
             tags: tags,
             tagNote: tagNote,
+            fileNote: fileNote,
             timeNote: timeNote,
             phone: phone,
             drawings: drawings,
@@ -537,6 +539,46 @@ void main() {
     await pumpMenu(tester);
     await type(tester, 'sintra');
     expect(find.text('Notebooks'), findsNothing);
+  });
+
+  testWidgets('"folder", the old word, finds notebooks as "notebook" does, '
+      'and the menu says only notebook', (tester) async {
+    await setUpNotes(tester);
+    final folders = FolderStore(memory);
+    final work = folders.create('Work')!;
+    folders.create('Clients', parentId: work.id);
+    folders.create('Lisbon');
+    final note = notes.create(body: 'Plan\nWords');
+    await pumpMenu(tester, folders: folders.tree, fileNote: note);
+
+    for (final typed in ['folder', 'Folders', 'notebook', 'noteb']) {
+      await type(tester, typed);
+      expect(find.text('Notebooks'), findsOneWidget, reason: typed);
+      for (final name in ['Work', 'Clients', 'Lisbon']) {
+        expect(row(name), findsOneWidget, reason: '$typed finds $name');
+      }
+      expect(
+        find.byWidgetPredicate((w) => w is Text && w.data == 'Folders'),
+        findsNothing,
+        reason: typed,
+      );
+    }
+
+    await type(tester, 'work folder');
+    expect(row('Work'), findsOneWidget);
+    expect(row('Lisbon'), findsNothing);
+
+    await type(tester, 'note');
+    expect(row('Lisbon'), findsNothing, reason: 'note asks for notes');
+    expect(find.text('Notebooks'), findsNothing);
+
+    for (final typed in ['move to f', 'move to n', 'move']) {
+      await type(tester, typed);
+      expect(row('Move to notebook…'), findsOneWidget, reason: typed);
+    }
+    expect(row('Move to folder…'), findsNothing);
+    await tester.tap(row('Move to notebook…'));
+    expect(chosen, isA<MoveToFolderChoice>());
   });
 
   testWidgets('every word in any order, as the list always matched', (

@@ -288,6 +288,39 @@ void main() {
       expect(KapyMention.fromJson(full.toJson())!.beyond, 15);
     });
 
+    test('"folder", the old word, offers the notebooks as "notebook" does', () {
+      final place = KapyMentionPlace(
+        notes: _notes,
+        today: _today,
+        notesOnDay: (_) => const [],
+        folders: [
+          for (final (id, name) in [('f1', 'Work'), ('f2', 'Home')])
+            Folder(id: id, name: name, parentId: null, depth: 0, createdAt: 0),
+        ],
+        notesInFolder: (id) => id == 'f1' ? _notes.take(2).toList() : [],
+      );
+      for (final typed in ['folder', 'Folders', 'notebook', 'Notebooks']) {
+        final notebooks = [
+          for (final offer in kapyMentionOffers(typed, place))
+            if (offer.mention.kind == KapyMentionKind.folder) offer,
+        ];
+        expect(
+          [for (final offer in notebooks) offer.mention.label],
+          ['Work', 'Home'],
+          reason: typed,
+        );
+        expect(notebooks.first.detail, 'Notebook · 2 notes', reason: typed);
+      }
+      expect(
+        kapyMentionOffers(
+          'note',
+          place,
+        ).where((offer) => offer.mention.kind == KapyMentionKind.folder),
+        isEmpty,
+        reason: 'note asks for notes',
+      );
+    });
+
     test('leaves out what is already picked, and stops at six rows', () {
       final offers = kapyMentionOffers(
         '',

@@ -414,6 +414,32 @@ void main() {
       expect(titles('TIME-ZONE'), ['Time zone']);
     });
 
+    test('"folder", the old word for a notebook, finds what says notebook', () {
+      final named = [
+        _entry('Show notebooks', group: 'Sidebar'),
+        _entry('Read anytime', description: 'The notebooks it may read'),
+        _entry('Show Hidden', keywords: ['folder']),
+        _entry('Note width'),
+      ];
+      List<String> found(String query) => [
+        for (final entry in searchSettings(named, query)) entry.title,
+      ];
+      for (final query in ['folder', 'Folder', 'fold']) {
+        expect(
+          found(query),
+          unorderedEquals(['Show notebooks', 'Read anytime', 'Show Hidden']),
+          reason: query,
+        );
+      }
+      expect(
+        found('folders'),
+        unorderedEquals(['Show notebooks', 'Read anytime']),
+      );
+      expect(found('notebook'), ['Show notebooks', 'Read anytime']);
+      expect(found('sidebar folder'), ['Show notebooks']);
+      expect(found('fo'), ['Show Hidden']);
+    });
+
     test('says where a result lives, and what a category holds', () {
       expect(
         entries[1].place,

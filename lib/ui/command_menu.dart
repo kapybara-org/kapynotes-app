@@ -11,7 +11,7 @@ import '../core/platform.dart';
 import '../core/region_time.dart';
 import '../core/popup_keyboard.dart';
 import '../core/theme.dart';
-import '../data/folders.dart' show Folder, FolderTree;
+import '../data/folders.dart' show Folder, FolderTree, namesNotebooks;
 import '../data/note.dart';
 import '../data/notes_store.dart';
 import '../data/shortcut_prefs.dart';
@@ -868,7 +868,11 @@ class _CommandMenuState extends State<CommandMenu> {
     final tree = widget.folders;
     final folders = [
       for (final folder in tree?.folders ?? const <Folder>[])
-        if (terms.every(folder.name.toLowerCase().contains)) folder,
+        if (terms.every(
+          (term) =>
+              folder.name.toLowerCase().contains(term) || namesNotebooks(term),
+        ))
+          folder,
     ]..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
     final archived = notes.searchArchived(text).length;
     final settings = [
@@ -899,7 +903,10 @@ class _CommandMenuState extends State<CommandMenu> {
             ),
           ),
         ),
-      if (fileNote != null && named && 'move to folder'.startsWith(lowered))
+      if (fileNote != null &&
+          named &&
+          ('move to notebook'.startsWith(lowered) ||
+              'move to folder'.startsWith(lowered)))
         _Line.row(
           icon: KapyIcons.folderMoveOutlined,
           title: 'Move to notebook…',
