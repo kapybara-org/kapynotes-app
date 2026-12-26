@@ -65,4 +65,29 @@ void main() {
     expect(markdown, contains('The launch moves to the 22nd.'));
     expect(markdown.contains(anchor), isFalse);
   });
+
+  test('a to-do already in Tasks is exported as one still to do, as every '
+      'markdown app would otherwise show it done', () {
+    final ref = meeting.copyWith(
+      outline: MeetingOutline(
+        engine: 'cloud',
+        at: 1799400001000,
+        summary: 'The launch moves to the 22nd.',
+        todos: const [
+          MeetingTodo('Tell the team', who: 'You', task: 't1'),
+          MeetingTodo('Confirm the date', who: 'Priya', due: '2027-01-11'),
+        ],
+      ),
+    );
+    final markdown = readExportArchive(
+      buildExportArchive(
+        notes: [noteWith(ref)],
+        appVersion: '1.37.0',
+        exportedAt: DateTime.utc(2027, 1, 8),
+      ),
+    ).markdown.values.single;
+    expect(markdown, contains('- [ ] Tell the team (You)'));
+    expect(markdown, contains('- [ ] Confirm the date (Priya, 2027-01-11)'));
+    expect(markdown, isNot(contains('[x]')));
+  });
 }

@@ -354,6 +354,14 @@ void main() {
               words: false,
             ),
           ),
+          one(
+            'Given up on the words',
+            _ref(
+              stage: MeetingNoteStage.unwritten,
+              outline: false,
+              words: false,
+            ),
+          ),
         ],
       ),
     );

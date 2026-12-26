@@ -109,7 +109,7 @@ String meetingMarkdown(NoteMeetingRef ref) {
   ]);
   section('To-dos', [
     for (final todo in outline?.todos ?? const <MeetingTodo>[])
-      '- [${todo.task == null ? ' ' : 'x'}] ${todo.t}'
+      '- [ ] ${todo.t}'
           '${[?todo.who, ?todo.due].isEmpty ? '' : ' (${[?todo.who, ?todo.due].join(', ')})'}',
   ]);
   section('Timeline', [
