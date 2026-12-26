@@ -2895,6 +2895,31 @@ void main() {
       await tester.pump();
     }
 
+    testWidgets('to a finger, a swipe left shows Rename and Delete, as a '
+        'long press does, and a swipe right puts them away', (tester) async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      final ai = await open(tester);
+      final rename = find.byKey(const ValueKey('kapy-ai-rename-today'));
+      final delete = find.byKey(const ValueKey('kapy-ai-delete-today'));
+      final row = find.byKey(const ValueKey('kapy-ai-chat-today'));
+      expect(rename, findsNothing);
+
+      await tester.fling(row, const Offset(-120, 0), 800);
+      await tester.pumpAndSettle();
+      expect(rename, findsOneWidget);
+      expect(delete, findsOneWidget);
+
+      await tester.fling(row, const Offset(120, 0), 800);
+      await tester.pumpAndSettle();
+      expect(rename, findsNothing);
+
+      await tester.longPress(row);
+      await tester.pumpAndSettle();
+      expect(rename, findsOneWidget);
+      expect(ai.calls, isEmpty, reason: 'neither opens the chat');
+    });
+
     testWidgets('renames in place: ↵ saves', (tester) async {
       final ai = await open(tester);
       await hover(tester, 'today');
