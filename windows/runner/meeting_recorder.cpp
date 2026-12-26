@@ -460,6 +460,91 @@ class Capture {
   std::vector<int16_t> mono_;
 };
 
+// What one capture gave: a copy, mono, and when its first sample was
+// captured.
+struct Packet {
+  std::vector<int16_t> samples;
+  uint64_t at = 0;
+  bool silent = false;
+};
+
+// Reads a capture on a thread of its own and keeps what it reads for the
+// recorder's thread, so a recorder held up by a slow disk or a busy PC only
+// writes late: WASAPI's buffer, which process loopback keeps short, never
+// overflows while it waits.
+class CaptureWorker {
+ public:
+  CaptureWorker(std::unique_ptr<Capture> capture, HANDLE ready)
+      : capture_(std::move(capture)), ready_(ready) {
+    thread_ = std::thread([this] { Loop(); });
+  }
+
+  ~CaptureWorker() { Finish(); }
+
+  // What was read since the last call.
+  std::deque<Packet> Take() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    std::deque<Packet> taken;
+    taken.swap(packets_);
+    return taken;
+  }
+
+  // The device went away.
+  bool failed() const { return failed_; }
+
+  // Stops reading after taking what the capture still holds, and stops the
+  // capture.
+  void Finish() {
+    if (!thread_.joinable()) return;
+    stop_ = true;
+    thread_.join();
+    if (!failed_) capture_->Drain([this](const int16_t* s, size_t n,
+                                         uint64_t at, bool silent) {
+      Keep(s, n, at, silent);
+    });
+    capture_->Stop();
+  }
+
+ private:
+  void Loop() {
+    ::CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+    while (!stop_) {
+      ::WaitForSingleObject(capture_->event(), 100);
+      if (stop_) break;
+      const bool read = capture_->Drain(
+          [this](const int16_t* s, size_t n, uint64_t at, bool silent) {
+            Keep(s, n, at, silent);
+          });
+      if (!read) {
+        failed_ = true;
+        ::SetEvent(ready_);
+        break;
+      }
+    }
+    ::CoUninitialize();
+  }
+
+  void Keep(const int16_t* samples, size_t count, uint64_t at, bool silent) {
+    Packet packet;
+    packet.samples.assign(samples, samples + count);
+    packet.at = at;
+    packet.silent = silent;
+    {
+      std::lock_guard<std::mutex> lock(mutex_);
+      packets_.push_back(std::move(packet));
+    }
+    ::SetEvent(ready_);
+  }
+
+  std::unique_ptr<Capture> capture_;
+  HANDLE ready_;
+  std::thread thread_;
+  std::atomic<bool> stop_{false};
+  std::atomic<bool> failed_{false};
+  std::mutex mutex_;
+  std::deque<Packet> packets_;
+};
+
 // Headphones in or out, a new default microphone or speakers.
 class DeviceWatch : public IMMNotificationClient {
  public:
@@ -540,8 +625,9 @@ bool MeetingRecorder::HearsCalls() { return WindowsBuild() >= 20348; }
 // Everything the recorder's thread owns.
 class MeetingRecorder::State {
  public:
-  State(MeetingRecorder* owner, EventHandler on_event, DWORD excluded)
-      : on_event_(std::move(on_event)), excluded_(excluded) {
+  State(MeetingRecorder* owner, EventHandler on_event, DWORD excluded,
+        HANDLE ready)
+      : on_event_(std::move(on_event)), excluded_(excluded), ready_(ready) {
     if (SUCCEEDED(::CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr,
                                      CLSCTX_ALL, IID_PPV_ARGS(&devices_)))) {
       watch_ = new DeviceWatch([owner] {
@@ -621,26 +707,16 @@ class MeetingRecorder::State {
     roll_at_ = Now100ns() + kHundredNs / 2;
   }
 
-  void AddHandles(HANDLE* handles, DWORD* count) const {
-    if (room_) handles[(*count)++] = room_->event();
-    if (call_) handles[(*count)++] = call_->event();
-  }
-
   DWORD Timeout() const { return folder_.empty() ? INFINITE : 100; }
 
-  // Reads both captures and runs whatever is due.
+  // Writes what both captures read and runs whatever is due.
   void Pump() {
     if (folder_.empty()) return;
-    if (room_ && !room_->Drain([this](const int16_t* s, size_t n, uint64_t at,
-                                      bool silent) {
-          Write(false, s, n, at, silent);
-        })) {
+    WriteTaken();
+    if (room_ && room_->failed()) {
       if (roll_at_ == 0) roll_at_ = Now100ns() + kHundredNs / 2;
     }
-    if (call_ && !call_->Drain([this](const int16_t* s, size_t n, uint64_t at,
-                                      bool silent) {
-          Write(true, s, n, at, silent);
-        })) {
+    if (call_ && call_->failed()) {
       // Rebuilt once in a new piece, then given up.
       if (call_rebuilt_) {
         LoseCall();
@@ -667,6 +743,19 @@ class MeetingRecorder::State {
   }
 
  private:
+  void WriteTaken() {
+    if (room_) {
+      for (const Packet& p : room_->Take()) {
+        Write(false, p.samples.data(), p.samples.size(), p.at, p.silent);
+      }
+    }
+    if (call_) {
+      for (const Packet& p : call_->Take()) {
+        Write(true, p.samples.data(), p.samples.size(), p.at, p.silent);
+      }
+    }
+  }
+
   std::wstring PiecePath(const wchar_t* track) const {
     wchar_t name[32];
     swprintf(name, 32, L"\\%s-%03d.aac", track, index_);
@@ -679,8 +768,9 @@ class MeetingRecorder::State {
     room_writer_ = AacTrackWriter::Create(PiecePath(L"room"));
     if (!room_writer_) return "createFile";
     std::string error;
-    room_ = Capture::Microphone(&error);
-    if (!room_) return error;
+    auto microphone = Capture::Microphone(&error);
+    if (!microphone) return error;
+    room_ = std::make_unique<CaptureWorker>(std::move(microphone), ready_);
     if (call_wanted_) StartCall();
     MeetingEvent segment{MeetingEvent::Type::kSegment};
     segment.index = index_;
@@ -692,8 +782,9 @@ class MeetingRecorder::State {
   void StartCall() {
     call_writer_ = AacTrackWriter::Create(PiecePath(L"call"));
     if (!call_writer_) return LoseCall();
-    call_ = Capture::Loopback(excluded_);
-    if (!call_) LoseCall();
+    auto loopback = Capture::Loopback(excluded_);
+    if (!loopback) return LoseCall();
+    call_ = std::make_unique<CaptureWorker>(std::move(loopback), ready_);
   }
 
   void LoseCall() {
@@ -712,18 +803,11 @@ class MeetingRecorder::State {
   // both pieces, the shorter track filled out with silence to the longer.
   void ClosePiece() {
     roll_at_ = 0;
-    if (room_) {
-      room_->Drain([this](const int16_t* s, size_t n, uint64_t at, bool silent) {
-        Write(false, s, n, at, silent);
-      });
-      room_.reset();
-    }
-    if (call_) {
-      call_->Drain([this](const int16_t* s, size_t n, uint64_t at, bool silent) {
-        Write(true, s, n, at, silent);
-      });
-      call_.reset();
-    }
+    if (room_) room_->Finish();
+    if (call_) call_->Finish();
+    WriteTaken();
+    room_.reset();
+    call_.reset();
     if (room_writer_ && call_writer_) {
       const int64_t length = std::max(room_writer_->frames_written(),
                                       call_writer_->frames_written());
@@ -828,8 +912,9 @@ class MeetingRecorder::State {
   int index_ = 0;
   bool paused_ = false;
   bool asleep_ = false;
-  std::unique_ptr<Capture> room_;
-  std::unique_ptr<Capture> call_;
+  HANDLE ready_;
+  std::unique_ptr<CaptureWorker> room_;
+  std::unique_ptr<CaptureWorker> call_;
   std::unique_ptr<AacTrackWriter> room_writer_;
   std::unique_ptr<AacTrackWriter> call_writer_;
   bool call_wanted_ = false;
@@ -868,7 +953,8 @@ MeetingRecorder::MeetingRecorder(EventHandler on_event, DWORD excluded_tree) {
     ::CoInitializeEx(nullptr, COINIT_MULTITHREADED);
     ::MFStartup(MF_VERSION, MFSTARTUP_LITE);
     thread_id_ = ::GetCurrentThreadId();
-    state_ = std::make_unique<State>(this, std::move(on_event), excluded_tree);
+    state_ = std::make_unique<State>(this, std::move(on_event), excluded_tree,
+                                     wake_);
     {
       std::lock_guard<std::mutex> lock(started);
       up = true;
@@ -970,10 +1056,7 @@ void MeetingRecorder::Loop() {
     }
     for (auto& task : tasks) task();
     if (quit) return;
-    HANDLE handles[3] = {wake_};
-    DWORD count = 1;
-    state_->AddHandles(handles, &count);
-    ::WaitForMultipleObjects(count, handles, FALSE, state_->Timeout());
+    ::WaitForSingleObject(wake_, state_->Timeout());
     state_->Pump();
   }
 }

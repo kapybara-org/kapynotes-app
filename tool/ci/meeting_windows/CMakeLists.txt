@@ -12,3 +12,7 @@ add_executable(check check.cpp)
 target_link_libraries(check PRIVATE recorder ${libs})
 add_executable(kapyaudio kapyaudio.cpp)
 target_link_libraries(kapyaudio PRIVATE ${libs})
+# The film's stand-in call, named as a call app would show.
+add_executable(Call WIN32 fakecall.cpp)
+set_target_properties(Call PROPERTIES LINK_FLAGS "/ENTRY:wmainCRTStartup")
+target_link_libraries(Call PRIVATE ${libs} user32 gdi32)

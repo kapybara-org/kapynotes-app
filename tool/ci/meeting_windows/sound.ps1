@@ -41,17 +41,19 @@ function Install-Sound {
   $endpoints = @()
   foreach ($attempt in 1..30) {
     $endpoints = @(Get-PnpDevice -Class AudioEndpoint -Status OK -ErrorAction SilentlyContinue)
-    if (@($endpoints | Where-Object FriendlyName -like 'CABLE Input*').Count -ge 2) { break }
+    if (@($endpoints | Where-Object FriendlyName -like 'CABLE In*').Count -ge 2) { break }
     Start-Sleep 1
   }
   $endpoints | Format-Table -AutoSize FriendlyName, Status, InstanceId | Out-Host
-  $inputs = @($endpoints | Where-Object FriendlyName -like 'CABLE Input*')
+  $inputs = @($endpoints | Where-Object FriendlyName -like 'CABLE In*')
   $outputs = @($endpoints | Where-Object FriendlyName -like 'CABLE Output*')
   if ($inputs.Count -lt 1 -or $outputs.Count -lt 1) { throw 'VB-CABLE installed no devices' }
-  # Windows marks the second instance's names with "2- ".
-  $a_in = ($inputs | Where-Object FriendlyName -notlike '*2- *' | Select-Object -First 1).FriendlyName
+  # Windows marks a second instance's names with "2- "; the second instance
+  # of this pack shows as "CABLE In 16ch" instead.
+  $second = { $_.FriendlyName -like '*2- *' -or $_.FriendlyName -like '*16ch*' }
+  $a_in = ($inputs | Where-Object { -not (& $second) } | Select-Object -First 1).FriendlyName
   $a_out = ($outputs | Where-Object FriendlyName -notlike '*2- *' | Select-Object -First 1).FriendlyName
-  $b_in = ($inputs | Where-Object FriendlyName -like '*2- *' | Select-Object -First 1).FriendlyName
+  $b_in = ($inputs | Where-Object $second | Select-Object -First 1).FriendlyName
   if (-not $b_in) {
     Write-Warning 'Only one VB-CABLE pair: the call plays into the microphone too.'
     $b_in = $a_in

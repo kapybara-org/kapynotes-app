@@ -1,0 +1,221 @@
+# The Windows meeting film (KAP-1009), CI only, in Windows PowerShell 5.1:
+# a made-up call with two voices, recorded by the built app through its own
+# control, clicked with the real pointer, filmed with ffmpeg.
+#
+#   powershell -File tool/ci/meeting_windows/film.ps1 -Exe <kapy_notes.exe> -Bin <check tools> -Out <dir>
+#
+# The call (Call.exe) holds the microphone, fills the screen, and plays the
+# others to the speakers and "you" into the microphone's cable, with a quiet
+# 250 Hz hum on both throughout (to find holes), a 2 kHz beep on both at four
+# moments (to compare the tracks' timing) and a 5 kHz tone on both while off
+# the record (which must be in neither track). Needs sound.ps1's devices.
+param(
+  [Parameter(Mandatory = $true)] [string] $Exe,
+  [Parameter(Mandatory = $true)] [string] $Bin,
+  [string] $Out = 'out'
+)
+$ErrorActionPreference = 'Stop'
+if ($env:CI -ne 'true') { Write-Error 'film.ps1 is for CI runners.'; exit 2 }
+. (Join-Path $PSScriptRoot 'screen.ps1')
+Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Speech
+Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class KapyPointer {
+  [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+  [DllImport("user32.dll")] public static extern void mouse_event(uint flags, int dx, int dy, uint data, UIntPtr extra);
+  public static void Click(int x, int y) {
+    SetCursorPos(x, y);
+    System.Threading.Thread.Sleep(60);
+    mouse_event(0x0002, 0, 0, 0, UIntPtr.Zero);
+    System.Threading.Thread.Sleep(60);
+    mouse_event(0x0004, 0, 0, 0, UIntPtr.Zero);
+  }
+}
+'@
+New-Item -ItemType Directory -Force $Out | Out-Null
+$log = Join-Path $Out 'film.log'
+function Note([string] $line) {
+  $stamp = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+  "$stamp $line" | Tee-Object -FilePath $log -Append | Out-Host
+}
+
+# The voices.
+$voices = Join-Path $Out 'voices'
+New-Item -ItemType Directory -Force $voices | Out-Null
+$speech = New-Object System.Speech.Synthesis.SpeechSynthesizer
+$installed = @($speech.GetInstalledVoices() | ForEach-Object { $_.VoiceInfo.Name })
+Note "voices: $($installed -join ', ')"
+$format = New-Object System.Speech.AudioFormat.SpeechAudioFormatInfo(16000, [System.Speech.AudioFormat.AudioBitsPerSample]::Sixteen, [System.Speech.AudioFormat.AudioChannel]::Mono)
+function Say-To([string] $name, [string] $voice, [string] $text, [int] $rate) {
+  $path = Join-Path $voices "$name.wav"
+  if ($installed -contains $voice) { $speech.SelectVoice($voice) }
+  $speech.Rate = $rate
+  $speech.SetOutputToWaveFile($path, $format)
+  $speech.Speak($text)
+  $speech.SetOutputToNull()
+  return $path
+}
+$them = $installed[0]
+$me = if ($installed.Count -gt 1) { $installed[1] } else { $installed[0] }
+$script = @(
+  "0 both tone 250 75000 0.05",
+  "2 speakers $(Say-To 'o1' $them 'Morning everyone. Shall we start with the launch plan?' 0)",
+  "9 both tone 2000 100",
+  "10 room $(Say-To 'y1' $me 'Morning. Yes, lets start with the launch.' 1)",
+  "14 speakers $(Say-To 'o2' $them 'Priya, can you take the release notes this week?' 0)",
+  "19 room $(Say-To 'y2' $me 'Sure, I can take the release notes.' 1)",
+  "22 both tone 2000 100",
+  "29 speakers $(Say-To 'o3' $them 'Between us, the budget is not final yet.' 0)",
+  "31 both tone 5000 400",
+  "33 room $(Say-To 'y3' $me 'And the hiring plan is on hold.' 1)",
+  "41 speakers $(Say-To 'o4' $them 'Back to the agenda. Any blockers?' 0)",
+  "45 room $(Say-To 'y4' $me 'No blockers from me.' 1)",
+  "48 both tone 2000 100",
+  "51 speakers $(Say-To 'o5' $them 'Thanks all, see you on Monday.' 0)",
+  "55 room $(Say-To 'y5' $me 'Bye, see you Monday.' 1)",
+  "57 both tone 2000 100"
+)
+$scriptFile = Join-Path $Out 'call-script.txt'
+$script | Set-Content $scriptFile
+Get-Content $scriptFile | Out-Host
+
+# The app, started a while before the call, and filmed from just before it.
+$app = Start-Process $Exe -PassThru
+Start-Sleep 25
+$ffmpeg = (Get-Command ffmpeg).Source
+$film = Join-Path $Out 'film-raw.mp4'
+$recorder = Start-Process $ffmpeg -ArgumentList '-y', '-loglevel', 'error', '-f', 'gdigrab', '-framerate', '15', '-draw_mouse', '1', '-i', 'desktop', '-t', '78', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '26', '-pix_fmt', 'yuv420p', $film -PassThru -WindowStyle Hidden
+Start-Sleep 2
+
+$callOut = Join-Path $Out 'call.log'
+$call = Start-Process (Join-Path $Bin 'Call.exe') -ArgumentList '60', $scriptFile -PassThru -RedirectStandardOutput $callOut
+$began = Get-Date
+Note 'call starting'
+
+function Control { [KapyScreen]::Find('KapyNotesMeetingControl') }
+function Front { [KapyScreen]::Describe([KapyScreen]::GetForegroundWindow()) }
+function Until([double] $seconds) {
+  $left = $seconds - ((Get-Date) - $began).TotalSeconds
+  if ($left -gt 0) { Start-Sleep -Milliseconds ([int]($left * 1000)) }
+}
+function Find-Named([string] $name, [double] $within = 6) {
+  $deadline = (Get-Date).AddSeconds($within)
+  while ((Get-Date) -lt $deadline) {
+    $handle = Control
+    if ($handle -ne [IntPtr]::Zero) {
+      try {
+        $root = [System.Windows.Automation.AutomationElement]::FromHandle($handle)
+        $condition = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::NameProperty, $name)
+        $found = $root.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $condition)
+        if ($found) { return $found }
+      } catch { }
+    }
+    Start-Sleep -Milliseconds 150
+  }
+  return $null
+}
+function Dump-Tree([string] $why) {
+  $handle = Control
+  if ($handle -eq [IntPtr]::Zero) { Note "tree ($why): no control"; return }
+  try {
+    $root = [System.Windows.Automation.AutomationElement]::FromHandle($handle)
+    $all = $root.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
+    foreach ($e in $all) {
+      $r = $e.Current.BoundingRectangle
+      Note "tree ($why): '$($e.Current.Name)' $($e.Current.ControlType.ProgrammaticName) at $([int]$r.X),$([int]$r.Y) $([int]$r.Width)x$([int]$r.Height)"
+    }
+  } catch { Note "tree ($why): $_" }
+}
+function Click-Named([string] $name, [double] $within = 6) {
+  $element = Find-Named $name $within
+  if (-not $element) { Note "FAIL no '$name' to click"; Dump-Tree $name; return $false }
+  $r = $element.Current.BoundingRectangle
+  $x = [int]($r.X + $r.Width / 2); $y = [int]($r.Y + $r.Height / 2)
+  [KapyPointer]::Click($x, $y)
+  Note "clicked '$name' at $x,$y; front: $(Front)"
+  return $true
+}
+
+# The question.
+$asked = $null
+while (((Get-Date) - $began).TotalSeconds -lt 10) {
+  $h = Control
+  if ($h -ne [IntPtr]::Zero -and [KapyScreen]::IsWindowVisible($h)) { $asked = Get-Date; break }
+  Start-Sleep -Milliseconds 50
+}
+if ($asked) { Note "asked after $([int](($asked - $began).TotalMilliseconds)) ms: $([KapyScreen]::Describe((Control)))" } else { Note 'FAIL no question' }
+Until 4
+[KapyScreen]::Shot((Join-Path $Out 'shot-1-asked.png'))
+Dump-Tree 'asked'
+Note "front before Record: $(Front)"
+Click-Named 'Record' | Out-Null
+Start-Sleep -Milliseconds 900
+[KapyScreen]::Shot((Join-Path $Out 'shot-2-first-time.png'))
+Dump-Tree 'first time'
+Click-Named 'Copy the line and record' 3 | Out-Null
+Note 'recording asked for'
+
+# CPU and memory while recording, once a second.
+$cpu = Join-Path $Out 'cpu.log'
+$sampler = Start-Job -ArgumentList $app.Id, $cpu -ScriptBlock {
+  param($id, $file)
+  $p = Get-Process -Id $id
+  $last = $p.TotalProcessorTime; $at = Get-Date
+  foreach ($i in 1..55) {
+    Start-Sleep 1
+    $p.Refresh()
+    $now = Get-Date
+    $used = ($p.TotalProcessorTime - $last).TotalMilliseconds / ($now - $at).TotalMilliseconds * 100
+    "$([int]$used) $([int]($p.WorkingSet64 / 1MB)) $([int]($p.PrivateMemorySize64 / 1MB))" | Add-Content $file
+    $last = $p.TotalProcessorTime; $at = $now
+  }
+}
+Until 12
+[KapyScreen]::Shot((Join-Path $Out 'shot-3-recording.png'))
+Until 20
+[KapyScreen]::Shot((Join-Path $Out 'shot-4-pill.png'))
+Note "control: $([KapyScreen]::Describe((Control)))"
+
+# Off the record: point at the control so it opens, then the button.
+Until 24
+$rect = New-Object KapyScreen+RECT
+[KapyScreen]::GetWindowRect((Control), [ref] $rect) | Out-Null
+[KapyPointer]::SetCursorPos([int](($rect.Left + $rect.Right) / 2), [int](($rect.Top + $rect.Bottom) / 2)) | Out-Null
+Start-Sleep -Milliseconds 800
+[KapyScreen]::Shot((Join-Path $Out 'shot-5-open.png'))
+Dump-Tree 'open'
+Click-Named 'Off the record' 3 | Out-Null
+Note 'off the record asked for'
+Start-Sleep 1
+[KapyScreen]::Shot((Join-Path $Out 'shot-6-off.png'))
+Until 37
+Click-Named 'Resume' 3 | Out-Null
+Note 'resume asked for'
+[KapyPointer]::SetCursorPos(200, 500) | Out-Null
+Until 45
+[KapyScreen]::Shot((Join-Path $Out 'shot-7-back.png'))
+
+# The call ends by itself at 60 s; the recording should stop about 5 s later.
+$call.WaitForExit()
+Note 'call ended'
+$ended = $null
+while (((Get-Date) - $began).TotalSeconds -lt 75) {
+  $h = Control
+  if ($h -eq [IntPtr]::Zero -or -not [KapyScreen]::IsWindowVisible($h)) { $ended = Get-Date; break }
+  [KapyScreen]::Shot((Join-Path $Out 'shot-8-ending.png'))
+  Start-Sleep -Milliseconds 500
+}
+if ($ended) { Note "control gone $([int](($ended - $began).TotalMilliseconds)) ms after the call started" }
+Start-Sleep 3
+$recorder.WaitForExit()
+Receive-Job $sampler -Wait | Out-Null
+Note "front at the end: $(Front)"
+
+# What was kept.
+$support = Join-Path $env:APPDATA 'com.kapybara\Kapy Notes\meetings'
+Get-ChildItem $support -Recurse -ErrorAction SilentlyContinue | Format-Table FullName, Length | Out-Host
+$kept = Join-Path $Out 'kept'
+New-Item -ItemType Directory -Force $kept | Out-Null
+Get-ChildItem $support -Directory -ErrorAction SilentlyContinue | Select-Object -Last 1 | ForEach-Object { Copy-Item "$($_.FullName)\*" $kept -Recurse }
+Stop-Process -Id $app.Id -Force -ErrorAction SilentlyContinue

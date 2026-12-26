@@ -308,6 +308,16 @@ void CheckRecord(bool idle) {
   Expect(events.Count(MeetingEvent::Type::kCallSoundLost) == 0,
          "the call's sound was never lost");
   const double total = CheckPieces(1000, 3000, idle);
+  if (!idle) {
+    // run.ps1 plays 2 kHz into the microphone's cable from outside this tree:
+    // whether the call's track hears a process playing to a device that
+    // isn't the default speakers.
+    const Heard call = Decode(Piece(L"call", 1));
+    char line[128];
+    snprintf(line, sizeof(line), "call track, 2 kHz played to the other device: %.2e",
+             Loudness(call, 2000, 0.3, Seconds(call) - 0.3));
+    Say(line);
+  }
   const double expected = idle ? 6 : 12;
   Say("recorded " + std::to_string(total) + " s");
   Expect(std::abs(total - expected) < 1.5,

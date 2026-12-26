@@ -218,7 +218,11 @@ class MeetingFolder {
     final found = <MeetingFolder>[];
     await for (final entry in root.list()) {
       if (entry is! Directory) continue;
-      final folder = MeetingFolder(entry);
+      // Named as [create] names it, so a folder found here is the same path
+      // as the one being recorded into: on Windows the listing joins with a
+      // backslash.
+      final name = entry.path.substring(root.path.length + 1);
+      final folder = MeetingFolder(Directory('${root.path}/$name'));
       if (await folder.unfinished) found.add(folder);
     }
     found.sort((a, b) => a.path.compareTo(b.path));
@@ -241,7 +245,11 @@ class MeetingFolder {
     var swept = 0;
     await for (final entry in root.list()) {
       if (entry is! Directory) continue;
-      final folder = MeetingFolder(entry);
+      // Named as [create] names it, so a folder found here is the same path
+      // as the one being recorded into: on Windows the listing joins with a
+      // backslash.
+      final name = entry.path.substring(root.path.length + 1);
+      final folder = MeetingFolder(Directory('${root.path}/$name'));
       final manifest = await folder._read();
       if (manifest == null || manifest['finished'] != true) continue;
       final started = DateTime.tryParse('${manifest['startedAt']}');
