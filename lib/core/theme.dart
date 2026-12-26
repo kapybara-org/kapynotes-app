@@ -285,11 +285,15 @@ class CalcPalette extends ThemeExtension<CalcPalette> {
 
   /// What lifts a row off [menuBackground]: its hover, its keyboard
   /// highlight, its chosen choice, so a row the keys are on looks like the
-  /// one under the pointer. With a pointer the selected fill, where red
-  /// words still read at 4.5:1; on touch the pointer's wash on the card.
-  Color get menuHighlight => AppPlatform.hasPointer
+  /// one under the pointer. With a pointer the hover fill in light and the
+  /// selected fill in dark, where the hover would sink below the raised menu
+  /// and red words need the lift to read at 4.5:1; on touch the pointer's
+  /// wash on the card.
+  Color get menuHighlight => !AppPlatform.hasPointer
+      ? highlightOn(menuBackground)
+      : brightness == Brightness.dark
       ? desk.selected
-      : highlightOn(menuBackground);
+      : desk.hover;
 
   /// How much of the desktop the window's chrome lets through: a multiplier on
   /// the alpha of every [GlassSurface]. 1 is fully opaque.

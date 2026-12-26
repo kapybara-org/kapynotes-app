@@ -584,7 +584,11 @@ void main() {
           expect(p.menuShadow, p.desk.floating, reason: why);
           expect(p.menuEdge, BorderSide.none, reason: why);
           expect(p.menuRule, p.desk.line, reason: why);
-          expect(p.menuHighlight, p.desk.selected, reason: why);
+          expect(
+            p.menuHighlight,
+            side == Brightness.dark ? p.desk.selected : p.desk.hover,
+            reason: why,
+          );
           final app = side == Brightness.dark
               ? KapyTheme.dark(theme: theme)
               : KapyTheme.light(theme: theme);
