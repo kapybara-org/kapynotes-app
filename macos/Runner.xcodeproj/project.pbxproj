@@ -53,6 +53,9 @@
 		C1A0B00C0000000000000002 /* SystemRegion.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1A0B00C0000000000000001 /* SystemRegion.swift */; };
 		C1A0B0F60000000000000002 /* Permissions.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1A0B0F60000000000000001 /* Permissions.swift */; };
 		C1A0B0F80000000000000002 /* ScreenCapture.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1A0B0F80000000000000001 /* ScreenCapture.swift */; };
+		C1A0B0F90000000000000002 /* MeetingRecorder.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1A0B0F90000000000000001 /* MeetingRecorder.swift */; };
+		C1A0B0FA0000000000000002 /* CallWatcher.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1A0B0FA0000000000000001 /* CallWatcher.swift */; };
+		C1A0B0FB0000000000000002 /* MeetingAudio.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1A0B0FB0000000000000001 /* MeetingAudio.swift */; };
 		C1A0B1350000000000000002 /* AppleImport.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1A0B1350000000000000001 /* AppleImport.swift */; };
 		C1A0B1C30000000000000002 /* AppleCalendar.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1A0B1C30000000000000001 /* AppleCalendar.swift */; };
 		C1A0B1340000000000000002 /* FileMenu.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1A0B1340000000000000001 /* FileMenu.swift */; };
@@ -162,6 +165,9 @@
 		C1A0B00C0000000000000001 /* SystemRegion.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SystemRegion.swift; sourceTree = "<group>"; };
 		C1A0B0F60000000000000001 /* Permissions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Permissions.swift; sourceTree = "<group>"; };
 		C1A0B0F80000000000000001 /* ScreenCapture.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenCapture.swift; sourceTree = "<group>"; };
+		C1A0B0F90000000000000001 /* MeetingRecorder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MeetingRecorder.swift; sourceTree = "<group>"; };
+		C1A0B0FA0000000000000001 /* CallWatcher.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CallWatcher.swift; sourceTree = "<group>"; };
+		C1A0B0FB0000000000000001 /* MeetingAudio.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MeetingAudio.swift; sourceTree = "<group>"; };
 		C1A0B1350000000000000001 /* AppleImport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppleImport.swift; sourceTree = "<group>"; };
 		C1A0B1C30000000000000001 /* AppleCalendar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppleCalendar.swift; sourceTree = "<group>"; };
 		C1A0B1340000000000000001 /* FileMenu.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FileMenu.swift; sourceTree = "<group>"; };
@@ -310,6 +316,9 @@
 				C1A0B00C0000000000000001 /* SystemRegion.swift */,
 				C1A0B0F60000000000000001 /* Permissions.swift */,
 				C1A0B0F80000000000000001 /* ScreenCapture.swift */,
+				C1A0B0F90000000000000001 /* MeetingRecorder.swift */,
+				C1A0B0FA0000000000000001 /* CallWatcher.swift */,
+				C1A0B0FB0000000000000001 /* MeetingAudio.swift */,
 				C1A0B1350000000000000001 /* AppleImport.swift */,
 				C1A0B1C30000000000000001 /* AppleCalendar.swift */,
 				C1A0B1340000000000000001 /* FileMenu.swift */,
@@ -729,6 +738,9 @@
 				C1A0B00C0000000000000002 /* SystemRegion.swift in Sources */,
 				C1A0B0F60000000000000002 /* Permissions.swift in Sources */,
 				C1A0B0F80000000000000002 /* ScreenCapture.swift in Sources */,
+				C1A0B0F90000000000000002 /* MeetingRecorder.swift in Sources */,
+				C1A0B0FA0000000000000002 /* CallWatcher.swift in Sources */,
+				C1A0B0FB0000000000000002 /* MeetingAudio.swift in Sources */,
 				C1A0B1350000000000000002 /* AppleImport.swift in Sources */,
 				C1A0B1C30000000000000002 /* AppleCalendar.swift in Sources */,
 				C1A0B1340000000000000002 /* FileMenu.swift in Sources */,

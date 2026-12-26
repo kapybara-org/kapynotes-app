@@ -1,0 +1,119 @@
+import FlutterMacOS
+import Foundation
+
+/// Backs lib/meetings/mac_meeting_audio.dart: the `kapynotes/meeting_audio`
+/// channel and its two event channels, one for a recording's events and one
+/// for calls starting and ending.
+///
+/// Registering costs three handlers. The recorder exists from the first
+/// `start`, and the call watcher only while Dart listens for calls.
+enum MeetingAudio {
+  static let channelName = "kapynotes/meeting_audio"
+  static let eventsName = "kapynotes/meeting_audio/events"
+  static let callsName = "kapynotes/meeting_audio/calls"
+
+  fileprivate static let events = MeetingEvents()
+  fileprivate static let calls = MeetingCalls()
+  private static var recorder: MeetingRecorder?
+
+  static func register(with messenger: FlutterBinaryMessenger) -> FlutterMethodChannel {
+    FlutterEventChannel(name: eventsName, binaryMessenger: messenger).setStreamHandler(events)
+    FlutterEventChannel(name: callsName, binaryMessenger: messenger).setStreamHandler(calls)
+    let channel = FlutterMethodChannel(name: channelName, binaryMessenger: messenger)
+    channel.setMethodCallHandler { call, result in
+      let reply: (Any?) -> Void = { value in DispatchQueue.main.async { result(value) } }
+      switch call.method {
+      case "hearing":
+        result(MeetingRecorder.hearsCalls ? "callAndRoom" : "roomOnly")
+      case "start":
+        guard let folder = (call.arguments as? [String: Any])?["folder"] as? String else {
+          return result(FlutterError(code: "badArguments", message: nil, details: nil))
+        }
+        live().start(folder: URL(fileURLWithPath: folder, isDirectory: true)) { error in
+          reply(error.map { FlutterError(code: $0.code, message: nil, details: nil) })
+        }
+      case "pause": live().pause { reply(nil) }
+      case "resume": live().resume { reply(nil) }
+      case "stop": live().stop { reply(nil) }
+      default: result(FlutterMethodNotImplemented)
+      }
+    }
+    return channel
+  }
+
+  private static func live() -> MeetingRecorder {
+    if let recorder { return recorder }
+    let made = MeetingRecorder { event in
+      let message: [String: Any]
+      switch event {
+      case .segment(let index, let at):
+        message = ["type": "segment", "index": index, "atMs": Int((at * 1000).rounded())]
+      case .callSoundLost(let refused):
+        message = ["type": "callSoundLost", "reason": refused ? "refused" : "failed"]
+      case .diskFull:
+        message = ["type": "diskFull"]
+      case .failed(let code):
+        message = ["type": "failed", "code": code]
+      }
+      DispatchQueue.main.async { events.send(message) }
+    }
+    recorder = made
+    return made
+  }
+}
+
+/// A recording's events. Dart listens before it calls `start`, and messages
+/// on one messenger arrive in order, so none is missed.
+private final class MeetingEvents: NSObject, FlutterStreamHandler {
+  private var sink: FlutterEventSink?
+
+  func onListen(withArguments arguments: Any?, eventSink events: @escaping FlutterEventSink)
+    -> FlutterError?
+  {
+    sink = events
+    return nil
+  }
+
+  func onCancel(withArguments arguments: Any?) -> FlutterError? {
+    sink = nil
+    return nil
+  }
+
+  func send(_ event: [String: Any]) {
+    sink?(event)
+  }
+}
+
+/// Calls starting and ending, watched only while Dart listens. On a Mac
+/// before 14.2 the stream stays empty.
+private final class MeetingCalls: NSObject, FlutterStreamHandler {
+  private var watcher: AnyObject?
+  private var sink: FlutterEventSink?
+
+  func onListen(withArguments arguments: Any?, eventSink events: @escaping FlutterEventSink)
+    -> FlutterError?
+  {
+    guard #available(macOS 14.2, *) else { return nil }
+    sink = events
+    let watcher = CallWatcher { [weak self] change in
+      let message: [String: Any]
+      switch change {
+      case .started(let user):
+        message = ["type": "started", "pid": Int(user.pid), "bundleId": user.bundleId, "name": user.name]
+      case .ended(let user):
+        message = ["type": "ended", "pid": Int(user.pid), "bundleId": user.bundleId, "name": user.name]
+      }
+      DispatchQueue.main.async { self?.sink?(message) }
+    }
+    watcher.start()
+    self.watcher = watcher
+    return nil
+  }
+
+  func onCancel(withArguments arguments: Any?) -> FlutterError? {
+    if #available(macOS 14.2, *) { (watcher as? CallWatcher)?.stop() }
+    watcher = nil
+    sink = nil
+    return nil
+  }
+}

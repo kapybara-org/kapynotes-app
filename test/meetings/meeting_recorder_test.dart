@@ -1,0 +1,444 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:kapy_notes/audio/mp4_duration.dart';
+import 'package:kapy_notes/meetings/meeting_audio.dart';
+import 'package:kapy_notes/meetings/meeting_folder.dart';
+import 'package:kapy_notes/meetings/meeting_recorder.dart';
+
+import 'fake_meeting_audio.dart';
+
+const _zoom = CallApp(pid: 501, bundleId: 'us.zoom.xos', name: 'zoom.us');
+const _chrome = CallApp(
+  pid: 777,
+  bundleId: 'com.google.Chrome',
+  name: 'Google Chrome',
+);
+const _grace = Duration(milliseconds: 60);
+
+void main() {
+  late Directory root;
+  late FakeMeetingAudio audio;
+  late MeetingRecorder recorder;
+
+  MeetingRecorder make({MeetingFileWriter? write}) => MeetingRecorder(
+    audio: audio,
+    folders: () async => root,
+    callEndGrace: _grace,
+    write: write,
+  );
+
+  setUp(() async {
+    root = await Directory.systemTemp.createTemp('meetings');
+    audio = FakeMeetingAudio();
+    recorder = make();
+    await recorder.init();
+  });
+
+  tearDown(() async {
+    recorder.dispose();
+    if (await root.exists()) await root.delete(recursive: true);
+  });
+
+  Future<void> settle([Duration extra = Duration.zero]) =>
+      Future<void>.delayed(const Duration(milliseconds: 5) + extra);
+
+  /// The recording's end, which a call ending or a full disk brings about
+  /// without anything to await.
+  Future<Ended> whenEnded() async {
+    final done = Completer<Ended>();
+    void check() {
+      final state = recorder.value;
+      if (state is Ended && !done.isCompleted) done.complete(state);
+    }
+
+    recorder.addListener(check);
+    check();
+    try {
+      return await done.future.timeout(const Duration(seconds: 10));
+    } finally {
+      recorder.removeListener(check);
+    }
+  }
+
+  String text(File file) => latin1.decode(file.readAsBytesSync());
+
+  Future<Duration> length(File file) async =>
+      Duration(milliseconds: mp4DurationMs(file.readAsBytesSync())!);
+
+  group('asking', () {
+    test(
+      'init looks at what it can hear and watches calls, asking nothing',
+      () {
+        expect(audio.calledLog, ['hearing']);
+        expect(audio.watching, isTrue);
+        expect(recorder.hearing, MeetingHearing.callAndRoom);
+        expect(recorder.value, isA<NotRecording>());
+        expect(root.listSync(), isEmpty);
+      },
+    );
+
+    test(
+      'a call asks, and nothing is recorded until the person says yes',
+      () async {
+        audio.startCall(_zoom);
+        await settle();
+        expect((recorder.value as Asked).call, _zoom);
+        audio.play(const Duration(seconds: 3));
+        expect(audio.calledLog, isNot(contains('start')));
+        expect(root.listSync(), isEmpty);
+      },
+    );
+
+    test('a declined call is not asked about again until it ends', () async {
+      audio.startCall(_zoom);
+      await settle();
+      recorder.decline();
+      expect(recorder.value, isA<NotRecording>());
+
+      // Rejoining lets go of the microphone for a moment.
+      audio
+        ..endCall(_zoom)
+        ..startCall(_zoom);
+      await settle(_grace * 2);
+      expect(recorder.value, isA<NotRecording>());
+
+      audio.endCall(_zoom);
+      await settle(_grace * 2);
+      audio.startCall(_zoom);
+      await settle();
+      expect((recorder.value as Asked).call, _zoom);
+    });
+
+    test('the question goes away when its call ends', () async {
+      audio.startCall(_zoom);
+      await settle();
+      audio.endCall(_zoom);
+      await settle(_grace * 2);
+      expect(recorder.value, isA<NotRecording>());
+    });
+
+    test('a second call while one is asked about keeps the first', () async {
+      audio
+        ..startCall(_zoom)
+        ..startCall(_chrome);
+      await settle();
+      expect((recorder.value as Asked).call, _zoom);
+    });
+  });
+
+  group('recording', () {
+    test('two tracks, each with only its own sound', () async {
+      audio.startCall(_zoom);
+      await settle();
+      await recorder.record();
+      final state = recorder.value as Recording;
+      expect(state.call, _zoom);
+      expect(state.hearing, MeetingHearing.callAndRoom);
+      expect(state.roomOnly, isNull);
+
+      audio.play(const Duration(seconds: 4));
+      await recorder.stop();
+
+      final ended = recorder.value as Ended;
+      expect(ended.reason, EndReason.stopped);
+      final tracks = ended.tracks!;
+      expect(text(tracks.call!), contains('CALL'));
+      expect(text(tracks.call!), isNot(contains('ROOM')));
+      expect(text(tracks.room!), contains('ROOM'));
+      expect(text(tracks.room!), isNot(contains('CALL')));
+      expect(await length(tracks.room!), await length(tracks.call!));
+      expect(tracks.pieces, [
+        MeetingPiece(
+          Duration.zero,
+          frameTime(framesIn(const Duration(seconds: 4))),
+        ),
+      ]);
+      // Only the finished files and the manifest are left.
+      expect(
+        tracks.folder.listSync().map((e) => e.uri.pathSegments.last).toSet(),
+        {'call.m4a', 'room.m4a', MeetingFolder.manifestName},
+      );
+    });
+
+    test('off the record captures nothing at all', () async {
+      await recorder.record();
+      audio.play(const Duration(seconds: 2));
+      await recorder.pause();
+      expect(recorder.value, isA<OffTheRecord>());
+      final before = _sizes(root);
+
+      audio.play(const Duration(seconds: 5));
+      expect(_sizes(root), before, reason: 'nothing written off the record');
+
+      await recorder.resume();
+      expect(recorder.value, isA<Recording>());
+      audio.play(const Duration(seconds: 3));
+      await recorder.stop();
+
+      final tracks = (recorder.value as Ended).tracks!;
+      final two = frameTime(framesIn(const Duration(seconds: 2)));
+      final three = frameTime(framesIn(const Duration(seconds: 3)));
+      expect(tracks.pieces, [
+        MeetingPiece(Duration.zero, two),
+        MeetingPiece(const Duration(seconds: 7), three),
+      ]);
+      expect(_near(await length(tracks.room!), two + three), isTrue);
+      expect(_near(await length(tracks.call!), two + three), isTrue);
+    });
+
+    test('stop and delete leaves no file behind', () async {
+      await recorder.record();
+      audio.play(const Duration(seconds: 3));
+      await recorder.pause();
+      await recorder.resume();
+      audio.play(const Duration(seconds: 3));
+      await recorder.stopAndDelete();
+
+      final ended = recorder.value as Ended;
+      expect(ended.reason, EndReason.deleted);
+      expect(ended.tracks, isNull);
+      expect(root.listSync(recursive: true), isEmpty);
+    });
+
+    test(
+      'stop and delete off the record leaves no file behind either',
+      () async {
+        await recorder.record();
+        audio.play(const Duration(seconds: 1));
+        await recorder.pause();
+        await recorder.stopAndDelete();
+        expect(root.listSync(recursive: true), isEmpty);
+      },
+    );
+
+    test('the call ending ends its recording, and keeps it', () async {
+      audio.startCall(_zoom);
+      await settle();
+      await recorder.record();
+      audio.play(const Duration(seconds: 2));
+
+      // A moment without the microphone is not the end.
+      audio
+        ..endCall(_zoom)
+        ..startCall(_zoom);
+      await settle(_grace * 2);
+      expect(recorder.value, isA<Recording>());
+
+      audio.endCall(_zoom);
+      final ended = await whenEnded();
+      expect(ended.reason, EndReason.callEnded);
+      expect(ended.tracks!.room, isNotNull);
+      expect(audio.calledLog.last, 'stop');
+    });
+
+    test(
+      'a recording started without a call is ended only by the person',
+      () async {
+        await recorder.record();
+        audio
+          ..startCall(_chrome)
+          ..endCall(_chrome);
+        await settle(_grace * 2);
+        expect(recorder.value, isA<Recording>());
+      },
+    );
+
+    test('a new call after a recording ended asks again', () async {
+      await recorder.record();
+      await recorder.stop();
+      audio.startCall(_chrome);
+      await settle();
+      expect((recorder.value as Asked).call, _chrome);
+    });
+
+    test('record while recording changes nothing', () async {
+      await recorder.record();
+      await recorder.record();
+      expect(audio.calledLog.where((c) => c == 'start'), hasLength(1));
+      expect(root.listSync(), hasLength(1));
+    });
+
+    test('a recorder that cannot start keeps nothing and says why', () async {
+      audio.startError = const MeetingAudioException(
+        MeetingAudioError.microphoneRefused,
+      );
+      await expectLater(
+        recorder.record(),
+        throwsA(
+          isA<MeetingAudioException>().having(
+            (e) => e.error,
+            'error',
+            MeetingAudioError.microphoneRefused,
+          ),
+        ),
+      );
+      expect(recorder.value, isA<NotRecording>());
+      expect(root.listSync(), isEmpty);
+    });
+  });
+
+  group('hearing only the room', () {
+    test('an older Mac records the room alone and says so', () async {
+      recorder.dispose();
+      audio = FakeMeetingAudio(hearingAnswer: MeetingHearing.roomOnly);
+      recorder = make();
+      await recorder.init();
+      expect(recorder.hearing, MeetingHearing.roomOnly);
+
+      await recorder.record();
+      final state = recorder.value as Recording;
+      expect(state.hearing, MeetingHearing.roomOnly);
+      expect(state.roomOnly, RoomOnlyReason.olderSystem);
+      audio.play(const Duration(seconds: 2));
+      await recorder.stop();
+      final tracks = (recorder.value as Ended).tracks!;
+      expect(tracks.call, isNull);
+      expect(text(tracks.room!), contains('ROOM'));
+    });
+
+    test('refusing the call\'s sound carries on with the room', () async {
+      await recorder.record();
+      audio.refuseCallSound();
+      await settle();
+      final state = recorder.value as Recording;
+      expect(state.hearing, MeetingHearing.roomOnly);
+      expect(state.roomOnly, RoomOnlyReason.callSoundRefused);
+
+      audio.play(const Duration(seconds: 2));
+      await recorder.pause();
+      expect(
+        (recorder.value as OffTheRecord).roomOnly,
+        RoomOnlyReason.callSoundRefused,
+      );
+      await recorder.resume();
+      await recorder.stop();
+      final tracks = (recorder.value as Ended).tracks!;
+      expect(tracks.call, isNull);
+      expect(tracks.room, isNotNull);
+    });
+  });
+
+  group('what was recorded is not lost', () {
+    test('a full disk ends the recording and keeps it', () async {
+      await recorder.record();
+      audio.play(const Duration(seconds: 3));
+      audio.fillDisk();
+      final ended = await whenEnded();
+      expect(ended.reason, EndReason.diskFull);
+      expect(
+        _near(
+          await length(ended.tracks!.room!),
+          frameTime(framesIn(const Duration(seconds: 3))),
+        ),
+        isTrue,
+      );
+      expect(
+        audio.calledLog,
+        isNot(contains('stop')),
+        reason: 'the recorder had already stopped',
+      );
+    });
+
+    test('a disk too full to finish keeps the pieces for next time', () async {
+      recorder.dispose();
+      var full = true;
+      recorder = make(
+        write: (file, bytes) async {
+          if (full) {
+            await file.writeAsBytes(bytes.sublist(0, bytes.length ~/ 3));
+            throw const FileSystemException('No space left on device');
+          }
+          await file.writeAsBytes(bytes, flush: true);
+        },
+      );
+      await recorder.init();
+      await recorder.record();
+      audio.play(const Duration(seconds: 3));
+      audio.fillDisk();
+      final ended = await whenEnded();
+      expect(ended.reason, EndReason.diskFull);
+      expect(ended.tracks, isNull);
+      final folder = root.listSync().single as Directory;
+      final names = folder.listSync().map((e) => e.uri.pathSegments.last);
+      expect(names, isNot(contains('room.m4a')), reason: 'no half file');
+      expect(names, containsAll(['room-001.aac', 'call-001.aac']));
+
+      full = false;
+      final recovered = await recorder.recover();
+      expect(recovered, hasLength(1));
+      expect(text(recovered.single.room!), contains('ROOM'));
+      expect(await MeetingFolder.unfinishedIn(root), isEmpty);
+    });
+
+    test('a quit part-way loses only the frame being written', () async {
+      await recorder.record();
+      audio.play(const Duration(seconds: 2));
+      await recorder.pause();
+      await recorder.resume();
+      audio.play(const Duration(seconds: 2));
+      audio.killMidFrame();
+
+      // The next launch.
+      recorder.dispose();
+      audio = FakeMeetingAudio();
+      recorder = make();
+      await recorder.init();
+      final recovered = await recorder.recover();
+      final tracks = recovered.single;
+      final two = frameTime(framesIn(const Duration(seconds: 2)));
+      expect(tracks.pieces.map((p) => p.length), [two, two]);
+      expect(_near(await length(tracks.room!), two * 2), isTrue);
+      expect(_near(await length(tracks.call!), two * 2), isTrue);
+      expect(await recorder.recover(), isEmpty, reason: 'finished once');
+    });
+
+    test(
+      'sleeping starts a new piece, with the time asleep left out',
+      () async {
+        await recorder.record();
+        audio.play(const Duration(seconds: 2));
+        audio.sleep();
+        audio.play(const Duration(minutes: 10));
+        audio.wake();
+        audio.play(const Duration(seconds: 2));
+        await settle();
+        await recorder.stop();
+        final pieces = (recorder.value as Ended).tracks!.pieces;
+        expect(pieces.map((p) => p.at), [
+          Duration.zero,
+          const Duration(minutes: 10, seconds: 2),
+        ]);
+      },
+    );
+
+    test('a recording under way is not finished by recover', () async {
+      await recorder.record();
+      audio.play(const Duration(seconds: 1));
+      expect(await recorder.recover(), isEmpty);
+      expect(recorder.value, isA<Recording>());
+    });
+  });
+
+  test('a recording of nothing leaves nothing', () async {
+    await recorder.record();
+    await recorder.stop();
+    final ended = recorder.value as Ended;
+    expect(ended.tracks, isNull);
+    expect(root.listSync(), isEmpty);
+  });
+}
+
+Duration frameTime(int frames) =>
+    Duration(microseconds: frames * 1024 * 1000000 ~/ 16000);
+
+/// Within a frame: an MPEG-4 file's length is counted in milliseconds.
+bool _near(Duration a, Duration b) =>
+    (a - b).abs() <= const Duration(milliseconds: 64);
+
+Map<String, int> _sizes(Directory root) => {
+  for (final f in root.listSync(recursive: true).whereType<File>())
+    f.path: f.lengthSync(),
+};

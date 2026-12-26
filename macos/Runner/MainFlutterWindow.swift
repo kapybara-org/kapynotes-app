@@ -25,6 +25,7 @@ class MainFlutterWindow: NSWindow {
   private var permissionsChannel: FlutterMethodChannel?
   private var appleCalendar: AppleCalendar?
   private var screenCaptureChannel: FlutterMethodChannel?
+  private var meetingAudioChannel: FlutterMethodChannel?
   private var menuBarPanel: MenuBarPanel?
   private var menuBarIcon: MenuBarIcon?
   private var reminderClock: ReminderClock?
@@ -131,6 +132,9 @@ class MainFlutterWindow: NSWindow {
     screenCaptureChannel = ScreenCapture.register(
       with: flutterViewController.engine.binaryMessenger,
       window: self
+    )
+    meetingAudioChannel = MeetingAudio.register(
+      with: flutterViewController.engine.binaryMessenger
     )
 
     windowButtons = WindowButtons(window: self)
