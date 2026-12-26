@@ -9,6 +9,7 @@ import '../../calendar/calendar_source.dart';
 import '../../core/permissions.dart';
 import '../../core/theme.dart';
 import '../../sync/device_name.dart' show thisPhoneWord;
+import '../calendars_pane.dart' show calendarConnectWords, googleBoxesHint;
 import '../notes_list.dart' show NoteGlance, listCardEdge;
 import 'calendar_memory.dart';
 import 'calendar_parts.dart';
@@ -939,11 +940,17 @@ class CalendarIntro extends StatelessWidget {
         palette.textSecondary,
       ),
     );
+    final problem = source.connecting == null ? source.connectProblem : null;
     final only = Text(
-      'Kapy Notes only reads your calendars.',
+      source.connecting == CalendarKind.google
+          ? '$googleBoxesHint.'
+          : problem != null
+          ? calendarConnectWords(problem)
+          : 'Kapy Notes only reads your calendars.',
+      key: const ValueKey('calendar-intro-note'),
       style: style.text(
         style.forPhone ? style.line : (12, 16),
-        palette.textTertiary,
+        problem != null ? palette.dangerText : palette.textTertiary,
       ),
     );
     if (!style.forPhone) {
