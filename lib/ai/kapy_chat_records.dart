@@ -34,6 +34,9 @@ const int _readBytesMax = 1400;
 /// read, leaving the rest of the part for its words.
 const int _actBytesMax = 1000;
 
+/// Room an answer's search words and pages take in its first part.
+const int _webBytesMax = 800;
+
 /// The left-out lines a message's record keeps: the two the sources box
 /// shows, so they leave room for the text.
 const int chatLeftOutMax = 2;
@@ -182,6 +185,7 @@ class ChatMessagePart {
     this.leftOut = const [],
     this.credits,
     this.act,
+    this.web,
     this.mentions = const [],
     this.attached = const [],
     this.end,
@@ -202,6 +206,7 @@ class ChatMessagePart {
   final List<String> leftOut;
   final int? credits;
   final KapyAct? act;
+  final KapyWeb? web;
   final KapyEnd? end;
 
   /// A question's @ mentions, by kind and id. A note's goes without its
@@ -240,6 +245,7 @@ class ChatMessagePart {
     if (leftOut.isNotEmpty) 'leftOut': leftOut,
     if (credits != null) 'credits': credits,
     if (act != null) 'act': act!.toJson(),
+    if (web != null) 'web': web!.toJson(),
     if (mentions.isNotEmpty)
       'mentions': [
         for (final mention in mentions)
@@ -306,6 +312,7 @@ class ChatMessagePart {
       leftOut: leftOutOf(raw['leftOut']),
       credits: raw['credits'] is int ? raw['credits'] as int : null,
       act: KapyAct.fromJson(raw['act']),
+      web: KapyWeb.fromJson(raw['web']),
       mentions: KapyMention.listOf(raw['mentions']),
       attached: KapyAttachment.listOf(raw['attached']),
       end: KapyEnd.values.asNameMap()[raw['end']],
@@ -321,6 +328,7 @@ class ChatMessagePart {
 /// [chatMessagePartsMax] parts.
 List<ChatMessagePart> chatMessageParts(String chatId, KapyMessage message) {
   KapyAct? act;
+  KapyWeb? web;
   var attached = message.attached.take(KapyAttachment.perQuestion).toList();
   var read = [
     for (final note in message.read)
@@ -347,6 +355,7 @@ List<ChatMessagePart> chatMessageParts(String chatId, KapyMessage message) {
     leftOut: message.leftOut.take(chatLeftOutMax).toList(),
     credits: message.credits,
     act: act,
+    web: web,
     mentions: message.mentions.take(KapyMention.perQuestion + 1).toList(),
     attached: attached,
     end: message.end,
@@ -371,11 +380,19 @@ List<ChatMessagePart> chatMessageParts(String chatId, KapyMessage message) {
       size(head('', chatMessagePartsMax)) > _readBytesMax) {
     read = read.sublist(0, read.length - 1);
   }
+  // What the web gave keeps its words, and as many of its pages as fit.
+  web = message.web;
+  while (web != null &&
+      web.sources.isNotEmpty &&
+      size(head('', chatMessagePartsMax)) > _readBytesMax + _webBytesMax) {
+    web = web.withSources(web.sources.sublist(0, web.sources.length - 1));
+  }
   // What a change did keeps its counts and notes, and as many of the lines
   // Show changes lists, then the pages, as still fit.
   act = message.act;
   while (act != null &&
-      size(head('', chatMessagePartsMax)) > _readBytesMax + _actBytesMax) {
+      size(head('', chatMessagePartsMax)) >
+          _readBytesMax + _actBytesMax + (web == null ? 0 : _webBytesMax)) {
     final KapyAct(:lines, :sources) = act;
     act = lines.isNotEmpty
         ? act.copyWith(lines: lines.sublist(0, lines.length - 1))
@@ -456,6 +473,7 @@ KapyMessage? chatMessageOf(List<ChatMessagePart> parts) {
     leftOut: head.leftOut,
     credits: head.credits,
     act: head.act,
+    web: head.web,
     mentions: head.mentions,
     attached: head.attached,
     end: head.end,

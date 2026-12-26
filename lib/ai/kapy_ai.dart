@@ -201,6 +201,117 @@ class CloudUsage {
   final DateTime resetsAt;
 }
 
+/// What a question asked of Kapy AI Cloud may do about the web, from the
+/// Settings switch and whether this device agreed to the notice: [off]
+/// never searches, [ask] stops at the notice the first time the model would
+/// search, and [on] searches when the model decides to.
+enum KapyWebSearch { off, ask, on }
+
+/// What became of the web for an answer: it [searched], or wanted to and
+/// didn't because searching is switched [off] or too few [credits] were left.
+enum KapyWebStatus { searched, off, credits }
+
+/// A page a search found: its address, and its title as the search gave it.
+typedef KapySource = ({String url, String title});
+
+/// The web as an answer's line under it says it: "Searched the web for
+/// “…”" with the [sources] it found, "Nothing found" when it found none, or
+/// why it didn't search. Kept in the answer's record, which builds that do
+/// not know it read as a plain answer.
+@immutable
+class KapyWeb {
+  const KapyWeb({
+    required this.status,
+    this.words = const [],
+    this.sources = const [],
+  });
+
+  final KapyWebStatus status;
+
+  /// The search words, each searched on its own: at most two.
+  final List<String> words;
+
+  /// The pages a search found.
+  final List<KapySource> sources;
+
+  /// Search words the server may send in one question, and characters each.
+  static const int wordsMax = 2;
+  static const int wordsChars = 100;
+
+  /// Pages an answer keeps, characters of each address, and of each title
+  /// kept, which is cut there.
+  static const int sourcesMax = 10;
+  static const int sourceChars = 2000;
+  static const int titleChars = 300;
+
+  KapyWeb withSources(List<KapySource> sources) =>
+      KapyWeb(status: status, words: words, sources: sources);
+
+  Map<String, Object?> toJson() => {
+    'status': status.name,
+    if (words.isNotEmpty) 'words': words,
+    if (sources.isNotEmpty)
+      'sources': [
+        for (final source in sources)
+          {'url': source.url, 'title': source.title},
+      ],
+  };
+
+  /// A page as a reply gives it, when it has a web address the panel can
+  /// open; its title cut to [titleChars].
+  static KapySource? sourceOf(Object? raw) {
+    if (raw case {'url': final String url}
+        when url.length <= sourceChars &&
+            (Uri.tryParse(url)?.isScheme('https') ?? false)) {
+      final title = raw['title'] is String
+          ? (raw['title'] as String).trim()
+          : '';
+      return (
+        url: url,
+        title: title.length <= titleChars
+            ? title
+            : title.substring(0, titleChars),
+      );
+    }
+    return null;
+  }
+
+  static KapyWeb? fromJson(Object? raw) {
+    if (raw is! Map) return null;
+    final status = KapyWebStatus.values.asNameMap()[raw['status']];
+    if (status == null) return null;
+    List<String> strings(String key, int max, int chars) => [
+      for (final item in (raw[key] as List?) ?? const [])
+        if (item is String && item.trim().isNotEmpty && item.length <= chars)
+          item,
+    ].take(max).toList();
+    final words = strings('words', wordsMax, wordsChars);
+    if (status == KapyWebStatus.searched && words.isEmpty) return null;
+    return KapyWeb(
+      status: status,
+      words: words,
+      sources: status == KapyWebStatus.searched
+          ? [
+              for (final source in (raw['sources'] as List?) ?? const [])
+                ?sourceOf(source),
+            ].take(sourcesMax).toList()
+          : const [],
+    );
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is KapyWeb && jsonEncode(other.toJson()) == jsonEncode(toJson());
+
+  @override
+  int get hashCode => jsonEncode(toJson()).hashCode;
+}
+
+/// One search while an answer is on its way: its words, and whether it is
+/// [done] ("Searched the web for …") or still running ("Searching the web
+/// for …").
+typedef KapySearchLine = ({String words, bool done});
+
 /// Codex and Claude Code are desktop only; phones offer only OpenRouter.
 enum KapyAccountKind { codex, claudeCode, openRouter }
 
@@ -649,6 +760,7 @@ class KapyMessage {
     this.leftOut = const [],
     this.credits,
     this.act,
+    this.web,
     this.mentions = const [],
     this.attached = const [],
     this.end,
@@ -684,6 +796,15 @@ class KapyMessage {
   /// For an answer to a question that asked for a change: what it changed.
   final KapyAct? act;
 
+  /// For a Kapy AI Cloud answer: what it searched the web for and found, or
+  /// why it didn't search when it wanted to.
+  final KapyWeb? web;
+
+  /// The pages [web] found: for a change, the ones its card lists.
+  List<String> get pages => web?.sources.isNotEmpty ?? false
+      ? [for (final source in web!.sources) source.url]
+      : act?.sources ?? const [];
+
   /// For a question: what was picked for it to read, with @ or Add.
   final List<KapyMention> mentions;
 
@@ -711,6 +832,7 @@ class KapyMessage {
     leftOut: leftOut,
     credits: credits,
     act: act,
+    web: web,
     mentions: mentions,
     attached: attached,
     end: end,
@@ -796,12 +918,13 @@ class KapyAccountConsent extends KapyPending {
   final KapyAccountKind account;
 }
 
-/// Looking things up, the first time: what a search sends, and for Kapy AI
-/// Cloud what it costs. Look it up · Change without looking up. [own] for
-/// the person's own key.
-class KapyResearchConsent extends KapyPending {
-  const KapyResearchConsent({this.own = false});
-  final bool own;
+/// Before the first search on this device: the [words] Kapy AI Cloud would
+/// search for, and what searching costs. Search · Answer without searching,
+/// or for a question that asks for a [change], Change without searching.
+class KapyWebSearchAsk extends KapyPending {
+  const KapyWebSearchAsk(this.words, {this.change = false});
+  final List<String> words;
+  final bool change;
 }
 
 /// Gemma picked before it is downloaded: Download 2.6 GB · Not now.
@@ -1137,8 +1260,17 @@ abstract class KapyAi extends ChangeNotifier {
   Map<String, String> mediaLines(KapyMessage answer) => const {};
 
   /// What an answer on its way is doing, when it is more than reading the
-  /// notes: "Looking things up…", "Writing it into the note…".
+  /// notes: "Writing it into the note…".
   String? get working => null;
+
+  /// While an answer is on its way, each search Kapy AI Cloud runs for it,
+  /// in order. Empty otherwise.
+  List<KapySearchLine> get searching => const [];
+
+  /// Settings › Kapy AI › Search the web, on this device. On by default;
+  /// Kapy AI Cloud still asks once before the first search.
+  bool get webSearch => false;
+  set webSearch(bool value) {}
 
   /// Whether [answer]'s change can be taken back: it was made this session.
   bool canUndo(KapyMessage answer) => false;
@@ -1150,9 +1282,9 @@ abstract class KapyAi extends ChangeNotifier {
   /// the note shows it washed when it opens.
   void markTask(KapyMessage answer) {}
 
-  /// Answers the question held for looking things up without looking
-  /// anything up.
-  Future<void> withoutLookingUp() async {}
+  /// Answers the question held at the notice before the first search
+  /// without searching, this once: the next question asks again.
+  Future<void> answerWithoutSearching() async {}
 
   /// Whether [answer]'s held suggestion can still be applied: it was made
   /// this session.

@@ -44,6 +44,13 @@ class KapyCloudClient implements StreamingAnswerEngine {
   /// the words alone.
   bool sawPictures = false;
 
+  /// What the last answer did about the web: the search it ran, or why the
+  /// one it wanted didn't run. Null when it wanted none, or wasn't asked.
+  KapyWeb? web;
+
+  /// Told the words of each search as a streamed answer starts it.
+  void Function(List<String> words)? onSearch;
+
   Future<CloudUsage> fetchUsage() async {
     final body = await _send(http.Request('GET', _baseUrl.resolve('ai/usage')));
     return usage = _usageFrom(body) ?? (throw const AnswerFailed(_broken));
@@ -52,6 +59,7 @@ class KapyCloudClient implements StreamingAnswerEngine {
   @override
   Future<String> answer(KapyModel model, AnswerRequest request) async {
     final (body, pictures) = await _asked(request, null);
+    _stopAtNotice(body, change: request.act != null);
     _took(body, pictures);
     if (request.act != null) {
       if (body['reply'] is! String) throw const AnswerFailed(_broken);
@@ -74,6 +82,7 @@ class KapyCloudClient implements StreamingAnswerEngine {
         final type = response.headers['content-type'] ?? '';
         if (!type.startsWith('text/event-stream')) {
           final body = _decode(await _read(response));
+          _stopAtNotice(body);
           _took(body, pictures);
           add(_answerIn(body));
           return;
@@ -90,6 +99,13 @@ class KapyCloudClient implements StreamingAnswerEngine {
                 written += text.length;
                 if (written > maxAnswerChars) throw const AnswerFailed(_broken);
                 add(text);
+              case 'search':
+                if (_wordsIn(_decode(event.data)['words']) case final words?) {
+                  onSearch?.call(words);
+                }
+              case 'ask':
+                _stopAtNotice(_decode(event.data));
+                throw const AnswerFailed(_broken);
               case 'done':
                 _took(_decode(event.data), pictures);
                 return;
@@ -130,6 +146,7 @@ class KapyCloudClient implements StreamingAnswerEngine {
   }) async {
     credits = null;
     sawPictures = false;
+    web = null;
     var pictures = request.images.isNotEmpty;
     try {
       return (
@@ -158,6 +175,66 @@ class KapyCloudClient implements StreamingAnswerEngine {
     final took = body['credits'];
     credits = took is int && took > 0 ? took : null;
     sawPictures = pictures && credits != null;
+    web = _webIn(body);
+  }
+
+  /// Throws [AnswerSearchAsk] when [body] stops at the notice before the
+  /// first search, with the words the model would search for.
+  static void _stopAtNotice(Map<String, Object?> body, {bool change = false}) {
+    if (body['ask'] case final Map ask) {
+      if (_wordsIn(ask['words']) case final words?) {
+        throw AnswerSearchAsk(words, change: change);
+      }
+    }
+  }
+
+  /// A reply's search words, each within [KapyWeb.wordsChars], or null when
+  /// it holds none.
+  static List<String>? _wordsIn(Object? raw) {
+    if (raw is! List) return null;
+    final words = [
+      for (final item in raw)
+        if (item is String && item.trim().isNotEmpty)
+          item.length <= KapyWeb.wordsChars
+              ? item.trim()
+              : item.substring(0, KapyWeb.wordsChars).trim(),
+    ].take(KapyWeb.wordsMax).toList();
+    return words.isEmpty ? null : words;
+  }
+
+  /// What [body], an answer's last word, says of the web. Only pages with a
+  /// web address of their own are kept, to be opened from the answer.
+  static KapyWeb? _webIn(Map<String, Object?> body) {
+    if (body['searched'] case final Map searched) {
+      final words = _wordsIn(searched['words']);
+      if (words == null) return null;
+      final pages = [
+        for (final source in (searched['sources'] as List?) ?? const [])
+          ?KapyWeb.sourceOf(source),
+      ];
+      final seen = <String>{};
+      return KapyWeb(
+        status: KapyWebStatus.searched,
+        words: words,
+        sources: [
+          for (final page in pages)
+            if (seen.add(page.url)) page,
+        ].take(KapyWeb.sourcesMax).toList(),
+      );
+    }
+    if (body['notSearched'] case final Map notSearched) {
+      final status = switch (notSearched['because']) {
+        'off' => KapyWebStatus.off,
+        'credits' => KapyWebStatus.credits,
+        _ => null,
+      };
+      if (status == null) return null;
+      return KapyWeb(
+        status: status,
+        words: _wordsIn(notSearched['words']) ?? const [],
+      );
+    }
+    return null;
   }
 
   static String _answerIn(Map<String, Object?> body) {
@@ -183,7 +260,6 @@ class KapyCloudClient implements StreamingAnswerEngine {
           if (request.act case final act?) ...{
             'target': act.target,
             'markdownNote': act.markdownNote,
-            'research': act.research,
             if (act.actions.isNotEmpty)
               'actions': [
                 for (final action in act.actions)
@@ -207,7 +283,20 @@ class KapyCloudClient implements StreamingAnswerEngine {
           ],
           'history': [
             for (final message in request.history)
-              {'role': message.role.name, 'text': message.text},
+              {
+                'role': message.role.name,
+                'text': message.text,
+                if (message.web case final web?
+                    when web.status == KapyWebStatus.searched &&
+                        message.role == KapyRole.assistant)
+                  'searched': {
+                    'words': web.words,
+                    'sources': [
+                      for (final source in web.sources)
+                        {'url': source.url, 'title': source.title},
+                    ],
+                  },
+              },
           ],
           if (pictures && request.images.isNotEmpty)
             'images': [
@@ -219,6 +308,10 @@ class KapyCloudClient implements StreamingAnswerEngine {
                 },
             ],
           if (request.leftOut.isNotEmpty) 'leftOut': request.leftOut,
+          'webSearch': ?request.webSearch?.name,
+          if (request.webSearch == KapyWebSearch.on &&
+              request.searchFor.isNotEmpty)
+            'searchFor': request.searchFor.take(KapyWeb.wordsMax).toList(),
         });
 
   Future<Map<String, Object?>> _send(http.Request request) async =>
@@ -267,11 +360,6 @@ class KapyCloudClient implements StreamingAnswerEngine {
           'Update Kapy Notes to use Kapy AI Cloud.',
           retry: false,
         );
-      case 429 when body['error'] == 'research needs credits':
-        usage = _usageFrom(body['usage']) ?? usage;
-        throw const AnswerResearchUnavailable();
-      case 503 when body['error'] == 'research off':
-        throw const AnswerResearchUnavailable();
       case 429:
         final usage = _usageFrom(body['usage']);
         if (usage == null) {

@@ -45,9 +45,13 @@ class KapyAiStore {
   bool get recordingCloudConsent => _settings['recordingCloudConsent'] == true;
   set recordingCloudConsent(bool value) => _set('recordingCloudConsent', value);
 
-  /// Looking things up, agreed to once per device.
-  bool get researchConsent => _settings['researchConsent'] == true;
-  set researchConsent(bool value) => _set('researchConsent', value);
+  /// Settings › Kapy AI › Search the web, on unless turned off here.
+  bool get webSearch => _settings['webSearch'] != false;
+  set webSearch(bool value) => _set('webSearch', value);
+
+  /// The notice before the first search, agreed to on this device.
+  bool get webSearchAgreed => _settings['webSearchAgreed'] == true;
+  set webSearchAgreed(bool value) => _set('webSearchAgreed', value);
 
   /// "Goes to OpenAI", once per account. The person's own key is asked once
   /// more since its notice says pictures and files go too.
@@ -179,6 +183,7 @@ Map<String, Object?> _messageToJson(KapyMessage message) => {
   if (message.readTo case final readTo?) 'readTo': readTo.inMilliseconds,
   if (message.leftOut.isNotEmpty) 'leftOut': message.leftOut,
   'credits': ?message.credits,
+  'web': ?message.web?.toJson(),
   if (message.mentions.isNotEmpty)
     'mentions': [for (final mention in message.mentions) mention.toJson()],
   if (message.attached.isNotEmpty)
@@ -216,6 +221,7 @@ KapyMessage? _messageFromJson(Object? raw) {
         : null,
     leftOut: leftOutOf(raw['leftOut']),
     credits: raw['credits'] is int ? raw['credits'] as int : null,
+    web: KapyWeb.fromJson(raw['web']),
     mentions: KapyMention.listOf(raw['mentions']),
     attached: KapyAttachment.listOf(raw['attached']),
     end: KapyEnd.values.asNameMap()[raw['end']],

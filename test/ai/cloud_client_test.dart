@@ -259,7 +259,7 @@ void main() {
       notes: request.notes,
       history: const [],
       today: request.today,
-      act: (target: 0, markdownNote: true, research: true, actions: const []),
+      act: (target: 0, markdownNote: true, actions: const []),
     );
 
     test(
@@ -287,7 +287,8 @@ void main() {
         final sent = jsonDecode(log.single.body) as Map;
         expect(sent['target'], 0);
         expect(sent['markdownNote'], isTrue);
-        expect(sent['research'], isTrue);
+        expect(sent.containsKey('research'), isFalse);
+        expect(sent.containsKey('webSearch'), isFalse);
         expect(sent['question'], 'Add a packing list');
         expect(jsonDecode(text), {
           'reply': 'Added.',
@@ -300,34 +301,6 @@ void main() {
       },
     );
 
-    test('too few credits to look things up is its own failure, with the '
-        'usage', () async {
-      final cloud = client(
-        (_) => http.Response(
-          jsonEncode({'error': 'research needs credits', 'usage': usage}),
-          429,
-        ),
-      );
-      await expectLater(
-        cloud.answer(KapyModel.cloud, acting),
-        throwsA(isA<AnswerResearchUnavailable>()),
-      );
-      expect(cloud.usage, isNotNull);
-    });
-
-    test(
-      'looking things up turned off on the server is the same failure',
-      () async {
-        final cloud = client(
-          (_) => http.Response(jsonEncode({'error': 'research off'}), 503),
-        );
-        await expectLater(
-          cloud.answer(KapyModel.cloud, acting),
-          throwsA(isA<AnswerResearchUnavailable>()),
-        );
-      },
-    );
-
     test('without a reply is a broken answer', () async {
       final cloud = client(
         (_) =>
@@ -337,6 +310,251 @@ void main() {
         cloud.answer(KapyModel.cloud, acting),
         throwsA(isA<AnswerFailed>()),
       );
+    });
+  });
+
+  group('searching the web', () {
+    const pena = 'Pena Palace opening hours Monday';
+
+    AnswerRequest asking(
+      KapyWebSearch? web, {
+      List<String> searchFor = const [],
+      ActRequest? act,
+    }) => AnswerRequest(
+      question: request.question,
+      notes: request.notes,
+      history: request.history,
+      today: request.today,
+      act: act,
+      webSearch: web,
+      searchFor: searchFor,
+    );
+
+    test('each mode is sent as it is, the agreed words only with on, and '
+        'nothing at all for a request that says none', () async {
+      final log = <http.Request>[];
+      final cloud = client(
+        (_) =>
+            http.Response(jsonEncode({'answer': 'Yes', 'usage': usage}), 200),
+        log: log,
+      );
+      Future<Map<String, Object?>> sent(AnswerRequest asked) async {
+        await cloud.answer(KapyModel.cloud, asked);
+        return jsonDecode(log.last.body) as Map<String, Object?>;
+      }
+
+      final none = await sent(asking(null, searchFor: [pena]));
+      expect(none.containsKey('webSearch'), isFalse);
+      expect(none.containsKey('searchFor'), isFalse);
+      expect((await sent(asking(KapyWebSearch.off)))['webSearch'], 'off');
+      final ask = await sent(asking(KapyWebSearch.ask, searchFor: [pena]));
+      expect(ask['webSearch'], 'ask');
+      expect(ask.containsKey('searchFor'), isFalse);
+      final on = await sent(asking(KapyWebSearch.on, searchFor: [pena]));
+      expect(on['webSearch'], 'on');
+      expect(on['searchFor'], [pena]);
+      expect(
+        (await sent(asking(KapyWebSearch.on))).containsKey('searchFor'),
+        isFalse,
+      );
+    });
+
+    test('the notice stops an answer and a change alike, with the words, '
+        'and nothing is taken', () async {
+      final cloud = client(
+        (_) => http.Response(
+          jsonEncode({
+            'ask': {
+              'words': [pena, 'x' * 140],
+            },
+          }),
+          200,
+        ),
+      );
+      await expectLater(
+        cloud.answer(KapyModel.cloud, asking(KapyWebSearch.ask)),
+        throwsA(
+          isA<AnswerSearchAsk>()
+              .having((ask) => ask.words, 'words', [pena, 'x' * 100])
+              .having((ask) => ask.change, 'change', isFalse),
+        ),
+      );
+      await expectLater(
+        cloud.answer(
+          KapyModel.cloud,
+          asking(
+            KapyWebSearch.ask,
+            act: (target: 0, markdownNote: true, actions: const []),
+          ),
+        ),
+        throwsA(
+          isA<AnswerSearchAsk>().having((ask) => ask.change, 'change', isTrue),
+        ),
+      );
+      expect(cloud.credits, isNull);
+      expect(cloud.web, isNull);
+    });
+
+    test('what it searched for and found, only pages it can open, once '
+        'each', () async {
+      final cloud = client(
+        (_) => http.Response.bytes(
+          utf8.encode(
+            jsonEncode({
+              'answer': 'Yes.',
+              'credits': 3,
+              'usage': usage,
+              'searched': {
+                'words': [pena],
+                'sources': [
+                  {
+                    'url': 'https://www.parquesdesintra.pt/en/',
+                    'title': 'Parques',
+                  },
+                  {
+                    'url': 'https://www.parquesdesintra.pt/en/',
+                    'title': 'Again',
+                  },
+                  {'url': 'http://plain.example/', 'title': 'Plain'},
+                  {'url': 'javascript:alert(1)', 'title': 'No'},
+                  {'title': 'No address'},
+                  {'url': 'https://timeout.com/', 'title': 'T' * 400},
+                ],
+              },
+            }),
+          ),
+          200,
+        ),
+      );
+      await cloud.answer(KapyModel.cloud, asking(KapyWebSearch.on));
+      expect(cloud.credits, 3);
+      expect(cloud.web!.status, KapyWebStatus.searched);
+      expect(cloud.web!.words, [pena]);
+      expect(cloud.web!.sources, [
+        (url: 'https://www.parquesdesintra.pt/en/', title: 'Parques'),
+        (url: 'https://timeout.com/', title: 'T' * KapyWeb.titleChars),
+      ]);
+    });
+
+    test('why it did not search: off and credits are said, unavailable is '
+        'not', () async {
+      var because = 'off';
+      final cloud = client(
+        (_) => http.Response(
+          jsonEncode({
+            'answer': 'Yes.',
+            'usage': usage,
+            'notSearched': {
+              'words': [pena],
+              'because': because,
+            },
+          }),
+          200,
+        ),
+      );
+      await cloud.answer(KapyModel.cloud, asking(KapyWebSearch.off));
+      expect(
+        cloud.web,
+        const KapyWeb(status: KapyWebStatus.off, words: [pena]),
+      );
+      because = 'credits';
+      await cloud.answer(KapyModel.cloud, asking(KapyWebSearch.on));
+      expect(cloud.web!.status, KapyWebStatus.credits);
+      because = 'unavailable';
+      await cloud.answer(KapyModel.cloud, asking(KapyWebSearch.on));
+      expect(cloud.web, isNull);
+    });
+
+    test('a change reads its search beside its pages', () async {
+      final cloud = client(
+        (_) => http.Response(
+          jsonEncode({
+            'reply': 'Added.',
+            'changes': <Object>[],
+            'sources': ['https://www.vfsglobal.com/'],
+            'credits': 5,
+            'usage': usage,
+            'searched': {
+              'words': ['Schengen visa'],
+              'sources': [
+                {'url': 'https://www.vfsglobal.com/', 'title': 'VFS'},
+              ],
+            },
+          }),
+          200,
+        ),
+      );
+      final text = await cloud.answer(
+        KapyModel.cloud,
+        asking(
+          KapyWebSearch.on,
+          act: (target: 0, markdownNote: true, actions: const []),
+        ),
+      );
+      expect((jsonDecode(text) as Map)['sources'], [
+        'https://www.vfsglobal.com/',
+      ]);
+      expect(cloud.web!.sources.single.url, 'https://www.vfsglobal.com/');
+    });
+
+    test('an answer before that searched goes with what it searched', () async {
+      final log = <http.Request>[];
+      final cloud = client(
+        (_) =>
+            http.Response(jsonEncode({'answer': 'Yes', 'usage': usage}), 200),
+        log: log,
+      );
+      await cloud.answer(
+        KapyModel.cloud,
+        AnswerRequest(
+          question: 'Is that one open on Tuesdays?',
+          notes: const [],
+          today: request.today,
+          webSearch: KapyWebSearch.on,
+          history: [
+            KapyMessage(
+              id: 'q',
+              role: KapyRole.user,
+              text: 'Is Pena Palace open on Mondays?',
+              at: DateTime.utc(2026),
+            ),
+            KapyMessage(
+              id: 'a',
+              role: KapyRole.assistant,
+              text: 'Yes.',
+              at: DateTime.utc(2026),
+              web: const KapyWeb(
+                status: KapyWebStatus.searched,
+                words: [pena],
+                sources: [
+                  (url: 'https://www.parquesdesintra.pt/', title: 'Parques'),
+                ],
+              ),
+            ),
+            KapyMessage(
+              id: 'b',
+              role: KapyRole.assistant,
+              text: 'Maybe.',
+              at: DateTime.utc(2026),
+              web: const KapyWeb(status: KapyWebStatus.off, words: [pena]),
+            ),
+          ],
+        ),
+      );
+      expect((jsonDecode(log.single.body) as Map)['history'], [
+        {'role': 'user', 'text': 'Is Pena Palace open on Mondays?'},
+        {
+          'role': 'assistant',
+          'text': 'Yes.',
+          'searched': {
+            'words': [pena],
+            'sources': [
+              {'url': 'https://www.parquesdesintra.pt/', 'title': 'Parques'},
+            ],
+          },
+        },
+        {'role': 'assistant', 'text': 'Maybe.'},
+      ]);
     });
   });
 }

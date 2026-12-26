@@ -3949,6 +3949,7 @@ void main() {
         KapyModel model = KapyModel.cloud,
         List<String> leftOut = const [],
         int? credits,
+        KapyWeb? web,
       }) => KapyMessage(
         id: 'a',
         role: KapyRole.assistant,
@@ -3958,6 +3959,7 @@ void main() {
         leftOut: leftOut,
         credits: credits,
         act: act,
+        web: web,
       );
 
       Future<void> change(
@@ -3972,24 +3974,30 @@ void main() {
         KapyPending? pending,
         Future<void> Function()? then,
         bool attached = true,
+        List<KapySearchLine> searching = const [],
+        bool webSearch = true,
       }) {
         final ai =
             FakeKapyAi(
-              pro: true,
-              usage: CloudUsage(
-                remaining: 494,
-                limit: 500,
-                resetsAt: DateTime(2026, 12),
-              ),
-            )..set(
-              model: KapyModel.cloud,
-              current: _chat(
-                'c1',
-                'Kyoto in April',
-                messages: [_question(question), ?reply],
-              ),
-              pending: pending,
-            );
+                pro: true,
+                usage: CloudUsage(
+                  remaining: 494,
+                  limit: 500,
+                  resetsAt: DateTime(2026, 12),
+                ),
+              )
+              ..set(
+                model: KapyModel.cloud,
+                current: _chat(
+                  'c1',
+                  'Kyoto in April',
+                  messages: [_question(question), ?reply],
+                ),
+                pending: pending,
+                answering: searching.isNotEmpty,
+              )
+              ..searchLines = searching;
+        if (!webSearch) ai.webSearch = false;
         if (undoable) ai.undoable.add('a');
         if (applicable) ai.applicable.add('a');
         final controller = KapyAiPanelController()
@@ -4141,32 +4149,117 @@ void main() {
             );
           });
 
-          testWidgets('a change asked to look something up, made from what '
-              'the model knows, $where', (tester) async {
+          testWidgets('a change that searched the web, with its words and '
+              'sites, $where', (tester) async {
             await change(
               tester,
-              'change_known_$where',
-              'Research when the cherry blossoms peak and add a section',
+              'change_searched_$where',
+              'Look up the visa rules and add them to this note',
               answer(
-                'Added a Cherry blossoms section after Day 1.',
-                leftOut: const [
-                  'Nothing was looked up online. This comes from what Kapy AI '
-                      'already knows.',
-                ],
+                'Added the visa rules to this note, from 3 sites.',
+                credits: 3,
+                web: const KapyWeb(
+                  status: KapyWebStatus.searched,
+                  words: [
+                    'Portugal Schengen visa Indian citizens',
+                    'Schengen visa documents VFS India',
+                  ],
+                  sources: [
+                    (url: 'https://www.vfsglobal.com/', title: 'VFS Global'),
+                    (url: 'https://vistos.mne.gov.pt/', title: 'Vistos'),
+                    (
+                      url: 'https://www.schengenvisainfo.com/',
+                      title: 'Schengen Visa Info',
+                    ),
+                  ],
+                ),
                 act: const KapyAct(
                   status: KapyActStatus.applied,
-                  added: 3,
+                  added: 6,
                   noteId: 'n1',
-                  lines: [
-                    (added: true, text: 'Cherry blossoms'),
-                    (added: true, text: 'Usually late March to early April.'),
-                    (added: true, text: 'Philosopher’s Path early in the day.'),
+                  sources: [
+                    'https://www.vfsglobal.com/',
+                    'https://vistos.mne.gov.pt/',
+                    'https://www.schengenvisainfo.com/',
                   ],
                 ),
               ),
               brightness: brightness,
               phone: phone,
               undoable: true,
+            );
+          });
+
+          testWidgets('before the first search, $where', (tester) async {
+            await change(
+              tester,
+              'web_notice_$where',
+              'Is Pena Palace open on Mondays?',
+              null,
+              brightness: brightness,
+              phone: phone,
+              pending: const KapyWebSearchAsk([
+                'Pena Palace opening hours Monday',
+              ]),
+            );
+          });
+
+          testWidgets('searching, $where', (tester) async {
+            await change(
+              tester,
+              'web_searching_$where',
+              'Look up the visa rules and add them to this note',
+              null,
+              brightness: brightness,
+              phone: phone,
+              searching: const [
+                (words: 'Portugal Schengen visa Indian citizens', done: true),
+                (words: 'Schengen visa documents VFS India', done: false),
+              ],
+            );
+          });
+
+          testWidgets('an answer with its sources, $where', (tester) async {
+            await change(
+              tester,
+              'web_sources_$where',
+              'Is Pena Palace open on Mondays?',
+              answer(
+                'Yes. Pena Palace is open every day, Mondays included, from '
+                '9:30 to 18:30, with the last entry at 17:45.',
+                credits: 3,
+                web: const KapyWeb(
+                  status: KapyWebStatus.searched,
+                  words: ['Pena Palace opening hours Monday'],
+                  sources: [
+                    (url: 'https://www.parquesdesintra.pt/en/', title: 'P'),
+                    (url: 'https://www.visitportugal.com/', title: 'V'),
+                    (url: 'https://www.timeout.com/lisbon', title: 'T'),
+                  ],
+                ),
+              ),
+              brightness: brightness,
+              phone: phone,
+            );
+          });
+
+          testWidgets('searching switched off, $where', (tester) async {
+            await change(
+              tester,
+              'web_off_$where',
+              'Is Pena Palace open on Mondays?',
+              answer(
+                'I can’t check this live. As far as I know, Pena Palace opens '
+                'every day, Mondays included, but its hours change with the '
+                'seasons, so check before you go.',
+                web: const KapyWeb(
+                  status: KapyWebStatus.off,
+                  words: ['Pena Palace opening hours Monday'],
+                ),
+              ),
+              brightness: brightness,
+              phone: phone,
+              webSearch: false,
             );
           });
 

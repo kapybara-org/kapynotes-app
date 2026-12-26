@@ -32,6 +32,7 @@ import 'kapy_ai_markdown.dart';
 import 'kapy_ai_memory.dart';
 import 'kapy_ai_mentions.dart';
 import 'kapy_ai_parts.dart';
+import 'kapy_ai_web.dart';
 
 /// Kapy AI's conversation: what a new chat says, the questions and answers,
 /// and the notice that holds up a question until it is dealt with.
@@ -588,6 +589,9 @@ class _KapyAiConversationState extends State<KapyAiConversation> {
             last?.end == KapyEnd.cut ||
             kapyAi.draft == null) &&
         (written?.isEmpty ?? true);
+    final searching = kapyAi.answering && kapyAi.current?.id == chat.id
+        ? kapyAi.searching
+        : const <KapySearchLine>[];
     final scope = chat.scope;
     final total = scope == null ? null : kapyAi.readPeriod(scope)?.notes;
     final messages = chat.messages;
@@ -697,6 +701,10 @@ class _KapyAiConversationState extends State<KapyAiConversation> {
         SelectionContainer.disabled(
           child: _FollowUps(followUps, onAsk: widget.onFollowUp!),
         ),
+      if (searching.isNotEmpty && pending == null)
+        SelectionContainer.disabled(
+          child: KapySearchingLines(searching, compact: compact),
+        ),
       if (written != null && written.isNotEmpty && pending == null)
         _Writing(
           written,
@@ -710,6 +718,7 @@ class _KapyAiConversationState extends State<KapyAiConversation> {
             child: KapyAiNotice(
               kapyAi: kapyAi,
               pending: pending,
+              compact: compact,
               onPickAnother: widget.onPickAnother,
               onManageAccounts: widget.onManageAccounts,
               onSignIn: widget.onSignIn,
@@ -717,7 +726,7 @@ class _KapyAiConversationState extends State<KapyAiConversation> {
             ),
           ),
         ),
-      if (waiting)
+      if (waiting && searching.isEmpty)
         SelectionContainer.disabled(child: _Thinking(kapyAi.working)),
     ];
     // Every word of the chat selects, and copies, as on a page: questions
@@ -1217,6 +1226,12 @@ class _Answer extends StatelessWidget {
             links: links ?? const [],
             onLink: KapyLinkScope.maybeOf(context)?.open,
           ),
+        if (message.act == null && KapyWebFooter.shows(kapyAi, message)) ...[
+          SizedBox(height: said ? 12 : 0),
+          SelectionContainer.disabled(
+            child: KapyWebFooter(kapyAi: kapyAi, message: message),
+          ),
+        ],
         if (message.act != null) ...[
           const SizedBox(height: 10),
           SelectionContainer.disabled(
@@ -1882,10 +1897,15 @@ class KapyAiNotice extends StatelessWidget {
     this.onSignIn,
     this.onUpgrade,
     this.upFront = false,
+    this.compact = false,
   });
 
   final KapyAi kapyAi;
   final KapyPending pending;
+
+  /// In a phone's sheet, where the notice before the first search reads a
+  /// size larger.
+  final bool compact;
 
   /// Said in a new chat before anything is asked, so another way to answer
   /// is chosen for the questions to come rather than for one held up.
@@ -1903,6 +1923,9 @@ class KapyAiNotice extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (pending case final KapyWebSearchAsk ask) {
+      return KapyWebSearchNotice(kapyAi: kapyAi, ask: ask, compact: compact);
+    }
     final palette = context.palette;
     final ai = kapyAi;
     final device = ai.device.model;
@@ -2018,35 +2041,7 @@ class KapyAiNotice extends StatelessWidget {
         ],
         [goAhead, pickAnother],
       ),
-      KapyResearchConsent(:final own) => (
-        KapyIcons.linkRounded,
-        'Before looking things up',
-        [
-          own
-              ? 'Looking things up sends a few search words, written from '
-                    'your question and this note’s title, through your key '
-                    'to a web search service, which may keep them under '
-                    'its own privacy policy. Nothing else from your notes '
-                    'goes there. It costs a little on that account.'
-              : 'Looking things up sends a few search words, written from '
-                    'your question and this note’s title, to a web search '
-                    'service, which may keep them under its own '
-                    'privacy policy. Nothing else from your notes goes there. '
-                    'The pages it finds are read and then dropped. Each '
-                    'search takes 2 credits.',
-        ],
-        [
-          KapyAiButton(
-            'Look it up',
-            filled: true,
-            onPressed: () => unawaited(ai.proceed()),
-          ),
-          KapyAiButton(
-            'Change without looking up',
-            onPressed: () => unawaited(ai.withoutLookingUp()),
-          ),
-        ],
-      ),
+      KapyWebSearchAsk() => throw StateError('KapyWebSearchNotice draws it'),
       KapyDownloadAsk(:final totalBytes) => (
         KapyIcons.downloadRounded,
         'Download $deviceName first',

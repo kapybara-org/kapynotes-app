@@ -12,8 +12,7 @@ import 'package:kapy_notes/ai/media_native.dart';
 import 'package:kapy_notes/ai/note_media.dart';
 import 'package:kapy_notes/ai/kapy_ai.dart';
 import 'package:kapy_notes/ai/kapy_ai_controller.dart';
-import 'package:kapy_notes/ai/note_actions.dart'
-    show asksForChange, kapyAiResearch;
+import 'package:kapy_notes/ai/note_actions.dart' show asksForChange;
 import 'package:kapy_notes/ai/task_note.dart';
 import 'package:kapy_notes/calc/engine.dart';
 import 'package:kapy_notes/data/blob_store.dart';
@@ -34,7 +33,7 @@ void main() {
   late List<http.Request> sent;
   late Map<String, Object?> act;
   late String answered;
-  late String? noResearch;
+  late FutureOr<http.Response> Function(http.Request request)? reply;
 
   setUp(() async {
     store = MemoryStore();
@@ -43,7 +42,7 @@ void main() {
     sent = [];
     act = {'reply': 'Done.'};
     answered = 'cloud answer';
-    noResearch = null;
+    reply = null;
     ChangeWash.latest.value = null;
   });
 
@@ -61,6 +60,7 @@ void main() {
     bool markdown = false,
     KapyAttachmentStore? attachments,
     NoteMediaReader? media,
+    http.Client? client,
   }) async {
     final ai = KapyAiController(
       store: store,
@@ -68,32 +68,30 @@ void main() {
       device: device,
       billing: await billingOn(pro: true),
       token: () => 'session-token',
-      client: MockClient((request) async {
-        sent.add(request);
-        final usage = {
-          'used': 3,
-          'limit': 500,
-          'remaining': 497,
-          'resetsAt': testNow.add(const Duration(days: 9)).toIso8601String(),
-        };
-        if (request.url.path.endsWith('/ai/act')) {
-          if (noResearch != null &&
-              (jsonDecode(request.body) as Map)['research'] == true) {
+      client:
+          client ??
+          MockClient((request) async {
+            sent.add(request);
+            final usage = {
+              'used': 3,
+              'limit': 500,
+              'remaining': 497,
+              'resetsAt': testNow
+                  .add(const Duration(days: 9))
+                  .toIso8601String(),
+            };
+            if (reply case final reply?) return await reply(request);
+            if (request.url.path.endsWith('/ai/act')) {
+              return http.Response(
+                jsonEncode({...act, 'usage': usage, 'credits': 2}),
+                200,
+              );
+            }
             return http.Response(
-              jsonEncode({'error': noResearch, 'usage': usage}),
-              noResearch == 'research off' ? 503 : 429,
+              jsonEncode({'answer': answered, 'usage': usage}),
+              200,
             );
-          }
-          return http.Response(
-            jsonEncode({...act, 'usage': usage, 'credits': 2}),
-            200,
-          );
-        }
-        return http.Response(
-          jsonEncode({'answer': answered, 'usage': usage}),
-          200,
-        );
-      }),
+          }),
       secrets: InMemorySecureStore(),
       apiBaseUrl: Uri.parse('https://api.test/'),
       now: () => testNow,
@@ -280,7 +278,7 @@ void main() {
 
     final body = sentBody('/ai/act');
     expect(body['target'], 0);
-    expect(body['research'], isFalse);
+    expect(body['webSearch'], 'ask');
     expect(body['markdownNote'], isFalse);
     final changed = notes.byId('kyoto')!.body;
     expect(changed, contains('Buy a Suica card'));
@@ -302,6 +300,7 @@ void main() {
     final wash = ChangeWash.latest.value!;
     expect(wash.noteId, 'kyoto');
     expect(wash.body, changed);
+    expect(wash.hold, isFalse, reason: 'a change that searched nothing fades');
     expect(
       wash.ranges.map((range) => range.textInside(changed)).join(),
       contains('Buy a Suica card'),
@@ -314,113 +313,386 @@ void main() {
     expect(ai.canUndo(answerOf(ai)), isFalse);
   });
 
-  test(
-    'while looking things up is held, a question that asks to gets its '
-    'change from what the model knows, says so, and shows no offer or sources',
-    () async {
-      act['changes'] = [
-        {'op': 'append', 'text': 'Cherry blossoms\nUsually early April.'},
-      ];
-      final ai = await build();
-      await ask(
-        ai,
-        'Research when the cherry blossoms peak and add a section',
-        noteId: 'kyoto',
+  group('searching the web', () {
+    const pena = 'Pena Palace opening hours Monday';
+    final usage = {
+      'used': 3,
+      'limit': 500,
+      'remaining': 497,
+      'resetsAt': testNow.add(const Duration(days: 9)).toIso8601String(),
+    };
+    late List<Map<String, Object?>> asked;
+
+    setUp(() => asked = []);
+
+    http.Response json(Map<String, Object?> body) => http.Response.bytes(
+      utf8.encode(jsonEncode(body)),
+      200,
+      headers: {'content-type': 'application/json; charset=utf-8'},
+    );
+
+    /// Kapy AI Cloud writing its answer as [events], and its usage whole.
+    MockClient writing(
+      StreamController<List<int>> events, {
+      List<Map<String, Object?>>? log,
+    }) => MockClient.streaming((request, body) async {
+      if (!request.url.path.endsWith('/ai/answer')) {
+        return http.StreamedResponse(
+          Stream.value(utf8.encode(jsonEncode(usage))),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      final sent = await body.bytesToString();
+      log?.add(jsonDecode(sent) as Map<String, Object?>);
+      return http.StreamedResponse(
+        events.stream,
+        200,
+        headers: {'content-type': 'text/event-stream; charset=utf-8'},
       );
-      expect(ai.pending, isNull);
-      expect(sentBody('/ai/act')['research'], isFalse);
-      final answer = answerOf(ai);
-      expect(answer.act!.status, KapyActStatus.applied);
-      expect(answer.act!.sources, isEmpty);
-      expect(answer.leftOut, [
-        'Nothing was looked up online. This comes from what Kapy AI already '
-            'knows.',
-      ]);
-      expect(notes.byId('kyoto')!.body, contains('Usually early April.'));
-    },
-  );
-
-  group('with looking things up on', () {
-    setUp(() => kapyAiResearch = true);
-    tearDown(() => kapyAiResearch = false);
-
-    test('research is asked for only when the question asks for it', () async {
-      act['changes'] = [
-        {'op': 'append', 'text': 'Cherry blossoms\nEarly April.'},
-      ];
-      act['sources'] = ['https://www.japan.travel/en/'];
-      final ai = await build();
-      const asked = 'Research when the cherry blossoms peak and add a section';
-      await ask(ai, asked, noteId: 'kyoto');
-      // Once per device, it says what looking things up sends and costs.
-      expect(ai.pending, isA<KapyResearchConsent>());
-      expect((ai.pending! as KapyResearchConsent).own, isFalse);
-      expect(sent.where((r) => r.url.path.endsWith('/ai/act')), isEmpty);
-      await ai.proceed();
-
-      expect(sentBody('/ai/act')['research'], isTrue);
-      final made = answerOf(ai).act!;
-      expect(made.status, KapyActStatus.applied);
-      expect(made.sources, ['https://www.japan.travel/en/']);
-      expect(ai.working, isNull);
-
-      await ask(ai, asked, noteId: 'kyoto');
-      expect(ai.pending, isNull);
-      expect(sentBody('/ai/act')['research'], isTrue);
     });
 
+    /// The server: the notice for a device that hasn't agreed, and
+    /// otherwise [then] for what was sent.
+    void server(Map<String, Object?> Function(Map<String, Object?> sent) then) {
+      reply = (request) {
+        final sent = jsonDecode(request.body) as Map<String, Object?>;
+        asked.add(sent);
+        if (sent['webSearch'] == 'ask') {
+          return json({
+            'ask': {
+              'words': [pena],
+            },
+          });
+        }
+        return json({...then(sent), 'usage': usage});
+      };
+    }
+
+    Map<String, Object?> settings() =>
+        (store.data['kapyAi.v1'] as Map?)?.cast<String, Object?>() ?? {};
+
     test(
-      'Change without looking up makes the change from the notes alone',
+      'a new device asks first, sending nothing to be searched; Search '
+      'remembers it and asks the same question again with those words',
       () async {
-        act['changes'] = [
-          {'op': 'append', 'text': 'Blossoms: check nearer the time'},
-        ];
-        final ai = await build();
-        await ask(
-          ai,
-          'Look up the blossom dates and add them',
-          noteId: 'kyoto',
+        server(
+          (_) => {
+            'answer': 'Yes, every day.',
+            'credits': 3,
+            'searched': {
+              'words': [pena],
+              'sources': [
+                {
+                  'url': 'https://www.parquesdesintra.pt/en/',
+                  'title': 'Parques',
+                },
+                {'url': 'http://plain.example/', 'title': 'Not safe to open'},
+              ],
+            },
+          },
         );
-        expect(ai.pending, isA<KapyResearchConsent>());
-        await ai.withoutLookingUp();
+        final ai = await build();
+        await ask(ai, 'Is Pena Palace open on Mondays?');
+
+        expect(ai.pending, isA<KapyWebSearchAsk>());
+        final notice = ai.pending! as KapyWebSearchAsk;
+        expect(notice.words, [pena]);
+        expect(notice.change, isFalse);
+        expect(ai.current!.messages.last.role, KapyRole.user);
+        expect(asked.single['webSearch'], 'ask');
+        expect(asked.single.containsKey('searchFor'), isFalse);
+
+        await ai.proceed();
+        expect(settings()['webSearchAgreed'], isTrue);
+        expect(asked.last['webSearch'], 'on');
+        expect(asked.last['searchFor'], [pena]);
+        expect(asked.last['question'], asked.first['question']);
+        final answer = answerOf(ai);
+        expect(answer.text, 'Yes, every day.');
+        expect(answer.credits, 3);
+        expect(
+          answer.web,
+          const KapyWeb(
+            status: KapyWebStatus.searched,
+            words: [pena],
+            sources: [
+              (url: 'https://www.parquesdesintra.pt/en/', title: 'Parques'),
+            ],
+          ),
+        );
         expect(ai.pending, isNull);
-        expect(sentBody('/ai/act')['research'], isFalse);
-        expect(answerOf(ai).act!.status, KapyActStatus.applied);
-        expect(answerOf(ai).leftOut, isEmpty);
+
+        // Agreed once: the next question lets the model decide, unasked.
+        await ask(ai, 'And on Tuesdays?');
+        expect(ai.pending, isNull);
+        expect(asked.last['webSearch'], 'on');
+        expect(asked.last.containsKey('searchFor'), isFalse);
+        // The follow-up carries what the answer before it searched.
+        final turns = (asked.last['history']! as List).cast<Map>();
+        expect(turns.first.containsKey('searched'), isFalse);
+        expect(turns.last['role'], 'assistant');
+        expect(turns.last['searched'], {
+          'words': [pena],
+          'sources': [
+            {'url': 'https://www.parquesdesintra.pt/en/', 'title': 'Parques'},
+          ],
+        });
       },
     );
 
-    for (final refusal in ['research off', 'research needs credits']) {
-      test("when the server won't look things up ($refusal), the same change "
-          'is made without, saying nothing of it', () async {
-        noResearch = refusal;
-        act['changes'] = [
-          {'op': 'append', 'text': 'Blossoms: check nearer the time'},
-        ];
-        final ai = await build();
-        await ask(
-          ai,
-          'Look up the blossom dates and add them',
-          noteId: 'kyoto',
-        );
-        await ai.proceed();
+    test('Answer without searching asks again with searching off, says '
+        'nothing of it being off, and the next question asks again', () async {
+      server(
+        (_) => {
+          'answer': 'As far as I know, it opens every day.',
+          'credits': 1,
+          'notSearched': {
+            'words': [pena],
+            'because': 'off',
+          },
+        },
+      );
+      final ai = await build();
+      await ask(ai, 'Is Pena Palace open on Mondays?');
+      expect(ai.pending, isA<KapyWebSearchAsk>());
 
-        final acts = [
-          for (final request in sent)
-            if (request.url.path.endsWith('/ai/act'))
-              (jsonDecode(request.body) as Map)['research'],
-        ];
-        expect(acts, [true, false]);
-        expect(ai.pending, isNull);
-        expect(answerOf(ai).act!.status, KapyActStatus.applied);
-        expect(answerOf(ai).act!.sources, isEmpty);
-        expect(notes.byId('kyoto')!.body, contains('check nearer the time'));
-        expect(answerOf(ai).leftOut, [
-          'Nothing was looked up online. This comes from what Kapy AI '
-              'already knows.',
+      await ai.answerWithoutSearching();
+      expect(asked.last['webSearch'], 'off');
+      expect(asked.last.containsKey('searchFor'), isFalse);
+      expect(answerOf(ai).text, 'As far as I know, it opens every day.');
+      expect(answerOf(ai).web, isNull);
+      expect(settings()['webSearchAgreed'], isNot(true));
+
+      await ask(ai, 'Is it open on Tuesdays?');
+      expect(asked.last['webSearch'], 'ask');
+      expect(ai.pending, isA<KapyWebSearchAsk>());
+    });
+
+    test('with the switch off it sends off, never asks, and the answer says '
+        'searching is off', () async {
+      server(
+        (_) => {
+          'answer': 'I can’t check this live.',
+          'credits': 1,
+          'notSearched': {
+            'words': [pena],
+            'because': 'off',
+          },
+        },
+      );
+      final ai = await build();
+      expect(ai.webSearch, isTrue, reason: 'on by default');
+      ai.webSearch = false;
+      expect(settings()['webSearch'], isFalse);
+      await ask(ai, 'Is Pena Palace open on Mondays?');
+
+      expect(ai.pending, isNull);
+      expect(asked.single['webSearch'], 'off');
+      expect(
+        answerOf(ai).web,
+        const KapyWeb(status: KapyWebStatus.off, words: [pena]),
+      );
+
+      ai.webSearch = true;
+      expect(settings()['webSearch'], isTrue);
+    });
+
+    test('too few credits says so; unavailable says nothing', () async {
+      store.data['kapyAi.v1'] = {
+        'cloudLatestConsent': true,
+        'webSearchAgreed': true,
+      };
+      var because = 'credits';
+      server(
+        (_) => {
+          'answer': 'Early March in Lisbon is mild.',
+          'credits': 1,
+          'notSearched': {'words': <String>[], 'because': because},
+        },
+      );
+      final ai = await build();
+      await ask(ai, 'What will the weather be on my Lisbon trip?');
+      expect(asked.last['webSearch'], 'on');
+      expect(answerOf(ai).web, const KapyWeb(status: KapyWebStatus.credits));
+
+      because = 'unavailable';
+      await ask(ai, 'And in April?');
+      expect(answerOf(ai).web, isNull);
+    });
+
+    test('a change asks first with Change without searching, shows what it '
+        'searches while it works, lists its sites on the change and keeps '
+        'what it added marked', () async {
+      const visa = 'Portugal Schengen visa Indian citizens';
+      const documents = 'Schengen visa documents VFS India';
+      final held = Completer<void>();
+      reply = (request) async {
+        final sent = jsonDecode(request.body) as Map<String, Object?>;
+        asked.add(sent);
+        if (sent['webSearch'] == 'ask') {
+          return json({
+            'ask': {
+              'words': [visa, documents],
+            },
+          });
+        }
+        await held.future;
+        return json({
+          'reply': 'Added the visa rules to this note, from 1 site.',
+          'changes': [
+            {
+              'op': 'append',
+              'text':
+                  'Visa\nIndian passport holders need a Schengen visa.\n'
+                  'Sources: vfsglobal.com',
+            },
+          ],
+          'sources': ['https://www.vfsglobal.com/'],
+          'credits': 5,
+          'usage': usage,
+          'searched': {
+            'words': [visa, documents],
+            'sources': [
+              {'url': 'https://www.vfsglobal.com/', 'title': 'VFS'},
+            ],
+          },
+        });
+      };
+      final ai = await build();
+      await ask(ai, 'Look up the visa rules and add them', noteId: 'kyoto');
+      expect(sentBody('/ai/act')['webSearch'], 'ask');
+      expect((ai.pending! as KapyWebSearchAsk).change, isTrue);
+
+      final searching = ai.proceed();
+      await pumpEventQueue();
+      expect(ai.searching, [
+        (words: visa, done: false),
+        (words: documents, done: false),
+      ]);
+      expect(sentBody('/ai/act')['searchFor'], [visa, documents]);
+      held.complete();
+      await searching;
+
+      expect(ai.searching, isEmpty);
+      final answer = answerOf(ai);
+      expect(answer.credits, 5);
+      expect(answer.act!.status, KapyActStatus.applied);
+      expect(answer.act!.sources, ['https://www.vfsglobal.com/']);
+      expect(answer.web!.words, [visa, documents]);
+      expect(answer.web!.sources, [
+        (url: 'https://www.vfsglobal.com/', title: 'VFS'),
+      ]);
+      expect(answer.pages, ['https://www.vfsglobal.com/']);
+      final wash = ChangeWash.latest.value!;
+      expect(wash.hold, isTrue);
+      expect(
+        wash.ranges.map((range) => range.textInside(wash.body)).join(),
+        contains('Schengen visa'),
+      );
+      expect(ai.linkSources(ai.current!, answer), contains('vfsglobal.com'));
+    });
+
+    group('as an answer is written', () {
+      String event(String name, Object data) =>
+          'event: $name\ndata: ${jsonEncode(data)}\n\n';
+
+      Future<(KapyAiController, StreamController<List<int>>)>
+      streaming() async {
+        store.data['kapyAi.v1'] = {
+          'cloudLatestConsent': true,
+          'webSearchAgreed': true,
+        };
+        final events = StreamController<List<int>>();
+        final ai = await build(client: writing(events, log: asked));
+        return (ai, events);
+      }
+
+      test('each search shows as it starts, and is done once the next one '
+          'starts or the answer does', () async {
+        final (ai, events) = await streaming();
+        final asking = ai.ask('Is Pena Palace open on Mondays?');
+        await pumpEventQueue();
+        expect(asked.single['webSearch'], 'on');
+
+        events.add(
+          utf8.encode(
+            event('search', {
+              'words': [pena],
+            }),
+          ),
+        );
+        await pumpEventQueue();
+        expect(ai.searching, [(words: pena, done: false)]);
+
+        events.add(
+          utf8.encode(
+            event('search', {
+              'words': ['Pena Palace tickets'],
+            }),
+          ),
+        );
+        await pumpEventQueue();
+        expect(ai.searching, [
+          (words: pena, done: true),
+          (words: 'Pena Palace tickets', done: false),
         ]);
+
+        events.add(utf8.encode(event('delta', {'text': 'Yes.'})));
+        await pumpEventQueue();
+        expect(ai.searching.every((line) => line.done), isTrue);
+
+        events.add(
+          utf8.encode(
+            event('done', {
+              'answer': 'Yes.',
+              'credits': 3,
+              'usage': usage,
+              'searched': {
+                'words': [pena, 'Pena Palace tickets'],
+                'sources': <Object>[],
+              },
+            }),
+          ),
+        );
+        await events.close();
+        await asking;
+        expect(ai.searching, isEmpty);
+        expect(
+          answerOf(ai).web,
+          const KapyWeb(
+            status: KapyWebStatus.searched,
+            words: [pena, 'Pena Palace tickets'],
+          ),
+          reason: 'nothing found',
+        );
       });
-    }
+
+      test('the notice ends the stream, and what came before it is no '
+          'answer', () async {
+        store.data['kapyAi.v1'] = {'cloudLatestConsent': true};
+        final events = StreamController<List<int>>();
+        final ai = await build(client: writing(events));
+        final asking = ai.ask('Is Pena Palace open on Mondays?');
+        await pumpEventQueue();
+        events
+          ..add(utf8.encode(event('delta', {'text': 'Let me'})))
+          ..add(
+            utf8.encode(
+              event('ask', {
+                'ask': {
+                  'words': [pena],
+                },
+              }),
+            ),
+          );
+        await events.close();
+        await asking;
+        expect(ai.pending, isA<KapyWebSearchAsk>());
+        expect(ai.streamed, isNull);
+        expect(ai.current!.messages.last.role, KapyRole.user);
+      });
+    });
   });
 
   group('a note from what the person sent', () {
@@ -646,7 +918,7 @@ void main() {
     expect(notes.byId('kyoto')!.body, _kyoto);
   });
 
-  test("the device's model only adds, and never looks things up", () async {
+  test("the device's model only adds, and never searches the web", () async {
     device.reply = jsonEncode({
       'reply': 'Done.',
       'changes': [
@@ -655,7 +927,7 @@ void main() {
     });
     final ai = await build(cloud: false);
     await ask(ai, 'Research and fix the Suica line', noteId: 'kyoto');
-    expect(device.asked.last.act!.research, isFalse);
+    expect(device.asked.last.webSearch, isNull);
     expect(notes.byId('kyoto')!.body, _kyoto);
     expect(answerOf(ai).act, isNull);
     expect(answerOf(ai).text, contains('can only add to notes'));
@@ -670,21 +942,6 @@ void main() {
     expect(notes.byId('kyoto')!.body, '$_kyoto\nPassport');
     expect(answerOf(ai).act!.added, 1);
     expect(answerOf(ai).leftOut, isEmpty);
-
-    await ask(ai, 'Look up opening hours and add them', noteId: 'kyoto');
-    expect(answerOf(ai).leftOut, [
-      'Nothing was looked up online. This comes from what Kapy AI already '
-          'knows.',
-    ], reason: 'looking things up is held');
-
-    kapyAiResearch = true;
-    addTearDown(() => kapyAiResearch = false);
-    await ask(ai, 'Look up opening hours and add them', noteId: 'kyoto');
-    expect(
-      answerOf(ai).leftOut.first,
-      'Looking things up needs Kapy AI Cloud or your own account. Here, '
-      'Kapy AI can only use your notes.',
-    );
   });
 
   test('a new note nobody asked for waits for Apply, and Undo puts it in '

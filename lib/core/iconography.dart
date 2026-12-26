@@ -778,4 +778,19 @@ class KapyIcons {
     0xE109,
     HugeIcons.strokeRoundedLaptopPhoneSync,
   );
+
+  /// Kapy AI and the web: asking before the first search, what it searched
+  /// for and the sites it found, and why it couldn't search.
+  static const globalSearchOutlined = KapyIconData(
+    0xE10C,
+    HugeIcons.strokeRoundedGlobalSearch,
+  );
+  static const globeOutlined = KapyIconData(
+    0xE10D,
+    HugeIcons.strokeRoundedGlobe02,
+  );
+  static const globeOffOutlined = KapyIconData(
+    0xE10E,
+    HugeIcons.strokeRoundedGlobeX,
+  );
 }

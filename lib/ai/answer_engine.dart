@@ -39,6 +39,8 @@ class AnswerRequest {
     this.leftOut = const [],
     this.act,
     this.memories = const [],
+    this.webSearch,
+    this.searchFor = const [],
   });
 
   final String question;
@@ -69,6 +71,14 @@ class AnswerRequest {
   /// as one more note, [memoriesNote]; every other model in [answerPrompt].
   final List<String> memories;
 
+  /// For Kapy AI Cloud alone: what the question may do about the web. Null
+  /// for every other way to answer, which never searches.
+  final KapyWebSearch? webSearch;
+
+  /// With [webSearch] on, the words the person agreed to at the notice,
+  /// searched as they are.
+  final List<String> searchFor;
+
   static const int maxHistory = 8;
   static const int maxHistoryChars = 4000;
   static const int maxQuestionChars = 2000;
@@ -76,13 +86,11 @@ class AnswerRequest {
 
 /// What a question that asks for a change may do: change the note at
 /// [target] in [AnswerRequest.notes], the open one, or only make a new note
-/// when it is null. [markdownNote] says how the note is written,
-/// [research] whether to look things up first, and [actions] what the app
-/// may do for the person beyond writing.
+/// when it is null. [markdownNote] says how the note is written, and
+/// [actions] what the app may do for the person beyond writing.
 typedef ActRequest = ({
   int? target,
   bool markdownNote,
-  bool research,
   List<KapyActionSpec> actions,
 });
 
@@ -180,11 +188,14 @@ class AnswerLimitReached extends AnswerFailure {
   final CloudUsage usage;
 }
 
-/// Kapy AI Cloud won't look things up, and counted nothing: it is off on the
-/// server, or too few credits are left for it. The same question without
-/// looking things up still goes.
-class AnswerResearchUnavailable extends AnswerFailure {
-  const AnswerResearchUnavailable();
+/// Kapy AI Cloud would search the web for [words], and this device hasn't
+/// agreed to that yet. Nothing was searched or counted, and nothing of an
+/// answer came: the question waits at the notice. [change] when the
+/// question asked for a change.
+class AnswerSearchAsk extends AnswerFailure {
+  const AnswerSearchAsk(this.words, {this.change = false});
+  final List<String> words;
+  final bool change;
 }
 
 /// The person's own account said no: a sign-in that expired, a key that was
@@ -278,7 +289,7 @@ String instructionsFor(AnswerRequest request, {bool pictures = false}) {
       memories: memories,
     );
   }
-  return '${actInstructions(markdownNote: act.markdownNote, target: act.target != null, research: act.research, today: request.today, actions: act.actions)}'
+  return '${actInstructions(markdownNote: act.markdownNote, target: act.target != null, today: request.today, actions: act.actions)}'
       '${pictures ? ' $_picturesRule' : ''}'
       '${memories ? ' $_memoriesRule' : ''}';
 }
@@ -309,9 +320,8 @@ const _picturesRule =
 
 /// The chat so far, the notes and the question, as one message: the chat and
 /// the notes fenced as data, the question last. The note a change may be
-/// made to is marked target="true", and [results], what a search found,
-/// come fenced after the notes.
-String answerPrompt(AnswerRequest request, {String? results}) {
+/// made to is marked target="true".
+String answerPrompt(AnswerRequest request) {
   final out = StringBuffer();
   if (request.history.isNotEmpty) {
     out.writeln('<history>');
@@ -352,12 +362,6 @@ String answerPrompt(AnswerRequest request, {String? results}) {
     }
     out.writeln('</pictures>');
   }
-  if (results != null) {
-    out
-      ..writeln('<results>')
-      ..writeln(_fenced(results))
-      ..writeln('</results>');
-  }
   if (request.leftOut.isNotEmpty) {
     out
       ..writeln('<left_out>')
@@ -377,7 +381,7 @@ String pictureId(int index) => 'p${index + 1}';
 /// their angle bracket, so the text still reads the same to the model.
 String _fenced(String text) => text.replaceAllMapped(
   RegExp(
-    r'<(/?(?:notes?|history|message|pictures?|left_out|results|memories))\b',
+    r'<(/?(?:notes?|history|message|pictures?|left_out|memories))\b',
     caseSensitive: false,
   ),
   (match) => '‹${match[1]}',

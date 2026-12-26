@@ -5,7 +5,6 @@ import 'package:kapy_notes/ai/kapy_ai.dart';
 import 'package:kapy_notes/ai/task_note.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/ui/kapy_ai/kapy_ai_change.dart';
-import 'package:kapy_notes/ui/kapy_ai/kapy_ai_conversation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'fake_kapy_ai.dart';
@@ -242,44 +241,6 @@ void main() {
     expect(launched, [Uri.parse('https://www.japan.travel/en/')]);
     await tester.tap(find.byKey(const ValueKey('kapy-ai-undo')));
     expect(ai.calls, ['undo:a1']);
-  });
-
-  testWidgets('looking things up asks once, saying what it sends and costs', (
-    tester,
-  ) async {
-    Future<void> notice(bool own) => tester.pumpWidget(
-      MaterialApp(
-        theme: KapyTheme.light(),
-        home: Scaffold(
-          body: SizedBox(
-            width: 340,
-            child: KapyAiNotice(
-              kapyAi: ai,
-              pending: KapyResearchConsent(own: own),
-              onPickAnother: () {},
-              onManageAccounts: () {},
-            ),
-          ),
-        ),
-      ),
-    );
-    await notice(false);
-    expect(find.text('Before looking things up'), findsOneWidget);
-    expect(
-      find.textContaining('to a web search service, which may keep them'),
-      findsOneWidget,
-    );
-    expect(find.textContaining('Nothing else from your notes'), findsOneWidget);
-    expect(find.textContaining('Each search takes 2 credits.'), findsOneWidget);
-    await tester.tap(find.text('Look it up'));
-    await tester.tap(find.text('Change without looking up'));
-    expect(ai.calls, ['proceed', 'withoutLookingUp']);
-
-    await notice(true);
-    expect(find.textContaining('through your key'), findsOneWidget);
-    expect(find.textContaining('which may keep them'), findsOneWidget);
-    expect(find.textContaining('Exa'), findsNothing);
-    expect(find.textContaining('credits'), findsNothing);
   });
 
   testWidgets('a note made from what was sent names the note and its task, '
