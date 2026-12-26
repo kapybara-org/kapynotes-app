@@ -9,26 +9,34 @@
 #
 #   --only talk_30   one length (talk_30, talk_60, ... talk_600)
 #   --dry-run        read, print what would change, write nothing
+#   --activate       google only: activate the purchase options, which shows
+#                    their price range on the Play page; off until talk time
+#                    goes on sale
 #
 # Each length costs its hours at HOUR_CENTS, less a cent, so it ends in .49 or
-# .99: talk_30 is US$1.49, talk_120 US$5.99 and talk_600 US$29.99. The India
-# price is Apple's equalization of that US point: .49 is ₹X49 and .99 is
-# ₹(X+1)00 less 1, so ₹149, ₹599 and ₹2,999 (prices.md in the KAP-1007 handoff).
+# .99: talk_30 is US$1.49, talk_120 US$5.99 and talk_600 US$29.99. India is set
+# by hand in both stores at HOUR_RUPEES an hour, less one: ₹149, ₹599 and
+# ₹2,999 (prices.md in the KAP-1007 handoff). Apple's own India prices give
+# several lengths the same price, so they are not used.
 #
 # apple   for each length: a Consumable with the reference name "Talk time
 #         {length}" and the review note; the en-US display name and
 #         description on its version (since App Store Connect API 4.4.1 the
 #         localizations belong to an In-App Purchase version, created when
-#         there is none to edit); the USA price point with USA as the base
-#         territory, from which Apple prices every other territory; and every
-#         territory, new ones too. It prints Apple's USA and India price for
-#         each length and flags an India price other than the expected one.
+#         there is none to edit); two manual prices, the USA point with USA as
+#         the base territory, from which Apple prices every other territory,
+#         and the India point of our rupee price; and every territory, new ones
+#         too. Before anything is written it finds both points for every
+#         length and stops if Apple has no such point. It prints Apple's own
+#         India price beside ours, and, for all 20, the territories where at
+#         Apple's own prices a longer length costs no more than a shorter one.
 #         The App Review screenshot is left to App Store Connect.
 # google  for each length: a one-time product with one purchase option, "buy"
 #         (a buy option, legacy compatible, no multi-quantity), the en-US
 #         title and description, the US and India prices set to ours and
 #         every other region at Play's conversion of the US price, new regions
-#         included; then the purchase option is activated.
+#         included. The purchase option is activated only with --activate:
+#         Play shows the price range of active products on the app's page.
 #
 # A second run changes nothing that is already right and says "already there"
 # for each such product. The first failure stops the run with a non-zero exit.
@@ -67,6 +75,8 @@ from asc_submit import API as ASC_API, APP
 BUNDLE = upload_play.PACKAGE_NAME
 # US cents for an hour of talk time. Must equal the server's TALK_HOUR_PRICE_MINOR.
 HOUR_CENTS = 300
+# Rupees for an hour of talk time, set by hand in India on both stores.
+HOUR_RUPEES = 300
 MINUTES = tuple(range(30, 601, 30))
 LOCALE = "en-US"
 PURCHASE_OPTION = "buy"
@@ -110,21 +120,16 @@ def us_cents(minutes):
     return HOUR_CENTS * minutes // 60 - 1
 
 
-def india_rupees(cents):
-    """Apple's India price for a US .49 or .99 point, as prices.md has it."""
-    dollars, rest = divmod(cents, 100)
-    if rest == 49:
-        return dollars * 100 + 49
-    if rest == 99:
-        return (dollars + 1) * 100 - 1
-    raise SystemExit(f"US{dollars_text(cents)} ends in neither .49 nor .99")
+def india_rupees(minutes):
+    if HOUR_RUPEES * minutes % 60:
+        raise SystemExit(f"HOUR_RUPEES {HOUR_RUPEES} gives {minutes} min no whole number of rupees")
+    return HOUR_RUPEES * minutes // 60 - 1
 
 
 def product(minutes):
-    cents = us_cents(minutes)
     return Product(sku=f"talk_{minutes}", id=f"{BUNDLE}.talk_{minutes}", length=length(minutes),
                    name=f"{length(minutes)} of talk time", reference=f"Talk time {length(minutes)}",
-                   cents=cents, rupees=india_rupees(cents))
+                   cents=us_cents(minutes), rupees=india_rupees(minutes))
 
 
 PRODUCTS = [product(minutes) for minutes in MINUTES]
@@ -295,17 +300,44 @@ def finish(run, settled, total):
 # App Store Connect --------------------------------------------------------------
 
 
-def usa_point(iap_id, cents):
-    wanted = Decimal(cents) / 100
-    for point in asc_all(f"/v2/inAppPurchases/{iap_id}/pricePoints?filter[territory]=USA&limit=8000"):
-        if Decimal(point["attributes"]["customerPrice"]) == wanted:
+def wanted_prices(item):
+    """Our manual prices on Apple, by territory: the base first."""
+    return {"USA": Decimal(item.cents) / 100, "IND": Decimal(item.rupees)}
+
+
+def price_text(territory, amount):
+    return f"US{dollars_text(int(amount * 100))}" if territory == "USA" else rupees_text(amount)
+
+
+def price_point(iap_id, territory, amount):
+    """The point at [amount] on one product's grid for [territory]. Point ids
+    belong to one product, so a new product's are read from its own grid."""
+    for point in asc_all(f"/v2/inAppPurchases/{iap_id}/pricePoints?filter[territory]={territory}&limit=8000"):
+        if Decimal(point["attributes"]["customerPrice"]) == amount:
             return point
-    raise SystemExit(f"Apple has no USA price point at {dollars_text(cents)}; stopping")
+    raise SystemExit(f"Apple has no {territory} price point at {price_text(territory, amount)}; stopping")
 
 
-def india_price(point_id):
-    found = asc_all(f"/v1/inAppPurchasePricePoints/{point_id}/equalizations?filter[territory]=IND&limit=10")
-    return Decimal(found[0]["attributes"]["customerPrice"]) if found else None
+def equalized(point_id):
+    """Apple's own price in every other territory for a USA point, by territory."""
+    found = asc_all(f"/v1/inAppPurchasePricePoints/{point_id}/equalizations?include=territory&limit=200")
+    prices = {}
+    for point in found:
+        territory = (((point.get("relationships") or {}).get("territory") or {}).get("data") or {}).get("id")
+        if territory:
+            prices[territory] = Decimal(point["attributes"]["customerPrice"])
+    return prices
+
+
+def not_rising(own):
+    """The territories where, at Apple's own prices, a longer length costs the
+    same as or less than a shorter one. [own] holds each length's prices by
+    territory, shortest first."""
+    territories = set().union(*own) if own else set()
+    return sorted(territory for territory in territories
+                  if any(later.get(territory) is not None and earlier.get(territory) is not None
+                         and later[territory] <= earlier[territory]
+                         for earlier, later in zip(own, own[1:])))
 
 
 def apple_product(run, item, iap):
@@ -374,53 +406,60 @@ def apple_localization(run, item, iap_id):
         run.write(f"add {words}", lambda: add(newest["id"]))
 
 
-def price_is(schedule_id, cents):
-    """Whether the schedule's one USA price is ours now, with USA as base territory."""
-    base = asc("GET", f"/v1/inAppPurchasePriceSchedules/{schedule_id}/baseTerritory", missing_ok=True)
-    if not base or (base.get("data") or {}).get("id") != "USA":
-        return False
+def manual_price(schedule_id, territory):
+    """The schedule's one current manual price in [territory], or None when
+    there is none, or more than one."""
     found = asc("GET", f"/v1/inAppPurchasePriceSchedules/{schedule_id}/manualPrices"
-                       "?filter[territory]=USA&include=inAppPurchasePricePoint&limit=200")
+                       f"?filter[territory]={territory}&include=inAppPurchasePricePoint&limit=200")
     prices = found.get("data") or []
     if len(prices) != 1 or prices[0]["attributes"].get("startDate") or prices[0]["attributes"].get("endDate"):
-        return False
+        return None
     point_id = ((prices[0].get("relationships") or {}).get("inAppPurchasePricePoint") or {}).get("data", {}).get("id")
     points = {point["id"]: point for point in found.get("included") or []
               if point.get("type") == "inAppPurchasePricePoints"}
     customer = ((points.get(point_id) or {}).get("attributes") or {}).get("customerPrice")
-    return customer is not None and Decimal(customer) == Decimal(cents) / 100
+    return Decimal(customer) if customer is not None else None
+
+
+def price_is(schedule_id, item):
+    """Whether the schedule has USA as base territory and our USA and India prices."""
+    base = asc("GET", f"/v1/inAppPurchasePriceSchedules/{schedule_id}/baseTerritory", missing_ok=True)
+    if not base or (base.get("data") or {}).get("id") != "USA":
+        return False
+    return all(manual_price(schedule_id, territory) == amount for territory, amount in wanted_prices(item).items())
 
 
 def apple_price(run, item, iap_id):
-    what = f"set the price to US{dollars_text(item.cents)}, base territory USA"
+    what = f"set the price to US{dollars_text(item.cents)} and {rupees_text(item.rupees)} in India, base territory USA"
 
     def set_price():
-        point = usa_point(iap_id, item.cents)
+        prices = [(f"${{price-{territory.lower()}}}", price_point(iap_id, territory, amount))
+                  for territory, amount in wanted_prices(item).items()]
         asc("POST", "/v1/inAppPurchasePriceSchedules", {
             "data": {
                 "type": "inAppPurchasePriceSchedules",
                 "relationships": {
                     "inAppPurchase": {"data": {"type": "inAppPurchases", "id": iap_id}},
                     "baseTerritory": {"data": {"type": "territories", "id": "USA"}},
-                    "manualPrices": {"data": [{"type": "inAppPurchasePrices", "id": "${price-usa}"}]},
+                    "manualPrices": {"data": [{"type": "inAppPurchasePrices", "id": local} for local, _ in prices]},
                 },
             },
             "included": [{
                 "type": "inAppPurchasePrices",
-                "id": "${price-usa}",
+                "id": local,
                 "attributes": {"startDate": None},
                 "relationships": {
                     "inAppPurchaseV2": {"data": {"type": "inAppPurchases", "id": iap_id}},
                     "inAppPurchasePricePoint": {"data": {"type": "inAppPurchasePricePoints", "id": point["id"]}},
                 },
-            }],
+            } for local, point in prices],
         })
 
     if iap_id is None:
         run.write(what, None)
         return
     schedule = asc("GET", f"/v2/inAppPurchases/{iap_id}/iapPriceSchedule", missing_ok=True)
-    if schedule and price_is(schedule["data"]["id"], item.cents):
+    if schedule and price_is(schedule["data"]["id"], item):
         return
     run.write(what, set_price)
 
@@ -451,26 +490,35 @@ def apple(selected, dry_run):
             for iap in asc_all(f"/v1/apps/{APP}/inAppPurchasesV2?limit=200")}
     territories = sorted(territory["id"] for territory in asc_all("/v1/territories?limit=200"))
     say(f"App Store Connect app {APP}: {len(iaps)} in-app purchases, {len(territories)} territories")
-    run, settled, differs = Run(dry_run), 0, []
+    if not iaps:
+        raise SystemExit("The app has no in-app purchase to read Apple's price grid through; stopping")
+
+    # Every price point first, so a missing one stops the run before anything is written.
+    say()
+    say("Prices: USA and India set by hand, every other territory Apple's from the USA price")
+    own = []
+    for item in selected:
+        # Until a product exists, Apple's price grid is read through another of the app's.
+        grid = iaps.get(item.id) or iaps[min(iaps)]
+        usa = price_point(grid["id"], "USA", Decimal(item.cents) / 100)
+        price_point(grid["id"], "IND", Decimal(item.rupees))
+        prices = {"USA": Decimal(usa["attributes"]["customerPrice"]), **equalized(usa["id"])}
+        own.append(prices)
+        apple_india = rupees_text(prices["IND"]) if "IND" in prices else "none"
+        say(f"  {item.sku:<9} {'US' + dollars_text(item.cents):>9}  {rupees_text(item.rupees):>6}  "
+            f"(Apple's own {apple_india})")
+    if len(selected) == len(PRODUCTS):
+        flat = [territory for territory in not_rising(own) if territory != "IND"]
+        say(f"At Apple's own prices a longer length costs the same as or less than a shorter one in "
+            f"{len(flat)} of {len(set().union(*own) - {'IND'})} territories"
+            + (f": {', '.join(flat)}" if flat else "") + " (India is set by hand and left out)")
+
+    run, settled = Run(dry_run), 0
     for item in selected:
         say()
-        say(f"{item.id}  {item.name}  US{dollars_text(item.cents)}")
-        iap = iaps.get(item.id)
-        # Until a product exists, Apple's price grid is read through another of the app's.
-        grid = iap or (iaps[min(iaps)] if iaps else None)
-        if grid:
-            point = usa_point(grid["id"], item.cents)
-            india = india_price(point["id"])
-            line = (f"  Apple: USA ${Decimal(point['attributes']['customerPrice'])}, IND "
-                    f"{rupees_text(india) if india is not None else 'none'} (expected {rupees_text(item.rupees)})")
-            if india != item.rupees:
-                line += "  <-- differs"
-                differs.append(item.sku)
-            say(line)
-        else:
-            say("  Apple's prices show once the app has an in-app purchase")
+        say(f"{item.id}  {item.name}  US{dollars_text(item.cents)}  {rupees_text(item.rupees)}")
         before = run.writes
-        iap = apple_product(run, item, iap)
+        iap = apple_product(run, item, iaps.get(item.id))
         iap_id = iap["id"] if iap else None
         apple_localization(run, item, iap_id)
         apple_price(run, item, iap_id)
@@ -479,9 +527,6 @@ def apple(selected, dry_run):
             say("  already there")
             settled += 1
     finish(run, settled, len(selected))
-    if differs:
-        say(f"Apple's India price differs from the expected one for {', '.join(differs)}: "
-            "update prices.md and Google Play's IN price to match.")
     say("Left by hand in App Store Connect: an App Review screenshot on each product, "
         "then submit them with the app version that sells them.")
 
@@ -565,7 +610,7 @@ def play_upsert(item):
     })
 
 
-def google(selected, dry_run):
+def google(selected, dry_run, activate=False):
     check_copy()
     say(f"Google Play app {BUNDLE}")
     run, settled = Run(dry_run), 0
@@ -581,11 +626,13 @@ def google(selected, dry_run):
                                 lambda: play_upsert(item))
             found = written if written is not None else found
         state = (buy_option(found) or {}).get("state")
-        if state != "ACTIVE":
+        if state != "ACTIVE" and activate:
             run.write(f'activate the purchase option "{PURCHASE_OPTION}"', lambda: play(
                 "POST", f"/oneTimeProducts/{item.id}/purchaseOptions:batchUpdateStates",
                 {"requests": [{"activatePurchaseOptionRequest": {
                     "packageName": BUNDLE, "productId": item.id, "purchaseOptionId": PURCHASE_OPTION}}]}))
+        elif state != "ACTIVE":
+            say(f'  "{PURCHASE_OPTION}" stays inactive until a run with activate')
         if run.writes == before:
             say("  already there")
             settled += 1
@@ -601,8 +648,15 @@ def main(argv=None):
     parser.add_argument("mode", choices=sorted(MODES))
     parser.add_argument("--only", metavar="talk_30", help="one length only")
     parser.add_argument("--dry-run", action="store_true", help="print what would change, write nothing")
+    parser.add_argument("--activate", action="store_true",
+                        help="google only: activate the purchase options, which shows their price range on Play")
     args = parser.parse_args(argv)
-    MODES[args.mode](select(args.only), args.dry_run)
+    if args.activate and args.mode != "google":
+        raise SystemExit("--activate is for google only")
+    if args.activate:
+        google(select(args.only), args.dry_run, activate=True)
+    else:
+        MODES[args.mode](select(args.only), args.dry_run)
 
 
 if __name__ == "__main__":
