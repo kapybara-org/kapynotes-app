@@ -258,12 +258,14 @@ class KapyIcons {
     0xE025,
     HugeIcons.strokeRoundedFlag02,
   );
+
   /// A notebook, wherever one is shown, made or moved to: its row, New
   /// notebook and Move to notebook… all draw the same notebook.
   static const folderOutlined = KapyIconData(
     0xE0E7,
     HugeIcons.strokeRoundedNotebook01,
   );
+
   /// A folder of files on the computer's disk, such as the one an import
   /// from another app asks for. Not a notebook.
   static const diskFolderOutlined = KapyIconData(

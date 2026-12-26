@@ -175,6 +175,35 @@ void main() {
     expect(text, contains('- Plan: Pro'));
   });
 
+  test('asking about notebooks, or folders as they were called, gives the '
+      'notebooks by the new word', () {
+    f.folders.create('Travel');
+    for (final question in [
+      'Which notebooks do I have?',
+      'What is in my Travel notebook?',
+      'Which folders do I have?',
+      'मेरी नोटबुक में क्या है?',
+    ]) {
+      expect(
+        kapyFactTopics(question),
+        contains(KapyFactTopic.folders),
+        reason: question,
+      );
+      final text = facts(question);
+      expect(
+        text,
+        contains('Notebooks (people may also say folders):'),
+        reason: question,
+      );
+      expect(text, contains('- Travel'), reason: question);
+      expect(text, isNot(contains('Folders:')), reason: question);
+    }
+    expect(
+      kapyFactTopics('What did I write about Kyoto?'),
+      isNot(contains(KapyFactTopic.folders)),
+    );
+  });
+
   test('a note about everything is cut to its room', () {
     for (var i = 0; i < 300; i++) {
       f.notes.create(
