@@ -49,7 +49,9 @@ Run watch
 # The call: a process outside the check's tree, playing to the speakers.
 $call = Start-Process $audio -ArgumentList 'tone', '1000', '900', 'default', '0.4' -PassThru -WindowStyle Hidden
 Start-Sleep 1
+$other = Start-Process $audio -ArgumentList 'tone', '2000', '40', "`"$env:KAPY_ROOM_OUT`"", '0.1' -PassThru -WindowStyle Hidden
 Run record
+Stop-Process -Id $other.Id -Force -ErrorAction SilentlyContinue
 Run stall
 Run device
 Run kill

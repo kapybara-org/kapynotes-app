@@ -1,0 +1,261 @@
+// A stand-in call for the Windows meeting film (KAP-1009), CI only: a window
+// in front, the microphone held, and a script of sounds played at set times
+// to the speakers (the others) and into the microphone's cable (you), both
+// from one clock so a sound sent to both lands in both at the same instant.
+//
+//   Call.exe <seconds> <script>
+//
+// Each script line: <seconds from start> <speakers|room|both> <file.wav>
+// or <seconds> <speakers|room|both> tone <hertz> <milliseconds> [amplitude]. Prints when
+// it started, by the performance counter, and each sound as it is queued.
+#include <atomic>
+#include <chrono>
+#include <fstream>
+#include <memory>
+#include <mutex>
+#include <sstream>
+#include <thread>
+
+#include "common.h"
+
+namespace {
+
+struct Clip {
+  int64_t at;  // in samples at 48 kHz from the start
+  std::vector<float> samples;
+};
+
+std::vector<float> LoadWav(const std::wstring& path) {
+  std::vector<float> out;
+  FILE* file = _wfopen(path.c_str(), L"rb");
+  if (!file) return out;
+  std::vector<uint8_t> bytes;
+  uint8_t chunk[65536];
+  size_t got;
+  while ((got = fread(chunk, 1, sizeof(chunk), file)) > 0) {
+    bytes.insert(bytes.end(), chunk, chunk + got);
+  }
+  fclose(file);
+  int channels = 1, rate = 16000, bits = 16;
+  size_t data = 0, length = 0;
+  for (size_t at = 12; at + 8 <= bytes.size();) {
+    const uint32_t size = *reinterpret_cast<uint32_t*>(&bytes[at + 4]);
+    if (memcmp(&bytes[at], "fmt ", 4) == 0) {
+      channels = *reinterpret_cast<uint16_t*>(&bytes[at + 10]);
+      rate = *reinterpret_cast<uint32_t*>(&bytes[at + 12]);
+      bits = *reinterpret_cast<uint16_t*>(&bytes[at + 22]);
+    } else if (memcmp(&bytes[at], "data", 4) == 0) {
+      data = at + 8;
+      length = std::min<size_t>(size, bytes.size() - data);
+      break;
+    }
+    at += 8 + size + (size & 1);
+  }
+  if (!data || bits != 16) return out;
+  const int16_t* pcm = reinterpret_cast<const int16_t*>(&bytes[data]);
+  const size_t frames = length / 2 / channels;
+  const size_t count = frames * 48000 / rate;
+  out.resize(count);
+  for (size_t i = 0; i < count; ++i) {
+    out[i] = 0.8f * pcm[(i * rate / 48000) * channels] / 32768.0f;
+  }
+  return out;
+}
+
+// One output, playing every clip queued for it from one shared start.
+class Output {
+ public:
+  Output(const std::wstring& device, std::vector<Clip> clips)
+      : device_(device), clips_(std::move(clips)) {}
+
+  bool Open() {
+    ComPtr<IMMDevice> device = DeviceNamed(device_, false);
+    if (!device) return false;
+    device->Activate(__uuidof(IAudioClient), CLSCTX_ALL, nullptr,
+                     reinterpret_cast<void**>(client_.GetAddressOf()));
+    WAVEFORMATEX format{WAVE_FORMAT_PCM, 2, 48000, 48000 * 4, 4, 16, 0};
+    ready_ = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+    if (FAILED(client_->Initialize(
+            AUDCLNT_SHAREMODE_SHARED,
+            AUDCLNT_STREAMFLAGS_EVENTCALLBACK | AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM |
+                AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY,
+            1000000, 0, &format, nullptr))) {
+      return false;
+    }
+    client_->SetEventHandle(ready_);
+    client_->GetService(IID_PPV_ARGS(&render_));
+    client_->GetBufferSize(&size_);
+    return true;
+  }
+
+  void Run(int64_t total, std::atomic<bool>* stop) {
+    client_->Start();
+    while (written_ < total && !*stop) {
+      WaitForSingleObject(ready_, 200);
+      UINT32 padding = 0;
+      client_->GetCurrentPadding(&padding);
+      UINT32 frames = size_ - padding;
+      if (frames == 0) continue;
+      BYTE* data = nullptr;
+      if (FAILED(render_->GetBuffer(frames, &data))) break;
+      int16_t* out = reinterpret_cast<int16_t*>(data);
+      for (UINT32 i = 0; i < frames; ++i) {
+        const int64_t at = written_ + i;
+        float sum = 0;
+        for (const Clip& clip : clips_) {
+          if (at >= clip.at && at < clip.at + (int64_t)clip.samples.size()) {
+            sum += clip.samples[at - clip.at];
+          }
+        }
+        sum = std::max(-1.0f, std::min(1.0f, sum));
+        out[2 * i] = out[2 * i + 1] = (int16_t)(32767 * sum);
+      }
+      render_->ReleaseBuffer(frames, 0);
+      written_ += frames;
+    }
+    client_->Stop();
+  }
+
+ private:
+  std::wstring device_;
+  std::vector<Clip> clips_;
+  ComPtr<IAudioClient> client_;
+  ComPtr<IAudioRenderClient> render_;
+  HANDLE ready_ = nullptr;
+  UINT32 size_ = 0;
+  int64_t written_ = 0;
+};
+
+LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wparam,
+                            LPARAM lparam) {
+  if (message == WM_PAINT) {
+    PAINTSTRUCT paint;
+    HDC dc = BeginPaint(window, &paint);
+    RECT r;
+    GetClientRect(window, &r);
+    HBRUSH back = CreateSolidBrush(RGB(30, 31, 34));
+    FillRect(dc, &r, back);
+    DeleteObject(back);
+    HBRUSH tile = CreateSolidBrush(RGB(44, 46, 51));
+    const int w = (r.right - 60) / 2, h = r.bottom - 160;
+    RECT left{20, 60, 20 + w, 60 + h}, right{40 + w, 60, 40 + 2 * w, 60 + h};
+    FillRect(dc, &left, tile);
+    FillRect(dc, &right, tile);
+    DeleteObject(tile);
+    SetBkMode(dc, TRANSPARENT);
+    SetTextColor(dc, RGB(230, 230, 230));
+    HFONT font = CreateFontW(26, 0, 0, 0, FW_SEMIBOLD, 0, 0, 0, 0, 0, 0, 0, 0, L"Segoe UI");
+    HGDIOBJ old = SelectObject(dc, font);
+    RECT title{20, 16, r.right, 56};
+    DrawTextW(dc, L"Weekly design sync", -1, &title, DT_LEFT | DT_SINGLELINE);
+    DrawTextW(dc, L"Arjun Mehta", -1, &left, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+    DrawTextW(dc, L"You", -1, &right, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+    SelectObject(dc, old);
+    DeleteObject(font);
+    EndPaint(window, &paint);
+    return 0;
+  }
+  if (message == WM_DESTROY) {
+    PostQuitMessage(0);
+    return 0;
+  }
+  return DefWindowProcW(window, message, wparam, lparam);
+}
+
+}  // namespace
+
+int wmain(int argc, wchar_t** argv) {
+  CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+  SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+  const double seconds = argc > 1 ? _wtof(argv[1]) : 60;
+  std::vector<Clip> speakers, room;
+  if (argc > 2) {
+    std::wifstream script(argv[2]);
+    std::wstring line;
+    while (std::getline(script, line)) {
+      std::wistringstream words(line);
+      double at;
+      std::wstring where, what;
+      if (!(words >> at >> where >> what)) continue;
+      Clip clip{(int64_t)(at * 48000), {}};
+      if (what == L"tone") {
+        double hertz = 2000, ms = 100, amplitude = 0.5;
+        words >> hertz >> ms;
+        double given = 0;
+        if (words >> given) amplitude = given;
+        clip.samples.resize((size_t)(ms * 48));
+        for (size_t i = 0; i < clip.samples.size(); ++i) {
+          clip.samples[i] = (float)amplitude * (float)std::sin(2 * 3.14159265358979 * hertz * i / 48000.0);
+        }
+      } else {
+        clip.samples = LoadWav(what);
+      }
+      if (where != L"room") speakers.push_back(clip);
+      if (where != L"speakers") room.push_back(clip);
+    }
+  }
+  wchar_t room_device[512];
+  if (!GetEnvironmentVariableW(L"KAPY_ROOM_OUT", room_device, 512)) {
+    wcscpy(room_device, L"CABLE Input");
+  }
+
+  WNDCLASSW window_class{};
+  window_class.lpfnWndProc = WindowProc;
+  window_class.hInstance = GetModuleHandleW(nullptr);
+  window_class.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+  window_class.lpszClassName = L"KapyStandInCall";
+  RegisterClassW(&window_class);
+  // Full screen, as a call is when someone shares their screen: a
+  // borderless window over the whole monitor, not topmost.
+  const int width = GetSystemMetrics(SM_CXSCREEN);
+  const int height = GetSystemMetrics(SM_CYSCREEN);
+  HWND window = CreateWindowExW(0, L"KapyStandInCall", L"Weekly design sync",
+                                WS_POPUP, 0, 0, width, height, nullptr, nullptr,
+                                window_class.hInstance, nullptr);
+  ShowWindow(window, SW_SHOW);
+  SetForegroundWindow(window);
+
+  // The microphone, held as a call app holds it.
+  ComPtr<IMMDevice> mic = DeviceNamed(L"default", true);
+  ComPtr<IAudioClient> capture;
+  if (mic) {
+    mic->Activate(__uuidof(IAudioClient), CLSCTX_ALL, nullptr,
+                  reinterpret_cast<void**>(capture.GetAddressOf()));
+    WAVEFORMATEX* mix = nullptr;
+    capture->GetMixFormat(&mix);
+    capture->Initialize(AUDCLNT_SHAREMODE_SHARED, 0, 2000000, 0, mix, nullptr);
+    capture->Start();
+  }
+  LARGE_INTEGER started, frequency;
+  QueryPerformanceFrequency(&frequency);
+  Output out_speakers(L"default", speakers);
+  Output out_room(room_device, room);
+  const bool opened = out_speakers.Open() && out_room.Open();
+  QueryPerformanceCounter(&started);
+  FILETIME now;
+  GetSystemTimePreciseAsFileTime(&now);
+  const uint64_t unix_ms =
+      ((((uint64_t)now.dwHighDateTime) << 32) | now.dwLowDateTime) / 10000 -
+      11644473600000ull;
+  std::printf("call started, pid %lu, unix ms %llu, qpc %lld/%lld, outputs %s\n",
+              GetCurrentProcessId(), unix_ms, started.QuadPart,
+              frequency.QuadPart, opened ? "open" : "FAILED");
+  std::fflush(stdout);
+  std::atomic<bool> stop{false};
+  const int64_t total = (int64_t)(seconds * 48000);
+  std::thread a([&] { out_speakers.Run(total, &stop); });
+  std::thread b([&] { out_room.Run(total, &stop); });
+  SetTimer(window, 1, (UINT)(seconds * 1000), nullptr);
+  MSG message;
+  while (GetMessageW(&message, nullptr, 0, 0)) {
+    if (message.message == WM_TIMER) DestroyWindow(window);
+    TranslateMessage(&message);
+    DispatchMessageW(&message);
+  }
+  stop = true;
+  a.join();
+  b.join();
+  if (capture) capture->Stop();
+  std::printf("call ended\n");
+  return 0;
+}
