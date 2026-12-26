@@ -83,12 +83,12 @@ class WebSocketTalkConnection implements TalkConnection {
             return;
           }
           final message = TalkMessage.fromJson(decoded);
-          if (message != null) _messages.add(message);
+          if (message != null && !_messages.isClosed) _messages.add(message);
         } else if (data is List<int>) {
           final frame = talkAudioOf(
             data is Uint8List ? data : Uint8List.fromList(data),
           );
-          if (frame != null) _voice.add(frame);
+          if (frame != null && !_voice.isClosed) _voice.add(frame);
         }
       },
       onError: (_) => _done(),
