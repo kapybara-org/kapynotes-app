@@ -140,6 +140,32 @@ void main() {
     );
   }
 
+  test('an answer that comes after a newer failure leaves it be', () {
+    fakeAsync((time) {
+      final recorder = _Refusing();
+      final answer = Completer<bool>();
+      final control = MeetingControl(
+        recorder: recorder,
+        prefs: prefs..chatLineAsked = true,
+        copy: copy,
+        microphoneSettings: true,
+        microphoneRefused: () => answer.future,
+      );
+      recorder.value = const Asked(_zoom);
+      unawaited(control.record().catchError((_) {}));
+      time.flushMicrotasks();
+      recorder.value = const Asked(_meet);
+      time.flushMicrotasks();
+      unawaited(control.record().catchError((_) {}));
+      time.flushMicrotasks();
+      answer.complete(false);
+      time.flushMicrotasks();
+      expect(control.face, isA<ControlFailed>());
+      control.dispose();
+      recorder.dispose();
+    });
+  });
+
   test('a refused microphone with Settings to offer stays until closed', () {
     fakeAsync((time) {
       final recorder = _Refusing();

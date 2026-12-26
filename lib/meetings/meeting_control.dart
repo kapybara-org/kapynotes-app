@@ -169,6 +169,7 @@ class MeetingControl extends ChangeNotifier {
   bool _copied = false;
   bool _splitting = false;
   ({MeetingAudioError error, bool splitKept})? _failure;
+  int _failures = 0;
   Timer? _failedTimer;
   Timer? _startedTimer;
   Timer? _deletedTimer;
@@ -240,6 +241,7 @@ class MeetingControl extends ChangeNotifier {
   /// Says why a recording couldn't start, for [failedFor].
   void _failed(MeetingAudioException error, {required bool splitKept}) {
     _failure = (error: error.error, splitKept: splitKept);
+    _failures++;
     _failedTimer?.cancel();
     if (!_hovered) _timeFailure();
     _rebuild();
@@ -257,15 +259,14 @@ class MeetingControl extends ChangeNotifier {
   }
 
   Future<void> _recheckMicrophone() async {
-    final failure = _failure;
+    final failure = _failures;
     final refused = microphoneRefused;
-    if (failure == null ||
-        failure.error != MeetingAudioError.microphoneRefused ||
+    if (_failure?.error != MeetingAudioError.microphoneRefused ||
         refused == null) {
       return;
     }
     if (await refused()) return;
-    if (_disposed || !identical(_failure, failure)) return;
+    if (_disposed || _failure == null || _failures != failure) return;
     dismiss();
   }
 
