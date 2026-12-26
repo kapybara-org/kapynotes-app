@@ -103,7 +103,6 @@ void main() {
                 onFilter: (_) {},
                 labelOf: (note) => note.title,
                 windowBar: const SizedBox.shrink(),
-                onSearch: () {},
               ),
             ),
           ),

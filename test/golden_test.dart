@@ -2199,7 +2199,7 @@ void main() {
         withTasks: true,
         platform: TargetPlatform.macOS,
       );
-      await tester.tap(find.byKey(const ValueKey('sidebar-search-field')));
+      await tester.tap(find.byKey(const ValueKey('kapy-page-bar')));
       await tester.pumpAndSettle();
       await tester.enterText(
         find.byKey(const ValueKey('command-menu-field')),
@@ -4156,7 +4156,7 @@ void main() {
     }
 
     Future<void> openMenu(WidgetTester tester, [String text = '']) async {
-      await tester.tap(find.byKey(const ValueKey('sidebar-search-field')));
+      await tester.tap(find.byKey(const ValueKey('kapy-page-bar')));
       await tester.pumpAndSettle();
       if (text.isEmpty) return;
       await tester.enterText(
