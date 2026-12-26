@@ -117,7 +117,7 @@ wanted() {
 }
 
 tests=(phone_v2 phone_back phone_format_bar phone_sharing phone_home kapy_ai_page kapy_ai_sheet kapy_ai_notice phone_keyboard phone_cursor phone_tasks phone_note_page phone_when phone_about phone_note_swipe phone_trash phone_voice_chip phone_card_move phone_voice_window phone_time_line phone_video phone_video_shrink ai_media_native phone_camera phone_page_turn phone_glass_motion phone_recap_story phone_note_open phone_recap_rail phone_update_notice phone_calendar phone_link phone_tab_swipe link_pill_emoji)
-phone_tests=" ${tests[*]} phone_reminders_refused phone_reminders phone_remove_noise phone_recording_away phone_bar_android "
+phone_tests=" ${tests[*]} phone_share phone_reminders_refused phone_reminders phone_remove_noise phone_recording_away phone_bar_android "
 picked=
 set -f
 for name in ${PHONE_TESTS:-}; do
@@ -588,6 +588,10 @@ if $android; then emulator_state; fi
 for test in "${tests[@]}"; do
   drive "$test"
 done
+
+# Sharing from another app, on Android only until the iPhone's Share
+# extension: the host shares files through Android's own SEND intents.
+if $android; then drive phone_share; fi
 
 # Reminders, on an iPhone only: Android has none. An iPhone ends an app
 # whose permissions change while it runs, and flutter drive uninstalls the

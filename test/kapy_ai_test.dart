@@ -97,6 +97,8 @@ const _routerConnected = KapyAccountState(
 /// what it was told.
 ToldRating? _rating;
 
+void _ignore(String _) {}
+
 Widget _harness(Widget child) => MaterialApp(
   theme: KapyTheme.dark(),
   debugShowCheckedModeBanner: false,
@@ -3319,6 +3321,52 @@ void main() {
         findsOneWidget,
       );
       expect(find.text('Hidden notes are never used'), findsNothing);
+    });
+
+    testWidgets('where room is short, as over a keyboard, Kapy goes first, '
+        'then the notice', (tester) async {
+      Future<void> pumpIn(double height) => tester.pumpWidget(
+        _harness(
+          Align(
+            alignment: Alignment.topCenter,
+            child: SizedBox(
+              height: height,
+              child: const KapyAiEmpty(
+                suggestions: [],
+                onAsk: _ignore,
+                line: 'What should I do with this?',
+                notice: SizedBox(
+                  key: ValueKey('notice'),
+                  height: 100,
+                  child: Text('Kapy AI Cloud is part of Pro'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      // Left out, they stay built, for their state, but take no room and
+      // draw nothing.
+      final kapy = find.byType(Image).hitTestable();
+      final notice = find.text('Kapy AI Cloud is part of Pro').hitTestable();
+      final line = find.text('What should I do with this?').hitTestable();
+
+      await pumpIn(600);
+      expect(kapy, findsOneWidget);
+      expect(notice, findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      await pumpIn(230);
+      expect(kapy, findsNothing);
+      expect(notice, findsOneWidget);
+      expect(line, findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      await pumpIn(120);
+      expect(kapy, findsNothing);
+      expect(notice, findsNothing);
+      expect(line, findsOneWidget);
+      expect(tester.takeException(), isNull);
     });
   });
 

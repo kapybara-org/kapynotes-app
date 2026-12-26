@@ -1,0 +1,243 @@
+// Sharing photos, videos and audio from another app to Kapy Notes on a real
+// Android emulator: the whole app over notes kept in memory, and a Kapy AI
+// that reads what it's handed and answers nothing.
+//
+//   flutter drive --driver test_driver/integration_test.dart \
+//     --target integration_test/phone_share_test.dart -d <emulator> \
+//     --dart-define=KAPYNOTES_SYNC=false --dart-define=KAPYNOTES_DEVICE_SHOTS=1
+//
+// The run's host shares integration_test/share_fixtures as another app
+// does (test_driver's `share:` action), through Android's own SEND and
+// SEND_MULTIPLE intents with a read grant for each file: one photo before
+// Kapy Notes' home has opened, then with it open several photos, a video
+// while another app is in front, an audio file, and all three kinds at once.
+// Each time Kapy AI opens on a new question with the files in its composer,
+// as copies the app reads in full. An app that skips the share sheet and
+// sends Kapy Notes one of its own private files gets nothing copied. A
+// share that starts the app from nothing, and waits through the first run,
+// is checked on the release build by tool/ci/android_release_check.sh.
+import 'dart:io';
+
+import 'package:file_selector/file_selector.dart' show XFile;
+import 'package:flutter_test/flutter_test.dart';
+import 'package:kapy_notes/ai/kapy_ai.dart';
+import 'package:kapy_notes/app.dart';
+import 'package:kapy_notes/data/layout_prefs.dart';
+import 'package:kapy_notes/data/local_store.dart';
+import 'package:kapy_notes/data/notes_store.dart';
+import 'package:kapy_notes/data/onboarding.dart';
+import 'package:kapy_notes/data/shortcut_prefs.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../test/fake_kapy_ai.dart';
+import '../test/support/store_updates.dart';
+import 'offline_binding.dart';
+import 'rates_support.dart';
+import 'screenshot.dart';
+
+class _MemoryStore extends LocalStore {
+  _MemoryStore() : super(fileName: 'phone-share-integration.json');
+
+  @override
+  Future<void> load() async {}
+
+  @override
+  Future<void> flush() async {}
+
+  @override
+  void put(String key, Object? value) => data[key] = value;
+}
+
+/// A file handed to Kapy AI: its name, type and how much of it was read.
+typedef _Handed = ({String name, String? mime, int bytes});
+
+/// Kapy AI as the composer meets it, reading every file it is handed to
+/// the end, as attaching one does, so a copy cut short or gone shows.
+class _ReadingAi extends FakeKapyAi {
+  _ReadingAi() : super(pro: true);
+
+  final List<List<_Handed>> handed = [];
+
+  @override
+  Future<KapyAttachBatch> attachFiles(
+    List<XFile> files, {
+    int room = KapyAttachment.perQuestion,
+  }) async {
+    final read = <_Handed>[];
+    for (final file in files) {
+      read.add((
+        name: file.name,
+        mime: file.mimeType,
+        bytes: (await file.readAsBytes()).length,
+      ));
+    }
+    handed.add(read);
+    return KapyAttachBatch(
+      attached: [
+        for (final file in read)
+          KapyAttachment(
+            kind: switch (file.mime?.split('/').first) {
+              'image' => KapyAttachmentKind.picture,
+              'video' => KapyAttachmentKind.video,
+              _ => KapyAttachmentKind.audio,
+            },
+            hash: file.name,
+            name: file.name,
+            mime: file.mime ?? '',
+            bytes: file.bytes,
+          ),
+      ],
+    );
+  }
+}
+
+void main() {
+  offlineBinding();
+
+  testWidgets('photos, videos and audio shared from another app open Kapy AI '
+      'with them', (tester) async {
+    expect(
+      Platform.isAndroid,
+      isTrue,
+      reason: 'Android only until the Share extension',
+    );
+    expect(hostReadsScreens, isTrue, reason: 'the host shares the files');
+    kapyAiAvailable = true;
+    final store = _MemoryStore();
+    store.data[Onboarding.storeKey] = Onboarding.welcomeRevision;
+    final notes = NotesStore(store);
+    await notes.load();
+    notes.create(body: 'Weekend\nPack for the beach');
+    final prefs = LayoutPrefs(store)..load();
+    final ai = _ReadingAi();
+
+    // One photo, shared before Kapy Notes' home has opened.
+    expect(await deviceAction('share:beach.jpg'), isNull);
+    await tester.pumpWidget(
+      KapyNotesApp(
+        store: store,
+        storeUpdates: quietStoreUpdates(store),
+        notes: notes,
+        rates: offlineRates(store),
+        prefs: prefs,
+        shortcuts: ShortcutPrefs(store)..load(),
+        kapyAi: ai,
+      ),
+    );
+    await tester.pumpAndSettle(const Duration(seconds: 1));
+
+    /// Waits for Kapy AI to be handed the files of share number [before].
+    Future<List<_Handed>> handed(List<String> names, int before) async {
+      final deadline = DateTime.now().add(const Duration(seconds: 30));
+      while (ai.handed.length == before && DateTime.now().isBefore(deadline)) {
+        await tester.pump(const Duration(milliseconds: 200));
+      }
+      expect(ai.handed.length, before + 1, reason: 'Kapy AI was handed $names');
+      await tester.pumpAndSettle(const Duration(milliseconds: 500));
+      expect(find.byKey(const ValueKey('kapy-ai-panel')), findsOneWidget);
+      return ai.handed.last;
+    }
+
+    /// Shares [names] from "another app", and waits for Kapy AI to be
+    /// handed them.
+    Future<List<_Handed>> share(List<String> names) async {
+      final before = ai.handed.length;
+      final error = await deviceAction('share:${names.join(',')}');
+      expect(error, isNull, reason: 'sharing $names');
+      return handed(names, before);
+    }
+
+    /// The files in Kapy AI's composer, by name.
+    List<String> composer() => [
+      for (final chip in tester.widgetList(
+        find.byWidgetPredicate(
+          (widget) => switch (widget.key) {
+            ValueKey<String>(:final value) =>
+              value.startsWith('kapy-ai-attached-') &&
+                  !value.endsWith('-remove') &&
+                  !value.endsWith('-picture'),
+            _ => false,
+          },
+        ),
+      ))
+        (chip.key! as ValueKey<String>).value.substring(17),
+    ];
+
+    /// Takes the files off the question, as a person would, and closes
+    /// Kapy AI's sheet, for the next share to open it again. A file left on
+    /// the question stays there through a new one, as typed words do.
+    Future<void> close() async {
+      for (final name in composer()) {
+        await tester.tap(find.byKey(ValueKey('kapy-ai-attached-$name-remove')));
+        await tester.pumpAndSettle(const Duration(milliseconds: 300));
+      }
+      expect(composer(), isEmpty);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle(const Duration(milliseconds: 500));
+      expect(find.byKey(const ValueKey('kapy-ai-panel')), findsNothing);
+    }
+
+    void expectRead(List<_Handed> got, Map<String, String> want) {
+      expect([for (final file in got) file.name], want.keys.toList());
+      expect(composer(), want.keys.toList());
+      for (final file in got) {
+        // The kind, as the sharing app's own type gives it: Android 16's
+        // media store calls an .m4a audio/mpeg, where Android 15's says
+        // audio/mp4.
+        expect(
+          file.mime?.split('/').first,
+          want[file.name]!.split('/').first,
+          reason: '${file.name} as ${file.mime}',
+        );
+        expect(file.bytes, greaterThan(1000), reason: '${file.name} in full');
+      }
+    }
+
+    expectRead(await handed(['beach.jpg'], 0), {'beach.jpg': 'image/jpeg'});
+    await screenshot('share-one-photo', device: true);
+    await close();
+
+    // Several photos, as SEND_MULTIPLE.
+    expectRead(await share(['beach.jpg', 'market.jpg']), {
+      'beach.jpg': 'image/jpeg',
+      'market.jpg': 'image/jpeg',
+    });
+    await close();
+
+    // A video, shared while another app is in front: Kapy Notes comes back.
+    expect(await deviceAction('other-app'), isNull);
+    await Future<void>.delayed(const Duration(seconds: 2));
+    expectRead(await share(['walk.mp4']), {'walk.mp4': 'video/mp4'});
+    await screenshot('share-video-from-another-app', device: true);
+    await close();
+
+    // An audio file.
+    expectRead(await share(['memo.m4a']), {'memo.m4a': 'audio/mp4'});
+    await close();
+
+    // Photos, a video and audio at once.
+    expectRead(await share(['market.jpg', 'walk.mp4', 'memo.m4a']), {
+      'market.jpg': 'image/jpeg',
+      'walk.mp4': 'video/mp4',
+      'memo.m4a': 'audio/mp4',
+    });
+    await screenshot('share-mixed', device: true);
+    await close();
+
+    // Every share was taken once.
+    expect(ai.handed, hasLength(5));
+
+    // An app that skips the share sheet and names one of Kapy Notes' own
+    // files, straight to its exported activity: nothing is copied, and the
+    // toast says a file couldn't be read.
+    expect(await deviceAction('forged-share'), isNull);
+    final refused = find.text('1 file couldn’t be read.');
+    final deadline = DateTime.now().add(const Duration(seconds: 30));
+    while (refused.evaluate().isEmpty && DateTime.now().isBefore(deadline)) {
+      await tester.pump(const Duration(milliseconds: 200));
+    }
+    expect(refused, findsOneWidget);
+    expect(ai.handed, hasLength(5));
+    expect(find.byKey(const ValueKey('kapy-ai-panel')), findsNothing);
+  });
+}
