@@ -1878,9 +1878,9 @@ void main() {
         await tester.tap(back);
         await tester.pumpAndSettle();
       }
-      await tester.tap(find.byKey(const ValueKey('home-title-folders')));
+      await tester.tap(find.byKey(const ValueKey('sidebar-menu')));
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('folders-drawings-tile')));
+      await tester.tap(find.byKey(const ValueKey('sidebar-place-drawings')));
       await tester.pumpAndSettle();
       await searchFromField(tester);
       expect(
@@ -3258,7 +3258,7 @@ void main() {
       expect(words(tester), 'Search or ask Kapy');
     });
 
-    testWidgets("Folders' and Drawings' fields still name what they search", (
+    testWidgets("Drawings' field still names what it searches", (
       tester,
     ) async {
       Finder well(String words) => find.descendant(
@@ -3266,9 +3266,8 @@ void main() {
         matching: find.text(words),
       );
       await pumpPhone(tester, folders: FolderStore(store));
-      await tap(tester, find.byKey(const ValueKey('home-title-folders')));
-      expect(well('Search notebooks'), findsOneWidget);
-      await tap(tester, find.byKey(const ValueKey('folders-drawings-tile')));
+      await tap(tester, find.byKey(const ValueKey('sidebar-menu')));
+      await tap(tester, find.byKey(const ValueKey('sidebar-place-drawings')));
       expect(well('Search drawings'), findsOneWidget);
     });
 
@@ -3278,7 +3277,7 @@ void main() {
       kapyAiAvailable = false;
       await pumpPhone(tester);
       expect(words(tester), 'Search notes, tasks and events');
-      expect(find.byKey(const ValueKey('home-title-folders')), findsOneWidget);
+      expect(find.byKey(const ValueKey('sidebar-menu')), findsOneWidget);
     });
 
     testWidgets('an answer put away while it is written leaves a dot, and a '

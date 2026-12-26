@@ -23,7 +23,7 @@ import 'context_menu.dart';
 import 'floating_glass.dart';
 import 'focus_ring.dart';
 import 'installed_version.dart';
-import 'page_turn.dart' show TabPages, TabSwipe, TabSwipeArea;
+import 'page_turn.dart' show SidePull, TabPages, TabSwipe, TabSwipeArea;
 import 'phone_home_header.dart' show PhoneTitleBar;
 import 'pro_crown.dart';
 import 'profile_avatar.dart';
@@ -1373,9 +1373,9 @@ class PhoneSpaces extends StatefulWidget {
     this.canSwipe,
     this.showTasks = true,
     this.ask,
-    this.notesDot = false,
     this.onTapPlus,
     this.plusLabel = 'New',
+    this.pullBefore,
   });
 
   final PhoneTab tab;
@@ -1400,14 +1400,13 @@ class PhoneSpaces extends StatefulWidget {
   /// tab and the + once they shrink; null for none.
   final Widget? ask;
 
-  /// Whether something waits in Shared, under Notes' Folders heading: a clay
-  /// dot on Notes' icon, for a tab other than Notes to show it.
-  final bool notesDot;
-
   /// What a tap on the + does instead of opening New, such as Tasks adding a
   /// task, under [plusLabel]; a hold still opens New.
   final VoidCallback? onTapPlus;
   final String plusLabel;
+
+  /// What a swipe right on Notes, the first tab, pulls in: the sidebar.
+  final SidePull? pullBefore;
 
   static const double _barHeight = 62;
   static const double _barLift = 22;
@@ -1789,6 +1788,7 @@ class _PhoneSpacesState extends State<PhoneSpaces>
                     canStart: widget.canSwipe,
                     travel: _travel,
                     swipe: _swipe,
+                    pullBefore: widget.pullBefore,
                   ),
                 ),
               ),
@@ -1941,9 +1941,6 @@ class _PhoneSpacesState extends State<PhoneSpaces>
                                             0.12 *
                                                 _near(index, step) *
                                                 _lively.value,
-                                  dot:
-                                      item.to == PhoneTab.notes &&
-                                      widget.notesDot,
                                   onPressed: () => _select(item.to),
                                 ),
                               ),
@@ -2187,8 +2184,7 @@ class _Below extends CustomClipper<Rect> {
 
 /// One of the bar's destinations: its icon over its name in a 54 pt
 /// capsule, brighter as the selection nears it and magnified by [magnify]
-/// as the selection passes, and a 6 pt clay dot on the icon's corner while
-/// something new waits there.
+/// as the selection passes.
 class _BarItem extends StatelessWidget {
   const _BarItem({
     super.key,
@@ -2199,7 +2195,6 @@ class _BarItem extends StatelessWidget {
     required this.near,
     required this.magnify,
     required this.onPressed,
-    this.dot = false,
   });
 
   final GlassLook look;
@@ -2211,7 +2206,6 @@ class _BarItem extends StatelessWidget {
   final double near;
   final double magnify;
   final VoidCallback onPressed;
-  final bool dot;
 
   @override
   Widget build(BuildContext context) {
@@ -2223,26 +2217,7 @@ class _BarItem extends StatelessWidget {
     final face = Column(
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
-        Stack(
-          clipBehavior: Clip.none,
-          children: [
-            KapyIcon(icon, size: 21, color: ink),
-            if (dot)
-              Positioned(
-                top: -1,
-                right: -2,
-                child: Container(
-                  key: const ValueKey('bar-notes-dot'),
-                  width: 6,
-                  height: 6,
-                  decoration: const BoxDecoration(
-                    color: waitingMarker,
-                    shape: BoxShape.circle,
-                  ),
-                ),
-              ),
-          ],
-        ),
+        KapyIcon(icon, size: 21, color: ink),
         const SizedBox(height: 2),
         Text(
           label,
@@ -2269,7 +2244,7 @@ class _BarItem extends StatelessWidget {
       container: true,
       button: true,
       selected: selected,
-      label: dot ? '$label, new in Shared' : label,
+      label: label,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: onPressed,

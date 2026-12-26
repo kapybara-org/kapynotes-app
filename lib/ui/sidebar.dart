@@ -45,6 +45,7 @@ import 'notes_grouping.dart';
 import 'reminders/reminder_notices.dart' show ReminderIcons;
 import 'reminders/reminder_time.dart' show atMinute, listWhen;
 import 'notes_list.dart';
+import 'notebooks_sidebar.dart' show SidebarMenuButton;
 import 'phone_home_header.dart' show PhoneTitleBar;
 import 'recaps/recap_rail.dart';
 import 'regular_width.dart';
@@ -5676,9 +5677,16 @@ class PhoneListTitle extends StatelessWidget {
     this.onBack,
     this.trailing,
     this.handwritten = false,
+    this.onMenu,
+    this.menuDot = false,
   });
 
   final String title;
+
+  /// ☰ before the title, which opens the notebooks sidebar, with Shared's
+  /// dot on it; null for none.
+  final VoidCallback? onMenu;
+  final bool menuDot;
 
   /// Set for a tab's own title, Folders' and Kapy AI's: handwritten at
   /// Home's Notes size, as Refine D sets a phone's screen titles.
@@ -5738,18 +5746,25 @@ class PhoneListTitle extends StatelessWidget {
         ],
       ),
     );
+    final onMenu = this.onMenu;
+    final back = onBack == null
+        ? null
+        : IconButton(
+            key: const ValueKey('page-back'),
+            tooltip: 'Back',
+            onPressed: onBack,
+            constraints: const BoxConstraints.tightFor(width: 44, height: 44),
+            padding: EdgeInsets.zero,
+            color: palette.textPrimary,
+            icon: KapyIcon(KapyIcons.arrowBackRounded, size: 22),
+          );
+    final menu = onMenu == null
+        ? null
+        : SidebarMenuButton(onPressed: onMenu, dot: menuDot);
     return PhoneTitleBar(
-      leading: onBack == null
-          ? null
-          : IconButton(
-              key: const ValueKey('page-back'),
-              tooltip: 'Back',
-              onPressed: onBack,
-              constraints: const BoxConstraints.tightFor(width: 44, height: 44),
-              padding: EdgeInsets.zero,
-              color: palette.textPrimary,
-              icon: KapyIcon(KapyIcons.arrowBackRounded, size: 22),
-            ),
+      leading: back != null && menu != null
+          ? Row(mainAxisSize: MainAxisSize.min, children: [back, menu])
+          : back ?? menu,
       // Home's titles are 44 tall to tap, their words a quarter of the way
       // down the room that leaves them: the same box puts this one on their
       // line.

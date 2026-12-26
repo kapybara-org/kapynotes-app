@@ -356,6 +356,12 @@ class KapyIcons {
     0xE03A,
     HugeIcons.strokeRoundedMail01,
   );
+
+  /// ☰, which opens a phone's sidebar of notebooks.
+  static const menuRounded = KapyIconData(
+    0xE10C,
+    HugeIcons.strokeRoundedMenu01,
+  );
   static const menuOpenRounded = KapyIconData(
     0xE03B,
     HugeIcons.strokeRoundedSidebarLeft,

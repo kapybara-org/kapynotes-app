@@ -1679,9 +1679,9 @@ void main() {
         await tester.tap(back);
         await tester.pumpAndSettle();
       }
-      await tester.tap(find.byKey(const ValueKey('home-title-folders')));
+      await tester.tap(find.byKey(const ValueKey('sidebar-menu')));
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('folders-drawings-tile')));
+      await tester.tap(find.byKey(const ValueKey('sidebar-place-drawings')));
       await tester.pumpAndSettle();
       await expectLater(
         find.byType(KapyNotesApp),
@@ -3392,31 +3392,43 @@ void main() {
       testWidgets('phone drawings, $name', (tester) async {
         await pumpPhone(tester);
         await tapAndSettle(tester, 'note-back');
-        await tapAndSettle(tester, 'home-title-folders');
-        await tapAndSettle(tester, 'folders-drawings-tile');
+        await tapAndSettle(tester, 'sidebar-menu');
+        await tapAndSettle(tester, 'sidebar-place-drawings');
         await matches('drawings');
       });
 
-      // KAP-753: the tree card as 1ZG9-0 draws it, a folder open on a folder
-      // inside it and three notes, each row a finger's height.
-      testWidgets('phone folders, a folder open, $name', (tester) async {
-        await pumpPhone(tester);
-        final testing = goldenFolders.create('testing')!;
-        goldenFolders.create('Trips', parentId: testing.id);
-        goldenFolders.create('Work');
-        goldenFolders.file([
-          for (final body in [
-            'Launch checklist\nPress kit',
-            'Standup notes\nBlocked on review',
-            'Lisbon trip planning in October, flights and stays\nTAP',
-          ])
-            goldenNotes.create(body: body).id,
-        ], testing.id);
-        await tapAndSettle(tester, 'note-back');
-        await tapAndSettle(tester, 'home-title-folders');
-        await tapAndSettle(tester, 'folder-chevron-${testing.id}');
-        await matches('folders_open');
-      });
+      // KAP-1004: the Notebooks sidebar over Notes, its notebooks as a list
+      // and as covers, and at the largest text across the whole phone.
+      for (final view in ['list', 'grid', 'largest_text']) {
+        testWidgets('phone notebooks sidebar, $view, $name', (tester) async {
+          if (view == 'largest_text') {
+            tester.platformDispatcher.textScaleFactorTestValue = 2;
+            addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+          }
+          await pumpPhone(tester);
+          goldenPrefs.notebooksGrid = view == 'grid';
+          final trips = goldenFolders.create('Trips')!;
+          goldenFolders.setLook(trips.id, const NotebookLook('sea'));
+          final lisbon = goldenFolders.create('Lisbon', parentId: trips.id)!;
+          goldenFolders.create('Work');
+          final reading = goldenFolders.create('Reading')!;
+          goldenFolders.setLook(
+            reading.id,
+            const NotebookLook('wheat', pattern: 'stripes'),
+          );
+          goldenPrefs.setFolderOpen(trips.id, true);
+          goldenFolders.file([
+            for (final body in [
+              'Lisbon trip planning in October, flights and stays\nTAP',
+              'Sintra day\nTrain at nine',
+            ])
+              goldenNotes.create(body: body).id,
+          ], lisbon.id);
+          await tapAndSettle(tester, 'note-back');
+          await tapAndSettle(tester, 'sidebar-menu');
+          await matches('notebooks_sidebar_$view');
+        });
+      }
 
       // M16: signed in, with the mode chosen rather than followed, as the
       // board has it, and this version's notes not yet looked at.
