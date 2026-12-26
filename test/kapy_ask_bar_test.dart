@@ -54,6 +54,8 @@ Future<Future<KapyAskOutcome?>> _open(
   List<KapyPageSuggestion> suggestions = _suggestions,
   String? viewLabel = 'View',
   KapyNamedNote? note,
+  KapyAskPeriod? period,
+  String words = '',
   _Matches? seen,
   Future<void> Function()? onUpgrade,
   bool still = false,
@@ -89,6 +91,8 @@ Future<Future<KapyAskOutcome?>> _open(
     suggestions: suggestions,
     viewLabel: viewLabel,
     note: note,
+    period: period,
+    words: words,
     onUpgrade: onUpgrade,
     matches: (context, field, matches, pick) {
       seen?.field = field;
@@ -452,6 +456,54 @@ void main() {
       await tester.pumpAndSettle();
       expect((await outcome as KapyAskQuestion).noteId, 'arjun');
     });
+  });
+
+  group('from a recap', () {
+    final period = (period: _yesterday, label: 'Yesterday');
+
+    testWidgets('it asks about the period, not a note, and finds nothing', (
+      tester,
+    ) async {
+      final outcome = await _open(tester, ai: _ai(), period: period);
+      expect(find.byKey(const ValueKey('kapy-ask-period')), findsOneWidget);
+      expect(find.text('Ask about yesterday'), findsOneWidget);
+      await tester.enterText(_field, 'What did I finish?');
+      await tester.pump();
+      expect(find.byKey(const ValueKey('matches')), findsNothing);
+      await tester.testTextInput.receiveAction(TextInputAction.send);
+      await tester.pumpAndSettle();
+      final asked = await outcome as KapyAskQuestion;
+      expect(asked.text, 'What did I finish?');
+      expect(asked.period, _yesterday);
+      expect(asked.noteId, isNull);
+    });
+
+    testWidgets('its ✕ takes the period off, and the box searches again', (
+      tester,
+    ) async {
+      final outcome = await _open(tester, ai: _ai(), period: period);
+      await tester.tap(find.byKey(const ValueKey('kapy-ask-period-remove')));
+      await tester.pump();
+      expect(find.text('Search or ask Kapy'), findsOneWidget);
+      await tester.enterText(_field, 'sintra');
+      await tester.pump();
+      expect(find.text('Matches for sintra'), findsOneWidget);
+      await tester.testTextInput.receiveAction(TextInputAction.send);
+      await tester.pumpAndSettle();
+      expect((await outcome as KapyAskQuestion).period, isNull);
+    });
+  });
+
+  testWidgets('it opens with what was typed before, and what it finds', (
+    tester,
+  ) async {
+    final outcome = await _open(tester, ai: _ai(), words: 'sintra');
+    expect(tester.widget<TextField>(_field).controller!.text, 'sintra');
+    expect(find.text('Matches for sintra'), findsOneWidget);
+    expect(find.text('Catch me up on this week'), findsNothing);
+    await tester.testTextInput.receiveAction(TextInputAction.send);
+    await tester.pumpAndSettle();
+    expect((await outcome as KapyAskQuestion).text, 'sintra');
   });
 
   group('the model and attaching', () {

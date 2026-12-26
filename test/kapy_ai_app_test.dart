@@ -3120,6 +3120,84 @@ void main() {
       );
     });
 
+    for (final android in [false, true]) {
+      testWidgets('Back from a note the box found opens the box again with '
+          'what was typed${android ? ", on Android's back too" : ''} '
+          '(KAP-488)', (tester) async {
+        notes.create(body: 'Sintra day plan\nTrain at nine');
+        await pumpPhone(
+          tester,
+          platform: android ? TargetPlatform.android : TargetPlatform.iOS,
+        );
+        await tap(tester, bar);
+        await tester.enterText(field, 'sintra');
+        await tester.pumpAndSettle();
+        await tap(
+          tester,
+          find.byKey(const ValueKey('command-menu-row-Sintra day plan')),
+        );
+        expect(box, findsNothing);
+        if (android) {
+          FocusManager.instance.primaryFocus?.unfocus();
+          await tester.pumpAndSettle();
+          await tester.binding.handlePopRoute();
+        } else {
+          await tester.tap(find.byKey(const ValueKey('note-back')));
+        }
+        await tester.pumpAndSettle();
+        expect(box, findsOneWidget);
+        expect(tester.widget<TextField>(field).controller!.text, 'sintra');
+        expect(
+          find.byKey(const ValueKey('command-menu-row-Sintra day plan')),
+          findsOneWidget,
+        );
+
+        // Put away with nothing, the box stays put away on the next Back.
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        expect(box, findsNothing);
+        expect(home, findsOneWidget);
+      });
+    }
+
+    testWidgets('a note opened from the list does not open the box on Back', (
+      tester,
+    ) async {
+      notes.create(body: 'Sintra day plan\nTrain at nine');
+      await pumpPhone(tester);
+      await tap(tester, find.text('Sintra day plan').first);
+      await tap(tester, find.byKey(const ValueKey('note-back')));
+      expect(box, findsNothing);
+      expect(home, findsOneWidget);
+    });
+
+    testWidgets('with nobody to answer, the box suggests nothing but still '
+        'finds', (tester) async {
+      notes.create(body: 'Sintra day plan\nTrain at nine');
+      await pumpPhone(tester);
+      await tap(tester, bar);
+      expect(
+        find.byKey(const ValueKey('kapy-ask-suggestions')),
+        findsOneWidget,
+      );
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+
+      ai.set(
+        device: const DeviceModelState(status: DeviceModelStatus.notDownloaded),
+      );
+      await tester.pumpAndSettle();
+      await tap(tester, bar);
+      expect(box, findsOneWidget);
+      expect(find.byKey(const ValueKey('kapy-ask-suggestions')), findsNothing);
+      await tester.enterText(field, 'sintra');
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('command-menu-row-Sintra day plan')),
+        findsOneWidget,
+      );
+    });
+
     testWidgets('Chats above the open bar opens the chats in the sheet', (
       tester,
     ) async {

@@ -128,9 +128,8 @@ void main() {
     expect(ai.calls, contains('newChat'));
   });
 
-  testWidgets('on a phone it is a sheet over Home, at full height', (
-    tester,
-  ) async {
+  testWidgets('on a phone it is the ask box about the week, and its answer '
+      'rises in the sheet over Home', (tester) async {
     await pump(
       tester,
       size: const Size(393, 852),
@@ -138,9 +137,31 @@ void main() {
     );
     expect(openKapyAiForPeriod(underHome(tester), _week), isTrue);
     await tester.pumpAndSettle();
+    final box = find.byKey(const ValueKey('kapy-ask-box'));
+    expect(box, findsOneWidget);
+    expect(find.byKey(const ValueKey('kapy-ai-sheet')), findsNothing);
+    expect(
+      find.descendant(
+        of: box,
+        matching: find.byKey(const ValueKey('kapy-ask-period')),
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('Ask about this week'), findsOneWidget);
+    await tester.enterText(
+      find.byKey(const ValueKey('kapy-ask-field')),
+      'What did I get done?',
+    );
+    await tester.testTextInput.receiveAction(TextInputAction.send);
+    await tester.pumpAndSettle();
+    expect(box, findsNothing);
     expect(find.byKey(const ValueKey('kapy-ai-sheet')), findsOneWidget);
-    expect(find.byKey(const ValueKey('kapy-ai-period-chip')), findsOneWidget);
-    expect(find.byKey(const ValueKey('kapy-ai-about')), findsNothing);
+    expect(ai.calls, contains('askPeriod:What did I get done?:${_week.label}'));
+    expect(
+      find.byKey(const ValueKey('kapy-ai-period-chip')),
+      findsOneWidget,
+      reason: 'the sheet says what the answer is about',
+    );
   });
 
   testWidgets('the third question comes once the week has a main topic', (
