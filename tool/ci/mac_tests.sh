@@ -49,6 +49,12 @@ mode=()
 
 status=0
 for test in "${tests[@]}"; do
+  # KAP-1014's probe only: a file named *_skia_test.dart runs without Impeller.
+  if [[ $test == *_skia_test.dart ]]; then
+    plutil -replace FLTEnableImpeller -bool NO macos/Runner/Info.plist
+  else
+    plutil -remove FLTEnableImpeller macos/Runner/Info.plist 2>/dev/null || true
+  fi
   flutter drive --no-pub -d macos ${mode[@]+"${mode[@]}"} \
     --driver test_driver/integration_test.dart \
     --target "$test" \
