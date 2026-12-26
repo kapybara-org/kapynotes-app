@@ -114,6 +114,7 @@ class MeetingControl extends ChangeNotifier {
     required this.copy,
     this.meetingNow,
     this.microphoneSettings = false,
+    this.microphoneRefused,
   }) {
     recorder.addListener(_onRecorder);
     prefs.addListener(notifyListeners);
@@ -132,6 +133,11 @@ class MeetingControl extends ChangeNotifier {
   /// Whether this computer has a place to let Kapy Notes use the
   /// microphone, which a refused microphone then offers and stays for.
   final bool microphoneSettings;
+
+  /// Whether the person has said no to the microphone, looked up afresh
+  /// and asking nothing. A new call checks it again, and a refused
+  /// microphone allowed meanwhile lets the call's question through.
+  final Future<bool> Function()? microphoneRefused;
 
   /// How long a started recording stays open before it shrinks.
   static const Duration startedFor = Duration(seconds: 8);
@@ -248,6 +254,19 @@ class MeetingControl extends ChangeNotifier {
     if (_failure == null || offersSettings) return;
     _failedTimer?.cancel();
     _failedTimer = Timer(failedFor, dismiss);
+  }
+
+  Future<void> _recheckMicrophone() async {
+    final failure = _failure;
+    final refused = microphoneRefused;
+    if (failure == null ||
+        failure.error != MeetingAudioError.microphoneRefused ||
+        refused == null) {
+      return;
+    }
+    if (await refused()) return;
+    if (_disposed || !identical(_failure, failure)) return;
+    dismiss();
   }
 
   /// Closes what the control says about a recording that couldn't start.
@@ -371,7 +390,10 @@ class MeetingControl extends ChangeNotifier {
         _unhover();
         _stopTicking();
       case Asked():
-        if (last is! Asked || last.call != state.call) unawaited(_lookUp());
+        if (last is! Asked || last.call != state.call) {
+          unawaited(_lookUp());
+          unawaited(_recheckMicrophone());
+        }
       case Recording():
         if (last is Ended && _splitting) {
           _recordedBefore = Duration.zero;

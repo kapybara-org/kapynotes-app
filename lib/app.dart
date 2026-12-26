@@ -1025,6 +1025,7 @@ class _KapyNotesAppState extends State<KapyNotesApp>
       prefs: prefs,
       copy: (text) => Clipboard.setData(ClipboardData(text: text)),
       microphoneSettings: microphoneSettingsUrl() != null,
+      microphoneRefused: audio.microphoneRefused,
       meetingNow: () async {
         final now = DateTime.now();
         return meetingOn(

@@ -70,6 +70,18 @@ class MacMeetingAudio implements MeetingAudio {
   @override
   Future<void> stop() => _channel.invokeMethod<void>('stop');
 
+  /// Whether the person has said no to the microphone. Asks nothing, and
+  /// false when the Mac can't say.
+  Future<bool> microphoneRefused() async {
+    try {
+      return await _channel.invokeMethod<bool>('microphoneRefused') ?? false;
+    } on PlatformException {
+      return false;
+    } on MissingPluginException {
+      return false;
+    }
+  }
+
   /// The icon of the app [bundleId] names, as a 64-pixel PNG, or null when
   /// no such app is installed or the system gives none. Asks nothing.
   Future<Uint8List?> appIcon(String bundleId) async {

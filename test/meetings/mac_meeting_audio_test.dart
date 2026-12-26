@@ -150,4 +150,16 @@ void main() {
     messenger.setMockMethodCallHandler(channel, null);
     expect(await audio.appIcon('us.zoom.xos'), isNull);
   });
+
+  test('whether the microphone was refused, asking nothing', () async {
+    answer((call) => call.method == 'microphoneRefused' ? true : null);
+    final audio = MacMeetingAudio();
+    expect(await audio.microphoneRefused(), isTrue);
+    answer((_) => false);
+    expect(await audio.microphoneRefused(), isFalse);
+    answer((_) => throw PlatformException(code: 'boom'));
+    expect(await audio.microphoneRefused(), isFalse);
+    messenger.setMockMethodCallHandler(channel, null);
+    expect(await audio.microphoneRefused(), isFalse);
+  });
 }

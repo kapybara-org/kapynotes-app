@@ -14,6 +14,11 @@ import '../calendar/calendar_fakes.dart';
 import 'fake_meeting_audio.dart';
 
 const _zoom = CallApp(pid: 501, bundleId: 'us.zoom.xos', name: 'zoom.us');
+const _meet = CallApp(
+  pid: 502,
+  bundleId: 'com.google.Chrome',
+  name: 'Google Chrome',
+);
 
 final _standup = CalendarEvent(
   kind: CalendarKind.google,
@@ -92,6 +97,48 @@ void main() {
       recorder.dispose();
     });
   });
+
+  for (final stillRefused in [true, false]) {
+    test(
+      'a new call checks the microphone again: '
+      '${stillRefused ? 'still refused keeps Settings' : 'allowed asks'}',
+      () {
+        fakeAsync((time) {
+          final recorder = _Refusing();
+          var checks = 0;
+          final control = MeetingControl(
+            recorder: recorder,
+            prefs: prefs..chatLineAsked = true,
+            copy: copy,
+            microphoneSettings: true,
+            microphoneRefused: () async {
+              checks++;
+              return stillRefused;
+            },
+          );
+          recorder.value = const Asked(_zoom);
+          time.flushMicrotasks();
+          unawaited(control.record().catchError((_) {}));
+          time.flushMicrotasks();
+          expect(control.face, isA<ControlFailed>());
+          final before = checks;
+          recorder.value = const Asked(_meet);
+          time.flushMicrotasks();
+          expect(checks, before + 1);
+          if (stillRefused) {
+            expect(control.face, isA<ControlFailed>());
+            time.elapse(MeetingControl.failedFor * 2);
+            expect(control.face, isA<ControlFailed>());
+          } else {
+            expect(control.face, isA<ControlAsking>());
+            expect((control.face as ControlAsking).call, _meet);
+          }
+          control.dispose();
+          recorder.dispose();
+        });
+      },
+    );
+  }
 
   test('a refused microphone with Settings to offer stays until closed', () {
     fakeAsync((time) {

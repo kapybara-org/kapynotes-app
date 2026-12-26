@@ -1,3 +1,4 @@
+import AVFoundation
 import AppKit
 import FlutterMacOS
 import Foundation
@@ -33,6 +34,9 @@ enum MeetingAudio {
         live().start(folder: URL(fileURLWithPath: folder, isDirectory: true)) { error in
           reply(error.map { FlutterError(code: $0.code, message: nil, details: nil) })
         }
+      case "microphoneRefused":
+        let status = AVCaptureDevice.authorizationStatus(for: .audio)
+        result(status == .denied || status == .restricted)
       case "pause": live().pause { reply(nil) }
       case "resume": live().resume { reply(nil) }
       case "stop": live().stop { reply(nil) }
