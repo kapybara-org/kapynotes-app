@@ -49,6 +49,26 @@ String get _deviceSources => AppPlatform.isAndroid
 String get regionCaption =>
     "Week start and clock follow this ${AppPlatform.isWindows ? 'PC' : thisDeviceWord}'s region.";
 
+/// What Google's page asks while it's open: its two boxes start unticked,
+/// and nothing is read without them.
+const String googleBoxesHint = "Tick both boxes on Google's page";
+
+/// Why a connect stopped, in the words Settings and the first run show.
+String calendarConnectWords(CalendarAuthProblem problem) => switch (problem) {
+  CalendarAuthProblem.refused =>
+    "Access wasn't allowed, so nothing was connected.",
+  CalendarAuthProblem.needsAdmin =>
+    'Your work account needs your IT admin to allow Kapy Notes first.',
+  CalendarAuthProblem.missingAccess =>
+    'Kapy Notes needs to see your calendars and events. Try again and '
+        "tick both boxes on Google's page.",
+  CalendarAuthProblem.offline =>
+    "Couldn't connect. Check your internet connection and try again.",
+  CalendarAuthProblem.cancelled ||
+  CalendarAuthProblem.needsReconnecting ||
+  CalendarAuthProblem.failed => "That didn't connect. Try again.",
+};
+
 const String _accounts = 'Accounts';
 const String _show = 'Show';
 const String _meetingNotes = 'Meeting notes';
@@ -261,7 +281,7 @@ class _CalendarsPaneState extends State<CalendarsPane> {
           if (connectProblem != null)
             SettingsNote(
               key: const ValueKey('calendars-connect-problem'),
-              _connectWords(connectProblem),
+              calendarConnectWords(connectProblem),
               color: error,
             ),
           gap,
@@ -487,9 +507,11 @@ class _CalendarsPaneState extends State<CalendarsPane> {
     return _HeadRow(
       key: const ValueKey('calendars-accounts'),
       title: 'Add an account',
-      subtitle: connecting == null
-          ? null
-          : 'Finish connecting ${connecting.label} in your browser',
+      subtitle: switch (connecting) {
+        null => null,
+        CalendarKind.google => googleBoxesHint,
+        _ => 'Finish connecting ${connecting.label} in your browser',
+      },
       weight: AppWeight.regular,
       trailing: connecting != null
           ? SettingsRowButton(
@@ -500,21 +522,6 @@ class _CalendarsPaneState extends State<CalendarsPane> {
           : Row(mainAxisSize: MainAxisSize.min, spacing: 6, children: buttons),
     );
   }
-
-  static String _connectWords(CalendarAuthProblem problem) => switch (problem) {
-    CalendarAuthProblem.refused =>
-      "Access wasn't allowed, so nothing was connected.",
-    CalendarAuthProblem.needsAdmin =>
-      'Your work account needs your IT admin to allow Kapy Notes first.',
-    CalendarAuthProblem.missingAccess =>
-      'Kapy Notes needs to see your calendars and events. Try again and '
-          'leave both boxes ticked.',
-    CalendarAuthProblem.offline =>
-      "Couldn't connect. Check your internet connection and try again.",
-    CalendarAuthProblem.cancelled ||
-    CalendarAuthProblem.needsReconnecting ||
-    CalendarAuthProblem.failed => "That didn't connect. Try again.",
-  };
 }
 
 /// A row that leads a list of calendars: its name a little heavier.

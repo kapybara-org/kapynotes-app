@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/calendar/calendar_model.dart';
+import 'package:kapy_notes/calendar/calendar_oauth.dart';
 import 'package:kapy_notes/core/permissions.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/data/note.dart';
@@ -328,6 +331,36 @@ void main() {
   });
 
   group('the first run', () {
+    testWidgets("on an iPhone, while Google's page is open the card says to "
+        'tick both boxes there', (tester) async {
+      final signIn = FakeSignIn(
+        failure: const CalendarAuthException(CalendarAuthProblem.cancelled),
+      )..hold = Completer<void>();
+      final source = fakeSource(
+        keychain: MemorySecureStore(),
+        device: FakeDeviceCalendar(),
+        providers: [
+          testProvider(CalendarKind.google),
+          testProvider(CalendarKind.outlook),
+        ],
+        signIn: signIn,
+        now: () => calendarNow,
+      );
+      addTearDown(source.dispose);
+      await pumpPhoneCalendar(tester, source: source);
+      await tester.tap(key('calendar-intro-google'));
+      await tester.pump();
+      expect(find.text("Tick both boxes on Google's page."), findsOneWidget);
+      expect(find.text('Kapy Notes only reads your calendars.'), findsNothing);
+      signIn.hold!.complete();
+      signIn.hold = null;
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Kapy Notes only reads your calendars.'),
+        findsOneWidget,
+      );
+    }, variant: onIPhone);
+
     testWidgets("on an iPhone, Use Apple Calendar leads, with Google Calendar "
         'and Outlook quiet, and one line on reading', (tester) async {
       final store = MemoryLocalStore();
