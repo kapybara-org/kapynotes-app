@@ -656,7 +656,12 @@ void main() {
     expect(menu, findsNothing);
     // Every group is rows, a pinned note among its day's with its pin.
     expect(
-      find.descendant(of: list, matching: find.byType(NoteCardFace)),
+      find.descendant(
+        of: list,
+        matching: find.byWidgetPredicate(
+          (widget) => widget is PhoneCardFace || widget is DrawingCardFace,
+        ),
+      ),
       findsNothing,
     );
     expect(

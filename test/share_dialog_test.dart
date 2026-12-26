@@ -4453,6 +4453,52 @@ void main() {
       await tester.pump(const Duration(seconds: 3));
     });
 
+    testWidgets('on a computer an invitation is a row under Waiting for '
+        "you, from its sender, with their address and what they let you do; "
+        'Decline declines it', (tester) async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      server.user(alice.userId).name = 'Alice Moreau';
+      await tester.runAsync(() async {
+        await alice.boot();
+        await bob.boot();
+        final note = alice.notes.create(body: 'Plans');
+        await alice.sync.syncNow();
+        await alice.sharing.shareNoteWith(note.id, email: bob.email);
+        await bob.sharing.refresh();
+      });
+      final token = server.outbox.single.token;
+      await tester.pumpWidget(tabbed(bob, tab: SidebarTab.shared));
+      await tester.pumpAndSettle();
+
+      final row = find.byKey(ValueKey('sidebar-invite-$token'));
+      expect(find.text('Waiting for you'), findsOneWidget);
+      expect(
+        tester.getTopLeft(find.text('Waiting for you')).dy,
+        lessThan(tester.getTopLeft(row).dy),
+      );
+      expect(
+        find.descendant(of: row, matching: find.text('from Alice Moreau')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: row, matching: find.textContaining(alice.email)),
+        findsOneWidget,
+        reason: 'a name is only what a sender calls themselves',
+      );
+
+      await tester.runAsync(() async {
+        await tester.tap(find.byKey(ValueKey('sidebar-invite-decline-$token')));
+        await Future<void>.delayed(const Duration(milliseconds: 300));
+      });
+      await tester.pumpAndSettle();
+      expect(bob.sharing.invites, isEmpty);
+      expect(bob.sharing.teams, isEmpty);
+      expect(row, findsNothing);
+      bob.dispose();
+      await tester.pump(const Duration(seconds: 3));
+    });
+
     testWidgets('an invitation waits under the search field until answered', (
       tester,
     ) async {
