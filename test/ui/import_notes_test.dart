@@ -198,18 +198,18 @@ void main() {
   for (final (room, preview, done) in [
     (
       1,
-      'They’ll go in My notes, because your folders already hold as many '
+      'They’ll go in My notes, because your notebooks already hold as many '
           'notes as an account can (25,000).',
       'They’re in My notes with their dates, tags and pictures, because your '
-          'folders already hold as many notes as an account can (25,000).',
+          'notebooks already hold as many notes as an account can (25,000).',
     ),
     (
       3,
-      'They’ll go in From Evernote, with a folder for each notebook. 1 note '
-          'will go in My notes, because your folders already hold as many '
-          'notes as an account can (25,000).',
+      'They’ll go in From Evernote, with a notebook for each Evernote '
+          'notebook. 1 note will go in My notes, because your notebooks '
+          'already hold as many notes as an account can (25,000).',
       'They’re in From Evernote, with their dates, tags and pictures. 1 note '
-          'is in My notes, because your folders already hold as many notes as '
+          'is in My notes, because your notebooks already hold as many notes as '
           'an account can (25,000).',
     ),
   ]) {
@@ -520,7 +520,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(
         find.text(
-          'Each list becomes a folder inside From Reminders. Tags '
+          'Each list becomes a notebook inside From Reminders. Tags '
           'and pictures in Reminders stay behind.',
         ),
         findsOneWidget,

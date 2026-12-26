@@ -1050,8 +1050,8 @@ class ImportAppWords {
         'Do the same for each notebook, then choose all the files here.',
       ],
       note:
-          'Each notebook becomes a folder inside From Evernote. Tags, '
-          'checklists, pictures and dates come too.',
+          'Each Evernote notebook becomes a notebook inside From Evernote. '
+          'Tags, checklists, pictures and dates come too.',
       which: 'Choose the files Evernote saved. Their names end in “.enex”.',
     ),
     ImportApp.appleNotes when AppPlatform.isMacOS => const ImportAppWords(
@@ -1063,8 +1063,8 @@ class ImportAppWords {
             'Allow it. Kapy Notes only reads your notes.',
       ],
       note:
-          'Each folder becomes a folder inside From Apple Notes, and tags come '
-          'too. Pictures, PDFs, drawings and locked notes stay in Notes.',
+          'Each Apple Notes folder becomes a notebook inside From Apple Notes, '
+          'and tags come too. Pictures, PDFs, drawings and locked notes stay in Notes.',
       which: '',
       notAllowed: 'Kapy Notes can’t open Notes',
       allowIt:
@@ -1098,7 +1098,7 @@ class ImportAppWords {
             'whether Kapy Notes may see your reminders. Allow it.',
       ],
       note:
-          'Each list becomes a folder inside From Reminders. Tags and '
+          'Each list becomes a notebook inside From Reminders. Tags and '
           'pictures in Reminders stay behind.',
       which: '',
       notAllowed: 'Kapy Notes can’t see your reminders',
@@ -1143,7 +1143,7 @@ class ImportAppWords {
       note:
           'On the free plan, open each project’s menu, choose Import & '
           'export, then Export as CSV, and choose those files instead. Each '
-          'project becomes a folder inside From Todoist.',
+          'project becomes a notebook inside From Todoist.',
       which: 'Choose the backup Todoist saved, or a project’s CSV file.',
     ),
     ImportApp.ticktick => const ImportAppWords(
@@ -1154,7 +1154,7 @@ class ImportAppWords {
         'Under Backup, choose Generate backup and save the file.',
         'Choose the file here.',
       ],
-      note: 'Each list becomes a folder inside From TickTick.',
+      note: 'Each list becomes a notebook inside From TickTick.',
       which: 'Choose the backup TickTick saved. Its name ends in “.csv”.',
     ),
     ImportApp.other => const ImportAppWords(
@@ -1166,7 +1166,7 @@ class ImportAppWords {
       ],
       note:
           'Bear, Obsidian, Notion, Simplenote and Joplin can all do this. '
-          'Folders, tags and pictures come too.',
+          'Their folders come in as notebooks. Tags and pictures come too.',
       which: 'Choose Markdown or text files, or a folder of them.',
     ),
     ImportApp.kapyBackup => const ImportAppWords(
@@ -1185,7 +1185,7 @@ class ImportAppWords {
   /// Why notes past the account's cap on folders and filed notes stay in
   /// My notes.
   static final _noRoom =
-      'because your folders already hold as many notes as an account can '
+      'because your notebooks already hold as many notes as an account can '
       '(${folderRecordsMax.toString().replaceAllMapped(RegExp(r'\B(?=(\d{3})+$)'), (_) => ',')})';
 
   static String _notes(int count) => count == 1 ? '1 note' : '$count notes';
@@ -1202,14 +1202,15 @@ class ImportAppWords {
     }
     final into = 'They’ll go in ${plan.rootFolder}';
     final where = switch (plan.read.app) {
-      ImportApp.evernote => '$into, with a folder for each notebook.',
+      ImportApp.evernote =>
+        '$into, with a notebook for each Evernote notebook.',
       ImportApp.keep => '$into. Labels become tags.',
-      ImportApp.todoist => '$into, with a folder for each project.',
+      ImportApp.todoist => '$into, with a notebook for each project.',
       ImportApp.ticktick ||
-      ImportApp.reminders => '$into, with a folder for each list.',
+      ImportApp.reminders => '$into, with a notebook for each list.',
       ImportApp.appleNotes when AppPlatform.isMacOS =>
-        '$into, with their folders.',
-      ImportApp.other => '$into, with their folders.',
+        '$into, with a notebook for each folder.',
+      ImportApp.other => '$into, with a notebook for each folder.',
       _ => '$into.',
     };
     final rest = unfiled == 0
