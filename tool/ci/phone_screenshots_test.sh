@@ -24,6 +24,10 @@
 #   flood-fail the same, then fails a test
 #   drop-pass  passes, then the emulator goes offline
 #   drop-fail  fails a test, then the emulator goes offline
+#   anr        connects, then hangs with Android's "Kapy Notes isn't
+#              responding" dialog up until Wait is pressed, then passes 7
+#              seconds later
+#   anr-stuck  the same, but the app never comes back after Wait
 # On the fake emulator, where flutter drive builds the app, each run first
 # prints a build and an install. The case checks the script's exit code, how
 # many runs it made, how long it took, what it said and what it wrote to the
@@ -108,6 +112,22 @@ case $mode in
     echo "flutter: 00:01 +0 -1: a test [E]"
     echo "adb: device offline"
     exit 1 ;;
+  anr | anr-stuck)
+    trap 'exit 0' TERM
+    connect
+    touch "$FAKE_DIR/hung"
+    if [[ $mode == anr-stuck ]]; then touch "$FAKE_DIR/stuck"; fi
+    echo "  mCurrentFocus=Window{4a1f u0 Application Not Responding: com.kapybara.kapynotes}" > "$FAKE_DIR/dialog"
+    for (( waited = 0; waited < 60; waited++ )); do
+      if [[ ! -f $FAKE_DIR/hung ]]; then
+        for _ in {1..7}; do echo "flutter: 00:10 +0: a test"; sleep 1; done
+        echo "flutter: 00:20 +1: All tests passed!"
+        exit 0
+      fi
+      echo "flutter: 00:00 +0: a test"
+      sleep 1
+    done
+    exit 1 ;;
 esac
 EOF
 cat > "$root/bin/xcrun" <<'EOF'
@@ -154,6 +174,29 @@ case $* in
     echo 1 ;;
   *dumpsys\ window*)
     if [[ -f $FAKE_DIR/dialog ]]; then cat "$FAKE_DIR/dialog"; fi ;;
+  *dumpsys\ input*)
+    responsive=true
+    if [[ -f $FAKE_DIR/hung ]]; then responsive=false; fi
+    # The live connections, then the dispatcher as it was at the last ANR.
+    printf '%s\n' 'Input Dispatcher State:' '  Connections:' \
+      "    692: channelName='b1c05a com.kapybara.kapynotes/com.kapybara.kapynotes.MainActivity', status=NORMAL, monitor=false, responsive=$responsive" \
+      '  AppSwitch: not pending' 'Input Dispatcher State at time of last ANR:' '  Connections:' \
+      "    692: channelName='b1c05a com.kapybara.kapynotes/com.kapybara.kapynotes.MainActivity', status=NORMAL, monitor=false, responsive=false" ;;
+  *cat\ /sdcard/anr-dialog.xml*)
+    echo '<node index="1" text="Wait" resource-id="android:id/aerr_wait" class="android.widget.Button" package="android" bounds="[70,1296][1010,1422]" drawing-order="2" hint="" />' ;;
+  *input\ tap*)
+    echo "fake adb: tap ${*: -2}"
+    rm -f "$FAKE_DIR/dialog"
+    if [[ ! -f $FAKE_DIR/stuck ]]; then rm -f "$FAKE_DIR/hung"; fi ;;
+  *su\ 0\ tar*)
+    anr=$(mktemp -d)
+    mkdir "$anr/anr"
+    printf '%s\n' 'Subject: Input dispatching timed out (MainActivity is not responding. Waited 5001ms for MotionEvent)' '' \
+      '----- pid 4242 at 2026-12-26 08:26:20.123 -----' '"main" prio=5 tid=1 Blocked' \
+      '  at com.kapybara.kapynotes.Fake.hold(Fake.kt:1)' '  at com.kapybara.kapynotes.Fake.run(Fake.kt:2)' \
+      '  at android.os.Looper.loop(Looper.java:338)' '' > "$anr/anr/anr_2026-12-26-08-26-20-123"
+    tar -cf - -C "$anr" anr
+    rm -rf "$anr" ;;
   *emu\ kill*)
     if [[ $FAKE_EMULATOR != stuck && -f $FAKE_DIR/emulator.pid ]]; then
       kill "$(cat "$FAKE_DIR/emulator.pid")" 2>/dev/null
@@ -190,7 +233,8 @@ chmod +x "$root/slow/tee"
 # privacies:N how many times it was used. PRIVACY, when set, replaces
 # PHONE_PRIVACY_SECONDS. LAUNCH, when set, replaces the
 # launch limit. restarts:N says how many fresh emulators the script booted,
-# and starts: a text that must be in the arguments of one. RESTARTS and BOOT,
+# and starts: a text that must be in the arguments of one. saved: names a
+# file the run must have left in build/screenshots. RESTARTS and BOOT,
 # when set, replace the emulator's restart cap and boot limit.
 check() {
   local name=$1 device=$2 plan=$3 want=$4 runs=$5 most=$6
@@ -216,7 +260,7 @@ check() {
       PATH=$path FAKE_DIR=$dir FAKE_PLAN=$plan FAKE_DEVICE=$device FAKE_EMULATOR=${EMULATOR:-} \
         ANDROID_HOME=$dir/sdk ANDROID_SDK_ROOT= PHONE_SHUTDOWN_SECONDS=2 \
         PHONE_TESTS=${TESTS:-phone_about} PHONE_APP=$app PHONE_TEST_FILE=$dir/test-file \
-        PHONE_LAUNCH_SECONDS=${LAUNCH:-3} PHONE_STALL_SECONDS=3 PHONE_RETRY_MINUTES=${RETRY:-5} \
+        PHONE_LAUNCH_SECONDS=${LAUNCH:-3} PHONE_STALL_SECONDS=3 PHONE_ANR_SECONDS=4 PHONE_RETRY_MINUTES=${RETRY:-5} \
         PHONE_FIRST_FILE_MINUTES=1 GITHUB_STEP_SUMMARY=$dir/summary \
         PHONE_EMULATOR_RESTARTS=${RESTARTS:-2} PHONE_BOOT_SECONDS=${BOOT:-300} \
         PHONE_EMULATOR_OPTIONS='-no-window -no-snapshot' PHONE_PRIVACY_SECONDS=${PRIVACY:-20} \
@@ -251,6 +295,10 @@ check() {
     elif [[ $text == starts:* ]]; then
       if ! grep -qF -- "${text#starts:}" "$dir/emulator-starts" 2>/dev/null; then
         problems+=("booted no fresh emulator with \"${text#starts:}\"")
+      fi
+    elif [[ $text == saved:* ]]; then
+      if [[ ! -s $dir/build/screenshots/${text#saved:} ]]; then
+        problems+=("left no build/screenshots/${text#saved:}")
       fi
     elif [[ $text == progress:* ]]; then
       if ! grep -qF -- "${text#progress:}" "$dir/build/screenshots/phone-progress.txt"; then
@@ -421,7 +469,24 @@ ios=FAKE-UDID
       check android-system-dialog-before-a-file emulator-5554 'pass' 0 1 20 \
       "::warning::Unhealthy emulator at phone_about_test.dart: Android's \"Application Not Responding: com.android.systemui\" dialog held the focus" \
       'restarts:1' 'progress:done, exit 0' &
-    # The app's own dialog is the app hanging, which its tests report.
+    # The app's own dialog during a file: what it left behind is saved and
+    # said, Wait is pressed, and a pass with it is still flagged. An app that
+    # doesn't come back after Wait has its file stopped as failed.
+    check android-app-not-responding-comes-back emulator-5554 'anr' 0 1 30 \
+      "::warning::Kapy Notes isn't responding at phone_about_test.dart, 08:26:20 UTC: Input dispatching timed out. Its main thread: Blocked, in com.kapybara.kapynotes.Fake.hold(Fake.kt:1) < com.kapybara.kapynotes.Fake.run(Fake.kt:2). Saved in anr-phone_about-1; pressing Wait" \
+      'fake adb: tap 540 1359' 'Kapy Notes came back' \
+      "::warning::phone_about_test.dart passed, but Kapy Notes wasn't responding 1 time(s) during it" \
+      '!FAIL' '!::error::' 'saved:anr-phone_about-1/anr/anr_2026-12-26-08-26-20-123' \
+      "summary:- Kapy Notes wasn't responding at phone_about_test.dart (08:26:20 UTC): Input dispatching timed out" \
+      "summary:- phone_about_test.dart passed, but Kapy Notes wasn't responding" \
+      'progress:Wait pressed' 'progress:came back after Wait' 'progress:done, exit 0' 'restarts:0' &
+    check android-app-not-responding-never-comes-back emulator-5554 'anr-stuck' 1 1 35 \
+      "::warning::Kapy Notes isn't responding at phone_about_test.dart" 'fake adb: tap 540 1359' \
+      '::error::phone_about_test.dart was stopped: Kapy Notes was still not responding 4 seconds after Wait' \
+      '::error::FAIL phone_about_test.dart was stopped, so it never finished' '!came back' '!Running it again' \
+      "summary:- Kapy Notes wasn't responding at phone_about_test.dart" 'noprogress:passed after' \
+      'progress:done, exit 1' 'restarts:0' &
+    # The app's own dialog before a file is the app hanging, which its tests report.
     BEFORE='echo "  mCurrentFocus=Window{4a1f u0 Application Not Responding: com.kapybara.kapynotes}" > dialog' \
       check android-apps-own-dialog-is-left-to-its-tests emulator-5554 'pass' 0 1 20 '!Unhealthy emulator' 'restarts:0' &
     # A fault that every fresh emulator has ends the run after the last
