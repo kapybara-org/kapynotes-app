@@ -527,7 +527,7 @@ void main() {
               'ask': {
                 'words': [dinner],
                 'fromNotes': ['Bombay Canteen'],
-                'agreed': {'mark': 9},
+                'agreed': 'mark.9',
               },
             });
           }
@@ -546,7 +546,7 @@ void main() {
         expect(settings()['webSearchAgreed'], isTrue);
         expect(asked.last['webSearch'], 'on');
         expect(asked.last['searchFor'], [dinner]);
-        expect(asked.last['searchAgreed'], {'mark': 9});
+        expect(asked.last['searchAgreed'], 'mark.9');
         expect(answerOf(ai).text, 'Till midnight.');
       },
     );

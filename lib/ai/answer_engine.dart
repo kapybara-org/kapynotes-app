@@ -82,7 +82,7 @@ class AnswerRequest {
 
   /// With [searchFor], the server's mark on the notice those words came
   /// from, sent back as it came so they aren't checked again.
-  final Object? searchAgreed;
+  final String? searchAgreed;
 
   static const int maxHistory = 8;
   static const int maxHistoryChars = 4000;
@@ -207,7 +207,7 @@ class AnswerSearchAsk extends AnswerFailure {
   });
   final List<String> words;
   final List<String> fromNotes;
-  final Object? agreed;
+  final String? agreed;
   final bool change;
 }
 
