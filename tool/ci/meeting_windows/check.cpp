@@ -1,0 +1,477 @@
+// The Windows meeting recorder's check on a CI runner (KAP-1009), built by
+// tool/ci/meeting_windows/run.ps1 with windows/runner/meeting_recorder.cpp
+// and call_watcher.cpp, the app's own, and run once per mode. Each mode
+// prints PASS and FAIL lines and exits non-zero on a failure.
+//
+//   hearing      the Windows build, and whether it hears other apps
+//   watch        the call watcher sees another process take the microphone,
+//                never this one, which holds it too
+//   record       two tracks, each with its own tone; off the record; asleep;
+//                then checks each piece
+//   idle         nothing playing: the call's piece is silence, as long as the
+//                room's
+//   stall        the recorder's thread held up three times for 0.5 s: no
+//                hole in either track, nothing added
+//   device       the default speakers change twice mid-recording: new pieces,
+//                each with both tracks the same length
+//   refused      desktop apps may not use the microphone: start says so
+//   kill         records, then dies; verify-kill reads what is left
+//   quit         records, then ends normally; verify-quit reads it
+//   disk         records onto a small disk and fills it
+//
+// The call's tone (1 kHz) is played by run.ps1, outside this process's tree,
+// to the default speakers. The room's tone (3 kHz) is played into the
+// microphone's cable by a child of this process, which the call's track
+// leaves out, as it leaves out Kapy Notes' own sounds.
+#include <algorithm>
+#include <chrono>
+#include <map>
+#include <mutex>
+#include <thread>
+
+#include "../../../windows/runner/call_watcher.h"
+#include "../../../windows/runner/meeting_recorder.h"
+#include "common.h"
+
+namespace {
+
+int failures = 0;
+void Expect(bool ok, const std::string& what) {
+  Say((ok ? "PASS " : "FAIL ") + what);
+  if (!ok) ++failures;
+}
+
+void Wait(double seconds) {
+  std::this_thread::sleep_for(std::chrono::milliseconds((int)(seconds * 1000)));
+}
+
+std::wstring Env(const wchar_t* name, const wchar_t* otherwise) {
+  wchar_t value[512];
+  DWORD got = GetEnvironmentVariableW(name, value, 512);
+  return got ? std::wstring(value, got) : std::wstring(otherwise);
+}
+
+std::wstring Here() {
+  wchar_t path[MAX_PATH];
+  GetModuleFileNameW(nullptr, path, MAX_PATH);
+  std::wstring dir(path);
+  return dir.substr(0, dir.find_last_of(L'\\'));
+}
+
+// A child of this process, so in its tree.
+PROCESS_INFORMATION Spawn(const std::wstring& args) {
+  std::wstring line = L"\"" + Here() + L"\\kapyaudio.exe\" " + args;
+  STARTUPINFOW startup{sizeof(startup)};
+  PROCESS_INFORMATION process{};
+  CreateProcessW(nullptr, line.data(), nullptr, nullptr, FALSE, 0, nullptr,
+                 nullptr, &startup, &process);
+  Wait(1);
+  return process;
+}
+
+void Kill(PROCESS_INFORMATION& process) {
+  if (!process.hProcess) return;
+  TerminateProcess(process.hProcess, 0);
+  CloseHandle(process.hProcess);
+  CloseHandle(process.hThread);
+  process = {};
+}
+
+std::string Describe(const MeetingEvent& event) {
+  switch (event.type) {
+    case MeetingEvent::Type::kSegment:
+      return "segment " + std::to_string(event.index) + " at " +
+             std::to_string(event.at);
+    case MeetingEvent::Type::kCallSoundLost:
+      return "callSoundLost";
+    case MeetingEvent::Type::kCallSilent:
+      return std::string("callSilent ") + (event.silent ? "true" : "false");
+    case MeetingEvent::Type::kLevel:
+      return "level";
+    case MeetingEvent::Type::kDiskFull:
+      return "diskFull";
+    case MeetingEvent::Type::kFailed:
+      return "failed " + event.code;
+  }
+  return "?";
+}
+
+class Events {
+ public:
+  void Add(const MeetingEvent& event) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    all_.push_back(event);
+    if (event.type != MeetingEvent::Type::kLevel) Say("event " + Describe(event));
+  }
+  int Count(MeetingEvent::Type type) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return (int)std::count_if(all_.begin(), all_.end(),
+                              [&](const auto& e) { return e.type == type; });
+  }
+
+ private:
+  std::mutex mutex_;
+  std::vector<MeetingEvent> all_;
+};
+
+std::wstring folder;
+Events events;
+
+std::string StartNow(MeetingRecorder& recorder) {
+  HANDLE done = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+  std::string failure;
+  const auto began = std::chrono::steady_clock::now();
+  recorder.Start(folder, [&](const std::string& error) {
+    failure = error;
+    SetEvent(done);
+  });
+  WaitForSingleObject(done, 30000);
+  CloseHandle(done);
+  const double took = std::chrono::duration<double>(
+                          std::chrono::steady_clock::now() - began)
+                          .count();
+  Say("start took " + std::to_string(took) + " s" +
+      (failure.empty() ? "" : ", error " + failure));
+  return failure;
+}
+
+void Call(MeetingRecorder& recorder,
+          void (MeetingRecorder::*method)(std::function<void()>)) {
+  HANDLE done = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+  (recorder.*method)([done] { SetEvent(done); });
+  WaitForSingleObject(done, 30000);
+  CloseHandle(done);
+}
+
+std::wstring Piece(const wchar_t* track, int index) {
+  wchar_t name[32];
+  swprintf(name, 32, L"\\%s-%03d.aac", track, index);
+  return folder + name;
+}
+
+bool Exists(const std::wstring& path) {
+  return GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES;
+}
+
+int PieceCount(const wchar_t* track) {
+  int count = 0;
+  while (Exists(Piece(track, count + 1))) ++count;
+  return count;
+}
+
+double Seconds(const Heard& heard) {
+  return heard.rate > 0 ? heard.samples.size() / heard.rate : 0;
+}
+
+// Each piece: the call's tone on the call's track and not the room's, and
+// the other way round; both tracks the same length.
+double CheckPieces(double call_hz, double room_hz, bool call_quiet) {
+  double total = 0;
+  const int pieces = PieceCount(L"room");
+  Expect(pieces == PieceCount(L"call"),
+         "as many call pieces as room pieces (" + std::to_string(pieces) + ")");
+  for (int i = 1; i <= pieces; ++i) {
+    const Heard call = Decode(Piece(L"call", i));
+    const Heard room = Decode(Piece(L"room", i));
+    const double length = Seconds(room);
+    total += length;
+    const std::string n = "piece " + std::to_string(i);
+    char line[256];
+    snprintf(line, sizeof(line),
+             "%s: call %.3f s, room %.3f s; call %g Hz %.2e, %g Hz %.2e; "
+             "room %g Hz %.2e, %g Hz %.2e",
+             n.c_str(), Seconds(call), length, call_hz,
+             Loudness(call, call_hz, 0.3, Seconds(call) - 0.3), room_hz,
+             Loudness(call, room_hz, 0.3, Seconds(call) - 0.3), room_hz,
+             Loudness(room, room_hz, 0.3, length - 0.3), call_hz,
+             Loudness(room, call_hz, 0.3, length - 0.3));
+    Say(line);
+    Expect(std::abs(Seconds(call) - length) <= 2048.0 / 48000 + 0.001,
+           n + ": both tracks the same length");
+    const double room_own = Loudness(room, room_hz, 0.3, length - 0.3);
+    const double room_other = Loudness(room, call_hz, 0.3, length - 0.3);
+    Expect(room_own > 1e-3 && room_own > 20 * room_other,
+           n + ": the room hears its own tone, not the call's");
+    const double call_own = Loudness(call, call_hz, 0.3, Seconds(call) - 0.3);
+    const double call_other = Loudness(call, room_hz, 0.3, Seconds(call) - 0.3);
+    if (call_quiet) {
+      Expect(call_own < 1e-4 && call_other < 1e-4, n + ": the call is silence");
+    } else {
+      Expect(call_own > 1e-3 && call_own > 20 * call_other,
+             n + ": the call hears its own tone, not the room's");
+    }
+  }
+  return total;
+}
+
+int64_t Filler(const std::wstring& dir, int64_t leave) {
+  const int64_t free = FreeBytesAt(dir);
+  const int64_t size = free - leave;
+  if (size <= 0) return 0;
+  HANDLE file = CreateFileW((dir + L"\\..\\filler.bin").c_str(), GENERIC_WRITE,
+                            0, nullptr, CREATE_ALWAYS, 0, nullptr);
+  LARGE_INTEGER at;
+  at.QuadPart = size;
+  SetFilePointerEx(file, at, nullptr, FILE_BEGIN);
+  SetEndOfFile(file);
+  CloseHandle(file);
+  return size;
+}
+
+void CheckWatch() {
+  std::mutex mutex;
+  std::vector<std::pair<CallWatcher::Change, MicUser>> seen;
+  const auto began = std::chrono::steady_clock::now();
+  double noticed = -1;
+  // This process holds the microphone too, the whole time.
+  ComPtr<IMMDevice> mic = DeviceNamed(L"default", true);
+  ComPtr<IAudioClient> client;
+  if (mic) {
+    mic->Activate(__uuidof(IAudioClient), CLSCTX_ALL, nullptr,
+                  reinterpret_cast<void**>(client.GetAddressOf()));
+    WAVEFORMATEX* mix = nullptr;
+    client->GetMixFormat(&mix);
+    client->Initialize(AUDCLNT_SHAREMODE_SHARED, 0, 2000000, 0, mix, nullptr);
+    client->Start();
+  }
+  Say("own pid " + std::to_string(GetCurrentProcessId()));
+  PROCESS_INFORMATION call{};
+  {
+    CallWatcher watcher([&](CallWatcher::Change change, const MicUser& user) {
+      std::lock_guard<std::mutex> lock(mutex);
+      const double at = std::chrono::duration<double>(
+                            std::chrono::steady_clock::now() - began)
+                            .count();
+      Say(std::string(change == CallWatcher::Change::kStarted ? "call started"
+                                                              : "call ended") +
+          " pid " + std::to_string(user.pid) + " " + user.bundle_id + " \"" +
+          user.name + "\" at " + std::to_string(at));
+      if (change == CallWatcher::Change::kStarted && noticed < 0 &&
+          user.bundle_id == "kapyaudio.exe") {
+        noticed = at;
+      }
+      seen.push_back({change, user});
+    });
+    Wait(3);
+    const auto spawned = std::chrono::steady_clock::now();
+    call = Spawn(L"hold 5");
+    WaitForSingleObject(call.hProcess, 15000);
+    Wait(3);
+    std::lock_guard<std::mutex> lock(mutex);
+    bool started = false, ended = false, own = false;
+    for (const auto& [change, user] : seen) {
+      if (user.pid == call.dwProcessId) {
+        (change == CallWatcher::Change::kStarted ? started : ended) = true;
+      }
+      if (user.pid == GetCurrentProcessId()) own = true;
+    }
+    const double delay = noticed - std::chrono::duration<double>(
+                                       spawned - began).count();
+    Say("noticed " + std::to_string(delay) + " s after the stand-in started");
+    Expect(started, "the stand-in call's start was seen");
+    Expect(ended, "the stand-in call's end was seen");
+    Expect(!own, "this process's own microphone never counted");
+  }
+  if (client) client->Stop();
+  Say(std::string("others playing now: ") +
+      (OtherAppsPlaying(GetCurrentProcessId()) ? "yes" : "no"));
+  CloseHandle(call.hProcess);
+  CloseHandle(call.hThread);
+}
+
+void CheckRecord(bool idle) {
+  PROCESS_INFORMATION room = Spawn(L"tone 3000 120 \"" + Env(L"KAPY_ROOM_OUT", L"CABLE Input") + L"\" 0.4");
+  {
+    MeetingRecorder recorder([](const MeetingEvent& e) { events.Add(e); });
+    Expect(StartNow(recorder).empty(), "the recording started");
+    if (idle) {
+      Wait(6);
+    } else {
+      Wait(4);
+      Call(recorder, &MeetingRecorder::Pause);
+      Say("off the record");
+      Wait(3);
+      Call(recorder, &MeetingRecorder::Resume);
+      Wait(4);
+      recorder.Sleep();
+      Say("asleep");
+      Wait(2);
+      recorder.Wake();
+      Wait(4);
+    }
+    Call(recorder, &MeetingRecorder::Stop);
+  }
+  Kill(room);
+  const int segments = events.Count(MeetingEvent::Type::kSegment);
+  Expect(segments == (idle ? 1 : 3),
+         "pieces began: " + std::to_string(segments));
+  Expect(events.Count(MeetingEvent::Type::kCallSoundLost) == 0,
+         "the call's sound was never lost");
+  const double total = CheckPieces(1000, 3000, idle);
+  const double expected = idle ? 6 : 12;
+  Say("recorded " + std::to_string(total) + " s");
+  Expect(std::abs(total - expected) < 1.5,
+         "about " + std::to_string((int)expected) +
+             " s recorded, nothing while off the record or asleep");
+}
+
+void CheckStall() {
+  PROCESS_INFORMATION room = Spawn(L"tone 3000 60 \"" + Env(L"KAPY_ROOM_OUT", L"CABLE Input") + L"\" 0.4");
+  {
+    MeetingRecorder recorder([](const MeetingEvent& e) { events.Add(e); });
+    Expect(StartNow(recorder).empty(), "the recording started");
+    for (int i = 0; i < 3; ++i) {
+      Wait(1.5);
+      recorder.Hold(500);
+    }
+    Wait(2);
+    Call(recorder, &MeetingRecorder::Stop);
+  }
+  Kill(room);
+  for (auto [track, hz] : {std::pair{L"call", 1000.0}, std::pair{L"room", 3000.0}}) {
+    const Heard heard = Decode(Piece(track, 1));
+    const double length = Seconds(heard);
+    double longest = 0, hole = 0;
+    for (double at = 0.3; at + 0.05 < length - 0.3; at += 0.05) {
+      if (Loudness(heard, hz, at, at + 0.05) < 1e-3) {
+        hole += 0.05;
+        longest = std::max(longest, hole);
+      } else {
+        hole = 0;
+      }
+    }
+    Say(Narrow(track) + ": " + std::to_string(length) + " s, longest hole " +
+        std::to_string(longest * 1000) + " ms");
+    Expect(longest <= 0.05, Narrow(track) + ": no hole while the thread was held");
+    Expect(std::abs(length - 6.5) < 0.7, Narrow(track) + ": nothing added");
+  }
+}
+
+void CheckDevice() {
+  PROCESS_INFORMATION room = Spawn(L"tone 3000 60 \"" + Env(L"KAPY_ROOM_OUT", L"CABLE Input") + L"\" 0.4");
+  {
+    MeetingRecorder recorder([](const MeetingEvent& e) { events.Add(e); });
+    Expect(StartNow(recorder).empty(), "the recording started");
+    Wait(3);
+    Say(SetDefault(Env(L"KAPY_ALT_SPEAKERS", L"CABLE Input"), false)
+            ? "speakers changed" : "speakers not changed");
+    Wait(3);
+    Say(SetDefault(Env(L"KAPY_SPEAKERS", L"CABLE-B Input"), false)
+            ? "speakers changed back" : "speakers not changed back");
+    Wait(3);
+    Call(recorder, &MeetingRecorder::Stop);
+  }
+  Kill(room);
+  const int segments = events.Count(MeetingEvent::Type::kSegment);
+  Expect(segments >= 2, "a new piece after the speakers changed (" +
+                            std::to_string(segments) + " pieces)");
+  Expect(events.Count(MeetingEvent::Type::kFailed) == 0, "the recording went on");
+  const int pieces = PieceCount(L"room");
+  for (int i = 1; i <= pieces; ++i) {
+    const double call = Seconds(Decode(Piece(L"call", i)));
+    const double room_length = Seconds(Decode(Piece(L"room", i)));
+    Expect(std::abs(call - room_length) <= 2048.0 / 48000 + 0.001,
+           "piece " + std::to_string(i) + ": both tracks the same length (" +
+               std::to_string(call) + ", " + std::to_string(room_length) + ")");
+  }
+}
+
+void CheckRefused() {
+  MeetingRecorder recorder([](const MeetingEvent& e) { events.Add(e); });
+  Expect(MicrophoneRefusedByWindows(), "Windows says the microphone is refused");
+  Expect(StartNow(recorder) == "microphoneRefused", "start said microphoneRefused");
+  Expect(PieceCount(L"room") == 0 && PieceCount(L"call") == 0, "nothing written");
+}
+
+void CheckKillOrQuit(bool kill) {
+  PROCESS_INFORMATION room = Spawn(L"tone 3000 30 \"" + Env(L"KAPY_ROOM_OUT", L"CABLE Input") + L"\" 0.4");
+  auto* recorder = new MeetingRecorder([](const MeetingEvent& e) { events.Add(e); });
+  Expect(StartNow(*recorder).empty(), "the recording started");
+  Wait(5);
+  Kill(room);
+  if (kill) {
+    Say("killed");
+    TerminateProcess(GetCurrentProcess(), 9);
+  }
+  delete recorder;
+  Say("quit");
+}
+
+void VerifyKillOrQuit(bool kill) {
+  for (const wchar_t* track : {L"call", L"room"}) {
+    const auto [frames, whole] = Frames(Piece(track, 1));
+    const double seconds = frames * 1024.0 / 48000;
+    Say(Narrow(track) + ": " + std::to_string(frames) + " frames, " +
+        std::to_string(seconds) + " s, last frame " + (whole ? "whole" : "cut"));
+    Expect(seconds > 4, Narrow(track) + ": the sound before the end is there");
+    if (!kill) Expect(whole, Narrow(track) + ": closed whole");
+  }
+  if (!kill) {
+    const auto [call, a] = Frames(Piece(L"call", 1));
+    const auto [room, b] = Frames(Piece(L"room", 1));
+    Expect(std::abs(call - room) <= 2, "both tracks the same length");
+  }
+}
+
+void CheckDisk() {
+  PROCESS_INFORMATION room = Spawn(L"tone 3000 30 \"" + Env(L"KAPY_ROOM_OUT", L"CABLE Input") + L"\" 0.4");
+  {
+    MeetingRecorder recorder([](const MeetingEvent& e) { events.Add(e); });
+    Expect(StartNow(recorder).empty(), "the recording started");
+    Wait(2);
+    const int64_t filled = Filler(folder, 190ll * 1024 * 1024);
+    Say("filled " + std::to_string(filled / 1048576) + " MB, " +
+        std::to_string(FreeBytesAt(folder) / 1048576) + " MB free");
+    for (int i = 0; i < 50 && events.Count(MeetingEvent::Type::kDiskFull) == 0; ++i) {
+      Wait(0.1);
+    }
+    Expect(events.Count(MeetingEvent::Type::kDiskFull) == 1,
+           "the recording stopped on the full disk");
+    Call(recorder, &MeetingRecorder::Stop);
+  }
+  Kill(room);
+  const auto [frames, whole] = Frames(Piece(L"room", 1));
+  Say("room: " + std::to_string(frames) + " frames, last " + (whole ? "whole" : "cut"));
+  Expect(whole && frames > 50, "the room's piece is whole");
+}
+
+}  // namespace
+
+int wmain(int argc, wchar_t** argv) {
+  CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+  MFStartup(MF_VERSION);
+  const std::wstring mode = argc > 1 ? argv[1] : L"record";
+  std::wstring base = mode.rfind(L"verify-", 0) == 0 ? mode.substr(7) : mode;
+  folder = argc > 2 ? argv[2] : Env(L"RUNNER_TEMP", L"C:\\Temp") + L"\\check-" + base;
+  if (mode.rfind(L"verify-", 0) != 0) {
+    CreateDirectoryW(folder.c_str(), nullptr);
+  }
+  Say("== " + Narrow(mode) + " into " + Narrow(folder));
+  if (mode == L"hearing") {
+    Say(std::string("hears calls: ") + (MeetingRecorder::HearsCalls() ? "yes" : "no"));
+    Expect(MeetingRecorder::HearsCalls(), "this Windows hears other apps");
+  } else if (mode == L"watch") {
+    CheckWatch();
+  } else if (mode == L"record") {
+    CheckRecord(false);
+  } else if (mode == L"idle") {
+    CheckRecord(true);
+  } else if (mode == L"stall") {
+    CheckStall();
+  } else if (mode == L"device") {
+    CheckDevice();
+  } else if (mode == L"refused") {
+    CheckRefused();
+  } else if (mode == L"kill" || mode == L"quit") {
+    CheckKillOrQuit(mode == L"kill");
+  } else if (mode == L"verify-kill" || mode == L"verify-quit") {
+    VerifyKillOrQuit(mode == L"verify-kill");
+  } else if (mode == L"disk") {
+    CheckDisk();
+  } else {
+    Say("unknown mode");
+    return 2;
+  }
+  Say("== " + std::to_string(failures) + " failed");
+  return failures == 0 ? 0 : 1;
+}

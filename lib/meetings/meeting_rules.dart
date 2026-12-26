@@ -25,6 +25,22 @@ const Set<String> macBrowsers = {
   'app.zen-browser.zen',
 };
 
+/// Browsers on Windows, by the lower-case name of their exe, which is what
+/// the Windows recorder reports as an app's bundle id.
+const Set<String> windowsBrowsers = {
+  'chrome.exe',
+  'msedge.exe',
+  'firefox.exe',
+  'brave.exe',
+  'opera.exe',
+  'opera_gx.exe',
+  'vivaldi.exe',
+  'arc.exe',
+  'zen.exe',
+  'chromium.exe',
+  'iexplore.exe',
+};
+
 /// How early a meeting counts as on: people join a few minutes before.
 const Duration meetingEarly = Duration(minutes: 5);
 
@@ -85,7 +101,10 @@ MeetingStart? meetingStartFor(
   final id = call.bundleId;
   if (id.isNotEmpty && prefs.app(id)?.on == false) return null;
   final needsMeeting =
-      id.isEmpty || macBrowsers.contains(id) || prefs.calendarOnly;
+      id.isEmpty ||
+      macBrowsers.contains(id) ||
+      windowsBrowsers.contains(id) ||
+      prefs.calendarOnly;
   if (needsMeeting && meeting == null) return null;
   final own = meeting == null
       ? null

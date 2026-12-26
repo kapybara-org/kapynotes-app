@@ -1,0 +1,68 @@
+#ifndef RUNNER_CALL_WATCHER_H_
+#define RUNNER_CALL_WATCHER_H_
+
+#include <windows.h>
+
+#include <functional>
+#include <map>
+#include <set>
+#include <string>
+#include <thread>
+
+// An app using a microphone, other than Kapy Notes.
+struct MicUser {
+  DWORD pid = 0;
+  // The exe's file name in lower case, zoom.exe: what Windows apps are known
+  // by here, as a Mac app is by its bundle id. Empty when the process can't
+  // be read.
+  std::string bundle_id;
+  // What the exe calls itself (its file description), else its file name.
+  std::string name;
+};
+
+// Notices calls: which apps start and stop using a microphone, Kapy Notes
+// never among them, since voice notes and dictation use it too.
+//
+// Each active microphone's audio sessions are listed with
+// IAudioSessionManager2, which names the process holding each and whether it
+// is capturing now. That asks the person for nothing. The registry's consent
+// store, which many tools read instead, stopped being written on Windows 11
+// 26200, so it isn't used. A call in a browser is held by the browser's audio
+// process, which is the browser's own exe.
+//
+// Sessions are read again every second, and at once when Windows says a new
+// one was made.
+class CallWatcher {
+ public:
+  enum class Change { kStarted, kEnded };
+  // On the watcher's own thread.
+  using Handler = std::function<void(Change, const MicUser&)>;
+
+  // |also_ignored| leaves out more processes than Kapy Notes itself. Only the
+  // check on CI uses it.
+  explicit CallWatcher(Handler on_change, std::set<DWORD> also_ignored = {});
+  // Stops watching, reporting nothing more, not even calls that were going.
+  ~CallWatcher();
+
+  CallWatcher(const CallWatcher&) = delete;
+  CallWatcher& operator=(const CallWatcher&) = delete;
+
+ private:
+  void Loop();
+
+  Handler on_change_;
+  std::set<DWORD> ignored_;
+  HANDLE stop_ = nullptr;
+  HANDLE rescan_ = nullptr;
+  std::thread thread_;
+};
+
+// Whether any process but |excluded| and Windows' own sounds is playing to
+// any speaker now.
+bool OtherAppsPlaying(DWORD excluded);
+
+// Where the exe an app was seen with lives, else where Windows' App Paths say
+// it does: for its icon. Empty when unknown.
+std::wstring ExePathFor(const std::string& bundle_id);
+
+#endif  // RUNNER_CALL_WATCHER_H_

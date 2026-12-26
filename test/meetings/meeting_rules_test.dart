@@ -132,6 +132,19 @@ void main() {
       expect(meetingStartFor(_unnamed, prefs, meeting: sync), MeetingStart.ask);
     });
 
+    test('a browser on Windows, named by its exe, counts only during a '
+        'meeting; a call app there counts without one', () {
+      const edge = CallApp(pid: 4120, bundleId: 'msedge.exe', name: 'Edge');
+      const teams = CallApp(
+        pid: 5230,
+        bundleId: 'ms-teams.exe',
+        name: 'Microsoft Teams',
+      );
+      expect(meetingStartFor(edge, prefs), isNull);
+      expect(meetingStartFor(edge, prefs, meeting: sync), MeetingStart.ask);
+      expect(meetingStartFor(teams, prefs), MeetingStart.ask);
+    });
+
     test('calendar meetings only: no meeting, no call', () {
       prefs.calendarOnly = true;
       expect(meetingStartFor(_zoom, prefs), isNull);

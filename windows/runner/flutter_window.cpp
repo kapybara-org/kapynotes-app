@@ -73,6 +73,10 @@ bool FlutterWindow::OnCreate() {
       flutter_controller_->engine()->messenger(), GetHandle());
   screen_capture_channel_ = RegisterScreenCaptureChannel(
       flutter_controller_->engine()->messenger(), GetHandle());
+  meeting_audio_ = std::make_unique<MeetingAudio>(
+      flutter_controller_->engine()->messenger());
+  meeting_control_panel_ = std::make_unique<MeetingControlPanel>(
+      flutter_controller_->engine()->messenger());
   shutdown_channel_ =
       std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
           flutter_controller_->engine()->messenger(), kShutdownChannel,
@@ -111,6 +115,8 @@ void FlutterWindow::OnDestroy() {
   window_placement_channel_ = nullptr;
   caption_buttons_ = nullptr;
   screen_capture_channel_ = nullptr;
+  meeting_audio_ = nullptr;
+  meeting_control_panel_ = nullptr;
   if (flutter_controller_) {
     flutter_controller_ = nullptr;
   }

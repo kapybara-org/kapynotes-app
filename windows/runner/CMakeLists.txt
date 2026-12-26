@@ -9,6 +9,7 @@ project(runner LANGUAGES CXX)
 add_executable(${BINARY_NAME} WIN32
   "ai_media.cpp"
   "audio_decode.cpp"
+  "call_watcher.cpp"
   "caption_buttons.cpp"
   "flutter_window.cpp"
   "login_item.cpp"
@@ -20,6 +21,9 @@ add_executable(${BINARY_NAME} WIN32
   "synthetic_keys.cpp"
   "system_region.cpp"
   "main.cpp"
+  "meeting_audio.cpp"
+  "meeting_control_panel.cpp"
+  "meeting_recorder.cpp"
   "utils.cpp"
   "win32_window.cpp"
   "window_bounds.cpp"
@@ -62,6 +66,10 @@ target_link_libraries(${BINARY_NAME} PRIVATE "comctl32.lib")
 # source reader and sink writer; mfplat and mfuuid carry the media type GUIDs
 # they are configured with; wmcodecdspuuid names the audio resampler.
 target_link_libraries(${BINARY_NAME} PRIVATE "mfplat.lib" "mfreadwrite.lib" "mfuuid.lib" "wmcodecdspuuid.lib")
+# Meetings: process loopback (ActivateAudioInterfaceAsync, in mmdevapi), the
+# sleep and wake notice (powrprof), an app's name from its exe (version) and
+# its icon as PNG through a memory stream (shlwapi).
+target_link_libraries(${BINARY_NAME} PRIVATE "mmdevapi.lib" "powrprof.lib" "version.lib" "shlwapi.lib")
 # The Windows Runtime, for the MSIX package's startup task (startup_task.cpp).
 target_link_libraries(${BINARY_NAME} PRIVATE "windowsapp.lib")
 target_include_directories(${BINARY_NAME} PRIVATE "${CMAKE_SOURCE_DIR}")

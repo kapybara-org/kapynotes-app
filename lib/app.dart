@@ -31,13 +31,13 @@ import 'audio/noise_removals.dart';
 import 'audio/recording_file.dart';
 import 'audio/voice_player.dart';
 import 'data/voice_prefs.dart';
-import 'meetings/mac_meeting_audio.dart';
 import 'meetings/meeting_audio.dart';
 import 'meetings/meeting_control.dart';
 import 'meetings/meeting_folder.dart';
 import 'meetings/meeting_prefs.dart';
 import 'meetings/meeting_recorder.dart';
 import 'meetings/meeting_rules.dart';
+import 'meetings/platform_meeting_audio.dart';
 import 'core/meeting_control_panel.dart';
 import 'ui/meeting_control.dart';
 import 'speech/apple_summarizer.dart';
@@ -334,10 +334,11 @@ class _KapyNotesAppState extends State<KapyNotesApp>
   TranscriptionQueue? _transcriptions;
   VoicePrefs? _voicePrefs;
 
-  /// The person's choices about meetings, and what the Mac says of calls:
-  /// only on a Mac, the one computer that records meetings so far.
+  /// The person's choices about meetings, and what the computer says of
+  /// calls: only on a Mac and on Windows, the computers that record meetings
+  /// so far.
   MeetingPrefs? _meetingPrefs;
-  MacMeetingAudio? _meetingAudio;
+  PlatformMeetingAudio? _meetingAudio;
   StreamSubscription<CallChange>? _meetingCalls;
 
   /// Recording meetings, with the live control that shows it: only where
@@ -562,9 +563,10 @@ class _KapyNotesAppState extends State<KapyNotesApp>
     _recording.onFlush = _flushAfterHydration;
     _voicePrefs = VoicePrefs(widget.store);
     widget.notes.cleanCopies.onSweep = _voicePrefs!.keepNoiseOff;
-    if (AppPlatform.isMacOS && !AppPlatform.isFlutterTest) {
+    if ((AppPlatform.isMacOS || AppPlatform.isWindows) &&
+        !AppPlatform.isFlutterTest) {
       final prefs = _meetingPrefs = MeetingPrefs(widget.store);
-      final audio = _meetingAudio = MacMeetingAudio();
+      final audio = _meetingAudio = PlatformMeetingAudio();
       unawaited(_startMeetings(prefs, audio));
     }
     // Only where the OS has its own engines. Nothing behind it is created
@@ -1003,7 +1005,10 @@ class _KapyNotesAppState extends State<KapyNotesApp>
   /// Watches for calls. Where the live control can be shown, asks about
   /// them and records as Settings › Meetings says; elsewhere a call only
   /// adds its app there. Watching asks for no permission.
-  Future<void> _startMeetings(MeetingPrefs prefs, MacMeetingAudio audio) async {
+  Future<void> _startMeetings(
+    MeetingPrefs prefs,
+    PlatformMeetingAudio audio,
+  ) async {
     if (!await MeetingControlPanel.supported()) {
       if (!mounted) return;
       _meetingCalls = audio.calls.listen((change) {
