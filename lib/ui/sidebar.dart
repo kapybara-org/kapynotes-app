@@ -3446,7 +3446,7 @@ class _InvitationsState extends State<_Invitations> {
               AppSpace.s8,
               AppSpace.s4,
             ),
-            child: NotesGroupHeading(label: 'Waiting for you', strong: true),
+            child: NotesGroupHeading(label: 'Waiting for you', section: true),
           ),
         for (final invite in sharing.invites)
           (desk ? _DeskInvitation.new : _InvitationCard.new)(
@@ -3575,7 +3575,8 @@ class _DeskInvitation extends StatelessWidget {
                     style: NoteListRowFace.nameStyle(palette.textPrimary),
                   ),
                 ),
-                Flexible(
+                ConstrainedBox(
+                  constraints: BoxConstraints(maxWidth: scale.scale(120)),
                   child: Text(
                     'from $who',
                     maxLines: 1,
@@ -3600,26 +3601,35 @@ class _DeskInvitation extends StatelessWidget {
           ),
         ),
         Padding(
-          padding: EdgeInsets.fromLTRB(indent, AppSpace.s4, 0, AppSpace.s8),
+          padding: EdgeInsets.fromLTRB(
+            indent,
+            AppSpace.s4,
+            NoteListRowFace.padding - 6,
+            AppSpace.s8,
+          ),
           child: Row(
             spacing: AppSpace.s8,
             children: [
-              Flexible(
-                child: button(
-                  'Accept',
-                  key: ValueKey('sidebar-invite-accept-${invite.token}'),
-                  onPressed: onAccept,
-                  quiet: true,
+              // Stacked where the sidebar is dragged too narrow for both.
+              Expanded(
+                child: Wrap(
+                  spacing: AppSpace.s8,
+                  runSpacing: AppSpace.s4,
+                  children: [
+                    button(
+                      'Accept',
+                      key: ValueKey('sidebar-invite-accept-${invite.token}'),
+                      onPressed: onAccept,
+                      quiet: true,
+                    ),
+                    button(
+                      'Decline',
+                      key: ValueKey('sidebar-invite-decline-${invite.token}'),
+                      onPressed: onDecline,
+                    ),
+                  ],
                 ),
               ),
-              Flexible(
-                child: button(
-                  'Decline',
-                  key: ValueKey('sidebar-invite-decline-${invite.token}'),
-                  onPressed: onDecline,
-                ),
-              ),
-              const Spacer(),
               Builder(
                 builder: (buttonContext) => CompactIconButton(
                   key: ValueKey('sidebar-invite-more-${invite.token}'),

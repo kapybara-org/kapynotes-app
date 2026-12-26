@@ -182,7 +182,10 @@ class TasksSidebar extends StatelessWidget {
                       if (index == 2)
                         const Padding(
                           padding: EdgeInsets.only(top: 16, bottom: 4),
-                          child: NotesGroupHeading(label: 'From notes'),
+                          child: NotesGroupHeading(
+                            label: 'From notes',
+                            section: true,
+                          ),
                         ),
                       SideListRow(
                         key: ValueKey('tasks-filter-${choice.key}'),

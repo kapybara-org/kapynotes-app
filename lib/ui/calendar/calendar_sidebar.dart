@@ -79,10 +79,16 @@ class CalendarSidebar extends StatelessWidget {
   }
 }
 
-/// A heading over a part of the sidebar, 16 under what is over it.
-Widget _heading(String label, {String? detail, double above = 16}) => Padding(
+/// A heading over a part of the sidebar, 16 under what is over it: a
+/// [section]'s at medium, and an account's over its calendars a step quieter.
+Widget _heading(
+  String label, {
+  String? detail,
+  double above = 16,
+  bool section = true,
+}) => Padding(
   padding: EdgeInsets.only(top: above, bottom: AppSpace.s4),
-  child: NotesGroupHeading(label: label, detail: detail),
+  child: NotesGroupHeading(label: label, detail: detail, section: section),
 );
 
 /// One line of the sidebar on the notes list's row metrics, its [mark] in
@@ -212,7 +218,7 @@ class _Calendars extends StatelessWidget {
             ),
           ),
         for (final (index, (name, calendars)) in groups.indexed) ...[
-          _heading(name, above: index == 0 ? 0 : AppSpace.s8),
+          _heading(name, above: index == 0 ? 0 : AppSpace.s8, section: false),
           for (final calendar in calendars)
             _CalendarRow(source: source!, calendar: calendar),
         ],
