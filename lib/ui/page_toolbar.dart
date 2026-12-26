@@ -61,6 +61,13 @@ typedef ToolbarLayout = ({
   bool offersNew,
 });
 
+/// A [PageToolbar.crumb] that knows how much of the row it needs whole, as
+/// Tasks' Today and its date, whose width changes with the day.
+abstract interface class ToolbarCrumb {
+  /// The least width that shows it whole, at the text's size.
+  double leastWidth(BuildContext context);
+}
+
 /// The window's one toolbar row over the page (Liquid Glass, Final M1): the
 /// open notes' tabs on the left, or a page's own title or path, and on the
 /// right the date, then one capsule with the calculations switch, the
@@ -210,7 +217,8 @@ class PageToolbar extends StatelessWidget {
   static const double _shortWidth = 560;
 
   /// The least of the row a page with a [crumb] and no tabs keeps at the
-  /// left for it, at the text's size: Tasks' "Today" and its date, whole.
+  /// left for it, at the text's size, or more where a [ToolbarCrumb] needs
+  /// more to show whole.
   static const double _leastCrumb = 80;
 
   /// More's line for an update moved into it.
@@ -443,6 +451,15 @@ class PageToolbar extends StatelessWidget {
   }) {
     final crumb = this.crumb;
     final tabs = below ? null : this.tabs;
+    final crumbRoom = tabs == null && crumb != null
+        ? math.max(
+            MediaQuery.textScalerOf(context).scale(_leastCrumb),
+            switch (crumb) {
+              final ToolbarCrumb measured => measured.leastWidth(context),
+              _ => 0.0,
+            },
+          )
+        : 0.0;
     final updates = this.updates;
     final folded = RowFold.of(context);
     final right = _right(context);
@@ -500,7 +517,7 @@ class PageToolbar extends StatelessWidget {
                 reserve: (stage) => below
                     ? 0
                     : tabs == null && crumb != null
-                    ? MediaQuery.textScalerOf(context).scale(_leastCrumb)
+                    ? crumbRoom
                     : NoteTabRow.leastWidth(
                         folded:
                             folded || stage >= _TrailingStage.tabsFolded.index,

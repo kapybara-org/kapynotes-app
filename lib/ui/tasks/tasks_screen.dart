@@ -28,7 +28,8 @@ import '../sidebar.dart'
     show FadingFoot, PhoneFiltersButton, SidebarSearchField;
 import '../note_day_scope.dart';
 import '../notes_grouping.dart' show dayShown;
-import '../page_toolbar.dart' show ActionsRoom, ToolbarActionsRoom;
+import '../page_toolbar.dart'
+    show ActionsRoom, ToolbarActionsRoom, ToolbarCrumb;
 import '../reminders/reminder_notices.dart';
 import '../reminders/reminder_time.dart';
 import '../reminders/when_picker.dart' show WhenFor;
@@ -4098,8 +4099,8 @@ class _PhoneTaskRow extends StatelessWidget {
 }
 
 /// The band over Today on a window: "Today" or the note's name, then the
-/// date.
-class TasksTodayCrumb extends StatelessWidget {
+/// date, which stays whole while a note's name shortens.
+class TasksTodayCrumb extends StatelessWidget implements ToolbarCrumb {
   const TasksTodayCrumb({
     super.key,
     required this.title,
@@ -4113,6 +4114,33 @@ class TasksTodayCrumb extends StatelessWidget {
   /// [title] names a note, and a click on it shows that note beside the
   /// list.
   final bool ofNote;
+
+  static const double _gap = 9;
+
+  /// "Today", or as much of a note's name as "Today" takes, then the date.
+  @override
+  double leastWidth(BuildContext context) {
+    final style = DefaultTextStyle.of(
+      context,
+    ).style.merge(taskText(13, 18, const Color(0xFF000000)));
+    final scaler = MediaQuery.textScalerOf(context);
+    double width(String text) {
+      final painter = TextPainter(
+        text: TextSpan(text: text, style: style),
+        textDirection: TextDirection.ltr,
+        textScaler: scaler,
+        maxLines: 1,
+      )..layout();
+      final width = painter.width;
+      painter.dispose();
+      return width;
+    }
+
+    return (math.min(width(title), width('Today')) +
+            _gap +
+            width(SidebarTimestamp.dayAndDate(now)))
+        .ceilToDouble();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -4149,14 +4177,11 @@ class TasksTodayCrumb extends StatelessWidget {
                   ),
           ),
         ),
-        const SizedBox(width: 9),
-        Flexible(
-          child: Text(
-            SidebarTimestamp.dayAndDate(now),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: taskText(13, 18, ink.quiet),
-          ),
+        const SizedBox(width: _gap),
+        Text(
+          SidebarTimestamp.dayAndDate(now),
+          maxLines: 1,
+          style: taskText(13, 18, ink.quiet),
         ),
       ],
     );

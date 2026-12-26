@@ -94,6 +94,7 @@ import 'package:kapy_notes/ui/reminders/when_picker.dart' show WhenPicker;
 import 'package:kapy_notes/core/window_chrome.dart';
 import 'package:kapy_notes/core/window_material.dart';
 import 'package:kapy_notes/ui/settings_dialog.dart';
+import 'package:kapy_notes/ui/tasks/task_choice_cards.dart' show taskText;
 import 'package:kapy_notes/ui/tasks/tasks_screen.dart';
 import 'package:kapy_notes/ui/tasks/tasks_sidebar.dart';
 import 'package:kapy_notes/ui/settings_rows.dart';
@@ -10819,12 +10820,16 @@ void main() {
       });
     }
 
-    /// Tasks open with a pick kept, so Choose again shows beside the count.
+    /// Tasks open on [today] with a pick kept, so Choose again shows beside
+    /// the count.
     Future<void> pumpTasksChoosing(
       WidgetTester tester, {
       required double scale,
       Size size = const Size(1100, 760),
+      DateTime? today,
     }) async {
+      final now = today ?? DateTime(2026, 12, 1, 12);
+      notes = NotesStore(store, now: () => now);
       await notes.load();
       notes.create(
         body:
@@ -10921,36 +10926,72 @@ void main() {
       });
     }
 
+    /// The day of [year] whose weekday and date take the most room beside
+    /// Today.
+    DateTime widestDay(int year) {
+      double width(DateTime day) {
+        final painter = TextPainter(
+          text: TextSpan(
+            text: SidebarTimestamp.dayAndDate(day),
+            style: taskText(13, 18, const Color(0xFF000000)),
+          ),
+          textDirection: TextDirection.ltr,
+        )..layout();
+        final width = painter.width;
+        painter.dispose();
+        return width;
+      }
+
+      final days = [
+        for (var date = 1; DateTime(year, 1, date).year == year; date++)
+          DateTime(year, 1, date, 12),
+      ];
+      return days.reduce((a, b) => width(b) > width(a) ? b : a);
+    }
+
     for (final (screen, scale) in [
       (const Size(820, 1180), 1.0),
       (const Size(820, 1180), 1.5),
       (const Size(744, 1133), 1.0),
       (const Size(744, 1133), 1.5),
     ]) {
-      testWidgets('on an iPad ${screen.width.toInt()} wide held upright with '
-          'the list open, at ${scale}x text, the count in Tasks\' header and '
-          'Choose again are never cut (KAP-983)', (tester) async {
-        AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
-        addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
-        tester.view.display.size = screen * 2;
-        tester.view.display.devicePixelRatio = 2;
-        addTearDown(tester.view.display.reset);
-        await pumpTasksChoosing(tester, scale: scale, size: screen);
-        // The list is open: no way back to it in the toolbar.
-        expect(find.byKey(const ValueKey('page-show-list')), findsNothing);
-        countShown(tester);
-        // Today and its date stay whole beside it.
-        final crumb = find.byKey(const ValueKey('tasks-band-title'));
-        expect(
-          tester.getSize(crumb).width,
-          greaterThanOrEqualTo(
-            tester
-                    .renderObject<RenderBox>(crumb)
-                    .getMaxIntrinsicWidth(double.infinity) -
-                1,
-          ),
-        );
-      });
+      for (final (day, pick) in <(String, DateTime Function())>[
+        ('on Sat 26 December', () => DateTime(2026, 12, 26, 12)),
+        ('on the widest day of 2027', () => widestDay(2027)),
+      ]) {
+        testWidgets('on an iPad ${screen.width.toInt()} wide held upright '
+            'with the list open, at ${scale}x text, $day, the count in '
+            "Tasks' header and Choose again are never cut, and Today and its "
+            'date stay whole (KAP-983)', (tester) async {
+          AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
+          addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+          tester.view.display.size = screen * 2;
+          tester.view.display.devicePixelRatio = 2;
+          addTearDown(tester.view.display.reset);
+          final today = pick();
+          await pumpTasksChoosing(
+            tester,
+            scale: scale,
+            size: screen,
+            today: today,
+          );
+          expect(find.text(SidebarTimestamp.dayAndDate(today)), findsOneWidget);
+          // The list is open: no way back to it in the toolbar.
+          expect(find.byKey(const ValueKey('page-show-list')), findsNothing);
+          countShown(tester);
+          // Today and its date stay whole beside it.
+          final crumb = find.byKey(const ValueKey('tasks-band-title'));
+          expect(
+            tester.getSize(crumb).width,
+            greaterThanOrEqualTo(
+              tester
+                      .renderObject<RenderBox>(crumb)
+                      .getMaxIntrinsicWidth(double.infinity) -
+                  1,
+            ),
+          );
+        });
+      }
     }
 
     testWidgets("Tasks' header has no More, as D09a draws it, and Keep on "
