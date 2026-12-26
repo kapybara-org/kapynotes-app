@@ -902,7 +902,7 @@ class _CommandMenuState extends State<CommandMenu> {
       if (fileNote != null && named && 'move to folder'.startsWith(lowered))
         _Line.row(
           icon: KapyIcons.folderMoveOutlined,
-          title: 'Move to folder…',
+          title: 'Move to notebook…',
           trailing: fileNote.name,
           choice: MoveToFolderChoice(fileNote),
         ),
@@ -952,7 +952,7 @@ class _CommandMenuState extends State<CommandMenu> {
           _noteRow(note, detail: note.matchSnippet(text), asNote: listed(note)),
       ],
       if (all && tree != null && folders.isNotEmpty) ...[
-        const _Line.heading('Folders'),
+        const _Line.heading('Notebooks'),
         for (final folder in folders.take(CommandMenu.perKind))
           _Line.row(
             icon: KapyIcons.folderOutlined,

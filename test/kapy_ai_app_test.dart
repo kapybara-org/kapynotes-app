@@ -3267,7 +3267,7 @@ void main() {
       );
       await pumpPhone(tester, folders: FolderStore(store));
       await tap(tester, find.byKey(const ValueKey('home-title-folders')));
-      expect(well('Search folders'), findsOneWidget);
+      expect(well('Search notebooks'), findsOneWidget);
       await tap(tester, find.byKey(const ValueKey('folders-drawings-tile')));
       expect(well('Search drawings'), findsOneWidget);
     });

@@ -1836,7 +1836,7 @@ void main() {
         ('share', 'Share note'),
         ('print', 'Print'),
         ('export', 'Export…'),
-        ('folder', 'Move to folder…'),
+        ('folder', 'Move to notebook…'),
         ('tags', 'Tags…'),
         ('hide', 'Move to Hidden Notes'),
         ('archive', 'Archive note'),

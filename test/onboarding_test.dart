@@ -351,7 +351,7 @@ void main() {
       expect(
         find.text(
           'Bring in notes from ${drawn.join(', ')} and more, with their '
-          'folders and tags.',
+          'notebooks and tags.',
         ),
         findsOneWidget,
       );

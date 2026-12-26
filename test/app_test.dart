@@ -11399,7 +11399,7 @@ void main() {
           );
           await tester.pumpAndSettle();
           expect(
-            find.byKey(const ValueKey('command-menu-row-Move to folder…')),
+            find.byKey(const ValueKey('command-menu-row-Move to notebook…')),
             findsNothing,
           );
         }, variant: desktop);
@@ -16703,7 +16703,7 @@ void main() {
         }
         expect(brief, findsOneWidget);
         expect(groceries, findsNothing);
-        expect(find.text('Not in a folder'), findsNothing);
+        expect(find.text('Not in a notebook'), findsNothing);
       });
 
       testWidgets('with no folders yet, Folders says so under its tiles', (
@@ -16716,10 +16716,10 @@ void main() {
         await pumpApp(tester, size: const Size(393, 852), folders: folders);
         await showNotesList(tester);
         await showFolders(tester);
-        final empty = find.text('No folders yet');
+        final empty = find.text('No notebooks yet');
         expect(empty, findsOneWidget);
         expect(
-          find.text('Make a folder, then pick the notes that go in it.'),
+          find.text('Make a notebook, then pick the notes that go in it.'),
           findsOneWidget,
         );
         expect(
@@ -16745,12 +16745,12 @@ void main() {
           moreOrLessEquals(tester.getRect(filters).right),
         );
         expect(tester.getRect(add).center.dy, moreOrLessEquals(well.center.dy));
-        expect(find.text('Nothing in this folder yet'), findsNothing);
+        expect(find.text('Nothing in this notebook yet'), findsNothing);
 
         final personal = folders.create('Personal')!;
         await tap(tester, find.byKey(const ValueKey('page-back')));
         await tap(tester, find.byKey(ValueKey('folder-${personal.id}')));
-        expect(find.text('Nothing in this folder yet'), findsOneWidget);
+        expect(find.text('Nothing in this notebook yet'), findsOneWidget);
         await tap(tester, find.byKey(const ValueKey('phone-folder-empty-add')));
         expect(
           find.descendant(
@@ -16768,7 +16768,7 @@ void main() {
         await openPhoneFilters(tester);
         await tap(tester, find.byKey(const ValueKey('sidebar-notes-filter')));
         await tap(tester, find.byKey(const ValueKey('media-filter-Voice')));
-        expect(find.text('Nothing in this folder yet'), findsNothing);
+        expect(find.text('Nothing in this notebook yet'), findsNothing);
         expect(
           find.byKey(const ValueKey('phone-folder-empty-add')),
           findsNothing,
@@ -16824,7 +16824,7 @@ void main() {
           await tester.enterText(field, 'zebra');
           await keyboard(tester, 260);
           final detail = find.text(
-            'Notes already in a folder aren’t listed here.',
+            'Notes already in a notebook aren’t listed here.',
           );
           await tester.ensureVisible(detail);
           await tester.pumpAndSettle();
@@ -16864,7 +16864,7 @@ void main() {
         Finder inSheet(String text) =>
             find.descendant(of: sheet, matching: find.text(text));
         expect(inSheet('Add notes to Clients'), findsOneWidget);
-        expect(inSheet('2 not in a folder'), findsOneWidget);
+        expect(inSheet('2 not in a notebook'), findsOneWidget);
         expect(inSheet('Fish market'), findsOneWidget);
         expect(inSheet('Groceries'), findsOneWidget);
         expect(inSheet('Acme brief'), findsNothing);
@@ -16947,7 +16947,7 @@ void main() {
         folders.file([groceriesId], work.id);
         await tester.pumpAndSettle();
         expect(row, findsNothing);
-        expect(find.text('Every note is in a folder'), findsOneWidget);
+        expect(find.text('Every note is in a notebook'), findsOneWidget);
         expect(find.byKey(const ValueKey('add-notes-add')), findsNothing);
       });
 
@@ -17081,7 +17081,7 @@ void main() {
         );
         expect(tester.getCenter(button).dy, closeTo(field.center.dy, 0.5));
         expect(tester.getRect(button).left, greaterThanOrEqualTo(field.right));
-        expect(find.bySemanticsLabel('New folder'), findsOneWidget);
+        expect(find.bySemanticsLabel('New notebook'), findsOneWidget);
         final glass = find.descendant(
           of: find.byKey(const ValueKey('sidebar-search-box')),
           matching: find.byType(KapyIcon),
@@ -17201,11 +17201,11 @@ void main() {
         expect(lit(tester), PhoneTab.notes);
         expect(tree, findsOneWidget);
         expect(
-          find.descendant(of: foldersTitle, matching: find.text('Folders')),
+          find.descendant(of: foldersTitle, matching: find.text('Notebooks')),
           findsOneWidget,
         );
         expect(find.byKey(const ValueKey('phone-account')), findsOneWidget);
-        expect(find.text('Search folders'), findsOneWidget);
+        expect(find.text('Search notebooks'), findsOneWidget);
         expect(
           find.descendant(of: tile, matching: find.text('Drawings')),
           findsOneWidget,
@@ -17223,7 +17223,7 @@ void main() {
             tester.getRect(find.byKey(ValueKey('folder-${work.id}'))).top,
           ),
         );
-        expect(find.text('Not in a folder'), findsNothing);
+        expect(find.text('Not in a notebook'), findsNothing);
 
         await tap(tester, find.byKey(const ValueKey('home-title-notes')));
         expect(lit(tester), PhoneTab.notes);
@@ -17410,7 +17410,7 @@ void main() {
         await showNotesList(tester);
         await showFolders(tester);
         expect(
-          find.descendant(of: foldersTitle, matching: find.text('Folders')),
+          find.descendant(of: foldersTitle, matching: find.text('Notebooks')),
           findsOneWidget,
         );
         expect(
@@ -17518,24 +17518,24 @@ void main() {
           final order = [
             for (final node in tester.semantics.simulatedAccessibilityTraversal(
               startNode: find.semantics.byLabel(
-                'Work, folder, 1 note, expanded',
+                'Work, notebook, 1 note, expanded',
               ),
             ))
               node.label,
           ];
           expect(order.take(5), [
-            'Work, folder, 1 note, expanded',
+            'Work, notebook, 1 note, expanded',
             'Hide what is in Work',
-            'Clients, folder, 1 note, expanded',
+            'Clients, notebook, 1 note, expanded',
             'Hide what is in Clients',
-            'Acme, folder, 1 note, expanded',
+            'Acme, notebook, 1 note, expanded',
           ]);
           expect(
-            find.semantics.byLabel('Work, folder, 1 note, expanded'),
+            find.semantics.byLabel('Work, notebook, 1 note, expanded'),
             findsOne,
           );
           final folderNode = find.semantics
-              .byLabel('Work, folder, 1 note, expanded')
+              .byLabel('Work, notebook, 1 note, expanded')
               .evaluate()
               .single;
           expect(
@@ -17572,7 +17572,7 @@ void main() {
           tester.takeAnnouncements();
           await tap(tester, chevron(work));
           expect(
-            find.semantics.byLabel('Work, folder, 1 note, collapsed'),
+            find.semantics.byLabel('Work, notebook, 1 note, collapsed'),
             findsOne,
           );
           expect(
@@ -18220,7 +18220,7 @@ void main() {
           tester.widget<PhoneListTitle>(find.byType(PhoneListTitle)).count,
           0,
         );
-        expect(find.text('Nothing in this folder yet'), findsNothing);
+        expect(find.text('Nothing in this notebook yet'), findsNothing);
       });
 
       testWidgets("Home files a note under the day it was given, as the list "
@@ -22265,7 +22265,7 @@ void main() {
     await tap(find.byKey(const ValueKey('phone-new-close')));
 
     await tap(find.byKey(const ValueKey('home-title-folders')));
-    expectNoKeys('Folders');
+    expectNoKeys('Notebooks');
     await tap(find.byKey(const ValueKey('bar-notes')));
 
     await tap(find.byKey(const ValueKey('bar-tasks')));
@@ -22415,7 +22415,7 @@ void main() {
       expectWhole('Notes', bar: true);
       await tester.tap(find.byKey(const ValueKey('home-title-folders')));
       await tester.pumpAndSettle();
-      expectWhole('Folders');
+      expectWhole('Notebooks');
       await tester.tap(find.byKey(const ValueKey('folders-drawings-tile')));
       await tester.pumpAndSettle();
       expectWhole('Drawings');

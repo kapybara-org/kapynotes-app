@@ -1072,7 +1072,7 @@ void main() {
     await showList(tester, phone: true);
     expect(foldersDot, findsNothing, reason: 'nothing waits');
     expect(barNotesDot, findsNothing, reason: 'nothing waits');
-    expect(find.bySemanticsLabel('Folders'), findsOneWidget);
+    expect(find.bySemanticsLabel('Notebooks'), findsOneWidget);
 
     final token = await priyaInvites(tester);
     await tester.pumpAndSettle();
@@ -1083,7 +1083,7 @@ void main() {
       waitingMarker,
     );
     expect(tester.getSize(foldersDot), const Size.square(7));
-    expect(find.bySemanticsLabel('Folders, new in Shared'), findsOneWidget);
+    expect(find.bySemanticsLabel('Notebooks, new in Shared'), findsOneWidget);
 
     final calendar = find.byKey(const ValueKey('bar-calendar'));
     if (calendar.evaluate().isNotEmpty) {

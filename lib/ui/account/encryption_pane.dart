@@ -78,9 +78,9 @@ class RecoveryKeyRow extends StatelessWidget {
 }
 
 /// Said after "only you can read them" once the person lets an assistant
-/// read folders at any time, since the server can open that copy.
+/// read notebooks at any time, since the server can open that copy.
 const String readAnytimeException =
-    ', except folders you let an assistant read at any time';
+    ', except notebooks you let an assistant read at any time';
 
 /// What the passphrase and recovery key are for, and where each stands when
 /// that is worth knowing: one that went unsaved, or who changed it last.

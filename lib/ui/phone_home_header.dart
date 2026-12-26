@@ -75,14 +75,29 @@ class PhoneHomeHeader extends StatelessWidget {
   static const _measured = Color(0x00000000);
   static const double _countGap = 6;
 
-  List<({String label, int? count, bool selected, VoidCallback? onPressed})>
+  List<
+    ({
+      PhoneHeading heading,
+      String label,
+      int? count,
+      bool selected,
+      VoidCallback? onPressed,
+    })
+  >
   get _titles => switch (heading) {
     PhoneHeading.tasks => [
-      (label: 'Tasks', count: tasksCount, selected: true, onPressed: null),
+      (
+        heading: PhoneHeading.tasks,
+        label: 'Tasks',
+        count: tasksCount,
+        selected: true,
+        onPressed: null,
+      ),
     ],
     _ => [
       if (!single || heading == PhoneHeading.notes)
         (
+          heading: PhoneHeading.notes,
           label: 'Notes',
           count: notesCount,
           selected: heading == PhoneHeading.notes,
@@ -90,7 +105,8 @@ class PhoneHomeHeader extends StatelessWidget {
         ),
       if (onFolders != null && (!single || heading == PhoneHeading.folders))
         (
-          label: 'Folders',
+          heading: PhoneHeading.folders,
+          label: 'Notebooks',
           count: null,
           selected: heading == PhoneHeading.folders,
           onPressed: onFolders,
@@ -170,12 +186,12 @@ class PhoneHomeHeader extends StatelessWidget {
               children: [
                 for (final title in _titles)
                   _Title(
-                    key: ValueKey('home-title-${title.label.toLowerCase()}'),
+                    key: ValueKey('home-title-${title.heading.name}'),
                     label: title.label,
                     count: counts ? title.count : null,
                     selected: title.selected,
                     dot:
-                        title.label == 'Folders' &&
+                        title.heading == PhoneHeading.folders &&
                         foldersDot &&
                         !title.selected,
                     onPressed: title.onPressed,

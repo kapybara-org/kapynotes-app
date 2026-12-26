@@ -436,21 +436,21 @@ class _McpPaneState extends State<McpPane> {
   }
 
   static const String _tooBig =
-      'Those folders hold too much to keep a copy of. Choose fewer.';
+      'Those notebooks hold too much to keep a copy of. Choose fewer.';
   static const String _locked =
       'Enter your encryption passphrase on this device first.';
 
   /// What a connection reads at any time, once it does.
   String? _reads(McpService service, McpWebGrant grant) {
     if (service.readAnytimeTooBig(grant.id)) {
-      return 'Too much to copy. Choose fewer folders';
+      return 'Too much to copy. Choose fewer notebooks';
     }
     if (grant.readAnytime == null) return null;
     final count = service.readAnytimeFolders(grant.id)?.length;
     return switch (count) {
-      null => 'Reads folders anytime',
-      1 => 'Reads 1 folder anytime',
-      final n => 'Reads $n folders anytime',
+      null => 'Reads notebooks anytime',
+      1 => 'Reads 1 notebook anytime',
+      final n => 'Reads $n notebooks anytime',
     };
   }
 
@@ -549,7 +549,7 @@ class _McpPaneState extends State<McpPane> {
             ? 'In ChatGPT, Claude or Grok, add a connector with this address, '
                   'then sign in with your Kapy Notes email. To read your '
                   'notes, they need Kapy Notes open on a device where this '
-                  'switch is on, except folders you’ve let an assistant read '
+                  'switch is on, except notebooks you’ve let an assistant read '
                   'at any time. When it isn’t open, changes they ask for wait '
                   'until it opens.'
             : 'ChatGPT, Claude, Grok and others in a browser. They reach your '

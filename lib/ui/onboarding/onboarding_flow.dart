@@ -767,7 +767,7 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
     OnboardingStep.import => (
       'Bring your notes',
       'Bring in notes from ${onboardingImportApps.take(3).map((app) => app.label).join(', ')} '
-          'and more, with their folders and tags.',
+          'and more, with their notebooks and tags.',
     ),
     OnboardingStep.kapyAi => (
       'Ask your notes',

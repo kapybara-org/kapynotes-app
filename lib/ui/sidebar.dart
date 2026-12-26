@@ -604,7 +604,7 @@ class Sidebar extends StatelessWidget {
                           when phone && _foldersTab)
                         searchButton(
                           const ValueKey('phone-new-folder'),
-                          'New folder',
+                          'New notebook',
                           KapyIcons.folderAddOutlined,
                           () => newFolder.value++,
                         ),
@@ -808,7 +808,7 @@ extension on Sidebar {
           SliverFillRemaining(
             hasScrollBody: false,
             child: EmptyState.list(
-              title: 'Nothing in this folder yet',
+              title: 'Nothing in this notebook yet',
               action: EmptyAction(
                 key: const ValueKey('phone-folder-empty-add'),
                 icon: KapyIcons.noteAddRounded,
@@ -1050,7 +1050,7 @@ extension on Sidebar {
           if (_fileable(joining).isNotEmpty)
             const KapyMenuAction(
               value: 'picked-folder',
-              label: 'Move to folder…',
+              label: 'Move to notebook…',
               icon: KapyIcons.folderMoveOutlined,
               submenu: true,
             ),
@@ -1212,7 +1212,7 @@ extension on Sidebar {
         _pickerButton(
           'picked-folder',
           KapyIcons.folderMoveOutlined,
-          'Move to folder…',
+          'Move to notebook…',
         ),
       ...those(const [
         PickedAction.hide,

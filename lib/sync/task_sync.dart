@@ -214,7 +214,7 @@ class TaskSync {
         _refused(
           error.code == 'too many tasks'
               ? 'Too many tasks to sync. Delete some to sync again.'
-              : 'Tasks, tags and folders could not sync (${error.code}).',
+              : 'Tasks, tags and notebooks could not sync (${error.code}).',
         );
         return;
       } on SyncException catch (error) {

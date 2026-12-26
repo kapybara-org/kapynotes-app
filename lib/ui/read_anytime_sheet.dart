@@ -53,10 +53,10 @@ class _ReadAnytimeState extends State<_ReadAnytime> {
       if (widget.chosen.contains(folder.id)) folder.id,
   };
 
-  String get _title => 'Let ${widget.client} read these folders at any time';
+  String get _title => 'Let ${widget.client} read these notebooks at any time';
 
   String get _body =>
-      'We keep a locked copy of these folders on our server so '
+      'We keep a locked copy of these notebooks on our server so '
       '${widget.client} can read them when Kapy Notes isn’t open. We can '
       'open it only while ${widget.client} is asking. Hidden notes are never '
       'copied.';
@@ -82,7 +82,7 @@ class _ReadAnytimeState extends State<_ReadAnytime> {
       ? Padding(
           padding: const EdgeInsets.symmetric(vertical: 10),
           child: Text(
-            'You have no folders yet. Make one, then choose it here.',
+            'You have no notebooks yet. Make one, then choose it here.',
             style: style,
           ),
         )

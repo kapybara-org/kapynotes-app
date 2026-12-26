@@ -525,7 +525,7 @@ void main() {
       findsOneWidget,
     );
     expect(
-      tester.getTopLeft(find.text('Folders')).dy,
+      tester.getTopLeft(find.text('Notebooks')).dy,
       greaterThan(tester.getTopLeft(find.text('Notes')).dy),
     );
 
@@ -536,7 +536,7 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
     await pumpMenu(tester);
     await type(tester, 'sintra');
-    expect(find.text('Folders'), findsNothing);
+    expect(find.text('Notebooks'), findsNothing);
   });
 
   testWidgets('every word in any order, as the list always matched', (

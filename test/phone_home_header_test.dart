@@ -108,13 +108,13 @@ void main() {
       'headings sit close and neither moves', (tester) async {
     await pumpHeader(tester);
     expect(ink(tester, notesTitle, 'Notes'), palette().textHeading);
-    expect(ink(tester, foldersTitle, 'Folders'), palette().textQuiet);
+    expect(ink(tester, foldersTitle, 'Notebooks'), palette().textQuiet);
     expect(countOpacity(tester), 1);
     final notesLeft = tester.getRect(notesTitle).left;
     final foldersLeft = tester.getRect(foldersTitle).left;
 
     await pumpHeader(tester, heading: PhoneHeading.folders);
-    expect(ink(tester, foldersTitle, 'Folders'), palette().textHeading);
+    expect(ink(tester, foldersTitle, 'Notebooks'), palette().textHeading);
     expect(ink(tester, notesTitle, 'Notes'), palette().textQuiet);
     expect(tester.widget<Text>(notesCount).data, '37');
     expect(countOpacity(tester), 0.55);
@@ -178,7 +178,7 @@ void main() {
     expect(
       tester.getSemantics(foldersTitle),
       matchesSemantics(
-        label: 'Folders',
+        label: 'Notebooks',
         isButton: true,
         hasSelectedState: true,
         hasTapAction: true,
@@ -198,12 +198,12 @@ void main() {
       waitingMarker,
     );
     final words = tester.getRect(
-      find.descendant(of: foldersTitle, matching: find.text('Folders')),
+      find.descendant(of: foldersTitle, matching: find.text('Notebooks')),
     );
     final mark = tester.getRect(foldersDot);
     expect(mark.left, greaterThan(words.right));
     expect(mark.center.dy, lessThan(words.center.dy));
-    expect(find.bySemanticsLabel('Folders, new in Shared'), findsOneWidget);
+    expect(find.bySemanticsLabel('Notebooks, new in Shared'), findsOneWidget);
 
     await pumpHeader(tester, heading: PhoneHeading.folders, dot: true);
     expect(foldersDot, findsNothing);
@@ -259,7 +259,7 @@ void main() {
     testWidgets('at 393 pt, 1,284 notes and a 12-day streak, the streak '
         'stays a number, and the headings keep their size', (tester) async {
       await pumpHeader(tester);
-      final natural = wordsOf(tester, foldersTitle, 'Folders');
+      final natural = wordsOf(tester, foldersTitle, 'Notebooks');
 
       await pumpHeader(
         tester,
@@ -271,7 +271,7 @@ void main() {
         findsOne,
       );
       expect(tester.widget<Text>(notesCount).data, '1284');
-      expect(wordsOf(tester, foldersTitle, 'Folders'), natural);
+      expect(wordsOf(tester, foldersTitle, 'Notebooks'), natural);
       expect(
         tester.getRect(streakMark).left,
         greaterThanOrEqualTo(tester.getRect(foldersTitle).right),
@@ -327,7 +327,7 @@ void main() {
     testWidgets('narrower still, the notes count goes next, and the headings '
         'still keep their size', (tester) async {
       await pumpHeader(tester, width: 375, streak: null);
-      final natural = wordsOf(tester, foldersTitle, 'Folders');
+      final natural = wordsOf(tester, foldersTitle, 'Notebooks');
       await pumpHeader(
         tester,
         width: 375,
@@ -339,7 +339,7 @@ void main() {
         findsOne,
       );
       expect(notesCount, findsNothing);
-      expect(wordsOf(tester, foldersTitle, 'Folders'), natural);
+      expect(wordsOf(tester, foldersTitle, 'Notebooks'), natural);
       expect(
         tester.getRect(streakMark).left,
         greaterThanOrEqualTo(tester.getRect(foldersTitle).right),
