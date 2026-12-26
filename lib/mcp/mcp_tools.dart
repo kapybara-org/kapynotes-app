@@ -168,7 +168,9 @@ class McpTools {
     },
     'folder_id': {
       'type': 'string',
-      'description': 'A folder id from list_folders; its folders count too.',
+      'description':
+          'A notebook id from list_folders (called folder in the tool’s '
+          'name); notebooks inside it count too.',
     },
     'from': {
       ..._date,
@@ -185,7 +187,7 @@ class McpTools {
           'Lists or searches notes in Kapy Notes, pinned first and then the '
           'most recently changed. in picks where to look: the person’s '
           'notes (the default), the archive, both, or Recently deleted. '
-          'Every other filter narrows the list: tags, a folder, a range of '
+          'Every other filter narrows the list: tags, a notebook, a range of '
           'days, tasks (open: some still to do; all_done: every one ticked; '
           'any; none), pinned, shared and kind. Hidden notes are never '
           'listed.',
@@ -389,7 +391,7 @@ class McpTools {
       'title': 'List tasks',
       'description':
           'Lists checklist items across notes, or in one note. Open ones by '
-          'default. query, tags, a folder and a range of days narrow it to '
+          'default. query, tags, a notebook and a range of days narrow it to '
           'the notes that match, as in list_notes. A repeating task says '
           'how it repeats and the day it is next due.',
       'inputSchema': _object({
@@ -433,11 +435,11 @@ class McpTools {
     },
     {
       'name': 'list_folders',
-      'title': 'List folders',
+      'title': 'List notebooks',
       'description':
-          'Lists the person’s folders, each under its parent, with the notes '
-          'filed in it. Folders are theirs alone and never enter a shared '
-          'space. A drawing, an archived or Hidden note, and a note shared '
+          'Lists the person’s notebooks (called folders in this tool’s name), '
+          'each under its parent, with the notes in it. Notebooks are theirs '
+          'alone and never enter a shared space. A drawing, an archived or Hidden note, and a note shared '
           'with them never appears.',
       'inputSchema': _object({}),
       'outputSchema': _object(
@@ -684,7 +686,7 @@ class McpTools {
       'title': 'Duplicate a note',
       'description':
           'Makes a copy of a note as the person’s own, with its words, '
-          'styles, attachments or drawing, tags and folder. title names the '
+          'styles, attachments or drawing, tags and notebook. title names the '
           'copy; leave it out to keep the same title. A note shared with '
           'them can be copied too.',
       'inputSchema': _object(
@@ -788,13 +790,13 @@ class McpTools {
     },
     {
       'name': 'manage_folder',
-      'title': 'Create, rename, move, delete or restore a folder',
+      'title': 'Create, rename, move, delete or restore a notebook',
       'description':
-          'Creates a folder, renames one, moves one with everything in it, '
-          'deletes one, or restores a deleted one. Deleting keeps every note '
-          'and shows what was in it in the folder above; restore is the Undo. '
-          'parent_id is a folder id from list_folders, or leave it out for '
-          'the top. Names are 1 to $folderNameMax characters and unique in '
+          'Creates a notebook (called a folder in this tool’s name), renames '
+          'one, moves one with everything in it, deletes one, or restores a '
+          'deleted one. Deleting keeps every note and shows what was in it in '
+          'the notebook above; restore is the Undo. parent_id is a notebook '
+          'id from list_folders, or leave it out for the top. Names are 1 to $folderNameMax characters and unique in '
           'that place.',
       'inputSchema': _object(
         {
@@ -830,12 +832,13 @@ class McpTools {
     },
     {
       'name': 'file_note',
-      'title': 'File a note in a folder',
+      'title': 'Put a note in a notebook',
       'description':
-          'Files a note in a folder, or takes it out of every folder when '
-          'folder_id is left out. Folders hold notes only. A Hidden note '
-          'reads as missing. An archived note, a drawing, and a note shared '
-          'with the person can’t be filed.',
+          'Puts a note in a notebook (called a folder in this tool’s '
+          'parameter), or takes it out of every notebook when folder_id is '
+          'left out. Notebooks hold notes only. A Hidden note reads as '
+          'missing. An archived note, a drawing, and a note shared with the '
+          'person can’t be put in a notebook.',
       'inputSchema': _object(
         {
           'note_id': _id,
@@ -1108,7 +1111,7 @@ class McpTools {
     'read_voice_note' => 'read a voice note',
     'list_tasks' => 'list tasks',
     'list_tags' => 'list tags',
-    'list_folders' => 'list folders',
+    'list_folders' => 'list notebooks',
     'read_settings' => 'read settings',
     'set_setting' => 'change a setting',
     'create_note' => 'create a note',
@@ -1117,8 +1120,8 @@ class McpTools {
     'update_note' => 'change a note',
     'tag_note' => 'tag a note',
     'manage_tag' => 'change a tag',
-    'manage_folder' => 'change a folder',
-    'file_note' => 'file a note',
+    'manage_folder' => 'change a notebook',
+    'file_note' => 'put a note in a notebook',
     'add_task' => 'add a task',
     'set_task_done' => 'tick off a task',
     'edit_task' => 'change a task',
@@ -1711,14 +1714,14 @@ class McpTools {
   McpToolResult _listFolders() => (
     output: {'folders': library.listFolders()},
     error: null,
-    activity: 'Listed folders',
+    activity: 'Listed notebooks',
     undo: null,
   );
 
   McpToolResult _manageFolder(Map<String, Object?> args) {
     final action = _required(args, 'action');
     final store = library.folders;
-    if (store == null) throw const McpRefusal('Folders aren’t available.');
+    if (store == null) throw const McpRefusal('Notebooks aren’t available.');
     switch (action) {
       case 'create':
         final name = _required(args, 'name');
@@ -1731,7 +1734,7 @@ class McpTools {
             possible: () => store.tree.byId(folder.id) != null,
             run: () => store.delete(folder.id),
           ),
-          activity: 'Created folder “${folder.name}”',
+          activity: 'Created notebook “${folder.name}”',
         );
       case 'rename':
         final id = _required(args, 'folder_id');
@@ -1747,7 +1750,7 @@ class McpTools {
             possible: () => store.tree.byId(id)?.name == folder.name,
             run: () => store.rename(id, before.name),
           ),
-          activity: 'Renamed folder “${before.name}” to “${folder.name}”',
+          activity: 'Renamed notebook “${before.name}” to “${folder.name}”',
         );
       case 'move':
         final id = _required(args, 'folder_id');
@@ -1766,7 +1769,7 @@ class McpTools {
             possible: () => store.tree.byId(id)?.parentId == folder.parentId,
             run: () => store.move(id, parentId: before.parentId),
           ),
-          activity: 'Moved folder “${folder.name}”',
+          activity: 'Moved notebook “${folder.name}”',
         );
       case 'delete':
         final id = _required(args, 'folder_id');
@@ -1778,7 +1781,7 @@ class McpTools {
             possible: () => store.tree.byId(id) == null,
             run: () => store.restore(id),
           ),
-          activity: 'Deleted folder “${folder.name}”; its notes stay',
+          activity: 'Deleted notebook “${folder.name}”; its notes stay',
         );
       case 'restore':
         final id = _required(args, 'folder_id');
@@ -1790,7 +1793,7 @@ class McpTools {
             possible: () => store.tree.byId(id) != null,
             run: () => store.delete(id),
           ),
-          activity: 'Restored folder “${folder.name}”',
+          activity: 'Restored notebook “${folder.name}”',
         );
       default:
         throw const McpRefusal(
@@ -1815,8 +1818,8 @@ class McpTools {
               run: () => store.file([id], from),
             ),
       activity: folderId == null
-          ? 'Took “${_clip(note.title, 40)}” out of its folder'
-          : 'Filed “${_clip(note.title, 40)}”',
+          ? 'Took “${_clip(note.title, 40)}” out of its notebook'
+          : 'Put “${_clip(note.title, 40)}” in a notebook',
     );
   }
 
