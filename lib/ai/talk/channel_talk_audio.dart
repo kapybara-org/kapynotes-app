@@ -1,0 +1,86 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import 'package:record/record.dart';
+
+import 'talk_audio.dart';
+
+/// A talk's sound through the app's own code on Android, iOS and macOS
+/// (TalkAudio.kt, TalkAudio.swift): the microphone and Kapy's voice as a
+/// call has them, so the system takes the voice back out of what the
+/// microphone hears.
+class ChannelTalkAudio implements TalkAudio {
+  ChannelTalkAudio({@visibleForTesting Future<bool> Function()? allowed})
+    : _allowed = allowed;
+
+  static const MethodChannel _channel = MethodChannel('kapynotes/talk_audio');
+  static const EventChannel _sound = EventChannel('kapynotes/talk_audio/sound');
+
+  final Future<bool> Function()? _allowed;
+
+  /// What [play] has queued and the native side has been told of, by turn,
+  /// so [stop] can answer at once while the native side reports later.
+  final Map<int, Duration> _queued = {};
+  final Stopwatch _since = Stopwatch();
+  int? _turn;
+
+  @override
+  Future<bool> allowed() async {
+    final allowed = _allowed;
+    if (allowed != null) return allowed();
+    final recorder = AudioRecorder();
+    try {
+      return await recorder.hasPermission();
+    } finally {
+      unawaited(recorder.dispose());
+    }
+  }
+
+  @override
+  Future<Stream<Uint8List>> hear() async {
+    final opened = await _channel.invokeMethod<bool>('hear');
+    if (opened != true) throw StateError('the microphone did not open');
+    return _sound.receiveBroadcastStream().map(
+      (frame) => frame is Uint8List ? frame : Uint8List(0),
+    );
+  }
+
+  @override
+  void play(int turn, Uint8List pcm) {
+    if (_turn != turn) {
+      _turn = turn;
+      _since
+        ..reset()
+        ..start();
+    }
+    _queued[turn] =
+        (_queued[turn] ?? Duration.zero) +
+        Duration(microseconds: pcm.length * 1000000 ~/ 48000);
+    unawaited(_channel.invokeMethod<void>('play', {'turn': turn, 'pcm': pcm}));
+  }
+
+  /// Stops [turn] at once; the native side says how much of it was heard.
+  @override
+  Future<Duration> stop(int turn) async {
+    _queued.remove(turn);
+    if (_turn == turn) _turn = null;
+    _since.stop();
+    final ms = await _channel.invokeMethod<int>('stop', {'turn': turn});
+    return Duration(milliseconds: ms ?? 0);
+  }
+
+  @override
+  bool get playing {
+    final turn = _turn;
+    if (turn == null) return false;
+    return _since.elapsed < (_queued[turn] ?? Duration.zero);
+  }
+
+  @override
+  Future<void> close() async {
+    _queued.clear();
+    _turn = null;
+    await _channel.invokeMethod<void>('close');
+  }
+}

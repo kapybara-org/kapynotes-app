@@ -18,9 +18,9 @@ abstract class TalkAudio {
   /// [turn] is already queued.
   void play(int turn, Uint8List pcm);
 
-  /// Stops [turn] at once, dropping what is queued, and returns how much of
-  /// it was heard.
-  Duration stop(int turn);
+  /// Stops [turn] at once, dropping what is queued, and says how much of it
+  /// was heard.
+  Future<Duration> stop(int turn);
 
   /// Whether any of Kapy's voice is still to be heard.
   bool get playing;

@@ -59,7 +59,7 @@ class FakeAudio implements TalkAudio {
       played[turn] = (played[turn] ?? 0) + pcm.length;
 
   @override
-  Duration stop(int turn) {
+  Future<Duration> stop(int turn) async {
     stopped.add(turn);
     return const Duration(milliseconds: 1250);
   }

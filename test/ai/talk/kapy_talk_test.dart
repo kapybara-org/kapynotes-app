@@ -143,6 +143,7 @@ void main() {
       });
       connection.say({'t': 'stop', 'turn': 1});
       expect(audio.stopped, [1]);
+      await pumpEventQueue();
       expect(connection.sent.last, {'t': 'played', 'turn': 1, 'ms': 1250});
       connection.say({
         't': 'done',

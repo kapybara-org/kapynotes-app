@@ -29,6 +29,7 @@ class MainActivity : FlutterFragmentActivity() {
     private var recordingControls: RecordingControls? = null
     private var liveTranslation: LiveTranslation? = null
     private var phoneCalendar: PhoneCalendar? = null
+    private var talkAudio: TalkAudio? = null
 
     /**
      * Lets code Play delivered after install — the speech runtime module —
@@ -63,6 +64,7 @@ class MainActivity : FlutterFragmentActivity() {
         liveTranslation = LiveTranslation.register(this, flutterEngine.dartExecutor.binaryMessenger)
         NoiseRemovalService.register(this, flutterEngine.dartExecutor.binaryMessenger)
         ShareInbox.register(flutterEngine.dartExecutor.binaryMessenger, this)
+        talkAudio = TalkAudio.register(this, flutterEngine.dartExecutor.binaryMessenger)
         pendingLaunch = takeLaunchName(intent)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL)
             .setMethodCallHandler { call, result ->
@@ -135,6 +137,8 @@ class MainActivity : FlutterFragmentActivity() {
         liveTranslation = null
         phoneCalendar?.close()
         phoneCalendar = null
+        talkAudio?.close()
+        talkAudio = null
         NoiseRemovalService.abandon(this)
         ShareInbox.unregister()
         super.cleanUpFlutterEngine(flutterEngine)

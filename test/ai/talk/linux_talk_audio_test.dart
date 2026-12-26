@@ -97,7 +97,10 @@ void main() {
         async.flushMicrotasks();
         expect(it.playing, isTrue);
         async.elapse(const Duration(milliseconds: 600));
-        expect(it.stop(1), const Duration(milliseconds: 500));
+        Duration? heard;
+        it.stop(1).then((value) => heard = value);
+        async.flushMicrotasks();
+        expect(heard, const Duration(milliseconds: 500));
         expect(started.single.killed, isTrue);
         expect(it.playing, isFalse);
         // The next turn starts a player of its own.
@@ -107,7 +110,9 @@ void main() {
         async.elapse(const Duration(seconds: 2));
         expect(it.playing, isFalse);
         // 100 ms of voice, all of it heard by now, less what the player held.
-        expect(it.stop(2), Duration.zero);
+        it.stop(2).then((value) => heard = value);
+        async.flushMicrotasks();
+        expect(heard, Duration.zero);
       }, initialTime: DateTime(2026, 12, 26));
     },
   );
@@ -124,7 +129,7 @@ void main() {
       installed: () async => true,
     );
     it.play(1, Uint8List(480));
-    it.stop(1);
+    unawaited(it.stop(1));
     starting.complete(made.single);
     await pumpEventQueue();
     expect(made.single.killed, isTrue);

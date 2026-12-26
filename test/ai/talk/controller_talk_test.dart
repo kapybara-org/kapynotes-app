@@ -56,7 +56,7 @@ void main() {
       audio,
       noteId: noteId,
       connect: () async => connection,
-    )!;
+    );
     await pumpEventQueue();
     return talk;
   }

@@ -138,7 +138,7 @@ class LinuxTalkAudio implements TalkAudio {
   }
 
   @override
-  Duration stop(int turn) {
+  Future<Duration> stop(int turn) async {
     final heard = _heard(turn);
     final player = _player;
     _player = null;

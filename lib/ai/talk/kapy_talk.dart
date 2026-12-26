@@ -248,9 +248,12 @@ class KapyTalk extends ChangeNotifier {
         final line = _kapyLine(turn);
         line.text = line.text.isEmpty ? text : '${line.text} $text';
       case TalkCutIn(:final turn):
-        final heard = _audio.stop(turn);
-        _send({'t': 'played', 'turn': turn, 'ms': heard.inMilliseconds});
         _kapyLineOrNull(turn)?.cut = true;
+        unawaited(
+          _audio.stop(turn).then((heard) {
+            _send({'t': 'played', 'turn': turn, 'ms': heard.inMilliseconds});
+          }),
+        );
       case TalkDone(:final turn, :final cut, :final reply):
         final question = _questions.remove(turn) ?? '';
         final line = _kapyLine(turn);
