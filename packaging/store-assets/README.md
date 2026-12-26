@@ -5,10 +5,10 @@ at its exact upload size, and each folder is in upload order.
 
 | Folder or file | Size | Store slot |
 |---|---|---|
-| `app-store/iphone-6.9/01–08.png` | 1320 × 2868 | iPhone 6.9" (`APP_IPHONE_67`) |
-| `app-store/ipad-13/01–04.png` | 2064 × 2752 | iPad 13" (`APP_IPAD_PRO_3GEN_129`) |
-| `play-store/phone/01–08.png` | 1080 × 1920 | Phone screenshots |
-| `play-store/tablet-10/01–04.png`, `play-store/tablet-7/01–04.png` | 1920 × 1080 (16:9) | 10-inch and 7-inch tablets |
+| `app-store/iphone-6.9/01–10.png` | 1320 × 2868 | iPhone 6.9" (`APP_IPHONE_67`) |
+| `app-store/ipad-13/01–05.png` | 2752 × 2064, on its side | iPad 13" (`APP_IPAD_PRO_3GEN_129`) |
+| `play-store/phone/01–10.png` | 1080 × 1920 | Phone screenshots |
+| `play-store/tablet-10/01–05.png`, `play-store/tablet-7/01–04.png` | 1920 × 1080 (16:9) | 10-inch and 7-inch tablets |
 | `play-store/feature-graphic.png` | 1024 × 500, no alpha | Feature graphic |
 | `play-store/icon-512.png` | 512 × 512, with alpha | Store icon, `assets/branding/kapynotes_app_icon.png` downscaled |
 
@@ -23,20 +23,31 @@ alpha channel and counts, and `packaging/asc_listing.py check` the App Store's.
 
 ## Where they come from
 
-The screenshots are designed in Paper, in "Kapy Notes — Final designs", page
-"Store screenshots · 6 Dec". Each board puts a real capture of the app under a
-short headline: dark ground, a Geist eyebrow in the accent orange, a Shantell
-Sans headline and a "With Pro" line on paid features.
+Each board puts a real capture of the app under a short headline: dark ground,
+a Geist eyebrow in the accent orange, a Shantell Sans headline and a "With Pro"
+line on paid features. The last phone board of each store shows the phone's
+Calendar in front of a computer's Calendar page in light: a Windows window on
+Google Play, a Mac window on the App Store.
 
-The captures come from an integration test that seeds one realistic account
-and takes each scene through the Phones workflow's device screenshots, on an
-iPhone 17 Pro Max simulator, an iPad Pro 13-inch simulator and Android
-emulators. It lives on the `kapy183/store-shots` branch, because it runs only
-when the listing changes.
+The captures come from `integration_test/store_shots_136_test.dart`, which
+seeds one realistic account on Friday 8 January 2027 at 10:15 and takes one
+shot a run. The headlines, order and layout are in `tool/store_board.py`.
+
+- **Android phone and tablets:** `tool/store_shots.sh <emulator serial> <shot>`
+  on a rooted emulator (a google_apis image) sets its clock, status bar, look,
+  language and orientation, then takes the shot into `build/screenshots/`.
+- **iPhone and iPad:** the same test on an iPhone 17 Pro Max and an iPad Pro
+  13-inch simulator, with `KAPYNOTES_STORE_SET` set to `iphone` or `ipad`, the
+  iPad turned on its side. The captures go in `build/screenshots/apple/iphone`
+  and `build/screenshots/apple/ipad`.
+- **The computer windows:** the same test on macOS and Windows, with
+  `KAPYNOTES_STORE_SET` set to `mac` or `windows`, in light, which reads the
+  app's own window off the screen into `build/screenshots/apple/mac` and
+  `build/screenshots/windows`.
 
 To change a shot:
-1. Recapture the scene.
-2. Swap the capture into its Paper board.
-3. Export the board at 1×.
-4. Convert it to sRGB with no alpha.
-5. Replace the file here under the same name.
+1. Retake its capture.
+2. Run `python3 tool/store_board.py <board>` (`--list` names them). It writes
+   `build/store-assets/<folder>/NN.png` at the slot's size, opaque.
+3. Have the board's look and words cleared, then copy it here under the same
+   name.

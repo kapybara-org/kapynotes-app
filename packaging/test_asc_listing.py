@@ -721,7 +721,8 @@ class AscListingTest(unittest.TestCase):
         self.patch(asc_listing, "ASSETS", os.path.join(asc_listing.ROOT, "packaging", "store-assets", "app-store"))
         out, failed = self.run_mode("check")
         self.assertIsNone(failed, failed)
-        self.assertIn("8 screenshot(s) from iphone-6.9", out)
+        self.assertIn("10 screenshot(s) from iphone-6.9", out)
+        self.assertIn("5 screenshot(s) from ipad-13", out)
 
     def test_copy_over_apples_limits_is_refused(self):
         self.assertIn("keywords is 101 bytes", str(self.refused({"keywords": "k" * 101})))
