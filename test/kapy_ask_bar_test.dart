@@ -370,6 +370,14 @@ void main() {
       await tester.pump();
       final send = find.byKey(const ValueKey('kapy-ask-send'));
       expect(send, findsOneWidget);
+      final palette = KapyTheme.light().extension<CalcPalette>()!;
+      final fill = tester
+          .widget<Material>(
+            find.ancestor(of: send, matching: find.byType(Material)).first,
+          )
+          .color;
+      expect(fill, palette.textPrimary, reason: '+ is the only orange');
+      expect(fill, isNot(palette.accentFill));
       await tester.tap(send);
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('kapy-ask-box')), findsNothing);

@@ -966,8 +966,9 @@ class _KapyAskBoxState extends State<KapyAskBox> {
                         child: Tooltip(
                           message: 'Ask',
                           child: Material(
+                            // Send is ink: + stays the only orange (B1).
                             color: canSend
-                                ? palette.totalPillBackground
+                                ? palette.textPrimary
                                 : palette.controlBackground,
                             shape: const CircleBorder(),
                             clipBehavior: Clip.antiAlias,
@@ -981,7 +982,7 @@ class _KapyAskBoxState extends State<KapyAskBox> {
                                     KapyIcons.arrowUpRounded,
                                     size: 18,
                                     color: canSend
-                                        ? palette.totalPillText
+                                        ? palette.editorBackground
                                         : palette.textTertiary,
                                   ),
                                 ),
