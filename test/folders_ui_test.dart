@@ -25,7 +25,7 @@ import 'package:kapy_notes/ui/editor_panes.dart' show NoteDragFeedback;
 import 'package:kapy_notes/ui/folders_ui.dart';
 import 'package:kapy_notes/ui/note_tabs.dart' show NoteTabRow;
 import 'package:kapy_notes/ui/notes_list.dart'
-    show NoteCardFace, NoteListRowFace, NotesFilterChip, NotesGroupHeading;
+    show NoteListRowFace, NotesFilterChip, NotesGroupHeading;
 import 'package:kapy_notes/ui/spaces_rail.dart';
 import 'package:kapy_notes/ui/window_pane.dart';
 import 'package:kapy_notes/ui/sidebar.dart';
@@ -3112,9 +3112,7 @@ void main() {
       await tapKey(tester, 'notes-switch-notes');
       final listFace = find.descendant(
         of: listed(call.id),
-        matching: find.byWidgetPredicate(
-          (widget) => widget is NoteCardFace || widget is NoteListRowFace,
-        ),
+        matching: find.byWidgetPredicate((widget) => widget is NoteListRowFace),
       );
       final listWidth = tester.getSize(listFace).width;
       await mouse.moveTo(tester.getCenter(listFace));

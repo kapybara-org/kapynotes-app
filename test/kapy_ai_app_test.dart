@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hugeicons/hugeicons.dart';
 import 'package:kapy_notes/ai/kapy_ai.dart';
 import 'package:kapy_notes/ai/kapy_memory.dart';
+import 'package:kapy_notes/ai/note_actions.dart' show kapyAiResearch;
 import 'package:kapy_notes/app.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/theme.dart';
@@ -2209,6 +2210,46 @@ void main() {
       expect(find.text('Your own AI account'), findsOneWidget);
       expect(find.text('Key ending 4f2a'), findsOneWidget);
       expect(find.textContaining('ChatGPT sign'), findsNothing);
+    });
+
+    testWidgets('Search the web: on by default under Answers come from on '
+        'Pro, off with a tap, and not there on Free', (tester) async {
+      ai = FakeKapyAi(pro: true);
+      await _openSettings(tester, kapyAi: ai);
+      expect(
+        find.text('Search the web'),
+        findsNothing,
+        reason: 'searching the web is held',
+      );
+
+      kapyAiResearch = true;
+      addTearDown(() => kapyAiResearch = false);
+      ai = FakeKapyAi(pro: true);
+      await _openSettings(tester, kapyAi: ai);
+      final row = find.byWidgetPredicate(
+        (w) => w is SettingsToggleRow && w.title == 'Search the web',
+      );
+      expect(row, findsOneWidget);
+      expect(
+        find.text(
+          'When a question needs it. Only a few search words go to the web '
+          'search; your notes never do.',
+        ),
+        findsOneWidget,
+      );
+      expect(tester.widget<SettingsToggleRow>(row).value, isTrue);
+      expect(
+        tester.getTopLeft(row).dy,
+        greaterThan(tester.getTopLeft(find.text('Answers come from')).dy),
+      );
+      await tester.tap(row);
+      await tester.pumpAndSettle();
+      expect(ai.calls, contains('webSearch:false'));
+      expect(ai.webSearch, isFalse);
+
+      ai = FakeKapyAi();
+      await _openSettings(tester, kapyAi: ai);
+      expect(find.text('Search the web'), findsNothing);
     });
 
     testWidgets('Free: Cloud is part of Pro, and the model downloads', (

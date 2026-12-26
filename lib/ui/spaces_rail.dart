@@ -1277,8 +1277,9 @@ class _RailButton extends StatelessWidget {
   );
 }
 
-/// A small mark on a control's corner, ringed in the rail's colour so it
-/// reads as set into the control rather than laid over it.
+/// A small mark on a control's corner, ringed in the pane's colour under the
+/// rail, as Shared's count is, so it reads as set into the control rather
+/// than laid over it.
 class _Dot extends StatelessWidget {
   const _Dot({super.key, required this.color, this.diameter = 9});
 
@@ -1292,7 +1293,7 @@ class _Dot extends StatelessWidget {
     decoration: BoxDecoration(
       color: color,
       shape: BoxShape.circle,
-      border: Border.all(color: context.palette.railBackground, width: 2),
+      border: Border.all(color: context.palette.sidebarColor, width: 2),
     ),
   );
 }
