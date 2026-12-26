@@ -113,6 +113,7 @@ class MeetingControl extends ChangeNotifier {
     required this.prefs,
     required this.copy,
     this.meetingNow,
+    this.microphoneSettings = false,
   }) {
     recorder.addListener(_onRecorder);
     prefs.addListener(notifyListeners);
@@ -128,13 +129,18 @@ class MeetingControl extends ChangeNotifier {
   /// The meeting on the person's calendar that is on now, if any.
   final Future<CalendarEvent?> Function()? meetingNow;
 
+  /// Whether this computer has a place to let Kapy Notes use the
+  /// microphone, which a refused microphone then offers and stays for.
+  final bool microphoneSettings;
+
   /// How long a started recording stays open before it shrinks.
   static const Duration startedFor = Duration(seconds: 8);
 
   /// How long Deleted stays.
   static const Duration deletedFor = Duration(seconds: 3);
 
-  /// How long a recording that couldn't start says so.
+  /// How long a recording that couldn't start says so, unless it offers
+  /// Settings, which stays until closed. Paused while pointed at.
   static const Duration failedFor = Duration(seconds: 10);
 
   /// How long "Line copied" shows after More › Copy a line for the chat.
@@ -229,8 +235,19 @@ class MeetingControl extends ChangeNotifier {
   void _failed(MeetingAudioException error, {required bool splitKept}) {
     _failure = (error: error.error, splitKept: splitKept);
     _failedTimer?.cancel();
-    _failedTimer = Timer(failedFor, dismiss);
+    if (!_hovered) _timeFailure();
     _rebuild();
+  }
+
+  /// Whether what the control says about [_failure] offers Settings.
+  bool get offersSettings =>
+      microphoneSettings &&
+      _failure?.error == MeetingAudioError.microphoneRefused;
+
+  void _timeFailure() {
+    if (_failure == null || offersSettings) return;
+    _failedTimer?.cancel();
+    _failedTimer = Timer(failedFor, dismiss);
   }
 
   /// Closes what the control says about a recording that couldn't start.
@@ -308,10 +325,23 @@ class MeetingControl extends ChangeNotifier {
     if (_hovered == over) return;
     _hovered = over;
     if (!over) _menu = false;
+    if (over) {
+      _failedTimer?.cancel();
+    } else {
+      _timeFailure();
+    }
     if (!over && _started && !(_startedTimer?.isActive ?? false)) {
       _started = false;
     }
     _rebuild();
+  }
+
+  /// Forgets the pointer once the control it was over has gone, so a
+  /// failure it held starts its timer again.
+  void _unhover() {
+    if (!_hovered) return;
+    _hovered = false;
+    _timeFailure();
   }
 
   /// A click on the small control, or VoiceOver's press: opens it, or
@@ -338,7 +368,7 @@ class MeetingControl extends ChangeNotifier {
     switch (state) {
       case NotRecording():
         _firstTime = false;
-        _hovered = false;
+        _unhover();
         _stopTicking();
       case Asked():
         if (last is! Asked || last.call != state.call) unawaited(_lookUp());
@@ -363,7 +393,7 @@ class MeetingControl extends ChangeNotifier {
         _started = false;
         _startedTimer?.cancel();
         _open = false;
-        _hovered = false;
+        _unhover();
         _menu = false;
         _meeting = null;
         if (reason == EndReason.deleted) {

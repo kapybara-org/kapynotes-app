@@ -59,6 +59,7 @@ void main() {
     copied = [];
     opened = [];
     edits = 0;
+    settings = 0;
     meetingNow = null;
     control = MeetingControl(
       recorder: recorder,
@@ -346,30 +347,78 @@ void main() {
     await end(tester);
   });
 
-  testWidgets('a refused microphone says so and leads to Settings', (
+  for (final platform in [TargetPlatform.macOS, TargetPlatform.windows]) {
+    testWidgets('a refused microphone says so and leads to Settings on '
+        '${platform.name}', (tester) async {
+      AppPlatform.debugTargetPlatformOverride = platform;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      final refusing = _Refusing();
+      control.dispose();
+      control = MeetingControl(
+        recorder: refusing,
+        prefs: prefs..chatLineAsked = true,
+        copy: (text) async => copied.add(text),
+        microphoneSettings: microphoneSettingsUrl() != null,
+      );
+      addTearDown(refusing.dispose);
+      refusing.value = const Asked(_zoom);
+      await pump(tester);
+      await tester.tap(find.byKey(const ValueKey('meeting-record')));
+      await tester.pump();
+      expect(find.text('Couldn’t start recording'), findsOneWidget);
+      expect(
+        find.textContaining('isn’t allowed to use the microphone. Nothing was'),
+        findsOneWidget,
+      );
+      await tester.tap(find.byKey(const ValueKey('meeting-failed-settings')));
+      await tester.pump();
+      expect(settings, 1);
+      expect(find.byType(Text), findsNothing);
+    });
+  }
+
+  testWidgets('on Linux, with no microphone switch, it only says so', (
     tester,
   ) async {
+    AppPlatform.debugTargetPlatformOverride = TargetPlatform.linux;
+    addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
     final refusing = _Refusing();
     control.dispose();
     control = MeetingControl(
       recorder: refusing,
       prefs: prefs..chatLineAsked = true,
       copy: (text) async => copied.add(text),
+      microphoneSettings: microphoneSettingsUrl() != null,
     );
     addTearDown(refusing.dispose);
     refusing.value = const Asked(_zoom);
     await pump(tester);
     await tester.tap(find.byKey(const ValueKey('meeting-record')));
     await tester.pump();
-    expect(find.text('Couldn’t start recording'), findsOneWidget);
     expect(
-      find.textContaining('isn’t allowed to use the microphone. Nothing was'),
+      find.text(
+        'Kapy Notes couldn’t use the microphone. Nothing was recorded.',
+      ),
       findsOneWidget,
     );
-    await tester.tap(find.byKey(const ValueKey('meeting-failed-settings')));
+    expect(find.byKey(const ValueKey('meeting-failed-settings')), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('meeting-failed-close')));
     await tester.pump();
-    expect(settings, 1);
     expect(find.byType(Text), findsNothing);
+  });
+
+  test('each computer\'s microphone switch', () {
+    addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+    AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
+    expect(
+      '${microphoneSettingsUrl()}',
+      'x-apple.systempreferences:com.apple.preference.security'
+          '?Privacy_Microphone',
+    );
+    AppPlatform.debugTargetPlatformOverride = TargetPlatform.windows;
+    expect('${microphoneSettingsUrl()}', 'ms-settings:privacy-microphone');
+    AppPlatform.debugTargetPlatformOverride = TargetPlatform.linux;
+    expect(microphoneSettingsUrl(), isNull);
   });
 
   testWidgets('Deleted says nothing is kept', (tester) async {

@@ -7,12 +7,25 @@ import 'package:material_ui/material_ui.dart';
 
 import '../calendar/calendar_model.dart';
 import '../core/meeting_control_panel.dart';
+import '../core/platform.dart';
 import '../core/theme.dart';
 import '../meetings/meeting_audio.dart';
 import '../meetings/meeting_control.dart';
 import '../meetings/meeting_prefs.dart';
 import 'app_logo.dart';
 import 'kapy_ai/kapy_ai_parts.dart';
+
+/// Where this computer lets Kapy Notes use the microphone: System
+/// Settings' Privacy on a Mac, Settings' privacy page on Windows. Null on
+/// Linux, which has no such switch.
+Uri? microphoneSettingsUrl() => AppPlatform.isMacOS
+    ? Uri.parse(
+        'x-apple.systempreferences:com.apple.preference.security'
+        '?Privacy_Microphone',
+      )
+    : AppPlatform.isWindows
+    ? Uri.parse('ms-settings:privacy-microphone')
+    : null;
 
 /// The red of recording, wherever a meeting is recorded or set to be.
 const Color meetingRed = Color(0xFFE5484D);
@@ -599,16 +612,18 @@ class MeetingControlFace extends StatelessWidget {
 
   Widget _failed(MeetingAudioError error, bool splitKept) {
     final why = switch (error) {
+      MeetingAudioError.microphoneRefused when AppPlatform.isLinux =>
+        'Kapy Notes couldn’t use the microphone.',
       MeetingAudioError.microphoneRefused =>
         'Kapy Notes isn’t allowed to use the microphone.',
       MeetingAudioError.noMicrophone =>
         'There’s no microphone on $kapyThisDevice to record from.',
       MeetingAudioError.noSpace =>
-        'There isn’t enough room on $kapyThisDevice.',
+        'There isn’t enough space left on $kapyThisDevice.',
       MeetingAudioError.other => 'Something on $kapyThisDevice stopped it.',
     };
     final kept = splitKept
-        ? 'The part before Split here is kept.'
+        ? 'What was recorded before the split is kept.'
         : 'Nothing was recorded.';
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -653,7 +668,8 @@ class MeetingControlFace extends StatelessWidget {
               key: const ValueKey('meeting-failed-close'),
               onPressed: control.dismiss,
             ),
-            if (error == MeetingAudioError.microphoneRefused) ...[
+            if (error == MeetingAudioError.microphoneRefused &&
+                control.microphoneSettings) ...[
               const SizedBox(width: 8),
               _Button(
                 'Open Settings',

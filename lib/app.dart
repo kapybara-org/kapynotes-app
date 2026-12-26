@@ -1024,6 +1024,7 @@ class _KapyNotesAppState extends State<KapyNotesApp>
       recorder: recorder,
       prefs: prefs,
       copy: (text) => Clipboard.setData(ClipboardData(text: text)),
+      microphoneSettings: microphoneSettingsUrl() != null,
       meetingNow: () async {
         final now = DateTime.now();
         return meetingOn(
@@ -1062,15 +1063,11 @@ class _KapyNotesAppState extends State<KapyNotesApp>
     unawaited(integration.openInWindow((_) => _meetingLineEdits.add(null)));
   }
 
-  static void _openMicrophoneSettings() => unawaited(
-    launchUrl(
-      Uri.parse(
-        'x-apple.systempreferences:com.apple.preference.security'
-        '?Privacy_Microphone',
-      ),
-      mode: LaunchMode.externalApplication,
-    ),
-  );
+  static void _openMicrophoneSettings() {
+    final settings = microphoneSettingsUrl();
+    if (settings == null) return;
+    unawaited(launchUrl(settings, mode: LaunchMode.externalApplication));
+  }
 
   void _openMeetingNotes(CalendarEvent meeting) {
     final id = meetingReminderId(meeting);

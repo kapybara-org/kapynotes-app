@@ -67,6 +67,77 @@ void main() {
     });
   });
 
+  test('a refused microphone with Settings to offer stays until closed', () {
+    fakeAsync((time) {
+      final recorder = _Refusing();
+      final control = MeetingControl(
+        recorder: recorder,
+        prefs: prefs..chatLineAsked = true,
+        copy: copy,
+        microphoneSettings: true,
+      );
+      recorder.value = const Asked(_zoom);
+      unawaited(control.record().catchError((_) {}));
+      time.flushMicrotasks();
+      expect(control.offersSettings, isTrue);
+      time.elapse(MeetingControl.failedFor * 3);
+      expect(control.face, isA<ControlFailed>());
+      control.dismiss();
+      expect(control.face, isA<ControlHidden>());
+      control.dispose();
+      recorder.dispose();
+    });
+  });
+
+  test('pointing at what a failed Record says keeps it there', () {
+    fakeAsync((time) {
+      final recorder = _Refusing();
+      final control = MeetingControl(
+        recorder: recorder,
+        prefs: prefs..chatLineAsked = true,
+        copy: copy,
+      );
+      recorder.value = const Asked(_zoom);
+      unawaited(control.record().catchError((_) {}));
+      time.flushMicrotasks();
+      time.elapse(const Duration(seconds: 4));
+      control.hover(true);
+      time.elapse(MeetingControl.failedFor * 2);
+      expect(control.face, isA<ControlFailed>());
+      control.hover(false);
+      time.elapse(MeetingControl.failedFor - const Duration(milliseconds: 1));
+      expect(control.face, isA<ControlFailed>());
+      time.elapse(const Duration(milliseconds: 1));
+      expect(control.face, isA<ControlHidden>());
+      control.dispose();
+      recorder.dispose();
+    });
+  });
+
+  test('a failure pointed at as the call ends still goes', () {
+    fakeAsync((time) {
+      final recorder = _Refusing();
+      final control = MeetingControl(
+        recorder: recorder,
+        prefs: prefs..chatLineAsked = true,
+        copy: copy,
+      );
+      recorder.value = const Asked(_zoom);
+      unawaited(control.record().catchError((_) {}));
+      time.flushMicrotasks();
+      control.hover(true);
+      recorder.value = const Asked(_zoom);
+      time.flushMicrotasks();
+      recorder.value = const NotRecording();
+      time.flushMicrotasks();
+      expect(control.face, isA<ControlFailed>());
+      time.elapse(MeetingControl.failedFor);
+      expect(control.face, isA<ControlHidden>());
+      control.dispose();
+      recorder.dispose();
+    });
+  });
+
   group('over the recorder\'s states', () {
     late MeetingRecorder recorder;
     late MeetingControl control;
