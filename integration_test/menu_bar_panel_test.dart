@@ -301,22 +301,22 @@ void main() {
     var now = await shown((
       name: 'Standup',
       count: 1,
-      when: 'in 12 min',
+      when: 'in 12m',
       at: 'in 12 min',
       now: false,
     ));
-    expect(now['title'], 'Standup · in 12 min');
+    expect(now['title'], 'Standup · in 12m');
     expect(now['label'], 'Kapy Notes, Standup, in 12 minutes');
     expect(now['covered'], isTrue);
 
     now = await shown((
       name: 'Quarterly planning with the whole design team and friends',
       count: 1,
-      when: 'in 12 min',
+      when: 'in 12m',
       at: 'in 12 min',
       now: false,
     ));
-    expect(now['title'], allOf(contains('…'), endsWith(' · in 12 min')));
+    expect(now['title'], allOf(contains('…'), endsWith(' · in 12m')));
     expect(now['width'] as double, lessThanOrEqualTo(164.5));
     expect(now['covered'], isTrue);
 

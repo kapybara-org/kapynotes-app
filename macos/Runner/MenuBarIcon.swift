@@ -124,8 +124,8 @@ final class MenuBarIcon: NSObject {
     }
   }
 
-  /// "Standup · in 12 min", with the name cut so the whole fits in
-  /// [maxTextWidth]; "2 meetings · in 12 min"; or "in 12 min" alone.
+  /// "Standup · in 12m", with the name cut so the whole fits in
+  /// [maxTextWidth]; "2 meetings · in 12m"; or "in 12m" alone.
   private static func title(for countdown: Countdown, room: Room, font: NSFont) -> String {
     if room == .iconOnly { return "" }
     let who = countdown.count > 1 ? "\(countdown.count) meetings" : countdown.name

@@ -265,7 +265,7 @@ void main() {
     const soon = (
       name: 'Standup',
       count: 1,
-      when: 'in 12 min',
+      when: 'in 12m',
       at: 'in 12 min',
       now: false,
     );
@@ -354,7 +354,7 @@ void main() {
 
       await subject.setMeetings(meetings);
       expect(menuLabels(calls.first).first, 'Standup · in 12 min');
-      expect((calls.last.arguments as Map)['title'], 'Standup · in 12 min');
+      expect((calls.last.arguments as Map)['title'], 'Standup · in 12m');
       expect(calls.map((call) => call.method), isNot(contains('setToolTip')));
 
       await subject.setMeetings((
@@ -407,7 +407,7 @@ void main() {
       expect(countdown.arguments, {
         'name': 'Standup',
         'count': 1,
-        'when': 'in 12 min',
+        'when': 'in 12m',
         'spoken': 'Standup, in 12 minutes',
       });
 
@@ -424,7 +424,7 @@ void main() {
 
       await subject.setVisible(true);
       expect(menuLabels(calls[1]).first, 'Standup · in 12 min');
-      expect((calls.last.arguments as Map)['title'], 'Standup · in 12 min');
+      expect((calls.last.arguments as Map)['title'], 'Standup · in 12m');
     });
 
     test('a meeting row opens that meeting, and Join its call', () async {

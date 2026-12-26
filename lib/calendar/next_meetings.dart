@@ -8,8 +8,8 @@ import 'calendar_region.dart';
 
 /// The meeting beside Kapy's icon, as the menu bar or tray shows it: its
 /// [name], or null when [count] meetings start in the same minute or the
-/// person asked for only the time; [when] it starts as a countdown, "in 19 h",
-/// "in 2 h 10 min", "in 12 min" or "now", for beside the icon; and [at], the
+/// person asked for only the time; [when] it starts as a countdown, "in 19h",
+/// "in 2h 10m", "in 12m" or "now", for beside the icon; and [at], the
 /// same where there's room for the exact time, "tomorrow 9:30", "12:30",
 /// "in 12 min" or "now", for the tooltip and VoiceOver.
 typedef MeetingCountdown = ({
@@ -277,19 +277,20 @@ MeetingCountdown? meetingCountdown(
 }
 
 /// How long until [event] starts, seen from [now], as it stands beside the
-/// icon: "now" once it has; "in 12 min" in the last hour and "in 2 h 10 min"
-/// up to three hours, part of a minute counting as a minute; then whole hours
-/// to the nearest, "in 19 h", which change once an hour.
+/// icon, in the notes list's short form: "now" once it has; "in 12m" in the
+/// last hour and "in 2h 10m" up to three hours, part of a minute counting as
+/// a minute; then whole hours to the nearest, "in 19h", which change once an
+/// hour.
 String meetingCountdownWhen(CalendarEvent event, DateTime now) {
   final left = event.start.difference(now);
   if (left <= Duration.zero) return 'now';
   final minutes = (left.inSeconds + 59) ~/ 60;
-  if (minutes < 60) return 'in $minutes min';
+  if (minutes < 60) return 'in ${minutes}m';
   if (minutes < 180) {
     final rest = minutes % 60;
-    return 'in ${minutes ~/ 60} h${rest == 0 ? '' : ' $rest min'}';
+    return 'in ${minutes ~/ 60}h${rest == 0 ? '' : ' ${rest}m'}';
   }
-  return 'in ${(left.inSeconds / 3600).round()} h';
+  return 'in ${(left.inSeconds / 3600).round()}h';
 }
 
 /// When [event] starts, seen from [now]: "now" once it has, "in 12 min" in

@@ -70,21 +70,21 @@ void main() {
       expect(at(evening, [standup]), (
         name: 'Standup',
         count: 1,
-        when: 'in 19 h',
+        when: 'in 19h',
         at: 'tomorrow 9:30',
         now: false,
       ));
       expect(
         at(evening.add(const Duration(minutes: 29)), [standup])?.when,
-        'in 19 h',
+        'in 19h',
       );
       expect(
         at(evening.add(const Duration(minutes: 31)), [standup])?.when,
-        'in 18 h',
+        'in 18h',
       );
       expect(
         at(evening.add(const Duration(hours: 5)), [standup])?.when,
-        'in 14 h',
+        'in 14h',
       );
       expect(at(evening, [standup], region: _clock12)?.at, 'tomorrow 9:30 AM');
       expect(
@@ -99,25 +99,25 @@ void main() {
       expect(at(DateTime(2027, 1, 8, 10, 20), [review]), (
         name: 'Design review',
         count: 1,
-        when: 'in 2 h 10 min',
+        when: 'in 2h 10m',
         at: '12:30',
         now: false,
       ));
-      expect(at(DateTime(2027, 1, 8, 9, 30), [review])?.when, 'in 3 h');
-      expect(at(DateTime(2027, 1, 8, 9, 31), [review])?.when, 'in 2 h 59 min');
-      expect(at(DateTime(2027, 1, 8, 10, 30), [review])?.when, 'in 2 h');
+      expect(at(DateTime(2027, 1, 8, 9, 30), [review])?.when, 'in 3h');
+      expect(at(DateTime(2027, 1, 8, 9, 31), [review])?.when, 'in 2h 59m');
+      expect(at(DateTime(2027, 1, 8, 10, 30), [review])?.when, 'in 2h');
     });
 
     test('the last hour counts down a minute at a time, part of a minute '
         'counting as a minute', () {
       final standup = _meeting('Standup', DateTime(2027, 1, 8, 10, 30));
-      expect(at(DateTime(2027, 1, 8, 9, 30), [standup])?.when, 'in 1 h');
+      expect(at(DateTime(2027, 1, 8, 9, 30), [standup])?.when, 'in 1h');
       expect(at(DateTime(2027, 1, 8, 9, 30), [standup])?.at, '10:30');
-      expect(at(DateTime(2027, 1, 8, 9, 31), [standup])?.when, 'in 59 min');
+      expect(at(DateTime(2027, 1, 8, 9, 31), [standup])?.when, 'in 59m');
       expect(at(DateTime(2027, 1, 8, 9, 31), [standup])?.at, 'in 59 min');
-      expect(at(morning, [standup])?.when, 'in 12 min');
-      expect(at(DateTime(2027, 1, 8, 10, 29), [standup])?.when, 'in 1 min');
-      expect(at(DateTime(2027, 1, 8, 10, 29, 30), [standup])?.when, 'in 1 min');
+      expect(at(morning, [standup])?.when, 'in 12m');
+      expect(at(DateTime(2027, 1, 8, 10, 29), [standup])?.when, 'in 1m');
+      expect(at(DateTime(2027, 1, 8, 10, 29, 30), [standup])?.when, 'in 1m');
     });
 
     test('now for its first ten minutes, then the next meeting or nothing', () {
@@ -135,7 +135,7 @@ void main() {
       expect(at(DateTime(2027, 1, 8, 10, 40), [standup, review]), (
         name: 'Design review',
         count: 1,
-        when: 'in 3 h',
+        when: 'in 3h',
         at: '14:00',
         now: false,
       ));
@@ -160,7 +160,7 @@ void main() {
       expect(countdown, (
         name: null,
         count: 2,
-        when: 'in 12 min',
+        when: 'in 12m',
         at: 'in 12 min',
         now: false,
       ));
@@ -198,7 +198,7 @@ void main() {
       const soon = (
         name: 'Standup',
         count: 1,
-        when: 'in 1 min',
+        when: 'in 1m',
         at: 'in 1 min',
         now: false,
       );
@@ -226,7 +226,7 @@ void main() {
       const unnamed = (
         name: null,
         count: 1,
-        when: 'in 12 min',
+        when: 'in 12m',
         at: 'in 12 min',
         now: false,
       );
@@ -298,7 +298,7 @@ void main() {
           ),
         ]);
         expect(meetings.meetings.map((m) => m.title), ['Standup']);
-        expect(meetings.countdown?.when, 'in 12 min');
+        expect(meetings.countdown?.when, 'in 12m');
         async.elapse(const Duration(minutes: 5));
         expect(calendars.reads, hasLength(2));
         on.value = false;
@@ -325,7 +325,7 @@ void main() {
           meetings.addListener(() => told++);
           async.elapse(const Duration(minutes: 3));
           expect(told, 3);
-          expect(meetings.countdown?.when, 'in 9 min');
+          expect(meetings.countdown?.when, 'in 9m');
           meetings.dispose();
         }, initialTime: morning);
       },
@@ -449,12 +449,12 @@ void main() {
         on.value = true;
         final meetings = next()..start();
         async.flushMicrotasks();
-        expect(meetings.countdown?.when, 'in 19 h');
+        expect(meetings.countdown?.when, 'in 19h');
         var told = 0;
         meetings.addListener(() => told++);
         async.elapse(const Duration(hours: 3));
         expect(told, 3);
-        expect(meetings.countdown?.when, 'in 16 h');
+        expect(meetings.countdown?.when, 'in 16h');
         expect(meetings.countdown?.at, 'tomorrow 9:30');
         meetings.dispose();
       }, initialTime: DateTime(2027, 1, 8, 14, 30));
@@ -499,7 +499,7 @@ void main() {
         async.elapse(const Duration(seconds: 15));
         expect(calendars.reads, hasLength(2));
         expect(meetings.countdown?.name, 'Lunch');
-        expect(meetings.countdown?.when, 'in 11 min');
+        expect(meetings.countdown?.when, 'in 11m');
         meetings.dispose();
       });
     });
