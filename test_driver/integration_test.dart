@@ -9,7 +9,9 @@
 // simulator or Android emulator in the environment, as
 // tool/ci/phone_screenshots.sh does, each one taken with `device: true` is
 // also read off that device's own screen into
-// build/screenshots/<name>-device.png.
+// build/screenshots/<name>-device.png. With `macos` or `windows` there,
+// under `flutter drive -d macos` or `-d windows`, it is the app's own window
+// that is read.
 import 'dart:async';
 import 'dart:io';
 
@@ -746,6 +748,8 @@ Future<String?> _readScreen(
 }) async {
   final file = File('build/screenshots/$name-device.png');
   await file.parent.create(recursive: true);
+  if (device == 'macos') return _readMacWindow(file);
+  if (device == 'windows') return _readWindowsWindow(file);
   if (_isSimulator(device)) {
     final simctl = ['simctl', 'io', device, 'screenshot', file.path];
     ProcessResult read;
@@ -774,4 +778,87 @@ Future<String?> _readScreen(
   if (read.exitCode != 0) return '${read.stderr}'.trim();
   await file.writeAsBytes(read.stdout as List<int>);
   return null;
+}
+
+/// The app's own window on a Mac, as the screen shows it, title bar and
+/// all, without its shadow: what `screencapture -l` reads, given the window's
+/// number, which only CoreGraphics knows.
+Future<String?> _readMacWindow(File file) async {
+  final script = File('${Directory.systemTemp.path}/kapynotes_window.swift');
+  await script.writeAsString(r'''
+import CoreGraphics
+let windows = CGWindowListCopyWindowInfo(
+  [.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+for window in windows where (window[kCGWindowLayer as String] as? Int) == 0
+  && (window[kCGWindowOwnerName as String] as? String) == "Kapy Notes" {
+  print(window[kCGWindowNumber as String]!)
+  break
+}
+''');
+  final found = await Process.run('xcrun', ['swift', script.path]);
+  final number = '${found.stdout}'.trim();
+  if (found.exitCode != 0 || number.isEmpty) {
+    return 'no Kapy Notes window on screen: ${found.stderr}'.trim();
+  }
+  final read = await Process.run('screencapture', [
+    '-x',
+    '-o',
+    '-l$number',
+    file.path,
+  ]);
+  return read.exitCode == 0 ? null : '${read.stderr}'.trim();
+}
+
+/// The app's own window on Windows, as the screen shows it, title bar and
+/// all: the window's frame as Windows draws it (DWM's bounds, without the
+/// invisible resize border), copied off the screen at its own pixels.
+Future<String?> _readWindowsWindow(File file) async {
+  final script = File('${Directory.systemTemp.path}\\kapynotes_window.ps1');
+  await script.writeAsString(r'''
+param([string] $Out)
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.Drawing
+Add-Type @"
+using System;
+using System.Runtime.InteropServices;
+using System.Text;
+public static class KapyWindow {
+  [DllImport("user32.dll")] public static extern bool SetProcessDpiAwarenessContext(IntPtr value);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindow(string cls, string title);
+  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr window);
+  [DllImport("dwmapi.dll")] public static extern int DwmGetWindowAttribute(IntPtr window, int what, out Rect rect, int size);
+  [StructLayout(LayoutKind.Sequential)] public struct Rect { public int Left, Top, Right, Bottom; }
+}
+"@
+[KapyWindow]::SetProcessDpiAwarenessContext([IntPtr](-4)) | Out-Null
+$window = [KapyWindow]::FindWindow($null, 'Kapy Notes')
+if ($window -eq [IntPtr]::Zero) {
+  $app = Get-Process -Name kapy_notes -ErrorAction SilentlyContinue |
+    Where-Object { $_.MainWindowHandle -ne [IntPtr]::Zero } | Select-Object -First 1
+  if ($app) { $window = $app.MainWindowHandle }
+}
+if ($window -eq [IntPtr]::Zero) {
+  $names = Get-Process | Where-Object { $_.MainWindowTitle } | ForEach-Object { "$($_.ProcessName): $($_.MainWindowTitle)" }
+  throw "no Kapy Notes window among: $($names -join '; ')"
+}
+[KapyWindow]::SetForegroundWindow($window) | Out-Null
+Start-Sleep -Milliseconds 500
+$rect = New-Object KapyWindow+Rect
+if ([KapyWindow]::DwmGetWindowAttribute($window, 9, [ref] $rect, 16) -ne 0) { throw 'no frame bounds' }
+$width = $rect.Right - $rect.Left
+$height = $rect.Bottom - $rect.Top
+$image = New-Object System.Drawing.Bitmap $width, $height
+$graphics = [System.Drawing.Graphics]::FromImage($image)
+$graphics.CopyFromScreen($rect.Left, $rect.Top, 0, 0, $image.Size)
+$image.Save($Out, [System.Drawing.Imaging.ImageFormat]::Png)
+''');
+  final read = await Process.run('powershell', [
+    '-NoProfile',
+    '-ExecutionPolicy',
+    'Bypass',
+    '-File',
+    script.path,
+    file.absolute.path,
+  ]);
+  return read.exitCode == 0 ? null : '${read.stdout}${read.stderr}'.trim();
 }

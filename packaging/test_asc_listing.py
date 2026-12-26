@@ -63,6 +63,11 @@ class FakeAsc:
         self.ignore_patch = False
         self.delivery = "COMPLETE"
         self.next_id = 0
+        # What Apple does to the version when the app info gains a locale:
+        # nothing (None), make the version's page for it ("listed"), or make
+        # it and list it only once a create for it was refused ("late").
+        self.apple_makes_pages = None
+        self.unlisted = set()
 
     @staticmethod
     def shot(shot_id, checksum, state="COMPLETE"):
@@ -122,7 +127,7 @@ class FakeAsc:
                                   for l, data in self.info_localizations.items() if data["info"] == parts[1]]}
         if parts[0] == "appStoreVersions" and parts[2:] == ["appStoreVersionLocalizations"]:
             return 200, {"data": [self.localization(l) for l, data in self.localizations.items()
-                                  if data["version"] == parts[1]]}
+                                  if data["version"] == parts[1] and l not in self.unlisted]}
         if parts[0] == "appStoreVersionLocalizations" and parts[2:] == ["appScreenshotSets"]:
             return 200, {"data": [{"id": s, "attributes": {"screenshotDisplayType": display}}
                                   for s, (l, display) in self.sets.items() if l == parts[1]]}
@@ -143,14 +148,24 @@ class FakeAsc:
             versions = path == "/v1/appStoreVersionLocalizations"
             attributes = dict(body["data"]["attributes"])
             relation = body["data"]["relationships"]["appStoreVersion" if versions else "appInfo"]["data"]["id"]
-            if any(data.get("version" if versions else "info") == relation and data["locale"] == attributes["locale"]
-                   for data in (self.localizations if versions else self.info_localizations).values()):
-                return 409, {"errors": [{"code": "ENTITY_ERROR.ATTRIBUTE.INVALID.DUPLICATE"}]}
+            same = [found for found, data in (self.localizations if versions else self.info_localizations).items()
+                    if data.get("version" if versions else "info") == relation
+                    and data["locale"] == attributes["locale"]]
+            if same:
+                self.unlisted.difference_update(same)
+                return 409, {"errors": [{"code": "ENTITY_ERROR.ATTRIBUTE.INVALID.DUPLICATE",
+                                         "detail": f"Entity with locale: {attributes['locale']} already exists. "
+                                                   "Try updating."}]}
             new_id = self.new_id("l" if versions else "il")
             if versions:
                 self.localizations[new_id] = {"version": relation, **attributes}
             else:
                 self.info_localizations[new_id] = {"info": relation, **attributes}
+                if self.apple_makes_pages:
+                    made = f"l-apple-{attributes['locale']}"
+                    self.localizations[made] = {"version": "v-new", "locale": attributes["locale"]}
+                    if self.apple_makes_pages == "late":
+                        self.unlisted.add(made)
             return 201, {"data": {"id": new_id}}
         if path == "/v1/appScreenshotSets" and method == "POST":
             set_id = self.new_id("s")
@@ -354,6 +369,14 @@ class AscListingTest(unittest.TestCase):
         [(set_id, _)] = [(s, d) for s, d in self.api.sets.items() if d == ("l-new", "APP_IPAD_PRO_3GEN_129")]
         self.assertEqual(self.checksums(set_id), [asc_listing.md5_of(p) for p in pad])
 
+    def test_version_uploads_an_ipad_set_made_on_its_side(self):
+        pad = self.art("ipad-13", 5, (2752, 2064))
+        del self.api.sets["s-pad"]
+        _, failed = self.run_mode("version")
+        self.assertIsNone(failed, failed)
+        [(set_id, _)] = [(s, d) for s, d in self.api.sets.items() if d == ("l-new", "APP_IPAD_PRO_3GEN_129")]
+        self.assertEqual(self.checksums(set_id), [asc_listing.md5_of(p) for p in pad])
+
     def test_version_leaves_a_set_that_already_matches(self):
         self.api.shots["s-phone"] = [self.api.shot(f"k{i}", asc_listing.md5_of(p)) for i, p in enumerate(self.phone)]
         _, failed = self.run_mode("version")
@@ -471,7 +494,7 @@ class AscListingTest(unittest.TestCase):
         self.assertIn("version  en-GB is added", out)
         self.assertIn("(en-US, en-GB)", out)
 
-    def test_version_updates_a_locale_already_there_and_leaves_its_promo(self):
+    def test_version_updates_every_field_of_a_locale_already_there(self):
         self.locale_files()
         self.api.localizations["l-gb"] = {"version": "v-new", "locale": "en-GB", "description": "Old GB",
                                           "keywords": "old", "promotionalText": "Old GB promo"}
@@ -480,8 +503,11 @@ class AscListingTest(unittest.TestCase):
         out, failed = self.run_mode("version")
         self.assertIsNone(failed, failed)
         gb = self.api.localizations["l-gb"]
-        self.assertEqual((gb["description"], gb["keywords"], gb["promotionalText"]),
-                         ("GB text", "organiser,diary", "Old GB promo"))
+        self.assertEqual((gb["description"], gb["keywords"], gb["promotionalText"], gb["marketingUrl"],
+                          gb["supportUrl"]),
+                         ("GB text", "organiser,diary", "GB promo", "https://kapynotes.com/app",
+                          "https://kapynotes.com/support"))
+        self.assertEqual(self.api.localizations["l-new"]["promotionalText"], "Old promo")
         self.assertEqual(self.api.info_localizations["il-gb"]["subtitle"], "Diary, to-do list & AI notes")
         self.assertIn("version  en-GB description", out)
         self.assertNotIn("POST", [method for method, path in self.api.writes() if "Localizations" in path])
@@ -532,7 +558,8 @@ class AscListingTest(unittest.TestCase):
         """en-GB on the version and its app info already, matching the file or not."""
         self.api.localizations["l-gb"] = (
             {"version": "v-new", "locale": "en-GB", "description": "GB text", "keywords": "organiser,diary",
-             "promotionalText": "GB promo"} if matching else
+             "promotionalText": "GB promo", "marketingUrl": "https://kapynotes.com/app",
+             "supportUrl": "https://kapynotes.com/support"} if matching else
             {"version": "v-new", "locale": "en-GB", "description": "Old GB", "keywords": "old",
              "promotionalText": "Old GB promo"})
         self.api.info_localizations["il-gb"] = {
@@ -558,6 +585,80 @@ class AscListingTest(unittest.TestCase):
         self.assertIsNone(failed, failed)
         self.assertEqual([path for _, path in self.api.writes() if path.endswith("-gb")], [])
         self.assertIn(("PATCH", "/v1/appStoreVersionLocalizations/l-new"), self.api.writes())
+
+    GB_PAGE = {"description": "GB text", "keywords": "organiser,diary", "promotionalText": "GB promo",
+               "marketingUrl": "https://kapynotes.com/app", "supportUrl": "https://kapynotes.com/support"}
+
+    def page(self, locale):
+        _, held = self.held(self.api.localizations, "version", "v-new", locale)
+        return {field: held.get(field) for field in asc_listing.VERSION_CREATE_FIELDS}
+
+    def test_version_fills_the_page_apple_makes_when_the_app_info_gains_a_locale(self):
+        self.locale_files()
+        self.api.apple_makes_pages = "listed"
+        out, failed = self.run_mode("version")
+        self.assertIsNone(failed, failed)
+        self.assertEqual(self.page("en-GB"), self.GB_PAGE)
+        self.assertIn(("PATCH", "/v1/appStoreVersionLocalizations/l-apple-en-GB"), self.api.writes())
+        self.assertNotIn(("POST", "/v1/appStoreVersionLocalizations"), self.api.writes())
+        self.assertIn("read back as sent", out)
+
+    def test_version_fills_a_page_apple_lists_only_after_a_409(self):
+        self.locale_files()
+        self.api.apple_makes_pages = "late"
+        out, failed = self.run_mode("version")
+        self.assertIsNone(failed, failed)
+        self.assertEqual(self.page("en-GB"), self.GB_PAGE)
+        writes = self.api.writes()
+        self.assertEqual(writes.count(("POST", "/v1/appStoreVersionLocalizations")), 1)
+        self.assertLess(writes.index(("POST", "/v1/appStoreVersionLocalizations")),
+                        writes.index(("PATCH", "/v1/appStoreVersionLocalizations/l-apple-en-GB")))
+        self.assertIn("version  en-GB was there already; it is updated", out)
+
+    def test_a_409_other_than_a_duplicate_still_stops(self):
+        self.locale_files()
+        refused = self.api.route
+
+        def route(method, path, query, body):
+            if method == "POST" and path == "/v1/appStoreVersionLocalizations":
+                return 409, {"errors": [{"code": "STATE_ERROR"}]}
+            return refused(method, path, query, body)
+
+        self.api.route = route
+        _, failed = self.run_mode("version")
+        self.assertIn("POST /v1/appStoreVersionLocalizations -> 409", failed)
+
+    def test_a_rerun_finishes_from_where_a_stopped_run_left_off(self):
+        es = {"description": "Texto", "keywords": "notas,agenda", "promotionalText": "Promo MX",
+              "marketingUrl": "https://kapynotes.com/app", "supportUrl": "https://kapynotes.com/support"}
+        self.locale_files({("app-info", "es-MX"): {"name": "Kapy Notes: MX", "subtitle": "Notas y agenda",
+                                                   "privacyPolicyUrl": "https://kapynotes.com/privacy"},
+                           ("version/1.35.24", "es-MX"): {**es, "whatsNew": ""}})
+        self.api.localizations["l-new"].update(description=self.copy["description"],
+                                               keywords=self.copy["keywords"])
+        self.api.info_localizations["il-new"].update(name=self.info["name"], subtitle=self.info["subtitle"])
+        # What the stop on 25 Dec left: the app info has en-GB, and Apple made
+        # the version's en-GB page with nothing in it; es-MX isn't started.
+        self.api.info_localizations["il-gb"] = {"info": "i-new", "locale": "en-GB", "name": "Kapy Notes: GB",
+                                                "subtitle": "Diary, to-do list & AI notes",
+                                                "privacyPolicyUrl": "https://kapynotes.com/privacy"}
+        self.api.localizations["l-apple-en-GB"] = {"version": "v-new", "locale": "en-GB"}
+        self.api.apple_makes_pages = "late"
+
+        out, failed = self.run_mode("version", dry_run=True)
+        self.assertIsNone(failed, failed)
+        self.assertEqual(self.api.writes(), [])
+        for field in asc_listing.VERSION_CREATE_FIELDS:
+            self.assertRegex(out, rf"version  en-GB {field} +\d+  changes")
+        self.assertIn("app info es-MX is added", out)
+        self.assertIn("version  es-MX is added, or updated if Apple makes it with the app info's", out)
+
+        out, failed = self.run_mode("version")
+        self.assertIsNone(failed, failed)
+        self.assertEqual(self.page("en-GB"), self.GB_PAGE)
+        self.assertEqual(self.page("es-MX"), es)
+        self.assertNotIn(("PATCH", "/v1/appStoreVersionLocalizations/l-new"), self.api.writes())
+        self.assertEqual(self.api.writes().count(("POST", "/v1/appInfoLocalizations")), 1)
 
     def test_promo_writes_only_the_locales_that_differ(self):
         self.locale_files()
@@ -602,7 +703,7 @@ class AscListingTest(unittest.TestCase):
     # the repository's art
 
     def test_art_of_the_wrong_size_or_with_alpha_is_refused(self):
-        for size, colour_type, message in (((1290, 2796), 2, "is 1290x2796, not 1320x2868"),
+        for size, colour_type, message in (((1290, 2796), 2, "is 1290x2796, not 1320x2868 or 2868x1320"),
                                            ((1320, 2868), 6, "has an alpha channel")):
             with self.subTest(message=message):
                 shutil.rmtree(os.path.join(self.root, "iphone-6.9"))
@@ -620,7 +721,8 @@ class AscListingTest(unittest.TestCase):
         self.patch(asc_listing, "ASSETS", os.path.join(asc_listing.ROOT, "packaging", "store-assets", "app-store"))
         out, failed = self.run_mode("check")
         self.assertIsNone(failed, failed)
-        self.assertIn("8 screenshot(s) from iphone-6.9", out)
+        self.assertIn("10 screenshot(s) from iphone-6.9", out)
+        self.assertIn("5 screenshot(s) from ipad-13", out)
 
     def test_copy_over_apples_limits_is_refused(self):
         self.assertIn("keywords is 101 bytes", str(self.refused({"keywords": "k" * 101})))
