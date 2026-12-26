@@ -1,0 +1,180 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:clock/clock.dart';
+import 'package:flutter/foundation.dart';
+
+import '../../audio/linux_ffmpeg.dart';
+import 'talk_audio.dart';
+import 'talk_protocol.dart';
+
+/// A talk's sound on Linux, through the ffmpeg voice notes already use: one
+/// capturing the default source, one playing to the default sink.
+///
+/// Neither PulseAudio nor PipeWire takes Kapy's voice out of what the
+/// microphone hears unless the person has set that up, so on speakers Kapy
+/// can hear itself; the talk suggests headphones on a computer.
+class LinuxTalkAudio implements TalkAudio {
+  LinuxTalkAudio({
+    @visibleForTesting
+    Future<Process> Function(List<String>) start = startFfmpeg,
+    @visibleForTesting Future<bool> Function() installed = ffmpegIsInstalled,
+  }) : _start = start,
+       _installed = installed;
+
+  final Future<Process> Function(List<String> arguments) _start;
+  final Future<bool> Function() _installed;
+
+  /// How much the player asks PulseAudio to hold: enough that a busy moment
+  /// in this isolate is not a gap, little enough that a cut-in is quick.
+  static const int _bufferMs = 100;
+
+  Process? _capture;
+  Process? _player;
+  Future<Process>? _starting;
+
+  /// The turn playing, when it began to be heard, and when what is queued
+  /// of it ends.
+  int? _turn;
+  DateTime? _began;
+  DateTime? _ends;
+
+  @override
+  Future<bool> allowed() => _installed();
+
+  @override
+  Future<Stream<Uint8List>> hear() async {
+    final capture = _capture = await _start([
+      '-f',
+      'pulse',
+      '-name',
+      'Kapy Notes',
+      '-stream_name',
+      'Talking with Kapy',
+      '-sample_rate',
+      '$talkInputRate',
+      '-channels',
+      '1',
+      '-fragment_size',
+      // 20 ms.
+      '${talkInputRate * 2 ~/ 50}',
+      '-i',
+      'default',
+      '-c:a',
+      'copy',
+      '-f',
+      's16le',
+      'pipe:1',
+    ]);
+    unawaited(ffmpegErrors(capture));
+    return capture.stdout.map(
+      (chunk) => chunk is Uint8List ? chunk : Uint8List.fromList(chunk),
+    );
+  }
+
+  /// Moves on whenever playing stops, so a player still starting for what
+  /// was stopped is let go.
+  int _generation = 0;
+
+  /// The player, started on the first sound of a talk and again after each
+  /// cut-in, or null when what it was started for has been stopped.
+  Future<Process?> _playerProcess() async {
+    final running = _player;
+    if (running != null) return running;
+    final generation = _generation;
+    final process = await (_starting ??= _start([
+      '-f',
+      's16le',
+      '-ar',
+      '$talkOutputRate',
+      '-ac',
+      '1',
+      '-i',
+      'pipe:0',
+      '-f',
+      'pulse',
+      '-buffer_duration',
+      '$_bufferMs',
+      '-name',
+      'Kapy Notes',
+      'Kapy',
+    ]));
+    if (generation != _generation) {
+      process.kill();
+      return null;
+    }
+    if (_player == null) {
+      _starting = null;
+      _player = process;
+      unawaited(ffmpegErrors(process));
+      unawaited(process.stdin.done.catchError((Object _) {}));
+    }
+    return _player;
+  }
+
+  @override
+  void play(int turn, Uint8List pcm) {
+    final now = clock.now();
+    final length = Duration(
+      microseconds:
+          pcm.length * Duration.microsecondsPerSecond ~/ (talkOutputRate * 2),
+    );
+    final ends = _ends;
+    final from = ends != null && ends.isAfter(now) ? ends : now;
+    if (_turn != turn) {
+      _turn = turn;
+      _began = from;
+    }
+    _ends = from.add(length);
+    unawaited(
+      _playerProcess().then((player) {
+        try {
+          player?.stdin.add(pcm);
+        } on Object {
+          // The player has gone; the next turn starts another.
+        }
+      }),
+    );
+  }
+
+  @override
+  Duration stop(int turn) {
+    final heard = _heard(turn);
+    final player = _player;
+    _player = null;
+    _starting = null;
+    _generation++;
+    _turn = null;
+    _began = null;
+    _ends = null;
+    player?.kill();
+    return heard;
+  }
+
+  Duration _heard(int turn) {
+    final began = _began;
+    final ends = _ends;
+    if (_turn != turn || began == null || ends == null) return Duration.zero;
+    final now = clock.now();
+    final at = now.isBefore(ends) ? now : ends;
+    final heard =
+        at.difference(began) - const Duration(milliseconds: _bufferMs);
+    return heard.isNegative ? Duration.zero : heard;
+  }
+
+  @override
+  bool get playing => _ends?.isAfter(clock.now()) ?? false;
+
+  @override
+  Future<void> close() async {
+    _generation++;
+    _starting = null;
+    _capture?.kill();
+    _player?.kill();
+    _capture = null;
+    _player = null;
+    _turn = null;
+    _began = null;
+    _ends = null;
+  }
+}
