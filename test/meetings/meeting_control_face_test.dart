@@ -2,7 +2,9 @@ import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/calendar/calendar_model.dart';
+import 'package:flutter/rendering.dart';
 import 'package:kapy_notes/core/meeting_control_panel.dart';
+import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/meetings/meeting_audio.dart';
 import 'package:kapy_notes/meetings/meeting_control.dart';
 import 'package:kapy_notes/meetings/meeting_prefs.dart';
@@ -106,6 +108,15 @@ void main() {
     await tester.pump(MeetingControl.copiedFor);
   }
 
+  /// The line under the question's title, whole: never cut off.
+  String whole(WidgetTester tester, String containing) {
+    final finder = find.textContaining(containing);
+    expect(finder, findsOneWidget);
+    final paragraph = tester.renderObject<RenderParagraph>(finder);
+    expect(paragraph.didExceedMaxLines, isFalse);
+    return paragraph.text.toPlainText();
+  }
+
   testWidgets('nothing is drawn with nothing to show', (tester) async {
     await pump(tester);
     expect(find.byType(Text), findsNothing);
@@ -114,13 +125,15 @@ void main() {
   testWidgets('the question names the meeting and who is in it', (
     tester,
   ) async {
-    meetingNow = _meeting('Design review', ['Arjun Mehta', 'Priya', 'Li']);
+    AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
+    addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+    meetingNow = _meeting('Design review', ['Arjun Mehta', 'Priya']);
     recorder.value = const Asked(_zoom);
     await pump(tester);
     expect(find.text('Design review'), findsOneWidget);
     expect(
-      find.textContaining('Arjun, Priya and Li · written down on this'),
-      findsOneWidget,
+      whole(tester, 'written down on'),
+      'Arjun and Priya · written down on this Mac',
     );
     expect(find.text('Not now'), findsOneWidget);
     expect(find.text('Record'), findsOneWidget);
@@ -132,18 +145,70 @@ void main() {
     expect(find.text('A call in zoom.us'), findsOneWidget);
   });
 
-  testWidgets('a long title fits', (tester) async {
-    meetingNow = _meeting('Quarterly planning ' * 8, [
-      for (var i = 0; i < 12; i++) 'Person$i',
-    ]);
-    recorder.value = const Asked(_zoom);
-    await pump(tester);
-    expect(tester.takeException(), isNull);
-    expect(
-      find.textContaining('Person0, Person1 and 10 others'),
-      findsOneWidget,
-    );
-  });
+  for (final (platform, device) in [
+    (TargetPlatform.linux, 'this computer'),
+    (TargetPlatform.windows, 'this PC'),
+  ]) {
+    group('on \${platform.name}', () {
+      setUp(() => AppPlatform.debugTargetPlatformOverride = platform);
+      tearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+
+      testWidgets('a long title and five guests keep where it is written', (
+        tester,
+      ) async {
+        meetingNow = _meeting('Quarterly planning ' * 8, [
+          'Arjun Mehta',
+          'Priya Shah',
+          'Li Wei',
+          'Sofia Rossi',
+          'Kwame Mensah',
+        ]);
+        recorder.value = const Asked(_zoom);
+        await pump(tester);
+        expect(tester.takeException(), isNull);
+        final line = whole(tester, 'written down on');
+        expect(line, endsWith('written down on $device'));
+        expect(
+          line,
+          anyOf(startsWith('Arjun, Priya and 3 more'), startsWith('5 people')),
+        );
+      });
+
+      testWidgets('names too long for the line give way to a count', (
+        tester,
+      ) async {
+        meetingNow = _meeting('Design review', [
+          'Maximiliano-Alessandro Ortega',
+          'Bartholomew-Christopher Lee',
+          'Wilhelmina-Josephine Park',
+          'Kwame Mensah',
+        ]);
+        recorder.value = const Asked(_zoom);
+        await pump(tester);
+        expect(
+          whole(tester, 'written down on'),
+          '4 people · written down on $device',
+        );
+      });
+
+      testWidgets('with no room even for a count the line wraps', (
+        tester,
+      ) async {
+        tester.platformDispatcher.textScaleFactorTestValue = 1.6;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        meetingNow = _meeting('Design review', [
+          for (var i = 0; i < 12; i++) 'Person$i',
+        ]);
+        recorder.value = const Asked(_zoom);
+        await pump(tester);
+        expect(tester.takeException(), isNull);
+        expect(
+          whole(tester, 'written down on'),
+          '12 people · written down on $device',
+        );
+      });
+    });
+  }
 
   testWidgets('Not now goes away', (tester) async {
     recorder.value = const Asked(_zoom);
@@ -191,7 +256,7 @@ void main() {
     expect(find.text('Recording Standup'), findsOneWidget);
     expect(
       find.text(
-        'Started by itself: this meeting is set to record. Line copied',
+        'Started by itself: this meeting is set to record · Line copied',
       ),
       findsOneWidget,
     );
@@ -275,7 +340,7 @@ void main() {
     await tester.pump(MeetingControl.startedFor);
     control.toggleOpen();
     await tester.pump();
-    expect(find.text('Only your microphone is being recorded'), findsOneWidget);
+    expect(find.text('Only your microphone is recorded'), findsOneWidget);
     await end(tester);
   });
 
@@ -303,11 +368,26 @@ void main() {
     );
   });
 
-  test('people are named by first name, the person left out', () {
-    expect(meetingPeople(null), '');
-    expect(meetingPeople(_meeting('x', [])), '');
-    expect(meetingPeople(_meeting('x', ['Arjun Mehta'])), 'Arjun');
-    expect(meetingPeople(_meeting('x', ['Arjun', '  '])), 'Arjun');
-    expect(meetingPeople(_meeting('x', ['Arjun', 'Priya'])), 'Arjun and Priya');
+  test('people are named by first name, the person left out, then counted', () {
+    expect(meetingPeople(null), isEmpty);
+    expect(meetingPeople(_meeting('x', [])), isEmpty);
+    expect(meetingPeople(_meeting('x', ['Arjun Mehta'])), ['Arjun']);
+    expect(meetingPeople(_meeting('x', ['Arjun', '  '])), [
+      'Arjun and 1 more',
+      '2 people',
+    ]);
+    expect(meetingPeople(_meeting('x', ['Arjun', 'Priya'])), [
+      'Arjun and Priya',
+      '2 people',
+    ]);
+    expect(meetingPeople(_meeting('x', ['Arjun', 'Priya', 'Li'])), [
+      'Arjun, Priya and Li',
+      '3 people',
+    ]);
+    expect(meetingPeople(_meeting('x', ['A', 'B', 'C', 'D', 'E'])), [
+      'A, B and 3 more',
+      '5 people',
+    ]);
+    expect(meetingPeople(_meeting('x', ['  ', '  '])), ['2 people']);
   });
 }

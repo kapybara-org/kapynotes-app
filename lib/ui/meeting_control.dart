@@ -29,6 +29,8 @@ abstract final class _Ink {
   static const edge = Color(0x26FFFFFF);
 }
 
+const double _logoSize = 36;
+
 /// Icons only the live control draws.
 abstract final class MeetingIcons {
   static const message = KapyIconData(0xE2D0, HugeIcons.strokeRoundedMessage01);
@@ -59,24 +61,32 @@ String controlTime(Duration time) {
       : '${time.inMinutes}:${two(seconds)}';
 }
 
-/// Who is in [meeting] besides the person: "Arjun and Priya", "Arjun, Priya
-/// and 3 others". Empty with nobody named.
-String meetingPeople(CalendarEvent? meeting) {
-  if (meeting == null) return '';
-  final names = <String>[
+/// Who is in [meeting] besides the person, longest first: "Arjun, Priya
+/// and Li", or "Arjun, Priya and 3 more", then "5 people". Empty with
+/// nobody else there.
+List<String> meetingPeople(CalendarEvent? meeting) {
+  if (meeting == null) return const [];
+  final others = [
     for (final person in meeting.attendees)
-      if (!person.self)
-        if ((person.name ?? '').trim().split(RegExp(r'\s+')).first
-            case final first when first.isNotEmpty)
-          first,
+      if (!person.self) person,
   ];
-  return switch (names.length) {
-    0 => '',
-    1 => names[0],
-    2 => '${names[0]} and ${names[1]}',
-    3 => '${names[0]}, ${names[1]} and ${names[2]}',
-    _ => '${names[0]}, ${names[1]} and ${names.length - 2} others',
+  final names = <String>[
+    for (final person in others)
+      if ((person.name ?? '').trim().split(RegExp(r'\s+')).first
+          case final first when first.isNotEmpty)
+        first,
+  ];
+  final count = others.length;
+  final named = switch (names.length) {
+    _ when count == 0 => null,
+    0 => null,
+    1 when count == 1 => names[0],
+    1 => '${names[0]} and ${count - 1} more',
+    2 when count == 2 => '${names[0]} and ${names[1]}',
+    3 when count == 3 => '${names[0]}, ${names[1]} and ${names[2]}',
+    _ => '${names[0]}, ${names[1]} and ${count - 2} more',
   };
+  return [?named, if (count > 1) '$count people'];
 }
 
 /// The live control in its view: the panel's size is whatever this
@@ -112,23 +122,25 @@ class MeetingControlView extends StatelessWidget {
           theme: KapyTheme.dark(),
           home: Material(
             type: MaterialType.transparency,
-            child: Align(
-              alignment: panel.place == MeetingPlace.corner
-                  ? Alignment.topRight
-                  : Alignment.topCenter,
-              child: _Measured(
-                onSize: panel.fit,
-                child: ListenableBuilder(
-                  listenable: control,
-                  builder: (context, _) => MeetingControlFace(
-                    face: control.face,
-                    control: control,
-                    level: level,
-                    screen: panel.screen,
-                    aroundNotch: panel.aroundNotch,
-                    writtenOnDevice: writtenOnDevice(),
-                    onEditLine: onEditLine,
-                    onOpenNotes: onOpenNotes,
+            child: _LogoReady(
+              child: Align(
+                alignment: panel.place == MeetingPlace.corner
+                    ? Alignment.topRight
+                    : Alignment.topCenter,
+                child: _Measured(
+                  onSize: panel.fit,
+                  child: ListenableBuilder(
+                    listenable: control,
+                    builder: (context, _) => MeetingControlFace(
+                      face: control.face,
+                      control: control,
+                      level: level,
+                      screen: panel.screen,
+                      aroundNotch: panel.aroundNotch,
+                      writtenOnDevice: writtenOnDevice(),
+                      onEditLine: onEditLine,
+                      onOpenNotes: onOpenNotes,
+                    ),
                   ),
                 ),
               ),
@@ -138,6 +150,38 @@ class MeetingControlView extends StatelessWidget {
       );
     },
   );
+}
+
+/// Decodes the question's logo as soon as the view is there, so the
+/// question never shows with an empty square where it goes.
+class _LogoReady extends StatefulWidget {
+  const _LogoReady({required this.child});
+
+  final Widget child;
+
+  @override
+  State<_LogoReady> createState() => _LogoReadyState();
+}
+
+class _LogoReadyState extends State<_LogoReady> {
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final pixels = (_logoSize * MediaQuery.devicePixelRatioOf(context)).ceil();
+    unawaited(
+      precacheImage(
+        ResizeImage(
+          const AssetImage(AppLogo.assetPath),
+          width: pixels,
+          height: pixels,
+        ),
+        context,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
 }
 
 /// Lays [child] out at its own size and says what that is after each
@@ -251,9 +295,12 @@ class MeetingControlFace extends StatelessWidget {
   };
 
   Widget _asking(String app, CalendarEvent? meeting) {
-    final people = meetingPeople(meeting);
     final where = writtenOnDevice ? 'written down on $kapyThisDevice' : '';
-    final sub = [people, where].where((part) => part.isNotEmpty).join(' · ');
+    final subs = [
+      for (final people in meetingPeople(meeting))
+        [people, where].where((part) => part.isNotEmpty).join(' · '),
+      if (meetingPeople(meeting).isEmpty) where,
+    ];
     final title = meeting?.title.trim().isNotEmpty ?? false
         ? meeting!.title.trim()
         : app.isEmpty
@@ -261,10 +308,10 @@ class MeetingControlFace extends StatelessWidget {
         : 'A call in $app';
     return Row(
       children: [
-        const AppLogo(size: 36),
+        const AppLogo(size: _logoSize),
         const SizedBox(width: 12),
         Expanded(
-          child: _Words(title: title, sub: sub),
+          child: _FittedWords(title: title, subs: subs),
         ),
         const SizedBox(width: 12),
         _Button(
@@ -291,7 +338,7 @@ class MeetingControlFace extends StatelessWidget {
       const Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          AppLogo(size: 36),
+          AppLogo(size: _logoSize),
           SizedBox(width: 12),
           Expanded(
             child: _Words(
@@ -333,7 +380,7 @@ class MeetingControlFace extends StatelessWidget {
         : 'Recording';
     final sub = line == null
         ? 'Started by itself: this meeting is set to record'
-        : 'Started by itself: this meeting is set to record. Line copied';
+        : 'Started by itself: this meeting is set to record · Line copied';
     return Row(
       children: [
         const _Dot(_Ink.red, 10),
@@ -410,7 +457,7 @@ class MeetingControlFace extends StatelessWidget {
     final off = live.offTheRecord;
     final meeting = live.meeting;
     final note = live.roomOnly
-        ? 'Only your microphone is being recorded'
+        ? 'Only your microphone is recorded'
         : live.callSilent
         ? 'Not hearing the call yet'
         : null;
@@ -780,12 +827,58 @@ class _Dot extends StatelessWidget {
   );
 }
 
+/// A title over the first of [subs] that fits on one line, or the last,
+/// wrapped, when none does: what it says is never cut off.
+class _FittedWords extends StatelessWidget {
+  const _FittedWords({required this.title, required this.subs});
+
+  final String title;
+  final List<String> subs;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, box) {
+      if (subs.isEmpty) return _Words(title: title, sub: '');
+      final scaler = MediaQuery.textScalerOf(context);
+      bool fits(String sub) {
+        final painter = TextPainter(
+          text: TextSpan(text: sub, style: _Words.subStyle),
+          textDirection: TextDirection.ltr,
+          textScaler: scaler,
+          maxLines: 1,
+        )..layout(maxWidth: box.maxWidth);
+        final fits = !painter.didExceedMaxLines;
+        painter.dispose();
+        return fits;
+      }
+
+      for (final sub in subs) {
+        if (fits(sub)) return _Words(title: title, sub: sub);
+      }
+      return _Words(title: title, sub: subs.last, subWraps: true);
+    },
+  );
+}
+
 class _Words extends StatelessWidget {
-  const _Words({required this.title, required this.sub, this.wraps = false});
+  const _Words({
+    required this.title,
+    required this.sub,
+    this.wraps = false,
+    this.subWraps = false,
+  });
 
   final String title;
   final String sub;
+
+  /// A longer text under the title, in larger type over several lines.
   final bool wraps;
+
+  /// The one line under the title goes on to more lines rather than being
+  /// cut.
+  final bool subWraps;
+
+  static TextStyle get subStyle => _style(12.5, color: _Ink.mute);
 
   @override
   Widget build(BuildContext context) => Column(
@@ -802,13 +895,9 @@ class _Words extends StatelessWidget {
         SizedBox(height: wraps ? 4 : 2),
         Text(
           sub,
-          maxLines: wraps ? 4 : 1,
+          maxLines: wraps || subWraps ? 4 : 1,
           overflow: TextOverflow.ellipsis,
-          style: _style(
-            wraps ? 13 : 12.5,
-            color: _Ink.mute,
-            line: wraps ? 19 : null,
-          ),
+          style: wraps ? _style(13, color: _Ink.mute, line: 19) : subStyle,
         ),
       ],
     ],
