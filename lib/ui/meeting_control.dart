@@ -13,6 +13,9 @@ import '../meetings/meeting_prefs.dart';
 import 'app_logo.dart';
 import 'kapy_ai/kapy_ai_parts.dart';
 
+/// The red of recording, wherever a meeting is recorded or set to be.
+const Color meetingRed = Color(0xFFE5484D);
+
 /// The live control's colours: black whatever the theme, like the notch it
 /// grows out of.
 abstract final class _Ink {
@@ -21,7 +24,7 @@ abstract final class _Ink {
   static const mute = Color(0xFFA1A1A6);
   static const button = Color(0xFF2C2C2E);
   static const buttonText = Color(0xFFE5E5EA);
-  static const red = Color(0xFFE5484D);
+  static const red = meetingRed;
   static const amber = Color(0xFFF2C14E);
   static const danger = Color(0xFFFF8F92);
   static const line = Color(0xFF1C1C1E);

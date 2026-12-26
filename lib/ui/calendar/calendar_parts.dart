@@ -9,6 +9,7 @@ import '../../calendar/calendar_prefs.dart';
 import '../../calendar/calendar_region.dart';
 import '../../calendar/calendar_source.dart';
 import '../../calendar/calendar_times.dart';
+import '../../meetings/meeting_prefs.dart';
 import '../../core/theme.dart';
 import '../notes_list.dart' show listCardEdge;
 import '../reminders/reminder_notices.dart';
@@ -27,6 +28,7 @@ class CalendarActions {
     this.meetingNote,
     this.meetingNoteOf,
     this.earlierNoteOf,
+    this.meetingPrefs,
   });
 
   /// Opens a note in Notes.
@@ -54,6 +56,11 @@ class CalendarActions {
   /// The note of the last meeting with any of the same people, while "Link
   /// earlier notes with the same people" is on.
   final String? Function(CalendarEvent event)? earlierNoteOf;
+
+  /// The person's choices about recording meetings, on a computer that
+  /// records them: each meeting then says whether its call is asked about,
+  /// recorded by itself, or let be.
+  final MeetingPrefs? meetingPrefs;
 
   /// Opens When for a task's or a note's time, or an empty hour's new
   /// task or note.
@@ -629,6 +636,7 @@ class CalendarButton extends StatelessWidget {
     required this.label,
     required this.onPressed,
     this.icon,
+    this.dot,
     this.main = false,
     this.large = false,
   });
@@ -636,6 +644,9 @@ class CalendarButton extends StatelessWidget {
   final String label;
   final VoidCallback? onPressed;
   final KapyIconData? icon;
+
+  /// A dot of this colour in the icon's place: red for recording.
+  final Color? dot;
   final bool main;
 
   /// A phone sheet's or first run's: a full 48 high, words a step larger.
@@ -646,13 +657,17 @@ class CalendarButton extends StatelessWidget {
     final palette = context.palette;
     final ink = main ? palette.onAccent : palette.textPrimary;
     final icon = this.icon;
+    final dot = this.dot;
     return TextButton(
       onPressed: onPressed,
       style: TextButton.styleFrom(
         minimumSize: Size(0, large ? 48 : 30),
         padding: large
             ? const EdgeInsets.symmetric(horizontal: 16)
-            : EdgeInsets.only(left: icon == null ? 12 : 10, right: 12),
+            : EdgeInsets.only(
+                left: icon == null && dot == null ? 12 : 10,
+                right: 12,
+              ),
         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
         backgroundColor: main ? palette.accentFill : palette.controlBackground,
         foregroundColor: ink,
@@ -665,6 +680,17 @@ class CalendarButton extends StatelessWidget {
         spacing: large ? 8 : 6,
         children: [
           if (icon != null) KapyIcon(icon, size: large ? 18 : 14, color: ink),
+          if (dot != null)
+            SizedBox.square(
+              dimension: large ? 18 : 14,
+              child: Center(
+                child: Container(
+                  width: 8,
+                  height: 8,
+                  decoration: BoxDecoration(color: dot, shape: BoxShape.circle),
+                ),
+              ),
+            ),
           Text(
             label,
             maxLines: 1,
