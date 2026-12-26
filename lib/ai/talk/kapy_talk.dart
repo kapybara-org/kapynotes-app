@@ -259,7 +259,9 @@ class KapyTalk extends ChangeNotifier {
         final line = _kapyLine(turn);
         line.cut = cut || line.cut;
         line.text = reply;
-        if (!cut) unawaited(_answer(line, question, message));
+        if (!cut || reply.trim().isNotEmpty) {
+          unawaited(_answer(line, question, message));
+        }
       case TalkTurnFailed(:final turn):
         _questions.remove(turn);
         _kapyLine(turn).failed = true;

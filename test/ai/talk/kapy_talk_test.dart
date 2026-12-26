@@ -126,7 +126,7 @@ void main() {
   );
 
   test(
-    'cutting in stops the voice at once and tells the server how much was heard, and a cut answer makes nothing',
+    'cutting in stops the voice at once and tells the server how much was heard, and a cut answer keeps only what was heard',
     () async {
       final it = talk();
       await it.start();
@@ -155,9 +155,12 @@ void main() {
         'cut': true,
       });
       await pumpEventQueue();
-      expect(host.answers, isEmpty);
+      expect(host.answers.single.$1, 'Tell me about Lisbon.');
+      expect(host.answers.single.$2.reply, 'Your trip');
+      expect(host.answers.single.$2.actions, isEmpty);
       expect(it.lines.last.cut, isTrue);
       expect(it.lines.last.text, 'Your trip');
+      expect(it.lines.last.answerId, 'answer-1');
     },
   );
 

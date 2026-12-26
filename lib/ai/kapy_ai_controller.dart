@@ -2812,7 +2812,7 @@ class KapyAiController extends KapyAi {
       at: now,
     );
     final id = NotesStore.newId();
-    var said = done.reply;
+    var said = done.cut ? '${done.reply.trimRight()} —' : done.reply;
     KapyAct? changed;
     final reply = parseActReply(
       jsonEncode({
@@ -2831,7 +2831,7 @@ class KapyAiController extends KapyAi {
       }),
     );
     final library = _library;
-    if (reply != null && reply.doesSomething && library != null) {
+    if (!done.cut && reply != null && reply.doesSomething && library != null) {
       final made = await _make(id, (
         reply: reply,
         question: question,

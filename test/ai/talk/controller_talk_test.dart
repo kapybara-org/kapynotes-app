@@ -150,6 +150,55 @@ void main() {
     },
   );
 
+  test(
+    'a cut-in answer is kept as far as it was heard, and makes nothing',
+    () async {
+      final ai = await build();
+      await started(ai);
+      connection.say({
+        't': 'final',
+        'turn': 1,
+        'text': 'Walk me through my Kyoto note.',
+      });
+      connection.say({
+        't': 'done',
+        'turn': 1,
+        'reply': 'You fly out on',
+        'changes': [],
+        'newNote': null,
+        'actions': [
+          {
+            'do': 'add_task',
+            'input':
+                '{"note":"Kyoto in April","text":"Buy a rail pass","when":null}',
+          },
+        ],
+        'cut': true,
+      });
+      connection.say({'t': 'final', 'turn': 2, 'text': 'Only the bookings.'});
+      connection.say({
+        't': 'done',
+        'turn': 2,
+        'reply': '',
+        'changes': [],
+        'newNote': null,
+        'actions': [],
+        'cut': true,
+      });
+      await pumpEventQueue();
+      expect(
+        notes.allNotes.firstWhere((note) => note.id == 'kyoto').body,
+        isNot(contains('Buy a rail pass')),
+      );
+      final chat = ai.chats.firstWhere((chat) => chat.talk != null);
+      expect(chat.messages.map((message) => (message.role, message.text)), [
+        (KapyRole.user, 'Walk me through my Kyoto note.'),
+        (KapyRole.assistant, 'You fly out on —'),
+      ]);
+      expect(chat.messages.last.act, isNull);
+    },
+  );
+
   test('closing the talk ends it and puts it away', () async {
     final ai = await build();
     final talk = await started(ai);
