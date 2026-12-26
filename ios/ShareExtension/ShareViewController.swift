@@ -200,9 +200,17 @@ final class ShareViewController: UIViewController {
       // Above everything inside a tile, below the hint's own height.
       let tall = scroller.heightAnchor.constraint(equalToConstant: 160)
       tall.priority = UILayoutPriority(900)
+      // Centred while the row doesn't fill the width; from the left, and
+      // scrolling, once it does.
+      let content = scroller.contentLayoutGuide
+      let snug = content.widthAnchor.constraint(equalTo: strip.widthAnchor)
+      snug.priority = .defaultLow
       NSLayoutConstraint.activate([
-        strip.leadingAnchor.constraint(equalTo: scroller.contentLayoutGuide.leadingAnchor),
-        strip.trailingAnchor.constraint(equalTo: scroller.contentLayoutGuide.trailingAnchor),
+        content.widthAnchor.constraint(greaterThanOrEqualTo: scroller.frameLayoutGuide.widthAnchor),
+        snug,
+        strip.centerXAnchor.constraint(equalTo: content.centerXAnchor),
+        strip.leadingAnchor.constraint(greaterThanOrEqualTo: content.leadingAnchor),
+        strip.trailingAnchor.constraint(lessThanOrEqualTo: content.trailingAnchor),
         strip.topAnchor.constraint(equalTo: scroller.contentLayoutGuide.topAnchor),
         strip.bottomAnchor.constraint(equalTo: scroller.contentLayoutGuide.bottomAnchor),
         strip.heightAnchor.constraint(equalTo: scroller.frameLayoutGuide.heightAnchor),
