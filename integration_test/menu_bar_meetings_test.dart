@@ -284,8 +284,13 @@ void main() {
       shown = await scene('long name');
       expect(shown['title'], endsWith(' · in 12m'));
 
-      await windowManager.setSize(const Size(760, 620));
-      await windowManager.setAlignment(Alignment.topRight);
+      // Top right, under the icon. Not setAlignment: the screen_retriever it
+      // asks takes the app for one view, and the panel makes two.
+      final display = tester.binding.platformDispatcher.displays.first;
+      final screen = display.size / display.devicePixelRatio;
+      await windowManager.setBounds(
+        Rect.fromLTWH(screen.width - 760 - 16, 40, 760, 620),
+      );
       await windowManager.show();
       await tester.pumpAndSettle();
       await scene('settings', hold: 1.5);
