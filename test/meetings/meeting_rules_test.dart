@@ -210,5 +210,13 @@ void main() {
         MeetingStart.ask,
       );
     });
+
+    test('a calendar that fails in any way is no meeting', () async {
+      final rule = meetingRule(
+        prefs,
+        readMeetings: (_, _) async => throw const FormatException('garbled'),
+      );
+      expect(await withClock(Clock.fixed(_now), () => rule(_chrome)), isNull);
+    });
   });
 }

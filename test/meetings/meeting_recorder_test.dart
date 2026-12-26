@@ -698,6 +698,34 @@ void main() {
       expect(root.listSync(), isEmpty);
     });
 
+    test('a call going quiet keeps that it started by itself', () async {
+      await following((_) => MeetingStart.record);
+      audio.startCall(_zoom);
+      await settle();
+      audio.callSilence(true);
+      await settle();
+      final state = recorder.value as Recording;
+      expect(state.callSilent, isTrue);
+      expect(state.byItself, isTrue);
+      await recorder.stopAndDelete();
+    });
+
+    test(
+      'a recording the person starts while the rule thinks is let be',
+      () async {
+        final answer = Completer<MeetingStart?>();
+        await following((_) => answer.future);
+        audio.startCall(_zoom);
+        await settle();
+        await recorder.record();
+        answer.complete(MeetingStart.ask);
+        await settle();
+        final state = recorder.value as Recording;
+        expect(state.byItself, isFalse);
+        await recorder.stopAndDelete();
+      },
+    );
+
     test('a recording the person started is not by itself', () async {
       await following((_) => MeetingStart.ask);
       audio.startCall(_zoom);
