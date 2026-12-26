@@ -1,0 +1,27 @@
+# One-off (KAPY-292, KAP-1009): the Mac meeting recorder's check on GitHub's
+# macos-15 runner. Started only by a push to its own branch; ships nothing and
+# uses no secrets. Deleted with the branch.
+name: KAPY-292 meeting recorder check
+
+on:
+  push:
+    branches:
+      - kapy292/meeting-check
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Recorder check
+        run: OUT="$GITHUB_WORKSPACE/out" bash tool/ci/meeting_audio/run.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: meeting-check
+          path: out
+          retention-days: 3
