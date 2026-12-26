@@ -27,18 +27,23 @@ WHITE = (255, 255, 255)
 BORDER = (57, 50, 45)
 
 # What each board says and shows: (eyebrow, headline, capture, with Pro).
-PHONE = {
-    "01": ("Calendar", "Notes, to-dos and your calendar, in one app", "phone-calendar", False),
-    "02": ("Meeting notes", "A note for every meeting, in one tap", "phone-meeting-note", False),
-    "03": ("Reminders", "Give any to-do a time", "phone-when", False),
-    "04": ("Daily notes", "A page for every day", "phone-notes", False),
-    "05": ("Tasks", "Every to-do, from every note", "phone-tasks", False),
-    "06": ("Kapy AI", "Ready for every meeting", "phone-kapy-ai", False),
-    "07": ("Voice notes", "Say it, and it's written down", "phone-voice", False),
-    "08": ("Live calculator", "Lines that add up as you type", "phone-calculator", False),
-    "09": ("Monthly and yearly recaps", "Look back on your month and your year",
-           ("phone-recap-month", "phone-recap-year"), True),
+SHOTS = {
+    "calendar": ("Calendar", "Notes, to-dos and your calendar, in one app", "phone-calendar", False),
+    "meeting": ("Meeting notes", "A note for every meeting, in one tap", "phone-meeting-note", False),
+    "tasks": ("Tasks", "Every to-do, from every note", "phone-tasks", False),
+    "daily": ("Daily notes", "A page for every day", "phone-notes", False),
+    "reminders": ("Reminders", "Give any to-do a time", "phone-when", False),
+    "kapy-ai": ("Kapy AI", "Ready for every meeting", "phone-kapy-ai", False),
+    "voice": ("Voice notes", "Say it, and it's written down", "phone-voice", False),
+    "calculator": ("Live calculator", "Lines that add up as you type", "phone-calculator", False),
+    "recaps": ("Monthly and yearly recaps", "Look back on your month and your year",
+               ("phone-recap-month", "phone-recap-year"), True),
 }
+# Calendar, notes and to-dos first, as the store's first three pictures are
+# all that search shows. Google Play takes 8 phone pictures, Apple 10, and
+# each set ends on the sign-off.
+PLAY_PHONE = ["calendar", "meeting", "tasks", "daily", "kapy-ai", "voice", "calculator"]
+IPHONE = ["calendar", "meeting", "tasks", "daily", "reminders", "kapy-ai", "voice", "calculator", "recaps"]
 TABLET = {
     "01": ("Calendar", "Notes, to-dos and your calendar, in one app", "tab10-calendar", False),
     "02": ("Meeting notes", "Your day beside your writing", "tab10-meeting-note", False),
@@ -60,10 +65,10 @@ TAB7 = {
 WHOLE = {"phone-when", "phone-kapy-ai"}
 
 BOARDS = {}
-for n, spec in PHONE.items():
-    BOARDS[f"play-phone-{n}"] = ("play-store/phone", n, "phone", (1080, 1920), spec)
-for n, spec in PHONE.items():
-    BOARDS[f"ios-iphone-{n}"] = ("app-store/iphone-6.9", n, "iphone", (1320, 2868), spec)
+for i, name in enumerate(PLAY_PHONE, 1):
+    BOARDS[f"play-phone-{i:02d}"] = ("play-store/phone", f"{i:02d}", "phone", (1080, 1920), SHOTS[name])
+for i, name in enumerate(IPHONE, 1):
+    BOARDS[f"ios-iphone-{i:02d}"] = ("app-store/iphone-6.9", f"{i:02d}", "iphone", (1320, 2868), SHOTS[name])
 # The iPad's own five, in the order the Captain set: Tasks third. On its
 # side, as the tablets' are, so the panels sit beside the note.
 for n, (eyebrow, headline, capture, pro) in TABLET.items():
@@ -241,9 +246,9 @@ def compose(key):
 # The sign-off, last on each phone set: the phone's Calendar day in front of
 # a computer's Calendar page in light, the price line under the headline.
 SIGNOFF = {
-    "play-phone-10": ("play-store/phone", "10", (1080, 1920),
+    f"play-phone-{len(PLAY_PHONE) + 1:02d}": ("play-store/phone", f"{len(PLAY_PHONE) + 1:02d}", (1080, 1920),
                       "iPhone, iPad, Mac, Windows, Linux and Android", "phone-calendar", "windows-calendar"),
-    "ios-iphone-10": ("app-store/iphone-6.9", "10", (1320, 2868),
+    f"ios-iphone-{len(IPHONE) + 1:02d}": ("app-store/iphone-6.9", f"{len(IPHONE) + 1:02d}", (1320, 2868),
                       "iPhone, iPad, Mac, Windows and Linux", "phone-calendar", "mac-calendar"),
 }
 SIGNOFF_HEADLINE = "Your whole day, in one app"
