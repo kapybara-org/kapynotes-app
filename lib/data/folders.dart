@@ -20,6 +20,17 @@ const int folderDepthMax = 10;
 /// packages/contract, which the server's live cap was raised by.
 const int folderRecordsMax = 25000;
 
+/// What a tab holds in a notebook's place for the two notebook pages that
+/// are no one notebook: every notebook as covers, and the notes in none.
+/// Never a notebook's own id, which is a UUID. Kept with the tabs on this
+/// device only.
+const String notebooksPageId = 'notebooks:all';
+const String looseNotesPageId = 'notebooks:none';
+
+/// Whether [id], a tab's notebook, is one of those two pages.
+bool isNotebooksPage(String id) =>
+    id == notebooksPageId || id == looseNotesPageId;
+
 /// Whether [typed], one word of a search, asks for the notebooks themselves:
 /// "notebook" or the word the app used to show, "folder", or the start of
 /// either from four letters on. "note" alone asks for notes, so it doesn't.

@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../core/platform.dart';
 import '../core/theme.dart';
 import '../core/toast.dart';
 import '../data/folders.dart';
@@ -81,6 +82,90 @@ Future<String?> showNotebookMenu(
     key: (value) => 'notebook-$value-${folder.id}',
     height: 44,
   ),
+);
+
+/// A notebook's one menu on a computer (KAP-1008): on its row's ⋯, a right
+/// click on its row, card or pin, the menu key, and its page's ⋯. [inside]
+/// is false at the deepest level, where nothing more can go inside.
+List<List<KapyMenuAction>> desktopNotebookActions({
+  required bool pinned,
+  required bool inside,
+}) => [
+  [
+    const KapyMenuAction(
+      value: 'open',
+      label: 'Open',
+      icon: KapyIcons.folderOutlined,
+    ),
+    KapyMenuAction(
+      value: 'tab',
+      label: 'Open in new tab',
+      icon: KapyIcons.openExternalRounded,
+      hint: AppPlatform.isMacOS ? '⌘↵' : 'Ctrl+Enter',
+    ),
+  ],
+  [
+    if (inside)
+      const KapyMenuAction(
+        value: 'inside',
+        label: 'New notebook inside',
+        icon: KapyIcons.notebookAdd,
+      ),
+    const KapyMenuAction(
+      value: 'rename',
+      label: 'Rename',
+      icon: KapyIcons.editOutlined,
+      hint: 'F2',
+    ),
+    const KapyMenuAction(
+      value: 'cover',
+      label: 'Change cover…',
+      icon: KapyIcons.paintBoardOutlined,
+    ),
+    const KapyMenuAction(
+      value: 'move',
+      label: 'Move to…',
+      icon: KapyIcons.folderMoveOutlined,
+    ),
+  ],
+  [
+    KapyMenuAction(
+      value: 'pin',
+      label: pinned ? 'Unpin' : 'Pin',
+      icon: pinned ? KapyIcons.pinOffOutlined : KapyIcons.pinOutlined,
+    ),
+    const KapyMenuAction(
+      value: 'add',
+      label: 'Add notes…',
+      icon: KapyIcons.noteAddRounded,
+    ),
+  ],
+  [
+    const KapyMenuAction(
+      value: 'delete',
+      label: 'Delete…',
+      icon: KapyIcons.deleteOutlined,
+      destructive: true,
+    ),
+  ],
+];
+
+/// [desktopNotebookActions] for [folder] at [at], and the one picked.
+Future<String?> showDesktopNotebookMenu(
+  BuildContext context,
+  Offset at,
+  Folder folder,
+) => showKapyContextMenu<String>(
+  context: context,
+  globalPosition: at,
+  minWidth: 240,
+  items: kapyMenuItems((
+    heading: null,
+    groups: desktopNotebookActions(
+      pinned: folder.pinned,
+      inside: folder.depth < folderDepthMax,
+    ),
+  ), key: (value) => 'notebook-$value-${folder.id}'),
 );
 
 /// Saves [name] for [naming]: a new notebook, with [look], or a new name.

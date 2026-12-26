@@ -3101,9 +3101,19 @@ class SidebarWindowBar extends StatelessWidget {
     this.onAskKapy,
     this.askKapyShortcut,
     this.onBack,
+    this.onNewNotebook,
+    this.createTooltip,
   });
 
   final String title;
+
+  /// New notebook, between the sparkle and New, over the notebooks' tree:
+  /// a book with a plus, so it never reads as New. Null leaves it out.
+  final VoidCallback? onNewNotebook;
+
+  /// What New's tooltip says in place of "New note  ⌘N", as "New note in
+  /// Trips  ⌘N" while a notebook is open.
+  final String? createTooltip;
 
   /// Set on the Pinned list from View all, in Drawings and on a phone on its
   /// side: an arrow before the title goes back, as Esc does, and the count
@@ -3259,10 +3269,25 @@ class SidebarWindowBar extends StatelessWidget {
                     ),
                     gap(),
                   ],
+                  if (onNewNotebook case final onNewNotebook?) ...[
+                    CompactIconButton(
+                      key: const ValueKey('sidebar-new-notebook'),
+                      tooltip: 'New notebook',
+                      extent: extent,
+                      radius: AppRadii.control,
+                      onPressed: onNewNotebook,
+                      icon: KapyIcon(
+                        KapyIcons.notebookAdd,
+                        size: AppControlMetrics.iconAction,
+                      ),
+                    ),
+                    gap(),
+                  ],
                   if (onCreate != null) ...[
                     CompactIconButton(
                       key: const ValueKey('sidebar-new-note'),
-                      tooltip: newTooltip(noun, newNoteShortcut),
+                      tooltip:
+                          createTooltip ?? newTooltip(noun, newNoteShortcut),
                       semanticLabel: 'New $noun',
                       extent: extent,
                       radius: AppRadii.control,

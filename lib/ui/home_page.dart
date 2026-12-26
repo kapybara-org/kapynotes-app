@@ -202,6 +202,8 @@ import 'tag_colours.dart';
 import 'tag_ui.dart';
 import 'notebook_actions.dart';
 import 'notebook_cover.dart' show NotebookCard, nextLook;
+import 'notebook_page.dart';
+import 'notebook_tree.dart';
 import 'notebooks_sidebar.dart';
 import 'touch_sheet.dart';
 import 'regular_width.dart';
@@ -546,6 +548,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 
   /// A notebook being named in the sidebar, from its menu.
   SidebarNaming? _sidebarNaming;
+
+  /// A notebook being named in a computer's tree: a new one, or a new name.
+  SidebarNaming? _treeNaming;
 
   /// A notebook being named on its page, from its menu, and a new one's
   /// cover.
@@ -2367,7 +2372,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     if (!mounted) return;
     final tree = widget.folders!.tree;
     if (_foldersRead &&
-        _workspace.reconcileFolders((id) => tree.byId(id) != null)) {
+        _workspace.reconcileFolders(
+          (id) => isNotebooksPage(id) || tree.byId(id) != null,
+        )) {
       _reconcileSelection();
     }
     setState(() {});
@@ -3267,6 +3274,144 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     );
   }
 
+  /// The notebooks' tree beside the page on a computer, under [windowBar].
+  Widget _notebookTree({required Widget windowBar}) {
+    final front = _folderInFront;
+    return ListenableBuilder(
+      listenable: widget.notes,
+      builder: (context, _) => NotebookTree(
+        key: _notebookTreeKey,
+        store: widget.folders!,
+        notes: _folderNotes,
+        open: widget.prefs.openFolders,
+        onFold: widget.prefs.setFolderOpen,
+        header: windowBar,
+        selected: front != null && !isNotebooksPage(front) ? front : null,
+        looseSelected: front == looseNotesPageId,
+        onOpen: (folderId, {required newTab}) =>
+            _openFolder(folderId, behind: newTab),
+        onOpenLoose: () => _openFolder(looseNotesPageId, behind: false),
+        onMenu: (folder, at) => unawaited(_desktopNotebookMenu(folder, at)),
+        onNewInside: (folderId) =>
+            _nameInTree(SidebarNaming.create(parentId: folderId)),
+        onRename: (folderId) =>
+            _nameInTree(SidebarNaming.rename(folderId: folderId)),
+        onFindNew: _makeFoundNotebook,
+        naming: _treeNaming,
+        onNamed: _namedInTree,
+      ),
+    );
+  }
+
+  final _notebookTreeKey = GlobalKey<NotebookTreeState>();
+
+  /// Names a notebook in the tree, which shows for it: inside a notebook,
+  /// unfolded for it, or a new name in its row. Keys typed straight after
+  /// asking go into the field once it is built (KAP-761).
+  void _nameInTree(SidebarNaming naming) {
+    final tree = widget.folders!.tree;
+    if (naming.parentId case final parentId?) {
+      for (final above in tree.pathOf(parentId)) {
+        widget.prefs.setFolderOpen(above.id, true);
+      }
+    }
+    if (naming.folderId case final folderId?) {
+      for (final above in tree.pathOf(folderId)) {
+        if (above.id != folderId) widget.prefs.setFolderOpen(above.id, true);
+      }
+    }
+    TypeAhead.hold(ready: NotebookTree.namingHasKeyboard);
+    if (!_notebooksTree) _showNotebooks();
+    setState(() => _treeNaming = naming);
+  }
+
+  /// The tree's naming ends with [name], or with null for Esc, which makes
+  /// nothing and keeps the old name. An empty name does the same. A name
+  /// that won't do keeps the field open, saying why, until a click away
+  /// ([leaving]) leaves it as it was.
+  FolderRefusal? _namedInTree(String? name, {required bool leaving}) {
+    final naming = _treeNaming;
+    final store = widget.folders;
+    if (naming == null || store == null) return null;
+    final trimmed = name?.trim() ?? '';
+    FolderRefusal? refusal;
+    if (trimmed.isNotEmpty) {
+      if (naming.creating) {
+        final parentId = switch (naming.parentId) {
+          final id? when store.tree.byId(id) != null => id,
+          _ => null,
+        };
+        refusal = store.checkCreate(trimmed, parentId: parentId);
+        if (refusal == null) {
+          final made = store.create(trimmed, parentId: parentId);
+          if (made != null) store.setLook(made.id, nextLook(store.tree));
+        }
+      } else {
+        refusal = store.rename(naming.folderId!, trimmed);
+      }
+    }
+    if (refusal != null && !leaving) return refusal;
+    setState(() => _treeNaming = null);
+    if (naming.folderId case final folderId?) {
+      _notebookTreeKey.currentState?.focusRow(folderId);
+    }
+    return null;
+  }
+
+  /// "New notebook “…”" from Find: made at the top and opened.
+  void _makeFoundNotebook(String name) {
+    final store = widget.folders;
+    if (store == null) return;
+    saveNotebookName(
+      context,
+      store,
+      const SidebarNaming.create(parentId: null),
+      name,
+    );
+    final made = [
+      for (final folder in store.tree.top)
+        if (folder.name.toLowerCase() == name.trim().toLowerCase()) folder,
+    ].firstOrNull;
+    if (made == null) return;
+    _openFolder(made.id, behind: false);
+    _notebookTreeKey.currentState?.focusRow(made.id);
+  }
+
+  /// A notebook's one menu on a computer, at [at], and what it picks.
+  Future<void> _desktopNotebookMenu(Folder folder, Offset at) async {
+    final action = await showDesktopNotebookMenu(context, at, folder);
+    if (action == null || !mounted) return;
+    final store = widget.folders!;
+    switch (action) {
+      case 'open':
+        _openFolder(folder.id, behind: false);
+      case 'tab':
+        _openFolder(folder.id, behind: true);
+      case 'inside':
+        _nameInTree(SidebarNaming.create(parentId: folder.id));
+      case 'rename':
+        _nameInTree(SidebarNaming.rename(folderId: folder.id));
+      case 'cover':
+        unawaited(showCoverSheet(context, store, folder.id));
+      case 'move':
+        unawaited(_runFolderAction('move', folder, spotAt(at)));
+      case 'pin':
+        togglePinnedNotebook(
+          context,
+          store,
+          folder,
+          pinsBefore:
+              widget.notes.pinnedNoteIds.length + store.tree.pinned.length,
+        );
+      case 'add':
+        unawaited(_openAddNotes(folder));
+      case 'delete':
+        unawaited(
+          confirmDeleteNotebook(context, store, _folderNotes, folder),
+        );
+    }
+  }
+
   /// ⌘↵ in the list: the note the arrows walked to keeps its tab, and the
   /// tab the walk began on comes forward again.
   void _openSelectedInNewTab() {
@@ -3368,7 +3513,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       unawaited(_explainNoteLimit(creating: true));
       return;
     }
-    final folderId = _folderInFront;
+    final folderId = _notebookInFront;
     _keepTypingForMade();
     _leavePinned();
     _changeTabs(_workspace.openNoteIds, () {
@@ -3613,7 +3758,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     ValueChanged<String>? onMade,
   }) {
     final creatingHidden = _hiddenMode;
-    final folderId = drawing ? null : _folderInFront ?? _phoneFolderShown?.id;
+    final folderId = drawing ? null : _notebookInFront ?? _phoneFolderShown?.id;
     final blank = drawing || body.isNotEmpty ? null : _blankNoteAlreadyOpen();
     if (blank == null && !(_noteLimit?.canCreate ?? true)) {
       TypeAhead.letGo();
@@ -6470,7 +6615,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// The page's day in the toolbar row, on a page with days: Notes, or a
   /// folder in front. Null on a page that has none.
   Widget? _pageDate() {
-    final folderId = _folderInFront;
+    final folderId = _notebookInFront;
     if (folderId == null && (_space != LibrarySpace.notes || _specialMode)) {
       return null;
     }
@@ -6811,7 +6956,35 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// A space from its shortcut. Tasks opens on its add row, ready to type
   /// in, as a new task does (KAP-761).
   void _showSpaceByKey(LibrarySpace space) =>
-      space == LibrarySpace.tasks ? _newTask() : _showSpace(space);
+      space == LibrarySpace.tasks ? _newTask() : _showSpaceFromRail(space);
+
+  /// A space from the rail or its key. Notes takes the sidebar from the
+  /// notebooks' tree back to the notes list.
+  void _showSpaceFromRail(LibrarySpace space) {
+    if (space == LibrarySpace.notes && _notebooksOnRail) {
+      widget.prefs.foldersShown = false;
+    }
+    _showSpace(space);
+  }
+
+  /// Whether Notebooks is on the rail of a computer, under Notes: where
+  /// there are notebooks.
+  bool get _notebooksOnRail =>
+      widget.folders != null && !_touchLayout && AppPlatform.hasPointer;
+
+  /// Notebooks, from the rail or ⌥⌘7: the sidebar becomes the notebooks'
+  /// tree, over My notes with nothing narrowed, and shows if it was put
+  /// away.
+  void _showNotebooks() {
+    if (_space != LibrarySpace.notes || _specialMode || _showingPinnedOnly) {
+      _showSpace(LibrarySpace.notes);
+    }
+    widget.prefs.foldersShown = true;
+    if (!_listShown) _setListShown(true);
+  }
+
+  /// Whether the sidebar beside the page is the notebooks' tree.
+  bool get _notebooksTree => _notebooksOnRail && _foldersShown;
 
   /// Opens [space] from the rail with nothing narrowed, the way the tabs it
   /// replaces did. Choosing the space already open is how the list goes back
@@ -7259,6 +7432,13 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   bool get _foldersShown => _offersFolders && widget.prefs.foldersShown;
 
   /// The folder the tab in front shows, where it shows one.
+  /// The notebook the tab in front shows, where it shows one rather than
+  /// one of the pages that are no one notebook.
+  String? get _notebookInFront => switch (_folderInFront) {
+    final id? when !isNotebooksPage(id) => id,
+    _ => null,
+  };
+
   String? get _folderInFront =>
       _ownPage || _touchLayout || widget.folders == null
       ? null
@@ -7386,6 +7566,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             onNewTask: _taskController == null ? null : _newTask,
             onNewDrawing: () => _createNote(drawing: true),
             onShowSpace: _showSpaceByKey,
+            onShowNotebooks: _notebooksOnRail ? _showNotebooks : null,
             onShowArchive: () => _showNotes(NotesShow.archive),
             showsTasks: _taskController != null,
             showsCalendar: _calendars != null,
@@ -7486,7 +7667,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                     final listFits = _listFits;
                     final listShown = _listShown;
                     final pageDate = _pageDate();
-                    final moreActions = _folderInFront == null
+                    final moreActions = _notebookInFront == null
                         ? _pageActions(selected)
                         : [
                             ?_justTheNoteAction,
@@ -7656,7 +7837,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                         final store? => (
                           store: store,
                           shown: _foldersShown,
-                          onShown: _offersFolders
+                          onShown: _offersFolders && !_notebooksOnRail
                               ? (shown) => widget.prefs.foldersShown = shown
                               : null,
                           open: widget.prefs.openFolders,
@@ -7710,7 +7891,14 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                       child: SplitView(
                         rail: SpacesRail(
                           space: space,
-                          onSelected: _showSpace,
+                          onSelected: _showSpaceFromRail,
+                          onNotebooks: _notebooksOnRail
+                              ? _showNotebooks
+                              : null,
+                          notebooksShown: _foldersShown,
+                          notebooksShortcut: widget.shortcuts.hintFor(
+                            ShortcutAction.showNotebooks,
+                          ),
                           invitations: widget.account?.sharing?.invites.length,
                           tasks: taskBoard != null,
                           calendar: _calendars != null,
@@ -7823,13 +8011,52 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                               )
                             : BackForwardArea(
                                 onStep: _stepList,
-                                child: LayoutBuilder(
-                                  builder: (_, box) => NotePreview(
-                                    images: widget.notes.blobs,
-                                    results: _previewResults,
-                                    child: sidebar(box.maxWidth),
-                                  ),
-                                ),
+                                child: _notebooksTree
+                                    ? _notebookTree(
+                                        windowBar: SidebarWindowBar(
+                                          title: 'Notebooks',
+                                          count:
+                                              widget.folders!.tree.folders.length,
+                                          noun: 'notebook',
+                                          onAskKapy: _kapyAiOn
+                                              ? _openKapyAi
+                                              : null,
+                                          askKapyShortcut: widget.shortcuts
+                                              .hintFor(
+                                                ShortcutAction.toggleKapyAi,
+                                              ),
+                                          onNewNotebook: () => _nameInTree(
+                                            const SidebarNaming.create(
+                                              parentId: null,
+                                            ),
+                                          ),
+                                          onCreate: _createInSpace,
+                                          createTooltip: switch (widget
+                                              .folders!
+                                              .tree
+                                              .byId(_notebookInFront ?? '')) {
+                                            final folder? =>
+                                              SidebarWindowBar.newTooltip(
+                                                'note in ${folder.name}',
+                                                newNoteShortcut,
+                                              ),
+                                            null => null,
+                                          },
+                                          newNoteShortcut: newNoteShortcut,
+                                          onHide: () => _setListShown(false),
+                                          hideShortcut: widget.shortcuts
+                                              .hintFor(
+                                                ShortcutAction.toggleSidebar,
+                                              ),
+                                        ),
+                                      )
+                                    : LayoutBuilder(
+                                        builder: (_, box) => NotePreview(
+                                          images: widget.notes.blobs,
+                                          results: _previewResults,
+                                          child: sidebar(box.maxWidth),
+                                        ),
+                                      ),
                               ),
                         // No bottom inset here: on a tablet the note's footer
                         // holds its own controls above the home indicator, and
@@ -8543,7 +8770,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       case 'kapy-ai':
         _toggleKapyAi();
     }
-    if (_folderInFront case final folderId?) {
+    if (_notebookInFront case final folderId?) {
       if (widget.folders!.tree.byId(folderId) case final folder?) {
         unawaited(_runFolderAction(action, folder, at));
       }
@@ -8592,7 +8819,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// to… for the folder in front, or Move to folder… for the open note.
   /// Says whether the menu closes after.
   Future<bool> _openPageSubmenu(String action, Note? note, MenuSpot beside) {
-    if (_folderInFront case final folderId?) {
+    if (_notebookInFront case final folderId?) {
       if (widget.folders!.tree.byId(folderId) case final folder?) {
         return _runFolderAction(action, folder, beside);
       }
@@ -8925,6 +9152,17 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       );
     }
     if (_folderInFront case final folderId?) {
+      if (folderId == looseNotesPageId) {
+        return below(
+          NotebookPage.loose(
+            key: const ValueKey('notebook-page-loose'),
+            tree: widget.folders!.tree,
+            notes: _filtered(_folderNotes),
+            group: _groupForPage,
+            noteTile: sidebar.noteTile,
+          ),
+        );
+      }
       return below(_buildFolderPage(folderId, sidebar));
     }
     final panes = _workspace.panes;
@@ -8949,10 +9187,23 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     );
   }
 
+  /// [notes] under the notes list's headings, for a page about notebooks,
+  /// with [context] the page's own, where the notes' tags are known.
+  List<NoteGroup> _groupForPage(BuildContext context, List<Note> notes) {
+    final displayTime = widget.prefs.displayTime;
+    return groupNotes(
+      notes,
+      widget.prefs.notesGrouping,
+      today: dayShown(widget.notes.now(), displayTime),
+      displayTime: displayTime,
+      firstTag: (note) => TagMarks.of(context, note.id).firstOrNull?.name,
+      ownDay: widget.days == null ? null : _ownDayOf,
+    );
+  }
+
   /// The folder the tab in front shows: what is in it, filtered and grouped
   /// as the notes list is, with the list's own cards and rows.
   Widget _buildFolderPage(String folderId, Sidebar sidebar) {
-    final displayTime = widget.prefs.displayTime;
     final folders = widget.folders!;
     final filed = _folderNotes;
     return FolderPage(
@@ -8963,14 +9214,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       notes: _filtered(filed),
       filterChip: _notesFilterChip(LibrarySpace.notes),
       view: _notesControls(LibrarySpace.notes, onFolder: true),
-      group: (context, notes) => groupNotes(
-        notes,
-        widget.prefs.notesGrouping,
-        today: dayShown(widget.notes.now(), displayTime),
-        displayTime: displayTime,
-        firstTag: (note) => TagMarks.of(context, note.id).firstOrNull?.name,
-        ownDay: widget.days == null ? null : _ownDayOf,
-      ),
+      group: _groupForPage,
       noteTile: sidebar.noteTile,
       onTab: _openFolder,
       onMenu: (folder, at) => unawaited(_showFolderMenu(folder, at)),
@@ -11614,6 +11858,7 @@ class _DesktopShortcuts extends StatelessWidget {
     required this.onNewTask,
     required this.onNewDrawing,
     required this.onShowSpace,
+    this.onShowNotebooks,
     required this.onShowArchive,
     required this.showsTasks,
     required this.showsCalendar,
@@ -11704,6 +11949,9 @@ class _DesktopShortcuts extends StatelessWidget {
   /// Opens a section from its Go to key; Tasks and Shared only where they
   /// are on the rail.
   final ValueChanged<LibrarySpace> onShowSpace;
+
+  /// Notebooks from its Go to key, where there are notebooks.
+  final VoidCallback? onShowNotebooks;
   final VoidCallback onShowArchive;
   final bool showsTasks;
   final bool showsCalendar;
@@ -11768,6 +12016,8 @@ class _DesktopShortcuts extends StatelessWidget {
     ?shortcuts.bindingFor(ShortcutAction.newDrawing)?.activator: onNewDrawing,
     ?shortcuts.bindingFor(ShortcutAction.showNotes)?.activator: () =>
         onShowSpace(LibrarySpace.notes),
+    ?shortcuts.bindingFor(ShortcutAction.showNotebooks)?.activator:
+        ?onShowNotebooks,
     if (showsTasks)
       ?shortcuts.bindingFor(ShortcutAction.showTasks)?.activator: () =>
           onShowSpace(LibrarySpace.tasks),

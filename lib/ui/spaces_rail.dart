@@ -81,6 +81,9 @@ class SpacesRail extends StatelessWidget {
     this.onStopKeepingOnTop,
     this.onTopShortcut,
     this.spaceShortcuts = const {},
+    this.onNotebooks,
+    this.notebooksShown = false,
+    this.notebooksShortcut,
   });
 
   /// The space the list is showing.
@@ -141,6 +144,15 @@ class SpacesRail extends StatelessWidget {
   /// The keys that open each space, named after its name in the tooltip.
   final Map<LibrarySpace, ShortcutBinding> spaceShortcuts;
 
+  /// Notebooks, under Notes: it turns the sidebar into the notebooks' tree.
+  /// Null leaves it off the rail, as a build without notebooks has none.
+  final VoidCallback? onNotebooks;
+
+  /// Whether the sidebar shows the tree, which lights Notebooks rather than
+  /// Notes.
+  final bool notebooksShown;
+  final ShortcutBinding? notebooksShortcut;
+
   /// The rail's width (A · Quiet rail): 36 icons with 10 either side.
   static const double width = 56;
 
@@ -158,6 +170,8 @@ class SpacesRail extends StatelessWidget {
     final streak = this.streak;
     final onAccountPressed = this.onAccountPressed;
     final onStopKeepingOnTop = this.onStopKeepingOnTop;
+    final onNotebooks = this.onNotebooks;
+    final notebooksShown = onNotebooks != null && this.notebooksShown;
 
     Widget destination(
       LibrarySpace destination, {
@@ -173,7 +187,9 @@ class SpacesRail extends StatelessWidget {
         [label, ?waiting].join(' · '),
         ?spaceShortcuts[destination]?.keycapLabel,
       ].join('  '),
-      selected: destination == space,
+      selected:
+          destination == space &&
+          !(notebooksShown && destination == LibrarySpace.notes),
       onPressed: () => onSelected(destination),
       semanticLabel: semanticLabel ?? label,
       badge: badge,
@@ -240,6 +256,20 @@ class SpacesRail extends StatelessWidget {
                                 icon: KapyIcons.noteOutlined,
                                 label: 'Notes',
                               ),
+                              if (onNotebooks != null)
+                                _SpaceItem(
+                                  key: const ValueKey('rail-notebooks'),
+                                  icon: KapyIcons.notebooksRail,
+                                  tooltip: [
+                                    'Notebooks',
+                                    ?notebooksShortcut?.keycapLabel,
+                                  ].join('  '),
+                                  selected:
+                                      notebooksShown &&
+                                      space == LibrarySpace.notes,
+                                  onPressed: onNotebooks,
+                                  semanticLabel: 'Notebooks',
+                                ),
                               if (tasks)
                                 destination(
                                   LibrarySpace.tasks,

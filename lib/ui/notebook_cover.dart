@@ -346,6 +346,67 @@ class NotebookPatternPainter extends CustomPainter {
       old.pattern != pattern || old.colour != colour || old.step != step;
 }
 
+/// A notebook's cover as a computer's flat mark (KAP-1008): its colour,
+/// the darker band of its spine down the left, its pattern, and a hairline
+/// edge so a pale cover holds on the sidebar and a dark one on a dark
+/// window. [width] 11 at a row's start, 14 on a pin, 24 on a card and 36
+/// on a page's title, each 1.29 times as tall.
+class NotebookMark extends StatelessWidget {
+  const NotebookMark({super.key, required this.look, this.width = 11});
+
+  final NotebookLook look;
+  final double width;
+
+  @override
+  Widget build(BuildContext context) {
+    final height = (width * 1.29).roundToDouble();
+    final small = width < 20;
+    final radius = BorderRadius.circular(small ? AppRadii.mini : AppRadii.small);
+    final spine = small ? 2.0 : 4.0;
+    final pattern = look.pattern;
+    return ExcludeSemantics(
+      child: Container(
+        width: width,
+        height: height,
+        foregroundDecoration: BoxDecoration(
+          borderRadius: radius,
+          border: Border.all(color: context.palette.desk.coverEdge),
+        ),
+        decoration: BoxDecoration(
+          color: NotebookCover.faceOf(look),
+          borderRadius: radius,
+        ),
+        child: ClipRRect(
+          borderRadius: radius,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              if (pattern != null)
+                CustomPaint(
+                  painter: NotebookPatternPainter(
+                    pattern: pattern,
+                    colour: look.dark
+                        ? const Color(0x40FFFFFF)
+                        : NotebookCover.spineOf(look),
+                    step: small ? 3 : 6,
+                  ),
+                ),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: SizedBox(
+                  width: spine,
+                  height: double.infinity,
+                  child: const ColoredBox(color: AppCovers.spine),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// The look a notebook shows: its own, or for one never given one a light
 /// colour picked from its id, the same on every device.
 NotebookLook lookOf(Folder folder) =>

@@ -280,6 +280,19 @@ class KapyIcons {
     0xE0E9,
     HugeIcons.strokeRoundedNotebook01,
   );
+
+  /// Notebooks on a computer's or tablet's rail: a closed book.
+  static const notebooksRail = KapyIconData(
+    0xE110,
+    HugeIcons.strokeRoundedBook02,
+  );
+
+  /// New notebook beside New note over the tree: a book with a plus, so the
+  /// two never read the same.
+  static const notebookAdd = KapyIconData(
+    0xE111,
+    HugeIcons.strokeRoundedBookPlus,
+  );
   static const flashAutoRounded = KapyIconData(
     0xE026,
     HugeIcons.strokeRoundedFlash,
