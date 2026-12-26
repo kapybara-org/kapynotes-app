@@ -10062,7 +10062,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                   ? _namedOnPage
                   : null,
               trailing: page ? _phoneAccount() : null,
-              onMenu: page ? _sidebarMenu : null,
+              // ☰ inside a notebook; Drawings and Shared open from a place
+              // and keep only their arrow, back to Notes where ☰ is.
+              onMenu: folder != null && page ? _sidebarMenu : null,
               menuDot: _invitationsWaiting > 0,
             ),
       notes: notes,

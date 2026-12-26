@@ -1,6 +1,8 @@
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/app.dart';
+import 'package:kapy_notes/core/appearance.dart';
+import 'package:kapy_notes/core/iconography.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/data/folders.dart';
 import 'package:kapy_notes/data/layout_prefs.dart';
@@ -11,6 +13,7 @@ import 'package:kapy_notes/data/shortcut_prefs.dart';
 import 'package:kapy_notes/data/tags.dart';
 import 'package:kapy_notes/data/task_library.dart';
 import 'package:kapy_notes/sync/doc_store.dart';
+import 'package:kapy_notes/ui/notebooks_sidebar.dart' show SidebarPaper;
 import 'package:kapy_notes/ui/sidebar.dart' show NoteRow;
 import 'package:kapy_notes/ui/spaces_rail.dart' show PhoneSpaces, PhoneTab;
 import 'package:material_ui/material_ui.dart';
@@ -213,7 +216,13 @@ void main() {
             .data,
         'Drawings',
       );
+      // A place keeps only its arrow, back to Notes, where ☰ is.
+      expect(_menu, findsNothing);
+      expect(find.byKey(const ValueKey('page-back')), findsOneWidget);
+      await _tap(tester, find.byKey(const ValueKey('page-back')));
+      expect(_home, findsOneWidget);
       await _open(tester);
+      expect(tester.getSemantics(all), isSemantics(isSelected: true));
       await _tap(tester, find.byKey(const ValueKey('sidebar-place-allNotes')));
       expect(_home, findsOneWidget);
       semantics.dispose();
@@ -409,6 +418,28 @@ void main() {
       });
     }
 
+    testWidgets("✕ draws in the paper's icon colour, light and dark", (
+      tester,
+    ) async {
+      Color? cross() => tester
+          .widget<KapyIcon>(
+            find.descendant(
+              of: find.byKey(const ValueKey('sidebar-close')),
+              matching: find.byType(KapyIcon),
+            ),
+          )
+          .color;
+      await _pump(tester, size: const Size(320, 852));
+      await _open(tester);
+      expect(cross(), SidebarPaper.light.icon);
+      expect(SidebarPaper.light.icon, const Color(0xFF525252));
+
+      prefs.appearance = AppearanceMode.dark;
+      await tester.pumpAndSettle();
+      expect(cross(), SidebarPaper.dark.icon);
+      expect(SidebarPaper.dark.icon, const Color(0xFFA8A8A8));
+    });
+
     testWidgets('at the accessibility text sizes it takes the whole screen, '
         'with ✕, and every row still fits', (tester) async {
       await _pump(tester, size: const Size(430, 932), textScale: 2);
@@ -584,6 +615,53 @@ void main() {
       await tester.pumpAndSettle();
       expect(kapy, findsNothing);
     });
+
+    // M1: his drawing drawn, at each size the goldens use, he shows whole
+    // above the foot or not at all, and never makes a short list scroll.
+    for (final (name, size) in const [
+      ('se', Size(375, 667)),
+      ('iphone', Size(393, 852)),
+      ('android', Size(412, 915)),
+    ]) {
+      for (final scale in const [1.0, 1.3, 2.0]) {
+        testWidgets('sleeping Kapy shows whole or not at all, $name at text '
+            'scale $scale', (tester) async {
+          folders.create('Reading');
+          prefs.load();
+          prefs.setFolderOpen(work.id, true);
+          await _pump(tester, size: size, textScale: scale);
+          await _open(tester);
+          await tester.runAsync(
+            () => precacheImage(
+              const AssetImage('assets/mascot/kapy_sleeping.webp'),
+              tester.element(_panel),
+            ),
+          );
+          await tester.pumpAndSettle();
+          final kapy = find.byKey(const ValueKey('sidebar-sleeping-kapy'));
+          final list = find.byKey(const ValueKey('sidebar-scroll'));
+          final position = tester
+              .state<ScrollableState>(
+                find.descendant(of: list, matching: find.byType(Scrollable)),
+              )
+              .position;
+          expect(position.maxScrollExtent, 0, reason: 'the list fits');
+          if (kapy.evaluate().isEmpty) return;
+          final drawn = tester.getRect(kapy);
+          final visible = tester.getRect(list);
+          final foot = tester.getRect(
+            find.byKey(const ValueKey('sidebar-new-notebook')),
+          );
+          expect(drawn.height, greaterThan(40), reason: 'his drawing is drawn');
+          expect(
+            drawn.top,
+            greaterThanOrEqualTo(tester.getRect(_row(work)).bottom),
+          );
+          expect(drawn.bottom, lessThanOrEqualTo(visible.bottom));
+          expect(drawn.bottom, lessThanOrEqualTo(foot.top));
+        });
+      }
+    }
 
     testWidgets('with no notebooks yet it says what one is for, and the '
         'switch waits until there are some', (tester) async {

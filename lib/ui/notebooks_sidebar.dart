@@ -984,7 +984,7 @@ class NotebooksSidebarState extends State<NotebooksSidebar> {
                       child: KapyIcon(
                         KapyIcons.closeRounded,
                         size: 20,
-                        color: const Color(0xFF5E5247),
+                        color: paper.icon,
                       ),
                     ),
                   ),
@@ -1913,17 +1913,26 @@ class NotebooksSidebarState extends State<NotebooksSidebar> {
 class _SleepingKapy extends StatelessWidget {
   const _SleepingKapy();
 
+  static const double _width = 84;
+
+  /// His drawing's own shape, 384 by 216.
+  static const double _height = _width * 216 / 384;
+
+  // Sized outright: an image sized by its width alone measures, as the
+  // room below the list asks it, as tall as the whole width would make it,
+  // which pushed him under the foot and made a short list scroll.
   @override
   Widget build(BuildContext context) => Align(
     alignment: Alignment.bottomRight,
     child: Padding(
       padding: const EdgeInsets.only(right: NotebooksSidebar.contentRight + 18),
       child: Transform.translate(
-        offset: const Offset(0, 46 - 84 * 216 / 384),
+        offset: const Offset(0, 46 - _height),
         child: Image.asset(
           NotebookCover.kapyAssets['sleeping']!,
           key: const ValueKey('sidebar-sleeping-kapy'),
-          width: 84,
+          width: _width,
+          height: _height,
           excludeFromSemantics: true,
         ),
       ),
