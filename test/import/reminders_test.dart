@@ -3,6 +3,8 @@ import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kapy_notes/data/task_index.dart';
+import 'package:kapy_notes/data/task_repeat.dart';
 import 'package:kapy_notes/import/apple_channel.dart';
 import 'package:kapy_notes/import/import_model.dart';
 import 'package:kapy_notes/import/sources/reminders.dart';
@@ -37,7 +39,7 @@ void main() {
       expect(read.app, ImportApp.reminders);
       final groceries = read.notes.firstWhere((n) => n.key == 'reminders:L1');
       expect(groceries.folder, ['Groceries']);
-      expect(groceries.day, isNull);
+      expect(groceries.times, isEmpty);
       expect(groceries.tasks, 2);
       expect(
         groceries.content.text,
@@ -48,26 +50,38 @@ void main() {
     },
   );
 
-  test('reminders with a date go in a note for their day, with the time and '
-      'how they repeat in their words', () async {
+  test('a reminder with a date gets its own time, with its alert and its '
+      'repeat', () async {
     _serve(_fixture);
     final read = await RemindersSource(now: () => _now).readHere();
 
-    final family = read.notes.where((n) => n.folder.single == 'Family');
+    final family = read.notes.singleWhere((n) => n.folder.single == 'Family');
     final call = DateTime.parse('2026-12-07T12:30:00Z').toLocal();
     final callDay = DateTime(call.year, call.month, call.day);
-    String two(int n) => n.toString().padLeft(2, '0');
     expect(
-      {for (final note in family) note.day: note.content.text},
-      {
-        callDay:
-            'Family · ${importDayLabel(callDay, _now)}\n'
-            '☐ Call Mum · ${two(call.hour)}:${two(call.minute)} · every week',
-        DateTime(2026, 12, 15):
-            'Family · Tue 15 Dec\n☐ Book flights\n'
-            '  https://example.com/flights',
-      },
+      family.content.text,
+      'Family\n☐ Call Mum\n☐ Book flights\n  https://example.com/flights',
     );
+    final [callMum, flights] = family.times;
+    expect(callMum.words, 'Call Mum');
+    expect(
+      callMum.time,
+      TaskTime(callDay, call.hour * 60 + call.minute, alert: true),
+    );
+    expect(
+      callMum.repeat,
+      TaskRepeat(
+        every: RepeatEvery.week,
+        days: [callDay.weekday],
+        start: callDay,
+      ),
+    );
+    expect(flights.words, 'Book flights');
+    expect(
+      flights.time,
+      TaskTime(DateTime(2026, 12, 15), importedTaskMinute, alert: false),
+    );
+    expect(flights.repeat, isNull);
     expect(read.taskCount, 4);
   });
 
