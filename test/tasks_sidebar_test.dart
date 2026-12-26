@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/theme.dart';
@@ -186,6 +187,22 @@ void main() {
             ?.color;
 
     expect(fill(today), palette.desk.selected);
+    expect(fill(find.byKey(const ValueKey('tasks-filter-done'))), isNull);
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    addTearDown(mouse.removePointer);
+    await mouse.addPointer(
+      location: tester.getCenter(
+        find.byKey(const ValueKey('tasks-filter-done')),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      fill(find.byKey(const ValueKey('tasks-filter-done'))),
+      palette.desk.hover,
+    );
+    expect(fill(today), palette.desk.selected);
+    await mouse.moveTo(Offset.zero);
+    await tester.pumpAndSettle();
     expect(fill(find.byKey(const ValueKey('tasks-filter-done'))), isNull);
     expect(
       fill(find.byKey(ValueKey('tasks-filter-${note('Lisbon trip').id}'))),

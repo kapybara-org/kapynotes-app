@@ -2447,8 +2447,8 @@ extension on Sidebar {
         }
       }
     } else {
-      // Home's pinned notes as tiles over the rest (KAP-1008); in Drawings
-      // and Shared, pinned cards under Pinned, with View all for more than
+      // Home's and Shared's pinned notes as tiles over the rest (KAP-1008);
+      // in Drawings, pinned cards under Pinned, with View all for more than
       // fit.
       if (desk) {
         pinTiles();
@@ -3584,16 +3584,19 @@ class _DeskInvitation extends StatelessWidget {
             ),
           ),
         ),
-        Padding(
-          padding: EdgeInsets.only(
-            left: indent,
-            right: NoteListRowFace.padding,
-          ),
-          child: Text(
-            detail,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: NoteListRowFace.timeStyle(palette.textTertiary),
+        // The row above already says this to a screen reader.
+        ExcludeSemantics(
+          child: Padding(
+            padding: EdgeInsets.only(
+              left: indent,
+              right: NoteListRowFace.padding,
+            ),
+            child: Text(
+              detail,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: NoteListRowFace.timeStyle(palette.textTertiary),
+            ),
           ),
         ),
         Padding(
