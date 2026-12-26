@@ -107,7 +107,9 @@ import 'package:kapy_notes/ui/sidebar.dart';
 import 'package:kapy_notes/ui/sidebar_days.dart';
 import 'package:kapy_notes/ui/back_forward.dart';
 import 'package:kapy_notes/ui/floating_glass.dart';
-import 'package:kapy_notes/ui/folders_ui.dart' show FolderPage, FoldersTab;
+import 'package:kapy_notes/ui/focus_ring.dart' show FocusRingTarget;
+import 'package:kapy_notes/ui/folders_ui.dart' show FolderPage;
+import 'package:kapy_notes/ui/notebook_tree.dart' show NotebookTree;
 import 'package:kapy_notes/ui/recaps/recap_rail.dart';
 import 'package:kapy_notes/ui/sidebar_timestamp.dart';
 import 'package:kapy_notes/ui/spaces_rail.dart';
@@ -1035,6 +1037,11 @@ void main() {
         return folders;
       }
 
+      /// The list beside the rail, or the notebooks' tree in its place.
+      final besideRail = find.byWidgetPredicate(
+        (widget) => widget is Sidebar || widget is NotebookTree,
+      );
+
       String? folderInFront(WidgetTester tester) {
         final page = find.byType(FolderPage);
         return page.evaluate().isEmpty
@@ -1043,26 +1050,26 @@ void main() {
       }
 
       for (final by in StepBy.values) {
-        testWidgets('${by.name}: over the list it turns Notes and Folders, and '
-            'the list stays open', (tester) async {
+        testWidgets('${by.name}: over the list it turns Notes and Notebooks, '
+            'and the list stays open', (tester) async {
           await pumpWithFolders(tester);
           notes.create(body: 'Alpha');
           await tester.pumpAndSettle();
           await tester.tap(find.widgetWithText(NoteRow, 'Alpha'));
           await tester.pumpAndSettle();
-          final list = find.byType(Sidebar);
+          final list = besideRail;
           expect(prefs.foldersShown, isFalse);
 
           await stepOver(tester, list, back, by);
           expect(prefs.foldersShown, isFalse, reason: 'Notes is the first');
           await stepOver(tester, list, forward, by);
           expect(prefs.foldersShown, isTrue);
-          expect(find.byType(FoldersTab), findsOneWidget);
+          expect(find.byType(NotebookTree), findsOneWidget);
           await stepOver(tester, list, forward, by);
-          expect(prefs.foldersShown, isTrue, reason: 'Folders is the last');
+          expect(prefs.foldersShown, isTrue, reason: 'Notebooks is the last');
           await stepOver(tester, list, back, by);
           expect(prefs.foldersShown, isFalse);
-          expect(list, findsOneWidget);
+          expect(find.byType(Sidebar), findsOneWidget);
           expect(openNoteBody(tester), 'Alpha', reason: 'the note stays');
         }, variant: desktop);
 
@@ -1077,7 +1084,7 @@ void main() {
           await tester.pumpAndSettle();
           await tester.tap(find.widgetWithText(NoteRow, 'Second note'));
           await tester.pumpAndSettle();
-          final list = find.byType(Sidebar);
+          final list = besideRail;
 
           await stepOver(tester, list, back, by);
           expect(openNoteBody(tester), 'First note');
@@ -1207,7 +1214,7 @@ void main() {
         }, variant: desktop);
       }
 
-      testWidgets('the Notes and Folders switch and the tabs take keyboard '
+      testWidgets('Notes and Notebooks on the rail and the tabs take keyboard '
           'focus, and Enter turns them, as a step does', (tester) async {
         await pumpWithFolders(tester);
         notes.create(body: 'First note');
@@ -1231,9 +1238,13 @@ void main() {
           ),
         );
         expect(openNoteBody(tester), 'Second note');
-        await enterOn(find.byKey(const ValueKey('notes-switch-folders')));
+        Finder onRail(String key) => find.descendant(
+          of: find.byKey(ValueKey(key)),
+          matching: find.byType(FocusRingTarget),
+        );
+        await enterOn(onRail('rail-notebooks'));
         expect(prefs.foldersShown, isTrue);
-        await enterOn(find.byKey(const ValueKey('notes-switch-notes')));
+        await enterOn(onRail('rail-notes'));
         expect(prefs.foldersShown, isFalse);
       }, variant: desktop);
 
@@ -1250,7 +1261,7 @@ void main() {
           await tester.tap(find.text('Lisbon'));
           await tester.pumpAndSettle();
           expect(folderInFront(tester), lisbon.id);
-          final list = find.byType(Sidebar);
+          final list = besideRail;
 
           await stepOver(tester, list, back, StepBy.pan);
           expect(folderInFront(tester), trips.id);
@@ -1284,7 +1295,7 @@ void main() {
           await tester.pumpAndSettle();
           await tester.tap(find.text('Lisbon'));
           await tester.pumpAndSettle();
-          final list = find.byType(Sidebar);
+          final list = besideRail;
 
           await stepOver(tester, list, back, StepBy.pan);
           expect(folderInFront(tester), trips.id);
@@ -1320,7 +1331,7 @@ void main() {
           await tester.tap(find.text('Old town'));
           await tester.pumpAndSettle();
           expect(folderInFront(tester), oldTown.id);
-          final list = find.byType(Sidebar);
+          final list = besideRail;
 
           await stepOver(tester, list, back, StepBy.pan);
           await stepOver(tester, list, back, StepBy.pan);
@@ -1888,27 +1899,23 @@ void main() {
     );
 
     testWidgets(
-      'New folder, named in the tree, opens the folder in a new tab and keeps '
-      'the note',
+      'New notebook, named in the tree, makes it there and keeps the note in '
+      'front',
       (tester) async {
         final folders = FolderStore(store);
         await openNote(tester, folders: folders);
-        await tester.tap(find.byKey(const ValueKey('notes-switch-folders')));
+        await tester.tap(find.byKey(const ValueKey('rail-notebooks')));
         await tester.pumpAndSettle();
-        await tester.tap(find.byKey(const ValueKey('folders-new')));
+        await tester.tap(find.byKey(const ValueKey('sidebar-new-notebook')));
         await tester.pumpAndSettle();
         await tester.enterText(
-          find.byKey(const ValueKey('folder-name-field')),
+          find.byKey(const ValueKey('notebook-name-field')),
           'Ideas',
         );
         await tester.testTextInput.receiveAction(TextInputAction.done);
         await tester.pumpAndSettle();
 
         expect(folders.tree.top.single.name, 'Ideas');
-        expectAfterOpenNote(tester, 'Ideas');
-        expect(find.byType(FolderPage), findsOneWidget);
-
-        await tapTab(tester, 0);
         expect(find.byType(FolderPage), findsNothing);
         expect(openNoteBody(tester), 'Open note');
       },
@@ -7098,9 +7105,9 @@ void main() {
         recording: recording,
       );
       if (!openFolder) return;
-      await tester.tap(find.byKey(const ValueKey('notes-switch-folders')));
+      await tester.tap(find.byKey(const ValueKey('rail-notebooks')));
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(ValueKey('folder-${work.id}')));
+      await tester.tap(find.byKey(ValueKey('notebook-row-${work.id}')));
       await tester.pumpAndSettle();
       expect(find.byType(FolderPage), findsOneWidget);
       expect(tabTitles(tester), ['Standup', 'Work']);
@@ -8571,7 +8578,7 @@ void main() {
       folders.file(['Standup notes', 'Pricing ideas'], work.id);
       prefs.foldersShown = true;
       await tester.pumpAndSettle();
-      await tap(tester, find.byKey(ValueKey('folder-${work.id}')));
+      await tap(tester, find.byKey(ValueKey('notebook-row-${work.id}')));
       expect(find.byKey(ValueKey('folder-page-${work.id}')), findsOneWidget);
 
       // Today's note is in no folder.
@@ -9047,7 +9054,16 @@ void main() {
         folders.file(['Call with Arjun', 'Pricing ideas'], work.id);
         prefs.foldersShown = true;
         await tester.pumpAndSettle();
-        await tap(tester, find.byKey(ValueKey('folder-${work.id}')));
+        await tap(
+          tester,
+          find.byKey(
+            ValueKey(
+              platform == TargetPlatform.iOS
+                  ? 'folder-${work.id}'
+                  : 'notebook-row-${work.id}',
+            ),
+          ),
+        );
         final page = find.byKey(ValueKey('folder-page-${work.id}'));
         String pageDate(String title) => tester
             .widget<NoteListRowFace>(
@@ -11291,11 +11307,11 @@ void main() {
 
           await tapAndSettle(
             tester,
-            find.byKey(const ValueKey('notes-switch-folders')),
+            find.byKey(const ValueKey('rail-notebooks')),
           );
           await tapAndSettle(
             tester,
-            find.byKey(ValueKey('folder-${errands.id}')),
+            find.byKey(ValueKey('notebook-row-${errands.id}')),
           );
           expect(find.byKey(const ValueKey('add-notes')), findsOneWidget);
           expect(addNote(groceries), findsOneWidget);
@@ -11319,11 +11335,11 @@ void main() {
           expect(listCount(tester), 1);
           await tapAndSettle(
             tester,
-            find.byKey(const ValueKey('notes-switch-folders')),
+            find.byKey(const ValueKey('rail-notebooks')),
           );
           await tapAndSettle(
             tester,
-            find.byKey(ValueKey('folder-${errands.id}')),
+            find.byKey(ValueKey('notebook-row-${errands.id}')),
           );
           expect(
             find.descendant(
@@ -11439,10 +11455,10 @@ void main() {
           final tasks = notes.notes.firstWhere(
             (note) => note.body.startsWith('Tasks\n'),
           );
-          final folder = find.byKey(ValueKey('folder-${errands.id}'));
+          final folder = find.byKey(ValueKey('notebook-row-${errands.id}'));
           await tapAndSettle(
             tester,
-            find.byKey(const ValueKey('notes-switch-folders')),
+            find.byKey(const ValueKey('rail-notebooks')),
           );
           final tab = find.descendant(
             of: find.byType(NoteTabRow),
@@ -11465,7 +11481,7 @@ void main() {
           expect(
             (tester.widget<Container>(fill).decoration as BoxDecoration?)
                 ?.color,
-            isNot(tester.element(fill).palette.selectedBackground),
+            isNot(Theme.of(tester.element(fill)).colorScheme.primaryContainer),
           );
           await drag.up();
           await tester.pumpAndSettle();
@@ -19670,16 +19686,15 @@ void main() {
       expect(tester.getCenter(notice).dx, (listEnd + 700) / 2);
     });
 
-    // KAPY-35 on #358: a notice centred on the window over the list sat on
-    // the list's Notes and Folders switch.
-    testWidgets('a notice centred on the window over the list keeps above '
-        "the list's Notes and Folders switch", (tester) async {
+    testWidgets('a notice centred on the window over the list keeps as low '
+        'as with the list away, its foot holding no switch now', (
+      tester,
+    ) async {
       await notes.load();
       notes.create(body: 'Narrow note');
       final folders = FolderStore(store);
       await folders.load();
       final notice = find.byKey(const ValueKey('toast-surface'));
-      final folderSwitch = find.byKey(const ValueKey('notes-folders-switch'));
       await pumpApp(tester, size: const Size(600, 720), folders: folders);
       Toast.show(tester.element(find.byType(PagePane)), 'Note pinned');
       await tester.pumpAndSettle();
@@ -19688,18 +19703,16 @@ void main() {
       await tester.tap(notesToggleWithLabel('Show notes'));
       await tester.pumpAndSettle();
       expect(tester.getCenter(notice).dx, 300);
-      expect(
-        tester.getRect(notice).bottom,
-        lessThanOrEqualTo(tester.getRect(folderSwitch).top - 16),
-      );
+      expect(find.byKey(const ValueKey('notes-folders-switch')), findsNothing);
+      expect(tester.getRect(notice).bottom, low);
 
       await tester.tap(find.byKey(const ValueKey('sidebar-hide')));
       await tester.pumpAndSettle();
       expect(tester.getRect(notice).bottom, low);
     });
 
-    testWidgets('a notice beside the list keeps low as the list slides open, '
-        'its Notes and Folders switch beside it', (tester) async {
+    testWidgets('a notice beside the list keeps low as the list slides '
+        'open', (tester) async {
       await notes.load();
       notes.create(body: 'Narrow note');
       final folders = FolderStore(store);
@@ -19722,14 +19735,6 @@ void main() {
       }
       await tester.pumpAndSettle();
       expect(tester.getRect(notice).bottom, low);
-      expect(
-        low,
-        greaterThan(
-          tester
-              .getRect(find.byKey(const ValueKey('notes-folders-switch')))
-              .top,
-        ),
-      );
       expect(
         tester.getCenter(notice).dx,
         tester.getCenter(find.byType(PagePane)).dx,

@@ -1774,15 +1774,16 @@ void main() {
     }
     goldenPrefs
       ..setFolderOpen(work.id, true)
-      ..setFolderOpen(clients.id, true)
-      ..foldersShown = true;
+      ..setFolderOpen(clients.id, true);
     await tester.pumpAndSettle();
     await tester.tap(
       find.descendant(
-        of: find.byKey(const ValueKey('folders-tab')),
+        of: find.byType(Sidebar),
         matching: find.text('Call with Arjun'),
       ),
     );
+    await tester.pumpAndSettle();
+    goldenPrefs.foldersShown = true;
     await tester.pumpAndSettle();
     await expectLater(
       find.byType(KapyNotesApp),
@@ -1825,7 +1826,7 @@ void main() {
       ..setFolderOpen(clients.id, true)
       ..foldersShown = true;
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(ValueKey('folder-${clients.id}')));
+    await tester.tap(find.byKey(ValueKey('notebook-row-${clients.id}')));
     await tester.pumpAndSettle();
     Finder tick(String title) => find.byKey(ValueKey('add-note-${ids[title]}'));
     await tester.tap(tick('Dentist'));
@@ -1838,7 +1839,7 @@ void main() {
     await drag.moveBy(const Offset(12, 2));
     await tester.pump();
     await drag.moveTo(
-      tester.getCenter(find.byKey(ValueKey('folder-${personal.id}'))),
+      tester.getCenter(find.byKey(ValueKey('notebook-row-${personal.id}'))),
     );
     await tester.pumpAndSettle();
     await expectLater(
@@ -1906,7 +1907,7 @@ void main() {
       await drag.moveBy(const Offset(0, 60));
       await tester.pump();
       await drag.moveTo(
-        tester.getCenter(find.byKey(ValueKey('folder-${personal.id}'))),
+        tester.getCenter(find.byKey(ValueKey('notebook-row-${personal.id}'))),
       );
       await tester.pumpAndSettle();
       await expectLater(
@@ -1960,18 +1961,19 @@ void main() {
     }
     goldenPrefs
       ..setFolderOpen(work.id, true)
-      ..setFolderOpen(clients.id, true)
-      ..foldersShown = true;
+      ..setFolderOpen(clients.id, true);
     await tester.pumpAndSettle();
     await tester.tap(
       find.descendant(
-        of: find.byKey(const ValueKey('folders-tab')),
+        of: find.byType(Sidebar),
         matching: find.text('Call with Arjun'),
       ),
     );
     await tester.pumpAndSettle();
+    goldenPrefs.foldersShown = true;
+    await tester.pumpAndSettle();
     await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
-    await tester.tap(find.byKey(ValueKey('folder-${clients.id}')));
+    await tester.tap(find.byKey(ValueKey('notebook-row-${clients.id}')));
     await tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
     await tester.pumpAndSettle();
     await tester.tap(
