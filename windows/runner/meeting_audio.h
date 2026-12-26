@@ -1,13 +1,12 @@
 #ifndef RUNNER_MEETING_AUDIO_H_
 #define RUNNER_MEETING_AUDIO_H_
 
-#include <windows.h>
-
 #include <flutter/binary_messenger.h>
 #include <flutter/encodable_value.h>
 #include <flutter/event_channel.h>
 #include <flutter/event_sink.h>
 #include <flutter/method_channel.h>
+#include <windows.h>
 
 #include <functional>
 #include <memory>
@@ -35,9 +34,9 @@ class MeetingAudio {
  private:
   using Sink = flutter::EventSink<flutter::EncodableValue>;
 
-  void Handle(const flutter::MethodCall<flutter::EncodableValue>& call,
-              std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>>
-                  result);
+  void Handle(
+      const flutter::MethodCall<flutter::EncodableValue>& call,
+      std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result);
   MeetingRecorder& Recorder();
   void OnPlatform(std::function<void()> task);
   static LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wparam,

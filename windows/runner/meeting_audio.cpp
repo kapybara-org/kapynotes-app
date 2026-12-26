@@ -23,9 +23,8 @@ constexpr UINT kRunTask = WM_APP + 1;
 
 std::wstring Wide(const std::string& text) {
   if (text.empty()) return {};
-  const int size = ::MultiByteToWideChar(CP_UTF8, 0, text.data(),
-                                         static_cast<int>(text.size()), nullptr,
-                                         0);
+  const int size = ::MultiByteToWideChar(
+      CP_UTF8, 0, text.data(), static_cast<int>(text.size()), nullptr, 0);
   std::wstring out(size, L'\0');
   ::MultiByteToWideChar(CP_UTF8, 0, text.data(), static_cast<int>(text.size()),
                         out.data(), size);
@@ -84,9 +83,8 @@ std::vector<uint8_t> IconPng(const std::wstring& exe, int side) {
     return {};
   }
   HBITMAP bitmap = nullptr;
-  if (FAILED(factory->GetImage({side, side},
-                               SIIGBF_ICONONLY | SIIGBF_BIGGERSIZEOK,
-                               &bitmap))) {
+  if (FAILED(factory->GetImage(
+          {side, side}, SIIGBF_ICONONLY | SIIGBF_BIGGERSIZEOK, &bitmap))) {
     return {};
   }
   std::vector<uint8_t> png;
@@ -99,10 +97,10 @@ std::vector<uint8_t> IconPng(const std::wstring& exe, int side) {
   if (stream &&
       SUCCEEDED(::CoCreateInstance(CLSID_WICImagingFactory, nullptr,
                                    CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&wic))) &&
-      SUCCEEDED(wic->CreateBitmapFromHBITMAP(bitmap, nullptr,
-                                             WICBitmapUseAlpha, &source)) &&
-      SUCCEEDED(wic->CreateEncoder(GUID_ContainerFormatPng, nullptr,
-                                   &encoder)) &&
+      SUCCEEDED(wic->CreateBitmapFromHBITMAP(bitmap, nullptr, WICBitmapUseAlpha,
+                                             &source)) &&
+      SUCCEEDED(
+          wic->CreateEncoder(GUID_ContainerFormatPng, nullptr, &encoder)) &&
       SUCCEEDED(encoder->Initialize(stream.Get(), WICBitmapEncoderNoCache)) &&
       SUCCEEDED(encoder->CreateNewFrame(&frame, nullptr)) &&
       SUCCEEDED(frame->Initialize(nullptr)) &&
@@ -132,9 +130,8 @@ MeetingAudio::MeetingAudio(flutter::BinaryMessenger* messenger) {
   window_class.hInstance = ::GetModuleHandleW(nullptr);
   window_class.lpszClassName = kWindowClass;
   ::RegisterClassW(&window_class);
-  window_ = ::CreateWindowExW(0, kWindowClass, L"", 0, 0, 0, 0, 0,
-                              HWND_MESSAGE, nullptr, window_class.hInstance,
-                              nullptr);
+  window_ = ::CreateWindowExW(0, kWindowClass, L"", 0, 0, 0, 0, 0, HWND_MESSAGE,
+                              nullptr, window_class.hInstance, nullptr);
 
   const auto& codec = flutter::StandardMethodCodec::GetInstance();
   channel_ = std::make_unique<flutter::MethodChannel<EncodableValue>>(
@@ -204,8 +201,8 @@ MeetingAudio::~MeetingAudio() {
 
 MeetingRecorder& MeetingAudio::Recorder() {
   if (!recorder_) {
-    recorder_ = std::make_unique<MeetingRecorder>(
-        [this](const MeetingEvent& event) {
+    recorder_ =
+        std::make_unique<MeetingRecorder>([this](const MeetingEvent& event) {
           EncodableValue message = Message(event);
           OnPlatform([this, message] {
             if (event_sink_) event_sink_->Success(message);
@@ -248,8 +245,8 @@ void MeetingAudio::Handle(
   } else if (method == "appIcon") {
     const std::string* id = StringArgument(call.arguments(), "bundleId");
     const std::wstring exe = id ? ExePathFor(*id) : std::wstring();
-    std::vector<uint8_t> png = exe.empty() ? std::vector<uint8_t>()
-                                           : IconPng(exe, 64);
+    std::vector<uint8_t> png =
+        exe.empty() ? std::vector<uint8_t>() : IconPng(exe, 64);
     if (png.empty()) return reply->Success();
     reply->Success(EncodableValue(std::move(png)));
   } else {

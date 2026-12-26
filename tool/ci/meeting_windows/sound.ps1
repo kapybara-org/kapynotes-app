@@ -28,7 +28,18 @@ function Install-Sound {
   Invoke-WebRequest 'https://raw.githubusercontent.com/LABSN/sound-ci-helpers/main/windows/devcon.exe' -OutFile $devcon -MaximumRetryCount 3 -RetryIntervalSec 5
   Write-Host "devcon sha256 $((Get-FileHash $devcon -Algorithm SHA256).Hash)"
   & $devcon install (Join-Path $driver 'vbMmeCable64_win10.inf') VBAudioVACWDM | Out-Host
-  Restart-Service Audiosrv -Force
+  # The audio service sometimes refuses its first restart after a driver.
+  foreach ($attempt in 1..6) {
+    try {
+      Start-Service AudioEndpointBuilder -ErrorAction Stop
+      Restart-Service Audiosrv -Force -ErrorAction Stop
+      break
+    } catch {
+      Write-Host "audio service restart $($attempt): $_"
+      Start-Sleep 3
+    }
+  }
+  Start-Service Audiosrv
 
   foreach ($key in
     'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone',
