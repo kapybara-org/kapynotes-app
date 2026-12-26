@@ -1198,7 +1198,7 @@ void main() {
     await tester.pumpAndSettle();
 
     await click(tester, find.byKey(const ValueKey('notes-switch-folders')));
-    expect(find.text('No folders yet'), findsOneWidget);
+    expect(find.text('No notebooks yet'), findsOneWidget);
     await boardShot(tester, 'folders-d6-no-folders');
 
     await click(tester, find.byKey(const ValueKey('folders-new')));
@@ -1210,7 +1210,7 @@ void main() {
     );
     await tester.testTextInput.receiveAction(TextInputAction.done);
     await tester.pumpAndSettle();
-    expect(find.text('Nothing in this folder yet.'), findsOneWidget);
+    expect(find.text('Nothing in this notebook yet.'), findsOneWidget);
     expect(addNotes, findsOneWidget);
     await boardShot(tester, 'folders-d5-a-new-folder');
 
@@ -1227,7 +1227,7 @@ void main() {
       id('Morning pages'),
     ], folderNamed('Ideas').id);
     await tester.pumpAndSettle();
-    expect(find.text('Every note is in a folder'), findsOneWidget);
+    expect(find.text('Every note is in a notebook'), findsOneWidget);
     await boardShot(tester, 'folders-d6-every-note-filed');
   });
 
@@ -1245,7 +1245,7 @@ void main() {
     Finder onPage(String title) =>
         find.descendant(of: find.byType(FolderPage), matching: row(title));
 
-    expect(find.text('1 note and 1 folder, in Work'), findsOneWidget);
+    expect(find.text('1 note and 1 notebook, in Work'), findsOneWidget);
     expect(onCard('1 note'), findsOneWidget);
     expect(onPage('Call with Arjun'), findsOneWidget);
     expect(onPage('Renewal notes'), findsNothing);
@@ -1253,7 +1253,7 @@ void main() {
 
     prefs.notesGrouping = NotesGrouping.byTag;
     await tester.pumpAndSettle();
-    expect(find.text('2 notes and 1 folder, in Work'), findsOneWidget);
+    expect(find.text('2 notes and 1 notebook, in Work'), findsOneWidget);
     expect(onCard('2 notes'), findsOneWidget);
     expect(onPage('Renewal notes'), findsOneWidget);
     expect(find.byKey(const ValueKey('folder-group-Work')), findsOneWidget);

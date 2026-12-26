@@ -473,7 +473,7 @@ void main() {
       expect(await ids({'folder_id': top.id}), [none]);
       expect(
         await refused('list_notes', {'folder_id': 'missing'}),
-        'No folder with that id.',
+        'No notebook with that id.',
       );
       expect(
         await refused('list_notes', {'tasks': 'some'}),

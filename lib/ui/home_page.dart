@@ -5292,7 +5292,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       : _space == LibrarySpace.drawings
       ? 'Search drawings'
       : _offersFolders && !_touchLayout
-      ? 'Search notes and folders'
+      ? 'Search notes and notebooks'
       : 'Search';
 
   /// What [period] holds for a chat about it, read as its recap reads it:
@@ -7993,7 +7993,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       if (note != null && _canMoveToFolder(note))
         const KapyMenuAction(
           value: 'folder',
-          label: 'Move to folder…',
+          label: 'Move to notebook…',
           icon: KapyIcons.folderMoveOutlined,
           submenu: true,
         ),
@@ -8124,7 +8124,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
               _listsAsNote(note))
             const KapyMenuAction(
               value: 'folder',
-              label: 'Move to folder…',
+              label: 'Move to notebook…',
               icon: KapyIcons.folderMoveOutlined,
             ),
           if (mayEdit && !_specialMode && widget.tags != null)
@@ -9725,7 +9725,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                       children: [
                         regular
                             ? PhoneListTitle(
-                                title: 'Folders',
+                                title: 'Notebooks',
                                 trailing: _phoneAccount(),
                                 handwritten: true,
                               )
@@ -10030,7 +10030,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           ? _phoneHomeHeader()
           : tree
           ? PhoneListTitle(
-              title: 'Folders',
+              title: 'Notebooks',
               trailing: _phoneAccount(),
               handwritten: true,
             )
@@ -10082,7 +10082,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       tab: _sidebarTab,
       onTabChanged: _setSidebarTab,
       searchPlaceholder: tree
-          ? 'Search folders'
+          ? 'Search notebooks'
           : pinnedPage
           ? 'Search pinned notes'
           : _kapyAiOn || _space == LibrarySpace.drawings

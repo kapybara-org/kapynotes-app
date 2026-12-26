@@ -1091,7 +1091,7 @@ class _PathState extends State<_Path> {
               ? _chrome(12, 16, FontWeight.w400, palette.textSecondary)
               : _chrome(13, 16, FontWeight.w400, palette.textSecondary),
         ),
-        child: const Text('…', semanticsLabel: 'Folders in between'),
+        child: const Text('…', semanticsLabel: 'Notebooks in between'),
       ),
     );
   }

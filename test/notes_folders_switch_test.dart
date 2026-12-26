@@ -34,7 +34,7 @@ void main() {
         );
         expect(tester.takeException(), isNull, reason: 'at $width wide');
         expect(find.text('Notes'), findsOneWidget);
-        expect(find.text('Folders'), findsOneWidget);
+        expect(find.text('Notebooks'), findsOneWidget);
       }
     });
   }

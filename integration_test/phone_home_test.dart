@@ -372,7 +372,7 @@ void main() {
     for (final name in ['Work', 'Clients', 'Acme', 'Product', 'Personal']) {
       expect(find.text(name), findsOneWidget, reason: name);
     }
-    expect(find.text('Not in a folder'), findsNothing);
+    expect(find.text('Not in a notebook'), findsNothing);
     expect(find.byKey(const ValueKey('folders-upcoming-tile')), findsNothing);
     await board('m02-folders');
 
@@ -424,7 +424,7 @@ void main() {
     for (final mode in [AppearanceMode.dark, AppearanceMode.light]) {
       prefs.appearance = mode;
       await tap(find.byKey(const ValueKey('home-title-folders')));
-      expect(find.text('Not in a folder'), findsNothing);
+      expect(find.text('Not in a notebook'), findsNothing);
       expect(row('Groceries'), findsNothing);
       await board('folders-only-folders', mode);
 

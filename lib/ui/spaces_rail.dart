@@ -1283,7 +1283,7 @@ class TouchRail extends StatelessWidget {
                           destination(
                             TouchSpace.folders,
                             KapyIcons.folderOutlined,
-                            'Folders',
+                            'Notebooks',
                             dot: foldersDot,
                           ),
                           if (showKapyAi)
