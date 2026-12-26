@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import 'ai/answer_engine.dart';
 import 'ai/device_model.dart';
 import 'ai/kapy_ai.dart';
 import 'ai/kapy_ai_controller.dart';
@@ -35,6 +36,10 @@ import 'meetings/mac_meeting_audio.dart';
 import 'meetings/meeting_audio.dart';
 import 'meetings/meeting_control.dart';
 import 'meetings/meeting_folder.dart';
+import 'meetings/meeting_notes.dart';
+import 'meetings/meeting_outline.dart';
+import 'sync/device_name.dart';
+import 'calendar/calendar_region.dart';
 import 'meetings/meeting_prefs.dart';
 import 'meetings/meeting_recorder.dart';
 import 'meetings/meeting_rules.dart';
@@ -345,6 +350,17 @@ class _KapyNotesAppState extends State<KapyNotesApp>
   MeetingRecorder? _meetingRecorder;
   MeetingControl? _meetingControl;
   MeetingControlPanel? _meetingPanel;
+
+  /// Writes each kept recording up into its meeting's note.
+  MeetingNotes? _meetingNotes;
+
+  /// What this computer is called, said in a meeting's note where its sound
+  /// is kept.
+  String _meetingDevice = '';
+
+  /// The calendar's meeting the recording under way is of, as the live
+  /// control last found it.
+  CalendarEvent? _recordedMeeting;
   final _meetingLineEdits = StreamController<void>.broadcast();
 
   /// Kapy AI, built only in builds that carry it. Held here for the reason
@@ -1040,15 +1056,79 @@ class _KapyNotesAppState extends State<KapyNotesApp>
     setState(() {
       _meetingPanel = MeetingControlPanel(control: control, prefs: prefs);
     });
+    _meetingDevice = await thisDeviceName() ?? '';
+    if (!mounted) return;
+    final writer = _meetingNotes = MeetingNotes(
+      store: LocalStore(fileName: 'meeting-notes.json'),
+      notes: widget.notes,
+      transcriber: () => _deviceTranscriber,
+      ai: _meetingAi,
+      device: () => _meetingDevice,
+      folders: _meetingsFolder,
+    );
+    control.addListener(
+      () => _recordedMeeting = switch (control.face) {
+        ControlStarted(:final meeting?) ||
+        ControlLive(:final meeting?) => meeting,
+        _ => _recordedMeeting,
+      },
+    );
+    recorder.addListener(() => _onMeetingRecorder(recorder, writer));
+    _localModels?.addListener(() => unawaited(writer.drain()));
+    setState(() {});
     await recorder.init();
     if (!mounted) return;
     final folder = await _meetingsFolder();
-    await recorder.recover();
+    for (final tracks in await recorder.recover()) {
+      unawaited(writer.add(tracks, _meetingAbout(tracks.startedAt, null)));
+    }
+    unawaited(writer.drain());
     await MeetingFolder.sweepSound(
       folder,
       prefs.keepSound,
       now: DateTime.now(),
     );
+  }
+
+  /// A recording that was kept goes to its meeting's note; one split goes
+  /// on being the same meeting's.
+  void _onMeetingRecorder(MeetingRecorder recorder, MeetingNotes writer) {
+    final state = recorder.value;
+    if (state is! Ended) return;
+    final event = _recordedMeeting;
+    if (state.reason != EndReason.split) _recordedMeeting = null;
+    final tracks = state.tracks;
+    if (tracks == null) return;
+    unawaited(
+      writer.add(tracks, _meetingAbout(tracks.startedAt, event), event: event),
+    );
+  }
+
+  /// What a recording is of: [event], or a call at [startedAt].
+  static MeetingAbout _meetingAbout(DateTime startedAt, CalendarEvent? event) {
+    final title = event?.title.trim() ?? '';
+    return MeetingAbout(
+      title: title.isNotEmpty
+          ? title
+          : 'Call at ${CalendarRegion(firstWeekday: DateTime.monday, use24Hour: RegionTime.clock24).time(startedAt)}',
+      startedAt: startedAt,
+      people: [
+        for (final person in event?.attendees ?? const <CalendarPerson>[])
+          if (!person.self && (person.name?.trim() ?? '').isNotEmpty)
+            person.name!.trim(),
+      ],
+    );
+  }
+
+  /// The Kapy AI a meeting's summary is written with: the one the person
+  /// uses, while it can answer.
+  ({AnswerEngine engine, KapyModel model})? _meetingAi() {
+    final ai = _kapyAi;
+    if (ai == null) return null;
+    final model = ai.defaultModel;
+    if (ai.recapHold(model) != null) return null;
+    final engine = ai.recapEngine(model);
+    return engine == null ? null : (engine: engine, model: model);
   }
 
   static Future<Directory> _meetingsFolder() async =>
@@ -1208,6 +1288,7 @@ class _KapyNotesAppState extends State<KapyNotesApp>
     _voicePrefs?.dispose();
     unawaited(_meetingCalls?.cancel());
     _meetingPanel?.dispose();
+    _meetingNotes?.dispose();
     _meetingControl?.dispose();
     _meetingRecorder?.dispose();
     unawaited(_meetingLineEdits.close());
@@ -1486,6 +1567,8 @@ class _KapyNotesAppState extends State<KapyNotesApp>
                     meetingAppIcon: _meetingAudio?.appIcon,
                     meetingLineEdits: _meetingLineEdits.stream,
                     meetingControl: _meetingControl,
+                    meetingNotes: _meetingNotes,
+                    meetingKeptDays: () => _meetingPrefs?.keepSound?.inDays,
                     cloudAccess: _cloudAccess,
                     localModels: _localModels,
                     deviceSummarizer: _deviceSummarizer,

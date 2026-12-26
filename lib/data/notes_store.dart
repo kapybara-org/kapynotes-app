@@ -607,10 +607,11 @@ class NotesStore extends ChangeNotifier {
   /// this device merely could not draw.
   Set<String> get liveBlobHashes => {
     for (final note in _notes)
-      for (final ref in note.attachments) ...[
-        ref.hash,
-        if (ref is NoteImageRef && ref.thumbHash != null) ref.thumbHash!,
-      ],
+      for (final ref in note.attachments)
+        if (ref is! NoteMeetingRef) ...[
+          ref.hash,
+          if (ref is NoteImageRef && ref.thumbHash != null) ref.thumbHash!,
+        ],
   };
 
   /// Deletes attachment bytes no note refers to any more, and the cleaned

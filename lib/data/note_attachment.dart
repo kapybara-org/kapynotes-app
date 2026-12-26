@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 
 /// Something anchored to one U+FFFC placeholder in a note's body.
@@ -152,6 +153,25 @@ sealed class NoteAttachmentRef {
               mime: mime,
               bytes: bytes,
               attachmentId: attachmentId,
+            ) ??
+            NoteUnknownRef(
+              offset: offset,
+              hash: hash,
+              key: key,
+              mime: mime,
+              bytes: bytes,
+              attachmentId: attachmentId,
+              raw: Map<String, Object?>.unmodifiable(
+                raw.map((k, v) => MapEntry('$k', v)),
+              ),
+            );
+      case NoteMeetingRef.kind:
+        return NoteMeetingRef._fromJson(
+              raw,
+              offset: offset,
+              hash: hash,
+              key: key,
+              mime: mime,
             ) ??
             NoteUnknownRef(
               offset: offset,
@@ -1311,6 +1331,400 @@ final class NoteVoiceRef extends NoteAttachmentRef {
     transcript,
     summary,
     attachmentId,
+  );
+}
+
+/// Where a meeting's note is in being written from its recording.
+enum MeetingNoteStage {
+  /// The words are being written down on the computer that recorded it.
+  words,
+
+  /// The words are there; the summary, decisions and to-dos are being
+  /// written.
+  outline,
+
+  /// Everything that will be written is.
+  done,
+
+  /// The computer that recorded it can't write words down until its speech
+  /// model is downloaded. The sound waits on that computer.
+  needsSpeech,
+
+  /// Nothing anyone said was heard: a silent call, or a microphone that gave
+  /// nothing.
+  nothingSaid;
+
+  static MeetingNoteStage? parse(Object? raw) =>
+      values.where((stage) => stage.name == raw).firstOrNull;
+}
+
+/// A moment in a meeting: [t], [ms] after the recording started.
+@immutable
+class MeetingMoment {
+  const MeetingMoment(this.ms, this.t);
+
+  final int ms;
+  final String t;
+
+  static MeetingMoment? fromJson(Object? raw) {
+    if (raw is! Map) return null;
+    final ms = raw['ms'];
+    final t = raw['t'];
+    if (ms is! int || ms < 0 || t is! String || t.trim().isEmpty) return null;
+    return MeetingMoment(ms, _cut(t, MeetingOutline.pointMax));
+  }
+
+  Map<String, Object?> toJson() => {'ms': ms, 't': t};
+
+  @override
+  bool operator ==(Object other) =>
+      other is MeetingMoment && other.ms == ms && other.t == t;
+
+  @override
+  int get hashCode => Object.hash(ms, t);
+}
+
+/// Something a meeting left to do: [t], who said they'd do it, by when, and
+/// the task it became once added to Tasks.
+@immutable
+class MeetingTodo {
+  const MeetingTodo(this.t, {this.who, this.due, this.task});
+
+  final String t;
+
+  /// The name as said in the meeting, or "You" for the person recording.
+  final String? who;
+
+  /// `YYYY-MM-DD`, the date it was said to be due.
+  final String? due;
+
+  /// The id of the task it became.
+  final String? task;
+
+  MeetingTodo added(String taskId) =>
+      MeetingTodo(t, who: who, due: due, task: taskId);
+
+  static final RegExp _day = RegExp(r'^\d{4}-\d{2}-\d{2}$');
+
+  static MeetingTodo? fromJson(Object? raw) {
+    if (raw is! Map) return null;
+    final t = raw['t'];
+    if (t is! String || t.trim().isEmpty) return null;
+    final who = raw['who'];
+    final due = raw['due'];
+    final task = raw['task'];
+    return MeetingTodo(
+      _cut(t, MeetingOutline.pointMax),
+      who: who is String && who.trim().isNotEmpty
+          ? _cut(who, MeetingOutline.nameMax)
+          : null,
+      due: due is String && _day.hasMatch(due) ? due : null,
+      task: task is String && task.isNotEmpty ? task : null,
+    );
+  }
+
+  Map<String, Object?> toJson() => {
+    't': t,
+    if (who != null) 'who': who,
+    if (due != null) 'due': due,
+    if (task != null) 'task': task,
+  };
+
+  @override
+  bool operator ==(Object other) =>
+      other is MeetingTodo &&
+      other.t == t &&
+      other.who == who &&
+      other.due == due &&
+      other.task == task;
+
+  @override
+  int get hashCode => Object.hash(t, who, due, task);
+}
+
+/// What a meeting came to, written from its words by Kapy AI: a summary,
+/// the decisions and when they were made, the to-dos, and the timeline.
+@immutable
+class MeetingOutline {
+  MeetingOutline({
+    required this.engine,
+    required this.at,
+    required this.summary,
+    List<MeetingMoment> decisions = const [],
+    List<MeetingTodo> todos = const [],
+    List<MeetingMoment> timeline = const [],
+  }) : decisions = List.unmodifiable(decisions.take(decisionsMax)),
+       todos = List.unmodifiable(todos.take(todosMax)),
+       timeline = List.unmodifiable(timeline.take(timelineMax));
+
+  /// The most of each kept, and how long each may be: enough for a long
+  /// meeting, short enough to ride in the note on every edit.
+  static const int decisionsMax = 16;
+  static const int todosMax = 24;
+  static const int timelineMax = 32;
+  static const int summaryMax = 2000;
+  static const int pointMax = 300;
+  static const int nameMax = 60;
+
+  final String engine;
+
+  /// Epoch milliseconds.
+  final int at;
+  final String summary;
+  final List<MeetingMoment> decisions;
+  final List<MeetingTodo> todos;
+  final List<MeetingMoment> timeline;
+
+  MeetingOutline withTodos(List<MeetingTodo> todos) => MeetingOutline(
+    engine: engine,
+    at: at,
+    summary: summary,
+    decisions: decisions,
+    todos: todos,
+    timeline: timeline,
+  );
+
+  static List<T> _list<T>(Object? raw, T? Function(Object?) read) =>
+      raw is List ? [for (final item in raw) ?read(item)] : const [];
+
+  static MeetingOutline? fromJson(Object? raw) {
+    if (raw is! Map) return null;
+    final engine = raw['engine'];
+    final at = raw['at'];
+    final summary = raw['summary'];
+    if (engine is! String || at is! int || summary is! String) return null;
+    return MeetingOutline(
+      engine: engine,
+      at: at,
+      summary: _cut(summary, summaryMax),
+      decisions: _list(raw['decisions'], MeetingMoment.fromJson),
+      todos: _list(raw['todos'], MeetingTodo.fromJson),
+      timeline: _list(raw['timeline'], MeetingMoment.fromJson),
+    );
+  }
+
+  Map<String, Object?> toJson() => {
+    'engine': engine,
+    'at': at,
+    'summary': summary,
+    if (decisions.isNotEmpty)
+      'decisions': [for (final decision in decisions) decision.toJson()],
+    if (todos.isNotEmpty) 'todos': [for (final todo in todos) todo.toJson()],
+    if (timeline.isNotEmpty)
+      'timeline': [for (final moment in timeline) moment.toJson()],
+  };
+
+  @override
+  bool operator ==(Object other) =>
+      other is MeetingOutline &&
+      other.engine == engine &&
+      other.at == at &&
+      listEquals(other.todos, todos);
+
+  @override
+  int get hashCode => Object.hash(engine, at, Object.hashAll(todos));
+}
+
+String _cut(String text, int max) {
+  final line = text.trim();
+  return line.length <= max ? line : line.substring(0, max).trimRight();
+}
+
+/// A meeting recorded on one of the person's computers: its words, with who
+/// said them, and what it came to. The note it sits in is the meeting's.
+///
+/// Its sound never leaves the computer that recorded it, and is kept there
+/// only as long as Settings › Meetings says. So [hash] names no stored
+/// object: it starts with [hashPrefix] and the recording's folder, nothing
+/// is uploaded or fetched for it, and [bytes] is zero. The words and the
+/// outline ride in the note like a voice note's transcript, and sync with it.
+///
+/// An older build reads it as a [NoteUnknownRef] and keeps it whole. It
+/// carries an [attachmentId] the server never issued, made from [hash], so
+/// that build counts it as uploaded and syncs the note as ever, rather than
+/// waiting on an upload with no bytes behind it. A copy of the note, which
+/// drops server ids, gets the same one back.
+final class NoteMeetingRef extends NoteAttachmentRef {
+  const NoteMeetingRef({
+    required super.offset,
+    required super.hash,
+    required super.key,
+    required this.startedAt,
+    required this.durationMs,
+    required this.stage,
+    this.gaps = const [],
+    this.device = '',
+    this.transcript,
+    this.outline,
+    super.mime = NoteVoiceRef.voiceMime,
+  }) : super(bytes: 0, attachmentId: null);
+
+  static const String kind = 'meeting';
+
+  /// A UUID made from [hash], in the form the contract gives server ids.
+  static String idFor(String hash) {
+    final hex = sha256.convert(utf8.encode(hash)).toString();
+    final variant = '89ab'[int.parse(hex[16], radix: 16) % 4];
+    return '${hex.substring(0, 8)}-${hex.substring(8, 12)}-'
+        '4${hex.substring(13, 16)}-$variant${hex.substring(17, 20)}-'
+        '${hex.substring(20, 32)}';
+  }
+
+  @override
+  String get attachmentId => idFor(hash);
+
+  /// What starts [hash]: never the address of anything stored.
+  static const String hashPrefix = 'meeting-';
+
+  static bool isMeetingHash(String hash) => hash.startsWith(hashPrefix);
+
+  /// The recording's folder on the computer that made it.
+  String get folder => hash.substring(hashPrefix.length);
+
+  /// When it started, epoch milliseconds.
+  final int startedAt;
+
+  /// From the start to the end, the gaps included.
+  final int durationMs;
+
+  /// The stretches nothing was recorded, `[at, length]` in milliseconds
+  /// after the start: off the record, or the computer asleep.
+  final List<(int, int)> gaps;
+
+  /// The name of the computer that holds the sound.
+  final String device;
+
+  final MeetingNoteStage stage;
+
+  /// Speaker 0 is the person who recorded it, from their microphone; 1 is
+  /// everyone else, from the computer's sound, until voices are told apart.
+  final VoiceTranscript? transcript;
+
+  final MeetingOutline? outline;
+
+  Duration get duration => Duration(milliseconds: durationMs);
+
+  /// Nothing goes up: the sound stays on the computer that recorded it.
+  @override
+  bool get isUploaded => true;
+
+  static NoteMeetingRef? _fromJson(
+    Map<Object?, Object?> raw, {
+    required int offset,
+    required String hash,
+    required Uint8List key,
+    required String mime,
+  }) {
+    final startedAt = raw['startedAt'];
+    final durationMs = raw['durationMs'];
+    final stage = MeetingNoteStage.parse(raw['stage']);
+    if (!isMeetingHash(hash) ||
+        startedAt is! int ||
+        startedAt < 0 ||
+        durationMs is! int ||
+        durationMs < 0 ||
+        stage == null) {
+      return null;
+    }
+    final gaps = raw['gaps'];
+    final device = raw['device'];
+    return NoteMeetingRef(
+      offset: offset,
+      hash: hash,
+      key: key,
+      mime: mime,
+      startedAt: startedAt,
+      durationMs: durationMs,
+      stage: stage,
+      gaps: gaps is List
+          ? [
+              for (final gap in gaps)
+                if (gap case [
+                  final int at,
+                  final int length,
+                ] when at >= 0 && length > 0)
+                  (at, length),
+            ]
+          : const [],
+      device: device is String ? device : '',
+      transcript: VoiceTranscript.fromJson(raw['transcript']),
+      outline: MeetingOutline.fromJson(raw['outline']),
+    );
+  }
+
+  static const Object _keep = Object();
+
+  @override
+  NoteMeetingRef copyWith({
+    int? offset,
+    String? attachmentId,
+    MeetingNoteStage? stage,
+    Object? transcript = _keep,
+    Object? outline = _keep,
+  }) => NoteMeetingRef(
+    offset: offset ?? this.offset,
+    hash: hash,
+    key: key,
+    mime: mime,
+    startedAt: startedAt,
+    durationMs: durationMs,
+    stage: stage ?? this.stage,
+    gaps: gaps,
+    device: device,
+    transcript: identical(transcript, _keep)
+        ? this.transcript
+        : transcript as VoiceTranscript?,
+    outline: identical(outline, _keep)
+        ? this.outline
+        : outline as MeetingOutline?,
+  );
+
+  @override
+  Map<String, Object?> toJson() => {
+    'kind': kind,
+    'offset': offset,
+    'hash': hash,
+    'key': base64.encode(key),
+    'mime': mime,
+    'bytes': 0,
+    'attachmentId': attachmentId,
+    'startedAt': startedAt,
+    'durationMs': durationMs,
+    'stage': stage.name,
+    if (gaps.isNotEmpty)
+      'gaps': [
+        for (final (at, length) in gaps) [at, length],
+      ],
+    if (device.isNotEmpty) 'device': device,
+    if (transcript != null) 'transcript': transcript!.toJson(),
+    if (outline != null) 'outline': outline!.toJson(),
+  };
+
+  /// Constant-time in the length of the words, like [NoteVoiceRef]'s.
+  @override
+  bool operator ==(Object other) =>
+      other is NoteMeetingRef &&
+      other.offset == offset &&
+      other.hash == hash &&
+      other.startedAt == startedAt &&
+      other.durationMs == durationMs &&
+      other.stage == stage &&
+      other.gaps.length == gaps.length &&
+      other.device == device &&
+      other.transcript == transcript &&
+      other.outline == outline;
+
+  @override
+  int get hashCode => Object.hash(
+    offset,
+    hash,
+    startedAt,
+    durationMs,
+    stage,
+    gaps.length,
+    device,
+    transcript,
+    outline,
   );
 }
 

@@ -75,6 +75,8 @@ import 'note_footer.dart';
 import 'phone_format_bar.dart';
 import '../note_day_scope.dart';
 import '../calendar/meeting_line.dart';
+import '../meetings/meeting_block.dart';
+import '../../meetings/meeting_placement.dart';
 import '../reminders/note_time_mark.dart';
 import '../reminders/reminder_notices.dart' show ReminderIcons;
 import '../reminders/reminder_time.dart' show dateOnly, listWhen;
@@ -2361,6 +2363,37 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     _controller.value = TextEditingValue(
       text: result.body,
       selection: TextSelection.collapsed(offset: result.selection),
+    );
+  }
+
+  /// Puts a meeting's recording under the note's title, where the person
+  /// may be writing: what they wrote and where their caret is move down
+  /// with it.
+  void insertMeeting(NoteMeetingRef ref) {
+    if (widget.readOnly) return;
+    final value = _controller.value;
+    final placed = placeMeetingInBody(
+      body: value.text,
+      existing: _attachments,
+      ref: ref,
+    );
+    if (placed.body == value.text) return;
+    final at = placed.attachments
+        .firstWhere((held) => held.hash == ref.hash)
+        .offset;
+    final grown = placed.body.length - value.text.length;
+    int moved(int offset) => offset >= at ? offset + grown : offset;
+    final selection = value.selection;
+    _nextAttachments = placed.attachments;
+    _nextInsertedFormats = const {};
+    _controller.value = TextEditingValue(
+      text: placed.body,
+      selection: selection.isValid
+          ? selection.copyWith(
+              baseOffset: moved(selection.baseOffset),
+              extentOffset: moved(selection.extentOffset),
+            )
+          : selection,
     );
   }
 
@@ -9919,11 +9952,19 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
   Widget _withMeetingLine(Widget meta, double column) {
     final text = _controller.text;
     final end = text.indexOf('\n');
+    final recorded = _recordedMeeting;
     final line = noteMeetingLine(
       context,
       noteId: widget.noteId,
       noteTitle: end < 0 ? text : text.substring(0, end),
       phone: widget.phone,
+      recorded: recorded == null
+          ? null
+          : MeetingRecordedChip(
+              ref: recorded,
+              noteId: widget.noteId,
+              phone: widget.phone,
+            ),
     );
     if (line == null) return meta;
     return Column(
@@ -9943,12 +9984,20 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
   /// Whether the note shows a meeting line under its meta row, which takes
   /// room of its own between the title and the body.
   bool get _hasMeetingLine =>
+      _recordedMeeting != null ||
       context.getInheritedWidgetOfExactType<MeetingLineScope>() != null &&
-      context
-              .getInheritedWidgetOfExactType<NoteDayScope>()
-              ?.notifier
-              ?.meetingOf(widget.noteId) !=
-          null;
+          context
+                  .getInheritedWidgetOfExactType<NoteDayScope>()
+                  ?.notifier
+                  ?.meetingOf(widget.noteId) !=
+              null;
+
+  /// The meeting recorded into this note, first of its parts, shown beside
+  /// its meeting line where the window can open its words.
+  NoteMeetingRef? get _recordedMeeting =>
+      context.getInheritedWidgetOfExactType<MeetingNoteScope>() == null
+      ? null
+      : _attachments.whereType<NoteMeetingRef>().firstOrNull;
 
   /// The room between the title and the body, for the meta row and a
   /// meeting note's line under it. On a phone that is its one line, or as
@@ -10215,6 +10264,28 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
       // engine hands a placeholder is the rest of the line — so unlike an
       // image, which carries its own measured box, they have to be told the
       // width or they would fill the column and take the slack back.
+      if (ref is NoteMeetingRef) {
+        final height = MeetingBlock.heightOf(ref, columnWidth, context.palette);
+        spans[ref.offset] = (
+          width: columnWidth,
+          height: height,
+          child: SizedBox(
+            width: columnWidth,
+            height: height,
+            child: CardMover(
+              moves: _cardMovesFor(ref),
+              child: MeetingBlock(
+                key: ValueKey('note-meeting-${ref.hash}'),
+                ref: ref,
+                noteId: widget.noteId,
+                width: columnWidth,
+                readOnly: widget.readOnly,
+              ),
+            ),
+          ),
+        );
+        continue;
+      }
       if (ref is NoteVoiceRef) {
         final chip = _voiceChip(ref);
         spans[ref.offset] = (

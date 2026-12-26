@@ -1,0 +1,449 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
+
+import '../ai/answer_engine.dart';
+import '../ai/kapy_ai.dart';
+import '../calendar/calendar_model.dart';
+import '../data/local_store.dart';
+import '../data/note_attachment.dart';
+import '../data/notes_store.dart';
+import '../speech/transcriber.dart';
+import '../sync/aead.dart';
+import 'meeting_folder.dart';
+import 'meeting_outline.dart';
+import 'meeting_words.dart';
+
+/// Puts a meeting's [ref] into the note it belongs to, [event]'s when it
+/// was a meeting on the calendar, made now if it has none, and answers that
+/// note's id. Null when there's nowhere it can go.
+typedef MeetingNotePlacer =
+    Future<String?> Function(
+      NoteMeetingRef ref,
+      MeetingAbout about,
+      CalendarEvent? event,
+    );
+
+/// The model Kapy AI answers with, and what it answers through; null when
+/// the person has no AI, or none that can write now.
+typedef MeetingNoteAi = ({AnswerEngine engine, KapyModel model})? Function();
+
+/// One meeting being written up, as kept across launches.
+@immutable
+class MeetingNoteJob {
+  const MeetingNoteJob({
+    required this.folder,
+    required this.noteId,
+    required this.hash,
+    required this.about,
+    this.attempts = 0,
+    this.nextAt = 0,
+  });
+
+  /// The recording's folder on this computer.
+  final String folder;
+  final String noteId;
+  final String hash;
+  final MeetingAbout about;
+  final int attempts;
+
+  /// Epoch milliseconds before which it isn't tried again.
+  final int nextAt;
+
+  MeetingNoteJob later(int attempts, int nextAt) => MeetingNoteJob(
+    folder: folder,
+    noteId: noteId,
+    hash: hash,
+    about: about,
+    attempts: attempts,
+    nextAt: nextAt,
+  );
+
+  Map<String, Object?> toJson() => {
+    'folder': folder,
+    'noteId': noteId,
+    'hash': hash,
+    'title': about.title,
+    'startedAt': about.startedAt.millisecondsSinceEpoch,
+    'people': about.people,
+    'attempts': attempts,
+    'nextAt': nextAt,
+  };
+
+  static MeetingNoteJob? fromJson(Object? raw) {
+    if (raw is! Map) return null;
+    final folder = raw['folder'];
+    final noteId = raw['noteId'];
+    final hash = raw['hash'];
+    final title = raw['title'];
+    final startedAt = raw['startedAt'];
+    final people = raw['people'];
+    final attempts = raw['attempts'];
+    final nextAt = raw['nextAt'];
+    if (folder is! String ||
+        noteId is! String ||
+        hash is! String ||
+        title is! String ||
+        startedAt is! int) {
+      return null;
+    }
+    return MeetingNoteJob(
+      folder: folder,
+      noteId: noteId,
+      hash: hash,
+      about: MeetingAbout(
+        title: title,
+        startedAt: DateTime.fromMillisecondsSinceEpoch(startedAt),
+        people: [if (people is List) ...people.whereType<String>()],
+      ),
+      attempts: attempts is int ? attempts : 0,
+      nextAt: nextAt is int ? nextAt : 0,
+    );
+  }
+}
+
+/// Turns each kept meeting recording into its note: the words, written
+/// down on this computer, then the summary, decisions, to-dos and timeline
+/// from Kapy AI.
+///
+/// A queue kept on disk, so a quit or a crash halfway picks up where it
+/// was on the next launch, and a meeting recorded offline is written up
+/// once the computer is back. Nothing here needs the sound to leave the
+/// computer, and nobody without AI is stuck: their note has the words and
+/// the timeline of what was recorded.
+class MeetingNotes extends ChangeNotifier {
+  MeetingNotes({
+    required LocalStore store,
+    required NotesStore notes,
+    required Transcriber? Function() transcriber,
+    required MeetingNoteAi ai,
+    required this.device,
+    this.folders,
+    DateTime Function()? now,
+  }) : _store = store,
+       _notes = notes,
+       _transcriber = transcriber,
+       _ai = ai,
+       _now = now ?? DateTime.now;
+
+  final LocalStore _store;
+  final NotesStore _notes;
+  final Transcriber? Function() _transcriber;
+  final MeetingNoteAi _ai;
+  final DateTime Function() _now;
+
+  /// What this computer is called, said where the sound is.
+  final String Function() device;
+
+  /// Where this computer keeps its meeting recordings.
+  final Future<Directory> Function()? folders;
+
+  /// [ref]'s sound, where this computer still has it.
+  Future<MeetingTracks?> soundOf(NoteMeetingRef ref) async {
+    final folders = this.folders;
+    if (folders == null || ref.folder.contains('/')) return null;
+    try {
+      final dir = Directory('${(await folders()).path}/${ref.folder}');
+      if (!await dir.exists()) return null;
+      final folder = MeetingFolder(dir);
+      if (await folder.unfinished) return null;
+      final tracks = await folder.finish();
+      if (tracks == null || (tracks.call == null && tracks.room == null)) {
+        return null;
+      }
+      return tracks;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Set by the window that can put a ref where the person sees it; while
+  /// none is, a recording waits in its folder for one.
+  MeetingNotePlacer? placer;
+
+  static const String _key = 'meetingNotes.v1';
+  static const int maxAttempts = 6;
+  static const Duration firstWait = Duration(seconds: 30);
+  static const Duration longestWait = Duration(minutes: 30);
+
+  final List<MeetingNoteJob> _jobs = [];
+  final List<({MeetingTracks tracks, MeetingAbout about, CalendarEvent? event})>
+  _waiting = [];
+  bool _loaded = false;
+  bool _draining = false;
+  bool _again = false;
+  Timer? _wakeup;
+
+  List<MeetingNoteJob> get jobs => List.unmodifiable(_jobs);
+
+  /// Whether [hash]'s words or outline are being written now or later.
+  bool writing(String hash) => _jobs.any((job) => job.hash == hash);
+
+  Future<void> open() async {
+    await _store.load();
+    if (_loaded) return;
+    _loaded = true;
+    final raw = _store.data[_key];
+    if (raw is List) {
+      for (final item in raw) {
+        if (MeetingNoteJob.fromJson(item) case final job?) _jobs.add(job);
+      }
+    }
+  }
+
+  void _save() {
+    _store.put(_key, [for (final job in _jobs) job.toJson()]);
+    notifyListeners();
+  }
+
+  /// A recording that was kept: placed in its meeting's note, then written
+  /// up. [about] names the meeting it was, or the call when no meeting was
+  /// on.
+  Future<void> add(
+    MeetingTracks tracks,
+    MeetingAbout about, {
+    CalendarEvent? event,
+  }) async {
+    await open();
+    _waiting.add((tracks: tracks, about: about, event: event));
+    await _placeWaiting();
+    await drain();
+  }
+
+  /// Places recordings that waited for a window.
+  Future<void> _placeWaiting() async {
+    final placer = this.placer;
+    if (placer == null) return;
+    while (_waiting.isNotEmpty) {
+      final (:tracks, :about, :event) = _waiting.removeAt(0);
+      final hash =
+          '${NoteMeetingRef.hashPrefix}${tracks.folder.uri.pathSegments.where((s) => s.isNotEmpty).last}';
+      if (_jobs.any((job) => job.hash == hash)) continue;
+      final ref = NoteMeetingRef(
+        offset: 0,
+        hash: hash,
+        key: randomKey(),
+        startedAt: tracks.startedAt.millisecondsSinceEpoch,
+        durationMs: meetingLengthOf(tracks),
+        stage: MeetingNoteStage.words,
+        gaps: meetingGapsOf(tracks),
+        device: device(),
+      );
+      final noteId = await placer(ref, about, event);
+      if (noteId == null) continue;
+      _jobs.add(
+        MeetingNoteJob(
+          folder: tracks.folder.path,
+          noteId: noteId,
+          hash: hash,
+          about: about,
+        ),
+      );
+      _save();
+    }
+  }
+
+  /// The window's [placer] is there now: what waited for it is placed.
+  Future<void> placerReady() async {
+    await _placeWaiting();
+    await drain();
+  }
+
+  /// Works through every job that is due, one at a time.
+  Future<void> drain() async {
+    await open();
+    if (_draining) {
+      _again = true;
+      return;
+    }
+    _draining = true;
+    try {
+      do {
+        _again = false;
+        for (final job in [..._jobs]) {
+          if (job.nextAt > _now().millisecondsSinceEpoch) continue;
+          await _work(job);
+        }
+      } while (_again);
+    } finally {
+      _draining = false;
+      _scheduleWakeup();
+    }
+  }
+
+  void _scheduleWakeup() {
+    _wakeup?.cancel();
+    if (_jobs.isEmpty) return;
+    final next = _jobs.map((job) => job.nextAt).reduce((a, b) => a < b ? a : b);
+    final wait = next - _now().millisecondsSinceEpoch;
+    if (wait <= 0) return;
+    _wakeup = Timer(Duration(milliseconds: wait), () => unawaited(drain()));
+  }
+
+  NoteMeetingRef? _ref(MeetingNoteJob job) {
+    for (final ref in _notes.byId(job.noteId)?.attachments ?? const []) {
+      if (ref is NoteMeetingRef && ref.hash == job.hash) return ref;
+    }
+    return null;
+  }
+
+  void _update(MeetingNoteJob job, NoteMeetingRef Function(NoteMeetingRef) to) {
+    _notes.updateAttachment(
+      job.noteId,
+      job.hash,
+      (current) => current is NoteMeetingRef ? to(current) : current,
+      touch: true,
+    );
+  }
+
+  void _finish(MeetingNoteJob job) {
+    _jobs.removeWhere((held) => held.hash == job.hash);
+    _save();
+  }
+
+  void _retry(MeetingNoteJob job) {
+    final attempts = job.attempts + 1;
+    if (attempts >= maxAttempts) {
+      _finish(job);
+      return;
+    }
+    var wait = firstWait * (1 << (attempts - 1));
+    if (wait > longestWait) wait = longestWait;
+    final index = _jobs.indexWhere((held) => held.hash == job.hash);
+    if (index < 0) return;
+    _jobs[index] = job.later(attempts, _now().add(wait).millisecondsSinceEpoch);
+    _save();
+  }
+
+  Future<void> _work(MeetingNoteJob job) async {
+    final ref = _ref(job);
+    // The note or the recording in it was deleted: nothing to write into.
+    if (ref == null) return _finish(job);
+    switch (ref.stage) {
+      case MeetingNoteStage.words || MeetingNoteStage.needsSpeech:
+        await _writeWords(job, ref);
+      case MeetingNoteStage.outline:
+        await _writeOutline(job, ref);
+      case MeetingNoteStage.done || MeetingNoteStage.nothingSaid:
+        _finish(job);
+    }
+  }
+
+  Future<void> _writeWords(MeetingNoteJob job, NoteMeetingRef ref) async {
+    final transcriber = _transcriber();
+    final MeetingTracks? tracks;
+    try {
+      tracks = await MeetingFolder(Directory(job.folder)).finish();
+    } on FileSystemException {
+      return _retry(job);
+    }
+    if (tracks == null || (tracks.call == null && tracks.room == null)) {
+      _update(job, (ref) => ref.copyWith(stage: MeetingNoteStage.nothingSaid));
+      return _finish(job);
+    }
+    final readiness = await transcriber?.readiness();
+    if (transcriber == null || readiness != TranscriberReadiness.ready) {
+      // Waits, with its sound, for the speech model: its download drains
+      // again. A computer that can never write words down stops waiting.
+      if (ref.stage != MeetingNoteStage.needsSpeech) {
+        _update(
+          job,
+          (ref) => ref.copyWith(stage: MeetingNoteStage.needsSpeech),
+        );
+      }
+      if (readiness == TranscriberReadiness.unsupported) _finish(job);
+      return;
+    }
+    try {
+      Future<TranscriptDraft?> words(File? file, String track) async =>
+          file == null
+          ? null
+          : await transcriber.transcribe(
+              audio: file,
+              requestId: '${job.hash}-$track',
+            );
+      final room = await words(tracks.room, 'room');
+      final call = await words(tracks.call, 'call');
+      final segments = meetingWords(
+        room: room?.segments ?? const [],
+        roomPieces: tracks.roomPieces,
+        call: call?.segments ?? const [],
+        callPieces: tracks.callPieces,
+      );
+      if (segments.isEmpty) {
+        _update(
+          job,
+          (ref) => ref.copyWith(stage: MeetingNoteStage.nothingSaid),
+        );
+        return _finish(job);
+      }
+      final transcript = VoiceTranscript(
+        lang: call?.lang ?? room?.lang ?? '',
+        engine: (call ?? room)!.engine,
+        at: _now().millisecondsSinceEpoch,
+        segments: segments,
+      );
+      _update(
+        job,
+        (ref) => ref.copyWith(
+          stage: MeetingNoteStage.outline,
+          transcript: transcript,
+        ),
+      );
+      final placed = _ref(job);
+      if (placed != null) await _writeOutline(job, placed);
+    } on TranscriberUnavailable catch (error) {
+      _update(job, (ref) => ref.copyWith(stage: MeetingNoteStage.needsSpeech));
+      if (!error.isTemporary) _finish(job);
+    } on Exception {
+      _retry(job);
+    }
+  }
+
+  Future<void> _writeOutline(MeetingNoteJob job, NoteMeetingRef ref) async {
+    final transcript = ref.transcript;
+    final ai = _ai();
+    if (transcript == null || ai == null) {
+      _update(job, (ref) => ref.copyWith(stage: MeetingNoteStage.done));
+      return _finish(job);
+    }
+    try {
+      final outline =
+          await MeetingOutliner(
+            engine: ai.engine,
+            model: ai.model,
+            now: _now,
+          ).outline(
+            about: job.about,
+            segments: transcript.segments,
+            durationMs: ref.durationMs,
+          );
+      _update(
+        job,
+        (ref) => ref.copyWith(stage: MeetingNoteStage.done, outline: outline),
+      );
+      _finish(job);
+    } on AnswerOffline {
+      _retry(job);
+    } on AnswerUnreachable {
+      _retry(job);
+    } on AnswerTooFast {
+      _retry(job);
+    } on AnswerFailure {
+      // Pro ended, an account signed out: the words are there, and the
+      // note is as complete as it can be without Kapy AI.
+      _update(job, (ref) => ref.copyWith(stage: MeetingNoteStage.done));
+      _finish(job);
+    } on MeetingOutlineUnreadable {
+      _update(job, (ref) => ref.copyWith(stage: MeetingNoteStage.done));
+      _finish(job);
+    }
+  }
+
+  @override
+  void dispose() {
+    _wakeup?.cancel();
+    super.dispose();
+  }
+}

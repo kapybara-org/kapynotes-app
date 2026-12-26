@@ -24,12 +24,14 @@ void main() {
   late FakeMeetingAudio audio;
   late MeetingRecorder recorder;
 
-  MeetingRecorder make({MeetingFileWriter? write}) => MeetingRecorder(
-    audio: audio,
-    folders: () async => root,
-    callEndGrace: _grace,
-    write: write,
-  );
+  MeetingRecorder make({MeetingFileWriter? write, Duration? longest}) =>
+      MeetingRecorder(
+        audio: audio,
+        folders: () async => root,
+        callEndGrace: _grace,
+        longest: longest ?? MeetingRecorder.longestRecording,
+        write: write,
+      );
 
   setUp(() async {
     root = await Directory.systemTemp.createTemp('meetings');
@@ -538,6 +540,54 @@ void main() {
       audio.startCall(helper);
       await settle();
       expect(recorder.value, isA<NotRecording>());
+    });
+  });
+
+  group('a very long recording', () {
+    const longest = Duration(milliseconds: 150);
+
+    Future<List<MeetingRecorderState>> states(
+      Future<void> Function() during,
+    ) async {
+      final seen = <MeetingRecorderState>[];
+      void note() => seen.add(recorder.value);
+      recorder.addListener(note);
+      await during();
+      recorder.removeListener(note);
+      return seen;
+    }
+
+    test('goes on as the next recording, the first kept whole', () async {
+      recorder.dispose();
+      recorder = make(longest: longest);
+      await recorder.init();
+      await recorder.record(call: _zoom);
+      audio.play(const Duration(seconds: 2));
+      final seen = await states(() => settle(longest * 2));
+      final ended = seen.whereType<Ended>().single;
+      expect(ended.reason, EndReason.split);
+      expect(ended.tracks!.room, isNotNull);
+      final now = recorder.value;
+      expect(now, isA<Recording>());
+      expect((now as Recording).call, _zoom);
+      expect(root.listSync(), hasLength(2));
+    });
+
+    test('off the record, it waits for Resume to start the next', () async {
+      recorder.dispose();
+      recorder = make(longest: longest);
+      await recorder.init();
+      await recorder.record(call: _zoom);
+      audio.play(const Duration(seconds: 1));
+      await recorder.pause();
+      await settle(longest * 2);
+      expect(recorder.value, isA<OffTheRecord>());
+      expect(root.listSync(), hasLength(1));
+
+      final seen = await states(recorder.resume);
+      expect(seen.whereType<Ended>().single.reason, EndReason.split);
+      expect(recorder.value, isA<Recording>());
+      expect(root.listSync(), hasLength(2));
     });
   });
 

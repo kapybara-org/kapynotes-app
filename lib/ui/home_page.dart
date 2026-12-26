@@ -37,6 +37,13 @@ import '../crdt/text_diff.dart';
 import '../data/voice_prefs.dart';
 import '../meetings/meeting_prefs.dart';
 import '../meetings/meeting_control.dart';
+import '../meetings/meeting_notes.dart';
+import '../meetings/meeting_outline.dart';
+import '../meetings/meeting_placement.dart';
+import '../meetings/meeting_player.dart';
+import '../audio/linux_voice_player.dart';
+import 'meetings/meeting_block.dart';
+import 'meetings/meeting_transcript.dart';
 import '../export/note_export.dart';
 import '../speech/cloud_access.dart';
 import '../speech/local_model_store.dart';
@@ -279,6 +286,8 @@ class HomePage extends StatefulWidget {
     this.meetingAppIcon,
     this.meetingLineEdits,
     this.meetingControl,
+    this.meetingNotes,
+    this.meetingKeptDays,
     this.cloudAccess,
     this.localModels,
     this.deviceSummarizer,
@@ -368,6 +377,13 @@ class HomePage extends StatefulWidget {
   /// The meeting recording the live control shows, on a computer that
   /// records meetings: a meeting note offers Record beside its meeting.
   final MeetingControl? meetingControl;
+
+  /// Writes up each kept meeting recording into the meeting's note, on a
+  /// computer that records meetings.
+  final MeetingNotes? meetingNotes;
+
+  /// How many days this computer keeps a meeting's sound, null for always.
+  final int? Function()? meetingKeptDays;
   final CloudAccess? cloudAccess;
 
   /// The speech models this device has downloaded, for the voice pane of
@@ -803,6 +819,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       ),
     );
     FocusManager.instance.addListener(_syncStatusBar);
+    if (widget.meetingNotes case final writer?) {
+      writer.placer = _placeMeeting;
+      unawaited(writer.placerReady());
+    }
     if (_taskController != null) unawaited(_loadTaskFolds());
     _kapyAiWasOn = _kapyAiOn;
     _kapyAi?.addListener(_onKapyAi);
@@ -917,9 +937,27 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   }
 
   @override
+  void didUpdateWidget(HomePage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.meetingNotes != widget.meetingNotes) {
+      if (oldWidget.meetingNotes?.placer == _placeMeeting) {
+        oldWidget.meetingNotes?.placer = null;
+      }
+      if (widget.meetingNotes case final writer?) {
+        writer.placer = _placeMeeting;
+        unawaited(writer.placerReady());
+      }
+    }
+  }
+
+  @override
   void dispose() {
     widget.reminderTaps?.removeListener(_openReminderTap);
     unawaited(_meetingLineEdits?.cancel());
+    if (widget.meetingNotes?.placer == _placeMeeting) {
+      widget.meetingNotes?.placer = null;
+    }
+    _meetingTranscript.dispose();
     _tasksScroll.dispose();
     _writingBack?.cancel();
     widget.account?.sync?.leaveNote(_selectedId);
@@ -5687,7 +5725,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// Over it, the panel steps aside for a note it opens, as a phone's sheet
   /// does.
   Widget _withKapyAi(Widget body) {
-    final page = _withCalendarPanel(body);
+    final page = _withMeetingTranscript(_withCalendarPanel(body));
     final ai = _kapyAi;
     if (ai == null) return page;
     return KapyAiDock(
@@ -5808,14 +5846,22 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 
   /// [child] with meeting notes' lines leading to their meetings, in a
   /// build that has calendars.
-  Widget _withMeetingLines(Widget child) => _calendars == null
-      ? child
-      : MeetingLineScope(
-          open: _openNoteMeeting,
-          colorOf: _meetingColor,
-          recording: widget.meetingControl,
-          child: _withKapyLinks(child),
-        );
+  Widget _withMeetingLines(Widget child) => MeetingNoteScope(
+    openTranscript: _openMeetingTranscript,
+    addTodos: _addMeetingTodos,
+    thisDevice: () => widget.meetingNotes?.device() ?? '',
+    setUpSpeech: widget.meetingNotes == null
+        ? null
+        : () => _showSettings(section: SettingsSection.voice),
+    child: _calendars == null
+        ? child
+        : MeetingLineScope(
+            open: _openNoteMeeting,
+            colorOf: _meetingColor,
+            recording: widget.meetingControl,
+            child: _withKapyLinks(child),
+          ),
+  );
 
   /// [child] with a meeting answer's names opening what they name.
   Widget _withKapyLinks(Widget child) => _calendars == null
@@ -5973,6 +6019,192 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// A note's meeting line: the meeting's Details, in the panel on a
   /// computer and as a sheet on a phone, from the calendar where this device
   /// has it and from the note's copy where it doesn't.
+  /// Puts a kept meeting recording into its note: [event]'s, made now on
+  /// its day and linked to it when it has none, or for a call no meeting
+  /// was on, a note of its own. Opens nothing: the person may be in another
+  /// note, and the meeting's note says what it holds once they look.
+  Future<String?> _placeMeeting(
+    NoteMeetingRef ref,
+    MeetingAbout about,
+    CalendarEvent? event,
+  ) async {
+    var noteId = event == null ? null : _meetingNoteOf(event);
+    final note = noteId == null ? null : widget.notes.byId(noteId);
+    if (note == null || !_canWriteNote(note) || note.isDrawing) {
+      if (!(_noteLimit?.canCreate ?? true)) return null;
+      final days = widget.days;
+      final made = widget.notes.create(
+        body: event == null
+            ? '${about.title}\n'
+            : meetingNoteBody(
+                event,
+                details: _calendars?.prefs.meetingDetails ?? false,
+                region: CalendarRegion.of(context),
+              ),
+        authored: false,
+      );
+      noteId = made.id;
+      if (event != null) {
+        days?.setDay(made.id, meetingDay(event));
+        if (meetingCopyOf(event) case final link?) {
+          days?.setMeeting(made.id, link);
+        }
+      }
+    }
+    final editor = _mountedEditorFor(noteId!);
+    if (editor != null) {
+      editor.insertMeeting(ref);
+      return noteId;
+    }
+    final current = widget.notes.byId(noteId);
+    if (current == null) return null;
+    final placed = placeMeetingInBody(
+      body: current.body,
+      existing: current.attachments,
+      ref: ref,
+      formats: current.formats,
+    );
+    widget.notes.updateDocument(
+      noteId,
+      placed.body,
+      placed.formats,
+      placed.attachments,
+    );
+    return noteId;
+  }
+
+  /// The meeting whose words the Transcript panel shows, and where.
+  final ValueNotifier<({String noteId, String hash, int? atMs})?>
+  _meetingTranscript = ValueNotifier(null);
+
+  void _openMeetingTranscript(String noteId, NoteMeetingRef ref, {int? atMs}) {
+    if (_touchLayout) {
+      unawaited(
+        showModalBottomSheet<void>(
+          context: context,
+          isScrollControlled: true,
+          useSafeArea: true,
+          builder: (context) => FractionallySizedBox(
+            heightFactor: 0.85,
+            child: _meetingTranscriptOf((
+              noteId: noteId,
+              hash: ref.hash,
+              atMs: atMs,
+            ), onClose: () => Navigator.of(context).pop()),
+          ),
+        ),
+      );
+      return;
+    }
+    _calendarMemory.setPanelOpen(false);
+    _meetingTranscript.value = (noteId: noteId, hash: ref.hash, atMs: atMs);
+  }
+
+  /// The words of the meeting [at] names, kept up to date as they are
+  /// written; nothing once the note or its recording is gone.
+  Widget _meetingTranscriptOf(
+    ({String noteId, String hash, int? atMs}) at, {
+    required VoidCallback onClose,
+  }) => ListenableBuilder(
+    listenable: widget.notes,
+    builder: (context, _) {
+      final ref = widget.notes
+          .byId(at.noteId)
+          ?.attachments
+          .whereType<NoteMeetingRef>()
+          .where((ref) => ref.hash == at.hash)
+          .firstOrNull;
+      if (ref == null) return const SizedBox.shrink();
+      final writer = widget.meetingNotes;
+      return MeetingTranscript(
+        key: ValueKey('meeting-transcript-${at.hash}'),
+        ref: ref,
+        atMs: at.atMs,
+        thisDevice: writer?.device() ?? '',
+        sound: (ref) async => writer?.soundOf(ref),
+        player: () => MeetingPlayer(
+          backend: () => AppPlatform.isLinux
+              ? LinuxVoicePlayerBackend()
+              : JustAudioBackend(),
+        ),
+        keptDays: widget.meetingKeptDays?.call(),
+        onClose: onClose,
+      );
+    },
+  );
+
+  /// The page with the Transcript panel beside it, while a meeting's words
+  /// are open.
+  Widget _withMeetingTranscript(Widget page) =>
+      ValueListenableBuilder<({String noteId, String hash, int? atMs})?>(
+        valueListenable: _meetingTranscript,
+        builder: (context, at, _) {
+          final beside = MediaQuery.sizeOf(context).width >= kapyAiOverlayBelow;
+          void close() => _meetingTranscript.value = null;
+          return SidePanelDock(
+            beside: beside,
+            width: meetingTranscriptWidth,
+            overlayKey: const ValueKey('meeting-transcript-overlay'),
+            onDismiss: beside ? null : close,
+            panel: at == null || _touchLayout
+                ? null
+                : _meetingTranscriptOf(at, onClose: close),
+            child: page,
+          );
+        },
+      );
+
+  /// Adds the to-dos at [indices] of [ref] to Tasks, each on its day, and
+  /// marks them added in the note.
+  Future<void> _addMeetingTodos(
+    String noteId,
+    NoteMeetingRef ref,
+    List<int> indices,
+  ) async {
+    final tasks = _taskController;
+    final outline = ref.outline;
+    if (tasks == null || outline == null) return;
+    final added = <int, String>{};
+    for (final index in indices) {
+      if (index < 0 || index >= outline.todos.length) continue;
+      final todo = outline.todos[index];
+      if (todo.task != null) continue;
+      final due = todo.due == null ? null : DateTime.tryParse(todo.due!);
+      final id = await tasks.add(
+        todo.t,
+        time: due == null
+            ? null
+            : TaskTime(
+                DateTime(due.year, due.month, due.day),
+                9 * 60,
+                alert: false,
+              ),
+      );
+      if (id != null) added[index] = id;
+    }
+    if (added.isEmpty) return;
+    widget.notes.updateAttachment(noteId, ref.hash, (current) {
+      if (current is! NoteMeetingRef) return current;
+      final now = current.outline;
+      if (now == null) return current;
+      return current.copyWith(
+        outline: now.withTodos([
+          for (var i = 0; i < now.todos.length; i++)
+            if (added[i] case final id?)
+              now.todos[i].added(id)
+            else
+              now.todos[i],
+        ]),
+      );
+    }, touch: true);
+    if (mounted) {
+      Toast.show(
+        context,
+        added.length == 1 ? 'Added to Tasks' : 'Added ${added.length} to Tasks',
+      );
+    }
+  }
+
   void _openNoteMeeting(String noteId, NoteMeeting meeting) {
     final source = _calendars;
     final event = meetingEventOf(meeting, source);

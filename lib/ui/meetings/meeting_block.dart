@@ -1,0 +1,674 @@
+import 'dart:math' as math;
+
+import 'package:clock/clock.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../calendar/calendar_region.dart';
+import '../../core/platform.dart';
+import '../../core/theme.dart';
+import '../../data/note_attachment.dart';
+import '../../meetings/meeting_timeline.dart';
+import '../tonal_button.dart';
+
+/// What a meeting's note can do beyond showing itself, wired by the window.
+class MeetingNoteScope extends InheritedWidget {
+  const MeetingNoteScope({
+    super.key,
+    required this.openTranscript,
+    required this.addTodos,
+    required this.thisDevice,
+    this.setUpSpeech,
+    required super.child,
+  });
+
+  /// Opens the words of [ref], in [noteId], at [atMs] after its start.
+  final void Function(String noteId, NoteMeetingRef ref, {int? atMs})
+  openTranscript;
+
+  /// Adds the to-dos at [indices] to Tasks.
+  final Future<void> Function(
+    String noteId,
+    NoteMeetingRef ref,
+    List<int> indices,
+  )
+  addTodos;
+
+  /// What this computer is called, to tell whether it holds the sound.
+  final String Function() thisDevice;
+
+  /// Settings, where this computer gets what it needs to write words down.
+  final VoidCallback? setUpSpeech;
+
+  static MeetingNoteScope? maybeOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<MeetingNoteScope>();
+
+  @override
+  bool updateShouldNotify(MeetingNoteScope oldWidget) =>
+      openTranscript != oldWidget.openTranscript ||
+      addTodos != oldWidget.addTodos ||
+      setUpSpeech != oldWidget.setUpSpeech;
+}
+
+/// The sizes the block is laid out at: the same in [MeetingBlock.heightOf]
+/// and in the widget, so the text engine reserves what it draws.
+class _Metrics {
+  _Metrics() : touch = !AppPlatform.hasPointer;
+
+  final bool touch;
+  double get row => touch ? 40 : 28;
+  double get heading => 26;
+  double get todoHeading =>
+      math.max(heading, AppControlMetrics.tonalButtonHeight);
+  double get section => 14;
+  double get bottom => 10;
+  double get summaryGap => 4;
+}
+
+TextStyle _headingStyle(CalcPalette palette) => chromeStyle(
+  size: 13,
+  line: 16,
+  weight: AppWeight.semibold,
+  color: palette.textSecondary,
+);
+
+TextStyle _summaryStyle(CalcPalette palette) => chromeStyle(
+  size: 14.5,
+  line: 24,
+  weight: AppWeight.regular,
+  color: palette.textPrimary,
+);
+
+TextStyle _rowStyle(CalcPalette palette, {Color? color}) => chromeStyle(
+  size: 14,
+  line: 20,
+  weight: AppWeight.regular,
+  color: color ?? palette.textPrimary,
+);
+
+TextStyle _metaStyle(CalcPalette palette) => chromeStyle(
+  size: 12.5,
+  line: 16,
+  weight: AppWeight.regular,
+  color: palette.textTertiary,
+  tabular: true,
+);
+
+/// What a meeting's note shows of the meeting, where it sits in the note:
+/// its summary, decisions, to-dos and timeline, or how far it is in being
+/// written.
+class MeetingBlock extends StatelessWidget {
+  const MeetingBlock({
+    super.key,
+    required this.ref,
+    required this.noteId,
+    required this.width,
+    this.readOnly = false,
+  });
+
+  final NoteMeetingRef ref;
+  final String noteId;
+  final double width;
+  final bool readOnly;
+
+  /// How tall the block is at [width], before the field's text scale.
+  static double heightOf(
+    NoteMeetingRef ref,
+    double width,
+    CalcPalette palette,
+  ) {
+    final m = _Metrics();
+    final parts = _Parts.of(ref);
+    var height = 0.0;
+    if (parts.status) height += m.row + m.section;
+    final summary = parts.summary;
+    if (summary != null) {
+      final painter = TextPainter(
+        text: TextSpan(text: summary, style: _summaryStyle(palette)),
+        textDirection: TextDirection.ltr,
+        textScaler: TextScaler.noScaling,
+      )..layout(maxWidth: width);
+      height +=
+          m.heading + m.summaryGap + painter.height.ceilToDouble() + m.section;
+      painter.dispose();
+    }
+    if (parts.decisions.isNotEmpty) {
+      height += m.heading + parts.decisions.length * m.row + m.section;
+    }
+    if (parts.todos.isNotEmpty) {
+      height += m.todoHeading + parts.todos.length * m.row + m.section;
+    }
+    if (parts.timeline.isNotEmpty) {
+      height += m.heading + parts.timeline.length * m.row + m.section;
+    }
+    return height == 0 ? m.row + m.bottom : height - m.section + m.bottom;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final m = _Metrics();
+    final parts = _Parts.of(ref);
+    final scope = MeetingNoteScope.maybeOf(context);
+    final region = CalendarRegion.of(context);
+    final start = DateTime.fromMillisecondsSinceEpoch(ref.startedAt);
+    String timeOf(int ms) => region.time(start.add(Duration(milliseconds: ms)));
+    void open(int? ms) => scope?.openTranscript(noteId, ref, atMs: ms);
+
+    final children = <Widget>[];
+    void section(List<Widget> widgets) {
+      if (children.isNotEmpty) children.add(SizedBox(height: m.section));
+      children.addAll(widgets);
+    }
+
+    if (parts.status) {
+      section([
+        SizedBox(
+          height: m.row,
+          child: _Status(ref: ref, scope: scope, readOnly: readOnly),
+        ),
+      ]);
+    }
+    final summary = parts.summary;
+    if (summary != null) {
+      section([
+        _Heading('Summary', height: m.heading),
+        SizedBox(height: m.summaryGap),
+        Text(
+          summary,
+          style: _summaryStyle(palette),
+          textScaler: TextScaler.noScaling,
+        ),
+      ]);
+    }
+    if (parts.decisions.isNotEmpty) {
+      section([
+        _Heading('Decisions', height: m.heading),
+        for (final decision in parts.decisions)
+          _Row(
+            height: m.row,
+            onTap: () => open(decision.ms),
+            lead: KapyIcon(
+              KapyIcons.checkCircleRounded,
+              size: 16,
+              color: palette.textSecondary,
+            ),
+            text: decision.t,
+            meta: timeOf(decision.ms),
+          ),
+      ]);
+    }
+    if (parts.todos.isNotEmpty) {
+      final open = [
+        for (var i = 0; i < parts.todos.length; i++)
+          if (parts.todos[i].task == null) i,
+      ];
+      final add = readOnly ? null : scope?.addTodos;
+      section([
+        SizedBox(
+          height: m.todoHeading,
+          child: Row(
+            children: [
+              Expanded(child: _Heading('To-dos', height: m.heading)),
+              if (add != null && open.isNotEmpty)
+                TonalButton(
+                  key: const ValueKey('meeting-add-todos'),
+                  icon: KapyIcons.tasksOutlined,
+                  label: open.length == 1
+                      ? 'Add to Tasks'
+                      : 'Add ${open.length} to Tasks',
+                  onPressed: () => add(noteId, ref, open),
+                ),
+            ],
+          ),
+        ),
+        for (var i = 0; i < parts.todos.length; i++)
+          _TodoRow(
+            todo: parts.todos[i],
+            height: m.row,
+            today: clock.now(),
+            onAdd: add == null || parts.todos[i].task != null
+                ? null
+                : () => add(noteId, ref, [i]),
+          ),
+      ]);
+    }
+    if (parts.timeline.isNotEmpty) {
+      section([
+        _Heading('Timeline', height: m.heading),
+        for (final row in parts.timeline)
+          _TimelineRow(
+            row: row,
+            clock: timeOf(row.ms),
+            height: m.row,
+            onTap: row.notRecorded == null ? () => open(row.ms) : null,
+          ),
+      ]);
+    }
+    if (children.isEmpty) {
+      children.add(SizedBox(height: m.row));
+    }
+    return MediaQuery.withNoTextScaling(
+      child: Padding(
+        padding: EdgeInsets.only(bottom: m.bottom),
+        child: Column(
+          key: ValueKey('meeting-block-${ref.hash}'),
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: children,
+        ),
+      ),
+    );
+  }
+}
+
+/// What of [ref] the block shows.
+class _Parts {
+  _Parts({
+    required this.status,
+    required this.summary,
+    required this.decisions,
+    required this.todos,
+    required this.timeline,
+  });
+
+  factory _Parts.of(NoteMeetingRef ref) {
+    final outline = ref.outline;
+    final summary = outline?.summary.trim() ?? '';
+    final words =
+        ref.stage == MeetingNoteStage.outline ||
+        ref.stage == MeetingNoteStage.done;
+    return _Parts(
+      status: ref.stage != MeetingNoteStage.done,
+      summary: summary.isEmpty ? null : summary,
+      decisions: outline?.decisions ?? const [],
+      todos: outline?.todos ?? const [],
+      timeline: words || ref.gaps.isNotEmpty ? meetingTimeline(ref) : const [],
+    );
+  }
+
+  final bool status;
+  final String? summary;
+  final List<MeetingMoment> decisions;
+  final List<MeetingTodo> todos;
+  final List<MeetingRow> timeline;
+}
+
+class _Heading extends StatelessWidget {
+  const _Heading(this.text, {required this.height});
+
+  final String text;
+  final double height;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    height: height,
+    child: Align(
+      alignment: Alignment.centerLeft,
+      child: Text(
+        text,
+        maxLines: 1,
+        style: _headingStyle(context.palette),
+        semanticsLabel: text,
+      ),
+    ),
+  );
+}
+
+/// Where the note is in being written, said in one line.
+class _Status extends StatelessWidget {
+  const _Status({
+    required this.ref,
+    required this.scope,
+    required this.readOnly,
+  });
+
+  final NoteMeetingRef ref;
+  final MeetingNoteScope? scope;
+  final bool readOnly;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final here = ref.device.isEmpty || scope?.thisDevice() == ref.device;
+    final where = here ? '' : ' on ${ref.device}';
+    final (words, busy) = switch (ref.stage) {
+      MeetingNoteStage.words => ('Writing down what was said$where…', true),
+      MeetingNoteStage.outline => ('Writing the summary…', true),
+      MeetingNoteStage.needsSpeech => (
+        here
+            ? 'What was said is written down once this computer can write words down'
+            : 'What was said is written down$where once it can write words down',
+        false,
+      ),
+      MeetingNoteStage.nothingSaid => ('Nothing anyone said was heard', false),
+      MeetingNoteStage.done => ('', false),
+    };
+    final setUp = scope?.setUpSpeech;
+    return Row(
+      key: const ValueKey('meeting-status'),
+      spacing: 10,
+      children: [
+        if (busy)
+          SizedBox.square(
+            dimension: 14,
+            child: CircularProgressIndicator(
+              strokeWidth: 1.6,
+              color: palette.textTertiary,
+            ),
+          )
+        else
+          KapyIcon(KapyIcons.micRounded, size: 16, color: palette.textTertiary),
+        Expanded(
+          child: Text(
+            words,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: _rowStyle(palette, color: palette.textSecondary),
+          ),
+        ),
+        if (ref.stage == MeetingNoteStage.needsSpeech &&
+            here &&
+            setUp != null &&
+            !readOnly)
+          TextButton(
+            key: const ValueKey('meeting-set-up-speech'),
+            onPressed: setUp,
+            style: _compact,
+            child: const Text('Set up'),
+          ),
+      ],
+    );
+  }
+}
+
+class _Row extends StatelessWidget {
+  const _Row({
+    required this.height,
+    required this.lead,
+    required this.text,
+    this.meta,
+    this.onTap,
+  });
+
+  final double height;
+  final Widget lead;
+  final String text;
+  final String? meta;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final row = SizedBox(
+      height: height,
+      child: Row(
+        spacing: 10,
+        children: [
+          SizedBox(width: 16, child: Center(child: lead)),
+          Expanded(
+            child: Text(
+              text,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: _rowStyle(palette),
+            ),
+          ),
+          if (meta case final meta?)
+            Text(meta, maxLines: 1, style: _metaStyle(palette)),
+        ],
+      ),
+    );
+    if (onTap == null) return row;
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(AppRadii.small),
+      child: row,
+    );
+  }
+}
+
+class _TodoRow extends StatefulWidget {
+  const _TodoRow({
+    required this.todo,
+    required this.height,
+    required this.today,
+    required this.onAdd,
+  });
+
+  final MeetingTodo todo;
+  final double height;
+  final DateTime today;
+  final VoidCallback? onAdd;
+
+  @override
+  State<_TodoRow> createState() => _TodoRowState();
+}
+
+class _TodoRowState extends State<_TodoRow> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final todo = widget.todo;
+    final added = todo.task != null;
+    final onAdd = widget.onAdd;
+    final meta = [
+      ?todo.who,
+      if (todo.due case final due?) meetingDue(due, widget.today),
+    ].join(' · ');
+    final showAdd = _hovered && onAdd != null;
+    return MouseRegion(
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: SizedBox(
+        height: widget.height,
+        child: Row(
+          spacing: 10,
+          children: [
+            SizedBox(
+              width: 16,
+              child: Center(
+                child: added
+                    ? Tooltip(
+                        message: 'In Tasks',
+                        child: KapyIcon(
+                          KapyIcons.checkCircleRounded,
+                          size: 16,
+                          color: palette.textTertiary,
+                        ),
+                      )
+                    : KapyIcon(
+                        KapyIcons.circleOutlined,
+                        size: 16,
+                        color: palette.textTertiary,
+                      ),
+              ),
+            ),
+            Expanded(
+              child: Text(
+                todo.t,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: _rowStyle(palette),
+              ),
+            ),
+            if (showAdd)
+              TextButton(
+                key: ValueKey('meeting-add-todo-${todo.t}'),
+                onPressed: onAdd,
+                style: _compact,
+                child: const Text('Add to Tasks'),
+              )
+            else if (meta.isNotEmpty)
+              Text(meta, maxLines: 1, style: _metaStyle(palette)),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _TimelineRow extends StatelessWidget {
+  const _TimelineRow({
+    required this.row,
+    required this.clock,
+    required this.height,
+    required this.onTap,
+  });
+
+  final MeetingRow row;
+  final String clock;
+  final double height;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final gap = row.notRecorded;
+    final line = SizedBox(
+      height: height,
+      child: Row(
+        children: [
+          SizedBox(
+            width: 72,
+            child: Text(clock, maxLines: 1, style: _metaStyle(palette)),
+          ),
+          Container(
+            width: 6,
+            height: 6,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: gap == null ? palette.textTertiary : null,
+              border: gap == null
+                  ? null
+                  : Border.all(color: palette.textTertiary),
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Text(
+              gap == null ? row.t : '${row.t} · ${meetingSpan(gap)}',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: _rowStyle(
+                palette,
+                color: gap == null ? null : palette.textTertiary,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+    if (onTap == null) return line;
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(AppRadii.small),
+      child: line,
+    );
+  }
+}
+
+final ButtonStyle _compact = TextButton.styleFrom(
+  minimumSize: const Size(0, 24),
+  padding: const EdgeInsets.symmetric(horizontal: 8),
+  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+);
+
+const _weekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+const _months = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
+];
+
+/// A to-do's due day, `YYYY-MM-DD`, as a person reads it beside [today]:
+/// "Today", "Tomorrow", "Mon 11 Jan".
+String meetingDue(String due, DateTime today) {
+  final day = DateTime.tryParse(due);
+  if (day == null) return due;
+  final days = DateTime.utc(
+    day.year,
+    day.month,
+    day.day,
+  ).difference(DateTime.utc(today.year, today.month, today.day)).inDays;
+  if (days == 0) return 'Today';
+  if (days == 1) return 'Tomorrow';
+  final words =
+      '${_weekdays[day.weekday - 1]} ${day.day} ${_months[day.month - 1]}';
+  return day.year == today.year ? words : '$words ${day.year}';
+}
+
+/// "Recording · 42 min" beside a meeting note's meeting line: opens the
+/// words of the meeting, with its sound where this computer has it.
+class MeetingRecordedChip extends StatelessWidget {
+  const MeetingRecordedChip({
+    super.key,
+    required this.ref,
+    required this.noteId,
+    required this.phone,
+  });
+
+  final NoteMeetingRef ref;
+  final String noteId;
+  final bool phone;
+
+  static String words(NoteMeetingRef ref) =>
+      'Recording · ${math.max(1, (ref.durationMs / 60000).round())} min';
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final scope = MeetingNoteScope.maybeOf(context);
+    final label = words(ref);
+    return Semantics(
+      button: true,
+      label: '$label. Show what was said',
+      excludeSemantics: true,
+      child: Material(
+        color: palette.controlBackground,
+        borderRadius: BorderRadius.circular(AppRadii.small),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          key: const ValueKey('note-meeting-recorded'),
+          onTap: scope == null ? null : () => scope.openTranscript(noteId, ref),
+          child: Container(
+            height: phone ? 30 : 24,
+            padding: EdgeInsets.symmetric(horizontal: phone ? 10 : 8),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              spacing: phone ? 7 : 6,
+              children: [
+                KapyIcon(
+                  KapyIcons.micRounded,
+                  size: 13,
+                  color: palette.textSecondary,
+                ),
+                Text(
+                  label,
+                  maxLines: 1,
+                  style: chromeStyle(
+                    size: phone ? 13 : 12,
+                    line: 16,
+                    weight: AppWeight.regular,
+                    color: palette.textSecondary,
+                    tabular: true,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
