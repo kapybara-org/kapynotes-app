@@ -116,6 +116,11 @@ class FilterTagChoice extends CommandChoice {
   final String tagId;
 }
 
+/// Just the note, turned on or off.
+class JustTheNoteChoice extends CommandChoice {
+  const JustTheNoteChoice();
+}
+
 class OpenSettingsChoice extends CommandChoice {
   const OpenSettingsChoice();
 }
@@ -185,6 +190,7 @@ Future<CommandChoice?> showCommandMenu(
   Note? tagNote,
   Note? fileNote,
   ({Note note, String action})? timeNote,
+  bool? justTheNote,
   List<TagMark> Function(String noteId)? marksOf,
   bool phone = false,
   bool drawings = false,
@@ -212,6 +218,7 @@ Future<CommandChoice?> showCommandMenu(
       tagNote: tagNote,
       fileNote: fileNote,
       timeNote: timeNote,
+      justTheNote: justTheNote,
       phone: phone,
       drawings: drawings,
       field: field,
@@ -278,6 +285,7 @@ class CommandMenu extends StatefulWidget {
     this.tagNote,
     this.fileNote,
     this.timeNote,
+    this.justTheNote,
     this.phone = false,
     this.drawings = false,
     this.field,
@@ -292,6 +300,10 @@ class CommandMenu extends StatefulWidget {
   /// without Kapy AI, whose suggestions take their place. The box's return
   /// opens the first row through it while Kapy AI is off.
   final KapyAskMatches? box;
+
+  /// Whether only the note shows, for the action that turns it on or off.
+  /// Null where there is nothing around the note to put away.
+  final bool? justTheNote;
 
   /// A phone's Quick find: full height, with Cancel (or Android's back
   /// arrow), scope pills, and tasks that check off in place.
@@ -431,6 +443,16 @@ class _Line {
     muted: muted,
   );
 }
+
+/// What someone might type for Just the note: its name, and the words for
+/// what it does.
+const _justTheNoteWords = [
+  'just the note',
+  'focus',
+  'hide everything',
+  'distraction free',
+  'show everything',
+];
 
 class _CommandMenuState extends State<CommandMenu> {
   late final TextEditingController _field =
@@ -905,6 +927,15 @@ class _CommandMenuState extends State<CommandMenu> {
           title: 'Move to folder…',
           trailing: fileNote.name,
           choice: MoveToFolderChoice(fileNote),
+        ),
+      if (widget.justTheNote case final on?
+          when named && _justTheNoteWords.any((w) => w.startsWith(lowered)))
+        _Line.row(
+          icon: KapyIcons.fullScreenRounded,
+          title: 'Just the note',
+          trailing: on ? 'On' : null,
+          keycap: _keycap(ShortcutAction.justTheNote),
+          choice: const JustTheNoteChoice(),
         ),
       if (timeNote != null &&
           named &&
