@@ -1,0 +1,213 @@
+package com.kapybara.kapynotes
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.os.Build
+import android.os.Bundle
+import android.os.IBinder
+import android.util.Log
+import androidx.core.app.NotificationCompat
+import androidx.core.app.Person
+import androidx.core.content.ContextCompat
+import androidx.core.graphics.drawable.IconCompat
+
+/**
+ * A talk with Kapy, kept going while the app is out of sight (V5), as a call
+ * is: the microphone stays open with the screen locked or another app in
+ * front only from a foreground service of type microphone, and this one's
+ * ongoing notification says only that Kapy is talking, where the talk is and
+ * for how long, with Mute and a red hang-up named End. Never what was said.
+ *
+ * It plays and hears nothing itself: TalkAudio does that, and this exists
+ * exactly as long as the talk is shown outside the app. Declared with
+ * `stopWithTask`, so swiping the app away ends it with the talk.
+ */
+class TalkService : Service() {
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val action = intent?.action
+        when {
+            action == ACTION_SHOW -> goForeground(startId)
+            action != null && action in PRESSES -> if (!TalkAudio.press(action)) stop(startId)
+            // ACTION_HIDE, and a restart with no intent: there is no talk.
+            else -> stop(startId)
+        }
+        return START_NOT_STICKY
+    }
+
+    override fun onDestroy() {
+        running = false
+        super.onDestroy()
+    }
+
+    private fun goForeground(startId: Int) {
+        try {
+            val notification = notification(this)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
+            } else {
+                startForeground(NOTIFICATION_ID, notification)
+            }
+        } catch (error: RuntimeException) {
+            // Android 14 refuses one started without the microphone in use:
+            // the talk carries on while the app is in front.
+            Log.w(TAG, "Could not keep the talk going in the background", error)
+            stop(startId)
+        }
+    }
+
+    private fun stop(startId: Int) {
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf(startId)
+    }
+
+    companion object {
+        private const val TAG = "KapyNotes"
+
+        private const val ACTION_SHOW = "com.kapybara.kapynotes.talk.SHOW"
+        private const val ACTION_HIDE = "com.kapybara.kapynotes.talk.HIDE"
+        // Named as Dart's TalkPress names them.
+        private const val ACTION_MUTE = "mute"
+        private const val ACTION_UNMUTE = "unmute"
+        private const val ACTION_END = "end"
+        private val PRESSES = setOf(ACTION_MUTE, ACTION_UNMUTE, ACTION_END)
+
+        private const val CHANNEL_ID = "talk"
+        private const val NOTIFICATION_ID = 0x54414C
+        private const val EXTRA_REQUEST_PROMOTED_ONGOING = "android.requestPromotedOngoing"
+
+        /** Asked to start, and not since stopped. Main thread only. */
+        private var running = false
+        private var state = "listening"
+        private var began = 0L
+
+        /**
+         * Shows the talk in [state] (Dart's TalkOutside), counting up from
+         * [began], or brings what is shown up to date.
+         */
+        fun show(context: Context, state: String, began: Long) {
+            this.state = state
+            this.began = began
+            if (running) {
+                try {
+                    context.getSystemService(NotificationManager::class.java)
+                        ?.notify(NOTIFICATION_ID, notification(context))
+                } catch (error: SecurityException) {
+                    Log.w(TAG, "Could not update the talk's notification", error)
+                }
+                return
+            }
+            try {
+                ContextCompat.startForegroundService(
+                    context,
+                    Intent(context, TalkService::class.java).setAction(ACTION_SHOW),
+                )
+                running = true
+            } catch (error: RuntimeException) {
+                Log.w(TAG, "Could not show the talk outside the app", error)
+            }
+        }
+
+        fun hide(context: Context) {
+            if (!running) return
+            running = false
+            try {
+                context.startService(Intent(context, TalkService::class.java).setAction(ACTION_HIDE))
+            } catch (error: RuntimeException) {
+                context.stopService(Intent(context, TalkService::class.java))
+            }
+        }
+
+        private fun notification(context: Context): Notification {
+            ensureChannel(context)
+            val muted = state == "muted"
+            val words = when (state) {
+                "thinking" -> R.string.talk_thinking
+                "speaking" -> R.string.talk_speaking
+                "paused" -> R.string.talk_paused
+                "muted" -> R.string.talk_muted
+                else -> R.string.talk_listening
+            }
+            val end = pressIntent(context, ACTION_END)
+            val builder = NotificationCompat.Builder(context, CHANNEL_ID)
+                .setSmallIcon(R.drawable.ic_call)
+                .setColor(ContextCompat.getColor(context, R.color.recording_orange))
+                .setContentTitle(context.getString(R.string.talk_title))
+                .setContentText(context.getString(words))
+                .setContentIntent(openIntent(context))
+                .setShowWhen(true)
+                .setUsesChronometer(true)
+                .setWhen(began)
+                .setOngoing(true)
+                .setOnlyAlertOnce(true)
+                .setSilent(true)
+                .setCategory(NotificationCompat.CATEGORY_CALL)
+                .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+                .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
+                .addAction(
+                    if (muted) R.drawable.ic_mic_off else R.drawable.ic_dictate,
+                    context.getString(if (muted) R.string.talk_unmute else R.string.talk_mute),
+                    pressIntent(context, if (muted) ACTION_UNMUTE else ACTION_MUTE),
+                )
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                // A call's own look: the hang-up red, after Mute.
+                val kapy = Person.Builder()
+                    .setName(context.getString(R.string.talk_title))
+                    .setIcon(IconCompat.createWithResource(context, R.drawable.ic_call))
+                    .setImportant(true)
+                    .build()
+                builder.setStyle(
+                    NotificationCompat.CallStyle.forOngoingCall(kapy, end)
+                        .setDeclineButtonColorHint(ContextCompat.getColor(context, R.color.talk_end_red)),
+                )
+            } else {
+                builder.addAction(R.drawable.ic_call_end, context.getString(R.string.talk_end), end)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
+                builder.addExtras(Bundle().apply { putBoolean(EXTRA_REQUEST_PROMOTED_ONGOING, true) })
+            }
+            return builder.build()
+        }
+
+        private fun ensureChannel(context: Context) {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+            val manager = context.getSystemService(NotificationManager::class.java) ?: return
+            if (manager.getNotificationChannel(CHANNEL_ID) != null) return
+            val channel = NotificationChannel(
+                CHANNEL_ID,
+                context.getString(R.string.talk_channel),
+                NotificationManager.IMPORTANCE_DEFAULT,
+            ).apply {
+                description = context.getString(R.string.talk_channel_description)
+                setSound(null, null)
+                enableVibration(false)
+                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+            }
+            manager.createNotificationChannel(channel)
+        }
+
+        private fun openIntent(context: Context): PendingIntent =
+            PendingIntent.getActivity(
+                context,
+                NOTIFICATION_ID,
+                Intent(context, MainActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+
+        private fun pressIntent(context: Context, action: String): PendingIntent =
+            PendingIntent.getService(
+                context,
+                action.hashCode(),
+                Intent(context, TalkService::class.java).setAction(action),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+    }
+}

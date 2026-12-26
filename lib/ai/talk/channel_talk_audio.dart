@@ -84,8 +84,9 @@ class ChannelTalkAudio implements TalkAudio {
     return _since.elapsed < (_queued[turn] ?? Duration.zero);
   }
 
-  /// Shown as an ongoing notification on Android (TalkService.kt). iOS's
-  /// Live Activity and the Mac have nothing yet, so they ignore it.
+  /// Shown as an ongoing notification on Android (TalkService.kt) and a Live
+  /// Activity on the iPhone (TalkActivity.swift). The Mac has no place for
+  /// it, so it ignores it.
   @override
   void showOutside(TalkOutside state, {required DateTime began}) {
     if (!_outside) return;
@@ -106,7 +107,8 @@ class ChannelTalkAudio implements TalkAudio {
   @override
   Stream<TalkPress> get presses => _presses.stream;
 
-  bool get _outside => _showsOutside ?? AppPlatform.isAndroid;
+  bool get _outside =>
+      _showsOutside ?? (AppPlatform.isAndroid || AppPlatform.isIOS);
 
   final StreamController<TalkPress> _presses =
       StreamController<TalkPress>.broadcast();

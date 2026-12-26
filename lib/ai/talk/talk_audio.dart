@@ -44,5 +44,6 @@ abstract class TalkAudio {
 /// A talk's state as it is shown outside the app.
 enum TalkOutside { listening, thinking, speaking, paused, muted }
 
-/// A press on the talk shown outside the app.
-enum TalkPress { mute, unmute, end }
+/// A press on the talk shown outside the app, or [call]: the phone took the
+/// sound for a call.
+enum TalkPress { mute, unmute, end, call }

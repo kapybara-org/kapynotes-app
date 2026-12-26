@@ -49,7 +49,19 @@ class TalkVoice {
 
   /// The person may be speaking over Kapy: turns the voice down at once, so
   /// they can be heard, or back up when it was nothing.
-  void duck(bool down) => _gainTo = down ? ducked : 1;
+  void duck(bool down) {
+    _ducked = down;
+    _gainTo = _hushed ? 0 : (down ? ducked : 1);
+  }
+
+  bool _ducked = false;
+  bool _hushed = false;
+
+  /// Silent from the next moment on, as for a phone call, or heard again.
+  set hushed(bool value) {
+    _hushed = value;
+    duck(_ducked);
+  }
 
   /// How loud the voice is while turned down.
   static const double ducked = 0.25;

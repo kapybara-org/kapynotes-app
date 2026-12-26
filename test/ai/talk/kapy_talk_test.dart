@@ -171,6 +171,40 @@ void main() {
     },
   );
 
+  test(
+    'a phone call pauses the talk at once: Kapy is silent, nothing is heard, '
+    'and one tap carries on',
+    () async {
+      final it = talk();
+      await it.start();
+      connection.say({'t': 'ready', 'usage': usage});
+      connection.say({'t': 'state', 'state': 'speaking'});
+      audio.pressed.add(TalkPress.call);
+      expect(connection.sent.last, {'t': 'pause'});
+      expect(it.phase, TalkPhase.paused);
+      expect(it.pausedForCall, isTrue);
+      expect(audio.outside.last, TalkOutside.paused);
+      // The server stops the answer, says listening, then paused: the talk
+      // stays paused for the call.
+      connection.say({'t': 'state', 'state': 'listening'});
+      expect(it.phase, TalkPhase.paused);
+      final sent = connection.sound.length;
+      audio.mic.add(Uint8List(640));
+      expect(connection.sound, hasLength(sent));
+      // A second ring changes nothing.
+      audio.pressed.add(TalkPress.call);
+      expect(connection.kinds.where((kind) => kind == 'pause'), hasLength(1));
+      it.resume();
+      expect(connection.sent.last, {'t': 'resume'});
+      expect(it.pausedForCall, isFalse);
+      connection.say({'t': 'state', 'state': 'listening'});
+      expect(it.phase, TalkPhase.listening);
+      audio.mic.add(Uint8List(640));
+      expect(connection.sound, hasLength(sent + 1));
+      await it.end();
+    },
+  );
+
   group('a voice over Kapy', () {
     Uint8List mic(int ms, {bool voice = false}) {
       final samples = Int16List(ms * 16);

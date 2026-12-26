@@ -23,6 +23,8 @@ final class TalkAudio: NSObject, FlutterStreamHandler {
   private static let frameBytes = Int(inRate) * 2 / 50
 
   private var sink: FlutterEventSink?
+  private var channel: FlutterMethodChannel?
+  private var interruptions: NSObjectProtocol?
   private var engine: AVAudioEngine?
   private var player: AVAudioPlayerNode?
   private var converter: AVAudioConverter?
@@ -42,6 +44,10 @@ final class TalkAudio: NSObject, FlutterStreamHandler {
     let talk = TalkAudio()
     let channel = FlutterMethodChannel(name: channelName, binaryMessenger: messenger)
     channel.setMethodCallHandler { call, result in talk.handle(call, result) }
+    talk.channel = channel
+    #if os(iOS)
+      TalkActivity.shared.channel = channel
+    #endif
     FlutterEventChannel(name: eventsName, binaryMessenger: messenger).setStreamHandler(talk)
     return talk
   }
@@ -74,6 +80,17 @@ final class TalkAudio: NSObject, FlutterStreamHandler {
     case "close":
       close()
       result(nil)
+    #if os(iOS)
+      case "showOutside":
+        let began = (arguments?["began"] as? NSNumber)?.doubleValue ?? Date().timeIntervalSince1970 * 1000
+        TalkActivity.shared.show(
+          state: arguments?["state"] as? String ?? "listening",
+          began: Date(timeIntervalSince1970: began / 1000))
+        result(nil)
+      case "hideOutside":
+        TalkActivity.shared.hide()
+        result(nil)
+    #endif
     default:
       result(FlutterMethodNotImplemented)
     }
@@ -93,6 +110,16 @@ final class TalkAudio: NSObject, FlutterStreamHandler {
         try session.setActive(true)
       } catch {
         return false
+      }
+      // A phone call takes the sound: the talk pauses for it, and one tap
+      // carries on after (V5).
+      interruptions = NotificationCenter.default.addObserver(
+        forName: AVAudioSession.interruptionNotification, object: session, queue: .main
+      ) { [weak self] note in
+        guard let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
+          AVAudioSession.InterruptionType(rawValue: raw) == .began
+        else { return }
+        self?.channel?.invokeMethod("pressed", arguments: "call")
       }
     #endif
     let engine = AVAudioEngine()
@@ -205,6 +232,9 @@ final class TalkAudio: NSObject, FlutterStreamHandler {
     turnStarts = [:]
     stoppedTurn = -1
     #if os(iOS)
+      TalkActivity.shared.hide()
+      if let interruptions = interruptions { NotificationCenter.default.removeObserver(interruptions) }
+      interruptions = nil
       try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     #endif
   }

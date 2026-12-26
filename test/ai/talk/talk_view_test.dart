@@ -379,6 +379,23 @@ void main() {
     await talk.end();
   });
 
+  testWidgets('paused for a call, it says so, and a tap carries on', (
+    tester,
+  ) async {
+    asDesktop();
+    final talk = await started();
+    final ai = FakeKapyAi(pro: true)..talkShown = talk;
+    await pump(tester, ai, panel());
+    talk.pauseForCall();
+    await tester.pump();
+    expect(find.text('Paused for your call'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('kapy-talk-resume')));
+    await tester.pump();
+    expect(connection.sent.last, {'t': 'resume'});
+    expect(find.text('Paused for your call'), findsNothing);
+    await talk.end();
+  });
+
   testWidgets('Type puts the talk away for the chat; End says whether its '
       'words were kept', (tester) async {
     asDesktop();

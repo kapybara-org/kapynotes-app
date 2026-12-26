@@ -587,7 +587,7 @@ class _Where extends StatelessWidget {
       ),
       TalkPhase.paused => (
         KapyIcon(KapyIcons.pauseRounded, size: 28, color: palette.textPrimary),
-        'Paused. Tap to carry on',
+        talk.pausedForCall ? 'Paused for your call' : 'Paused. Tap to carry on',
       ),
       TalkPhase.ended => (const SizedBox.shrink(), ''),
     };

@@ -109,6 +109,7 @@ import UserNotifications
   override func applicationWillTerminate(_ application: UIApplication) {
     super.applicationWillTerminate(application)
     RecordingActivity.shared.endBeforeExit()
+    TalkActivity.shared.endBeforeExit()
   }
 }
 

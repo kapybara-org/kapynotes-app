@@ -208,6 +208,7 @@ class KapyTalk extends ChangeNotifier {
             TalkPress.mute => mute(true),
             TalkPress.unmute => mute(false),
             TalkPress.end => unawaited(end()),
+            TalkPress.call => pauseForCall(),
           },
         ),
       );
@@ -218,7 +219,7 @@ class KapyTalk extends ChangeNotifier {
   }
 
   void _onSound(Uint8List pcm) {
-    if (_muted || _stopped != null) return;
+    if (_muted || _pausedForCall || _stopped != null) return;
     _connection?.sendSound(pcm);
     _lastSent = _now();
     _listen.hear(pcm);
@@ -300,9 +301,31 @@ class KapyTalk extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Carries on a talk that paused after a quiet spell.
+  /// Whether the talk paused for a phone call, until the person carries on.
+  bool get pausedForCall => _pausedForCall;
+  bool _pausedForCall = false;
+
+  /// The phone took the sound for a call: Kapy stops at once, and the talk
+  /// pauses, not hearing or counting, until the person carries on (V5).
+  void pauseForCall() {
+    if (_stopped != null || _pausedForCall) return;
+    _pausedForCall = true;
+    _voice.hushed = true;
+    _unduck();
+    _phase = TalkPhase.paused;
+    _send({'t': 'pause'});
+    _showOutside();
+    notifyListeners();
+  }
+
+  /// Carries on a talk that paused after a quiet spell or for a call.
   void resume() {
     if (_phase != TalkPhase.paused) return;
+    if (_pausedForCall) {
+      _pausedForCall = false;
+      _voice.hushed = false;
+      notifyListeners();
+    }
     _send({'t': 'resume'});
   }
 
@@ -332,6 +355,9 @@ class KapyTalk extends ChangeNotifier {
         _began ??= _now();
         _phase = TalkPhase.listening;
       case TalkStateChanged(:final state):
+        // Paused for a call until the person carries on, whatever the
+        // server says in between.
+        if (_pausedForCall) break;
         _phase = switch (state) {
           TalkState.listening => TalkPhase.listening,
           TalkState.thinking => TalkPhase.thinking,

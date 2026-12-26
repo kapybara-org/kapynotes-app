@@ -160,6 +160,13 @@
             android:exported="false"
             android:foregroundServiceType="microphone"
             android:stopWithTask="true" />
+        <!-- A talk with Kapy while the app is out of sight. Stops with the
+             task, which ends the talk. -->
+        <service
+            android:name=".TalkService"
+            android:exported="false"
+            android:foregroundServiceType="microphone"
+            android:stopWithTask="true" />
         <!-- Noise being removed from a recording while the app is out of
              sight. Stops with the task, like the recording; the next launch
              carries the run on from the pieces it finished. -->

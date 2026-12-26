@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioDeviceInfo
+import android.media.AudioFocusRequest
 import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioRecord
@@ -31,7 +32,8 @@ import java.util.concurrent.LinkedBlockingQueue
  * one streaming [AudioTrack] on a thread of its own, and a cut-in flushes it.
  */
 class TalkAudio private constructor(
-    context: Context,
+    private val context: Context,
+    private val channel: MethodChannel,
 ) : EventChannel.StreamHandler {
     private val audio = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     private val main = Handler(Looper.getMainLooper())
@@ -51,6 +53,19 @@ class TalkAudio private constructor(
     private val turnStarts = HashMap<Int, Long>()
     @Volatile private var stoppedTurn = -1
     private var modeBefore = AudioManager.MODE_NORMAL
+
+    /**
+     * The sound, held as a call holds it. Lost to a phone call (or anything
+     * else that takes it for a while), the talk pauses for it, and one tap
+     * carries on after (V5); a moment's prompt that only lowers others'
+     * sound is let be.
+     */
+    private var focus: AudioFocusRequest? = null
+    private val focusChanged = AudioManager.OnAudioFocusChangeListener { change ->
+        if (change == AudioManager.AUDIOFOCUS_LOSS || change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) {
+            main.post { channel.invokeMethod("pressed", "call") }
+        }
+    }
 
     override fun onListen(arguments: Any?, events: EventChannel.EventSink?) {
         sink = events
@@ -73,6 +88,18 @@ class TalkAudio private constructor(
             "playing" -> result.success(playing())
             "close" -> {
                 close()
+                result.success(null)
+            }
+            "showOutside" -> {
+                TalkService.show(
+                    context,
+                    state = call.argument<String>("state") ?: "listening",
+                    began = call.argument<Number>("began")?.toLong() ?: System.currentTimeMillis(),
+                )
+                result.success(null)
+            }
+            "hideOutside" -> {
+                TalkService.hide(context)
                 result.success(null)
             }
             else -> result.notImplemented()
@@ -210,6 +237,19 @@ class TalkAudio private constructor(
     private fun enterCall() {
         modeBefore = audio.mode
         audio.mode = AudioManager.MODE_IN_COMMUNICATION
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val request = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+                .setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                        .build(),
+                )
+                .setOnAudioFocusChangeListener(focusChanged, main)
+                .build()
+            focus = request
+            audio.requestAudioFocus(request)
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             val devices = audio.availableCommunicationDevices
             val headphones = devices.firstOrNull { it.type in HEADPHONES }
@@ -222,6 +262,10 @@ class TalkAudio private constructor(
     }
 
     private fun leaveCall() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            focus?.let { audio.abandonAudioFocusRequest(it) }
+        }
+        focus = null
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             audio.clearCommunicationDevice()
         } else {
@@ -232,6 +276,7 @@ class TalkAudio private constructor(
     }
 
     fun close() {
+        TalkService.hide(context)
         val wasHearing = record
         record = null
         hearing = null
@@ -266,11 +311,26 @@ class TalkAudio private constructor(
             AudioDeviceInfo.TYPE_BLE_HEADSET,
         )
 
+        /** The talk's sound the app last opened: the one presses go to. */
+        private var current: TalkAudio? = null
+
         fun register(context: Context, messenger: BinaryMessenger): TalkAudio {
-            val talk = TalkAudio(context.applicationContext)
-            MethodChannel(messenger, CHANNEL).setMethodCallHandler(talk::handle)
+            val channel = MethodChannel(messenger, CHANNEL)
+            val talk = TalkAudio(context.applicationContext, channel)
+            channel.setMethodCallHandler(talk::handle)
             EventChannel(messenger, EVENTS).setStreamHandler(talk)
+            current = talk
             return talk
+        }
+
+        /**
+         * Mute, Unmute or End pressed on the talk's notification, for Dart's
+         * presses. False when there is no app to take it.
+         */
+        fun press(command: String): Boolean {
+            val talk = current ?: return false
+            talk.main.post { talk.channel.invokeMethod("pressed", command) }
+            return true
         }
     }
 }
