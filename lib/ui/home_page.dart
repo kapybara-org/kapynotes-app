@@ -5814,9 +5814,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     );
     final event = askedMeeting(question, events, now: now);
     if (event == null) {
-      // "What's on this afternoon?": the whole part of the day it names.
+      // "What's on this afternoon?": the whole part of the day it names,
+      // once the calendar has been read, so an unread one is never told as
+      // an empty afternoon.
       final part = askedDayPart(question, now: now);
-      if (part == null) return null;
+      if (part == null || !source.eventsRead) return null;
       return KapyMeetingBrief(
         text: dayBriefText(
           events,
