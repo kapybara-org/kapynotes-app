@@ -22,6 +22,7 @@ Directory _share(
   int unread = 0,
   List<String> tooBig = const [],
   String? words,
+  String? into,
   bool complete = true,
 }) {
   final dir = Directory('${root.path}/$id')..createSync(recursive: true);
@@ -41,6 +42,7 @@ Directory _share(
         'unread': unread,
         'tooBig': tooBig,
         'words': ?words,
+        'into': ?into,
       }),
     );
   }
@@ -134,6 +136,28 @@ void main() {
     expect(items.unread, 1);
     expect(items.tooBig, ['Long film.mov']);
     expect(items.words, 'Make a note of this\nand remind me Friday');
+  });
+
+  test('a share for a note and one for Kapy AI are taken one after the '
+      'other, each as it goes', () async {
+    _share('a', files: {'IMG_1.jpg': 'image/jpeg'}, into: 'note');
+    _share('b', files: {'IMG_2.jpg': 'image/jpeg'}, into: 'kapyAi');
+    _share('c', files: {'IMG_3.jpg': 'image/jpeg'}, into: 'note');
+    _share('d', files: {'IMG_4.jpg': 'image/jpeg'});
+    final inbox = _inbox();
+    final first = (await inbox.take())!;
+    expect(first.items.toNote, isTrue);
+    expect(first.items.files.map((file) => file.name), [
+      'IMG_1.jpg',
+      'IMG_3.jpg',
+    ]);
+    final next = (await inbox.take())!;
+    expect(next.items.toNote, isFalse);
+    expect(next.items.files.map((file) => file.name), [
+      'IMG_2.jpg',
+      'IMG_4.jpg',
+    ]);
+    expect(await inbox.take(), isNull);
   });
 
   test(

@@ -773,6 +773,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     if (_kapyAi != null) unawaited(_shares.tellKapyAi(on: _kapyAiOn));
     _kapyPanel.addListener(_onKapyPanel);
     _shares.arrivals.addListener(_onShareArrived);
+    _shares.openings.addListener(_onShareOpening);
     _calendarMemory.addListener(_onCalendarPanel);
     _kapyAi?.periods = _readPeriod;
     _kapyAi?.meetings = _meetingBrief;
@@ -913,8 +914,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     if (_kapyAi?.host == _kapyHost) _kapyAi?.host = null;
     _kapyPanel.removeListener(_onKapyPanel);
     _shares.arrivals.removeListener(_onShareArrived);
+    _shares.openings.removeListener(_onShareOpening);
     _shareWait?.cancel();
     _shareCopying?.cancel();
+    _shareCoverEntry?.remove();
     _calendarMemory.removeListener(_onCalendarPanel);
     _kapyPanel.dispose();
     _calendarMemory.dispose();
@@ -1382,6 +1385,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// platform's word that one arrived take each share once between them.
   bool _takingShares = false;
 
+  /// Whether a share arrived, or the app came back, while shares were being
+  /// looked for: the look under way may have listed the inbox before that
+  /// share was whole in it, so it looks once more before it ends.
+  bool _lookForSharesAgain = false;
+
   /// Whether a share that started the app still hides the page on a phone,
   /// under Kapy AI's colour, until Kapy AI comes up over it at once: the
   /// person goes from the app they shared from to Kapy AI, with no note or
@@ -1396,6 +1404,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// Takes the cover away, as Kapy AI comes up or once nothing will.
   void _uncoverShare() {
     _shareCopying?.cancel();
+    _shareCoverEntry?.remove();
+    _shareCoverEntry = null;
     if (!_shareCover) return;
     _shareCover = false;
     if (mounted) setState(() {});
@@ -1404,6 +1414,36 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// Looks again for a page to put a share on, while something the person
   /// must finish first is over it.
   Timer? _shareWait;
+
+  /// The Share extension's Ask Kapy or Add to Notes bringing the app back to
+  /// the front: the page is covered, as for a share that started the app,
+  /// until Kapy AI or the note picker comes up over it, so no note and no
+  /// keyboard show before them. Should nothing come, the page shows after
+  /// as long as a share that started the app is waited for.
+  ///
+  /// The page isn't in the Stack a share that started the app builds it in,
+  /// so the cover goes over it in the navigator's overlay instead, which
+  /// keeps it on top of every route: Kapy AI and the picker take it away
+  /// in the same frame they come up.
+  void _onShareOpening() {
+    if (!mounted || _shareCover || _windowLayout != WindowLayout.phone) return;
+    final overlay = Navigator.of(context).overlay;
+    if (overlay == null) return;
+    _shareCover = true;
+    final entry = OverlayEntry(
+      builder: (context) => ColoredBox(
+        key: const ValueKey('share-cover'),
+        color: context.palette.sidebarBackground,
+      ),
+    );
+    _shareCoverEntry = entry;
+    overlay.insert(entry);
+    _shareCopying?.cancel();
+    _shareCopying = Timer(_shareCopyWait, _uncoverShare);
+  }
+
+  /// The cover [_onShareOpening] put over the page, while it is there.
+  OverlayEntry? _shareCoverEntry;
 
   /// A share that came in while the app is in front. One that comes in
   /// while Kapy Notes runs behind another app, as Android passes a share on
@@ -1422,28 +1462,35 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// over the page. Until then they wait, and are looked for each second.
   /// [sweep], on a launch, clears away shares kept too long.
   Future<void> _takeShares({bool sweep = false}) async {
-    if (_takingShares || !mounted) return;
+    if (!mounted) return;
+    if (_takingShares) {
+      _lookForSharesAgain = true;
+      return;
+    }
     _takingShares = true;
     var settled = false;
     try {
       if (sweep) await _shares.sweep();
-      while (mounted && await _shares.hasWaiting) {
-        if (!mounted) return;
-        if (!await _readyForShare()) {
+      do {
+        _lookForSharesAgain = false;
+        while (mounted && await _shares.hasWaiting) {
+          if (!mounted) return;
+          if (!await _readyForShare()) {
+            settled = true;
+            _waitToTakeShares();
+            return;
+          }
+          final batch = await _shares.take();
+          if (batch == null) return;
+          if (!mounted) return;
           settled = true;
-          _waitToTakeShares();
-          return;
+          try {
+            await _receiveShared(batch.items);
+          } finally {
+            await batch.done();
+          }
         }
-        final batch = await _shares.take();
-        if (batch == null) return;
-        if (!mounted) return;
-        settled = true;
-        try {
-          await _receiveShared(batch.items);
-        } finally {
-          await batch.done();
-        }
-      }
+      } while (_lookForSharesAgain && mounted);
     } finally {
       _takingShares = false;
       // Nothing yet from a share that started the app: Android may still be
@@ -1472,15 +1519,19 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     return _uncoverPage();
   }
 
-  /// What other apps shared, on a new question in Kapy AI, or with Kapy AI
-  /// switched off, into the note the person picks, with any words written
-  /// for Kapy AI above the files. Builds made without Kapy AI take nothing.
+  /// What other apps shared, on a new question in Kapy AI, or, chosen with
+  /// Add to Notes or with Kapy AI switched off, into the note the person
+  /// picks, with any words written for Kapy AI above the files. Builds made
+  /// without Kapy AI take nothing.
   Future<void> _receiveShared(SharedItems items) async {
     final ai = _kapyAi;
     if (ai == null) return;
     final words = items.words;
-    if (!ai.enabled || (items.files.isEmpty && words == null)) {
-      _uncoverShare();
+    final toNote = !ai.enabled || items.toNote;
+    if (toNote || (items.files.isEmpty && words == null)) {
+      // A share that started the app stays covered until the picker is up
+      // over the page.
+      if (items.files.isEmpty) _uncoverShare();
       // Words with nothing to go with them aren't lost either: they are
       // copied, for the person to paste.
       final copied = items.files.isEmpty && words != null;
@@ -1490,7 +1541,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         ai,
         items,
         over: items.over,
-        question: ai.enabled,
+        question: !toNote,
         copied: copied,
       );
       if (items.files.isNotEmpty) {
@@ -1549,6 +1600,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         source: _kapyNoteSource,
         put: (files, {into}) => _putKapyFiles(files, into: into, words: words),
         onOpen: _openKapySource,
+        onPicking: _uncoverShare,
       );
 
   static String _clipShared(String name) =>

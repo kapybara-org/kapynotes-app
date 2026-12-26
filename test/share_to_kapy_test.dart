@@ -58,6 +58,7 @@ void _share(
   int unread = 0,
   List<String> tooBig = const [],
   String? words,
+  String? into,
 }) {
   final dir = Directory('${root.path}/$id')..createSync(recursive: true);
   for (final (name, _) in files) {
@@ -73,6 +74,7 @@ void _share(
       'unread': unread,
       'tooBig': tooBig,
       'words': ?words,
+      'into': ?into,
     }),
   );
 }
@@ -122,6 +124,30 @@ Future<void> _pump(
   if (settle) await tester.pumpAndSettle();
 }
 
+/// The inbox, holding the answer of the next look for a share until
+/// [gate] completes: the look has listed the folder, and anything that
+/// lands in it meanwhile isn't in its answer.
+class _GatedInbox extends ShareInbox {
+  _GatedInbox() : super(root: () async => root);
+
+  Completer<void>? gate;
+
+  /// How many times the inbox has been looked in.
+  int looks = 0;
+
+  @override
+  Future<bool> get hasWaiting async {
+    looks++;
+    final waiting = await super.hasWaiting;
+    final held = gate;
+    if (held != null) {
+      gate = null;
+      await held.future;
+    }
+    return waiting;
+  }
+}
+
 Iterable<String> get _attached =>
     ai.calls.where((call) => call.startsWith('attachFiles:'));
 
@@ -144,11 +170,15 @@ Finder get _panel => find.byKey(const ValueKey('kapy-ai-panel'));
 class _SlowAi extends FakeKapyAi {
   final done = Completer<void>();
 
+  /// Whether files are being attached, held until [done].
+  bool attaching = false;
+
   @override
   Future<KapyAttachBatch> attachFiles(
     List<XFile> files, {
     int room = KapyAttachment.perQuestion,
   }) async {
+    attaching = true;
     await done.future;
     return super.attachFiles(files, room: room);
   }
@@ -346,6 +376,37 @@ void main() {
       expect(find.text('New note').hitTestable(), findsOneWidget);
     });
 
+    testWidgets('chosen with Add to Notes, keeps the page covered while the '
+        'files are read, until the note picker is up over it', (tester) async {
+      ai.dispose();
+      final slow = ai = _SlowAi();
+      slow.attachBatches.add(_photo);
+      notes.create(body: 'Groceries');
+      _share('a', [('IMG_1.jpg', 'image/jpeg')], into: 'note');
+      QuickCapture.startedWith(['share']);
+      await _pump(tester, settle: false);
+      for (var i = 0; i < 100 && !slow.attaching; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 5)),
+        );
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(list, findsNothing, reason: 'frame $i');
+      }
+      expect(slow.attaching, isTrue);
+      // The files being read, with the page still under the cover.
+      for (var i = 0; i < 5; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(list, findsNothing, reason: 'reading, frame $i');
+      }
+      expect(cover, findsOneWidget);
+      slow.done.complete();
+      await _settle(tester);
+      expect(cover, findsNothing);
+      expect(_panel, findsNothing);
+      expect(ai.calls, isNot(contains('newChat')));
+      expect(find.text('New note').hitTestable(), findsOneWidget);
+    });
+
     testWidgets('during the first run, the steps show', (tester) async {
       _share('a', [('IMG_1.jpg', 'image/jpeg')]);
       QuickCapture.startedWith(['share']);
@@ -459,6 +520,111 @@ void main() {
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     await _settle(tester);
     expect(_attached, ['attachFiles:Memo.m4a:8']);
+  });
+
+  testWidgets('the Share extension bringing the app back covers the page '
+      'until Kapy AI is up over it, with no slide', (tester) async {
+    final cover = find.byKey(const ValueKey('share-cover'));
+    notes.create(body: 'Groceries');
+    await _pump(tester);
+    await _settle(tester);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    _share('a', [('IMG_1.jpg', 'image/jpeg')]);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    inbox.debugOpening();
+    await tester.pump();
+    expect(cover, findsOneWidget);
+    expect(_panel, findsNothing);
+
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await _settle(tester);
+    expect(_attached, ['attachFiles:IMG_1.jpg:8']);
+    expect(_panel, findsOneWidget);
+    expect(cover, findsNothing);
+  });
+
+  testWidgets('the cover goes after a while when the Share extension brought '
+      'the app back and nothing came', (tester) async {
+    final cover = find.byKey(const ValueKey('share-cover'));
+    notes.create(body: 'Groceries');
+    await _pump(tester);
+    await _settle(tester);
+    inbox.debugOpening();
+    await tester.pump();
+    expect(cover, findsOneWidget);
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pump();
+    expect(cover, findsNothing);
+    expect(find.text('Groceries').hitTestable(), findsWidgets);
+  });
+
+  group('a share that lands, and says so, while the app looks for one', () {
+    final cover = find.byKey(const ValueKey('share-cover'));
+
+    testWidgets('is taken, with the app open', (tester) async {
+      final gated = _GatedInbox();
+      ShareInbox.debugInstance = gated;
+      notes.create(body: 'Groceries');
+      await _pump(tester);
+      await _settle(tester);
+
+      final gate = Completer<void>();
+      gated.gate = gate;
+      gated.debugArrived();
+      await _settle(tester);
+      // The look has found the inbox empty; the share lands, and its word
+      // comes, before that look ends.
+      _share('a', [('IMG_1.jpg', 'image/jpeg')]);
+      gated.debugArrived();
+      await _settle(tester);
+      expect(_attached, isEmpty);
+
+      gate.complete();
+      await _settle(tester);
+      expect(_attached, ['attachFiles:IMG_1.jpg:8']);
+      expect(_panel, findsOneWidget);
+
+      // The look that went round again has ended, and the next share's word
+      // starts one of its own.
+      final looks = gated.looks;
+      await _settle(tester);
+      expect(gated.looks, looks);
+      _share('b', [('IMG_2.jpg', 'image/jpeg')]);
+      gated.debugArrived();
+      await _settle(tester);
+      expect(_attached, ['attachFiles:IMG_1.jpg:8', 'attachFiles:IMG_2.jpg:8']);
+      expect(gated.looks, greaterThan(looks));
+    });
+
+    testWidgets('is taken on a launch by share, with the page covered until '
+        'Kapy AI is up', (tester) async {
+      final gate = Completer<void>();
+      final gated = _GatedInbox()..gate = gate;
+      ShareInbox.debugInstance = gated;
+      notes.create(body: 'Groceries');
+      QuickCapture.startedWith(['share']);
+      await _pump(tester, settle: false);
+      // Collected, as a resume would, so no later test starts as a launch
+      // by share.
+      addTearDown(QuickCapture.launchIntent);
+      await _settle(tester);
+      expect(cover, findsOneWidget);
+
+      _share('a', [('IMG_1.jpg', 'image/jpeg')]);
+      gated.debugArrived();
+      await _settle(tester);
+      expect(_attached, isEmpty);
+      expect(cover, findsOneWidget);
+
+      gate.complete();
+      await _settle(tester);
+      expect(_attached, ['attachFiles:IMG_1.jpg:8']);
+      expect(_panel, findsOneWidget);
+      expect(cover, findsNothing);
+    });
   });
 
   testWidgets('two shares waiting go on one question', (tester) async {
@@ -730,6 +896,27 @@ void main() {
     expect(ai.calls, isNot(contains('newChat')));
     expect(_attached, ['attachFiles:IMG_1.jpg:1']);
     expect(_panel, findsNothing);
+    expect(find.text('New note'), findsOneWidget);
+
+    final before = notes.notes.length;
+    await tester.tap(find.text('New note'));
+    await _settle(tester);
+    expect(notes.notes.length, before + 1);
+    expect(root.listSync(), isEmpty);
+  });
+
+  testWidgets('Add to Notes in the Share extension puts a share into the '
+      'note picked, with Kapy AI on and closed', (tester) async {
+    ai.calls.clear();
+    ai.attachBatches.add(_photo);
+    notes.create(body: 'Groceries');
+    _share('a', [('IMG_1.jpg', 'image/jpeg')], over: 2, into: 'note');
+    await _pump(tester);
+    await _settle(tester);
+    expect(ai.calls, isNot(contains('newChat')));
+    expect(_attached, ['attachFiles:IMG_1.jpg:1']);
+    expect(_panel, findsNothing);
+    expect(find.textContaining('can be shared at once'), findsOneWidget);
     expect(find.text('New note'), findsOneWidget);
 
     final before = notes.notes.length;
