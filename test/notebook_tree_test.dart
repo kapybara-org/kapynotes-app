@@ -1,6 +1,7 @@
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/data/folders.dart';
 import 'package:kapy_notes/data/notes_store.dart';
 import 'package:kapy_notes/data/shortcut_prefs.dart';
@@ -229,9 +230,49 @@ void main() {
       await tester.pumpAndSettle();
       expect(goldenFolders.tree.byId(work.id)!.name, 'Office');
       expect(find.text('Renamed to “Office”'), findsOneWidget);
+      // The row named keeps the keys: ↵ opens it.
+      await key(tester, LogicalKeyboardKey.enter);
+      expect(pageTitle(tester), 'Office');
       await tester.tap(find.text('Undo'));
       await tester.pumpAndSettle();
       expect(goldenFolders.tree.byId(work.id)!.name, 'Work');
+
+      // ⌘↵ (Ctrl+↵ elsewhere) opens a notebook in a tab behind, leaving
+      // the page in front where it is.
+      await tester.tap(row(personal));
+      await tester.pumpAndSettle();
+      expect(pageTitle(tester), 'Personal');
+      // Onto Work.
+      await key(
+        tester,
+        top.first.id == personal.id
+            ? LogicalKeyboardKey.arrowDown
+            : LogicalKeyboardKey.arrowUp,
+      );
+      final mod = AppPlatform.isMacOS
+          ? LogicalKeyboardKey.metaLeft
+          : LogicalKeyboardKey.controlLeft;
+      await tester.sendKeyDownEvent(mod);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.sendKeyUpEvent(mod);
+      await tester.pumpAndSettle();
+      expect(pageTitle(tester), 'Personal');
+      expect(
+        tester
+            .widget<NoteTabRow>(find.byType(NoteTabRow))
+            .tabs
+            .map((tab) => tab.title),
+        contains('Work'),
+      );
+
+      // "Not in a notebook" is the last row the arrows reach, and ↵ opens it.
+      await tester.tap(row(personal));
+      await tester.pumpAndSettle();
+      for (var i = 0; i < 4; i++) {
+        await key(tester, LogicalKeyboardKey.arrowDown);
+      }
+      await key(tester, LogicalKeyboardKey.enter);
+      expect(find.byType(NotebookPage), findsOneWidget);
     });
 
     testWidgets('a name that will not do says why under its field, which '
