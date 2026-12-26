@@ -13,6 +13,7 @@ import '../core/platform.dart';
 import '../core/theme.dart';
 import '../core/toast.dart';
 import '../calc/engine.dart';
+import '../calendar/calendar_region.dart';
 import '../data/folders.dart';
 import '../data/layout_prefs.dart' show LayoutPrefs, NotesGrouping;
 import '../data/note.dart';
@@ -22,6 +23,7 @@ import '../sync/safety.dart';
 import '../sync/sharing.dart';
 import '../sync/spaces.dart';
 import '../sync/sync_api.dart' show SyncRefusedException;
+import 'calendar/meeting_line.dart' show meetingMention;
 import 'collaborator_colors.dart';
 import 'compact_icon_button.dart';
 import 'context_menu.dart';
@@ -38,7 +40,10 @@ import 'note_picks.dart';
 import 'note_row_swipe.dart';
 import '../recaps/recap_period.dart';
 import '../recaps/recap_timeline.dart';
+import 'note_day_scope.dart';
 import 'notes_grouping.dart';
+import 'reminders/reminder_notices.dart' show ReminderIcons;
+import 'reminders/reminder_time.dart' show atMinute, listWhen;
 import 'notes_list.dart';
 import 'phone_home_header.dart' show PhoneTitleBar;
 import 'recaps/recap_rail.dart';
@@ -3005,7 +3010,7 @@ class SidebarWindowBar extends StatelessWidget {
     super.key,
     required this.title,
     required this.count,
-    required this.onCreate,
+    this.onCreate,
     required this.onHide,
     this.noun = 'note',
     this.newNoteShortcut,
@@ -3033,7 +3038,9 @@ class SidebarWindowBar extends StatelessWidget {
   /// How many notes the space holds, whatever a search has narrowed the list
   /// to.
   final int count;
-  final VoidCallback onCreate;
+
+  /// New, as a + before hide. Null leaves it out, as over Calendar.
+  final VoidCallback? onCreate;
   final VoidCallback onHide;
 
   /// Named in the + button's tooltip, "New note  ⌘N".
@@ -3060,6 +3067,7 @@ class SidebarWindowBar extends StatelessWidget {
     final onAskKapy = this.onAskKapy;
     final askKapyShortcut = this.askKapyShortcut;
     final onBack = this.onBack;
+    final onCreate = this.onCreate;
     final desktop = AppPlatform.hasPointer;
     final titleStyle = handTitle(
       size: 22,
@@ -3169,19 +3177,21 @@ class SidebarWindowBar extends StatelessWidget {
                     ),
                     gap(),
                   ],
-                  CompactIconButton(
-                    key: const ValueKey('sidebar-new-note'),
-                    tooltip: newTooltip(noun, newNoteShortcut),
-                    semanticLabel: 'New $noun',
-                    extent: extent,
-                    radius: AppRadii.control,
-                    onPressed: onCreate,
-                    icon: KapyIcon(
-                      KapyIcons.addRounded,
-                      size: AppControlMetrics.iconAction,
+                  if (onCreate != null) ...[
+                    CompactIconButton(
+                      key: const ValueKey('sidebar-new-note'),
+                      tooltip: newTooltip(noun, newNoteShortcut),
+                      semanticLabel: 'New $noun',
+                      extent: extent,
+                      radius: AppRadii.control,
+                      onPressed: onCreate,
+                      icon: KapyIcon(
+                        KapyIcons.addRounded,
+                        size: AppControlMetrics.iconAction,
+                      ),
                     ),
-                  ),
-                  gap(),
+                    gap(),
+                  ],
                   CompactIconButton(
                     key: const ValueKey('sidebar-hide'),
                     tooltip: hideShortcut == null
@@ -4620,8 +4630,21 @@ class _NoteRowState extends State<NoteRow> {
         widget.givenDay ?? dayShown(note.updatedAt, widget.displayTime);
     // A phone's row keeps its time and says who is in it on its last line.
     final touch = widget.style == NoteRowStyle.touch;
+    final rowStyle = touch || widget.style == NoteRowStyle.row;
+    // A row shows a time to come in place of the edit time until it passes.
+    final days = rowStyle && ends == null
+        ? NoteDayScope.maybeOf(context)
+        : null;
+    final noteTime = days?.timeOf(note.id);
+    final timeDay = noteTime == null ? null : days?.dayOf(note.id);
+    final upcoming =
+        noteTime != null &&
+        timeDay != null &&
+        widget.now().isBefore(atMinute(timeDay, noteTime.minute));
     final date = live != null && !touch
         ? live
+        : upcoming
+        ? listWhen(timeDay, noteTime.minute, today: today)
         : ends != null
         ? SidebarTimestamp.daysLeft(ends, now: widget.now())
         : widget.style == NoteRowStyle.gridCard
@@ -4713,6 +4736,9 @@ class _NoteRowState extends State<NoteRow> {
       ),
       NoteRowStyle.row || NoteRowStyle.touch => NoteListRowFace(
         touch: touch,
+        timeMark: upcoming && (touch || live == null)
+            ? (noteTime.alert ? ReminderIcons.bell : KapyIcons.scheduleRounded)
+            : null,
         carded: widget.carded,
         onPage: widget.onPage,
         note: note,
@@ -4720,7 +4746,15 @@ class _NoteRowState extends State<NoteRow> {
         date: date,
         live: touch ? live : null,
         viewOnly: widget.viewOnly,
-        snippet: snippet,
+        snippet:
+            snippet ??
+            switch (NoteDayScope.maybeOf(context)?.meetingOf(note.id)) {
+              final meeting? => meetingLine(
+                meetingMention(meeting, note.name, CalendarRegion.of(context)),
+                glance.listed,
+              ),
+              null => null,
+            },
         people: switch (widget.shareGroup) {
           final group? => _SharePeople(group: group),
           null => null,

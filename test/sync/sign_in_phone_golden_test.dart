@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kapy_notes/billing/plan_terms.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/data/layout_prefs.dart';
@@ -10,6 +11,7 @@ import 'package:kapy_notes/ui/onboarding/onboarding_flow.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../ai/ai_fakes.dart' show MemoryStore;
+import '../billing/billing_fakes.dart';
 import '../link/fake_link_flows.dart';
 import '../support/onboarding_account.dart';
 import '../test_fonts.dart';
@@ -31,6 +33,7 @@ void main() {
   Future<Account> signedOut(
     WidgetTester tester, {
     String name = 'Someone',
+    PlanTerms? terms,
   }) async {
     final store = MemoryStore();
     final notes = NotesStore(store);
@@ -40,6 +43,7 @@ void main() {
       auth: FakeAuth(name: name)
         ..providersOn = const SignInProviders(google: true, apple: true),
       signInFlows: FakeSignInFlows(),
+      terms: terms,
     );
     account.links = FakeLinkFlows();
     await tester.runAsync(() async {
@@ -163,6 +167,46 @@ void main() {
       );
     }, variant: iPhone);
   }
+
+  // KAP-988.
+  testWidgets('Settings sign-in form with a new account\'s days of Pro on an '
+      'Android phone golden', (tester) async {
+    final terms = (await tester.runAsync(
+      () => termsHeard(FakePlanTermsApi()),
+    ))!;
+    final account = await signedOut(tester, terms: terms);
+    await pump(
+      tester,
+      Builder(
+        builder: (context) => Scaffold(
+          backgroundColor: context.palette.sidebarBackground,
+          body: SafeArea(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(16),
+              child: SyncPane(account: account),
+            ),
+          ),
+        ),
+      ),
+      false,
+      platform: TargetPlatform.android,
+    );
+    final offer = find.byKey(const ValueKey('sign-in-trial-offer'));
+    expect(
+      tester.getTopLeft(offer).dy,
+      greaterThan(
+        tester
+            .getTopLeft(
+              find.text('New here? The same buttons make your account.'),
+            )
+            .dy,
+      ),
+    );
+    await expectLater(
+      find.byKey(const ValueKey('shot')),
+      matchesGoldenFile('goldens/sign_in_phone_trial_offer_android_light.png'),
+    );
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
   testWidgets('first-run sign-in page on Android golden', (tester) async {
     await pump(

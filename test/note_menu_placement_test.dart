@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/ui/context_menu.dart';
 import 'package:kapy_notes/ui/sidebar.dart';
 import 'package:kapy_notes/ui/spaces_rail.dart';
+import 'package:kapy_notes/ui/window_pane.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'golden_test.dart' show goldenFolders, goldenNotes, pumpForGolden;
@@ -131,8 +132,9 @@ void main() {
     );
     goldenFolders.create('Work');
     await tester.pumpAndSettle();
+    // The rail stands in the inset pane, in from the window's edge.
     final rail = tester.getRect(find.byType(SpacesRail));
-    expect(rail.left, 0);
+    expect(rail.left, WindowPane.inset);
 
     await tester.tap(find.byKey(const ValueKey('page-more')));
     await tester.pumpAndSettle();

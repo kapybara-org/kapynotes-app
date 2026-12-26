@@ -30,6 +30,7 @@ const _everything = {
   'speechRecognition': 'denied',
   'camera': 'notAsked',
   'reminders': 'restricted',
+  'calendars': 'denied',
   'appleNotes': 'allowed',
 };
 
@@ -43,7 +44,7 @@ void main() {
   });
 
   group('read', () {
-    test('the Mac has all five, with the channel\'s words as states', () async {
+    test('the Mac has all six, with the channel\'s words as states', () async {
       _on(TargetPlatform.macOS);
       _answer(_everything);
       expect(await const Permissions().read(), {
@@ -51,27 +52,33 @@ void main() {
         AppPermission.speechRecognition: PermissionState.denied,
         AppPermission.camera: PermissionState.notAsked,
         AppPermission.reminders: PermissionState.restricted,
+        AppPermission.calendars: PermissionState.denied,
         AppPermission.appleNotes: PermissionState.allowed,
       });
     });
 
-    test('an iPhone has no Apple Notes, whatever the runner says', () async {
-      _on(TargetPlatform.iOS);
-      _answer(_everything);
-      expect((await const Permissions().read()).keys, [
-        AppPermission.microphone,
-        AppPermission.speechRecognition,
-        AppPermission.camera,
-        AppPermission.reminders,
-      ]);
-    });
+    test(
+      'an iPhone has all but Apple Notes, whatever the runner says',
+      () async {
+        _on(TargetPlatform.iOS);
+        _answer(_everything);
+        expect((await const Permissions().read()).keys, [
+          AppPermission.microphone,
+          AppPermission.speechRecognition,
+          AppPermission.camera,
+          AppPermission.reminders,
+          AppPermission.calendars,
+        ]);
+      },
+    );
 
-    test('Android has the microphone and camera only', () async {
+    test('Android has the microphone, camera and calendars', () async {
       _on(TargetPlatform.android);
       _answer(_everything);
       expect(await const Permissions().read(), {
         AppPermission.microphone: PermissionState.allowed,
         AppPermission.camera: PermissionState.notAsked,
+        AppPermission.calendars: PermissionState.denied,
       });
     });
 
@@ -128,6 +135,7 @@ void main() {
         '${base}Privacy_SpeechRecognition',
         '${base}Privacy_Camera',
         '${base}Privacy_Reminders',
+        '${base}Privacy_Calendars',
         '${base}Privacy_Automation',
       ]);
     });
@@ -163,11 +171,15 @@ void main() {
             isTrue,
           );
           expect(
+            await permissions.openSettings(AppPermission.calendars),
+            isTrue,
+          );
+          expect(
             await permissions.openSettings(AppPermission.appleNotes),
             isFalse,
           );
         }
-        expect(opened, 2);
+        expect(opened, 4);
       },
     );
 

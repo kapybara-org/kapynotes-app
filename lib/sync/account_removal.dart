@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 
+import '../calendar/calendar_tokens.dart';
 import '../data/local_store.dart';
 import 'key_store.dart';
 
@@ -21,7 +22,10 @@ import 'key_store.dart';
 ///   files, their documents, the words read out of them for search and
 ///   Kapy AI, cleaned-up recordings, and the app's own temporary files;
 /// - the session, its key, the Hidden Notes PIN, the person's own OpenRouter
-///   key and the local assistants' credentials.
+///   key, the local assistants' credentials and the Google and Outlook
+///   accounts connected for the calendar, with this device's calendar
+///   choices, so a lost device shows nobody's events and reminds of no
+///   meeting.
 ///
 /// Downloaded speech and AI models stay, being the device's rather than the
 /// account's, and so do files a person saved elsewhere through an export.
@@ -62,12 +66,14 @@ class AccountRemoval {
   static const String marker = 'removing-account-data';
 
   /// Keychain entries that go: the session and its key (see [KeyStore]),
-  /// the person's OpenRouter key and the local assistants' credentials.
+  /// the person's OpenRouter key, the local assistants' credentials and the
+  /// calendar accounts' tokens.
   static const List<String> defaultEntries = [
     ...KeyStore.entries,
     'kapynotes.pendingMasterKey',
     'kapynotes.openRouterKey',
     'mcp.clients.v1',
+    CalendarTokenStore.entry,
   ];
 
   /// The Hidden Notes PIN and its count of wrong tries, in the store

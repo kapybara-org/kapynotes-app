@@ -261,32 +261,36 @@ void main() {
         )
         .map((text) => text.data)
         .join();
-    expect(dateShown(), 'Today');
+    // The day button names the day the page shows, today's at first.
+    final todayShown = dateShown();
     await tester.tap(date, kind: PointerDeviceKind.mouse);
     await tester.pumpAndSettle();
+    // The navigator opens on the days around the one shown, yesterday among
+    // them.
     final yesterday = today().subtract(const Duration(days: 1));
-    await tester.tap(
-      find.byKey(
-        ValueKey(
-          'day-month-${yesterday.year}-${yesterday.month}-${yesterday.day}',
-        ),
+    final yesterdayCell = find.byKey(
+      ValueKey(
+        'day-strip-${yesterday.year}-${yesterday.month}-${yesterday.day}',
       ),
-      kind: PointerDeviceKind.mouse,
     );
+    // A click there lands on the day, not on the chrome beside the page
+    // (KAP-884).
+    expect(yesterdayCell.hitTestable(), findsOneWidget);
+    await tester.tap(yesterdayCell, kind: PointerDeviceKind.mouse);
     await tester.pumpAndSettle();
-    expect(dateShown(), isNot('Today'));
+    expect(dateShown(), isNot(todayShown));
     expect(
       tester.widget<NoteField>(field).controller.text,
       startsWith('Groceries'),
     );
     await type(tester, ' and milk');
-    expect(dateShown(), 'Today', reason: 'the page went to today');
+    expect(dateShown(), todayShown, reason: 'the page went to today');
     expect(days.shownDayOf('Groceries'), isNull);
     expect(
       dayShown(notes.byId('Groceries')!.updatedAt, prefs.displayTime),
       today(),
     );
     await type(tester, ', eggs', click: false);
-    expect(dateShown(), 'Today');
+    expect(dateShown(), todayShown);
   });
 }

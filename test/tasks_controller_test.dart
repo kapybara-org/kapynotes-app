@@ -3,7 +3,9 @@ import 'package:kapy_notes/data/local_store.dart';
 import 'package:kapy_notes/data/notes_store.dart';
 import 'package:kapy_notes/data/stamped.dart';
 import 'package:kapy_notes/data/task_board.dart';
+import 'package:kapy_notes/data/task_index.dart';
 import 'package:kapy_notes/data/task_library.dart';
+import 'package:kapy_notes/data/task_repeat.dart';
 import 'package:kapy_notes/sync/doc_store.dart';
 import 'package:kapy_notes/ui/tasks/task_choice.dart';
 import 'package:kapy_notes/ui/tasks/tasks_controller.dart';
@@ -283,5 +285,322 @@ void main() {
     );
     tasks.keep(item);
     expect(tasks.read().open.single.lastTouched, clock.millisecondsSinceEpoch);
+  });
+
+  group('editing in Tasks', () {
+    test('new words go on the task\'s line and it keeps its place, picks and '
+        'time, even when the first letter changes', () async {
+      final note = notes.create(body: 'List\n☐ one\n☐ send the deck\n☐ Three');
+      await tasks.reconcileNow();
+      final deck = tasks.read().open[1];
+      tasks.dot(deck);
+      final time = TaskTime(DateTime(2026, 11, 18), 600, alert: true);
+      tasks.setTime(deck, time);
+
+      later();
+      expect(await tasks.setWords(deck, 'Send the deck to Arjun'), isNotNull);
+      expect(
+        notes.byId(note.id)!.body,
+        'List\n☐ one\n☐ Send the deck to Arjun\n☐ Three',
+      );
+      final now = tasks.read().open[1];
+      expect(now.words, 'Send the deck to Arjun');
+      expect(now.dotted, isTrue);
+      expect(now.entry.time.v, time);
+      expect(open(), ['one', 'Send the deck to Arjun', 'Three']);
+    });
+
+    test('words stay on one line, and empty words change nothing', () async {
+      final note = notes.create(body: 'List\n☐ One');
+      await tasks.reconcileNow();
+      final one = tasks.read().open.single;
+      expect(await tasks.setWords(one, '   '), isNull);
+      expect(await tasks.setWords(one, 'Two\nlines '), isNotNull);
+      expect(notes.byId(note.id)!.body, 'List\n☐ Two lines');
+    });
+
+    test('a note shared to view only takes no new words', () async {
+      final note = notes.create(body: 'Shared\n☐ Theirs');
+      await tasks.reconcileNow();
+      editable = false;
+      expect(await tasks.setWords(tasks.read().open.single, 'Mine'), isNull);
+      expect(notes.byId(note.id)!.body, 'Shared\n☐ Theirs');
+    });
+
+    test(
+      'a description is added as the lines indented under a new task',
+      () async {
+        final note = notes.create(body: 'Trip');
+        await tasks.reconcileNow();
+        later();
+        final id = await tasks.add(
+          'Book the train',
+          noteId: note.id,
+          description: 'Two adults\nthe 9:40 from Rossio',
+        );
+        expect(
+          notes.byId(note.id)!.body,
+          'Trip\n☐ Book the train\n  Two adults\n  the 9:40 from Rossio',
+        );
+        expect(tasks.read().byId(id!)!.details?.preview, 'Two adults');
+      },
+    );
+
+    test('Move takes the task and its description to the end of another '
+        'note, keeps its place and picks, and Undo brings it back', () async {
+      final from = notes.create(
+        body: 'Call with Arjun\n☐ One\n☐ Send the deck\n  New numbers\n☐ Three',
+      );
+      final to = notes.create(body: 'Work');
+      await tasks.reconcileNow();
+      final deck = tasks.read().open[1];
+      tasks.dot(deck);
+
+      later();
+      final result = await tasks.moveTo(deck, to.id);
+      expect(result?.id, tasks.read().open[1].id);
+      final undo = result?.undo;
+      expect(notes.byId(from.id)!.body, 'Call with Arjun\n☐ One\n☐ Three');
+      expect(notes.byId(to.id)!.body, 'Work\n☐ Send the deck\n  New numbers');
+      final moved = tasks.read().open[1];
+      expect(moved.note.id, to.id);
+      expect(moved.dotted, isTrue);
+      expect(open(), ['One', 'Send the deck', 'Three']);
+
+      later();
+      await undo!();
+      expect(
+        notes.byId(from.id)!.body,
+        'Call with Arjun\n☐ One\n☐ Send the deck\n  New numbers\n☐ Three',
+      );
+      expect(notes.byId(to.id)!.body, 'Work');
+      expect(tasks.read().open[1].note.id, from.id);
+      expect(tasks.read().open[1].dotted, isTrue);
+    });
+
+    test('Move to No note goes to the Tasks note, made on first use', () async {
+      notes.create(body: 'Trip\n  ☐ Pack');
+      await tasks.reconcileNow();
+      later();
+      await tasks.moveTo(tasks.read().open.single, null);
+      expect(tasks.read().home?.body, 'Tasks\n☐ Pack');
+    });
+
+    test(
+      'Undo of a move that made the Tasks note takes the note away again',
+      () async {
+        final trip = notes.create(body: 'Trip\n☐ Pack');
+        await tasks.reconcileNow();
+        later();
+        final moved = await tasks.moveTo(tasks.read().open.single, null);
+        expect(tasks.read().home, isNotNull);
+        await moved!.undo();
+        expect(notes.byId(trip.id)!.body, 'Trip\n☐ Pack');
+        expect(
+          notes.notes.where((note) => note.body.startsWith('Tasks')),
+          isEmpty,
+        );
+      },
+    );
+
+    test('a move to a note gone in the meantime moves nothing', () async {
+      final trip = notes.create(body: 'Trip\n☐ Pack');
+      final gone = notes.create(body: 'Gone');
+      await tasks.reconcileNow();
+      notes.delete(gone.id);
+      expect(await tasks.moveTo(tasks.read().open.single, gone.id), isNull);
+      expect(notes.byId(trip.id)!.body, 'Trip\n☐ Pack');
+      expect(tasks.read().home, isNull);
+    });
+
+    test('a task with a picture under it, or in a note shared to view only, '
+        'does not move', () async {
+      final note = notes.create(body: 'Trip\n☐ Pack\n  \uFFFC');
+      final other = notes.create(body: 'Other');
+      await tasks.reconcileNow();
+      final pack = tasks.read().open.single;
+      expect(tasks.canMove(pack), isFalse);
+      expect(await tasks.moveTo(pack, other.id), isNull);
+      expect(notes.byId(note.id)!.body, 'Trip\n☐ Pack\n  \uFFFC');
+
+      editable = false;
+      notes.create(body: 'Shared\n☐ Theirs');
+      await tasks.reconcileNow();
+      final theirs = tasks.read().open.last;
+      expect(tasks.canMove(theirs), isFalse);
+    });
+
+    test('a picture on the task\'s own line keeps it from moving', () async {
+      final note = notes.create(body: 'Trip\n☐ Pack \uFFFC');
+      final other = notes.create(body: 'Other');
+      await tasks.reconcileNow();
+      final pack = tasks.read().open.single;
+      expect(tasks.canMove(pack), isFalse);
+      expect(await tasks.moveTo(pack, other.id), isNull);
+      expect(notes.byId(note.id)!.body, 'Trip\n☐ Pack \uFFFC');
+    });
+  });
+
+  group('repeating', () {
+    final friday = DateTime(2026, 11, 20);
+
+    Future<TaskItem> weekly(
+      String body, {
+      DateTime? on,
+      TaskRepeat? rule,
+    }) async {
+      final note = notes.create(body: body);
+      await tasks.reconcileNow();
+      final item = tasks.read().open.singleWhere((i) => i.note.id == note.id);
+      final day = on ?? friday;
+      tasks.setTime(item, TaskTime(day, 16 * 60, alert: true));
+      final entry = tasks.index.byId(item.id)!;
+      tasks.index.update(
+        entry.copyWith(
+          repeat: Stamped(
+            rule ?? TaskRepeat.weekly(day),
+            clock.millisecondsSinceEpoch,
+          ),
+        ),
+      );
+      later();
+      return tasks.read().open.singleWhere((i) => i.id == item.id);
+    }
+
+    TaskEntry entryOf(TaskItem item) => tasks.index.byId(item.id)!;
+
+    test('ticking early counts for its date and moves to the next, the line '
+        'staying empty, and Undo puts it back', () async {
+      final item = await weekly('Team\n☐ Send the report');
+      final tick = await tasks.tickRepeat(item);
+
+      expect(tick!.day, friday);
+      expect(tick.next, DateTime(2026, 11, 27));
+      expect(notes.byId(item.note.id)!.body, 'Team\n☐ Send the report');
+      expect(entryOf(item).ticks.keys, ['2026-11-20']);
+      expect(entryOf(item).time.v!.day, DateTime(2026, 11, 27));
+      expect(entryOf(item).doneAt.v, isNull);
+
+      later();
+      await tasks.undoTick(item, tick);
+      expect(entryOf(item).time.v!.day, friday);
+      expect(entryOf(item).ticks['2026-11-20'], isNegative);
+      expect(notes.byId(item.note.id)!.body, 'Team\n☐ Send the report');
+    });
+
+    test('every box goes through the one tick', () async {
+      final item = await weekly('Team\n☐ Send the report');
+      expect(await tasks.setDone(item, done: true), isTrue);
+      expect(entryOf(item).time.v!.day, DateTime(2026, 11, 27));
+      expect(notes.byId(item.note.id)!.body, 'Team\n☐ Send the report');
+    });
+
+    test('ticking an overdue one counts for today and goes to the first date '
+        'after it; missed dates pass unrecorded', () async {
+      final item = await weekly(
+        'Home\n☐ Water the plants',
+        on: DateTime(2026, 11, 13),
+        rule: TaskRepeat.daily(DateTime(2026, 11, 13)),
+      );
+      final tick = await tasks.tickRepeat(item);
+      expect(tick!.day, DateTime(2026, 11, 17));
+      expect(tick.next, DateTime(2026, 11, 18));
+      expect(entryOf(item).ticks.keys, ['2026-11-17']);
+    });
+
+    test(
+      'the last date finishes it as any task, and Undo opens it again',
+      () async {
+        final item = await weekly(
+          'Team\n☐ Send the report',
+          rule: TaskRepeat.weekly(friday).copyWith(endsOn: friday),
+        );
+        final tick = await tasks.tickRepeat(item);
+        expect(tick!.next, isNull);
+        expect(notes.byId(item.note.id)!.body, 'Team\n☑ Send the report');
+        expect(tasks.read().done.single.id, item.id);
+
+        later();
+        await tasks.undoTick(item, tick);
+        expect(notes.byId(item.note.id)!.body, 'Team\n☐ Send the report');
+        expect(tasks.read().open.single.id, item.id);
+        expect(entryOf(item).doneAt.v, isNull);
+        expect(entryOf(item).time.v!.day, friday);
+        expect(entryOf(item).ticks['2026-11-20'], isNegative);
+      },
+    );
+
+    test('Skip moves to the next date without a tick, or an overdue one to '
+        'the first date from today; none past the end', () async {
+      final item = await weekly('Team\n☐ Send the report');
+      expect(tasks.skip(item)!.to, DateTime(2026, 11, 27));
+      expect(entryOf(item).ticks, isEmpty);
+
+      final late = await weekly(
+        'Home\n☐ Water the plants',
+        on: DateTime(2026, 11, 13),
+        rule: TaskRepeat.daily(DateTime(2026, 11, 13)),
+      );
+      expect(tasks.skip(late)!.to, DateTime(2026, 11, 17));
+
+      final last = await weekly(
+        'Gym\n☐ Renew the pass',
+        rule: TaskRepeat.weekly(friday).copyWith(endsAfter: 1),
+      );
+      expect(tasks.skip(last), isNull);
+    });
+
+    test(
+      'a tick written in the note moves the task on and empties its box',
+      () async {
+        final item = await weekly('Team\n☐ Send the report');
+        final note = notes.byId(item.note.id)!;
+        notes.updateDocument(note.id, 'Team\n☑ Send the report', const []);
+        await tasks.reconcileNow();
+        await Future<void>.delayed(Duration.zero);
+        await tasks.reconcileNow();
+
+        expect(notes.byId(note.id)!.body, 'Team\n☐ Send the report');
+        expect(entryOf(item).time.v!.day, DateTime(2026, 11, 27));
+        expect(entryOf(item).ticks.keys, ['2026-11-20']);
+        expect(entryOf(item).doneAt.v, isNull);
+      },
+    );
+
+    test(
+      'a moved time keeps the repeat; a time taken away takes it too',
+      () async {
+        final item = await weekly('Team\n☐ Send the report');
+        tasks.setTime(
+          item,
+          TaskTime(DateTime(2026, 11, 21), 600, alert: false),
+        );
+        expect(entryOf(item).repeating, TaskRepeat.weekly(friday));
+        tasks.setTime(item, null);
+        expect(entryOf(item).repeat.v, isNull);
+        expect(entryOf(item).time.v, isNull);
+      },
+    );
+
+    test('the latest tick, and only it, can be taken back from the '
+        'Calendar, which puts the task back on that day', () async {
+      final item = await weekly('Team\n☐ Send the report');
+      await tasks.tickRepeat(item);
+      expect(tasks.untickLatest(item, DateTime(2026, 11, 13)), isFalse);
+      expect(tasks.untickLatest(item, friday), isTrue);
+      expect(entryOf(item).time.v!.day, friday);
+      expect(entryOf(item).ticks['2026-11-20'], isNegative);
+    });
+
+    test(
+      'a note shared to view only can\'t be ticked or skipped by its box',
+      () async {
+        final item = await weekly('Team\n☐ Send the report');
+        editable = false;
+        expect(await tasks.tickRepeat(item), isNull);
+        expect(tasks.skip(item), isNull);
+        expect(entryOf(item).time.v!.day, friday);
+      },
+    );
   });
 }

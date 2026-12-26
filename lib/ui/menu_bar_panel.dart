@@ -20,6 +20,7 @@ import 'back_forward.dart';
 import 'editor/editor_context_menu.dart';
 import 'keycap.dart';
 import 'sidebar_timestamp.dart';
+import 'tasks/repeat_actions.dart';
 import 'tasks/task_marks.dart';
 import 'tasks/tasks_controller.dart';
 import 'editor/live_text_card.dart';
@@ -458,10 +459,14 @@ class _MenuBarPanelState extends State<MenuBarPanel> {
     _say(const _NoSoundSettings());
   }
 
+  /// The note made for the recording goes with it, unless someone has
+  /// written in it meanwhile from the main window.
   Future<void> _discardRecording() async {
     final id = _recordingNoteId;
     await widget.recording?.cancel();
-    if (id != null) widget.notes.delete(id);
+    if (id != null && widget.notes.byId(id)?.body == Note.blankBody) {
+      widget.notes.delete(id);
+    }
   }
 
   // ---------------------------------------------------------------------------
@@ -495,7 +500,7 @@ class _MenuBarPanelState extends State<MenuBarPanel> {
 
   void _check(TaskItem item, {required bool done}) {
     if (!widget.canEdit(item.note)) return;
-    unawaited(widget.tasks.setDone(item, done: done));
+    unawaited(tickTask(context, widget.tasks, item, done: done));
   }
 
   void _openTask(TaskItem item) {

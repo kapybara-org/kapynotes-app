@@ -8,7 +8,7 @@ import 'package:kapy_notes/data/local_store.dart';
 import 'package:kapy_notes/data/notes_store.dart';
 import 'package:kapy_notes/data/task_library.dart';
 import 'package:kapy_notes/sync/doc_store.dart';
-import 'package:kapy_notes/ui/tasks/task_details_sheet.dart';
+import 'package:kapy_notes/ui/tasks/task_sheet.dart';
 import 'package:kapy_notes/ui/tasks/task_marks.dart';
 import 'package:kapy_notes/ui/tasks/tasks_controller.dart';
 import 'package:kapy_notes/ui/tasks/tasks_screen.dart';
@@ -649,13 +649,11 @@ void main() {
     for (final label in ['Errands', _shared]) {
       testWidgets(
         'with a task\'s details open and ${label == _shared ? 'a long' : 'a short'} '
-        'note name, Do now keeps its words and its buttons stay clear of the '
-        'details',
+        'note name, Do now keeps its words and its buttons where they were',
         (tester) async {
           await setUpTasks(tester, 'Errands\n☐ Hide the menu\n☐ Two');
           tasks.doNow(tasks.read().open.first);
-          // The details are a column the page's full height, so the page
-          // has one.
+          // The details stand at the page's right edge, so the page has one.
           await pumpTasks(
             tester,
             size: const Size(560, 700),
@@ -663,6 +661,18 @@ void main() {
             label: label,
             scroll: false,
           );
+          final card = find.byKey(const ValueKey('tasks-do-now'));
+          final words = find.descendant(
+            of: card,
+            matching: find.text('Hide the menu'),
+          );
+          const buttons = ['tasks-done', 'tasks-not-finished'];
+          Map<String, Rect> places() => {
+            'words': tester.getRect(words),
+            for (final key in buttons)
+              key: tester.getRect(find.byKey(ValueKey(key))),
+          };
+          final before = places();
           final second = tasks.read().open[1];
           await tester.tap(
             find
@@ -673,27 +683,14 @@ void main() {
                 .first,
           );
           await tester.pumpAndSettle();
-          final sheet = tester.getRect(find.byType(TaskDetailsSheet));
-          final card = find.byKey(const ValueKey('tasks-do-now'));
-          final words = find.descendant(
-            of: card,
-            matching: find.text('Hide the menu'),
-          );
+          expect(find.byType(TaskEditor), findsOneWidget);
+          expect(places(), before, reason: 'Do now moved under the details');
           expect(
             tester.getSize(words).height,
             lessThan(20 * 2.5),
             reason: 'the task words broke into more than two lines',
           );
-          expect(tester.getRect(words).right, lessThanOrEqualTo(sheet.left));
           expectNoteUnder(tester, words, card, label.split(' · ').first);
-          for (final key in ['tasks-done', 'tasks-not-finished']) {
-            expectInside(tester, find.byKey(ValueKey(key)), sheet.left);
-          }
-          expect(
-            tester.getRect(find.byKey(const ValueKey('tasks-done'))).top,
-            greaterThanOrEqualTo(tester.getRect(words).bottom),
-            reason: 'beside a narrow column the buttons go under the task',
-          );
           await tester.pump(const Duration(seconds: 3));
         },
       );
@@ -917,7 +914,7 @@ void main() {
           findsNothing,
         );
         expect(
-          find.text('2 tasks are more than two weeks old'),
+          find.text('2 tasks are more than two\u00A0weeks\u00A0old'),
           findsOneWidget,
         );
         expectInside(

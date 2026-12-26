@@ -7,7 +7,7 @@ extension _NotesSection on _SettingsDialogState {
     final scale = prefs.editorTextScale;
     final percent = '${(scale * 100).round()}%';
     final namer = widget.namer;
-    final device = AppPlatform.isWindows ? 'PC' : kapyDeviceWord;
+    final device = AppPlatform.isWindows ? 'PC' : thisDeviceWord;
     final tags = (widget.tags, widget.listedTags);
     final typing = [
       if (!touch)

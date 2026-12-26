@@ -93,10 +93,12 @@ class Desk {
     VideoBatchIngestor? videoIngestor,
     int Function()? videoAttachmentMaxBytes,
     VideoShrinkQueue? videoShrinks,
+    VoidCallback? onSeePro,
     int? initialCaret,
     ScrollSpot? initialScroll,
     ValueChanged<ScrollSpot>? onScrolled,
     Widget Function(Widget editor)? around,
+    bool phone = false,
   }) async {
     attachments = initialAttachments;
     stored = body;
@@ -110,6 +112,7 @@ class Desk {
     final engine = CalcEngine();
     final Widget editor = NoteEditor(
       noteId: 'ux',
+      phone: phone,
       initialBody: body,
       initialAttachments: initialAttachments,
       images: images,
@@ -118,6 +121,7 @@ class Desk {
       videoIngestor: videoIngestor,
       videoAttachmentMaxBytes: videoAttachmentMaxBytes,
       videoShrinks: videoShrinks,
+      onSeePro: onSeePro,
       fileAcquirer: () async => [],
       cameraAcquirer: cameraAcquirer,
       onSlashCommandChosen: onSlashCommandChosen,

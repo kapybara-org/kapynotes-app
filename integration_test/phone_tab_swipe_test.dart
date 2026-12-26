@@ -221,9 +221,22 @@ void main() {
       300,
     );
     expect(tab(), PhoneTab.tasks);
-    // Slanted 25° from the middle of Tasks' list, a flick: on to Kapy AI.
+    // Slanted 25° from the middle of Tasks' list, a flick: on to Calendar.
     await swipe(Offset(size.width * 0.7, size.height * 0.6), -110, 25, 90);
-    expect(tab(), PhoneTab.kapyAi);
+    expect(tab(), PhoneTab.calendar);
+    // Calendar's week strip keeps its swipe: the week after, on Calendar.
+    // A fling, as the strip turns on the finger's speed.
+    await tester.fling(
+      find.byKey(const ValueKey('phone-calendar-week')),
+      Offset(-size.width * 0.5, 0),
+      1000,
+    );
+    await tester.pumpAndSettle();
+    expect(tab(), PhoneTab.calendar);
+    expect(
+      find.byKey(const ValueKey('phone-calendar-day-2025-11-26')),
+      findsOneWidget,
+    );
     // A quick flick back, 15°: Tasks.
     await swipe(Offset(size.width * 0.3, size.height * 0.55), 120, 15, 80);
     expect(tab(), PhoneTab.tasks);
@@ -252,13 +265,21 @@ void main() {
       250,
     );
     expect(tab(), PhoneTab.tasks);
-    // From Tasks' search field, which hasn't the keyboard: on to Kapy AI.
+    // From Tasks' search field, which hasn't the keyboard: on to Calendar.
     final field = find.byType(EditableText).hitTestable();
     await swipe(tester.getCenter(field.first), -size.width * 0.4, 0, 250);
+    expect(tab(), PhoneTab.calendar);
+    // From the middle of Calendar's day: on to Kapy AI.
+    await swipe(
+      Offset(size.width * 0.7, size.height * 0.6),
+      -size.width * 0.4,
+      0,
+      250,
+    );
     expect(tab(), PhoneTab.kapyAi);
-    // From Kapy AI's own field: back to Tasks.
+    // From Kapy AI's own field: back to Calendar.
     await swipe(tester.getCenter(field.last), size.width * 0.4, 0, 250);
-    expect(tab(), PhoneTab.tasks);
+    expect(tab(), PhoneTab.calendar);
     await deviceAction('record-stop');
     binding.shouldPropagateDevicePointerEvents = false;
   });

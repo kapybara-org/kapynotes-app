@@ -6,11 +6,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:image/image.dart' as img;
+import 'package:kapy_notes/data/task_index.dart';
 import 'package:kapy_notes/ai/kapy_actions.dart';
 import 'package:kapy_notes/ai/kapy_ai.dart';
 import 'package:kapy_notes/ai/kapy_ai_controller.dart';
 import 'package:kapy_notes/ai/media_native.dart';
 import 'package:kapy_notes/ai/note_media.dart';
+import 'package:kapy_notes/ai/retrieval.dart';
 import 'package:kapy_notes/calc/engine.dart';
 import 'package:kapy_notes/core/appearance.dart';
 import 'package:kapy_notes/data/blob_store.dart';
@@ -45,6 +47,10 @@ class _Host implements KapyHost {
   @override
   Future<void> take(KapyStep step) async =>
       calls.add('take:${step.kind.name}:${step.id}');
+
+  @override
+  Future<bool> timeTask(String noteId, String words, TaskTime time) async =>
+      false;
 
   @override
   Future<List<String>> accountFacts() async {
@@ -323,6 +329,38 @@ void main() {
           const KapyMediaRead(pictures: 1),
         );
       });
+    });
+
+    test('the recent notes a weak match reads leave room for the days and '
+        'open tasks they bring', () async {
+      store = MemoryStore();
+      notes = await notesWith([
+        for (var i = 0; i < 6; i++)
+          noteJson(
+            'week$i',
+            'Week note $i\n'
+                '${'☐ Call the venue about the long list of chairs $i\n' * 30}'
+                '${'Plans for the week ahead. ' * 400}',
+            updated: testNow.subtract(Duration(days: i)),
+          ),
+      ], store: store);
+      final ai = await build();
+      await ask(ai, 'What did the dentist say?');
+      final sent = sentNotes('/ai/answer');
+      final facts = sent.singleWhere(
+        (note) => note['title'] == 'Your Kapy Notes',
+      );
+      expect(facts['text'], contains('2026-11-17 (Tuesday):'));
+      final read = [
+        for (final note in sent)
+          if (note != facts) (note['text']! as String).length,
+      ];
+      expect(
+        read.fold(0, (sum, chars) => sum + chars),
+        lessThanOrEqualTo(
+          RetrievalBudget.cloud.chars - (facts['text']! as String).length,
+        ),
+      );
     });
 
     test('on this device, the same notes go, within its room', () async {

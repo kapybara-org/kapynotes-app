@@ -121,6 +121,7 @@ class NoteMetaRow extends StatelessWidget {
     this.readOnlyLabel,
     this.readOnlyIcon,
     this.onReadOnlyPressed,
+    this.when,
     this.tags,
     this.addTag,
     this.phone = false,
@@ -155,6 +156,9 @@ class NoteMetaRow extends StatelessWidget {
   final String? readOnlyLabel;
   final KapyIconData? readOnlyIcon;
   final VoidCallback? onReadOnlyPressed;
+
+  /// The note's time, which opens When: after the facts, before the tags.
+  final Widget? when;
 
   /// The note's tag chips, at the end of the line.
   final Widget? tags;
@@ -371,6 +375,7 @@ class NoteMetaRow extends StatelessWidget {
             gap: _gap,
             items: facts,
           ),
+          ?when,
           ?tags,
         ],
       );
@@ -389,7 +394,7 @@ class NoteMetaRow extends StatelessWidget {
                 key: const ValueKey('note-facts'),
                 dot: dot,
                 gap: _gap,
-                items: facts,
+                items: [...facts, ?when],
               ),
             ),
             const SizedBox(height: 8),
@@ -429,6 +434,10 @@ class NoteMetaRow extends StatelessWidget {
               ? _MetaSlot(wraps: true, child: item)
               : item,
         ],
+        if (when case final time?) ...[
+          const _MetaSlot(dot: true, child: SizedBox(width: 8)),
+          _MetaSlot(wraps: true, child: time),
+        ],
         if (tags case final tags?)
           Padding(padding: const EdgeInsets.only(left: 6), child: tags),
         ?addTag,
@@ -445,9 +454,10 @@ class NoteMetaRow extends StatelessWidget {
 /// than run into the pane's edge. Only the date, first, shortens to fit a
 /// column too narrow even for it.
 ///
-/// The Total never steps aside (KAP-897): where the line has no room left for
-/// it, it starts a second line under the date, without its dot, and what
-/// comes after it follows it there.
+/// The Total never steps aside (KAP-897), and nor does the note's time
+/// (KAP-900): where the line has no room left for one, it starts a second
+/// line under the date, without its dot, and what comes after it follows it
+/// there.
 ///
 /// With [reserveLast] the last child keeps its room first, so the others give
 /// way to it: a problem with saving stays on screen until it clears.

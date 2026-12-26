@@ -15,6 +15,7 @@ import '../data/shown_results.dart';
 import '../data/task_index.dart';
 import '../data/tags.dart';
 import '../data/task_lines.dart';
+import '../data/task_repeat.dart';
 import 'mcp_drawing.dart';
 import 'mcp_settings.dart';
 
@@ -161,7 +162,9 @@ class McpLibrary {
     Future<bool> Function()? hiddenReady,
     DateTime Function(DateTime instant)? displayTime,
     bool Function()? markdown,
+    TaskEntry? Function(Note note, TaskLine line)? taskEntry,
   }) : _engine = engine,
+       _taskEntry = taskEntry,
        _markdown = markdown ?? (() => true),
        _canCreate = canCreate ?? (() => true),
        _isLocked = isLocked ?? ((_) => false),
@@ -203,6 +206,18 @@ class McpLibrary {
   final String? Function(Note note) _sharedBy;
   final Future<bool> Function() _hiddenReady;
   final DateTime Function(DateTime instant) _displayTime;
+
+  /// A task line's record, or null in a build that keeps none.
+  final TaskEntry? Function(Note note, TaskLine line)? _taskEntry;
+
+  /// How [task] repeats and the day it's next due, or null when it doesn't.
+  ({TaskRepeat rule, DateTime next})? repeatOf(McpTask task) {
+    final entry = _taskEntry?.call(task.note, task.line);
+    final rule = entry?.repeating;
+    final time = entry?.time.v;
+    if (rule == null || time == null) return null;
+    return (rule: rule, next: time.day);
+  }
 
   static const String notFound = 'No note with that id.';
   static final RegExp _glyphBox = RegExp(r'^[ \t]*[☐☑]');
@@ -492,12 +507,21 @@ class McpLibrary {
           ),
       ];
 
-  ({McpTask task, McpUndo? undo}) setTaskDone(
+  /// [next] is where a repeating task ticked off moves on to, null on its
+  /// last date; [repeats] is false for every other change.
+  ({McpTask task, McpUndo? undo, bool repeats, DateTime? next}) setTaskDone(
     String taskId, {
     required bool done,
   }) {
     final task = _taskAt(taskId);
-    if (task.done == done) return (task: task, undo: null);
+    if (task.done == done) {
+      return (task: task, undo: null, repeats: false, next: null);
+    }
+    final repeat = done ? repeatOf(task) : null;
+    final today = dateOnlyOf(notes.now());
+    final next = repeat?.rule.nextAfter(
+      repeat.next.isAfter(today) ? repeat.next : today,
+    );
     final note = task.note;
     final body = note.body;
     final boxed = body.substring(task.line.start, task.line.textStart);
@@ -514,6 +538,8 @@ class McpLibrary {
     final ticked = tasksIn(written).firstWhere((each) => each.id == taskId);
     return (
       task: ticked,
+      repeats: repeat != null,
+      next: next,
       undo: (
         possible: () {
           final note = notes.byId(written.id);

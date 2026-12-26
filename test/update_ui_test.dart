@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -16,7 +17,9 @@ import 'package:kapy_notes/data/release_history.dart';
 import 'package:kapy_notes/data/shortcut_prefs.dart';
 import 'package:kapy_notes/data/update_checker.dart';
 import 'package:kapy_notes/data/update_installer.dart';
-import 'package:kapy_notes/ui/page_toolbar.dart';
+import 'package:kapy_notes/ui/chrome_capsule.dart'
+    show CapsuleButton, FadesUnder, FirstFit;
+import 'package:kapy_notes/ui/day_strip.dart' show DayNavigator;
 import 'package:kapy_notes/ui/settings_dialog.dart';
 import 'package:kapy_notes/ui/settings_rows.dart';
 import 'package:material_ui/material_ui.dart';
@@ -395,31 +398,312 @@ void main() {
     expect(quits, 1);
     expect(find.byTooltip('Restarting…'), findsOne);
     expect(dot, findsNothing);
-    expect(
-      tester
-          .widget<IconButton>(
-            find.descendant(of: restart, matching: find.byType(IconButton)),
-          )
-          .onPressed,
-      isNull,
-    );
+    expect(tester.widget<CapsuleButton>(restart).onPressed, isNull);
   });
 
-  testWidgets('a narrow window keeps the button the size of the bar\'s '
-      'others', (tester) async {
+  testWidgets('short of room the row gives way in turn: the date folds into '
+      'the capsule, then Update moves into More', (tester) async {
+    final store = _MemoryStore();
+    final (checker, installer) = await _readyChecker(store);
+    await _pump(tester, store, checker: checker);
+    final actions = find.byKey(const ValueKey('page-actions'));
+    final restart = find.descendant(
+      of: actions,
+      matching: find.byKey(const ValueKey('toolbar-update-restart')),
+    );
+    final dot = find.byKey(const ValueKey('page-more-update-dot'));
+    final dayInCapsule = find.descendant(
+      of: actions,
+      matching: find.byKey(const ValueKey('day-strip-date')),
+    );
+    Future<void> width(double width) async {
+      tester.view.physicalSize = Size(width, 700);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    }
+
+    await width(1300);
+    expect(restart, findsOneWidget);
+    expect(
+      find.descendant(of: restart, matching: find.byType(Text)),
+      findsNothing,
+    );
+    expect(dayInCapsule, findsNothing);
+    expect(dot, findsNothing);
+
+    await width(900);
+    expect(restart, findsOneWidget);
+    expect(dayInCapsule, findsOneWidget);
+    expect(dot, findsNothing);
+
+    await width(480);
+    expect(restart, findsNothing);
+    expect(dot, findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('page-more')));
+    await tester.pumpAndSettle();
+    final update = find.byKey(const ValueKey('page-more-update'));
+    expect(
+      find.descendant(of: update, matching: find.text('Update and restart')),
+      findsOneWidget,
+    );
+    expect(
+      tester.getTopLeft(update).dy,
+      lessThan(
+        tester.getTopLeft(find.byKey(const ValueKey('page-more-share'))).dy,
+      ),
+    );
+    await tester.tap(update);
+    await tester.pump();
+    expect(installer.installs, 1);
+
+    await width(1300);
+    expect(dot, findsNothing);
+    expect(dayInCapsule, findsNothing);
+  });
+
+  testWidgets("Update leads the actions' capsule, the size of its other "
+      'buttons', (tester) async {
     final store = _MemoryStore();
     final (checker, _) = await _readyChecker(store);
     await _pump(tester, store, checker: checker);
-    tester.view.physicalSize = const Size(600, 700);
+    tester.view.physicalSize = const Size(1000, 700);
     await tester.pumpAndSettle();
-
+    final actions = find.byKey(const ValueKey('page-actions'));
     final restart = find.byKey(const ValueKey('toolbar-update-restart'));
-    expect(tester.getSize(restart), Size.square(PageToolbar.buttonExtent));
+    final buttons = find.descendant(
+      of: actions,
+      matching: find.byType(CapsuleButton),
+    );
+    expect(tester.widget(buttons.first), tester.widget(restart));
     expect(
       tester.getSize(find.byKey(const ValueKey('page-more'))),
       tester.getSize(restart),
     );
     expect(find.byTooltip('Update to 1.0.1 and restart'), findsOne);
+    expect(
+      tester.getSemantics(restart),
+      isSemantics(label: 'Update to 1.0.1 and restart', isButton: true),
+    );
+  });
+
+  Future<Rect> openNavigator(WidgetTester tester, double width) async {
+    tester.view.physicalSize = Size(width, 700);
+    await tester.pumpAndSettle();
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    addTearDown(mouse.removePointer);
+    await mouse.addPointer(location: Offset(width - 10, 600));
+    await mouse.moveTo(
+      tester.getCenter(find.byKey(const ValueKey('day-strip-date'))),
+    );
+    await tester.pump(DayNavigator.openDelay);
+    await tester.pumpAndSettle();
+    final navigator = tester.getRect(
+      find.byKey(const ValueKey('day-navigator')),
+    );
+    await mouse.moveTo(Offset(navigator.left + 14, navigator.center.dy));
+    await tester.pumpAndSettle();
+    return navigator;
+  }
+
+  Rect rightEnd(WidgetTester tester) => tester.getRect(
+    find.ancestor(
+      of: find.byKey(const ValueKey('page-actions')),
+      matching: find.byType(FirstFit),
+    ),
+  );
+
+  testWidgets('with room to spare the open day navigator hangs past the '
+      "row's right end, and its month still takes the click", (tester) async {
+    final store = _MemoryStore();
+    final (checker, _) = await _readyChecker(store);
+    await _pump(tester, store, checker: checker);
+    final navigator = await openNavigator(tester, 700);
+    expect(navigator.left, lessThan(rightEnd(tester).left - 20));
+    await tester.tapAt(Offset(navigator.left + 14, navigator.center.dy));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('day-month')), findsOneWidget);
+  });
+
+  testWidgets('short of room the day navigator opens whole in its capsule, '
+      'hanging past the right end, and the row keeps its stage', (
+    tester,
+  ) async {
+    final store = _MemoryStore();
+    final (checker, _) = await _readyChecker(store);
+    await _pump(tester, store, checker: checker);
+    tester.view.physicalSize = const Size(900, 700);
+    await tester.pumpAndSettle();
+    final restart = find.byKey(const ValueKey('toolbar-update-restart'));
+    expect(restart, findsOneWidget);
+    final navigator = await openNavigator(tester, 900);
+    expect(tester.takeException(), isNull);
+    expect(restart, findsOneWidget, reason: 'Update stays where it was');
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('page-actions')),
+        matching: find.byKey(const ValueKey('day-navigator')),
+      ),
+      findsOneWidget,
+    );
+    expect(navigator.left, lessThan(rightEnd(tester).left));
+    await tester.tapAt(Offset(navigator.left + 14, navigator.center.dy));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('day-month')), findsOneWidget);
+  });
+
+  for (final width in const [900.0, 520.0]) {
+    testWidgets('at $width the open day navigator hangs past the row, but '
+        'puts Update over none of its left controls', (tester) async {
+      final store = _MemoryStore();
+      final (checker, _) = await _readyChecker(store);
+      await _pump(tester, store, checker: checker);
+      tester.view.physicalSize = Size(width, 700);
+      await tester.pumpAndSettle();
+      final toolbar = find.byKey(const ValueKey('page-toolbar'));
+      final left = [
+        for (final element
+            in find
+                .descendant(
+                  of: toolbar,
+                  matching: find.byWidgetPredicate(
+                    (w) =>
+                        w is Tooltip &&
+                            (w.message?.startsWith('Show notes') ?? false) ||
+                        w is Tooltip &&
+                            (w.message?.startsWith('New note') ?? false) ||
+                        w is Text && w.data == 'My notes',
+                  ),
+                )
+                .evaluate())
+          (element.renderObject! as RenderBox).paintBounds.shift(
+            (element.renderObject! as RenderBox).localToGlobal(Offset.zero),
+          ),
+      ];
+      final navigator = await openNavigator(tester, width);
+      expect(left, isNotEmpty);
+      final restart = find.byKey(const ValueKey('toolbar-update-restart'));
+      expect(navigator.left, lessThan(rightEnd(tester).left));
+      if (restart.evaluate().isEmpty) return;
+      final update = tester.getRect(restart);
+      for (final control in left) {
+        expect(
+          update.overlaps(control),
+          isFalse,
+          reason: '$update on $control',
+        );
+      }
+    });
+  }
+
+  testWidgets('an Update that turns ready in a window short of room takes '
+      'its place in the capsule at once', (tester) async {
+    final store = _MemoryStore();
+    _seedPendingUpdate(store);
+    final installer = FakeUpdateInstaller();
+    final checker = _offlineChecker(store, installer: installer);
+    await checker.checkIfDue();
+    await _pump(tester, store, checker: checker);
+    tester.view.physicalSize = const Size(1000, 700);
+    await tester.pumpAndSettle();
+    final restart = find.byKey(const ValueKey('toolbar-update-restart'));
+    expect(restart, findsNothing);
+
+    installer.finish();
+    await tester.pumpAndSettle();
+    expect(
+      tester.getSize(restart),
+      tester.getSize(find.byKey(const ValueKey('page-more'))),
+    );
+  });
+
+  for (final (width, covered) in [
+    (900.0, const ValueKey('page-toolbar-tabs')),
+    (520.0, const ValueKey('page-show-list')),
+  ]) {
+    testWidgets('at $width what the open day navigator covers fades out and '
+        'takes no clicks, and comes back as it shuts', (tester) async {
+      final store = _MemoryStore();
+      final (checker, _) = await _readyChecker(store);
+      await _pump(tester, store, checker: checker);
+      final target = covered.value == 'page-toolbar-tabs'
+          ? find.descendant(
+              of: find.byKey(const ValueKey('page-toolbar')),
+              matching: find.text('My notes'),
+            )
+          : find.byKey(covered);
+      final fades = find.ancestor(
+        of: target,
+        matching: find.byType(FadesUnder),
+      );
+      double opacity() => tester
+          .widget<AnimatedOpacity>(
+            find
+                .descendant(of: fades, matching: find.byType(AnimatedOpacity))
+                .first,
+          )
+          .opacity;
+      bool ignoring() => tester
+          .widget<IgnorePointer>(
+            find
+                .descendant(of: fades, matching: find.byType(IgnorePointer))
+                .first,
+          )
+          .ignoring;
+      tester.view.physicalSize = Size(width, 700);
+      await tester.pumpAndSettle();
+      expect(opacity(), 1);
+      expect(ignoring(), isFalse);
+
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      addTearDown(mouse.removePointer);
+      await mouse.addPointer(location: Offset(width - 10, 600));
+      await mouse.moveTo(
+        tester.getCenter(find.byKey(const ValueKey('day-strip-date'))),
+      );
+      await tester.pump(DayNavigator.openDelay);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('day-navigator')), findsOneWidget);
+      expect(opacity(), 0);
+      expect(ignoring(), isTrue);
+
+      await mouse.moveTo(Offset(width / 2, 600));
+      await tester.pump(DayNavigator.closeDelay);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('day-navigator')), findsNothing);
+      expect(opacity(), 1);
+      expect(ignoring(), isFalse);
+    });
+  }
+
+  testWidgets('a window resized while the day navigator is open takes the '
+      'stage it would take shut', (tester) async {
+    final store = _MemoryStore();
+    final (checker, _) = await _readyChecker(store);
+    await _pump(tester, store, checker: checker);
+    final restart = find.byKey(const ValueKey('toolbar-update-restart'));
+    final widths = <double, bool>{};
+    for (final width in [860.0, 900.0]) {
+      tester.view.physicalSize = Size(width, 700);
+      await tester.pumpAndSettle();
+      widths[width] = restart.evaluate().isNotEmpty;
+    }
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    addTearDown(mouse.removePointer);
+    await mouse.addPointer(location: const Offset(890, 600));
+    await mouse.moveTo(
+      tester.getCenter(find.byKey(const ValueKey('day-strip-date'))),
+    );
+    await tester.pump(DayNavigator.openDelay);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('day-navigator')), findsOneWidget);
+
+    tester.view.physicalSize = const Size(860, 700);
+    await tester.pumpAndSettle();
+    await mouse.moveTo(const Offset(430, 600));
+    await tester.pump(DayNavigator.closeDelay);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('day-navigator')), findsNothing);
+    expect(restart.evaluate().isNotEmpty, widths[860]);
   });
 
   testWidgets('a download that fails to install says so, and goes back to '

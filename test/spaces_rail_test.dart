@@ -10,6 +10,7 @@ import 'package:kapy_notes/data/writing_streak.dart';
 import 'package:kapy_notes/sync/auth_api.dart';
 import 'package:kapy_notes/sync/sync_service.dart';
 import 'package:kapy_notes/ui/spaces_rail.dart';
+import 'package:kapy_notes/ui/window_pane.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'kapy_icon_finder.dart';
@@ -603,8 +604,12 @@ void main() {
       final settings = tester.getRect(
         find.byKey(const ValueKey('rail-settings')),
       );
+      // 20 from the window's foot: 12 in the rail, and the inset pane's 8
+      // under it.
       expect(
-        tester.getRect(find.byType(SpacesRail)).bottom - account.bottom,
+        tester.getRect(find.byType(SpacesRail)).bottom -
+            account.bottom +
+            WindowPane.inset,
         20,
       );
       expect(account.top - settings.bottom, 11);

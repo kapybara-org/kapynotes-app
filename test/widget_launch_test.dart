@@ -12,6 +12,7 @@ import 'package:kapy_notes/audio/voice_recording_controller.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/app.dart';
 import 'package:kapy_notes/core/platform.dart';
+import 'package:kapy_notes/core/toast.dart';
 import 'package:kapy_notes/data/layout_prefs.dart';
 import 'package:kapy_notes/data/note.dart';
 import 'package:kapy_notes/data/notes_store.dart';
@@ -35,6 +36,7 @@ import 'sync/sync_pane_test.dart' as sync show signedIn;
 import 'quick_capture_test.dart' show stubLaunchIntent;
 import 'support/note_driver.dart';
 import 'test_fonts.dart';
+import 'audio/voice_recording_controller_test.dart' show FakeVoiceRecorder;
 
 late MemoryStore store;
 late NotesStore notes;
@@ -665,6 +667,81 @@ void main() {
 
   // A dialog busy with something, such as a passphrase being changed, holds
   // Back off while it works: a tap leaves it to finish.
+  // A phone has no shortcut, and a Dictate tap with no note to carry on
+  // opens a new one before it records, as Write does, so no recording there
+  // starts without a note of its own: Discard leaves the reader where a
+  // silent Stop does, in the note the tap opened.
+  group('Discard on a phone, after a Dictate tap with no note to carry on '
+      '(KAP-978)', () {
+    for (final discard in [false, true]) {
+      final ending = discard ? 'Discard' : 'a silent Stop';
+      testWidgets('$ending leaves the note the tap opened on screen', (
+        tester,
+      ) async {
+        store.data['notes.v1'] = <Object?>[];
+        final temp = Directory.systemTemp.createTempSync('kapy-phone-discard');
+        addTearDown(() => temp.deleteSync(recursive: true));
+        notes = NotesStore(store, blobs: BlobStore(directory: temp));
+        final recorder = FakeVoiceRecorder(writesFile: false);
+        final recording = VoiceRecordingController(
+          recorder: recorder,
+          tempDirectory: temp,
+        );
+        addTearDown(recording.dispose);
+
+        Future<void> until(bool Function() done) async {
+          for (var wait = 0; wait < 100 && !done(); wait++) {
+            await tester.runAsync(
+              () => Future<void>.delayed(const Duration(milliseconds: 20)),
+            );
+            await tester.pump(const Duration(milliseconds: 100));
+          }
+        }
+
+        await pumpLaunch(
+          tester,
+          action: 'dictate',
+          recording: recording,
+          settle: false,
+        );
+        await until(() => recording.isRecording);
+        final opened = notes.notes.single.id;
+        expect(recording.session?.noteId, opened);
+        for (var tenth = 0; tenth < 100; tenth++) {
+          recorder.amplitudes.add(-160);
+          await tester.pump(const Duration(milliseconds: 100));
+        }
+        Toast.debugTimeUp();
+        await tester.pumpAndSettle();
+        if (discard) {
+          await tester.tap(
+            find.byKey(const ValueKey('recording-discard-silent')),
+          );
+        } else {
+          await tester.tap(find.byKey(const ValueKey('recording-keep')));
+          await tester.pump();
+          await tester.tap(find.byKey(const ValueKey('recording-stop')));
+        }
+        final told = find.text('Nothing saved: the microphone was silent');
+        await until(
+          () =>
+              !recording.isRecording &&
+              temp.listSync().whereType<File>().isEmpty &&
+              (discard || told.evaluate().isNotEmpty),
+        );
+        await tester.pumpAndSettle();
+
+        expect(recording.isRecording, isFalse);
+        expect(notes.notes.single.id, opened);
+        expect(notes.notes.single.attachments, isEmpty);
+        expect(find.byType(NoteEditor), findsOneWidget);
+        expect(find.byKey(const ValueKey('note-back')), findsOneWidget);
+        expect(told, discard ? findsNothing : findsOneWidget);
+        await tester.pump(const Duration(seconds: 5));
+      });
+    }
+  });
+
   testWidgets('a dictate tap leaves a dialog that is busy', (tester) async {
     AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
     final recording = VoiceRecordingController(

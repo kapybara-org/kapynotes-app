@@ -8,6 +8,7 @@
 
 #include "ai_media.h"
 #include "audio_decode.h"
+#include "caption_buttons.h"
 #include "login_item.h"
 #include "rich_clipboard.h"
 #include "screen_capture.h"
@@ -58,6 +59,9 @@ class FlutterWindow : public Win32Window {
       window_placement_channel_;
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>>
       screen_capture_channel_;
+
+  // Snap Layouts on the window buttons Dart draws.
+  std::unique_ptr<CaptionButtons> caption_buttons_;
 
   // Carries the one message the runner sends without being asked: Windows —
   // or, far more often, the installer's Restart Manager — wants this process

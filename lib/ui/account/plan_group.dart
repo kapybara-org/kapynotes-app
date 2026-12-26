@@ -250,7 +250,7 @@ class PlanGroup extends StatelessWidget {
   ];
 
   static String get _device =>
-      'this ${AppPlatform.isWindows ? 'PC' : thisDeviceKind}';
+      'this ${AppPlatform.isWindows ? 'PC' : thisDeviceWord}';
 
   /// What Free gives, from the entitlements the server sent: everything on
   /// the device, online minutes only where the device has no engine, and

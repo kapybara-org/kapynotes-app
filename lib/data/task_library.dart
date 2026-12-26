@@ -123,6 +123,21 @@ class TaskLibrary extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// The record of [note]'s task on [line], a line of its text; null before
+  /// [load] has finished or for a line no task is anchored on.
+  TaskEntry? entryAt(Note note, TaskLine line) {
+    if (!_loaded) return null;
+    final doc = docs.get(note.id)?.doc;
+    if (doc == null) return null;
+    final lines = taskLines(doc.text);
+    for (final entry in index.entries) {
+      if (entry.noteId != note.id) continue;
+      final at = taskLineIndex(doc, lines, entry.anchor);
+      if (at >= 0 && lines[at].textStart == line.textStart) return entry;
+    }
+    return null;
+  }
+
   /// Takes every note's latest edits into its document and the index now,
   /// for a screen that has just written a note and reads its tasks back.
   /// Anything that owes the server goes on sync's usual schedule.

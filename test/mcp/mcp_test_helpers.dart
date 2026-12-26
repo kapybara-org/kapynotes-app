@@ -8,7 +8,12 @@ import 'package:kapy_notes/data/blob_store.dart';
 import 'package:kapy_notes/data/layout_prefs.dart';
 import 'package:kapy_notes/data/local_store.dart';
 import 'package:kapy_notes/data/folders.dart';
+import 'package:kapy_notes/data/note.dart';
 import 'package:kapy_notes/data/notes_store.dart';
+import 'package:kapy_notes/data/stamped.dart';
+import 'package:kapy_notes/data/task_index.dart';
+import 'package:kapy_notes/data/task_lines.dart';
+import 'package:kapy_notes/data/task_repeat.dart';
 import 'package:kapy_notes/data/tags.dart';
 import 'package:kapy_notes/mcp/mcp_library.dart';
 import 'package:kapy_notes/mcp/mcp_settings.dart';
@@ -397,3 +402,24 @@ McpWebGrant webGrant(String id, {String level = 'change'}) => McpWebGrant(
   level: level,
   createdAt: DateTime.utc(2026, 12, 5),
 );
+
+/// A task record for each line whose words are [words]: due on [next] at
+/// 9:00 and repeating by [rule]. Every other line has none.
+TaskEntry? Function(Note note, TaskLine line) repeatingTask(
+  String words,
+  TaskRepeat rule,
+  DateTime next,
+) => (note, line) {
+  if (note.body.substring(line.textStart, line.end).trim() != words) {
+    return null;
+  }
+  return TaskEntry(
+    id: '${note.id}:${line.textStart}',
+    noteId: note.id,
+    anchor: '1:${line.textStart}',
+    words: Stamped(words, 1),
+    addedAt: 1,
+    time: Stamped(TaskTime(next, 9 * 60, alert: false), 1),
+    repeat: Stamped(rule, 1),
+  );
+};

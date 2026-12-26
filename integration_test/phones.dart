@@ -38,6 +38,7 @@ import 'link_pill_emoji_test.dart' as link_pill_emoji;
 import 'phone_about_test.dart' as phone_about;
 import 'phone_back_test.dart' as phone_back;
 import 'phone_bar_android_test.dart' as phone_bar_android;
+import 'phone_calendar_test.dart' as phone_calendar;
 import 'phone_camera_test.dart' as phone_camera;
 import 'phone_card_move_test.dart' as phone_card_move;
 import 'phone_cursor_test.dart' as phone_cursor;
@@ -56,6 +57,7 @@ import 'phone_recording_away_test.dart' as phone_recording_away;
 import 'phone_reminders_refused_test.dart' as phone_reminders_refused;
 import 'phone_reminders_test.dart' as phone_reminders;
 import 'phone_remove_noise_test.dart' as phone_remove_noise;
+import 'phone_share_test.dart' as phone_share;
 import 'phone_sharing_test.dart' as phone_sharing;
 import 'phone_tab_swipe_test.dart' as phone_tab_swipe;
 import 'phone_tasks_test.dart' as phone_tasks;
@@ -67,6 +69,7 @@ import 'phone_video_test.dart' as phone_video;
 import 'phone_video_shrink_test.dart' as phone_video_shrink;
 import 'phone_voice_chip_test.dart' as phone_voice_chip;
 import 'phone_voice_window_test.dart' as phone_voice_window;
+import 'phone_when_test.dart' as phone_when;
 
 const _tests = <String, void Function()>{
   'ai_media_native': ai_media_native.main,
@@ -77,6 +80,7 @@ const _tests = <String, void Function()>{
   'phone_about': phone_about.main,
   'phone_back': phone_back.main,
   'phone_bar_android': phone_bar_android.main,
+  'phone_calendar': phone_calendar.main,
   'phone_camera': phone_camera.main,
   'phone_card_move': phone_card_move.main,
   'phone_cursor': phone_cursor.main,
@@ -95,6 +99,7 @@ const _tests = <String, void Function()>{
   'phone_reminders': phone_reminders.main,
   'phone_reminders_refused': phone_reminders_refused.main,
   'phone_remove_noise': phone_remove_noise.main,
+  'phone_share': phone_share.main,
   'phone_sharing': phone_sharing.main,
   'phone_tab_swipe': phone_tab_swipe.main,
   'phone_tasks': phone_tasks.main,
@@ -106,6 +111,7 @@ const _tests = <String, void Function()>{
   'phone_video_shrink': phone_video_shrink.main,
   'phone_voice_chip': phone_voice_chip.main,
   'phone_voice_window': phone_voice_window.main,
+  'phone_when': phone_when.main,
 };
 
 const _pick = String.fromEnvironment('KAPYNOTES_PHONE_TEST_FILE');

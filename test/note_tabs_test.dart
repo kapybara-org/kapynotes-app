@@ -9,6 +9,7 @@ import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/ui/editor_panes.dart'
     show NoteDragData, NoteDragFeedback;
 import 'package:kapy_notes/ui/focus_ring.dart';
+import 'package:kapy_notes/ui/chrome_capsule.dart';
 import 'package:kapy_notes/ui/note_tabs.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -71,12 +72,10 @@ void main() {
   final plus = find.byKey(const ValueKey('note-tabs-new'));
 
   testWidgets('each tab\'s icon, title and × sit on the row\'s middle line, '
-      'only the active tab sits in a 28 chip in the middle of the 40 row, and '
-      'the first icon starts 22 in, where 1Q0K-0 and 2KEM-0 start the '
-      'month (KAP-515)', (tester) async {
+      'only the open tab sits in a 28 pill in the middle of the 36 capsule, '
+      'and the first icon starts 14 in (Liquid Glass M1)', (tester) async {
     await pumpRow(tester, tabsOf(['SnowAnalytics', 'Launch checklist', 'Q4']));
     final row = tester.getRect(find.byType(NoteTabRow));
-    expect(row.height, NoteTabRow.height);
 
     for (final id in ['t0', 't1', 't2']) {
       final icon = find.descendant(
@@ -100,10 +99,10 @@ void main() {
                 .first,
           )
           .dx,
-      row.left + 22,
+      row.left + 14,
     );
 
-    expect(row.height, 40);
+    expect(row.height, ChromeCapsule.outer);
     Finder chip(String id) => find.descendant(
       of: tab(id),
       matching: find.byWidgetPredicate(
@@ -113,19 +112,21 @@ void main() {
             (widget.decoration! as BoxDecoration).color != null,
       ),
     );
-    expect(chip('t0'), findsOneWidget);
-    final fill = tester.getRect(chip('t0'));
+    // The open tab's pill is the glass that travels between tabs.
+    final lens = find.byKey(const ValueKey('note-tab-lens'));
+    final fill = tester.getRect(lens);
     expect(fill.height, 28);
     expect(fill.center.dy, row.center.dy);
+    expect(fill.left, tester.getRect(tab('t0')).left);
     expect(fill.width, tester.getSize(tab('t0')).width);
     final decoration =
-        tester.widget<Container>(chip('t0')).decoration! as BoxDecoration;
+        tester.widget<Container>(lens).decoration! as BoxDecoration;
     expect(
       decoration.color,
-      KapyTheme.dark().extension<CalcPalette>()!.tonalBackground,
+      KapyTheme.dark().extension<CalcPalette>()!.controlBackground,
     );
-    expect(decoration.borderRadius, BorderRadius.circular(6));
-    for (final id in ['t1', 't2']) {
+    expect(decoration.borderRadius, BorderRadius.circular(14));
+    for (final id in ['t0', 't1', 't2']) {
       expect(chip(id), findsNothing);
     }
   });
@@ -198,7 +199,7 @@ void main() {
     expect(tester.widget<Text>(words).data, ' · Pinned');
     expect(pin, findsNothing);
 
-    await pumpRow(tester, tabs, width: 400);
+    await pumpRow(tester, tabs, width: 380);
     expect(words, findsNothing);
     expect(pin, findsOneWidget);
     expect(tester.getSize(pin).width, lessThanOrEqualTo(16));
@@ -257,9 +258,9 @@ void main() {
   });
 
   for (final count in [1, 3, 14]) {
-    testWidgets('with $count ${count == 1 ? 'tab' : 'tabs'}, + comes 8 '
-        'after the last tab or "N more", on the middle line, a 24 target, '
-        'and always in the row (KAP-433)', (tester) async {
+    testWidgets('with $count ${count == 1 ? 'tab' : 'tabs'}, + comes 5 '
+        'after the last tab or "+N", on the middle line, a 32 by 28 target, '
+        'and always in the capsule (KAP-433)', (tester) async {
       await pumpRow(
         tester,
         tabsOf([for (var i = 0; i < count; i++) 'Note number $i']),
@@ -276,10 +277,10 @@ void main() {
 
       expect(plus, findsOneWidget);
       final at = tester.getRect(plus);
-      expect(at.size, const Size(24, 24));
-      expect(at.left - tester.getTopRight(last).dx, 8);
+      expect(at.size, const Size(32, 28));
+      expect(at.left - tester.getTopRight(last).dx, 5);
       expect(at.center.dy, row.center.dy);
-      expect(at.right, lessThanOrEqualTo(row.right - 16));
+      expect(at.right, lessThanOrEqualTo(row.right - 4));
     });
   }
 
@@ -309,11 +310,53 @@ void main() {
       find.semantics.byPredicate((candidate) => candidate.id == node.id),
     );
     expect(made, 2);
-    Focus.of(tester.element(plus)).requestFocus();
+    Focus.of(
+      tester.element(
+        find.descendant(of: plus, matching: find.byType(KapyIcon)),
+      ),
+    ).requestFocus();
     await tester.pump();
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     expect(made, 3);
     semantics.dispose();
+  });
+
+  group('short of room (KAP-972)', () {
+    const long = 'Quarterly planning with the whole design team';
+    final three = ['Groceries', 'Reading list'];
+
+    testWidgets('the open tab keeps its × and "Launch…" of its name, and '
+        'the others go into "+N"', (tester) async {
+      await pumpRow(tester, tabsOf([long, ...three]), width: 200);
+      expect(tab('t0'), findsOneWidget);
+      expect(find.byKey(const ValueKey('close-tab-t0')), findsOneWidget);
+      final name = find.descendant(of: tab('t0'), matching: find.text(long));
+      expect(
+        tester.getSize(name).width,
+        greaterThanOrEqualTo(NoteTabRow.minLabelWidth),
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('note-tabs-more')),
+          matching: find.text('+2'),
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('short even of that, the row folds to the open note\'s '
+        'name and the count, as a scrolled one does', (tester) async {
+      await pumpRow(tester, tabsOf([long, ...three]), width: 160);
+      expect(find.byKey(const ValueKey('note-tabs-folded')), findsOneWidget);
+      expect(tab('t0'), findsNothing);
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('note-tabs-folded')),
+          matching: find.text(long),
+        ),
+        findsOneWidget,
+      );
+    });
   });
 
   testWidgets('without onNew there is no +', (tester) async {
@@ -552,7 +595,7 @@ void main() {
       await dragTo(tester, gesture, 990);
       expect(
         tester.getCenter(mark).dx,
-        closeTo(tester.getTopRight(tab('t2')).dx + 4, 0.01),
+        closeTo(tester.getTopRight(tab('t2')).dx + 2.5, 0.01),
       );
       await gesture.up();
       await tester.pumpAndSettle();
@@ -1208,7 +1251,11 @@ void main() {
         await press(LogicalKeyboardKey.arrowLeft);
         expect(moves, hasLength(2), reason: 'the first has nowhere left');
 
-        Focus.of(tester.element(plus)).requestFocus();
+        Focus.of(
+          tester.element(
+            find.descendant(of: plus, matching: find.byType(KapyIcon)),
+          ),
+        ).requestFocus();
         await tester.pump();
         await press(LogicalKeyboardKey.arrowRight);
         expect(moves, hasLength(2), reason: 'only a focused tab moves');

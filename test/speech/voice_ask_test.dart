@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/ai/kapy_ai.dart';
@@ -648,9 +649,15 @@ void main() {
     testWidgets('a hidden note or a missing transcript', (tester) async {
       await held(
         tester,
-        const KapyFailed("Kapy AI doesn't read hidden notes.", retry: false),
+        const KapyFailed(
+          "Kapy AI doesn't read voice notes in Hidden Notes.",
+          retry: false,
+        ),
       );
-      expect(find.text("Kapy AI doesn't read hidden notes."), findsOneWidget);
+      expect(
+        find.text("Kapy AI doesn't read voice notes in Hidden Notes."),
+        findsOneWidget,
+      );
     });
   });
 
@@ -1120,7 +1127,7 @@ void main() {
     testWidgets('in a hidden note, and say why', (tester) async {
       final ai = FakeKapyAi();
       await _show(tester, _window(ai, hidden: true));
-      expect(_hint(tester), "Kapy AI doesn't read hidden notes");
+      expect(_hint(tester), "Kapy AI doesn't read voice notes in Hidden Notes");
       expect(find.text('What did we decide?'), findsNothing);
       expect(
         tester
@@ -1314,6 +1321,38 @@ void main() {
         expect(ai.calls, isNot(contains(startsWith('askRecording'))));
       },
     );
+
+    testWidgets('on an Android phone the picker keeps Summary and '
+        'Transcript whole', (tester) async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.android;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      tester.view
+        ..physicalSize = const Size(360, 780)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final ai = FakeKapyAi(
+        pro: true,
+        chatList: [_chat('c1', 'What did we decide?', answer: 'Annual.')],
+      );
+      await tester.pumpWidget(
+        _window(ai, ref: _recording(lang: 'hi'), asSheet: true),
+      );
+      await tester.pumpAndSettle();
+      await tester.dragUntilVisible(more, starters, const Offset(-120, 0));
+      await tester.pumpAndSettle();
+      await tester.tap(more);
+      await tester.pumpAndSettle();
+      for (final label in ['Summary', 'Transcript']) {
+        final words = find.descendant(of: picker, matching: find.text(label));
+        expect(
+          tester.renderObject<RenderParagraph>(words).didExceedMaxLines,
+          isFalse,
+          reason: label,
+        );
+        expect(tester.getRect(words).right, lessThanOrEqualTo(360));
+      }
+      expect(tester.takeException(), isNull);
+    });
 
     testWidgets(
       'the picker: the page in view, the person\'s languages and recent picks, and search by either name',

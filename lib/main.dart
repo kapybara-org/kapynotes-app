@@ -16,6 +16,8 @@ import 'billing/note_limit.dart';
 import 'billing/plan_terms.dart';
 import 'billing/purchase_store.dart';
 import 'billing/revenuecat_store.dart';
+import 'calendar/calendar_source.dart';
+import 'calendar/upcoming_meetings.dart';
 import 'core/app_zoom.dart';
 import 'core/deep_links.dart';
 import 'core/desktop_integration.dart';
@@ -23,6 +25,7 @@ import 'core/focus_hold.dart';
 import 'core/font_licenses.dart';
 import 'core/platform.dart';
 import 'core/quick_capture.dart';
+import 'core/region_time.dart';
 import 'core/startup_log.dart';
 import 'core/theme.dart';
 import 'core/window_material.dart';
@@ -38,6 +41,8 @@ import 'data/tags.dart';
 import 'data/task_library.dart';
 import 'data/update_checker.dart';
 import 'data/usage_counts.dart';
+import 'notify/app_reminders.dart';
+import 'notify/meeting_reminders.dart';
 import 'speech/sherpa_transcriber.dart';
 import 'speech/speech_api.dart';
 import 'sync/account.dart';
@@ -107,6 +112,25 @@ Future<void> main([List<String> args = const []]) async {
   final tags = TagStore(store);
   final folders = FolderStore(store);
   final days = NoteDayStore(store);
+  // The person's calendars, read only once a calendar view or Settings opens
+  // them, and by the meeting reminder while its switch is on.
+  final calendars = CalendarSource.forThisDevice(store);
+  // Reminders on notes, tasks and, while its switch is on, meetings, handed
+  // to the system or kept by the app. Nothing touches the system until
+  // start(), behind the first frame.
+  final reminders = appReminders(
+    notes: notes,
+    days: days,
+    tasks: tasks,
+    meetings: MeetingReminders(
+      source: CalendarMeetings(calendars),
+      isOn: () => calendars.prefs.meetingReminders,
+      lead: () => calendars.prefs.meetingLead,
+      switchChanges: calendars.prefs,
+      lastRead: () => calendars.prefs.meetingsRead,
+      onRead: calendars.prefs.markMeetingsRead,
+    ),
+  );
   // Kapy AI's chats: on this device, and synced while signed in with Pro.
   final chats = KapyChatBook(store, ready: () => notes.isLoaded);
   // What Kapy AI remembers: on this device, and synced while signed in.
@@ -177,6 +201,12 @@ Future<void> main([List<String> args = const []]) async {
         : AppPlatform.isAndroid
         ? kRevenueCatGoogleKey
         : '';
+    // On every platform, whatever it can sell: the limits are the server's,
+    // and a build that cannot take money still has to keep to them.
+    final terms = PlanTerms(
+      store: store,
+      api: HttpPlanTermsApi(baseUrl: Uri.parse(kApiBaseUrl)),
+    );
     account.billing = Billing(
       session: account,
       userId: () => account.user?.id,
@@ -192,12 +222,7 @@ Future<void> main([List<String> args = const []]) async {
         _ => const UnsupportedPurchaseStore(),
       },
       cache: store,
-    );
-    // On every platform, whatever it can sell: the limits are the server's,
-    // and a build that cannot take money still has to keep to them.
-    final terms = PlanTerms(
-      store: store,
-      api: HttpPlanTermsApi(baseUrl: Uri.parse(kApiBaseUrl)),
+      terms: terms,
     );
     account.planTerms = terms;
     account.noteLimit = NoteLimit(notes: notes, account: account, terms: terms);
@@ -211,7 +236,11 @@ Future<void> main([List<String> args = const []]) async {
     // side by side rather than one behind the other. Mobile starts Flutter
     // immediately and hydrates behind an editable first frame inside
     // KapyNotesApp.
-    await Future.wait([notes.load(), windowManager.ensureInitialized()]);
+    await Future.wait([
+      notes.load(),
+      windowManager.ensureInitialized(),
+      RegionTime.refresh(),
+    ]);
     StartupLog.mark('notes-loaded');
     prefs.load();
     shortcuts.load();
@@ -232,6 +261,10 @@ Future<void> main([List<String> args = const []]) async {
     );
     StartupLog.mark('show-requested');
     desktopIntegration = DesktopIntegration(layoutPrefs: prefs);
+  } else {
+    // One channel call, so the first frame already writes times and weeks
+    // the way the phone is set.
+    await RegionTime.refresh();
   }
 
   runApp(
@@ -249,6 +282,8 @@ Future<void> main([List<String> args = const []]) async {
       folders: folders,
       days: days,
       chats: chats,
+      reminders: reminders,
+      calendars: calendars,
       memories: memories,
       // Here, where no test runs: see KapyNotesApp.deepLinks.
       deepLinks: DeepLinks.platform(),
@@ -277,6 +312,16 @@ Future<void> main([List<String> args = const []]) async {
   }
   unawaited(tags.load());
   unawaited(folders.load());
+  unawaited(reminders.start());
+}
+
+/// What Android's time-zone receiver runs with the app closed
+/// (ReminderClockReceiver.kt): the reminders handed over again in the zone
+/// the phone is in now.
+@pragma('vm:entry-point')
+Future<void> rescheduleReminders() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await rescheduleSavedReminders();
 }
 
 Future<void> _configureWindow(
@@ -291,12 +336,13 @@ Future<void> _configureWindow(
     title: 'Kapy Notes',
     backgroundColor: Colors.transparent,
     skipTaskbar: false,
-    // On macOS the toolbar doubles as the title bar, with the traffic lights
-    // inset into the sidebar. Windows and Linux keep their native caption —
-    // hiding it there would leave the window with no close button.
-    titleBarStyle: AppPlatform.isMacOS
-        ? TitleBarStyle.hidden
-        : TitleBarStyle.normal,
+    // The toolbar row doubles as the title bar: on macOS with the traffic
+    // lights inset into the sidebar's pane, on Windows with the app's own
+    // window buttons at its far right (lib/ui/caption_buttons.dart). Linux
+    // keeps its system title bar (WindowChrome.drawsCaption).
+    titleBarStyle: AppPlatform.isLinux
+        ? TitleBarStyle.normal
+        : TitleBarStyle.hidden,
     windowButtonVisibility: true,
   );
 

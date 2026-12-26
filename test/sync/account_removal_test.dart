@@ -7,6 +7,8 @@ import 'package:kapy_notes/ai/kapy_ai.dart';
 import 'package:kapy_notes/ai/kapy_chat_book.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/ai/open_router.dart';
+import 'package:kapy_notes/calendar/calendar_prefs.dart';
+import 'package:kapy_notes/calendar/calendar_tokens.dart';
 import 'package:kapy_notes/data/blob_store.dart';
 import 'package:kapy_notes/data/local_store.dart';
 import 'package:kapy_notes/data/notes_store.dart';
@@ -174,8 +176,10 @@ void main() {
     phone.store
       ..put('theme.v1', 'dark')
       ..put('kapyAi.chats.v1', ['a chat about the notes'])
-      ..put('drafts.v1', {'n1': 'half a thought'});
+      ..put('drafts.v1', {'n1': 'half a thought'})
+      ..put(CalendarPrefs.storeKey, {'device': true, 'meetingStart': true});
     await phone.secrets.write(OpenRouterAccount.keyEntry, 'sk-person');
+    await phone.secrets.write(CalendarTokenStore.entry, '[{"kind":"google"}]');
     await phone.secrets.write('mcp.clients.v1', '[]');
     await phone.hiddenSecrets.write(
       DefaultHiddenNotesGate.credentialKey,
@@ -251,6 +255,12 @@ void main() {
     expect(await phone.keys.readMasterKey(), isNull);
     expect(await phone.secrets.read(OpenRouterAccount.keyEntry), isNull);
     expect(await phone.secrets.read('mcp.clients.v1'), isNull);
+    expect(
+      await phone.secrets.read(CalendarTokenStore.entry),
+      isNull,
+      reason: 'a lost device shows nobody\'s events',
+    );
+    expect(phone.store.data[CalendarPrefs.storeKey], isNull);
     expect(
       await phone.hiddenSecrets.read(DefaultHiddenNotesGate.credentialKey),
       isNull,
@@ -570,6 +580,7 @@ void main() {
   test('the keychain entries named are the ones the app writes', () {
     expect(KeyStore.entries, everyElement(isIn(AccountRemoval.defaultEntries)));
     expect(AccountRemoval.defaultEntries, contains(OpenRouterAccount.keyEntry));
+    expect(AccountRemoval.defaultEntries, contains(CalendarTokenStore.entry));
     expect(
       AccountRemoval.hiddenNotesEntries,
       contains(DefaultHiddenNotesGate.credentialKey),

@@ -3,21 +3,27 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 
 import '../core/theme.dart';
+import '../core/window_chrome.dart';
 import '../core/toast.dart';
+import 'glass_motion.dart';
+import 'window_pane.dart';
 
-/// A panel against the page's right edge, the one kind of side panel the
-/// app has: Kapy AI's, and a list's note beside Tasks.
+/// A panel at the window's right, the one kind of side panel the app has:
+/// Kapy AI's, the calendar's, and a list's note beside Tasks. It stands in a
+/// [WindowPane] like the sidebar's, inset from the window's edges (Liquid
+/// Glass, Final M3).
 ///
-/// Where [beside] holds, it takes a column of its own after a hairline, and
-/// with [onWidthChanged] that hairline drags to change its width. Where it
-/// doesn't, the panel lies over the page's right side as a card 12 in from
-/// the edges, and with [onDismiss] the page behind it dims and a click on it
-/// closes the panel. On a page narrower than [fillsBelow], where a card would
-/// cover most of the page and leave a sliver of it, the panel takes the whole
-/// page instead, and [fills] tells it to offer the way back.
+/// Where [beside] holds, it takes a column of its own, and with
+/// [onWidthChanged] the pane's edge drags to change its width. Where it
+/// doesn't, the pane lies over the page's right side, and with [onDismiss]
+/// the page behind it dims and a click on it closes the panel.
 ///
 /// The width is the caller's, so it can be kept. A drag moves the edge here
 /// and reports where it ended, as the notes list's divider does.
+///
+/// A null [panel] is shut. The pane springs open and shut as glass does
+/// (glass-motion.md), keeping the panel it last had while it goes, and
+/// leaves [child] alone once it has gone.
 class SidePanelDock extends StatefulWidget {
   const SidePanelDock({
     super.key,
@@ -31,10 +37,10 @@ class SidePanelDock extends StatefulWidget {
     this.resizeLabel,
     this.onDismiss,
     this.overlayKey,
-    this.fillsBelow,
+    this.hidesUnder = false,
   });
 
-  final Widget panel;
+  final Widget? panel;
 
   /// The page.
   final Widget child;
@@ -48,23 +54,101 @@ class SidePanelDock extends StatefulWidget {
   final String? resizeLabel;
   final VoidCallback? onDismiss;
   final Key? overlayKey;
-  final double? fillsBelow;
+
+  /// Over the page, whether the page paints nothing under the pane and its
+  /// margins, so none of it shows around a pane that leaves it undimmed.
+  final bool hidesUnder;
+
+  /// Whether a pane stands beside the page that holds [context], between it
+  /// and the window's right edge.
+  static bool besideOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<_PaneBeside>() != null;
+
+  /// How much narrower the page that holds [context] has still to get while
+  /// a pane springs open beside it, so what fits the page can fit its
+  /// settled width at once rather than step by step; 0 otherwise.
+  static double stillToGive(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<_PaneComing>()?.width ?? 0;
 
   /// Whether what [context] holds lies over the page, on the floating card's
   /// well, rather than in a column of its own.
   static bool floats(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<_Floating>() != null;
 
-  /// Whether what [context] holds takes the whole page, in place of it.
+  /// Whether what [context] holds lies over the whole page, in its place,
+  /// in a window too narrow for a card beside any of it.
   static bool fills(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<_Floating>()?.fills ?? false;
   @override
   State<SidePanelDock> createState() => _SidePanelDockState();
 }
 
-class _SidePanelDockState extends State<SidePanelDock> {
+class _SidePanelDockState extends State<SidePanelDock>
+    with SingleTickerProviderStateMixin {
   double? _dragWidth;
   bool _hovering = false;
+
+  /// The panel shown, kept while the pane shuts.
+  late Widget? _panel = widget.panel;
+
+  /// How far open the pane is, 0 to 1.
+  late final _open = GlassSpring(
+    GlassMotion.morph,
+    value: widget.panel == null ? 0 : 1,
+  );
+
+  /// Reduce Motion's fade of the panel as it comes, 0 to 1.
+  double _fade = 1;
+
+  late final _springs = GlassSpringTicker(this, (seconds) {
+    if (_fade < 1) {
+      _fade = math.min(
+        1,
+        _fade + seconds / (GlassMotion.fade.inMicroseconds / 1e6),
+      );
+    }
+    setState(() {
+      if (widget.panel == null && _open.settled) _panel = null;
+    });
+  })..keepAwake = () => _fade < 1;
+
+  /// Whether the window has just come: a pane open at once takes its place.
+  bool _settling = true;
+
+  @override
+  void initState() {
+    super.initState();
+    GlassMotion.afterFirstFrames(() => _settling = false);
+    _springs.springs.add(_open);
+  }
+
+  @override
+  void didUpdateWidget(SidePanelDock oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final panel = widget.panel;
+    final opens = panel != null;
+    if (opens) _panel = panel;
+    if (opens == (oldWidget.panel != null)) return;
+    if (_settling) {
+      _open.snap(opens ? 1 : 0);
+      if (!opens) _panel = null;
+      return;
+    }
+    if (GlassMotion.still(context)) {
+      _open.snap(opens ? 1 : 0);
+      if (opens) _fade = 0;
+      if (!opens) _panel = null;
+    } else {
+      _open.target = opens ? 1 : 0;
+    }
+    _springs.wake();
+  }
+
+  @override
+  void dispose() {
+    _springs.dispose();
+    super.dispose();
+  }
 
   double _clamped(double value) => value
       .clamp(widget.minWidth ?? value, widget.maxWidth ?? value)
@@ -80,8 +164,16 @@ class _SidePanelDockState extends State<SidePanelDock> {
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
+    final panel = _panel;
+    if (panel == null) return widget.child;
+    final faded = GlassFade(
+      opacity: Curves.easeOut.transform(_fade),
+      child: panel,
+    );
     if (widget.beside) {
       final width = _dragWidth ?? widget.width;
+      // Beside the page, which gives way to it, it stops at its mark.
+      final open = _dragWidth != null ? 1.0 : _open.value.clamp(0.0, 1.0);
       final onWidthChanged = widget.onWidthChanged;
       final active = _dragWidth != null || _hovering;
       return Stack(
@@ -89,28 +181,49 @@ class _SidePanelDockState extends State<SidePanelDock> {
           Row(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Expanded(child: widget.child),
+              Expanded(
+                child: _PaneBeside(
+                  child: _PaneComing(
+                    width: widget.panel == null ? 0 : width * (1 - open),
+                    child: widget.child,
+                  ),
+                ),
+              ),
               ToastClearance.beside(
-                child: Container(
-                  width: width,
-                  decoration: BoxDecoration(
-                    border: Border(
-                      left: BorderSide(
-                        color: palette.separator,
-                        width: AppHairline.of(context),
+                child: SizedBox(
+                  width: width * open,
+                  // Cut to what has opened while it opens, and open, with
+                  // its shadow.
+                  child: ClipRect(
+                    clipBehavior: open < 1 ? Clip.hardEdge : Clip.none,
+                    child: OverflowBox(
+                      alignment: Alignment.centerLeft,
+                      minWidth: width,
+                      maxWidth: width,
+                      child: Container(
+                        width: width,
+                        padding: EdgeInsets.fromLTRB(
+                          0,
+                          WindowChrome.captionHeight + WindowPane.inset,
+                          WindowPane.inset,
+                          WindowPane.inset,
+                        ),
+                        child: WindowPane(child: faded),
                       ),
                     ),
                   ),
-                  child: widget.panel,
                 ),
               ),
             ],
           ),
-          if (onWidthChanged != null)
+          if (onWidthChanged != null && open == 1 && widget.panel != null)
             Positioned(
               right: width - 7.5,
-              top: 0,
-              bottom: 0,
+              top:
+                  WindowChrome.captionHeight +
+                  WindowPane.inset +
+                  WindowPane.radius,
+              bottom: WindowPane.inset + WindowPane.radius,
               width: 15,
               child: Semantics(
                 label: widget.resizeLabel,
@@ -154,58 +267,54 @@ class _SidePanelDockState extends State<SidePanelDock> {
     // the page's width less the margins, rather than running off its left.
     return LayoutBuilder(
       builder: (context, box) {
-        final fills = box.maxWidth < (widget.fillsBelow ?? 0);
-        final margin = fills ? 0.0 : 12.0;
-        final radius = fills ? 0.0 : AppRadii.surface;
+        final paneWidth = math.min(
+          widget.width - WindowPane.inset,
+          math.max(0.0, box.maxWidth - 2 * WindowPane.inset),
+        );
+        // Where the pane stands now, sliding in or out, from the right.
+        final slid =
+            (1 - math.max(0.0, _open.value)) * (paneWidth + WindowPane.inset);
         return Stack(
           fit: StackFit.expand,
           children: [
-            Offstage(
-              offstage: fills,
-              child: ExcludeFocus(excluding: fills, child: widget.child),
-            ),
-            if (onDismiss != null && !fills)
+            if (widget.hidesUnder)
+              ClipRect(
+                clipper: RightCut(
+                  math.max(0.0, paneWidth + WindowPane.inset - slid),
+                ),
+                child: widget.child,
+              )
+            else
+              widget.child,
+            if (onDismiss != null)
               Positioned.fill(
-                child: ModalBarrier(
-                  key: const ValueKey('side-panel-barrier'),
-                  color: palette.scrim,
-                  onDismiss: onDismiss,
+                child: IgnorePointer(
+                  ignoring: widget.panel == null,
+                  child: ModalBarrier(
+                    key: const ValueKey('side-panel-barrier'),
+                    color: palette.scrim.withValues(
+                      alpha: palette.scrim.a * _open.value.clamp(0.0, 1.0),
+                    ),
+                    onDismiss: onDismiss,
+                  ),
                 ),
               ),
             Positioned(
-              key: const ValueKey('side-panel-overlay'),
-              top: margin,
-              right: margin,
-              bottom: margin,
-              width: fills
-                  ? box.maxWidth
-                  : math.min(widget.width, math.max(0.0, box.maxWidth - 24)),
-              child: ToastClearance.beside(
-                child: DecoratedBox(
-                  key: widget.overlayKey,
-                  decoration: BoxDecoration(
-                    color: palette.wellBackground,
-                    border: fills ? null : Border.all(color: palette.separator),
-                    borderRadius: BorderRadius.circular(radius),
-                    boxShadow: fills
-                        ? null
-                        : [
-                            BoxShadow(
-                              color: palette.shadowAt(0x99),
-                              offset: const Offset(0, 24),
-                              blurRadius: 48,
-                              spreadRadius: -16,
-                            ),
-                            BoxShadow(
-                              color: palette.shadowAt(0x59),
-                              offset: const Offset(0, 2),
-                              blurRadius: 8,
-                            ),
-                          ],
-                  ),
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(radius),
-                    child: _Floating(fills: fills, child: widget.panel),
+              top: WindowChrome.captionHeight + WindowPane.inset,
+              right: WindowPane.inset,
+              bottom: WindowPane.inset,
+              width: paneWidth,
+              // Over the page, it slides in from the window's edge, and may
+              // pass its mark a little.
+              child: Transform.translate(
+                offset: Offset(slid, 0),
+                child: ToastClearance.beside(
+                  child: WindowPane(
+                    key: widget.overlayKey,
+                    child: _Floating(
+                      fills: paneWidth >= box.maxWidth - 2 * WindowPane.inset,
+                      child: faded,
+                    ),
                   ),
                 ),
               ),
@@ -217,8 +326,39 @@ class _SidePanelDockState extends State<SidePanelDock> {
   }
 }
 
+/// All of what it clips but the last [right] of its width, so a page under
+/// a panel at its right edge paints nothing there and takes no click.
+class RightCut extends CustomClipper<Rect> {
+  const RightCut(this.right);
+
+  final double right;
+
+  @override
+  Rect getClip(Size size) =>
+      Rect.fromLTRB(0, 0, math.max(0.0, size.width - right), size.height);
+
+  @override
+  bool shouldReclip(RightCut oldClipper) => right != oldClipper.right;
+}
+
+class _PaneBeside extends InheritedWidget {
+  const _PaneBeside({required super.child});
+
+  @override
+  bool updateShouldNotify(_PaneBeside oldWidget) => false;
+}
+
+class _PaneComing extends InheritedWidget {
+  const _PaneComing({required this.width, required super.child});
+
+  final double width;
+
+  @override
+  bool updateShouldNotify(_PaneComing oldWidget) => width != oldWidget.width;
+}
+
 class _Floating extends InheritedWidget {
-  const _Floating({required super.child, this.fills = false});
+  const _Floating({required this.fills, required super.child});
 
   final bool fills;
 

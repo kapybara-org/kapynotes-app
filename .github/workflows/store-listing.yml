@@ -12,11 +12,14 @@ name: Store listing
 #                      Google reviews a listing change too, and until it has, a
 #                      Store release Android commit is refused the same way.
 #   app_store_promo    packaging/asc_listing.py promo: the promotional text from
-#                      metadata/version/<version>, on the version that is live.
+#                      metadata/version/<version>, for each locale with a file
+#                      there, on the version that is live.
 #   app_store_version  packaging/asc_listing.py version: name, subtitle,
-#                      description, keywords and the iPhone 6.9" and iPad 13"
-#                      screenshots, on App Store version <version>, only while it
-#                      is in Prepare for Submission.
+#                      description and keywords for each locale with a file in
+#                      metadata/version/<version> (adding a locale the version
+#                      lacks), and en-US's iPhone 6.9" and iPad 13" screenshots,
+#                      on App Store version <version>, only while it is in
+#                      Prepare for Submission.
 #   dry_run            each chosen part prints what would change and writes nothing.
 #
 # Every part reads back what it wrote. The secrets are store-release's (see

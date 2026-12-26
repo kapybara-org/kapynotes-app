@@ -1,0 +1,594 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+import 'package:http/http.dart' as http;
+
+import '../core/keyring.dart';
+import '../core/permissions.dart';
+import '../core/system_questions.dart';
+import '../data/local_store.dart';
+import '../sync/key_store.dart';
+import 'calendar_copies.dart';
+import 'calendar_http.dart';
+import 'calendar_model.dart';
+import 'calendar_oauth.dart';
+import 'calendar_prefs.dart';
+import 'calendar_tokens.dart';
+import 'device_calendar.dart';
+import 'google_calendar.dart';
+import 'outlook_calendar.dart';
+
+/// The person's calendars on this device, read while something shows them.
+///
+/// Nothing happens at launch. The first [open] reads the connected accounts
+/// from the keychain, then the calendars, and, when the opener shows events,
+/// the events of the shown calendars. While anything is open they're read
+/// again every [refreshEvery], and whenever the device's own calendars say
+/// something changed. When the last opener closes, the timer and those
+/// change notices stop. Events are held in memory only.
+class CalendarSource extends ChangeNotifier {
+  CalendarSource({
+    required this.prefs,
+    required CalendarTokenStore tokens,
+    this.device,
+    CalendarSignIn? signIn,
+    List<CalendarProvider>? providers,
+    RemoteCalendarReader Function(CalendarAccount account)? readerFor,
+    http.Client? client,
+    Permissions permissions = const Permissions(),
+    DateTime Function()? now,
+    this.refreshEvery = const Duration(minutes: 5),
+    CalendarPause? pause,
+    Future<void> Function()? probeKeyring,
+  }) : _tokens = tokens,
+       _client = client,
+       _signInGiven = signIn,
+       _providersGiven = providers,
+       _readerFor = readerFor,
+       _permissions = permissions,
+       _now = now ?? DateTime.now,
+       _pause = pause,
+       _probeKeyring = probeKeyring ?? KeyringStatus.probe {
+    prefs.addListener(notifyListeners);
+  }
+
+  /// What the app uses: the device's keychain, the device's own calendars
+  /// where it has them, and the providers this build has client ids for.
+  factory CalendarSource.forThisDevice(LocalStore store) => CalendarSource(
+    prefs: CalendarPrefs(store),
+    tokens: CalendarTokenStore(defaultSecureStore()),
+    device: DeviceCalendar.forThisDevice(),
+  );
+
+  final CalendarPrefs prefs;
+
+  /// The device's own calendars; null on Windows and Linux.
+  final DeviceCalendar? device;
+  final Duration refreshEvery;
+
+  final CalendarTokenStore _tokens;
+  final CalendarSignIn? _signInGiven;
+  final List<CalendarProvider>? _providersGiven;
+  final RemoteCalendarReader Function(CalendarAccount account)? _readerFor;
+  final Permissions _permissions;
+  final DateTime Function() _now;
+  final CalendarPause? _pause;
+  final Future<void> Function() _probeKeyring;
+  http.Client? _client;
+
+  late final CalendarSignIn _signIn =
+      _signInGiven ?? CalendarSignIn(client: _http);
+  http.Client get _http => _client ??= http.Client();
+
+  /// The providers a person can connect here, in the order Settings offers
+  /// them. Empty in a build with no client ids.
+  late final List<CalendarProvider> providers =
+      _providersGiven ?? CalendarProvider.available;
+
+  final Map<String, RemoteCalendarReader> _readers = {};
+  final Map<String, List<CalendarInfo>> _calendars = {};
+  final Map<String, List<CalendarEvent>> _events = {};
+  final Map<String, CalendarReadProblem> _problems = {};
+  final List<(DateTime, DateTime)> _ranges = [];
+
+  List<CalendarAccount> _accounts = const [];
+  bool _loaded = false;
+  Future<void>? _loading;
+  PermissionState? _deviceAccess;
+  CalendarKind? _connecting;
+  CalendarAuthProblem? _connectProblem;
+
+  int _opens = 0;
+  int _eventOpens = 0;
+  Timer? _timer;
+  Timer? _deviceSettle;
+  Future<void>? _refreshing;
+  bool _again = false;
+  bool _disposed = false;
+
+  String get _deviceKey => '${device?.kind.name}:$deviceAccountId';
+
+  /// Whether the accounts have been read from the keychain yet.
+  bool get loaded => _loaded;
+  bool get isOpen => _opens > 0;
+  List<CalendarAccount> get accounts => _accounts;
+
+  /// The connected accounts, read from the keychain first if nothing has
+  /// read them yet: for Add to calendar, which may come before any calendar
+  /// opens.
+  Future<List<CalendarAccount>> connectedAccounts() async {
+    await _load();
+    return _accounts;
+  }
+
+  /// Where access to the device's own calendars stands, once asked; null
+  /// where there are none.
+  PermissionState? get deviceAccess => _deviceAccess;
+
+  /// The device's own calendars, when they're on and allowed.
+  List<CalendarInfo> get deviceCalendars => _calendars[_deviceKey] ?? const [];
+
+  List<CalendarInfo> calendarsOf(CalendarAccount account) =>
+      _calendars[account.key] ?? const [];
+
+  /// Why [account] couldn't be read last time, or null.
+  CalendarReadProblem? problemOf(CalendarAccount account) =>
+      account.needsReconnecting
+      ? CalendarReadProblem.needsReconnecting
+      : _problems[account.key];
+
+  /// The provider whose sign-in is waiting on the browser.
+  CalendarKind? get connecting => _connecting;
+
+  /// Why the last connect didn't finish, until the next one starts.
+  CalendarAuthProblem? get connectProblem => _connectProblem;
+
+  /// Whether connections are lost on quit: Linux without a keyring.
+  bool get keyringMissing => !KeyringStatus.instance.available;
+
+  /// Starts showing calendars. [events] is false for Settings, which lists
+  /// calendars but no events.
+  void open({bool events = true}) {
+    _opens++;
+    if (events) _eventOpens++;
+    if (_opens == 1) {
+      _timer = Timer.periodic(refreshEvery, (_) => unawaited(refresh()));
+      unawaited(device?.watch(_deviceChanged));
+    }
+    unawaited(refresh());
+  }
+
+  void close({bool events = true}) {
+    if (_opens == 0) return;
+    _opens--;
+    if (events && _eventOpens > 0) _eventOpens--;
+    if (_opens > 0) return;
+    _timer?.cancel();
+    _timer = null;
+    _deviceSettle?.cancel();
+    _deviceSettle = null;
+    unawaited(device?.unwatch());
+  }
+
+  /// Calendar changed something: read again once it has settled.
+  void _deviceChanged() {
+    if (_opens == 0) return;
+    _deviceSettle?.cancel();
+    _deviceSettle = Timer(
+      const Duration(milliseconds: 500),
+      () => unawaited(refresh()),
+    );
+  }
+
+  /// The span events are read for: a week back to six weeks ahead, widened
+  /// to cover every range being watched.
+  CalendarWindow get window {
+    final now = _now();
+    final today = DateTime(now.year, now.month, now.day);
+    var window = CalendarWindow(
+      DateTime(today.year, today.month, today.day - 7),
+      DateTime(today.year, today.month, today.day + 42),
+    );
+    for (final (from, to) in _ranges) {
+      window = window.union(CalendarWindow(from, to));
+    }
+    return window;
+  }
+
+  /// The events between [from] and [to] that the person shows, soonest
+  /// first: on shown calendars, not cancelled, and leaving out all-day
+  /// events and declined meetings when Show says so. An event in more than
+  /// one of them is there once ([oneOfEach]).
+  List<CalendarEvent> eventsBetween(DateTime from, DateTime to) {
+    final shown = <String>{
+      for (final calendars in _calendars.entries)
+        if (calendars.key != _deviceKey || prefs.deviceCalendarsOn)
+          for (final calendar in calendars.value)
+            if (prefs.isShown(calendar)) calendar.key,
+    };
+    final events = oneOfEach(sameOutlook: _sameOutlook(deviceCalendars), [
+      for (final MapEntry(:key, :value) in _events.entries)
+        if (shown.contains(key))
+          for (final event in value)
+            if (!event.cancelled &&
+                (prefs.allDayEvents || !event.allDay) &&
+                (prefs.declinedMeetings ||
+                    event.response != CalendarResponse.declined) &&
+                event.overlaps(from, to))
+              event,
+    ]);
+    DateTime startOf(CalendarEvent event) => event.allDay
+        ? DateTime(event.start.year, event.start.month, event.start.day)
+        : event.start;
+    events.sort((a, b) => startOf(a).compareTo(startOf(b)));
+    return events;
+  }
+
+  /// [eventsBetween] for [from] to [to], kept current. Watching a range also
+  /// makes sure it's read. Dispose the view when done with it.
+  CalendarRangeView watchRange(DateTime from, DateTime to) {
+    final range = (from, to);
+    _ranges.add(range);
+    return CalendarRangeView._(this, range);
+  }
+
+  void _unwatch((DateTime, DateTime) range) => _ranges.remove(range);
+
+  /// The timed meetings starting from [from] up to [to] on the calendars the
+  /// person shows, read fresh for the meeting reminder, soonest first: none
+  /// cancelled or declined, and one that's in more than one calendar once
+  /// ([oneOfEach]). Nothing it reads is kept, and nothing the views show
+  /// changes. A calendar that can't be read is left out.
+  Future<List<CalendarEvent>> readMeetings(DateTime from, DateTime to) async {
+    await _load();
+    final window = CalendarWindow(from, to);
+    final read = <CalendarEvent>[];
+    final device = this.device;
+    var onDevice = const <CalendarInfo>[];
+    if (device != null &&
+        prefs.deviceCalendarsOn &&
+        await device.status() == PermissionState.allowed) {
+      try {
+        onDevice = await device.calendars();
+        final shown = [
+          for (final calendar in onDevice)
+            if (prefs.isShown(calendar)) calendar.id,
+        ];
+        if (shown.isNotEmpty) read.addAll(await device.events(shown, window));
+      } catch (error) {
+        debugPrint('KapyNotes: calendar not read: ${error.runtimeType}');
+      }
+    }
+    for (final account in _accounts) {
+      if (account.needsReconnecting) continue;
+      final reader = _reader(account);
+      try {
+        final calendars = _calendars[account.key] ?? await reader.calendars();
+        for (final calendar in calendars) {
+          if (!prefs.isShown(calendar)) continue;
+          read.addAll(await reader.events(calendar, window));
+        }
+      } catch (error) {
+        debugPrint('KapyNotes: calendar not read: ${error.runtimeType}');
+      }
+    }
+    final meetings = oneOfEach(sameOutlook: _sameOutlook(onDevice), [
+      for (final event in read)
+        if (!event.cancelled &&
+            !event.allDay &&
+            event.response != CalendarResponse.declined &&
+            !event.start.isBefore(window.start) &&
+            event.start.isBefore(window.end))
+          event,
+    ])..sort((a, b) => a.start.compareTo(b.start));
+    return meetings;
+  }
+
+  /// Whether an event in one of [onDevice] and one from a connected Outlook
+  /// account come from the same account, for [oneOfEach]: the device's
+  /// calendar is an Exchange or Outlook account's, and where the device
+  /// names that account's address, it's the connected account's.
+  bool Function(CalendarEvent, CalendarEvent) _sameOutlook(
+    List<CalendarInfo> onDevice,
+  ) {
+    final exchange = {
+      for (final calendar in onDevice)
+        if (calendar.exchange) calendar.id: calendar,
+    };
+    return (event, outlook) {
+      final calendar = exchange[event.calendarId];
+      if (calendar == null) return false;
+      final account = _accounts
+          .where(
+            (a) => a.kind == CalendarKind.outlook && a.id == outlook.accountId,
+          )
+          .firstOrNull;
+      if (account == null) return false;
+      final named = calendar.group?.trim().toLowerCase() ?? '';
+      return !named.contains('@') ||
+          named == account.label.trim().toLowerCase();
+    };
+  }
+
+  /// Reads everything again now. A call while a read is running asks for
+  /// one more read after it.
+  Future<void> refresh() {
+    final running = _refreshing;
+    if (running != null) {
+      _again = true;
+      return running;
+    }
+    final next = _refreshing = _refreshAll().whenComplete(() {
+      _refreshing = null;
+      if (_again && !_disposed && _opens > 0) {
+        _again = false;
+        unawaited(refresh());
+      }
+      _again = false;
+    });
+    return next;
+  }
+
+  Future<void> _load() => _loading ??= () async {
+    await _probeKeyring();
+    final stored = await _tokens.read();
+    _accounts = [for (final entry in stored) entry.account];
+    _loaded = true;
+  }();
+
+  Future<void> _refreshAll() async {
+    try {
+      await _load();
+      if (_disposed) return;
+      notifyListeners();
+      final window = this.window;
+      final withEvents = _eventOpens > 0 || _ranges.isNotEmpty;
+      await Future.wait([
+        _refreshDevice(window, withEvents: withEvents),
+        for (final account in _accounts)
+          if (!account.needsReconnecting)
+            _refreshAccount(account, window, withEvents: withEvents),
+      ]);
+    } catch (error) {
+      debugPrint('KapyNotes: calendars not read: ${error.runtimeType}');
+    }
+    if (!_disposed) notifyListeners();
+  }
+
+  Future<void> _refreshDevice(
+    CalendarWindow window, {
+    required bool withEvents,
+  }) async {
+    final device = this.device;
+    if (device == null) return;
+    final access = _deviceAccess = await device.status();
+    if (!prefs.deviceCalendarsOn || access != PermissionState.allowed) {
+      _forget(_deviceKey);
+      return;
+    }
+    final calendars = await device.calendars();
+    _calendars[_deviceKey] = calendars;
+    if (!withEvents) return;
+    final shown = [
+      for (final calendar in calendars)
+        if (prefs.isShown(calendar)) calendar,
+    ];
+    final events = await device.events([for (final c in shown) c.id], window);
+    _events.removeWhere((key, _) => key.startsWith('$_deviceKey:'));
+    for (final calendar in shown) {
+      _events[calendar.key] = [
+        for (final event in events)
+          if (event.calendarId == calendar.id) event,
+      ];
+    }
+  }
+
+  RemoteCalendarReader _reader(CalendarAccount account) =>
+      _readers[account.key] ??=
+          _readerFor?.call(account) ?? _defaultReader(account);
+
+  RemoteCalendarReader _defaultReader(CalendarAccount account) {
+    final client = CalendarHttp(
+      provider: CalendarProvider.forKind(account.kind),
+      accountKey: account.key,
+      tokens: _tokens,
+      signIn: _signIn,
+      client: _http,
+      pause: _pause ?? (delay) => Future<void>.delayed(delay),
+      now: _now,
+    );
+    return account.kind == CalendarKind.google
+        ? GoogleCalendarReader(client, accountId: account.id)
+        : OutlookCalendarReader(client, accountId: account.id);
+  }
+
+  Future<void> _refreshAccount(
+    CalendarAccount account,
+    CalendarWindow window, {
+    required bool withEvents,
+  }) async {
+    final reader = _reader(account);
+    try {
+      final calendars = await reader.calendars();
+      if (!_has(account)) return;
+      _calendars[account.key] = calendars;
+      _problems.remove(account.key);
+      if (!withEvents) return;
+      final ids = {for (final calendar in calendars) calendar.key};
+      _events.removeWhere(
+        (key, _) => key.startsWith('${account.key}:') && !ids.contains(key),
+      );
+      for (final calendar in calendars) {
+        if (!prefs.isShown(calendar)) continue;
+        final events = await reader.events(calendar, window);
+        if (!_has(account)) return;
+        _events[calendar.key] = events;
+      }
+    } on CalendarReadException catch (e) {
+      if (!_has(account)) return;
+      _problems[account.key] = e.problem;
+      if (e.problem == CalendarReadProblem.needsReconnecting) {
+        _replace(account.copyWith(needsReconnecting: true));
+        _readers.remove(account.key);
+      }
+    }
+  }
+
+  bool _has(CalendarAccount account) =>
+      _accounts.any((a) => a.key == account.key);
+
+  void _replace(CalendarAccount account) {
+    _accounts = [for (final a in _accounts) a.key == account.key ? account : a];
+  }
+
+  void _forget(String accountKey) {
+    _calendars.remove(accountKey);
+    _events.removeWhere((key, _) => key.startsWith('$accountKey:'));
+  }
+
+  /// Connects a Google or Outlook account through the browser. Connecting
+  /// one already here signs it in again.
+  Future<void> connect(CalendarKind kind) async {
+    if (_connecting != null) return;
+    final provider = providers.where((p) => p.kind == kind).firstOrNull;
+    if (provider == null) return;
+    _connecting = kind;
+    _connectProblem = null;
+    notifyListeners();
+    try {
+      final result = await _signIn.signIn(provider);
+      await _load();
+      final tokens = result.tokens;
+      final account = result.account;
+      await _tokens.put(
+        StoredCalendarAccount(
+          account: account,
+          refreshToken: tokens.refreshToken!,
+          accessToken: tokens.accessToken,
+          expiresAt: tokens.expiresAt,
+        ),
+      );
+      _readers.remove(account.key);
+      _problems.remove(account.key);
+      _accounts = _has(account)
+          ? [for (final a in _accounts) a.key == account.key ? account : a]
+          : [..._accounts, account];
+    } on CalendarAuthException catch (e) {
+      if (e.problem != CalendarAuthProblem.cancelled) {
+        _connectProblem = e.problem;
+      }
+    } catch (error) {
+      debugPrint('KapyNotes: calendar connect failed: ${error.runtimeType}');
+      _connectProblem = CalendarAuthProblem.failed;
+    } finally {
+      _connecting = null;
+      if (!_disposed) notifyListeners();
+    }
+    if (!_disposed && _connectProblem == null) await refresh();
+  }
+
+  /// Stops a connect waiting on the browser.
+  Future<void> cancelConnect() => _signIn.cancel();
+
+  /// Removes [account]: its tokens leave the keychain, Google is told to
+  /// forget the sign-in, and its calendars and their show choices go.
+  Future<void> remove(CalendarAccount account) async {
+    await _load();
+    final stored = _tokens.byKey(account.key);
+    _accounts = [
+      for (final a in _accounts)
+        if (a.key != account.key) a,
+    ];
+    _readers.remove(account.key);
+    _problems.remove(account.key);
+    _forget(account.key);
+    prefs.forgetAccount(account.key);
+    notifyListeners();
+    await _tokens.remove(account.key);
+    if (stored != null && stored.refreshToken.isNotEmpty) {
+      await _signIn.revoke(
+        CalendarProvider.forKind(account.kind),
+        stored.refreshToken,
+      );
+    }
+  }
+
+  /// For a device whose notes were removed, which took the accounts' tokens
+  /// from the keychain and this device's calendar choices from the store
+  /// with them: the accounts and all that was read through them go, and so
+  /// do the device's own calendars, off again as before they were turned on.
+  void forgetAccounts() {
+    _accounts = const [];
+    unawaited(_tokens.forgetAll());
+    _readers.clear();
+    _problems.clear();
+    _calendars.clear();
+    _events.clear();
+    prefs.forgotten();
+  }
+
+  /// Turns the device's own calendars on, asking the system the first time,
+  /// or off. Turning them off only hides them here; the system keeps its
+  /// answer.
+  Future<void> setDeviceCalendars(bool on) async {
+    final device = this.device;
+    if (device == null) return;
+    if (!on) {
+      prefs.deviceCalendarsOn = false;
+      _forget(_deviceKey);
+      notifyListeners();
+      return;
+    }
+    var access = await device.status();
+    if (access == PermissionState.notAsked) {
+      access = await SystemQuestions.ask(device.request);
+    }
+    _deviceAccess = access;
+    prefs.deviceCalendarsOn = access == PermissionState.allowed;
+    notifyListeners();
+    if (prefs.deviceCalendarsOn) await refresh();
+  }
+
+  /// Opens where calendar access is changed: the Calendars page of the Mac's
+  /// Privacy & Security settings, or Kapy Notes' own page in a phone's.
+  Future<bool> openDeviceSettings() =>
+      _permissions.openSettings(AppPermission.calendars);
+
+  void setShown(CalendarInfo calendar, bool shown) {
+    prefs.setShown(calendar, shown);
+    if (shown && _eventOpens + _ranges.length > 0) unawaited(refresh());
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    _timer?.cancel();
+    _deviceSettle?.cancel();
+    if (_opens > 0) unawaited(device?.unwatch());
+    prefs.removeListener(notifyListeners);
+    unawaited(_signIn.cancel());
+    _client?.close();
+    super.dispose();
+  }
+}
+
+/// The events of one range, kept current while it's watched.
+class CalendarRangeView extends ChangeNotifier
+    implements ValueListenable<List<CalendarEvent>> {
+  CalendarRangeView._(this._source, this._range) {
+    _source.addListener(notifyListeners);
+  }
+
+  final CalendarSource _source;
+  final (DateTime, DateTime) _range;
+
+  @override
+  List<CalendarEvent> get value => _source.eventsBetween(_range.$1, _range.$2);
+
+  @override
+  void dispose() {
+    _source.removeListener(notifyListeners);
+    _source._unwatch(_range);
+    super.dispose();
+  }
+}

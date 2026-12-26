@@ -5,8 +5,10 @@ import 'dart:io' show File;
 import 'package:file_selector/file_selector.dart' show XFile;
 import 'package:flutter/foundation.dart';
 
+import '../data/note_attachment.dart';
 import '../recaps/recap_period.dart';
 import 'answer_engine.dart';
+import 'meeting_brief.dart';
 import 'answer_markdown.dart';
 import 'kapy_attachment.dart';
 import 'kapy_actions.dart';
@@ -66,6 +68,14 @@ class KapyModel {
   /// Stored with the chat. The picker shows [plainLabel], never this, so a
   /// name saved by an older build does not reach the screen.
   final String label;
+
+  /// [plainLabel] made whole and shorter, for a composer too narrow for it,
+  /// or null when it has none.
+  String? get shortLabel => switch (kind) {
+    KapyModelKind.cloud => 'Cloud',
+    KapyModelKind.device when id != 'apple' => 'This device',
+    _ => null,
+  };
 
   /// What a person sees: the feature, not the model behind it.
   String get plainLabel => switch (kind) {
@@ -948,6 +958,11 @@ abstract class KapyAi extends ChangeNotifier {
   /// Upgrade.
   bool get onTrial => false;
 
+  /// The days of Pro a new account starts with, said on the locked card to
+  /// somebody who is not signed in; null where that isn't theirs to start,
+  /// as billing decides it.
+  int? get newAccountTrialDays => null;
+
   /// What stops [model] from making a recap now: Kapy AI Cloud locked, or an
   /// account of the person's own that can't answer. Null when nothing does.
   /// Consent is never among them, because the recap drawer shows its own
@@ -1061,6 +1076,14 @@ abstract class KapyAi extends ChangeNotifier {
   /// on a desktop that holds it. False when it couldn't.
   Future<bool> openAttachment(KapyAttachment attachment) async => false;
 
+  /// [attached] as a note holds them, in the same order, their bytes copied
+  /// into the notes' store, for Add to a note and New note. Throws a
+  /// refusal the person can read when a file isn't on this device; empty
+  /// where Kapy AI keeps no files.
+  Future<List<NoteAttachmentRef>> noteMedia(
+    List<KapyAttachment> attached,
+  ) async => const [];
+
   /// Gathers what a period holds, for a chat about it. Home sets it, since
   /// it holds the notes' days, the tasks, the tags and the folders. Null
   /// reads nothing, and a chat about a period cannot be answered.
@@ -1097,6 +1120,17 @@ abstract class KapyAi extends ChangeNotifier {
   /// notes it read that are still here and not hidden. Empty makes no link
   /// live.
   String linkSources(KapyChat chat, KapyMessage answer) => '';
+
+  /// Where a question that asks to get ready for a meeting finds it, the
+  /// last note with the same people and what's still open (F11). Set by the
+  /// window that holds the calendar; null where there is none.
+  KapyMeetingReader? meetings;
+
+  /// For an answer about a meeting, the meetings, notes and tasks it may
+  /// name, each a link that opens it (V10); null for any other answer, which
+  /// shows the notes it read. Held in memory only: a meeting's details never
+  /// leave this device.
+  List<KapyLink>? linksOf(KapyMessage answer) => null;
 
   /// The sources box's line under each note [answer] looked at more of than
   /// its words, by note id: "2 pictures · a drawing · budget.pdf".

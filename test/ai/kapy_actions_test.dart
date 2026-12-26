@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/ai/kapy_actions.dart';
 import 'package:kapy_notes/core/appearance.dart';
+import 'package:kapy_notes/data/task_index.dart';
 
 import '../mcp/mcp_test_helpers.dart';
 
@@ -28,6 +29,12 @@ class _Host implements KapyHost {
 
   @override
   Future<List<String>> accountFacts() async => const [];
+
+  @override
+  Future<bool> timeTask(String noteId, String words, TaskTime time) async {
+    calls.add('time:$words');
+    return false;
+  }
 }
 
 void main() {

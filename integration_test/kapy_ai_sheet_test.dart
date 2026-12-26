@@ -181,6 +181,24 @@ void main() {
       await tester.pumpAndSettle();
       await tester.enterText(field, question);
       await tester.pumpAndSettle();
+      if (scale == 1.0) {
+        // The keyboard's round corners show what is behind them, which is
+        // the sheet's own colour carried on to the foot of the screen. It
+        // is plainest in light, with the light keyboard a light page asks
+        // for as it comes up.
+        prefs.appearance = AppearanceMode.light;
+        FocusManager.instance.primaryFocus?.unfocus();
+        await settleKeyboard(tester, up: false);
+        await tester.tap(field);
+        await settleKeyboard(tester, up: true);
+        final keyboardTop =
+            (tester.view.physicalSize.height - tester.view.viewInsets.bottom) /
+            tester.view.devicePixelRatio;
+        expect(tester.getRect(sheet).bottom, closeTo(keyboardTop, 0.5));
+        await screenshot('kapy-ai-sheet-keyboard-light', device: true);
+        prefs.appearance = AppearanceMode.dark;
+        await tester.pumpAndSettle();
+      }
       await tester.tap(find.byKey(const ValueKey('kapy-ai-send')));
       await tester.pumpAndSettle();
       expect(ai.calls.last, 'ask:$question:${call.id}');

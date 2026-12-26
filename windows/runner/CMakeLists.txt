@@ -9,6 +9,7 @@ project(runner LANGUAGES CXX)
 add_executable(${BINARY_NAME} WIN32
   "ai_media.cpp"
   "audio_decode.cpp"
+  "caption_buttons.cpp"
   "flutter_window.cpp"
   "login_item.cpp"
   "rich_clipboard.cpp"

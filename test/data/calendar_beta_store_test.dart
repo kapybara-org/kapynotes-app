@@ -73,8 +73,8 @@ void main() {
     expect(tasks.entries, hasLength(2));
     final task = tasks.byId(timedTask)!;
     expect(task.noteId, listNote);
-    expect(task.extra['time'], betaTask()['time']);
-    expect(task.extra['repeat'], betaTask()['repeat']);
+    expect(task.toPayload()['time'], betaTask()['time']);
+    expect(task.toPayload()['repeat'], betaTask()['repeat']);
 
     final days = NoteDayStore(store, now: tick);
     expect(await days.load(), isTrue);
@@ -95,7 +95,7 @@ void main() {
     expect(payload['repeat'], betaTask()['repeat']);
 
     final again = TaskIndex(store, now: tick)..load();
-    expect(again.byId(timedTask)!.extra['time'], betaTask()['time']);
+    expect(again.byId(timedTask)!.toPayload()['time'], betaTask()['time']);
   });
 
   test("a later time the beta sends wins over the one kept here, and an "
@@ -114,9 +114,9 @@ void main() {
         TaskEntry.fromPayload(timedTask, {...betaTask(), 'time': time})!;
 
     tasks.applyRemote(sentBy(later), 1797413774000);
-    expect(tasks.byId(timedTask)!.extra['time'], later);
+    expect(tasks.byId(timedTask)!.toPayload()['time'], later);
     tasks.applyRemote(sentBy(older), 1797413775000);
-    expect(tasks.byId(timedTask)!.extra['time'], later);
+    expect(tasks.byId(timedTask)!.toPayload()['time'], later);
   });
 
   test(

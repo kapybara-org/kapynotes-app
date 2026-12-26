@@ -8,6 +8,7 @@ import 'package:kapy_notes/data/blob_store.dart';
 import 'package:kapy_notes/data/note.dart';
 import 'package:kapy_notes/data/note_attachment.dart';
 import 'package:kapy_notes/data/note_days.dart';
+import 'package:kapy_notes/data/task_repeat.dart';
 import 'package:kapy_notes/mcp/mcp_library.dart';
 import 'package:kapy_notes/mcp/mcp_tools.dart';
 
@@ -477,6 +478,65 @@ void main() {
       expect(
         await refused('list_notes', {'tasks': 'some'}),
         'tasks is open, all_done, any or none.',
+      );
+    });
+
+    test('list_tasks says how a repeating task repeats and when it is '
+        'next due; a one-off says neither', () async {
+      final friday = DateTime(2026, 12, 18);
+      final rule = TaskRepeat.weekly(friday);
+      final repeating = McpTools(
+        McpLibrary(
+          notes: f.notes,
+          engine: () => f.engine,
+          taskEntry: repeatingTask('Book taxi', rule, friday),
+        ),
+      );
+      final result = await repeating.call('list_tasks', {
+        'status': 'all',
+        'note_id': f.plain,
+      }, level: McpLevel.change);
+      final tasks = [
+        for (final task in result.output!['tasks']! as List)
+          task as Map<String, Object?>,
+      ];
+      final taxi = tasks.firstWhere((task) => task['text'] == 'Book taxi');
+      expect(taxi['repeats'], rule.summary);
+      expect(taxi['repeats'], contains('Friday'));
+      expect(taxi['next'], '2026-12-18');
+      final bag = tasks.firstWhere((task) => task['text'] == 'Pack bag');
+      expect(bag.containsKey('repeats'), isFalse);
+      expect(bag.containsKey('next'), isFalse);
+    });
+
+    test('ticking off a repeating task names its next date in the change '
+        'card', () async {
+      final friday = DateTime(2030, 1, 4);
+      final repeating = McpTools(
+        McpLibrary(
+          notes: f.notes,
+          engine: () => f.engine,
+          taskEntry: repeatingTask(
+            'Book taxi',
+            TaskRepeat.weekly(friday),
+            friday,
+          ),
+        ),
+      );
+      final tasks =
+          (await repeating.call('list_tasks', {
+                'note_id': f.plain,
+              }, level: McpLevel.change)).output!['tasks']!
+              as List;
+      final taxi = (tasks.single as Map)['id']! as String;
+      final result = await repeating.call('set_task_done', {
+        'task_id': taxi,
+        'done': true,
+      }, level: McpLevel.change);
+      expect(result.error, isNull);
+      expect(
+        result.activity,
+        'Ticked off a task in “Trip budget”. Next: Fri 11 Jan',
       );
     });
 

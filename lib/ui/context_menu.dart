@@ -531,18 +531,23 @@ Rect _keepOffRail(Rect safe, double? paneLeft) {
 }
 
 /// Marks the pane a window's menus keep to: what sits beside it on the left,
-/// the spaces rail, stays uncovered by a menu or what it opens.
+/// the spaces rail, stays uncovered by a menu or what it opens. The rail
+/// may stand inside it, in its first [left] points.
 class KapyMenuPane extends StatefulWidget {
-  const KapyMenuPane({super.key, required this.child});
+  const KapyMenuPane({super.key, this.left = 0, required this.child});
 
+  final double left;
   final Widget child;
 
-  /// Where the pane holding [context] is on screen; null outside one.
+  /// Where the pane holding [context] is on screen, right of the rail; null
+  /// outside one.
   static Rect? boundsOf(BuildContext context) {
     final scope = context.getInheritedWidgetOfExactType<_MenuPaneScope>();
     final box = scope?.pane.currentContext?.findRenderObject() as RenderBox?;
     if (box == null || !box.attached || !box.hasSize) return null;
-    return box.localToGlobal(Offset.zero) & box.size;
+    final bounds = box.localToGlobal(Offset.zero) & box.size;
+    final left = math.min(bounds.left + scope!.left, bounds.right);
+    return Rect.fromLTRB(left, bounds.top, bounds.right, bounds.bottom);
   }
 
   @override
@@ -555,14 +560,20 @@ class _KapyMenuPaneState extends State<KapyMenuPane> {
   @override
   Widget build(BuildContext context) => _MenuPaneScope(
     pane: _pane,
+    left: widget.left,
     child: KeyedSubtree(key: _pane, child: widget.child),
   );
 }
 
 class _MenuPaneScope extends InheritedWidget {
-  const _MenuPaneScope({required this.pane, required super.child});
+  const _MenuPaneScope({
+    required this.pane,
+    required this.left,
+    required super.child,
+  });
 
   final GlobalKey pane;
+  final double left;
 
   @override
   bool updateShouldNotify(_MenuPaneScope oldWidget) => false;
@@ -707,7 +718,7 @@ class KapyMenuAction {
   const KapyMenuAction({
     required this.value,
     required this.label,
-    required this.icon,
+    this.icon,
     this.hint,
     this.destructive = false,
     this.enabled = true,
@@ -717,7 +728,9 @@ class KapyMenuAction {
 
   final String value;
   final String label;
-  final KapyIconData icon;
+
+  /// The line's mark; none where every line would carry the same one.
+  final KapyIconData? icon;
   final String? hint;
   final bool destructive;
   final bool enabled;
@@ -905,18 +918,21 @@ class KapyMenuActionRow extends StatelessWidget {
         : action.destructive
         ? palette.dangerText
         : palette.textPrimary;
+    final icon = action.icon;
     final row = Row(
       children: [
-        KapyIcon(
-          action.icon,
-          size: touch
-              ? AppControlMetrics.iconAction
-              : AppControlMetrics.iconControl,
-          color: action.destructive || !action.enabled
-              ? foreground
-              : palette.textSecondary,
-        ),
-        SizedBox(width: touch ? 14 : 8),
+        if (icon != null) ...[
+          KapyIcon(
+            icon,
+            size: touch
+                ? AppControlMetrics.iconAction
+                : AppControlMetrics.iconControl,
+            color: action.destructive || !action.enabled
+                ? foreground
+                : palette.textSecondary,
+          ),
+          SizedBox(width: touch ? 14 : 8),
+        ],
         Expanded(
           child: Text(
             action.label,

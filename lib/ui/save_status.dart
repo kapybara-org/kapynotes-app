@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../core/platform.dart';
 import '../core/theme.dart';
 import '../data/local_store.dart' show StoreWrite;
+import '../sync/device_name.dart' show hasTabletScreen, thisDeviceWord;
 import '../sync/sync_service.dart' show SyncStatus;
 
 /// What the bar says about saving: an icon, a word or two, and what hovering
@@ -105,6 +106,33 @@ class SaveStatus extends ChangeNotifier {
   }
 }
 
+/// Free's personal notes held back from sync: see [SyncPausedAction] for
+/// where it leads.
+const SaveNotice syncPaused = (
+  icon: KapyIcons.cloudOffRounded,
+  label: 'Sync paused',
+  tooltip: 'Saved on this device. Upgrade to Pro to sync it again.',
+);
+
+/// Where "Sync paused" leads, put above the bar and the note's date line:
+/// the page that sells Pro, and back. Without it the words are only words.
+class SyncPausedAction extends InheritedWidget {
+  const SyncPausedAction({
+    super.key,
+    required this.onPressed,
+    required super.child,
+  });
+
+  final VoidCallback onPressed;
+
+  /// Read when it is pressed, so a new closure each build rebuilds nothing.
+  static VoidCallback? maybeOf(BuildContext context) =>
+      context.getInheritedWidgetOfExactType<SyncPausedAction>()?.onPressed;
+
+  @override
+  bool updateShouldNotify(SyncPausedAction oldWidget) => false;
+}
+
 /// What keeps the open note from reaching the person's other devices, or
 /// null while nothing does. Every keystroke is saved on this device first,
 /// so each says the note is safe here and what it waits for.
@@ -147,10 +175,7 @@ SaveNotice? syncProblem(
       'Sync failed',
       'Open Account & sync to see what went wrong.',
     ),
-    _ when paused => notSyncing(
-      'Sync paused',
-      'Upgrade to Pro to sync it again.',
-    ),
+    _ when paused => syncPaused,
     _ => null,
   };
 }
@@ -206,16 +231,13 @@ class SaveStatusLabel extends StatelessWidget {
   );
   static const String savedHere = 'Saved on this device';
 
-  /// The kind of device this is, from its screen rather than its window, so
-  /// an iPad in Split View is still a tablet: a phone, a tablet from a 600 pt
-  /// shortest side, or a computer.
-  static KapyIconData deviceGlyph(BuildContext context) {
-    if (!AppPlatform.isMobile) return KapyIcons.laptopOutlined;
-    final display = View.of(context).display;
-    return display.size.shortestSide / display.devicePixelRatio >= 600
-        ? KapyIcons.tabletOutlined
-        : KapyIcons.smartPhoneOutlined;
-  }
+  /// The kind of device this is, as [thisDeviceWord] names it: a phone, a
+  /// tablet or a computer.
+  static KapyIconData get deviceGlyph => !AppPlatform.isMobile
+      ? KapyIcons.laptopOutlined
+      : hasTabletScreen
+      ? KapyIcons.tabletOutlined
+      : KapyIcons.smartPhoneOutlined;
 
   static const SaveNotice _notSaved = (
     icon: KapyIcons.cloudOffRounded,
@@ -293,7 +315,7 @@ class SaveStatusLabel extends StatelessWidget {
           if (icon) ...[
             KapyIcon(
               notice == _savedHere || notice == _savingHere
-                  ? deviceGlyph(context)
+                  ? deviceGlyph
                   : notice.icon,
               size: 16,
               color: style.color,
@@ -305,6 +327,20 @@ class SaveStatusLabel extends StatelessWidget {
       );
       if (notice.tooltip case final tooltip?) {
         row = Tooltip(message: tooltip, child: row);
+      }
+      if (notice == syncPaused && SyncPausedAction.maybeOf(context) != null) {
+        row = Semantics(
+          button: true,
+          child: MouseRegion(
+            cursor: SystemMouseCursors.click,
+            child: GestureDetector(
+              key: const ValueKey('save-sync-paused'),
+              behavior: HitTestBehavior.opaque,
+              onTap: () => SyncPausedAction.maybeOf(context)?.call(),
+              child: row,
+            ),
+          ),
+        );
       }
       return AnimatedOpacity(
         opacity: fading ? 0 : 1,

@@ -17,6 +17,8 @@ WIDGET_ID = "com.kapybara.kapynotes.WriteNoteWidget"
 SHARE_ID = "com.kapybara.kapynotes.Share"
 APPLE = "com.apple.developer.applesignin"
 GROUPS = "com.apple.security.application-groups"
+GROUP = "group.com.kapybara.kapynotes"
+SHARE_EXTENSION_ID = "com.kapybara.kapynotes.ShareExtension"
 PROFILE = {"application-identifier": f"{TEAM}.x", "beta-reports-active": True,
            "com.apple.developer.team-identifier": TEAM, "get-task-allow": False}
 
@@ -59,10 +61,20 @@ class WantedTest(Tree):
             target("RunnerTests", "com.kapybara.kapynotes.RunnerTests", ios, wrapper="xctest"),
         ])
         self.assertEqual(set(wanted), {APP_ID, WIDGET_ID})
-        self.assertEqual(wanted[APP_ID]["entitlements"], {APPLE: ["Default"]})
+        self.assertEqual(wanted[APP_ID]["entitlements"], {APPLE: ["Default"], GROUPS: [GROUP]})
         self.assertEqual(wanted[APP_ID]["file"], "Runner/Runner.entitlements")
         self.assertEqual(wanted[WIDGET_ID]["entitlements"], {})
         self.assertIsNone(wanted[WIDGET_ID]["file"])
+
+    def test_the_projects_own_share_extension_shares_the_apps_group(self):
+        ios = os.path.join(ie.ROOT, "ios")
+        wanted = ie.wanted_from([
+            target("Runner", APP_ID, ios, entitlements="Runner/Runner.entitlements"),
+            target("ShareExtension", SHARE_EXTENSION_ID, ios, wrapper="appex",
+                   entitlements="ShareExtension/ShareExtension.entitlements"),
+        ])
+        self.assertEqual(wanted[SHARE_EXTENSION_ID]["entitlements"], {GROUPS: [GROUP]})
+        self.assertEqual(wanted[SHARE_EXTENSION_ID]["file"], "ShareExtension/ShareExtension.entitlements")
 
     def test_expands_build_settings_and_the_team_prefix_as_xcode_does(self):
         write_plist(self.path("Share", "Share.entitlements"), {
@@ -95,7 +107,7 @@ class WantedTest(Tree):
         widget = target("WriteNoteWidgetExtension", WIDGET_ID, ios, wrapper="appex")
         wanted = ie.wanted_from([runner, widget, dict(runner), dict(widget)])
         self.assertEqual(set(wanted), {APP_ID, WIDGET_ID})
-        self.assertEqual(wanted[APP_ID]["entitlements"], {APPLE: ["Default"]})
+        self.assertEqual(wanted[APP_ID]["entitlements"], {APPLE: ["Default"], GROUPS: [GROUP]})
 
     def test_the_same_target_listed_with_another_entitlements_file_stops_it(self):
         write_plist(self.path("a.entitlements"), {APPLE: ["Default"]})

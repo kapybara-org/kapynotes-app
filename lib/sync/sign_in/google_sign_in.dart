@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 
 import '../../core/oauth/browser.dart';
+import '../../core/oauth/google_iphone.dart';
 import '../../core/oauth/loopback_receiver.dart';
 import '../../core/oauth/oauth_random.dart';
 import '../../core/oauth/web_auth_session.dart';
@@ -53,19 +54,6 @@ final Uri googleAuthorizeUrl = Uri.parse(
   'https://accounts.google.com/o/oauth2/v2/auth',
 );
 final Uri googleTokenUrl = Uri.parse('https://oauth2.googleapis.com/token');
-
-/// The scheme an iOS client answers to: its ID turned around,
-/// `com.googleusercontent.apps.<id>`.
-String googleIPhoneScheme(String clientId) {
-  const suffix = '.apps.googleusercontent.com';
-  final id = clientId.endsWith(suffix)
-      ? clientId.substring(0, clientId.length - suffix.length)
-      : clientId;
-  return 'com.googleusercontent.apps.$id';
-}
-
-String googleIPhoneRedirect(String clientId) =>
-    '${googleIPhoneScheme(clientId)}:/oauthredirect';
 
 /// Google's page for [clientId], sending the browser back to [redirectUri].
 Uri googleAuthorizeUri({

@@ -1,5 +1,6 @@
 import 'package:flutter/gestures.dart';
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/ai/kapy_ai.dart';
@@ -26,7 +27,9 @@ import 'package:kapy_notes/sync/sync_api.dart';
 import 'package:kapy_notes/sync/sync_state.dart';
 import 'package:kapy_notes/ui/editor/note_field.dart';
 import 'package:kapy_notes/ui/member_avatars.dart' show AvatarStack;
-import 'package:kapy_notes/ui/note_tabs.dart' show NoteTabRow, TabRowReveal;
+import 'package:kapy_notes/ui/chrome_capsule.dart' show ChromeCapsule;
+import 'package:kapy_notes/ui/day_strip.dart' show DayNavigator;
+import 'package:kapy_notes/ui/note_tabs.dart' show NoteTabRow;
 import 'package:kapy_notes/ui/notes_list.dart'
     show NoteCardFace, NoteListRowFace, NotesShow;
 import 'package:kapy_notes/ui/phone_home_header.dart';
@@ -511,13 +514,23 @@ void main() {
     await pumpApp(tester, phone: false);
 
     final avatars = find.byKey(const ValueKey('toolbar-members'));
-    final more = find.byKey(const ValueKey('page-more'));
-    bool tabsShown() =>
-        tester.widget<TabRowReveal>(find.byType(TabRowReveal)).shown;
+    // Whatever follows the avatars: the date, or the note's actions.
+    double nextLeft() =>
+        [
+              find.byType(DayNavigator),
+              find.ancestor(
+                of: find.byKey(const ValueKey('page-more')),
+                matching: find.byType(ChromeCapsule),
+              ),
+            ]
+            .where((found) => found.evaluate().isNotEmpty)
+            .map((found) => tester.getTopLeft(found.first).dx)
+            .reduce(math.min);
+    bool tabsShown() => find.byType(NoteTabRow).evaluate().isNotEmpty;
     void flushRight(String where) {
       expect(avatars, findsOneWidget, reason: where);
       expect(
-        tester.getTopLeft(more).dx - tester.getTopRight(avatars).dx,
+        nextLeft() - tester.getTopRight(avatars).dx,
         closeTo(8, 0.01),
         reason: where,
       );

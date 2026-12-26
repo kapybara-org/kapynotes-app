@@ -36,6 +36,9 @@ android {
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
+        // java.time on Android 7, which flutter_local_notifications schedules
+        // reminders with.
+        isCoreLibraryDesugaringEnabled = true
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
@@ -120,6 +123,9 @@ androidComponents {
 }
 
 dependencies {
+    // The java.time that desugaring above supplies below Android 8.
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
+
     // Asking Play for the speech runtime module, and making it loadable in
     // the same process once it has arrived (SplitCompat).
     implementation("com.google.android.play:feature-delivery-ktx:2.1.0")

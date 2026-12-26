@@ -1,5 +1,6 @@
 import '../data/note.dart';
 import '../mcp/mcp_library.dart';
+import 'model_day.dart';
 
 /// What a question asks about the person's own Kapy Notes beyond the words
 /// of their notes.
@@ -227,7 +228,7 @@ String? kapyFacts({
   final lines = <String>[
     'What the Kapy Notes app knows about the person\'s own notes and setup, '
         'worked out on their device just now. It is no note they wrote, so '
-        'it is never named as one. Today is ${_iso(today)}.',
+        'it is never named as one. Today is ${modelDay(today)}.',
   ];
   void section(String heading, Iterable<String> items) {
     final list = items.toList();
@@ -285,7 +286,7 @@ String? kapyFacts({
       'Tasks: ${open.length} open, ${tasks.length - open.length} done. Open ones:',
       [
         for (final task in open.take(60))
-          '- ${_clip(task.text)} (in “${_clip(task.note.title)}”, ${_iso(library.dayOf(task.note))})',
+          '- ${_clip(task.text)} (in “${_clip(task.note.title)}”, ${_iso(library.dayOf(task.note))}${_repeats(library, task)})',
       ],
     );
   }
@@ -424,6 +425,13 @@ bool _sameDay(DateTime a, DateTime b) =>
     a.year == b.year && a.month == b.month && a.day == b.day;
 
 String _two(int value) => value.toString().padLeft(2, '0');
+
+/// ", repeats every Friday, next 2026-12-18" for a repeating task.
+String _repeats(McpLibrary library, McpTask task) {
+  final repeat = library.repeatOf(task);
+  if (repeat == null) return '';
+  return ', repeats ${repeat.rule.midSentence}, next ${_iso(repeat.next)}';
+}
 
 String _iso(DateTime day) => '${day.year}-${_two(day.month)}-${_two(day.day)}';
 

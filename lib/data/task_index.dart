@@ -6,8 +6,10 @@ import 'package:flutter/foundation.dart';
 import '../crdt/note_doc.dart';
 import '../sync/doc_store.dart';
 import 'local_store.dart';
+import 'note_days.dart';
 import 'stamped.dart';
 import 'task_lines.dart';
+import 'task_repeat.dart';
 
 /// What a task's line says, as [TaskEntry.words] holds it: SHA-256 of the
 /// words after the box, trimmed, first 16 hex digits.
@@ -17,6 +19,62 @@ String wordsDigest(String words) =>
 /// What every id minted on this device alone starts with: a task met while
 /// no account was there to name it. Never sent; see [TaskIndex.rekey].
 const String localTaskIdPrefix = 'local-';
+
+/// When a task is due: a minute of a calendar day, in the person's own time
+/// wherever they are, like a note's day, so 10:00 stays 10:00 after a flight,
+/// and whether it reminds. Mirrors `TaskTime` in packages/contract.
+@immutable
+class TaskTime {
+  const TaskTime(this.day, this.minute, {required this.alert});
+
+  /// Midnight of the day, local.
+  final DateTime day;
+
+  /// Minutes after midnight, 0 to 1439.
+  final int minute;
+
+  /// Whether a notification goes off at the time. A time without one still
+  /// shows everywhere a time does.
+  final bool alert;
+
+  /// The moment it names, on this device's clock as it is set now.
+  DateTime get start =>
+      DateTime(day.year, day.month, day.day, minute ~/ 60, minute % 60);
+
+  Map<String, Object?> toJson() => {
+    'day': dayKey(day),
+    'minute': minute,
+    'alert': alert,
+  };
+
+  /// Null for anything but a calendar day, a minute inside it and whether it
+  /// reminds.
+  static TaskTime? fromJson(Object? raw) {
+    if (raw is! Map) return null;
+    final key = raw['day'];
+    final minute = raw['minute'];
+    final alert = raw['alert'];
+    if (key is! String ||
+        minute is! int ||
+        minute < 0 ||
+        minute >= minutesInDay ||
+        alert is! bool) {
+      return null;
+    }
+    final day = dayOfKey(key);
+    return day == null ? null : TaskTime(day, minute, alert: alert);
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is TaskTime &&
+      dayKey(other.day) == dayKey(day) &&
+      other.minute == minute &&
+      other.alert == alert;
+
+  @override
+  int get hashCode => Object.hash(dayKey(day), minute, alert);
+}
 
 /// What the index holds about one task beyond its line: the plaintext of a
 /// task record. Mirrors `TaskPayload` in packages/contract.
@@ -34,6 +92,9 @@ class TaskEntry {
     this.doNow = const Stamped(false, 0),
     this.doneAt = const Stamped(null, 0),
     this.dismissed = const Stamped(false, 0),
+    this.time = const Stamped(null, 0),
+    this.repeat = const Stamped(null, 0),
+    this.ticks = const {},
     this.extra = const {},
   });
 
@@ -63,6 +124,21 @@ class TaskEntry {
   final Stamped<int?> doneAt;
   final Stamped<bool> dismissed;
 
+  /// When it is due; null when it has no time, and a stamp of 0 when it
+  /// never had one, which the payload leaves out. Written stamp first: see
+  /// [Stamped.toJsonStampFirst].
+  final Stamped<TaskTime?> time;
+
+  /// How it repeats; null when it doesn't, and a stamp of 0 when it never
+  /// did, which the payload leaves out. Written stamp first, like [time].
+  final Stamped<TaskRepeat?> repeat;
+
+  /// The days a repeating task was ticked for: see [TaskTicks].
+  final TaskTicks ticks;
+
+  /// The rule while it can still come round: set, with a time to count from.
+  TaskRepeat? get repeating => time.v == null ? null : repeat.v;
+
   /// Fields a later build wrote, kept and written back untouched.
   final Map<String, Object?> extra;
 
@@ -87,6 +163,9 @@ class TaskEntry {
     Stamped<bool>? doNow,
     Stamped<int?>? doneAt,
     Stamped<bool>? dismissed,
+    Stamped<TaskTime?>? time,
+    Stamped<TaskRepeat?>? repeat,
+    TaskTicks? ticks,
   }) => TaskEntry(
     id: id,
     noteId: noteId,
@@ -99,6 +178,9 @@ class TaskEntry {
     doNow: doNow ?? this.doNow,
     doneAt: doneAt ?? this.doneAt,
     dismissed: dismissed ?? this.dismissed,
+    time: time ?? this.time,
+    repeat: repeat ?? this.repeat,
+    ticks: ticks ?? this.ticks,
     extra: extra,
   );
 
@@ -108,9 +190,10 @@ class TaskEntry {
     required String id,
     required String anchor,
     required Stamped<String> words,
+    String? noteId,
   }) => TaskEntry(
     id: id,
-    noteId: noteId,
+    noteId: noteId ?? this.noteId,
     anchor: anchor,
     words: words,
     addedAt: addedAt,
@@ -120,6 +203,9 @@ class TaskEntry {
     doNow: doNow,
     doneAt: doneAt,
     dismissed: dismissed,
+    time: time,
+    repeat: repeat,
+    ticks: ticks,
     extra: extra,
   );
 
@@ -138,8 +224,64 @@ class TaskEntry {
     doNow: doNow.merge(other.doNow),
     doneAt: doneAt.merge(other.doneAt),
     dismissed: dismissed.merge(other.dismissed),
+    time: time.merge(other.time),
+    repeat: repeat.merge(other.repeat),
+    ticks: mergeTicks(ticks, other.ticks),
     extra: mergeExtra(extra, other.extra),
-  );
+  ).movedPastTicks();
+
+  /// A repeating task ticked at [at] for the date it's on, or for [today]
+  /// when that's later, since an overdue tick counts for the day it's made:
+  /// the tick is recorded and the task moves to the first date after it.
+  /// [last] when there's no date after it, and the task is done for good.
+  ({TaskEntry entry, bool last, DateTime day}) tickRepeat({
+    required int at,
+    required DateTime today,
+    required int stamp,
+  }) {
+    final rule = repeating!;
+    final t = time.v!;
+    final day = t.day.isAfter(today) ? t.day : dateOnlyOf(today);
+    final marked = capTicks({...ticks, dayKey(day): at});
+    final next = rule.nextAfter(day);
+    if (next == null) {
+      return (entry: copyWith(ticks: marked), last: true, day: day);
+    }
+    return (
+      entry: copyWith(
+        ticks: marked,
+        time: Stamped(TaskTime(next, t.minute, alert: t.alert), stamp),
+      ),
+      last: false,
+      day: day,
+    );
+  }
+
+  /// The date a Skip would move a repeating task to: the first after the
+  /// one it's on that's today or later. Null when there's none left.
+  DateTime? skipTo(DateTime today) {
+    final rule = repeating;
+    final t = time.v;
+    if (rule == null || t == null) return null;
+    final yesterday = dateOnlyOf(today).subtract(const Duration(days: 1));
+    return rule.nextAfter(t.day.isAfter(yesterday) ? t.day : yesterday);
+  }
+
+  /// A repeating task never sits on, or before, a day it was ticked for:
+  /// after two devices' ticks meet, its date moves on past the latest. The
+  /// same on every device, since it reads only the merged fields.
+  TaskEntry movedPastTicks() {
+    final rule = repeating;
+    final at = time.v;
+    if (rule == null || at == null) return this;
+    final taken = takenDays(ticks);
+    if (taken.isEmpty || at.day.isAfter(taken.last)) return this;
+    final next = rule.nextAfter(taken.last);
+    if (next == null) return this;
+    return copyWith(
+      time: Stamped(TaskTime(next, at.minute, alert: at.alert), time.at),
+    );
+  }
 
   Map<String, Object?> toPayload() => {
     ...extra,
@@ -153,7 +295,34 @@ class TaskEntry {
     'doNow': doNow.toJson(),
     'doneAt': doneAt.toJson(),
     'dismissed': dismissed.toJson(),
+    if (time.at != 0) 'time': time.toJsonStampFirst((t) => t?.toJson()),
+    if (repeat.at != 0) 'repeat': repeat.toJsonStampFirst((r) => r?.toJson()),
+    if (ticks.isNotEmpty) 'ticks': ticks,
   };
+
+  /// A task's repeat as a payload holds it, or null when it holds none this
+  /// build can read: that one stays in [extra], written back as it came.
+  static Stamped<TaskRepeat?>? _repeatOf(Object? raw) {
+    if (raw is! Map || !raw.containsKey('v')) return null;
+    final at = raw['at'];
+    if (at is! int || at <= 0) return null;
+    final v = raw['v'];
+    if (v == null) return Stamped(null, at);
+    final repeat = TaskRepeat.fromJson(v);
+    return repeat == null ? null : Stamped(repeat, at);
+  }
+
+  /// A task's time as a payload holds it, or null when it holds none this
+  /// build can read: that one stays in [extra], written back as it came.
+  static Stamped<TaskTime?>? _timeOf(Object? raw) {
+    if (raw is! Map || !raw.containsKey('v')) return null;
+    final at = raw['at'];
+    if (at is! int || at <= 0) return null;
+    final v = raw['v'];
+    if (v == null) return Stamped(null, at);
+    final time = TaskTime.fromJson(v);
+    return time == null ? null : Stamped(time, at);
+  }
 
   /// Null for a payload missing anything this build needs.
   static TaskEntry? fromPayload(String id, Object? raw) {
@@ -168,6 +337,9 @@ class TaskEntry {
     final doNow = Stamped.fromJson<bool>(raw['doNow']);
     final doneAt = Stamped.fromJson<int?>(raw['doneAt']);
     final dismissed = Stamped.fromJson<bool>(raw['dismissed']);
+    final time = _timeOf(raw['time']);
+    final repeat = _repeatOf(raw['repeat']);
+    final ticks = ticksOf(raw['ticks']);
     if (noteId is! String ||
         anchor is! String ||
         words == null ||
@@ -192,9 +364,16 @@ class TaskEntry {
       doNow: doNow,
       doneAt: doneAt,
       dismissed: dismissed,
+      time: time ?? const Stamped(null, 0),
+      repeat: repeat ?? const Stamped(null, 0),
+      ticks: ticks ?? const {},
       extra: {
         for (final entry in raw.entries)
-          if (entry.key is String && !_known.contains(entry.key))
+          if (entry.key is String &&
+              !_known.contains(entry.key) &&
+              (entry.key != 'time' || time == null) &&
+              (entry.key != 'repeat' || repeat == null) &&
+              (entry.key != 'ticks' || ticks == null))
             entry.key as String: entry.value,
       },
     );
@@ -280,6 +459,14 @@ class TaskIndex extends ChangeNotifier {
         if (item['dirty'] == true) _dirty.add(id);
       }
     }
+    final mine = raw['mine'];
+    if (mine is Map) {
+      for (final tick in mine.entries) {
+        if (tick.key is String && tick.value is int) {
+          _mine[tick.key as String] = tick.value as int;
+        }
+      }
+    }
     final stones = raw['stones'];
     if (stones is Map) {
       for (final stone in stones.entries) {
@@ -327,6 +514,7 @@ class TaskIndex extends ChangeNotifier {
           },
       ],
       'stones': _stones,
+      if (_mine.isNotEmpty) 'mine': _mine,
     });
   }
 
@@ -455,7 +643,13 @@ class TaskIndex extends ChangeNotifier {
         continue;
       }
       var next = current;
-      if (line.done != (current.doneAt.v != null)) {
+      if (!line.done) _mine.remove(current.id);
+      if (current.repeating != null) {
+        next = line.done
+            ? _tickedInText(current, now)
+            : _untickedInText(current, now);
+      }
+      if (line.done != (next.doneAt.v != null)) {
         next = next.copyWith(doneAt: Stamped(line.done ? now : null, now));
       }
       if (digests[i] != current.words.v) {
@@ -467,6 +661,84 @@ class TaskIndex extends ChangeNotifier {
       }
     }
     if (changed) _save();
+  }
+
+  /// Repeating tasks whose box was ticked in their note and that have moved
+  /// on to their next date, so the box goes back to empty; see
+  /// [takeRepeatResets].
+  final Set<String> _repeatResets = {};
+
+  /// Ticks that came in done from elsewhere (an older build, most often)
+  /// and were taken here, by task, with the moment: the box goes back to
+  /// empty only once the server has applied this device's record, so two
+  /// devices never both rewrite it. See [acknowledge] and [applyRemote].
+  final Map<String, int> _awaitingPush = {};
+
+  /// The ticks this device took from a note, by task, with their moment:
+  /// only the device that took a tick empties its box, as two devices
+  /// emptying one box leave two. Kept until the box is seen empty.
+  final Map<String, int> _mine = {};
+
+  /// The repeating tasks ticked in their note since the last call, whose
+  /// box now waits to be emptied: their tick is recorded and their date has
+  /// moved on.
+  Set<String> takeRepeatResets(bool Function(String id) can) {
+    final out = _repeatResets.where(can).toSet();
+    _repeatResets.removeAll(out);
+    return out;
+  }
+
+  /// [entry], a repeating task whose line is ticked: a tick in the note,
+  /// from this device's editor, Kapy AI, an MCP client or an older build,
+  /// counts as ticking the task. Taken once, by the moment it was ticked:
+  /// a tick whose moment is already recorded was taken before, here or on
+  /// another device, whose record says so.
+  ///
+  /// A tick with no moment yet was made here, and its box empties at once.
+  /// One that came with a moment was made elsewhere, and waits for this
+  /// device's record to reach the server first.
+  TaskEntry _tickedInText(TaskEntry entry, int now) {
+    final at = entry.doneAt.v;
+    if (at != null && entry.ticks.values.contains(at)) {
+      final days = takenDays(entry.ticks);
+      final movedOn =
+          entry.time.v != null &&
+          days.isNotEmpty &&
+          entry.time.v!.day.isAfter(days.last);
+      if (movedOn &&
+          _mine[entry.id] == at &&
+          !_awaitingPush.containsKey(entry.id)) {
+        _repeatResets.add(entry.id);
+      }
+      return entry;
+    }
+    final moment = at ?? now;
+    final ticked = entry.tickRepeat(at: moment, today: _now(), stamp: now);
+    if (!ticked.last) {
+      _mine[entry.id] = moment;
+      if (at == null) {
+        _repeatResets.add(entry.id);
+      } else {
+        _awaitingPush[entry.id] = moment;
+      }
+    }
+    return ticked.entry.copyWith(doneAt: Stamped(moment, now));
+  }
+
+  /// [entry], a repeating task whose line is empty. One that finished on
+  /// its last date and was unticked in the note is open again on that
+  /// date, so the tick that finished it is undone; a box emptied after the
+  /// task moved on leaves its tick alone.
+  TaskEntry _untickedInText(TaskEntry entry, int now) {
+    final at = entry.doneAt.v;
+    final t = entry.time.v;
+    if (at == null || t == null) return entry;
+    final day = [
+      for (final e in entry.ticks.entries)
+        if (e.value == at) e.key,
+    ];
+    if (day.isEmpty || t.day.isAfter(dayOfKey(day.single)!)) return entry;
+    return entry.copyWith(ticks: {...entry.ticks, day.single: -now});
   }
 
   /// Brings the tasks of every note whose document changed since the last
@@ -517,6 +789,8 @@ class TaskIndex extends ChangeNotifier {
       _entries.remove(entry.id);
       _updatedAt.remove(entry.id);
       _dirty.remove(entry.id);
+      if (_mine.remove(entry.id) case final at?) _mine[id] = at;
+      if (_awaitingPush.remove(entry.id) case final at?) _awaitingPush[id] = at;
       final moved = entry.movedTo(
         id: id,
         anchor: entry.anchor,
@@ -561,6 +835,7 @@ class TaskIndex extends ChangeNotifier {
     if (current != updatedAt) return;
     _dirty.remove(id);
     _stones.remove(id);
+    if (_awaitingPush.remove(id) != null) _repeatResets.add(id);
     _save();
   }
 
@@ -570,6 +845,11 @@ class TaskIndex extends ChangeNotifier {
     final stone = _stones[id];
     if (stone != null && _dirty.contains(id) && stone > updatedAt) return;
     final local = _entries[id];
+    final awaited = _awaitingPush[id];
+    if (awaited != null && remote.ticks.values.contains(awaited)) {
+      _awaitingPush.remove(id);
+      _mine.remove(id);
+    }
     if (local == null || !_dirty.contains(id)) {
       final merged = local == null ? remote : remote.merge(local);
       _entries[id] = merged;
@@ -616,6 +896,9 @@ class TaskIndex extends ChangeNotifier {
     _updatedAt.clear();
     _stones.clear();
     _dirty.clear();
+    _repeatResets.clear();
+    _awaitingPush.clear();
+    _mine.clear();
     _cursor = 0;
     _scanned = false;
     _save();

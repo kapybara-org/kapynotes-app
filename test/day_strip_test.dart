@@ -1,8 +1,11 @@
+import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/data/note.dart';
 import 'package:kapy_notes/ui/back_forward.dart';
+import 'package:kapy_notes/ui/chrome_capsule.dart';
 import 'package:kapy_notes/ui/day_strip.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -19,61 +22,6 @@ void main() {
 
   Note note(String id, String body, DateTime edited, {DateTime? written}) =>
       Note(id: id, body: body, createdAt: written ?? edited, updatedAt: edited);
-
-  /// Pumps the strip in [room] at most, with its month over its week, keeping
-  /// the day it picks filled, and hands back every day it picked with the
-  /// ids of the notes on it.
-  Future<List<(DateTime, List<String>)>> pumpStrip(
-    WidgetTester tester, {
-    DateTime? today,
-    List<Note> notes = const [],
-    DateTime? picked,
-    bool compact = false,
-    double room = 1200,
-    DateTime? Function(Note note)? ownDay,
-    bool phone = false,
-    ThemeData? theme,
-  }) async {
-    final picks = <(DateTime, List<String>)>[];
-    var current = picked;
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: theme ?? KapyTheme.dark(),
-        home: Scaffold(
-          body: Align(
-            alignment: Alignment.topLeft,
-            child: ConstrainedBox(
-              constraints: BoxConstraints(maxWidth: room),
-              child: StatefulBuilder(
-                builder: (context, setState) => DayStrip(
-                  place: (month, week) => Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [month, ?week],
-                  ),
-                  today: today ?? thursday,
-                  picked: current,
-                  onPick: (day, notes) => setState(() {
-                    picks.add((day, [for (final note in notes) note.id]));
-                    current = day;
-                  }),
-                  notes: notes,
-                  displayTime: (at) => at,
-                  firstWeekday: DateTime.monday,
-                  ownDay: ownDay,
-                  compact: compact,
-                  phone: phone,
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-    // The month names the days that fit, a frame after they are laid out.
-    await tester.pump();
-    return picks;
-  }
 
   Finder day(int date, {int month = 11}) =>
       find.byKey(ValueKey('day-strip-2026-$month-$date'));
@@ -92,19 +40,6 @@ void main() {
     await tester.tap(target);
     await tester.pumpAndSettle();
   }
-
-  test('the week steps down from seven days to five, three and today', () {
-    expect(DayStrip.daysIn(540), 7);
-    expect(DayStrip.daysIn(539), 5);
-    expect(DayStrip.daysIn(400), 5);
-    expect(DayStrip.daysIn(399), 3);
-    expect(DayStrip.daysIn(260), 3);
-    expect(DayStrip.daysIn(259), 1);
-    expect(DayStrip.daysIn(120), 1);
-    expect(DayStrip.daysIn(119), 0);
-    // A finger's arrows take 48 each.
-    expect(DayStrip.daysIn(540, arrow: 48), 5);
-  });
 
   for (final by in StepBy.values) {
     testWidgets('${by.name}: a swipe or the mouse buttons over the calendar '
@@ -138,259 +73,244 @@ void main() {
     }, variant: TargetPlatformVariant.desktop());
   }
 
-  for (final by in StepBy.values) {
-    testWidgets('${by.name}: a swipe or the mouse buttons over the week turn '
-        'it a week, as ‹ and › do', (tester) async {
-      asDesktop();
-      await pumpStrip(tester);
-      final at = tester.getCenter(day(19));
-
-      await stepAt(tester, at, BackForwardStep.back, by);
-      for (final date in [9, 10, 11, 12, 13, 14, 15]) {
-        expect(day(date), findsOneWidget, reason: '$date November');
-      }
-      expect(day(19), findsNothing);
-      await stepAt(tester, at, BackForwardStep.forward, by);
-      await stepAt(tester, at, BackForwardStep.forward, by);
-      expect(day(26), findsOneWidget);
-      expect(day(19), findsNothing);
-    }, variant: TargetPlatformVariant.desktop());
-  }
-
-  testWidgets('seven days with today in the middle, a dot for each note up to '
-      'three', (tester) async {
-    final semantics = tester.ensureSemantics();
-    await pumpStrip(
-      tester,
-      notes: [
-        note('standup', 'Standup', DateTime(2026, 11, 17, 10)),
-        for (var hour = 9; hour < 14; hour++)
-          note('plan $hour', 'Plan', DateTime(2026, 11, 18, hour)),
-        note('kickoff', 'Kickoff', DateTime(2026, 11, 2)),
-      ],
-    );
-
-    for (final date in [16, 17, 18, 19, 20, 21, 22]) {
-      expect(day(date), findsOneWidget, reason: '$date November');
-    }
-    expect(day(15), findsNothing);
-    expect(day(23), findsNothing);
-    expect(find.text('Nov'), findsOneWidget);
-    expect(find.text('November'), findsNothing);
-    expect(find.text('Thu 19'), findsOneWidget);
-    expect(dotsOf(day(16)), findsNothing);
-    expect(dotsOf(day(17)), findsOneWidget);
-    expect(dotsOf(day(18)), findsNWidgets(3));
-    expect(
-      tester.getSemantics(day(18)),
-      isSemantics(
-        label: 'Wednesday, 18 November, 5 notes',
-        isButton: true,
-        isSelected: false,
-      ),
-    );
-    expect(
-      tester.getSemantics(day(19)),
-      isSemantics(label: 'Today, Thursday, 19 November, No notes'),
-    );
-    // A day still to come is as writable as any other.
-    expect(
-      find.descendant(of: day(21), matching: find.byType(TextButton)),
-      findsOneWidget,
-    );
-    semantics.dispose();
-  });
-
-  testWidgets('a note waiting for a later day has its dot there, and none on '
-      'the day it was last edited', (tester) async {
-    final edited = DateTime(2026, 11, 16, 10);
-    await pumpStrip(
-      tester,
-      notes: [note('renewal', 'Renewal notes', edited)],
-      ownDay: (note) => note.id == 'renewal' ? DateTime(2026, 11, 21) : null,
-    );
-    expect(dotsOf(day(21)), findsOneWidget);
-    expect(dotsOf(day(16)), findsNothing);
-  });
-
-  testWidgets('a click picks the day, with its notes the earliest written '
-      'first, and fills it', (tester) async {
-    final semantics = tester.ensureSemantics();
-    final picks = await pumpStrip(
-      tester,
-      notes: [
-        note('standup', 'Standup', DateTime(2026, 11, 17, 10)),
-        note('agenda', 'Agenda', DateTime(2026, 11, 17, 10)),
-        note(
-          'pricing',
-          'Pricing ideas',
-          DateTime(2026, 11, 17, 16),
-          written: DateTime(2026, 11, 17, 8),
-        ),
-        note('renewal', 'Renewal notes', DateTime(2026, 11, 16, 9)),
-      ],
-      ownDay: (note) => note.id == 'renewal' ? DateTime(2026, 11, 21) : null,
-    );
-
-    await tap(tester, day(17));
-    expect(picks.single.$1, DateTime(2026, 11, 17));
-    expect(picks.single.$2, ['pricing', 'agenda', 'standup']);
-    expect(tester.getSemantics(day(17)), isSemantics(isSelected: true));
-
-    // A day with nothing on it is picked with no notes, for a page to
-    // write it.
-    await tap(tester, day(20));
-    expect(picks.last.$1, DateTime(2026, 11, 20));
-    expect(picks.last.$2, isEmpty);
-
-    await tap(tester, day(21));
-    expect(picks.last.$1, DateTime(2026, 11, 21));
-    expect(picks.last.$2, ['renewal']);
-    expect(tester.getSemantics(day(20)), isSemantics(isSelected: false));
-    expect(tester.getSemantics(day(21)), isSemantics(isSelected: true));
-    semantics.dispose();
-  });
-
-  group('a day picked comes to the middle (KAPY-153)', () {
-    Finder on(int year, int month, int date) =>
-        find.byKey(ValueKey('day-strip-$year-$month-$date'));
-    List<int> shownDates(WidgetTester tester) {
-      final dates = [
-        for (final element
-            in find
-                .byWidgetPredicate(
-                  (widget) =>
-                      widget.key is ValueKey<String> &&
-                      RegExp(
-                        r'^day-strip-\d+-\d+-\d+$',
-                      ).hasMatch((widget.key! as ValueKey<String>).value),
-                )
-                .evaluate())
-          (
-            tester.getCenter(find.byWidget(element.widget)).dx,
-            int.parse(
-              (element.widget.key! as ValueKey<String>).value.split('-').last,
+  /// Pumps the navigator at the right of a 1200 row, as the toolbar puts
+  /// it, and hands back every day it picked with the ids of its notes.
+  Future<List<(DateTime, List<String>)>> pumpNavigator(
+    WidgetTester tester, {
+    List<Note> notes = const [],
+    DateTime? picked,
+    List<bool>? opened,
+    ThemeData? theme,
+  }) async {
+    final picks = <(DateTime, List<String>)>[];
+    var current = picked;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: theme ?? KapyTheme.dark(),
+        home: Scaffold(
+          body: Align(
+            alignment: Alignment.topRight,
+            child: StatefulBuilder(
+              builder: (context, setState) => NotificationListener<GrowsOpen>(
+                onNotification: (note) {
+                  opened?.add(note.open);
+                  return true;
+                },
+                child: DayNavigator(
+                  today: thursday,
+                  picked: current,
+                  onPick: (day, notes) => setState(() {
+                    picks.add((day, [for (final note in notes) note.id]));
+                    current = day;
+                  }),
+                  notes: notes,
+                  displayTime: (at) => at,
+                  firstWeekday: DateTime.monday,
+                ),
+              ),
             ),
           ),
-      ]..sort((a, b) => a.$1.compareTo(b.$1));
-      return [for (final (_, date) in dates) date];
-    }
+        ),
+      ),
+    );
+    return picks;
+  }
 
-    testWidgets('with days either side, so the one before is a click away, '
-        'and today comes back to the middle', (tester) async {
-      await pumpStrip(tester);
-      expect(shownDates(tester), [16, 17, 18, 19, 20, 21, 22]);
+  final date = find.byKey(const ValueKey('day-strip-date'));
+  final open = find.byKey(const ValueKey('day-navigator'));
 
-      await tap(tester, day(16));
-      expect(shownDates(tester), [13, 14, 15, 16, 17, 18, 19]);
-      await tap(tester, day(15));
-      expect(shownDates(tester), [12, 13, 14, 15, 16, 17, 18]);
-      await tap(tester, day(18));
-      expect(shownDates(tester), [15, 16, 17, 18, 19, 20, 21]);
-      await tap(tester, day(19));
-      expect(shownDates(tester), [16, 17, 18, 19, 20, 21, 22]);
-    });
+  Future<TestGesture> hover(WidgetTester tester, Finder target) async {
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    addTearDown(mouse.removePointer);
+    await mouse.addPointer(location: Offset.zero);
+    await mouse.moveTo(tester.getCenter(target));
+    return mouse;
+  }
 
-    testWidgets('across a month and a year, the month following the strip', (
+  testWidgets('at rest it names the day, with ‹ and › a day either side', (
+    tester,
+  ) async {
+    final picks = await pumpNavigator(
       tester,
-    ) async {
-      await pumpStrip(tester, today: DateTime(2027, 1, 2));
-      expect(find.text('Dec–Jan'), findsOneWidget);
-      await tap(tester, on(2026, 12, 31));
-      expect(shownDates(tester), [28, 29, 30, 31, 1, 2, 3]);
-      await tap(tester, on(2026, 12, 28));
-      expect(shownDates(tester), [25, 26, 27, 28, 29, 30, 31]);
-      expect(find.text('Dec'), findsOneWidget);
-      await tap(tester, on(2026, 12, 31));
-      await tap(tester, on(2027, 1, 3));
-      expect(shownDates(tester), [31, 1, 2, 3, 4, 5, 6]);
-      expect(find.text('Dec–Jan'), findsOneWidget);
-    });
+      notes: [
+        note('wed', 'Wed', DateTime(2026, 11, 18, 9)),
+        note('fri', 'Fri', DateTime(2026, 11, 20, 9)),
+      ],
+    );
+    Finder says(String label) =>
+        find.descendant(of: date, matching: find.text(label));
+    expect(says('Thu 19 Nov'), findsOneWidget);
+    expect(open, findsNothing);
 
-    testWidgets('across a month', (tester) async {
-      await pumpStrip(tester, today: DateTime(2026, 12, 1));
-      await tap(tester, on(2026, 11, 29));
-      expect(shownDates(tester), [26, 27, 28, 29, 30, 1, 2]);
-      expect(find.text('Nov–Dec'), findsOneWidget);
-    });
+    await tap(tester, find.byKey(const ValueKey('day-strip-back')));
+    expect(picks.last.$1, DateTime(2026, 11, 18));
+    expect(picks.last.$2, ['wed']);
+    expect(says('Wed 18 Nov'), findsOneWidget);
+    await tap(tester, find.byKey(const ValueKey('day-strip-forward')));
+    await tap(tester, find.byKey(const ValueKey('day-strip-forward')));
+    expect(picks.last.$1, DateTime(2026, 11, 20));
+    expect(picks.last.$2, ['fri']);
+    expect(open, findsNothing);
+  });
 
-    testWidgets('a day picked elsewhere, as in the month, comes to the middle '
-        'too, and the arrows still move a week', (tester) async {
-      await pumpStrip(tester, picked: DateTime(2026, 11, 2));
-      expect(shownDates(tester), [30, 31, 1, 2, 3, 4, 5]);
-      await tap(tester, find.byKey(const ValueKey('day-strip-forward')));
-      expect(shownDates(tester), [6, 7, 8, 9, 10, 11, 12]);
-      await tap(tester, find.byKey(const ValueKey('day-strip-back')));
-      expect(shownDates(tester), [30, 31, 1, 2, 3, 4, 5]);
-    });
+  testWidgets(
+    'a pointer resting on it opens the week around the day, leftwards '
+    'so the row never moves, and it closes a moment after the pointer leaves',
+    (tester) async {
+      final opened = <bool>[];
+      await pumpNavigator(tester, opened: opened);
+      final rest = tester.getRect(find.byType(DayNavigator));
 
-    testWidgets('slides there, or with less motion, is there at once', (
-      tester,
-    ) async {
-      await pumpStrip(tester);
-      await tester.tap(day(17));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 100));
-      expect(day(14), findsOneWidget, reason: 'coming in');
-      expect(day(22), findsOneWidget, reason: 'going out');
+      final mouse = await hover(tester, date);
+      await tester.pump(const Duration(milliseconds: 60));
+      expect(open, findsNothing, reason: 'passing over it opens nothing');
+      await tester.pump(DayNavigator.openDelay);
       await tester.pumpAndSettle();
-      expect(shownDates(tester), [14, 15, 16, 17, 18, 19, 20]);
-
-      tester.platformDispatcher.accessibilityFeaturesTestValue =
-          const FakeAccessibilityFeatures(disableAnimations: true);
-      addTearDown(
-        tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+      expect(opened, [true]);
+      expect(open, findsOneWidget);
+      expect(find.text('Nov'), findsOneWidget);
+      for (final date in [18, 19, 20]) {
+        expect(day(date), findsOneWidget, reason: '$date November');
+      }
+      // It overhangs to the left of its place, which keeps its size.
+      expect(tester.getRect(find.byType(DayNavigator)), rest);
+      expect(tester.getTopLeft(open).dx, lessThan(rest.left));
+      // Its right edge stays where the date's capsule ended.
+      expect(
+        tester
+            .getRect(
+              find
+                  .ancestor(of: open, matching: find.byType(ChromeCapsule))
+                  .first,
+            )
+            .right,
+        rest.right,
       );
-      await tester.pump();
-      await tester.tap(day(19));
-      await tester.pump();
-      expect(shownDates(tester), [16, 17, 18, 19, 20, 21, 22]);
-      expect(tester.hasRunningAnimations, isFalse);
-    });
+
+      await mouse.moveTo(Offset.zero);
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(open, findsOneWidget, reason: 'a slip off it keeps it open');
+      await tester.pump(DayNavigator.closeDelay);
+      await tester.pumpAndSettle();
+      expect(open, findsNothing);
+      expect(opened, [true, false]);
+    },
+  );
+
+  testWidgets('open, a day picks with its notes, and ‹ › step one day', (
+    tester,
+  ) async {
+    final picks = await pumpNavigator(
+      tester,
+      notes: [note('wed', 'Wed', DateTime(2026, 11, 18, 9))],
+    );
+    await tap(tester, date);
+    expect(open, findsOneWidget);
+    expect(dotsOf(day(18)), findsOneWidget);
+    expect(dotsOf(day(19)), findsNothing);
+
+    await tap(tester, day(18));
+    expect(picks.last.$1, DateTime(2026, 11, 18));
+    expect(picks.last.$2, ['wed']);
+    // A day clicked is where the click was going: the keyboard goes back
+    // to the page, and the navigator closes behind it.
+    await tester.pump(DayNavigator.closeDelay);
+    await tester.pumpAndSettle();
+    expect(open, findsNothing);
+
+    await tap(tester, date);
+    expect(day(17), findsOneWidget, reason: 'the picked day is in the middle');
+    await tap(tester, find.byKey(const ValueKey('day-nav-forward')));
+    await tap(tester, find.byKey(const ValueKey('day-nav-forward')));
+    expect(picks.last.$1, DateTime(2026, 11, 20));
+    await tap(tester, find.byKey(const ValueKey('day-nav-back')));
+    expect(picks.last.$1, DateTime(2026, 11, 19));
   });
 
-  testWidgets('‹ and › move a week at a time', (tester) async {
-    await pumpStrip(tester);
+  testWidgets('from the keys: focus opens it, ← and → step a day, Esc closes', (
+    tester,
+  ) async {
+    final picks = await pumpNavigator(tester);
+    await tap(tester, date);
+    expect(open, findsOneWidget);
 
-    await tap(tester, find.byKey(const ValueKey('day-strip-back')));
-    for (final date in [9, 10, 11, 12, 13, 14, 15]) {
-      expect(day(date), findsOneWidget, reason: '$date November');
-    }
-    expect(day(16), findsNothing);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+    await tester.pumpAndSettle();
+    expect(picks.last.$1, DateTime(2026, 11, 18));
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await tester.pumpAndSettle();
+    expect(picks.last.$1, DateTime(2026, 11, 20));
 
-    await tap(tester, find.byKey(const ValueKey('day-strip-back')));
-    await tap(tester, find.byKey(const ValueKey('day-strip-forward')));
-    expect(day(9), findsOneWidget);
-
-    await tap(tester, find.byKey(const ValueKey('day-strip-forward')));
-    await tap(tester, find.byKey(const ValueKey('day-strip-forward')));
-    for (final date in [23, 24, 25, 26, 27, 28, 29]) {
-      expect(day(date), findsOneWidget, reason: '$date November');
-    }
-    expect(day(22), findsNothing);
-  });
-
-  testWidgets('the month says three letters, and its full name to a screen '
-      'reader', (tester) async {
-    final semantics = tester.ensureSemantics();
-    await pumpStrip(tester);
-    final month = find.byKey(const ValueKey('day-strip-month'));
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(open, findsNothing);
     expect(
-      find.descendant(of: month, matching: find.text('Nov')),
+      find.descendant(of: date, matching: find.text('Fri 20 Nov')),
       findsOneWidget,
     );
-    expect(find.bySemanticsLabel('November'), findsOneWidget);
-    expect(find.byTooltip('Pick a day'), findsOneWidget);
+  });
 
-    await pumpStrip(tester, today: DateTime(2026, 12, 2));
-    expect(find.bySemanticsLabel('November to December'), findsOneWidget);
-    semantics.dispose();
+  testWidgets('it is one stop for Tab, and Return opens its month', (
+    tester,
+  ) async {
+    await pumpNavigator(tester);
+    await tap(tester, date);
+    final navigator = find.byType(DayNavigator);
+    bool focusInside() {
+      final focused = FocusManager.instance.primaryFocus?.context;
+      if (focused == null) return false;
+      var inside = false;
+      focused.visitAncestorElements((element) {
+        inside = element.widget is DayNavigator;
+        return !inside;
+      });
+      return inside || focused.widget is DayNavigator;
+    }
+
+    expect(navigator, findsOneWidget);
+    expect(focusInside(), isTrue);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(find.text('November 2026'), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(find.text('November 2026'), findsNothing);
+    // Alone on the page, Tab comes straight back to it: its days, arrows and
+    // month are no stops of their own.
+    final stop = FocusManager.instance.primaryFocus;
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.pumpAndSettle();
+    expect(FocusManager.instance.primaryFocus, stop);
+  });
+
+  testWidgets('its month opens the calendar, which picks a day as a click '
+      'would, and pages weeks and months', (tester) async {
+    final picks = await pumpNavigator(
+      tester,
+      notes: [note('kickoff', 'Kickoff', DateTime(2026, 11, 2, 10))],
+    );
+    await tap(tester, date);
+    await tap(tester, find.byKey(const ValueKey('day-strip-month')));
+    expect(find.text('November 2026'), findsOneWidget);
+
+    await tap(tester, find.byKey(const ValueKey('day-month-back')));
+    expect(find.text('October 2026'), findsOneWidget);
+    await tap(tester, find.byKey(const ValueKey('day-month-forward')));
+    await tap(tester, inMonth(2));
+    expect(picks.single.$1, DateTime(2026, 11, 2));
+    expect(picks.single.$2, ['kickoff']);
+    expect(find.text('November 2026'), findsNothing);
+    expect(open, findsOneWidget, reason: 'the navigator stays open');
+    expect(day(2), findsOneWidget);
   });
 
   testWidgets("the month's today reads in the orange words colour, which has "
       'the contrast of text, not the accent', (tester) async {
     // Light, where the accent and its words differ; in dark they are one.
-    await pumpStrip(tester, theme: KapyTheme.light());
+    await pumpNavigator(tester, theme: KapyTheme.light());
+    await tap(tester, date);
     await tap(tester, find.byKey(const ValueKey('day-strip-month')));
     await tap(tester, inMonth(2));
     await tap(tester, find.byKey(const ValueKey('day-strip-month')));
@@ -400,235 +320,68 @@ void main() {
     expect(ink, palette.accentText);
   });
 
-  testWidgets('a week across two months names both, in three letters each', (
-    tester,
-  ) async {
-    await pumpStrip(tester, today: DateTime(2026, 12, 2));
-    expect(find.text('Nov–Dec'), findsOneWidget);
-    expect(day(29), findsOneWidget);
-    expect(day(3, month: 12), findsOneWidget);
-  });
+  for (final by in StepBy.values) {
+    testWidgets('${by.name}: a swipe or the mouse buttons over the date step '
+        'it a day, as ‹ and › do', (tester) async {
+      asDesktop();
+      final picks = await pumpNavigator(tester);
+      final at = tester.getCenter(date);
 
-  testWidgets('the month picks a day as a click would, and brings it into '
-      'view', (tester) async {
-    final picks = await pumpStrip(
-      tester,
-      notes: [note('kickoff', 'Kickoff', DateTime(2026, 11, 2, 10))],
-    );
+      await stepAt(tester, at, BackForwardStep.back, by);
+      expect(picks.last.$1, DateTime(2026, 11, 18));
+      await stepAt(tester, at, BackForwardStep.forward, by);
+      await stepAt(tester, at, BackForwardStep.forward, by);
+      expect(picks.last.$1, DateTime(2026, 11, 20));
+    }, variant: TargetPlatformVariant.desktop());
+  }
 
-    await tap(tester, find.byKey(const ValueKey('day-strip-month')));
-    expect(find.text('November 2026'), findsOneWidget);
-    // A day still to come can be picked, and so can a later month.
-    expect(inMonth(19), findsOneWidget);
-    expect(inMonth(28), findsOneWidget);
-    expect(
-      tester
-          .widget<IconButton>(
-            find.descendant(
-              of: find.byKey(const ValueKey('day-month-forward')),
-              matching: find.byType(IconButton),
-            ),
-          )
-          .onPressed,
-      isNotNull,
-    );
-
-    await tap(tester, find.byKey(const ValueKey('day-month-back')));
-    expect(find.text('October 2026'), findsOneWidget);
-    expect(inMonth(31, month: 10), findsOneWidget);
-    await tap(tester, find.byKey(const ValueKey('day-month-forward')));
-
-    await tap(tester, inMonth(2));
-    expect(picks.single.$1, DateTime(2026, 11, 2));
-    expect(picks.single.$2, ['kickoff']);
-    expect(day(2), findsOneWidget);
-    expect(day(19), findsNothing);
-  });
-
-  testWidgets('a day has no hint and no tooltip about tabs, picked or not, '
-      'and the picked one is only marked selected', (tester) async {
+  testWidgets('a screen reader hears the day and its notes', (tester) async {
     final semantics = tester.ensureSemantics();
-    final picks = await pumpStrip(
+    await pumpNavigator(
       tester,
-      notes: [
-        note('standup', 'Standup notes', DateTime(2026, 11, 18, 10, 5)),
-        note('ideas', 'Book ideas', DateTime(2026, 11, 18, 22, 10)),
-        note('pricing', 'Pricing ideas', DateTime(2026, 11, 17, 16, 20)),
-      ],
+      notes: [note('a', 'A', DateTime(2026, 11, 19, 9))],
     );
-    expect(tester.getSemantics(day(18)), isSemantics(hint: ''));
-    expect(tester.getSemantics(day(16)), isSemantics(hint: ''));
-
-    await tap(tester, day(18));
-    expect(picks.single.$1, DateTime(2026, 11, 18));
-    expect(picks.single.$2, ['standup', 'ideas']);
-    expect(tester.getSemantics(day(18)), isSemantics(isSelected: true));
     expect(
-      find.descendant(of: day(18), matching: find.byType(Tooltip)),
-      findsNothing,
+      find.bySemanticsLabel(RegExp(r'^Date, Thursday, 19 November, 1 note')),
+      findsOneWidget,
     );
     semantics.dispose();
   });
 
-  testWidgets('narrow, it is one button for the day that opens the month', (
-    tester,
-  ) async {
-    await pumpStrip(tester, compact: true);
-    expect(find.text('Today'), findsOneWidget);
-    expect(day(19), findsNothing);
-
-    // A day picked goes by its date, so the name stays true past midnight.
-    for (final (date, label) in [
-      (18, 'Wed 18'),
-      (17, 'Tue 17'),
-      (12, 'Thu 12 Nov'),
-    ]) {
-      await pumpStrip(tester, compact: true, picked: DateTime(2026, 11, date));
-      expect(find.text(label), findsOneWidget);
-    }
-    await tap(tester, find.byKey(const ValueKey('day-strip-date')));
-    expect(find.text('November 2026'), findsOneWidget);
-  });
-
-  testWidgets('a narrow page shows fewer days, always around today, and the '
-      'month stays when the week gives way', (tester) async {
-    final month = find.byKey(const ValueKey('day-strip-month'));
-    final date = find.byKey(const ValueKey('day-strip-date'));
-    int chips() => tester
-        .widgetList<Widget>(find.byWidgetPredicate((widget) => true))
-        .where(
-          (widget) =>
-              widget.key is ValueKey<String> &&
-              (widget.key! as ValueKey<String>).value.startsWith(
-                'day-strip-2026-',
-              ),
-        )
-        .length;
-
-    await pumpStrip(tester);
-    expect(chips(), 7);
-
-    await pumpStrip(tester, room: 500);
-    expect(day(19), findsOneWidget, reason: 'today never leaves the middle');
-    expect(chips(), 5);
-
-    await pumpStrip(tester, room: 300);
-    expect(day(19), findsOneWidget);
-    expect(chips(), 3);
-
-    await pumpStrip(tester, room: 110);
-    expect(tester.takeException(), isNull);
-    expect(chips(), 0, reason: 'no room for a week');
-    expect(month, findsOneWidget, reason: 'the month still picks a day');
-
-    await pumpStrip(tester, room: 110, compact: true);
-    expect(month, findsNothing);
-    expect(date, findsOneWidget, reason: 'one button for the day instead');
-  });
-
-  testWidgets('at every width it fits, with › or a button that picks a day', (
-    tester,
-  ) async {
-    final forward = find.byKey(const ValueKey('day-strip-forward'));
-    final month = find.byKey(const ValueKey('day-strip-month'));
-    final date = find.byKey(const ValueKey('day-strip-date'));
-    // Seven days from Sun 29 November say "Nov–Dec", and fewer around Wed 2
-    // December only "Dec".
-    for (var room = 200.0; room <= 760; room += 12) {
-      for (final compact in [false, true]) {
-        await pumpStrip(
-          tester,
-          today: DateTime(2026, 12, 2),
-          room: room,
-          compact: compact,
-        );
-        expect(tester.takeException(), isNull, reason: 'at $room');
-        expect(
-          (compact ? date : month),
-          findsOneWidget,
-          reason: 'a day can be picked at $room',
-        );
-        if (!compact && room >= 120) {
-          expect(forward, findsOneWidget, reason: 'the next week at $room');
-        }
-      }
-    }
-  });
-
-  testWidgets('each day is a 26 cell as wide as the widest label, 4 from the '
-      'next; only the filled day reads in the text colour, and the dots are '
-      'quiet, as 2KEM-0 draws the week (KAP-515)', (tester) async {
-    await pumpStrip(
-      tester,
-      notes: [note('a', 'A', thursday), note('b', 'B', DateTime(2026, 11, 18))],
+  testWidgets('with less motion it opens at once and only fades its face in, '
+      'and lets the press light go out', (tester) async {
+    await pumpNavigator(tester);
+    tester.view.platformDispatcher.accessibilityFeaturesTestValue =
+        const FakeAccessibilityFeatures(disableAnimations: true);
+    addTearDown(
+      tester.view.platformDispatcher.clearAccessibilityFeaturesTestValue,
     );
-    final palette = tester.element(day(19)).palette;
-    Color labelOf(int date) => tester
-        .widget<Text>(
-          find.descendant(of: day(date), matching: find.byType(Text)),
-        )
-        .style!
-        .color!;
-    Color dotOf(int date) =>
-        (tester.widget<Container>(dotsOf(day(date)).first).decoration!
-                as BoxDecoration)
-            .color!;
-
-    expect(tester.getSize(day(19)).height, 26);
-    expect(tester.getTopLeft(day(19)).dx - tester.getTopRight(day(18)).dx, 4);
-    final label = tester.getSize(
-      find.descendant(of: day(19), matching: find.byType(Text)),
+    await tester.pump();
+    await tester.tap(date);
+    await tester.pump();
+    await tester.pump();
+    expect(open, findsOneWidget);
+    final capsule = find.ancestor(
+      of: open,
+      matching: find.byType(ChromeCapsule),
     );
-    final width = tester.getSize(day(19)).width;
-    expect(width, greaterThanOrEqualTo(label.width + 20));
-    for (final date in [16, 17, 18, 20, 21, 22]) {
-      expect(tester.getSize(day(date)).width, width, reason: 'day $date');
+    final first = tester.getRect(capsule.first);
+    for (final transform in tester.widgetList<Transform>(
+      find.descendant(of: capsule.first, matching: find.byType(Transform)),
+    )) {
+      expect(transform.transform, Matrix4.identity(), reason: 'no swell');
     }
-    expect(labelOf(19), palette.tonalForeground);
-    expect(labelOf(18), palette.textSecondary);
-    expect(dotOf(19), palette.textSecondary);
-    expect(dotOf(18), palette.textDivider);
-  });
-
-  testWidgets('the week holds still while days are picked, whatever their '
-      'weekday or how many figures their date has (KAP-745)', (tester) async {
-    await pumpStrip(tester, picked: DateTime(2026, 11, 19));
-    final back = find.byKey(const ValueKey('day-strip-back'));
-    final forward = find.byKey(const ValueKey('day-strip-forward'));
-    final left = tester.getTopLeft(back).dx;
-    final right = tester.getTopRight(forward).dx;
-    final month = tester.getTopLeft(
-      find.byKey(const ValueKey('day-strip-month')),
-    );
-    for (final pick in [day(22), day(21), day(20), day(19), day(18)]) {
-      await tap(tester, pick);
-      expect(tester.getTopLeft(back).dx, left);
-      expect(tester.getTopRight(forward).dx, right);
-      expect(
-        tester.getTopLeft(find.byKey(const ValueKey('day-strip-month'))),
-        month,
-      );
+    // The face's fade, then the press's light going out, which it keeps,
+    // a frame at a time.
+    const frame = Duration(microseconds: 16667);
+    for (var i = 0; i < 9; i++) {
+      await tester.pump(frame);
+      expect(tester.getRect(capsule.first), first, reason: 'no spring');
     }
-    for (var step = 0; step < 4; step++) {
-      await tap(tester, back);
-      expect(tester.getTopLeft(back).dx, left, reason: 'week $step back');
-      expect(tester.getTopRight(forward).dx, right);
+    for (var i = 0; i < 12; i++) {
+      await tester.pump(frame);
     }
-    for (var step = 0; step < 9; step++) {
-      await tap(tester, forward);
-      expect(tester.getTopLeft(back).dx, left, reason: 'week $step on');
-      expect(tester.getTopRight(forward).dx, right);
-    }
-  });
-
-  testWidgets('at 2× text the week gives up days rather than run past its '
-      'room', (tester) async {
-    tester.platformDispatcher.textScaleFactorTestValue = 2;
-    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
-    await pumpStrip(tester, room: 560);
-    expect(tester.takeException(), isNull);
-    expect(day(19), findsOneWidget);
-    expect(day(16), findsNothing);
+    expect(tester.hasRunningAnimations, isFalse);
   });
 
   group('a regular note strip', () {
@@ -659,7 +412,6 @@ void main() {
                     valueListenable: picked,
                     builder: (context, current, _) => DayStrip(
                       regular: true,
-                      place: (_, week) => week!,
                       today: thursday,
                       picked: current,
                       onPick: (day, _) => picks.add(day),

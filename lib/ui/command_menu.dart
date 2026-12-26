@@ -5,8 +5,10 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../calendar/calendar_model.dart';
 import '../core/phone_keyboard.dart';
 import '../core/platform.dart';
+import '../core/region_time.dart';
 import '../core/popup_keyboard.dart';
 import '../core/theme.dart';
 import '../data/folders.dart' show Folder, FolderTree;
@@ -17,6 +19,7 @@ import '../data/tags.dart';
 import '../data/task_board.dart';
 import 'compact_icon_button.dart';
 import 'editor/editor_context_menu.dart';
+import 'floating_glass.dart';
 import 'keycap.dart';
 import 'notes_list.dart' show NoteGlance, NotesShow;
 import 'settings_dialog.dart' show SettingsIndex, SettingsSection;
@@ -24,6 +27,7 @@ import 'settings_search.dart';
 import 'sidebar.dart' show archiveIcon, hiddenIcon, trashIcon;
 import 'sidebar_timestamp.dart';
 import 'regular_width.dart';
+import 'reminders/reminder_notices.dart' show ReminderIcons;
 import 'spaces_rail.dart';
 import 'tag_colours.dart';
 import 'tag_ui.dart';
@@ -53,9 +57,24 @@ class MoveToFolderChoice extends CommandChoice {
   final Note note;
 }
 
+/// Open When for [note]: Remind me…, Change reminder… or Change time….
+class NoteTimeChoice extends CommandChoice {
+  const NoteTimeChoice(this.note);
+  final Note note;
+}
+
 /// How far down the window the ⌘K menu sits, and a list that follows it,
 /// such as Move to folder…'s.
 double commandMenuTop(Size window) => (window.height * 0.1).clamp(16.0, 88.0);
+
+/// Open a meeting's day on the Calendar, with its Details.
+class OpenMeetingChoice extends CommandChoice {
+  const OpenMeetingChoice(this.event);
+  final CalendarEvent event;
+}
+
+/// A meeting Quick find can find, with its calendar's colour.
+typedef FoundMeeting = ({CalendarEvent event, Color color});
 
 /// Show a task in Tasks, among its note's.
 class OpenTaskChoice extends CommandChoice {
@@ -129,6 +148,7 @@ class AskKapyAiChoice extends CommandChoice {
 }
 
 /// Opens the ⌘K menu over the window: search, create and go to.
+/// [meetings] are found among only what the calendar already holds.
 ///
 /// [space] is where it was opened from, which decides what New note's key
 /// says: in Tasks and Drawings that key makes a task or a drawing instead.
@@ -137,7 +157,8 @@ class AskKapyAiChoice extends CommandChoice {
 /// only while [hiddenUnlocked], and [tasks] is null where there is no task
 /// list to search or add to. [folders] are found by name where a folder can
 /// open, and are null elsewhere. With [tags], # lists the tags to filter by, and
-/// [tagNote], the open note, can be tagged from the menu. A result shows the
+/// [tagNote], the open note, can be tagged from the menu, and [timeNote]'s
+/// time set or changed as its menu does. A result shows the
 /// dot of the first of [marksOf]'s tags for its note: the dialog is a route
 /// of its own, so the page's own marks don't reach it. [askKapyAi] is whether
 /// Kapy AI is there to be asked: it adds the Ask row and Tab, and "Ask Kapy
@@ -153,6 +174,7 @@ Future<CommandChoice?> showCommandMenu(
   required DateTime Function(DateTime) displayTime,
   required String Function(Note) taskLabel,
   TaskBoard? tasks,
+  List<FoundMeeting>? meetings,
   FolderTree? folders,
   bool showHidden = false,
   bool hiddenUnlocked = false,
@@ -161,6 +183,7 @@ Future<CommandChoice?> showCommandMenu(
   TagShelf? tags,
   Note? tagNote,
   Note? fileNote,
+  ({Note note, String action})? timeNote,
   List<TagMark> Function(String noteId)? marksOf,
   bool phone = false,
   bool drawings = false,
@@ -178,6 +201,7 @@ Future<CommandChoice?> showCommandMenu(
       displayTime: displayTime,
       taskLabel: taskLabel,
       tasks: tasks,
+      meetings: meetings,
       folders: folders,
       showHidden: showHidden,
       hiddenUnlocked: hiddenUnlocked,
@@ -186,6 +210,7 @@ Future<CommandChoice?> showCommandMenu(
       tags: tags,
       tagNote: tagNote,
       fileNote: fileNote,
+      timeNote: timeNote,
       phone: phone,
       drawings: drawings,
       field: field,
@@ -242,6 +267,7 @@ class CommandMenu extends StatefulWidget {
     required this.taskLabel,
     required this.onChosen,
     this.tasks,
+    this.meetings,
     this.folders,
     this.showHidden = false,
     this.hiddenUnlocked = false,
@@ -250,6 +276,7 @@ class CommandMenu extends StatefulWidget {
     this.tags,
     this.tagNote,
     this.fileNote,
+    this.timeNote,
     this.phone = false,
     this.drawings = false,
     this.field,
@@ -281,6 +308,11 @@ class CommandMenu extends StatefulWidget {
   final ValueChanged<CommandChoice> onChosen;
   final TaskBoard? tasks;
 
+  /// The meetings the calendar already holds, which typing finds by title
+  /// or by who's in them. Finding reads no calendar. Null where the build
+  /// has no calendar.
+  final List<FoundMeeting>? meetings;
+
   /// The person's folders, which typing finds by name. Null where a folder
   /// can't open.
   final FolderTree? folders;
@@ -302,6 +334,10 @@ class CommandMenu extends StatefulWidget {
   /// The note Move to folder… files: the one open, where folders can hold
   /// it, or null.
   final Note? fileNote;
+
+  /// The note whose time [action] sets or changes, as its menu words it:
+  /// the one open, where it can take a time, or null.
+  final ({Note note, String action})? timeNote;
 
   /// How many of each kind the menu shows.
   static const int perKind = 3;
@@ -451,6 +487,42 @@ class _CommandMenuState extends State<CommandMenu> {
     return shown.year == now.year ? date : '$date ${shown.year}';
   }
 
+  /// What typing finds a meeting by: its title and who's in it.
+  static String _meetingWords(CalendarEvent event) => [
+    event.title,
+    for (final person in [?event.organizer, ...event.attendees])
+      if (!person.self) ...[?person.name, ?person.email],
+  ].join(' ').toLowerCase();
+
+  /// A meeting as a result (V08): its calendar's dot, its title, and when:
+  /// "Today · 11:00", or "Wed 9" further off.
+  _Line _meetingRow(FoundMeeting meeting, DateTime now) {
+    final event = meeting.event;
+    final start = eventStart(event);
+    final days = DateTime.utc(
+      start.year,
+      start.month,
+      start.day,
+    ).difference(DateTime.utc(now.year, now.month, now.day)).inDays;
+    final day = switch (days) {
+      0 => 'Today',
+      1 => 'Tomorrow',
+      _ => SidebarTimestamp.weekdayAndDay(start),
+    };
+    return _Line.row(
+      leading: Container(
+        width: 7,
+        height: 7,
+        decoration: BoxDecoration(color: meeting.color, shape: BoxShape.circle),
+      ),
+      title: event.title,
+      trailing: event.allDay || days.abs() > 1
+          ? day
+          : '$day · ${clockTime(start)}',
+      choice: OpenMeetingChoice(event),
+    );
+  }
+
   /// [TaskBoard.listsAsNote] while there are tasks to show.
   bool Function(Note note) get _listsAsNote => widget.tasks == null
       ? (_) => true
@@ -562,10 +634,21 @@ class _CommandMenuState extends State<CommandMenu> {
                   _Scope.all => true,
                   _Scope.notes => !note.isDrawing,
                   _Scope.drawings => note.isDrawing,
-                  _Scope.tasks => false,
+                  _Scope.tasks || _Scope.meetings => false,
                 })
           note,
     ].take(CommandMenu.perKind);
+    if (_scope == _Scope.meetings) {
+      final now = widget.notes.now();
+      return [
+        const _Line.heading('Meetings'),
+        for (final meeting in [
+          for (final meeting in widget.meetings ?? const <FoundMeeting>[])
+            if (eventEnd(meeting.event).isAfter(now)) meeting,
+        ].take(CommandMenu.perKind * 2))
+          _meetingRow(meeting, now),
+      ];
+    }
     if (_scope == _Scope.tasks) {
       return [
         const _Line.heading('Tasks'),
@@ -614,6 +697,7 @@ class _CommandMenuState extends State<CommandMenu> {
           icon: switch (space) {
             LibrarySpace.notes => KapyIcons.noteOutlined,
             LibrarySpace.tasks => KapyIcons.tasksOutlined,
+            LibrarySpace.calendar => KapyIcons.calendarDateOutlined,
             LibrarySpace.drawings => KapyIcons.penRounded,
             LibrarySpace.shared => KapyIcons.groupOutlined,
           },
@@ -621,6 +705,7 @@ class _CommandMenuState extends State<CommandMenu> {
           keycap: switch (space) {
             LibrarySpace.notes => _keycap(ShortcutAction.showNotes),
             LibrarySpace.tasks => _keycap(ShortcutAction.showTasks),
+            LibrarySpace.calendar => _keycap(ShortcutAction.showCalendar),
             LibrarySpace.drawings => _keycap(ShortcutAction.showDrawings),
             LibrarySpace.shared => _keycap(ShortcutAction.showShared),
           },
@@ -672,6 +757,17 @@ class _CommandMenuState extends State<CommandMenu> {
       for (final task in widget.tasks?.open ?? const <TaskItem>[])
         if (terms.every(task.words.toLowerCase().contains)) task,
     ].take(CommandMenu.perKind);
+    final now = widget.notes.now();
+    final meetings =
+        [
+          for (final meeting in widget.meetings ?? const <FoundMeeting>[])
+            if (terms.every(_meetingWords(meeting.event).contains)) meeting,
+        ]..sort(
+          (a, b) => a.event.start
+              .difference(now)
+              .abs()
+              .compareTo(b.event.start.difference(now).abs()),
+        );
     final tree = widget.folders;
     final folders = [
       for (final folder in tree?.folders ?? const <Folder>[])
@@ -688,6 +784,7 @@ class _CommandMenuState extends State<CommandMenu> {
     final lowered = text.toLowerCase();
     final tagNote = widget.tagNote;
     final fileNote = widget.fileNote;
+    final timeNote = widget.timeNote;
     final named = lowered.length >= 2;
     final actions = [
       if (tags != null &&
@@ -712,6 +809,15 @@ class _CommandMenuState extends State<CommandMenu> {
           trailing: fileNote.name,
           choice: MoveToFolderChoice(fileNote),
         ),
+      if (timeNote != null &&
+          named &&
+          timeNote.action.toLowerCase().startsWith(lowered))
+        _Line.row(
+          icon: ReminderIcons.bell,
+          title: timeNote.action,
+          trailing: timeNote.note.name,
+          choice: NoteTimeChoice(timeNote.note),
+        ),
     ];
     final settingsFirst =
         settings.isNotEmpty &&
@@ -729,6 +835,7 @@ class _CommandMenuState extends State<CommandMenu> {
         (all && settingsLines.isNotEmpty) ||
         (_shows(_Scope.notes) && (written.isNotEmpty || archived > 0)) ||
         (all && tree != null && folders.isNotEmpty) ||
+        (_shows(_Scope.meetings) && meetings.isNotEmpty) ||
         (_shows(_Scope.tasks) && tasks.isNotEmpty) ||
         (_shows(_Scope.drawings) && drawings.isNotEmpty);
     return [
@@ -737,6 +844,11 @@ class _CommandMenuState extends State<CommandMenu> {
         ...actions,
       ],
       if (all && settingsFirst) ...settingsLines,
+      if (_shows(_Scope.meetings) && meetings.isNotEmpty) ...[
+        const _Line.heading('Meetings'),
+        for (final meeting in meetings.take(CommandMenu.perKind))
+          _meetingRow(meeting, now),
+      ],
       if (_shows(_Scope.notes) && written.isNotEmpty) ...[
         const _Line.heading('Notes'),
         for (final note in written.take(CommandMenu.perKind))
@@ -770,6 +882,7 @@ class _CommandMenuState extends State<CommandMenu> {
         _Line.heading(switch (_scope) {
           _Scope.all => 'Nothing matches',
           _Scope.notes => 'No notes match',
+          _Scope.meetings => 'No meetings match',
           _Scope.tasks => 'No tasks match',
           _Scope.drawings => 'No drawings match',
         }),
@@ -941,17 +1054,14 @@ class _CommandMenuState extends State<CommandMenu> {
       alignment: Alignment.topCenter,
       child: Padding(
         padding: EdgeInsets.fromLTRB(16, top, 16, 16),
+        // Final M2: 620 wide on the glass a panel read at length takes.
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 720),
-          child: Container(
+          constraints: const BoxConstraints(maxWidth: 620),
+          child: FloatingGlass(
             key: const ValueKey('command-menu'),
-            clipBehavior: Clip.antiAlias,
-            decoration: BoxDecoration(
-              color: palette.menuBackground,
-              border: Border.fromBorderSide(palette.menuEdge),
-              borderRadius: BorderRadius.circular(AppRadii.menu),
-              boxShadow: palette.menuShadow,
-            ),
+            role: GlassRole.read,
+            look: GlassLook.of(context),
+            radius: AppRadii.menu,
             child: Material(
               type: MaterialType.transparency,
               child: Column(
@@ -1057,6 +1167,8 @@ class _CommandMenuState extends State<CommandMenu> {
                               ? 'Search drawings'
                               : widget.tasks == null
                               ? 'Search notes'
+                              : widget.meetings != null
+                              ? 'Search notes, tasks and meetings'
                               : 'Search notes and tasks',
                           hintStyle: style.copyWith(
                             color: palette.textTertiary,
@@ -1103,7 +1215,8 @@ class _CommandMenuState extends State<CommandMenu> {
       target: AppControlMetrics.iconButtonExtent,
       children: [
         for (final scope in _Scope.values)
-          if (scope != _Scope.tasks || widget.tasks != null)
+          if ((scope != _Scope.tasks || widget.tasks != null) &&
+              (scope != _Scope.meetings || widget.meetings != null))
             KeepsKeyboard(
               child: Semantics(
                 button: true,
@@ -1219,15 +1332,15 @@ class _CommandMenuState extends State<CommandMenu> {
       color: palette.textPrimary,
     );
     return Container(
-      height: 56,
-      padding: const EdgeInsets.symmetric(horizontal: 18),
+      height: 52,
+      padding: const EdgeInsets.symmetric(horizontal: 16),
       decoration: BoxDecoration(
         border: Border(
           bottom: palette.menuEdge.copyWith(width: AppHairline.of(context)),
         ),
       ),
       child: Row(
-        spacing: 12,
+        spacing: 10,
         children: [
           KapyIcon(
             KapyIcons.searchRounded,
@@ -1729,7 +1842,7 @@ class _CommandMenuState extends State<CommandMenu> {
       ],
     );
     return Container(
-      height: 42,
+      height: 40,
       padding: const EdgeInsets.symmetric(horizontal: 16),
       decoration: BoxDecoration(
         border: Border(
@@ -1737,7 +1850,7 @@ class _CommandMenuState extends State<CommandMenu> {
         ),
       ),
       child: Row(
-        spacing: 16,
+        spacing: 14,
         children: [
           hint('↑↓', 'Move'),
           hint('↵', switch (_lines.elementAtOrNull(_highlight)?.choice) {
@@ -1756,6 +1869,7 @@ class _CommandMenuState extends State<CommandMenu> {
 
 enum _Scope {
   all('All'),
+  meetings('Meetings'),
   notes('Notes'),
   tasks('Tasks'),
   drawings('Drawings');

@@ -13,9 +13,7 @@ import 'test_fonts.dart';
 
 final _today = DateTime(2026, 12, 5);
 final _field = find.byKey(const ValueKey('kapy-ai-field'));
-final _card = find
-    .ancestor(of: _field, matching: find.byType(DecoratedBox))
-    .first;
+final _card = find.byKey(const ValueKey('kapy-ai-composer-card'));
 
 Future<FakeKapyAi> _pump(
   WidgetTester tester, {

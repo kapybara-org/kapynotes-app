@@ -10,10 +10,13 @@ import 'ai/kapy_ai_controller.dart';
 import 'ai/kapy_chat_book.dart';
 import 'ai/kapy_memory.dart';
 import 'ai/note_media.dart';
+import 'calendar/calendar_source.dart';
+import 'calendar/calendar_times.dart';
 import 'core/app_zoom.dart';
 import 'core/keyring.dart';
 import 'core/platform.dart';
 import 'core/popup_keyboard.dart';
+import 'core/region_time.dart';
 import 'core/phone_keyboard.dart';
 import 'core/appearance.dart';
 import 'core/desktop_integration.dart';
@@ -50,11 +53,14 @@ import 'data/engine_provider.dart';
 import 'data/folders.dart';
 import 'data/note_days.dart';
 import 'ui/note_day_scope.dart';
+import 'ui/reminders/reminder_scope.dart';
 import 'data/layout_prefs.dart';
 import 'data/local_store.dart';
 import 'data/tags.dart';
 import 'data/task_library.dart';
 import 'data/note.dart';
+import 'data/task_index.dart';
+import 'data/task_lines.dart';
 import 'data/note_attachment.dart';
 import 'data/notes_store.dart';
 import 'data/onboarding.dart';
@@ -66,6 +72,8 @@ import 'data/store_updates.dart';
 import 'data/update_checker.dart';
 import 'data/usage_counts.dart';
 import 'images/image_picker.dart';
+import 'notify/reminder.dart';
+import 'notify/reminder_scheduler.dart';
 import 'mcp/mcp_library.dart';
 import 'mcp/mcp_settings.dart';
 import 'mcp/mcp_service.dart';
@@ -82,6 +90,7 @@ import 'ui/join/joining_ui.dart';
 import 'ui/sharing_notice_listener.dart';
 import 'ui/store_rating_scope.dart';
 import 'ui/instant_capture.dart';
+import 'ui/calendars_pane.dart';
 import 'ui/mcp_pane.dart';
 import 'ui/menu_bar_panel.dart';
 import 'ui/tasks/tasks_controller.dart';
@@ -117,6 +126,7 @@ class KapyNotesApp extends StatefulWidget {
     this.folders,
     this.days,
     this.chats,
+    this.reminders,
     this.memories,
     this.recording,
     this.kapyAi,
@@ -127,6 +137,8 @@ class KapyNotesApp extends StatefulWidget {
     this.hiddenNotesGate,
     this.deepLinks,
     this.usage,
+    this.calendars,
+    this.calendarTimes,
   });
 
   final LocalStore store;
@@ -169,6 +181,10 @@ class KapyNotesApp extends StatefulWidget {
   /// this is left out.
   final KapyChatBook? chats;
 
+  /// Reminders on notes and tasks; null leaves them out. Started in `main()`,
+  /// where no test runs.
+  final ReminderScheduler? reminders;
+
   /// What Kapy AI remembers, which the account syncs; Kapy AI keeps its own
   /// where this is null.
   final KapyMemories? memories;
@@ -199,6 +215,15 @@ class KapyNotesApp extends StatefulWidget {
   /// native side, as in every widget test, cancelling a subscription to the
   /// platform's stream never completes, so a test that built one would hang.
   final DeepLinks? deepLinks;
+
+  /// The calendars, which the meeting reminder shares. Left out, as in
+  /// a test, the app makes its own, which reads nothing until something
+  /// shows them.
+  final CalendarSource? calendars;
+
+  /// The times tasks and notes keep, for a test to hand over. Left out, the
+  /// ones this build keeps.
+  final CalendarTimes? calendarTimes;
 
   @override
   State<KapyNotesApp> createState() => _KapyNotesAppState();
@@ -334,6 +359,11 @@ class _KapyNotesAppState extends State<KapyNotesApp>
   /// computers an assistant runs on, and where the app can listen locally.
   McpService? _mcp;
 
+  /// The person's calendars. Built here and read only once Settings or a
+  /// calendar view opens it.
+  late final CalendarSource _calendars =
+      widget.calendars ?? CalendarSource.forThisDevice(widget.store);
+
   /// The speech models on this device. Held here rather than in the settings
   /// dialog so that closing settings does not abandon a download of two
   /// thirds of a gigabyte. Costs an allocation at launch and no disk at all
@@ -384,6 +414,7 @@ class _KapyNotesAppState extends State<KapyNotesApp>
     sharedWithMe: _sharedWithMe,
     canCreate: () => widget.account?.noteLimit?.canCreate ?? true,
     isLocked: (note) => widget.account?.noteLimit?.isLocked(note) ?? false,
+    taskEntry: _taskEntryAt,
   );
 
   /// The settings Kapy AI and connected apps read and change.
@@ -425,7 +456,11 @@ class _KapyNotesAppState extends State<KapyNotesApp>
     isLocked: (note) => widget.account?.noteLimit?.isLocked(note) ?? false,
     hiddenReady: () => _hiddenNotesGate.isConfigured(),
     displayTime: widget.prefs.displayTime,
+    taskEntry: _taskEntryAt,
   );
+
+  TaskEntry? _taskEntryAt(Note note, TaskLine line) =>
+      widget.tasks?.entryAt(note, line);
   Future<void>? _hydration;
   Timer? _rateRefreshTimer;
   Timer? _updateCheckTimer;
@@ -442,6 +477,10 @@ class _KapyNotesAppState extends State<KapyNotesApp>
   /// below acts on it after its first frame — Dictate and Capture each have
   /// something to do in the note once the note is on screen.
   LaunchIntent _launchIntent = LaunchIntent.open;
+
+  /// Whether a share started the app, which opens Kapy AI rather than a
+  /// note: its first frame has no field to type in.
+  final bool _launchedForShare = QuickCapture.startedForShare;
 
   /// Whether this launch arrived with the person already writing, which
   /// keeps the first-run steps for the next one.
@@ -479,6 +518,9 @@ class _KapyNotesAppState extends State<KapyNotesApp>
     _followNight();
     unawaited(_systemTransparency.start());
     unawaited(_systemContrast.start());
+    RegionTime.current.addListener(_redrawTimes);
+    unawaited(RegionTime.refresh());
+    widget.reminders?.taps.addListener(_openReminderTap);
     // Quitting from the tray never passes through the platform's exit
     // request, so the flush that request would have triggered has to be
     // handed over explicitly. This state owns the store; nothing below it
@@ -617,7 +659,9 @@ class _KapyNotesAppState extends State<KapyNotesApp>
       onSummarized: () => _storeRating?.summaryFinished(),
     );
     if (widget.notes.isLoaded) {
-      _activateLoadedApp();
+      _activateLoadedApp(
+        intent: _launchedForShare ? LaunchIntent.share : LaunchIntent.open,
+      );
     } else {
       _hydration = _hydrateInBackground();
     }
@@ -654,6 +698,7 @@ class _KapyNotesAppState extends State<KapyNotesApp>
       ?..newChat()
       ..forgetMediaWords();
     _mcp?.forgetAccount();
+    _calendars.forgetAccounts();
     PaintingBinding.instance.imageCache
       ..clear()
       ..clearLiveImages();
@@ -665,9 +710,23 @@ class _KapyNotesAppState extends State<KapyNotesApp>
     // costs the launch nothing — and the await below is the last one, which
     // keeps the draft handover under it synchronous.
     final launch = QuickCapture.launchIntent();
+    // A reminder tapped with the app closed opens its note first. The
+    // platform has said by the time the notes are read; it is not waited on
+    // for long when it has not.
+    final reminder = widget.reminders?.launched.timeout(
+      const Duration(milliseconds: 300),
+      onTimeout: () => null,
+    );
     await widget.notes.load();
+    final tapped = await reminder;
     final intent = await launch;
     if (!mounted) return;
+    if (tapped != null &&
+        tapped.kind == ReminderKind.note &&
+        widget.notes.byId(tapped.noteId) != null) {
+      widget.reminders?.taps.take();
+      widget.prefs.lastOpenedNoteId = tapped.noteId;
+    }
 
     widget.prefs.load();
     widget.shortcuts.load();
@@ -695,7 +754,9 @@ class _KapyNotesAppState extends State<KapyNotesApp>
     // in the list rather than in its way.
     _welcomeNoteId = Onboarding(widget.store).seedWelcomeNote(widget.notes)?.id;
     _launchIntent = intent;
-    _launchedWriting = capturedText.isNotEmpty || intent != LaunchIntent.open;
+    _launchedWriting =
+        capturedText.isNotEmpty ||
+        (intent != LaunchIntent.open && intent != LaunchIntent.share);
     final openingId = widget.prefs.resolveOpeningNoteId(
       widget.notes.notes.map((note) => note.id),
     );
@@ -776,6 +837,7 @@ class _KapyNotesAppState extends State<KapyNotesApp>
           unawaited(_recording.recoverInterrupted());
         }
         _scheduleBackgroundFetches();
+        _openReminderTap();
         _countUsage();
         if (_storeRating case final rating?) {
           rating.foreground();
@@ -785,6 +847,38 @@ class _KapyNotesAppState extends State<KapyNotesApp>
       });
       binding.ensureVisualUpdate();
     });
+  }
+
+  /// Opens a tapped reminder in a desktop's window: its note, or Tasks with
+  /// the task's Details. The window's actions are the home page's, set a
+  /// frame after it mounts, so a tap that came first waits a few frames for
+  /// them. A note's tap that started the app opens as its first note (see
+  /// [_hydrateInBackground]); a phone's page opens the rest itself.
+  void _openReminderTap([int frames = 0]) {
+    final integration = widget.desktopIntegration;
+    final taps = widget.reminders?.taps;
+    if (!mounted || !_ready || integration == null || taps == null) return;
+    if (taps.pending == null) return;
+    if (integration.window == null) {
+      if (frames >= 30) return;
+      final binding = WidgetsBinding.instance;
+      binding.addPostFrameCallback((_) => _openReminderTap(frames + 1));
+      binding.ensureVisualUpdate();
+      return;
+    }
+    final tap = taps.take()!;
+    unawaited(
+      integration.openInWindow((window) {
+        switch (tap.kind) {
+          case ReminderKind.note:
+            window.openNote(tap.noteId);
+          case ReminderKind.task:
+            window.openTask(tap.recordId);
+          case ReminderKind.meeting:
+            window.openMeeting(tap.recordId);
+        }
+      }),
+    );
   }
 
   /// The day's usage count goes when the app is in front, never when it was
@@ -982,6 +1076,8 @@ class _KapyNotesAppState extends State<KapyNotesApp>
   void dispose() {
     AppWeight.mode = ThemeMode.system;
     WidgetsBinding.instance.removeObserver(this);
+    RegionTime.current.removeListener(_redrawTimes);
+    widget.reminders?.taps.removeListener(_openReminderTap);
     widget.prefs.transparencyListenable.removeListener(_applyWindowMaterial);
     widget.prefs.transparencyAmountListenable.removeListener(
       _applyWindowMaterial,
@@ -1004,6 +1100,7 @@ class _KapyNotesAppState extends State<KapyNotesApp>
     _recaps?.dispose();
     if (widget.kapyAi == null) _kapyAi?.dispose();
     if (widget.storeUpdates == null) _storeUpdates?.dispose();
+    if (widget.calendars == null) _calendars.dispose();
     widget.notes.removeListener(_countWritingDays);
     _storeRating?.dispose();
     _localModels?.dispose();
@@ -1026,6 +1123,26 @@ class _KapyNotesAppState extends State<KapyNotesApp>
   }
 
   @override
+  void didChangeLocales(List<Locale>? locales) {
+    unawaited(RegionTime.refresh());
+  }
+
+  /// Times and weeks are written by plain functions that read [RegionTime],
+  /// not by widgets that listen to it, so a change of clock or week start
+  /// rebuilds everything once. It happens only when a system setting changed
+  /// while the app was away.
+  void _redrawTimes() {
+    if (!mounted) return;
+    void rebuild(Element element) {
+      element.markNeedsBuild();
+      element.visitChildren(rebuild);
+    }
+
+    (context as Element).visitChildren(rebuild);
+    setState(() {});
+  }
+
+  @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     final sync = widget.account?.sync;
     // Writes are coalesced while the app is in use; losing focus or being
@@ -1034,6 +1151,9 @@ class _KapyNotesAppState extends State<KapyNotesApp>
       _mcp?.markActive();
       if (AppPlatform.isMobile) _mcp?.setForeground(true);
       _scheduleBackgroundFetches();
+      // The week start or the clock may have been changed in the system's
+      // settings while the app was away.
+      unawaited(RegionTime.refresh());
       _countUsage();
       if (_ready) _storeRating?.foreground();
       // A suspended phone fires no timers, so the night may have begun or
@@ -1043,6 +1163,9 @@ class _KapyNotesAppState extends State<KapyNotesApp>
       // Coming back is the likeliest moment for another device to have moved
       // on without us.
       unawaited(sync?.syncNow() ?? Future<void>.value());
+      // And for the zone, the clock or Android's alarm access to have
+      // changed while the system held the reminders.
+      unawaited(widget.reminders?.refresh() ?? Future<void>.value());
       // And for a trial to have ended while nothing here was running to
       // notice: a suspended phone does not fire timers.
       unawaited(
@@ -1096,7 +1219,10 @@ class _KapyNotesAppState extends State<KapyNotesApp>
   @override
   Widget build(BuildContext context) {
     if (!_ready) {
-      return InstantCaptureApp(controller: _launchController);
+      return InstantCaptureApp(
+        controller: _launchController,
+        typing: !_launchedForShare,
+      );
     }
 
     final integration = widget.desktopIntegration;
@@ -1158,6 +1284,19 @@ class _KapyNotesAppState extends State<KapyNotesApp>
               child: result,
             );
             result = JoiningScope(account: widget.account, child: result);
+            if (widget.reminders case final reminders?) {
+              result = ReminderScope(
+                reminders: reminders,
+                syncOn: () => widget.account?.user != null,
+                keepsRunning: () => widget.prefs.keepRunningInBackground,
+                openKeepRunning: switch (widget.desktopIntegration) {
+                  null => null,
+                  final integration =>
+                    () => integration.window?.openKeepRunning(),
+                },
+                child: result,
+              );
+            }
             result = StoreRatingScope(rating: _storeRating, child: result);
             final noise = _noise;
             if (noise != null) {
@@ -1217,6 +1356,9 @@ class _KapyNotesAppState extends State<KapyNotesApp>
                     tags: widget.tags,
                     folders: widget.folders,
                     days: widget.days,
+                    reminderTaps: widget.desktopIntegration == null
+                        ? widget.reminders?.taps
+                        : null,
                     store: widget.store,
                     welcomeNoteId: _welcomeNoteId,
                     launchIntent: _launchIntent,
@@ -1239,6 +1381,7 @@ class _KapyNotesAppState extends State<KapyNotesApp>
                     recaps: _recaps,
                     titleModel: _titleModel,
                     storeUpdates: _storeUpdates,
+                    calendarTimes: widget.calendarTimes,
                   ),
                 ),
               ),
@@ -1248,7 +1391,10 @@ class _KapyNotesAppState extends State<KapyNotesApp>
       },
     );
     final mcp = _mcp;
-    final scoped = mcp == null ? app : McpScope(service: mcp, child: app);
+    final withCalendars = CalendarScope(source: _calendars, child: app);
+    final scoped = mcp == null
+        ? withCalendars
+        : McpScope(service: mcp, child: withCalendars);
     if (integration == null || panelTasks == null) return scoped;
     return ViewAnchor(
       view: MenuBarPanelView(

@@ -9,7 +9,7 @@ import Speech
 /// lists stands with macOS (lib/core/permissions.dart).
 ///
 /// `read` answers `{microphone, speechRecognition, camera, reminders,
-/// appleNotes}`, each `allowed`, `denied`, `notAsked` or `restricted`. It
+/// calendars, appleNotes}`, each `allowed`, `denied`, `notAsked` or `restricted`. It
 /// only asks for the current status and never shows macOS's question. The
 /// pages that change an answer are opened from Dart.
 ///
@@ -41,6 +41,7 @@ enum Permissions {
       "speechRecognition": speech(),
       "camera": capture(.video),
       "reminders": reminders(),
+      "calendars": calendars(),
       "appleNotes": notes(),
     ]
   }
@@ -70,6 +71,20 @@ enum Permissions {
   /// Before 14 the one granted status is `authorized`.
   private static func reminders() -> String {
     let status = EKEventStore.authorizationStatus(for: .reminder)
+    switch status {
+    case .notDetermined: return "notAsked"
+    case .restricted: return "restricted"
+    case .denied: return "denied"
+    default:
+      if #available(macOS 14.0, *), status == .writeOnly { return "denied" }
+      return "allowed"
+    }
+  }
+
+  /// Full access reads events, which is all the calendar uses them for, as
+  /// with reminders. Also what the `kapynotes/calendar` channel answers.
+  static func calendars() -> String {
+    let status = EKEventStore.authorizationStatus(for: .event)
     switch status {
     case .notDetermined: return "notAsked"
     case .restricted: return "restricted"

@@ -88,6 +88,10 @@
 	<true/>
 	<key>NSAppleEventsUsageDescription</key>
 	<string>Kapy Notes reads your notes in Notes when you import them. It doesn’t change them.</string>
+	<key>NSCalendarsFullAccessUsageDescription</key>
+	<string>Kapy Notes shows your meetings beside your notes. It doesn’t change your calendars.</string>
+	<key>NSCalendarsUsageDescription</key>
+	<string>Kapy Notes shows your meetings beside your notes. It doesn’t change your calendars.</string>
 	<key>NSRemindersFullAccessUsageDescription</key>
 	<string>Kapy Notes reads your reminders when you import them. It doesn’t change them.</string>
 	<key>NSRemindersUsageDescription</key>

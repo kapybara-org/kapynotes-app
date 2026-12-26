@@ -17,7 +17,7 @@ class AppPlatform {
   static bool? debugIsMicrosoftStoreOverride;
 
   @visibleForTesting
-  static int? debugIOSVersionOverride;
+  static int? debugAppleVersionOverride;
 
   static bool _is(TargetPlatform target, bool hostValue) =>
       !kIsWeb &&
@@ -34,14 +34,18 @@ class AppPlatform {
   static bool get isDesktop => isMacOS || isWindows || isLinux;
   static bool get isMobile => isIOS || isAndroid;
 
-  /// iOS 26 and later, whose controls float on glass. Everywhere else, and
-  /// on older iOS, they keep solid colours.
+  /// iOS, iPadOS and macOS 26 and later, whose controls float on glass.
+  /// Everywhere else, and on older versions, they keep solid colours.
   static bool get hasLiquidGlass =>
-      isIOS && (debugIOSVersionOverride ?? _iosVersion) >= 26;
+      (isIOS || isMacOS) && (debugAppleVersionOverride ?? _appleVersion) >= 26;
 
-  /// The major version of iOS this runs on, from "Version 26.1 (Build …)",
-  /// or 0 elsewhere.
-  static final int _iosVersion = !kIsWeb && Platform.isIOS
+  /// The major version of iOS or macOS this runs on, from "Version 26.1
+  /// (Build …)", or 0 elsewhere. 0 under `flutter test` too, so the Mac
+  /// that runs the tests never decides what they draw.
+  static final int _appleVersion =
+      !kIsWeb &&
+          (Platform.isIOS || Platform.isMacOS) &&
+          !Platform.environment.containsKey('FLUTTER_TEST')
       ? int.tryParse(
               RegExp(r'\d+').firstMatch(Platform.operatingSystemVersion)?[0] ??
                   '',

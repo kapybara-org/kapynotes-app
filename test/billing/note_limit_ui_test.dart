@@ -31,6 +31,7 @@ import 'package:kapy_notes/ui/sidebar.dart';
 import 'package:kapy_notes/ui/import/import_notes.dart';
 import 'package:kapy_notes/import/import_model.dart';
 
+import '../app_test.dart' show pickDay;
 import 'billing_fakes.dart';
 import '../app_test.dart' show pressShortcut;
 import '../audio/voice_recording_controller_test.dart' show FakeVoiceRecorder;
@@ -423,22 +424,7 @@ void main() {
     await pumpOverTheLimit(tester, size: const Size(1600, 900), days: days);
     final before = notes.allNotes.length;
     final now = DateTime.now();
-    // The first later day the week shows: how many it has room for depends
-    // on the widest day's label in this test's font.
-    final later =
-        [
-              for (var ahead = 1; ahead <= 3; ahead++)
-                DateTime(now.year, now.month, now.day + ahead),
-            ]
-            .map(
-              (day) => find.byKey(
-                ValueKey('day-strip-${day.year}-${day.month}-${day.day}'),
-              ),
-            )
-            .firstWhere((day) => day.evaluate().isNotEmpty);
-
-    await tester.tap(later);
-    await tester.pumpAndSettle();
+    await pickDay(tester, DateTime(now.year, now.month, now.day + 1));
     final newNote = find.byKey(const ValueKey('empty-new-note'));
     expect(newNote, findsOneWidget, reason: 'the day shows its own page');
     expect(find.text('Free keeps up to five notes'), findsNothing);
