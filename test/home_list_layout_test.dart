@@ -4,10 +4,8 @@ import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/data/note.dart';
 import 'package:kapy_notes/data/note_drawing.dart' show NoteDrawing;
 import 'package:kapy_notes/data/tags.dart' show TagStore;
-import 'package:kapy_notes/ui/hugged_text.dart';
 import 'package:kapy_notes/ui/notes_list.dart';
 import 'package:kapy_notes/ui/sidebar.dart';
-import 'package:kapy_notes/ui/sidebar_days.dart';
 import 'package:kapy_notes/ui/tag_colours.dart';
 import 'package:kapy_notes/ui/tag_ui.dart' show TagDot;
 import 'package:material_ui/material_ui.dart';
@@ -15,9 +13,10 @@ import 'package:material_ui/material_ui.dart';
 import 'recaps/timeline_app_fixtures.dart';
 import 'test_fonts.dart';
 
-/// Desktop Home's one list layout, the board's (KAP-526): every group is one
-/// card of 54 high rows, and on a phone on its side, which has that layout,
-/// Pinned is one row of cards over them.
+/// Desktop Home's notes list as one surface (KAP-1008): grey headings over
+/// one-line rows straight on the list, the pinned notes as tiles over them;
+/// and on a phone on its side, which lays out as a tablet does, the same at
+/// the tablet's sizes.
 void main() {
   setUpAll(loadTestFonts);
 
@@ -27,36 +26,31 @@ void main() {
   Finder row(String title) => find.byWidgetPredicate(
     (widget) => widget is NoteListRowFace && widget.note.title == title,
   );
-  Finder card(String title) => find.byWidgetPredicate(
-    (widget) => widget is NoteCardFace && widget.note.title == title,
-  );
   Finder inside(Finder of, Finder matching) =>
       find.descendant(of: of, matching: matching);
-  final pinnedCards = inside(
-    key('desktop-pinned-row'),
-    find.byType(NoteCardFace),
-  );
+  final tiles = find.byType(NotePinTile);
   final viewAll = key('sidebar-view-all-pinned');
 
-  const pinnable = ['arjun', 'morning', 'quote', 'keys'];
-
   /// Home at 1440 x 900 on the sample notes, with two more that hold an
-  /// amount, [pin] pinned and the column [width] wide.
+  /// amount, [pin] pinned and the column [width] wide; on an iPhone on its
+  /// side when [sideways].
   Future<TimelineApp> home(
     WidgetTester tester, {
     List<String> pin = const [],
     double? width,
+    bool sideways = false,
+    bool previews = false,
     void Function(TagStore tags)? tag,
   }) async {
-    // Pinned's row of cards is a phone's on its side, which has the desktop
-    // layout; a desktop's own list has each pinned note in its day.
-    final sideways = pin.isNotEmpty;
-    debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+    debugDefaultTargetPlatformOverride = sideways
+        ? TargetPlatform.iOS
+        : TargetPlatform.macOS;
     addTearDown(() => debugDefaultTargetPlatformOverride = null);
     final app = TimelineApp()..sample();
     app.note('lisbon', DateTime(2026, 11, 19, 8), 'Lisbon budget\n412.00 EUR');
     app.note('hotel', DateTime(2026, 11, 19, 7), 'Lisbon hotel\n412.00 EUR');
     if (width != null) app.store.data['sidebar.v1'] = width;
+    if (previews) app.store.data['notesPreviews.v1'] = true;
     tag?.call(app.tags);
     await app.pump(tester, phone: sideways, sideways: sideways);
     app.notes.pinAll(pin, pinned: true);
@@ -102,100 +96,86 @@ void main() {
     variant: macOS,
   );
 
-  for (final pinned in [1, 2, 3, 4]) {
-    testWidgets('with $pinned pinned, Home shows ${pinned > 2 ? 2 : pinned} '
-        'card${pinned == 1 ? '' : 's'} and View all only when some do not fit '
-        '(KAP-523)', (tester) async {
-      await home(tester, pin: pinnable.take(pinned).toList());
-      expect(pinnedCards, findsNWidgets(pinned > 2 ? 2 : pinned));
-      expect(viewAll, pinned > 2 ? findsOneWidget : findsNothing);
-      if (pinned > 2) {
-        expect(inside(viewAll, find.text('$pinned')), findsOneWidget);
-      }
-    }, variant: macOS);
-  }
-
   testWidgets(
-    'a narrow column shows one card, and View all with two or more pinned',
-    (tester) async {
-      await home(tester, pin: ['arjun'], width: 268);
-      expect(pinnedCards, findsOneWidget);
-      expect(viewAll, findsNothing);
-    },
-    variant: macOS,
-  );
-
-  testWidgets(
-    'in a narrow column two pinned notes show one card and View all with 2',
-    (tester) async {
-      await home(tester, pin: ['arjun', 'morning'], width: 268);
-      expect(pinnedCards, findsOneWidget);
-      expect(viewAll, findsOneWidget);
-      expect(inside(viewAll, find.text('2')), findsOneWidget);
-    },
-    variant: macOS,
-  );
-
-  testWidgets(
-    "Pinned is the pin 16 in from the list's margin, its word 34 in, and the "
-    'cards at the margin, 22 under its top and 108 high, their titles 14 in',
-    (tester) async {
-      await home(tester, pin: ['arjun', 'morning']);
-      // In from the phone's side as the list's own room is.
-      final list = find.byType(Sidebar);
-      final margin =
-          tester.getTopLeft(list).dx +
-          MediaQuery.paddingOf(tester.element(list)).left +
-          16;
-      final heading = key('sidebar-pinned-heading');
-      final word = tester.getTopLeft(inside(heading, find.text('Pinned')));
-      final pin = tester.getTopLeft(inside(heading, find.byType(KapyIcon)));
-      final cards = tester.getRect(key('desktop-pinned-row'));
-
-      expect(pin.dx, margin + 16);
-      expect(word.dx, margin + 34);
-      expect(cards.left, margin);
-      expect(cards.top - tester.getTopLeft(heading).dy, 22);
-      expect(cards.height, 108);
-      expect(pinnedCards, findsWidgets);
-      for (final title in [
-        for (final face in tester.widgetList<NoteCardFace>(pinnedCards))
-          face.note.title,
-      ]) {
-        final at = tester.getRect(card(title));
-        expect(at.height, 108, reason: title);
-        expect(
-          tester
-              .getTopLeft(inside(card(title), find.byType(HuggedText)).first)
-              .dx,
-          at.left + 14,
-          reason: title,
-        );
-      }
-    },
-    variant: macOS,
-  );
-
-  testWidgets(
-    'each day on the rail is one card of 54 high rows, the title 16 in from '
-    "the card's edge, the row itself 4 in from it",
+    'each day is a grey heading on the rows\' marks, 8 in, over one-line '
+    'rows 30 high straight on the list, each name 32 in from its row\'s edge',
     (tester) async {
       await home(tester);
       final titles = ['Morning pages', 'Call with Arjun', 'Quote for the deck'];
       final rows = [for (final title in titles) tester.getRect(row(title))];
-
-      expect(NoteListRowFace.textStart, 16);
+      final today = tester.getRect(key('day-heading-2026-11-19'));
       for (final (at, rect) in rows.indexed) {
-        expect(rect.height, 54, reason: titles[at]);
-        expect(rect.left, rows.first.left, reason: titles[at]);
+        expect(rect.height, 30, reason: titles[at]);
+        expect(rect.left, today.left, reason: titles[at]);
         expect(rect.width, rows.first.width, reason: titles[at]);
         if (at > 0) expect(rect.top, rows[at - 1].bottom, reason: titles[at]);
         expect(
           tester.getTopLeft(inside(row(titles[at]), find.text(titles[at]))).dx,
-          rect.left - NoteListRowFace.inset + 16,
+          rect.left + 8 + 16 + 8,
           reason: titles[at],
         );
+        expect(
+          inside(
+            row(titles[at]),
+            find.byKey(const ValueKey('note-row-preview')),
+          ),
+          findsNothing,
+          reason: 'one line while previews are off',
+        );
       }
+      expect(rows.first.top - today.bottom, 4, reason: '4 under its heading');
+      expect(
+        tester
+            .getTopLeft(
+              inside(key('day-heading-2026-11-19'), find.text('Today')),
+            )
+            .dx,
+        today.left + 8,
+      );
+      final month = tester.getRect(key('recap-heading-month-2026-11-1'));
+      expect(
+        month.top - tester.getRect(row('Lisbon hotel')).bottom,
+        24,
+        reason: '24 over a section',
+      );
+      expect(
+        tester.getRect(key('day-heading-2026-11-16')).top -
+            tester.getRect(row('Launch checklist')).bottom,
+        12,
+        reason: '12 over a day',
+      );
+      expect(
+        find.ancestor(of: row('Morning pages'), matching: find.byType(Card)),
+        findsNothing,
+      );
+    },
+    variant: macOS,
+  );
+
+  testWidgets(
+    'Show previews in the View menu gives each row its first words, as its '
+    'second line on the name\'s edge, and is kept',
+    (tester) async {
+      final app = await home(tester);
+      await tester.tap(key('notes-view'));
+      await tester.pumpAndSettle();
+      await tester.tap(key('notes-show-previews'));
+      await tester.pumpAndSettle();
+      expect(app.store.data['notesPreviews.v1'], isTrue);
+      final preview = inside(
+        row('Call with Arjun'),
+        find.byKey(const ValueKey('note-row-preview')),
+      );
+      expect(preview, findsOneWidget);
+      expect(
+        tester.getTopLeft(preview).dx,
+        tester
+            .getTopLeft(
+              inside(row('Call with Arjun'), find.text('Call with Arjun')),
+            )
+            .dx,
+      );
+      expect(tester.getSize(row('Call with Arjun')).height, greaterThan(30));
     },
     variant: macOS,
   );
@@ -212,8 +192,7 @@ void main() {
   }, variant: macOS);
 
   testWidgets(
-    "a row's time is its clock on every day, the day's date standing beside "
-    'its card (E3)',
+    "a row's time is its clock on every day, under its day's heading (E3)",
     (tester) async {
       await home(tester);
       String date(String title) =>
@@ -222,71 +201,14 @@ void main() {
       expect(date('Call with Arjun'), '8:55');
       expect(date('Standup notes'), '17:05');
       expect(date('Pricing ideas'), '12:00');
-      expect(key('day-date-day-2026-11-18'), findsOneWidget);
-      expect(key('day-date-day-2026-11-16'), findsOneWidget);
-    },
-    variant: macOS,
-  );
-
-  /// Where the 18th's date stands against its first row, 'Standup notes'.
-  ({Rect date, Rect row}) dated(WidgetTester tester) => (
-    date: tester.getRect(key('day-date-day-2026-11-18')),
-    row: tester.getRect(row('Standup notes')),
-  );
-
-  testWidgets(
-    'a list whose cards have 240 beside the dates keeps each date beside its '
-    'card; one a point narrower puts it over its card, on one line',
-    (tester) async {
-      // 16 in, 17 short of the edge, and the 44 column with its 8.
-      await home(tester, width: 16 + 52 + 240 + 17);
-      var (:date, row: first) = dated(tester);
-      expect(date.right, lessThan(first.left));
-      expect(date.top, closeTo(first.top, 8));
-      expect(date.width, 44);
-
-      await home(tester, width: 16 + 52 + 239 + 17);
-      (:date, row: first) = dated(tester);
-      expect(date.bottom, lessThanOrEqualTo(first.top));
-      expect(date.height, lessThan(32));
-      expect(tester.getTopLeft(find.text('Wed').first).dy, lessThan(first.top));
-      expect(
-        first.left,
-        lessThan(date.right),
-        reason: 'the card takes the width the dates had',
-      );
+      expect(key('day-heading-2026-11-18'), findsOneWidget);
+      expect(key('day-heading-2026-11-16'), findsOneWidget);
     },
     variant: macOS,
   );
 
   testWidgets(
-    'in a 400 wide window the list over the page puts each date over its card',
-    (tester) async {
-      await home(tester);
-      tester.view.physicalSize = const Size(400, 900);
-      await tester.pumpAndSettle();
-      if (row('Standup notes').evaluate().isEmpty) {
-        await tester.tap(
-          find
-              .byWidgetPredicate(
-                (widget) =>
-                    widget is Tooltip &&
-                    (widget.message ?? '').startsWith('Show notes'),
-              )
-              .first,
-        );
-        await tester.pumpAndSettle();
-      }
-      final (:date, row: first) = dated(tester);
-      expect(date.bottom, lessThanOrEqualTo(first.top));
-      expect(date.height, lessThan(32));
-    },
-    variant: macOS,
-  );
-
-  testWidgets(
-    "a note's tag dots, up to three, sit right of its title before its time, "
-    'with no column at the left',
+    "a note's tag dots, up to three, sit right of its name before its time",
     (tester) async {
       await home(
         tester,
@@ -306,32 +228,24 @@ void main() {
       expect(inside(row(arjun), find.byType(TagDot)), findsNWidgets(3));
       expect(dots.left, greaterThanOrEqualTo(title.right));
       expect(dots.right, lessThan(time.left));
-      expect(dots.width, 3 * TagDots.size + 2 * 6, reason: 'spaced 6 apart');
-      expect(
-        title.left,
-        tester.getRect(row(arjun)).left - NoteListRowFace.inset + 16,
-      );
+      expect(dots.width, 3 * TagDots.size + 2 * 4, reason: 'spaced 4 apart');
       expect(inside(row('Morning pages'), find.byType(TagDot)), findsNothing);
     },
     variant: macOS,
   );
 
   testWidgets(
-    'an amount line shows as written, 412.00 EUR, on a pinned card and on a '
-    'row',
+    'an amount line shows as written, 412.00 EUR, in a row\'s preview',
     (tester) async {
-      await home(tester, pin: ['lisbon']);
-      expect(inside(card('Lisbon budget'), find.text('412.00 EUR')), findsOne);
-      await home(tester);
+      await home(tester, previews: true);
       expect(inside(row('Lisbon hotel'), find.text('412.00 EUR')), findsOne);
     },
     variant: macOS,
   );
 
   testWidgets(
-    "away from the list, as on a day's page or a folder's, a row runs the "
-    'width it is given, its title 16 in and its time 14 from the end; in the '
-    "list's card it is a slip 4 in, its text the same 16 from the card",
+    "a row runs the width it is given, its name 32 in and its time 8 from the "
+    'end, filled with the selected grey and an 8 corner while open',
     (tester) async {
       final now = DateTime(2026, 11, 19, 9, 12);
       final note = Note(
@@ -340,37 +254,31 @@ void main() {
         createdAt: now,
         updatedAt: now,
       );
-      Future<Rect> pump({required bool carded}) async {
-        await tester.pumpWidget(
-          MaterialApp(
-            theme: KapyTheme.dark(),
-            home: Scaffold(
-              body: Align(
-                alignment: Alignment.topLeft,
-                child: SizedBox(
-                  width: 320,
-                  child: NoteListRowFace(
-                    note: note,
-                    glance: NoteGlance.of(note, null),
-                    date: '09:12',
-                    selected: true,
-                    hovering: false,
-                    carded: carded,
-                  ),
+      final theme = KapyTheme.dark();
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: theme,
+          home: Scaffold(
+            body: Align(
+              alignment: Alignment.topLeft,
+              child: SizedBox(
+                width: 320,
+                child: NoteListRowFace(
+                  note: note,
+                  glance: NoteGlance.of(note, null),
+                  date: '09:12',
+                  selected: true,
+                  hovering: false,
                 ),
               ),
             ),
           ),
-        );
-        return tester.getRect(find.byType(NoteListRowFace));
-      }
-
-      final away = await pump(carded: false);
-      expect(
-        tester.getTopLeft(find.text('Call with Arjun')).dx - away.left,
-        NoteListRowFace.textStart,
+        ),
       );
-      expect(away.right - tester.getTopRight(find.text('09:12')).dx, 14);
+      final at = tester.getRect(find.byType(NoteListRowFace));
+      expect(at.width, 320);
+      expect(tester.getTopLeft(find.text('Call with Arjun')).dx - at.left, 32);
+      expect(at.right - tester.getTopRight(find.text('09:12')).dx, 8);
       final fill = tester.widget<Container>(
         find
             .descendant(
@@ -379,63 +287,46 @@ void main() {
             )
             .first,
       );
-      expect((fill.decoration! as BoxDecoration).borderRadius, isNull);
-
-      final carded = await pump(carded: true);
-      expect(
-        tester.getTopLeft(find.text('Call with Arjun')).dx -
-            carded.left +
-            NoteListRowFace.inset,
-        NoteListRowFace.textStart,
-      );
+      final box = fill.decoration! as BoxDecoration;
+      expect(box.borderRadius, BorderRadius.circular(8));
+      expect(box.color, theme.extension<CalcPalette>()!.desk.selected);
     },
+    variant: macOS,
   );
 
   testWidgets(
-    "a list too narrow for the dates beside the cards puts each day's date "
-    "over its card on the rows' text edge, with the month's and the week's "
-    'labels, and every day the same 6 over its card (KAP-958)',
+    'the narrowest list keeps each row on its line, its time in view',
     (tester) async {
-      await home(tester, width: 290);
-      final dates = find.byType(SidebarDateBlock);
-      expect(dates, findsWidgets);
-      final rows = find.byType(NoteListRowFace);
-      final firstRow = tester.widget<NoteListRowFace>(rows.first);
-      final edge = tester
-          .getRect(inside(rows.first, find.text(firstRow.note.title)))
-          .left;
-      final cards = [
-        for (final element in rows.evaluate())
-          tester.getRect(find.byWidget(element.widget)),
-      ];
-      var spaced = 0;
-      for (final element in dates.evaluate()) {
-        final date = find.byWidget(element.widget);
-        final words = tester.getRect(inside(date, find.byType(Text)).first);
-        expect(words.left, edge);
-        final block = tester.getRect(date);
-        expect(block.height, 20);
-        // The last day's label can sit at the list's bottom edge with its
-        // card scrolled out of view under the Notes and Folders tabs.
-        final under = cards.where((card) => card.top > block.bottom);
-        if (under.isEmpty) continue;
-        final below = under
-            .map((card) => card.top)
-            .reduce((a, b) => a < b ? a : b);
-        // The card's top is 4 over its first row's.
-        expect(below - 4 - block.bottom, 6);
-        spaced++;
-      }
-      expect(spaced, greaterThanOrEqualTo(3));
-      final labels = find.byType(SidebarSectionLabel);
-      expect(labels, findsWidgets);
-      for (final element in labels.evaluate()) {
-        final words = tester.getRect(
-          inside(find.byWidget(element.widget), find.byType(Text)).first,
-        );
-        expect(words.left, edge);
-      }
+      await home(tester, width: 150);
+      expect(tester.takeException(), isNull);
+      final at = tester.getRect(row('Call with Arjun'));
+      final time = tester.getRect(
+        inside(row('Call with Arjun'), find.text('8:55')),
+      );
+      expect(time.right, lessThanOrEqualTo(at.right - 8));
+      expect(at.height, 30);
     },
     variant: macOS,
+  );
+
+  testWidgets(
+    'an iPhone on its side lays the list out at the tablet\'s sizes: 44 rows, '
+    'tiles 44 tall two across and View all past six',
+    (tester) async {
+      await home(
+        tester,
+        sideways: true,
+        pin: ['arjun', 'morning', 'quote', 'keys', 'standup', 'gym', 'launch'],
+      );
+      expect(tiles, findsNWidgets(6));
+      expect(viewAll, findsOneWidget);
+      expect(tester.getSize(tiles.first).height, 44);
+      expect(
+        tester.getRect(tiles.at(1)).left - tester.getRect(tiles.at(0)).right,
+        8,
+      );
+      expect(tester.getSize(row('Lisbon budget')).height, 44);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.iOS),
   );
 }

@@ -117,13 +117,32 @@ Future<void> _selectFromMenu(WidgetTester tester, String title) async {
 
 Note _note(String title) => notes.allNotes.singleWhere((n) => n.title == title);
 
-Finder _row(String title) => find.widgetWithText(NoteRow, title);
+/// [title]'s row in its day, not its pinned tile over the days.
+Finder _row(String title) => find.byWidgetPredicate(
+  (widget) =>
+      widget is NoteRow &&
+      widget.style != NoteRowStyle.tile &&
+      widget.note.title == title,
+);
 
-/// The picked rows, top to bottom.
+/// [title]'s pinned tile over the days.
+Finder _tile(String title) => find.byWidgetPredicate(
+  (widget) =>
+      widget is NoteRow &&
+      widget.style == NoteRowStyle.tile &&
+      widget.note.title == title,
+);
+
+/// The picked rows in their days, top to bottom.
 List<String> _picked(WidgetTester tester) => [
-  for (final row in tester.widgetList<NoteRow>(find.byType(NoteRow)))
+  for (final row in tester.widgetList<NoteRow>(_rows))
     if (row.selecting && row.checked) row.note.title,
 ];
+
+/// Every note's row in its day, pinned tiles aside.
+final _rows = find.byWidgetPredicate(
+  (widget) => widget is NoteRow && widget.style != NoteRowStyle.tile,
+);
 
 bool _open(WidgetTester tester, String title) =>
     tester.widget<NoteRow>(_row(title)).selected;
@@ -141,9 +160,10 @@ Future<void> _click(
   WidgetTester tester,
   String title, {
   LogicalKeyboardKey? holding,
+  bool tile = false,
 }) async {
   if (holding != null) await tester.sendKeyDownEvent(holding);
-  await tester.tap(_row(title));
+  await tester.tap(tile ? _tile(title) : _row(title));
   if (holding != null) await tester.sendKeyUpEvent(holding);
   await tester.pumpAndSettle();
 }
@@ -395,15 +415,27 @@ void main() {
     await _click(tester, 'Second');
     final tabs = _tabs(tester);
 
-    await _click(tester, 'First', holding: LogicalKeyboardKey.shiftLeft);
+    await _click(
+      tester,
+      'First',
+      holding: LogicalKeyboardKey.shiftLeft,
+      tile: true,
+    );
     expect(_picked(tester), ['First', 'Fourth', 'Third', 'Second']);
+    expect(tester.widget<NoteRow>(_tile('First')).checked, isTrue);
     expect(find.text('4 selected'), findsOneWidget);
     expect(_tabs(tester), tabs);
 
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pumpAndSettle();
-    await _click(tester, 'First', holding: LogicalKeyboardKey.metaLeft);
+    await _click(
+      tester,
+      'First',
+      holding: LogicalKeyboardKey.metaLeft,
+      tile: true,
+    );
     expect(_picked(tester), ['First', 'Second']);
+    expect(tester.widget<NoteRow>(_tile('First')).checked, isTrue);
   }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
 
   testWidgets('a row hands a ⌘-click with nothing picked to its one handler, '

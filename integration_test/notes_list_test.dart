@@ -67,7 +67,6 @@ import 'package:kapy_notes/ui/note_tabs.dart';
 import 'package:kapy_notes/ui/notes_list.dart';
 import 'package:kapy_notes/ui/page_toolbar.dart';
 import 'package:kapy_notes/ui/sidebar.dart';
-import 'package:kapy_notes/ui/sidebar_days.dart';
 import 'package:kapy_notes/ui/sidebar_timestamp.dart';
 import 'package:kapy_notes/ui/tag_ui.dart';
 import 'package:material_ui/material_ui.dart';
@@ -813,7 +812,7 @@ void main() {
     final friday = DateTime(now.year, now.month, now.day + 2);
     final list = find.byType(Sidebar);
     final today = find.descendant(
-      of: find.byType(SidebarDateBlock),
+      of: find.byType(NotesGroupHeading),
       matching: find.text('Today'),
     );
     expect(find.byKey(const ValueKey('sidebar-group-Upcoming')), findsNothing);

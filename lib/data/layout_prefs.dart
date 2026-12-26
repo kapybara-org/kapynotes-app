@@ -127,6 +127,7 @@ class LayoutPrefs extends ChangeNotifier {
   static const String _shareUsageCountsKey = 'shareUsageCounts.v1';
   static const String _notesGroupingKey = 'notesGrouping.v1';
   static const String _foldersShownKey = 'foldersShown.v1';
+  static const String _notesPreviewsKey = 'notesPreviews.v1';
   static const String _openFoldersKey = 'openFolders.v1';
   static const String _addNotesShownKey = 'addNotesShown.v1';
   static const String _signedOutHintShownKey = 'signedOutHintShown.v1';
@@ -205,6 +206,7 @@ class LayoutPrefs extends ChangeNotifier {
   bool _shareUsageCounts = true;
   NotesGrouping _notesGrouping = NotesGrouping.byDate;
   bool _foldersShown = false;
+  bool _notesPreviews = false;
   Set<String> _openFolders = const {};
   bool _addNotesShown = true;
   bool _signedOutHintShown = false;
@@ -315,6 +317,11 @@ class LayoutPrefs extends ChangeNotifier {
   /// Whether the Notes list beside the rail shows the folder tree rather
   /// than the notes by date: the Notes | Folders switch at its foot.
   bool get foldersShown => _foldersShown;
+
+  /// Whether a desktop's notes list shows each note's second line, where it
+  /// is filed and its first words: View › Show previews (KAP-1008). Off,
+  /// a row is one line and the first words wait in the preview card.
+  bool get notesPreviews => _notesPreviews;
 
   /// The folders open in that tree, so it opens the way it was left.
   Set<String> get openFolders => _openFolders;
@@ -595,6 +602,7 @@ class LayoutPrefs extends ChangeNotifier {
       orElse: () => NotesGrouping.byDate,
     );
     _foldersShown = _store.read<bool>(_foldersShownKey) ?? false;
+    _notesPreviews = _store.read<bool>(_notesPreviewsKey) ?? false;
     _addNotesShown = _store.read<bool>(_addNotesShownKey) ?? true;
     _signedOutHintShown = _store.read<bool>(_signedOutHintShownKey) ?? false;
     _wasSignedIn = _store.read<bool>(_wasSignedInKey) ?? false;
@@ -1233,6 +1241,13 @@ class LayoutPrefs extends ChangeNotifier {
     if (value == _notesGrouping) return;
     _notesGrouping = value;
     _store.putNow(_notesGroupingKey, value.name);
+    notifyListeners();
+  }
+
+  set notesPreviews(bool value) {
+    if (value == _notesPreviews) return;
+    _notesPreviews = value;
+    _store.putNow(_notesPreviewsKey, value);
     notifyListeners();
   }
 
