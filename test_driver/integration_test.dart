@@ -763,8 +763,11 @@ Future<String?> _shareFromPhotos(
         await Future<void>.delayed(const Duration(seconds: 2));
         return null;
       }
-      // A system question that came up late is answered, as a person would.
-      await answer('Don’t Allow');
+      // A system question, or Photos' What's New, that came up late is
+      // answered, as a person would.
+      final late =
+          '${(await Process.run('axe', ['describe-ui', '--udid', device])).stdout}';
+      await answer(late.contains('What’s New') ? 'Continue' : 'Don’t Allow');
       await Future<void>.delayed(const Duration(seconds: 2));
     }
     final screen = await Process.run('axe', ['describe-ui', '--udid', device]);
