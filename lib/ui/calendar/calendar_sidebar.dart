@@ -46,48 +46,55 @@ class CalendarSidebar extends StatelessWidget {
       margin: const EdgeInsets.symmetric(vertical: 16),
       color: palette.separator,
     );
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        windowBar,
-        Expanded(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(16, 10, 16, 20),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                _SmallMonth(memory: memory, today: today),
-                rule(),
-                if (source == null)
-                  _Calendars(source: null, onConnect: actions.connect)
-                else
-                  ListenableBuilder(
-                    listenable: source,
-                    builder: (context, _) =>
-                        _Calendars(source: source, onConnect: actions.connect),
-                  ),
-                if (toPlan.isNotEmpty) ...[
+    return SafeArea(
+      right: false,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          windowBar,
+          Expanded(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(16, 10, 16, 20),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _SmallMonth(memory: memory, today: today),
                   rule(),
-                  CalendarHeading(title: 'To plan', count: toPlan.length),
-                  CalendarCard(
-                    children: [
-                      for (final (index, task) in toPlan.indexed) ...[
-                        if (index > 0)
-                          Container(
-                            height: AppHairline.of(context),
-                            margin: const EdgeInsets.symmetric(horizontal: 16),
-                            color: palette.pageBorder,
-                          ),
-                        _PlanRow(task: task, actions: actions),
+                  if (source == null)
+                    _Calendars(source: null, onConnect: actions.connect)
+                  else
+                    ListenableBuilder(
+                      listenable: source,
+                      builder: (context, _) => _Calendars(
+                        source: source,
+                        onConnect: actions.connect,
+                      ),
+                    ),
+                  if (toPlan.isNotEmpty) ...[
+                    rule(),
+                    CalendarHeading(title: 'To plan', count: toPlan.length),
+                    CalendarCard(
+                      children: [
+                        for (final (index, task) in toPlan.indexed) ...[
+                          if (index > 0)
+                            Container(
+                              height: AppHairline.of(context),
+                              margin: const EdgeInsets.symmetric(
+                                horizontal: 16,
+                              ),
+                              color: palette.pageBorder,
+                            ),
+                          _PlanRow(task: task, actions: actions),
+                        ],
                       ],
-                    ],
-                  ),
+                    ),
+                  ],
                 ],
-              ],
+              ),
             ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 }
