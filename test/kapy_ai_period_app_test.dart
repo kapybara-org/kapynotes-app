@@ -164,6 +164,33 @@ void main() {
     );
   });
 
+  testWidgets("on a phone, today's period is named Today, and a past one "
+      'by its label', (tester) async {
+    await pump(
+      tester,
+      size: const Size(393, 852),
+      platform: TargetPlatform.iOS,
+    );
+    RecapPeriod day(DateTime at) => RecapPeriod.containing(
+      at,
+      RecapKind.day,
+      firstWeekday: DateTime.sunday,
+    );
+    expect(
+      openKapyAiForPeriod(underHome(tester), day(DateTime(2026, 11, 17))),
+      isTrue,
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Ask about today'), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+
+    final monday = day(DateTime(2026, 11, 16));
+    expect(openKapyAiForPeriod(underHome(tester), monday), isTrue);
+    await tester.pumpAndSettle();
+    expect(find.text('Ask about ${monday.label}'), findsOneWidget);
+  });
+
   testWidgets('the third question comes once the week has a main topic', (
     tester,
   ) async {

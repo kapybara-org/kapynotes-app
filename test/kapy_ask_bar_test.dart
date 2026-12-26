@@ -469,14 +469,14 @@ void main() {
   });
 
   group('from a recap', () {
-    final period = (period: _yesterday, label: 'Yesterday');
+    final period = (period: _yesterday, label: 'Today');
 
     testWidgets('it asks about the period, not a note, and finds nothing', (
       tester,
     ) async {
       final outcome = await _open(tester, ai: _ai(), period: period);
       expect(find.byKey(const ValueKey('kapy-ask-period')), findsOneWidget);
-      expect(find.text('Ask about yesterday'), findsOneWidget);
+      expect(find.text('Ask about today'), findsOneWidget);
       await tester.enterText(_field, 'What did I finish?');
       await tester.pump();
       expect(find.byKey(const ValueKey('matches')), findsNothing);

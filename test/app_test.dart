@@ -3037,6 +3037,15 @@ void main() {
       final popover = find.byKey(const ValueKey('notes-filter-popover'));
       expect(popover, findsOneWidget);
       expect(tester.getSize(popover).width, 262);
+      // Titled as the ask box's View that opens it (KAP-1000).
+      expect(
+        find.descendant(of: popover, matching: find.text('View')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: popover, matching: find.text('Filter')),
+        findsNothing,
+      );
       expect(find.byKey(const ValueKey('notes-filter-menu')), findsNothing);
       expect(find.text('Show'), findsOneWidget);
       expect(find.text('Media'), findsOneWidget);

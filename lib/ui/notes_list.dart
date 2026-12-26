@@ -2693,6 +2693,7 @@ class _NotesFilterState extends State<_NotesFilter> {
                   grouping: widget.grouping,
                   onGroupingChanged: widget.onGroupingChanged,
                   shelf: shelf,
+                  title: widget.phone ? 'View' : 'Filter',
                 ),
               ),
             ),
@@ -3848,9 +3849,14 @@ class _FilterPopover extends StatefulWidget {
     required this.grouping,
     required this.onGroupingChanged,
     required this.shelf,
+    required this.title,
   });
 
   static const double width = 262;
+
+  /// "View" on a phone, as the ask box's button that opens it says; else
+  /// "Filter".
+  final String title;
 
   final NotesShow show;
   final bool offersShow;
@@ -4300,7 +4306,7 @@ class _FilterPopoverState extends State<_FilterPopover> {
             child: Stack(
               alignment: Alignment.center,
               children: [
-                Text(_tagsPage ? 'Tags' : 'Filter', style: title),
+                Text(_tagsPage ? 'Tags' : widget.title, style: title),
                 if (_tagsPage)
                   Align(
                     alignment: Alignment.centerLeft,

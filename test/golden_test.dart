@@ -3083,6 +3083,14 @@ void main() {
         await matches('notes_home');
       });
 
+      // At rest with Kapy AI on, the bar reads "Search or ask Kapy" (B7).
+      testWidgets('phone notes home, Kapy AI on, $name', (tester) async {
+        await pumpPhone(tester, kapyAi: askingAi());
+        await tapAndSettle(tester, 'note-back');
+        expect(find.text('Search or ask Kapy'), findsOneWidget);
+        await matches('notes_home_asking');
+      });
+
       // Liquid Glass P1 on an iPhone with iOS 26: the bar and its + as
       // glass over the list, shrunk once the list is scrolled down, and
       // under Increase Contrast solid with an outline. Older iOS, Android

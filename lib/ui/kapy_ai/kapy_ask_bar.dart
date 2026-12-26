@@ -524,6 +524,13 @@ class _KapyAskBoxState extends State<KapyAskBox> {
       ? widget.period
       : null;
 
+  /// [label] inside a sentence: "today", "this week", and a date as it is
+  /// written, its month and weekday keeping their capitals.
+  static String _spoken(String label) =>
+      label == 'Today' || label.startsWith('This ')
+      ? label.toLowerCase()
+      : label;
+
   /// Whether a chip says what the box asks about, so it finds nothing.
   bool get _about => _note != null || _period != null;
 
@@ -916,7 +923,7 @@ class _KapyAskBoxState extends State<KapyAskBox> {
                       hintText: _note != null
                           ? 'Ask about this note'
                           : _period != null
-                          ? 'Ask about ${_period!.label.toLowerCase()}'
+                          ? 'Ask about ${_spoken(_period!.label)}'
                           : ai != null && _attachments.files.isNotEmpty
                           ? kapyAttachedLine(_attachments)
                           : kapyAskWords(asks: ai != null, short: false),

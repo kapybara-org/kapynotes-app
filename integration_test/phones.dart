@@ -36,6 +36,7 @@ import 'kapy_ask_box_test.dart' as kapy_ask_box;
 import 'kapy_ai_sheet_test.dart' as kapy_ai_sheet;
 import 'link_pill_emoji_test.dart' as link_pill_emoji;
 import 'phone_about_test.dart' as phone_about;
+import 'phone_ask_bar_test.dart' as phone_ask_bar;
 import 'phone_back_test.dart' as phone_back;
 import 'phone_bar_android_test.dart' as phone_bar_android;
 import 'phone_calendar_test.dart' as phone_calendar;
@@ -78,6 +79,7 @@ const _tests = <String, void Function()>{
   'kapy_ai_sheet': kapy_ai_sheet.main,
   'link_pill_emoji': link_pill_emoji.main,
   'phone_about': phone_about.main,
+  'phone_ask_bar': phone_ask_bar.main,
   'phone_back': phone_back.main,
   'phone_bar_android': phone_bar_android.main,
   'phone_calendar': phone_calendar.main,

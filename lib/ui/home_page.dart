@@ -5180,9 +5180,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     // A phone opens the ask bar's box over the recap, with the period
     // chosen (KAP-1000 B9).
     if (_windowLayout == WindowLayout.phone) {
-      final label = period.isOngoing(widget.notes.now())
-          ? 'This ${period.kind.name}'
-          : period.label;
+      final label = !period.isOngoing(widget.notes.now())
+          ? period.label
+          : period.kind == RecapKind.day
+          ? 'Today'
+          : 'This ${period.kind.name}';
       unawaited(_openAskBox(period: (period: period, label: label)));
       return true;
     }
