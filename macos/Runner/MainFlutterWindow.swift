@@ -41,6 +41,7 @@ class MainFlutterWindow: NSWindow {
   private var quitSignals: [DispatchSourceSignal] = []
 
   override func awakeFromNib() {
+    StageHand.startIfStaged()
     let flutterViewController = KapyFlutterViewController()
     flutterViewController.backgroundColor = NSColor.clear
 

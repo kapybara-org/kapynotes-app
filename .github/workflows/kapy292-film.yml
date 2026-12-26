@@ -1,0 +1,90 @@
+# One-off (KAPY-292, KAP-1009): builds the meeting note's branch for the Mac,
+# with the film's two stand-ins, and films it recording a made-up call and
+# writing its note on GitHub's macos-15 runner.
+# Started only by a push to its own branch; ships nothing and uses no
+# secrets. Deleted with the branch.
+name: KAPY-292 meeting film
+
+on:
+  push:
+    branches:
+      - kapy292/film
+
+permissions:
+  contents: read
+
+env:
+  FLUTTER_VERSION: '3.47.2'
+
+jobs:
+  build:
+    runs-on: xcode-27
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Select the newest Xcode
+        run: |
+          set -euo pipefail
+          xcode="$(find /Applications -maxdepth 1 -name 'Xcode_*.app' -type d | sort -V | tail -1)"
+          echo "DEVELOPER_DIR=$xcode/Contents/Developer" >> "$GITHUB_ENV"
+          DEVELOPER_DIR="$xcode/Contents/Developer" xcodebuild -version
+
+      - uses: ./.github/actions/flutter
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+
+      - run: flutter pub get --enforce-lockfile
+
+      - run: bash tool/ci/gemma_natives.sh
+
+      # Its own bundle id, so nothing of the real app's is touched, and no
+      # helper to sign.
+      - name: Build Kapy Notes for the film
+        env:
+          FLUTTER_XCODE_CODE_SIGN_IDENTITY: '-'
+          FLUTTER_XCODE_CODE_SIGN_STYLE: Manual
+          FLUTTER_XCODE_DEVELOPMENT_TEAM: ''
+        run: |
+          set -euo pipefail
+          sed -i '' 's/^PRODUCT_BUNDLE_IDENTIFIER = .*/PRODUCT_BUNDLE_IDENTIFIER = com.kapybara.kapynotes.kapy292film/; s/^KAPY_TOOL_RUNNER = .*/KAPY_TOOL_RUNNER = NO/' macos/Runner/Configs/AppInfo.xcconfig
+          flutter build macos --release --dart-define=KAPYNOTES_SYNC=false --dart-define=KAPY292_FILM=true
+          cd build/macos/Build/Products/Release
+          codesign -dv "Kapy Notes.app" 2>&1 | grep -E 'Identifier|Signature'
+          ditto -c -k --keepParent "Kapy Notes.app" "$GITHUB_WORKSPACE/kapy-notes-film.zip"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kapy-notes-film-app
+          path: kapy-notes-film.zip
+          retention-days: 3
+
+  film:
+    needs: build
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: kapy-notes-film-app
+
+      - name: Film
+        env:
+          OPENING: 'This call is made up: the computer plays both people. This test computer can’t write words down or sum them up by itself, so two stand-ins do that here. The recording and everything you see of Kapy Notes is real.'
+          CLOSING: 'Every word said on the record is in the note, and nothing said off it.'
+        run: |
+          ditto -x -k kapy-notes-film.zip "$RUNNER_TEMP/app"
+          APP="$RUNNER_TEMP/app/Kapy Notes.app" OUT="$GITHUB_WORKSPACE/out" bash tool/ci/meeting_film/film.sh
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: meeting-film
+          path: out
+          retention-days: 3

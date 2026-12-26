@@ -54,6 +54,7 @@ import 'speech/runtime_pack.dart';
 import 'speech/sherpa_transcriber.dart';
 import 'speech/speech_api.dart' show speechConsentVersion;
 import 'speech/transcriber.dart';
+import 'film/kapy292_film.dart';
 import 'speech/local_model_store.dart';
 import 'speech/local_models.dart';
 import 'speech/summarizer.dart';
@@ -676,6 +677,7 @@ class _KapyNotesAppState extends State<KapyNotesApp>
     // Apple Intelligence, so it answers for far more devices than that one
     // does. Parakeet covers Windows, Android, and everything too old for it.
     _deviceTranscriber = DeviceTranscriber([
+      if (kapy292Film) FilmWords(),
       AppleTranscriber(language: () => _voicePrefs?.language),
       SherpaTranscriber(
         models: _localModels!,
@@ -1122,6 +1124,7 @@ class _KapyNotesAppState extends State<KapyNotesApp>
   /// The Kapy AI a meeting's summary is written with: the one the person
   /// uses, while it can answer.
   ({AnswerEngine engine, KapyModel model})? _meetingAi() {
+    if (kapy292Film) return (engine: FilmOutline(), model: FilmOutline.model);
     final ai = _kapyAi;
     if (ai == null) return null;
     final model = ai.defaultModel;
