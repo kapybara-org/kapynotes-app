@@ -121,8 +121,18 @@ void main() {
       final work = folderStore.create('Work')!;
       final clients = folderStore.create('Clients', parentId: work.id)!;
       final acme = folderStore.create('Acme', parentId: clients.id)!;
-      folderStore.create('Product');
+      final product = folderStore.create('Product')!;
       final personal = folderStore.create('Personal')!;
+      // Covers of their own, the same on every run.
+      for (final (folder, colour) in [
+        (work, 'slate'),
+        (clients, 'sea'),
+        (acme, 'peach'),
+        (product, 'lilac'),
+        (personal, 'sage'),
+      ]) {
+        folderStore.setLook(folder.id, NotebookLook(colour));
+      }
       folderStore.file([trip, reading], personal.id);
       folderStore.file([offsite], work.id);
       folderStore.file([call, if (renewalInAcme) renewal], acme.id);

@@ -84,6 +84,7 @@ void main() {
     await folders.load();
     await days.load();
     final work = folders.create('Work')!;
+    folders.setLook(work.id, const NotebookLook('slate'));
     folders.file(['brief'], work.id);
 
     // Back at Home on Android asks the system to leave the app; here that
