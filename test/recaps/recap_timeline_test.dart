@@ -7,6 +7,7 @@ import 'package:kapy_notes/recaps/recap_digest.dart';
 import 'package:kapy_notes/recaps/recap_period.dart';
 import 'package:kapy_notes/recaps/recap_record.dart';
 import 'package:kapy_notes/recaps/recap_timeline.dart';
+import 'package:kapy_notes/ui/recaps/recap_rail.dart' show recapSectionLabel;
 
 import 'recap_fixtures.dart';
 
@@ -458,25 +459,83 @@ void main() {
       expect(made.holding('eve'), isEmpty);
     });
 
-    test('heads January\'s earlier days with the year alone', () {
-      world
-        ..note('wed', '2027-01-06T06:00:00Z')
-        ..note('sat', '2027-01-02T06:00:00Z')
-        ..note('dec29', '2026-12-29T06:00:00Z');
-      final made = timeline('2027-01-06T06:00:00Z');
-      expect(_lay(made.rows(RecapFolds())), [
-        'day 2027-01-06 wed',
-        'earlier year 2027-01-01',
-        'day 2027-01-02 sat',
-        'earlier years',
-        '+ year 2026-01-01',
-      ]);
-      expect(made.holding('sat'), isEmpty);
-      expect(made.holding('dec29'), [
-        _of(2026, 1, 1, RecapKind.year),
-        _of(2026, 12, 1, RecapKind.month),
-      ]);
-    });
+    for (final todayApart in [false, true]) {
+      final layout = todayApart ? 'a computer' : 'a phone';
+
+      test("on $layout on 8 January, January 2027 heads January's earlier "
+          "days, with the month's counts and recap (KAP-984)", () {
+        world
+          ..note('fri', '2027-01-08T06:00:00Z')
+          ..note('wed', '2027-01-06T06:00:00Z')
+          ..note('sat', '2027-01-02T06:00:00Z')
+          ..note('dec29', '2026-12-29T06:00:00Z');
+        final made = timeline('2027-01-08T06:00:00Z');
+        final rows = made.rows(RecapFolds(), todayApart: todayApart);
+        expect(_lay(rows), [
+          'day 2027-01-08 fri',
+          if (todayApart) 'earlier month 2027-01-01',
+          'day 2027-01-06 wed',
+          if (!todayApart) 'earlier month 2027-01-01',
+          'day 2027-01-02 sat',
+          'earlier years',
+          '+ year 2026-01-01',
+        ]);
+        final january = _of(2027, 1, 1, RecapKind.month);
+        final heading = rows.whereType<RecapSectionRow>().first;
+        expect(heading.period, january);
+        expect(recapSectionLabel(heading.period), 'January 2027');
+        expect(heading.counts, made.countsOf(january));
+        expect(heading.counts!.notes, 3);
+        expect(heading.state!.stage, made.stateOf(january).stage);
+        expect(made.holding('sat'), isEmpty);
+        expect(made.holding('dec29'), [
+          _of(2026, 1, 1, RecapKind.year),
+          _of(2026, 12, 1, RecapKind.month),
+        ]);
+      });
+
+      test('on $layout on 2 January, with the week reaching back into '
+          'December, nothing reads Earlier this year (KAP-984)', () {
+        world
+          ..note('sat', '2027-01-02T06:00:00Z')
+          ..note('fri', '2027-01-01T06:00:00Z')
+          ..note('tue', '2026-12-29T06:00:00Z')
+          ..note('dec20', '2026-12-20T06:00:00Z');
+        final made = timeline('2027-01-02T06:00:00Z');
+        expect(_lay(made.rows(RecapFolds(), todayApart: todayApart)), [
+          'day 2027-01-02 sat',
+          if (todayApart) 'earlier this week',
+          'day 2027-01-01 fri',
+          'day 2026-12-29 tue',
+          'earlier years',
+          '+ year 2026-01-01',
+        ]);
+      });
+
+      test('on $layout in February, Earlier this year comes back over '
+          'January (KAP-984)', () {
+        world
+          ..note('tue', '2027-02-09T06:00:00Z')
+          ..note('feb3', '2027-02-03T06:00:00Z')
+          ..note('jan20', '2027-01-20T06:00:00Z')
+          ..note('dec5', '2026-12-05T06:00:00Z');
+        final made = timeline('2027-02-10T06:00:00Z');
+        expect(_lay(made.rows(RecapFolds(), todayApart: todayApart)), [
+          if (todayApart) 'earlier month 2027-02-01',
+          'day 2027-02-09 tue',
+          if (!todayApart) 'earlier month 2027-02-01',
+          'day 2027-02-03 feb3',
+          'earlier year 2027-01-01',
+          '+ month 2027-01-01',
+          'earlier years',
+          '+ year 2026-01-01',
+        ]);
+        expect(
+          recapSectionLabel(_of(2027, 1, 1, RecapKind.year)),
+          'Earlier this year',
+        );
+      });
+    }
 
     test('gives the periods still going no row at the top', () {
       world

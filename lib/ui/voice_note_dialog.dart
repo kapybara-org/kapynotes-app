@@ -464,8 +464,8 @@ class _VoiceNoteViewState extends State<VoiceNoteView> {
       // The keyboard lifts the whole sheet, so Ask's bar stays above it.
       final keyboard = MediaQuery.viewInsetsOf(context).bottom;
       final card = inTouchCard(context);
-      return Padding(
-        padding: EdgeInsets.only(bottom: keyboard),
+      return SheetOverKeyboard(
+        color: palette.surfaceBackground,
         child: FractionallySizedBox(
           heightFactor: card ? 1 : 0.92,
           child: Container(

@@ -36,13 +36,6 @@ class CalendarScope extends InheritedNotifier<CalendarSource> {
       context.getInheritedWidgetOfExactType<CalendarScope>()?.notifier;
 }
 
-/// The group the device's own calendars are under.
-String get _onThisDevice => AppPlatform.isIOS
-    ? 'On this iPhone'
-    : AppPlatform.isAndroid
-    ? 'On this phone'
-    : 'On this Mac';
-
 /// Where the device's own calendars come from, under their name.
 String get _deviceSources => AppPlatform.isAndroid
     ? 'Google and your other accounts'
@@ -51,10 +44,30 @@ String get _deviceSources => AppPlatform.isAndroid
     : 'iCloud and the accounts in System Settings';
 
 /// The region line under Show (F12): "Week start and clock follow this
-/// Mac's region.", or this PC's, this iPhone's, this phone's or this
-/// computer's.
+/// Mac's region.", or this PC's, this iPhone's, this iPad's, this phone's,
+/// this tablet's or this computer's.
 String get regionCaption =>
-    "Week start and clock follow this ${AppPlatform.isWindows ? 'PC' : thisDeviceKind}'s region.";
+    "Week start and clock follow this ${AppPlatform.isWindows ? 'PC' : thisDeviceWord}'s region.";
+
+/// What Google's page asks while it's open: its two boxes start unticked,
+/// and nothing is read without them.
+const String googleBoxesHint = "Tick both boxes on Google's page";
+
+/// Why a connect stopped, in the words Settings and the first run show.
+String calendarConnectWords(CalendarAuthProblem problem) => switch (problem) {
+  CalendarAuthProblem.refused =>
+    "Access wasn't allowed, so nothing was connected.",
+  CalendarAuthProblem.needsAdmin =>
+    'Your work account needs your IT admin to allow Kapy Notes first.',
+  CalendarAuthProblem.missingAccess =>
+    'Kapy Notes needs to see your calendars and events. Try again and '
+        "tick both boxes on Google's page.",
+  CalendarAuthProblem.offline =>
+    "Couldn't connect. Check your internet connection and try again.",
+  CalendarAuthProblem.cancelled ||
+  CalendarAuthProblem.needsReconnecting ||
+  CalendarAuthProblem.failed => "That didn't connect. Try again.",
+};
 
 const String _accounts = 'Accounts';
 const String _show = 'Show';
@@ -100,9 +113,17 @@ List<SettingsSearchEntry<SettingsSection>> calendarSearchEntries(
       entry(
         device.kind.label,
         target: 'calendars-apple',
-        group: _onThisDevice,
+        group: onThisDevice,
         value: onOff(prefs.deviceCalendarsOn),
-        keywords: const ['iCloud', 'Mac', 'iPhone', 'phone', 'Google'],
+        keywords: const [
+          'iCloud',
+          'Mac',
+          'iPhone',
+          'iPad',
+          'phone',
+          'tablet',
+          'Google',
+        ],
       ),
     if (source.providers.isNotEmpty || source.accounts.isNotEmpty)
       entry(
@@ -114,6 +135,7 @@ List<SettingsSearchEntry<SettingsSection>> calendarSearchEntries(
           for (final account in source.accounts) account.kind.label,
           'connect',
           'Microsoft',
+          'Google',
         ],
       ),
     entry(
@@ -209,7 +231,7 @@ class _CalendarsPaneState extends State<CalendarsPane> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (source.device != null) ...[
-          SettingsLabel(_onThisDevice),
+          SettingsLabel(onThisDevice),
           SettingsGroup(
             children: [
               _deviceRow(source),
@@ -244,7 +266,8 @@ class _CalendarsPaneState extends State<CalendarsPane> {
                   account: account,
                   problem: source.problemOf(account),
                   onReconnect:
-                      source.connecting == null && source.canReconnect(account)
+                      source.connecting == null &&
+                          source.providers.any((p) => p.kind == account.kind)
                       ? () => unawaited(source.connect(account.kind))
                       : null,
                   onRemove: () => unawaited(source.remove(account)),
@@ -258,7 +281,7 @@ class _CalendarsPaneState extends State<CalendarsPane> {
           if (connectProblem != null)
             SettingsNote(
               key: const ValueKey('calendars-connect-problem'),
-              _connectWords(connectProblem),
+              calendarConnectWords(connectProblem),
               color: error,
             ),
           gap,
@@ -484,9 +507,11 @@ class _CalendarsPaneState extends State<CalendarsPane> {
     return _HeadRow(
       key: const ValueKey('calendars-accounts'),
       title: 'Add an account',
-      subtitle: connecting == null
-          ? null
-          : 'Finish connecting ${connecting.label} in your browser',
+      subtitle: switch (connecting) {
+        null => null,
+        CalendarKind.google => googleBoxesHint,
+        _ => 'Finish connecting ${connecting.label} in your browser',
+      },
       weight: AppWeight.regular,
       trailing: connecting != null
           ? SettingsRowButton(
@@ -497,21 +522,6 @@ class _CalendarsPaneState extends State<CalendarsPane> {
           : Row(mainAxisSize: MainAxisSize.min, spacing: 6, children: buttons),
     );
   }
-
-  static String _connectWords(CalendarAuthProblem problem) => switch (problem) {
-    CalendarAuthProblem.refused =>
-      "Access wasn't allowed, so nothing was connected.",
-    CalendarAuthProblem.needsAdmin =>
-      'Your work account needs your IT admin to allow Kapy Notes first.',
-    CalendarAuthProblem.missingAccess =>
-      'Kapy Notes needs to see your calendars and events. Try again and '
-          'leave both boxes ticked.',
-    CalendarAuthProblem.offline =>
-      "Couldn't connect. Check your internet connection and try again.",
-    CalendarAuthProblem.cancelled ||
-    CalendarAuthProblem.needsReconnecting ||
-    CalendarAuthProblem.failed => "That didn't connect. Try again.",
-  };
 }
 
 /// A row that leads a list of calendars: its name a little heavier.

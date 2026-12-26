@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/theme.dart';
+import '../../sync/device_name.dart' show thisPhoneWord;
 import '../../video/video_shrink.dart';
 import 'note_image_layout.dart';
 
@@ -61,8 +62,9 @@ class VideoShrinkCard extends StatelessWidget {
                     : _failed(
                         body: switch (failure) {
                           ShrinkFailure.noSpace =>
-                            'There is not enough space on your phone. Free '
-                                'some space, then try again.',
+                            'There is not enough space on your '
+                                '$thisPhoneWord. Free some space, then try '
+                                'again.',
                           ShrinkFailure.interrupted =>
                             'Keep Kapy Notes open while it works, then try '
                                 'again.',
@@ -71,7 +73,8 @@ class VideoShrinkCard extends StatelessWidget {
                                 '${job.attachmentMaxBytes ~/ (1024 * 1024)} '
                                 'MB. Try a shorter video.',
                           ShrinkFailure.unsupported =>
-                            'This phone can\'t make a smaller copy of this '
+                            'This $thisPhoneWord can\'t make a smaller copy '
+                                'of this '
                                 'video. A shorter clip, under '
                                 '${job.attachmentMaxBytes ~/ (1024 * 1024)} MB, '
                                 'goes in as it is.',

@@ -151,7 +151,7 @@ extension _VoiceSection on _SettingsDialogState {
         _update(
           () => _liveNote =
               '${_liveName(from)} to ${_liveName(to)} isn’t on this '
-              '$kapyDeviceWord. Translate to after recording still works.',
+              '$thisDeviceWord. Translate to after recording still works.',
         );
         return false;
       }
@@ -196,9 +196,9 @@ extension _VoiceSection on _SettingsDialogState {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                'Live translation needs them on this phone. It’s a one-time '
-                'download$size. After that it translates with no internet, '
-                'and nothing you say leaves your phone.',
+                'Live translation needs them on this $thisPhoneWord. It’s a '
+                'one-time download$size. After that it translates with no '
+                'internet, and nothing you say leaves your $thisPhoneWord.',
               ),
               const SizedBox(height: 12),
               InkWell(
@@ -397,7 +397,7 @@ extension _VoiceSection on _SettingsDialogState {
             _Setting(
               'voice-live-allow',
               AppPlatform.isIOS
-                  ? 'Allow in iPhone Settings'
+                  ? 'Allow in $thisDeviceWord Settings'
                   : 'Open System Settings',
               keywords: keywords,
               onTap: () => unawaited(live.engine.openSettings()),
@@ -446,7 +446,7 @@ extension _VoiceSection on _SettingsDialogState {
           AppPlatform.isAndroid &&
           to != null &&
           pair?.status == LivePairStatus.installed)
-        _Group('On this phone', [
+        _Group(onThisDevice, [
           _Setting(
             'voice-live-downloaded',
             '${_liveName(live.from)} and ${_liveName(to)}',
@@ -1109,9 +1109,9 @@ class _ModelProgress extends StatelessWidget {
             // size is Play's to announce; until it has, there is no number
             // worth showing.
             LocalModelStatus.fetchingRuntime when state.totalBytes <= 0 =>
-              'Getting this phone ready',
+              'Getting this $thisPhoneWord ready',
             LocalModelStatus.fetchingRuntime =>
-              'Getting this phone ready: '
+              'Getting this $thisPhoneWord ready: '
                   '${fileSize(state.receivedBytes)} of '
                   '${fileSize(state.totalBytes)}',
             _ =>

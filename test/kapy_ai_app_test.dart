@@ -30,7 +30,7 @@ import 'package:kapy_notes/ui/editor/note_field.dart';
 import 'package:kapy_notes/ui/floating_glass.dart';
 import 'package:kapy_notes/ui/kapy_ai/kapy_ai_conversation.dart'
     show KapyAiEmpty, KapySuggestion;
-import 'package:kapy_notes/ui/kapy_ai/kapy_ai_parts.dart' show kapyDeviceWord;
+import 'package:kapy_notes/sync/device_name.dart' show thisDeviceWord;
 import 'package:kapy_notes/ui/kapy_ai/kapy_ai_picker.dart';
 import 'package:kapy_notes/ui/kapy_ai/kapy_ai_panel.dart';
 import 'package:kapy_notes/ui/window_pane.dart';
@@ -2521,7 +2521,7 @@ void main() {
       await tester.tap(find.text('Add key…'));
       await tester.pumpAndSettle();
       expect(
-        find.text('Kept only on this $kapyDeviceWord, never synced'),
+        find.text('Kept only on this $thisDeviceWord, never synced'),
         findsOneWidget,
       );
       final field = find.byKey(const ValueKey('kapy-openrouter-key-field'));

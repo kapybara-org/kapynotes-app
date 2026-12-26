@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kapy_notes/billing/plan_terms.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/data/layout_prefs.dart';
@@ -13,6 +14,7 @@ import 'package:kapy_notes/ui/settings_rows.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../ai/ai_fakes.dart' show MemoryStore;
+import '../billing/billing_fakes.dart';
 import '../link/fake_link_flows.dart';
 import '../support/onboarding_account.dart';
 import '../test_fonts.dart';
@@ -27,7 +29,11 @@ void main() {
 
   final mac = TargetPlatformVariant.only(TargetPlatform.macOS);
 
-  Future<Account> account(WidgetTester tester, {bool ready = false}) async {
+  Future<Account> account(
+    WidgetTester tester, {
+    bool ready = false,
+    PlanTerms? terms,
+  }) async {
     final store = MemoryStore();
     final notes = NotesStore(store);
     final auth = FakeAuth()
@@ -50,6 +56,7 @@ void main() {
       notes,
       auth: auth,
       signInFlows: FakeSignInFlows(),
+      terms: terms,
     );
     await tester.runAsync(() async {
       await notes.load();
@@ -117,6 +124,24 @@ void main() {
       await expectLater(
         find.byKey(const ValueKey('shot')),
         matchesGoldenFile('goldens/sign_in_providers_$theme.png'),
+      );
+    }, variant: mac);
+
+    // KAP-988.
+    testWidgets('sign-in form with a new account\'s days of Pro golden '
+        '$theme', (tester) async {
+      final terms = (await tester.runAsync(
+        () => termsHeard(FakePlanTermsApi()),
+      ))!;
+      final signedOut = await account(tester, terms: terms);
+      await pump(tester, SyncPane(account: signedOut), dark);
+      expect(
+        find.text('New accounts get 14 days of Pro free, no card needed.'),
+        findsOneWidget,
+      );
+      await expectLater(
+        find.byKey(const ValueKey('shot')),
+        matchesGoldenFile('goldens/sign_in_trial_offer_$theme.png'),
       );
     }, variant: mac);
 

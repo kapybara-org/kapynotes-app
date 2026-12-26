@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/platform.dart';
 import '../../core/theme.dart';
+import '../../sync/device_name.dart' show thisPhoneWord;
 
 /// Hugeicons' bell, plain and crossed out: a reminder, and one this device
 /// can't show.
@@ -29,17 +30,21 @@ class ReminderIcons {
   static const repeat = KapyIconData(0xE1A3, HugeIcons.strokeRoundedRepeat);
 }
 
-/// The device a line speaks of: "this phone", "this Mac", "this PC" or, on
-/// Linux, "this computer".
+/// The device a line speaks of: "this phone" (an iPhone too), "this
+/// tablet", "this iPad", "this Mac", "this PC" or, on Linux, "this
+/// computer".
 enum ReminderDevice {
-  phone('this phone'),
-  mac('this Mac'),
-  pc('this PC'),
-  linux('this computer');
+  phone,
+  mac,
+  pc,
+  linux;
 
-  const ReminderDevice(this.words);
-
-  final String words;
+  String get words => switch (this) {
+    phone => 'this $thisPhoneWord',
+    mac => 'this Mac',
+    pc => 'this PC',
+    linux => 'this computer',
+  };
 }
 
 /// The quiet box a picker holds above its button when this device can't
@@ -158,8 +163,8 @@ class CantRemindLine extends StatelessWidget {
     }
     final text = switch (device) {
       ReminderDevice.phone =>
-        'Notifications are off for Kapy Notes, so this phone won’t show '
-            'the reminder.$others',
+        'Notifications are off for Kapy Notes, so ${device.words} won’t '
+            'show the reminder.$others',
       ReminderDevice.linux =>
         'Kapy Notes needs to be running on this computer to remind you.$others',
       _ =>
@@ -192,7 +197,7 @@ class MayComeLateLine extends StatelessWidget {
   @override
   Widget build(BuildContext context) => ReminderNotice(
     icon: ReminderIcons.bell,
-    text: 'Reminders may come late on this phone.',
+    text: 'Reminders may come late on this $thisPhoneWord.',
     action: 'Allow on-time reminders',
     onAction: onAllow,
   );

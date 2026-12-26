@@ -12,12 +12,16 @@
 #
 # (a) The app with live translation off launches and stays up with no crash,
 #     and translation_runtime isn't installed.
-# (b) The probe turns live translation on for Spanish to English: prepare
+# (b) A photo shared from another app while the app isn't running, through
+#     Android's own SEND intent with a read grant, starts the app with no
+#     crash and is copied into its share inbox, where it waits through the
+#     first run.
+# (c) The probe turns live translation on for Spanish to English: prepare
 #     installs translation_runtime, and a short phrase translates. Where the
 #     emulator's recogniser can't hear Spanish, which the probe shows by the
 #     languages it lists, it does the same for English to Spanish, and says
 #     so with a warning.
-# (c) After the probe's live session stops, with the app still running, none
+# (d) After the probe's live session stops, with the app still running, none
 #     of the app's services runs, no recording of its is active, the file has
 #     stopped growing, and no session is left.
 #
@@ -135,7 +139,57 @@ fi
 echo "LiveTranslation asked for the module $(grep -c 'translation runtime not loadable' "$out/a-logcat.txt") times"
 echo "::endgroup::"
 
-echo "::group::(b) the probe turns live translation on"
+echo "::group::(b) a photo shared with the app stopped"
+adb shell am force-stop "$pkg"
+photo=/sdcard/Download/beach.jpg
+adb push integration_test/share_fixtures/beach.jpg "$photo" >/dev/null 2>&1 || fail "adb could not push the photo to $photo"
+adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d "file://$photo" >/dev/null
+id=
+for _ in $(seq 20); do
+  id=$(adb shell content query --uri content://media/external/file --projection _id --where "\"_data LIKE '%/Download/beach.jpg'\"" | tr -d '\r' | sed -n 's/.*_id=\([0-9]*\).*/\1/p' | head -1)
+  [[ -n $id ]] && break
+  sleep 1
+done
+if [[ -z $id ]]; then
+  fail "the media store never listed $photo, so nothing was shared"
+else
+  uri=content://media/external/file/$id
+  adb logcat -c
+  adb logcat -b crash -c
+  adb shell am start -W -a android.intent.action.SEND -t image/jpeg -d "$uri" --eu android.intent.extra.STREAM "$uri" --grant-read-uri-permission -n "$pkg/.ShareActivity" | tr -d '\r'
+  inbox=
+  for _ in $(seq 20); do
+    inbox=$(adb shell "ls $data/no_backup/share_inbox/*/beach.jpg 2>/dev/null" | tr -d '\r')
+    [[ -n $inbox ]] && break
+    sleep 1
+  done
+  if [[ -n $inbox ]]; then pass "the photo was copied to $inbox"; else fail "no copy of the photo reached $data/no_backup/share_inbox"; fi
+  copied=$(adb shell stat -c %s "$inbox" 2>/dev/null | tr -d '\r')
+  if [[ $copied == "$(stat -c %s integration_test/share_fixtures/beach.jpg)" ]]; then pass "the copy is whole, $copied bytes"; else fail "the copy has ${copied:-no} bytes"; fi
+  sleep 5
+  pid=$(running)
+  if [[ -n $pid ]]; then pass "the share started the app, pid $pid"; else fail "the app isn't running after the share"; fi
+  top=$(adb shell dumpsys activity activities | tr -d '\r' | grep -m1 -E 'topResumedActivity|mResumedActivity')
+  echo "$top"
+  if [[ $top == *"$pkg/.MainActivity"* ]]; then pass "MainActivity is in front"; else fail "MainActivity isn't in front after the share"; fi
+  if [[ -n $(adb shell "ls $data/no_backup/share_inbox/*/beach.jpg 2>/dev/null" | tr -d '\r') ]]; then
+    pass "the photo waits in the inbox while the first run is on screen"
+  else
+    fail "the photo left the inbox while the first run is on screen"
+  fi
+  adb exec-out screencap -p > "$out/share-cold.png"
+  adb logcat -d > "$out/share-logcat.txt"
+  if crashes > "$out/share-crash.txt"; then
+    fail "the app crashed on the share: see share-crash.txt"
+    cat "$out/share-crash.txt"
+  else
+    pass "no crash for $pkg in logcat"
+  fi
+fi
+adb shell rm -f "$photo"
+echo "::endgroup::"
+
+echo "::group::(c) the probe turns live translation on"
 adb shell am force-stop "$pkg"
 if java -jar "$BUNDLETOOL" install-apks --apks "$dir/probe.apks" --device-id "$device"; then
   pass "bundletool installed the probe over the app"
@@ -199,7 +253,7 @@ translated=$(value "$pair translate")
 if [[ $translated == ok ]]; then pass "the $pair test phrase translated"; else fail "$pair translate answered ${translated:-nothing}"; fi
 echo "::endgroup::"
 
-echo "::group::(c) after the live session stops"
+echo "::group::(d) after the live session stops"
 live=$(grep -o '^LIVE_PROBE live=[^ ]*' "$out/probe.txt" | grep -v started | head -1 | cut -d' ' -f2)
 echo "session: $(grep 'LIVE_PROBE live=' "$out/probe.txt" | tr '\n' ' ')"
 pid=$(running)

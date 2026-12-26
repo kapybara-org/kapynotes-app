@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../core/theme.dart';
 import '../files/file_ingest.dart' show formatFileSize;
 import '../speech/moments.dart' show formatVoiceDuration;
+import '../sync/device_name.dart' show thisPhoneWord;
 import '../video/video_shrink.dart';
 import 'sharing_sheet.dart';
 
@@ -20,10 +21,10 @@ Future<bool> showVideoShrinkSheet(
   final body = one
       ? 'Videos can be up to 100 MB. Kapy Notes can add a smaller copy '
             'instead. It looks a little less sharp and takes a few minutes. '
-            'Your original stays on your phone.'
+            'Your original stays on your $thisPhoneWord.'
       : 'Videos can be up to 100 MB. Kapy Notes can add smaller copies '
             'instead, one after the other. They look a little less sharp and '
-            'take a few minutes. Your originals stay on your phone.';
+            'take a few minutes. Your originals stay on your $thisPhoneWord.';
   final add = await showSharingSheet<bool>(context, (asSheet) {
     final content = _VideoShrinkQuestion(
       title: title,

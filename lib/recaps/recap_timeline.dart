@@ -163,8 +163,9 @@ class RecapFolds extends ChangeNotifier {
 ///
 /// A day goes under its own month and year, and a period with no notes has
 /// no row. This week has no row of its own, and this month and year head
-/// their earlier days and months from below it. In January, where the month
-/// and the year start on the same day, only the year heads them.
+/// their earlier days and months from below it. In January the month heads
+/// its days by its name too, and the year, with no earlier months yet, has
+/// no row (KAP-984).
 ///
 /// It counts the [notes] it is given that are not hidden or archived, as
 /// [RecapCounts.of] does, so pass NotesStore's active notes: never notes
@@ -314,7 +315,7 @@ class RecapTimeline {
     if (!todayApart) {
       _addDays(rows, week);
       if (_hasEarlierDays(month)) {
-        heading(month.first == year.first ? year : month);
+        heading(month);
         _addDays(rows, month);
       }
     } else if (week.first.isBefore(month.first)) {
@@ -326,7 +327,7 @@ class RecapTimeline {
     } else {
       _addRange(rows, today, today);
       if (_hasDays(month.first, yesterday)) {
-        heading(month.first == year.first ? year : month);
+        heading(month);
         _addRange(rows, yesterday, month.first);
       }
     }
@@ -334,7 +335,7 @@ class RecapTimeline {
       heading(shown);
       _addDays(rows, shown);
     }
-    if (month.first != year.first) section(year, _monthsIn(year.first.year));
+    section(year, _monthsIn(year.first.year));
     section(null, [
       for (final number in _years.toList()..sort((a, b) => b - a))
         if (number < year.first.year) ?_shownYear(number),

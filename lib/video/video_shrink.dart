@@ -10,6 +10,7 @@ import '../data/blob_store.dart';
 import '../data/note_attachment.dart';
 import '../files/file_ingest.dart' show displayNameOf, rejectionSubject;
 import '../sync/aead.dart';
+import '../sync/device_name.dart' show thisPhoneWord;
 import 'video_ingest.dart';
 
 /// The smaller copy a phone makes of a video over the plan's limit: about
@@ -341,8 +342,8 @@ String cannotShrinkMessage(
   final subject = rejectionSubject(video.name, 'This video');
   final limit = '${attachmentMaxBytes ~/ (1024 * 1024)} MB';
   final more = others > 0 ? ' $others more could not be added.' : '';
-  return '$subject is too big to add, and this phone can\'t make a smaller '
-      'copy of it. Try a shorter clip, under $limit.$more';
+  return '$subject is too big to add, and this $thisPhoneWord can\'t make a '
+      'smaller copy of it. Try a shorter clip, under $limit.$more';
 }
 
 /// The size of the copy: the video's own shape, its short side brought down

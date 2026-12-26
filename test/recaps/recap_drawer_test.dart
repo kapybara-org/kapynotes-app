@@ -407,6 +407,41 @@ void main() {
     expect(calls.went, ['accounts']);
   });
 
+  // KAP-988.
+  testWidgets('signed out, it says what a new account starts with, under '
+      'the notice', (tester) async {
+    await start(tester);
+    w.ai
+      ..held = const KapyCloudLocked(signIn: true, upgrade: true)
+      ..trialOffer = 14;
+    await open(tester, w.month);
+
+    expect(
+      text('New accounts get 14 days of Pro free, no card needed.'),
+      findsOneWidget,
+    );
+    expect(
+      tester.getRect(key('recap-trial-offer')).bottom,
+      lessThan(tester.getRect(key('recap-sign-in')).top),
+    );
+  });
+
+  testWidgets('no new account\'s days of Pro once signed in, or before '
+      'plans apply', (tester) async {
+    await start(tester);
+    for (final (held, days) in [
+      (const KapyCloudLocked(signIn: false, upgrade: true), 14),
+      (const KapyCloudLocked(signIn: true, upgrade: false), 14),
+      (const KapyCloudLocked(signIn: true, upgrade: true), null),
+    ]) {
+      w.ai
+        ..held = held
+        ..trialOffer = days;
+      await open(tester, w.month);
+      expect(key('recap-trial-offer'), findsNothing, reason: '$held $days');
+    }
+  });
+
   testWidgets('offline: nothing was used, and Try again', (tester) async {
     final ai = ScriptedEngine([
       const AnswerOffline(),

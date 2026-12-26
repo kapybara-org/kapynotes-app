@@ -344,7 +344,7 @@ extension _AppearanceSection on _SettingsDialogState {
 
   /// "your Mac", "your PC", "your iPhone": what Auto and contrast follow.
   String get _yourDevice =>
-      'your ${AppPlatform.isWindows ? 'PC' : kapyDeviceWord}';
+      'your ${AppPlatform.isWindows ? 'PC' : thisDeviceWord}';
 }
 
 /// Text size beside a pointer: "Aa" at each of the three sizes, the chosen

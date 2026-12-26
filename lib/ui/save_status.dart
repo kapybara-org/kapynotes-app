@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../core/platform.dart';
 import '../core/theme.dart';
 import '../data/local_store.dart' show StoreWrite;
+import '../sync/device_name.dart' show hasTabletScreen, thisDeviceWord;
 import '../sync/sync_service.dart' show SyncStatus;
 
 /// What the bar says about saving: an icon, a word or two, and what hovering
@@ -230,16 +231,13 @@ class SaveStatusLabel extends StatelessWidget {
   );
   static const String savedHere = 'Saved on this device';
 
-  /// The kind of device this is, from its screen rather than its window, so
-  /// an iPad in Split View is still a tablet: a phone, a tablet from a 600 pt
-  /// shortest side, or a computer.
-  static KapyIconData deviceGlyph(BuildContext context) {
-    if (!AppPlatform.isMobile) return KapyIcons.laptopOutlined;
-    final display = View.of(context).display;
-    return display.size.shortestSide / display.devicePixelRatio >= 600
-        ? KapyIcons.tabletOutlined
-        : KapyIcons.smartPhoneOutlined;
-  }
+  /// The kind of device this is, as [thisDeviceWord] names it: a phone, a
+  /// tablet or a computer.
+  static KapyIconData get deviceGlyph => !AppPlatform.isMobile
+      ? KapyIcons.laptopOutlined
+      : hasTabletScreen
+      ? KapyIcons.tabletOutlined
+      : KapyIcons.smartPhoneOutlined;
 
   static const SaveNotice _notSaved = (
     icon: KapyIcons.cloudOffRounded,
@@ -317,7 +315,7 @@ class SaveStatusLabel extends StatelessWidget {
           if (icon) ...[
             KapyIcon(
               notice == _savedHere || notice == _savingHere
-                  ? deviceGlyph(context)
+                  ? deviceGlyph
                   : notice.icon,
               size: 16,
               color: style.color,

@@ -69,6 +69,14 @@ class KapyModel {
   /// name saved by an older build does not reach the screen.
   final String label;
 
+  /// [plainLabel] made whole and shorter, for a composer too narrow for it,
+  /// or null when it has none.
+  String? get shortLabel => switch (kind) {
+    KapyModelKind.cloud => 'Cloud',
+    KapyModelKind.device when id != 'apple' => 'This device',
+    _ => null,
+  };
+
   /// What a person sees: the feature, not the model behind it.
   String get plainLabel => switch (kind) {
     KapyModelKind.device =>
@@ -949,6 +957,11 @@ abstract class KapyAi extends ChangeNotifier {
   /// Whether the account has Pro through its trial, which still offers
   /// Upgrade.
   bool get onTrial => false;
+
+  /// The days of Pro a new account starts with, said on the locked card to
+  /// somebody who is not signed in; null where that isn't theirs to start,
+  /// as billing decides it.
+  int? get newAccountTrialDays => null;
 
   /// What stops [model] from making a recap now: Kapy AI Cloud locked, or an
   /// account of the person's own that can't answer. Null when nothing does.

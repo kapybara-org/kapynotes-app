@@ -9,6 +9,7 @@ import '../../core/theme.dart';
 import '../../recaps/recap_maker.dart';
 import '../../recaps/recap_period.dart';
 import '../../recaps/recap_story.dart';
+import '../billing/trial_offer.dart';
 import '../context_menu.dart';
 import '../kapy_ai/kapy_ai_parts.dart';
 import '../sidebar_timestamp.dart';
@@ -938,6 +939,9 @@ class _RecapDrawerState extends State<RecapDrawer> {
           (true, false) => 'Sign in again, or use your own AI account.',
           (false, false) => 'You can use your own AI account instead.',
         };
+        final trialDays = signIn != null && upgrade != null
+            ? maker.newAccountTrialDays
+            : null;
         return [
           _Notice(
             icon: KapyIcons.scheduleRounded,
@@ -946,6 +950,13 @@ class _RecapDrawerState extends State<RecapDrawer> {
             t: t,
             s: s,
           ),
+          if (trialDays != null) ...[
+            const SizedBox(height: 8),
+            KeyedSubtree(
+              key: const ValueKey('recap-trial-offer'),
+              child: _Line(newAccountTrialLine(trialDays), t),
+            ),
+          ],
           SizedBox(height: gap),
           if (signIn != null) ...[
             _Button(

@@ -2,8 +2,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/calendar/calendar_model.dart';
 import 'package:kapy_notes/calendar/calendar_region.dart';
 import 'package:kapy_notes/calendar/calendar_source.dart';
+import 'package:kapy_notes/core/permissions.dart';
 import 'package:kapy_notes/ui/calendar/calendar_memory.dart';
 import 'package:kapy_notes/ui/calendar/calendar_panel.dart';
+import 'package:kapy_notes/ui/calendar/calendar_sidebar.dart';
 import 'package:kapy_notes/ui/calendar/phone_calendar.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -248,6 +250,68 @@ void main() {
         find.byType(PhoneCalendar),
         matchesGoldenFile(
           'goldens/calendar_phone_first_run_${phone}_${brightness.name}.png',
+        ),
+      );
+    }, variant: TargetPlatformVariant.only(platform));
+  }
+
+  // The device's own calendars beside the Calendar page on a tablet, under
+  // its own name (KAP-981).
+  for (final (name, platform, kind, screen, brightness) in [
+    (
+      'ipad',
+      TargetPlatform.iOS,
+      CalendarKind.apple,
+      const Size(1180, 820),
+      Brightness.dark,
+    ),
+    (
+      'android_tablet',
+      TargetPlatform.android,
+      CalendarKind.android,
+      const Size(1280, 800),
+      Brightness.light,
+    ),
+  ]) {
+    testWidgets('the sidebar on $name, ${brightness.name}', (tester) async {
+      tester.view.display.size = screen;
+      tester.view.display.devicePixelRatio = 1;
+      addTearDown(tester.view.display.reset);
+      final device =
+          FakeDeviceCalendar(kind: kind, access: PermissionState.allowed)
+            ..list = [
+              CalendarInfo(
+                kind: kind,
+                accountId: deviceAccountId,
+                id: 'home',
+                name: 'Home',
+                color: const Color(0xFF5FA071),
+              ),
+              CalendarInfo(
+                kind: kind,
+                accountId: deviceAccountId,
+                id: 'family',
+                name: 'Family',
+                color: const Color(0xFFC9A447),
+              ),
+            ];
+      final source = fakeSource(
+        keychain: MemorySecureStore(),
+        device: device,
+        now: () => calendarNow,
+      )..prefs.deviceCalendarsOn = true;
+      addTearDown(source.dispose);
+      await pumpCalendarPage(tester, source: source, brightness: brightness);
+      expect(
+        find.text(
+          platform == TargetPlatform.iOS ? 'On this iPad' : 'On this tablet',
+        ),
+        findsOneWidget,
+      );
+      await expectLater(
+        find.byType(CalendarSidebar),
+        matchesGoldenFile(
+          'goldens/calendar_sidebar_${name}_${brightness.name}.png',
         ),
       );
     }, variant: TargetPlatformVariant.only(platform));

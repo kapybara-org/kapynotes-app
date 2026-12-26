@@ -478,6 +478,10 @@ class _KapyNotesAppState extends State<KapyNotesApp>
   /// something to do in the note once the note is on screen.
   LaunchIntent _launchIntent = LaunchIntent.open;
 
+  /// Whether a share started the app, which opens Kapy AI rather than a
+  /// note: its first frame has no field to type in.
+  final bool _launchedForShare = QuickCapture.startedForShare;
+
   /// Whether this launch arrived with the person already writing, which
   /// keeps the first-run steps for the next one.
   bool _launchedWriting = false;
@@ -655,7 +659,9 @@ class _KapyNotesAppState extends State<KapyNotesApp>
       onSummarized: () => _storeRating?.summaryFinished(),
     );
     if (widget.notes.isLoaded) {
-      _activateLoadedApp();
+      _activateLoadedApp(
+        intent: _launchedForShare ? LaunchIntent.share : LaunchIntent.open,
+      );
     } else {
       _hydration = _hydrateInBackground();
     }
@@ -748,7 +754,9 @@ class _KapyNotesAppState extends State<KapyNotesApp>
     // in the list rather than in its way.
     _welcomeNoteId = Onboarding(widget.store).seedWelcomeNote(widget.notes)?.id;
     _launchIntent = intent;
-    _launchedWriting = capturedText.isNotEmpty || intent != LaunchIntent.open;
+    _launchedWriting =
+        capturedText.isNotEmpty ||
+        (intent != LaunchIntent.open && intent != LaunchIntent.share);
     final openingId = widget.prefs.resolveOpeningNoteId(
       widget.notes.notes.map((note) => note.id),
     );
@@ -1211,7 +1219,10 @@ class _KapyNotesAppState extends State<KapyNotesApp>
   @override
   Widget build(BuildContext context) {
     if (!_ready) {
-      return InstantCaptureApp(controller: _launchController);
+      return InstantCaptureApp(
+        controller: _launchController,
+        typing: !_launchedForShare,
+      );
     }
 
     final integration = widget.desktopIntegration;

@@ -97,6 +97,8 @@ const _routerConnected = KapyAccountState(
 /// what it was told.
 ToldRating? _rating;
 
+void _ignore(String _) {}
+
 Widget _harness(Widget child) => MaterialApp(
   theme: KapyTheme.dark(),
   debugShowCheckedModeBanner: false,
@@ -2504,6 +2506,52 @@ void main() {
         expect(ai.calls, ['answerWith:apple']);
       });
 
+      // KAP-988: somebody signed out is told what a new account starts with,
+      // under the card's line; nobody with an account to sign in to again,
+      // or only Upgrade, is.
+      testWidgets('signed out, the card says a new account gets days of Pro '
+          'free, and only signed out', (tester) async {
+        const offer = 'New accounts get 14 days of Pro free, no card needed.';
+        for (final (signIn, upgrade, days, shown) in [
+          (true, true, 14, true),
+          (true, true, null, false),
+          (false, true, 14, false),
+          (true, false, 14, false),
+          (false, false, 14, false),
+        ]) {
+          await hold(
+            tester,
+            KapyCloudLocked(signIn: signIn, upgrade: upgrade),
+            ai: FakeKapyAi()..trialOffer = days,
+            onSignIn: () {},
+            onUpgrade: () {},
+          );
+          expect(
+            find.text(offer),
+            shown ? findsOneWidget : findsNothing,
+            reason: 'signIn: $signIn, upgrade: $upgrade, days: $days',
+          );
+        }
+
+        await hold(
+          tester,
+          const KapyCloudLocked(signIn: true, upgrade: true),
+          ai: FakeKapyAi()..trialOffer = 21,
+          onSignIn: () {},
+          onUpgrade: () {},
+        );
+        expect(
+          find.text('New accounts get 21 days of Pro free, no card needed.'),
+          findsOneWidget,
+          reason: 'the number is the server\'s, never a written 14',
+        );
+        final notice = find.byKey(const ValueKey('kapy-ai-notice'));
+        expect(
+          find.descendant(of: notice, matching: find.textContaining('21 days')),
+          findsOneWidget,
+        );
+      });
+
       // KAP-828, KAPY-35 M1: with no account, a plain line comes first, as an
       // answer would, naming the apps this platform lets the person connect,
       // which answer without Pro. Where it offers none, the card says it all.
@@ -3274,6 +3322,52 @@ void main() {
       );
       expect(find.text('Hidden notes are never used'), findsNothing);
     });
+
+    testWidgets('where room is short, as over a keyboard, Kapy goes first, '
+        'then the notice', (tester) async {
+      Future<void> pumpIn(double height) => tester.pumpWidget(
+        _harness(
+          Align(
+            alignment: Alignment.topCenter,
+            child: SizedBox(
+              height: height,
+              child: const KapyAiEmpty(
+                suggestions: [],
+                onAsk: _ignore,
+                line: 'What should I do with this?',
+                notice: SizedBox(
+                  key: ValueKey('notice'),
+                  height: 100,
+                  child: Text('Kapy AI Cloud is part of Pro'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      // Left out, they stay built, for their state, but take no room and
+      // draw nothing.
+      final kapy = find.byType(Image).hitTestable();
+      final notice = find.text('Kapy AI Cloud is part of Pro').hitTestable();
+      final line = find.text('What should I do with this?').hitTestable();
+
+      await pumpIn(600);
+      expect(kapy, findsOneWidget);
+      expect(notice, findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      await pumpIn(230);
+      expect(kapy, findsNothing);
+      expect(notice, findsOneWidget);
+      expect(line, findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      await pumpIn(120);
+      expect(kapy, findsNothing);
+      expect(notice, findsNothing);
+      expect(line, findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
   });
 
   group('goldens', () {
@@ -3884,6 +3978,47 @@ void main() {
           width: phone ? 390 : 360,
           then: then,
         );
+      }
+
+      for (final phone in [false, true]) {
+        final where = '${phone ? 'phone' : 'desktop'}_light';
+        // KAP-988.
+        testWidgets('a question held for somebody signed out, with a new '
+            'account\'s days of Pro, $where', (tester) async {
+          final ai = FakeKapyAi()
+            ..trialOffer = 14
+            ..set(
+              model: KapyModel.cloud,
+              current: _chat(
+                'c1',
+                'Kyoto in April',
+                model: KapyModel.cloud,
+                messages: [_question('What did I plan for Kyoto?')],
+              ),
+              pending: const KapyCloudLocked(
+                signIn: true,
+                upgrade: true,
+                fallbacks: [FakeKapyAi.appleIntelligence],
+              ),
+            );
+          final controller = KapyAiPanelController()..open(noteId: 'n1');
+          addTearDown(controller.dispose);
+          await shoot(
+            tester,
+            'locked_trial_offer_$where',
+            _panel(
+              ai,
+              controller,
+              titles: kyoto,
+              inSheet: phone,
+              onManage: () {},
+              onSignIn: () {},
+              onUpgrade: () {},
+            ),
+            brightness: Brightness.light,
+            width: phone ? 390 : 360,
+          );
+        });
       }
 
       for (final brightness in Brightness.values) {

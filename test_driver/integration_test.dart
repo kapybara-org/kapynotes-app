@@ -9,9 +9,13 @@
 // simulator or Android emulator in the environment, as
 // tool/ci/phone_screenshots.sh does, each one taken with `device: true` is
 // also read off that device's own screen into
-// build/screenshots/<name>-device.png.
+// build/screenshots/<name>-device.png. With `macos` or `windows` there,
+// under `flutter drive -d macos` or `-d windows`, it is the app's own window
+// that is read.
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 
 import 'package:flutter_driver/flutter_driver.dart';
 import 'package:integration_test/integration_test_driver_extended.dart';
@@ -284,6 +288,16 @@ Future<String?> _act(String device, String action) async {
       ).then((error) async => error ?? await press('home')),
       'other-app' => simctl(['launch', device, 'com.apple.Preferences']),
       'back' => simctl(['launch', device, _app]),
+      _ when action.startsWith('share:') => _shareInGroup(
+        device,
+        action.substring(6).split(','),
+      ),
+      _ when action.startsWith('share-sheet:') => _shareFromPhotos(
+        device,
+        action.substring(12),
+        answer,
+        touch,
+      ),
       'light' || 'dark' => appearance(action),
       'system-log' => _systemLog(device),
       _ => Future.value('a simulator cannot $action'),
@@ -310,8 +324,20 @@ Future<String?> _act(String device, String action) async {
   if (action.startsWith('notification:')) {
     return _notified(device, action.substring(13));
   }
+  if (action.startsWith('share:')) {
+    return _share(device, action.substring(6).split(','));
+  }
   return switch (action) {
     'keyboard-shown' => _keyboardShown(device),
+    'forged-share' => adb([
+      'am',
+      'start',
+      '-n',
+      '$_app/.ShareTestSender',
+      '--ez',
+      'forge',
+      'true',
+    ]),
     'grant' => adbBoth(
       ['pm', 'grant', _app, 'android.permission.RECORD_AUDIO'],
       ['pm', 'grant', _app, 'android.permission.POST_NOTIFICATIONS'],
@@ -363,6 +389,106 @@ Future<String?> _notified(String device, String text) async {
   return ours.any((record) => record.contains(text))
       ? null
       : 'no notification says "$text"';
+}
+
+/// Another app sharing [names], files of integration_test/share_fixtures,
+/// with Kapy Notes on [device], as Android's share sheet hands them over:
+/// each is put in the emulator's Downloads, where the media store gives it
+/// an address, and sent with a read grant for that address alone. One file
+/// goes as `android.intent.action.SEND` straight from `am start`; several go
+/// as `SEND_MULTIPLE` through the debug build's ShareTestSender, since
+/// `am start` can't put a list of files on an intent.
+Future<String?> _share(String device, List<String> names) async {
+  const types = {'jpg': 'image/jpeg', 'mp4': 'video/mp4', 'm4a': 'audio/mp4'};
+  final uris = <String>[];
+  for (final name in names) {
+    final local = 'integration_test/share_fixtures/$name';
+    final remote = '/sdcard/Download/$name';
+    final push = await Process.run('adb', [
+      '-s',
+      device,
+      'push',
+      local,
+      remote,
+    ]);
+    if (push.exitCode != 0) return 'adb push $name: ${push.stderr}'.trim();
+    await _adbShell(device, [
+      'am',
+      'broadcast',
+      '-a',
+      'android.intent.action.MEDIA_SCANNER_SCAN_FILE',
+      '-d',
+      'file://$remote',
+    ]);
+    String? id;
+    for (var i = 0; i < 20 && id == null; i++) {
+      final found = await _adbShell(device, [
+        'content',
+        'query',
+        '--uri',
+        'content://media/external/file',
+        '--projection',
+        '_id',
+        '--where',
+        '"_data LIKE \'%/Download/$name\'"',
+      ]);
+      id = RegExp(r'_id=(\d+)').firstMatch('${found.stdout}')?.group(1);
+      if (id == null) {
+        await Future<void>.delayed(const Duration(milliseconds: 500));
+      }
+    }
+    if (id == null) return 'the media store never listed $name';
+    uris.add('content://media/external/file/$id');
+  }
+  final kinds = {for (final name in names) types[name.split('.').last]};
+  final type = kinds.length == 1 ? kinds.single ?? '*/*' : '*/*';
+  if (uris.length == 1) {
+    final sent = await _adbShell(device, [
+      'am',
+      'start',
+      '-a',
+      'android.intent.action.SEND',
+      '-t',
+      type,
+      '-d',
+      uris.single,
+      '--eu',
+      'android.intent.extra.STREAM',
+      uris.single,
+      '--grant-read-uri-permission',
+      '-n',
+      '$_app/.ShareActivity',
+    ]);
+    return sent.exitCode == 0 && !'${sent.stderr}'.contains('Error')
+        ? null
+        : 'am start SEND: ${sent.stderr}'.trim();
+  }
+  for (final uri in uris) {
+    final handed = await _adbShell(device, [
+      'am',
+      'start',
+      '-W',
+      '-n',
+      '$_app/.ShareTestSender',
+      '-d',
+      uri,
+      '--grant-read-uri-permission',
+    ]);
+    if (handed.exitCode != 0) return 'ShareTestSender: ${handed.stderr}'.trim();
+  }
+  final sent = await _adbShell(device, [
+    'am',
+    'start',
+    '-n',
+    '$_app/.ShareTestSender',
+    '--ez',
+    'send',
+    'true',
+    '--es',
+    'type',
+    '"$type"',
+  ]);
+  return sent.exitCode == 0 ? null : 'ShareTestSender: ${sent.stderr}'.trim();
 }
 
 /// Null when Android's input method says its keyboard is on [device]'s
@@ -515,6 +641,372 @@ Future<String?> _tapLabel(
 /// out of sight, to read in a run's log: whether ActivityKit started the
 /// activity, whether the widget extension drew it, and whether iOS took
 /// noise removal's continued processing task.
+/// Leaves [names] from integration_test/share_fixtures in the App Group's
+/// share inbox on simulator [device], as the Share extension leaves a share
+/// (ios/ShareExtension/ShareViewController.swift): copied into
+/// `.tmp-<id>`, with its share.json, renamed to `<id>`, and then word of it
+/// posted for a running Kapy Notes.
+Future<String?> _shareInGroup(String device, List<String> names) async {
+  const types = {'jpg': 'image/jpeg', 'mp4': 'video/mp4', 'm4a': 'audio/mp4'};
+  final group = await Process.run('xcrun', [
+    'simctl',
+    'get_app_container',
+    device,
+    _app,
+    'group.com.kapybara.kapynotes',
+  ]);
+  if (group.exitCode != 0) {
+    return 'no App Group container: ${group.stderr}'.trim();
+  }
+  final inbox = Directory('${'${group.stdout}'.trim()}/share_inbox');
+  final random = Random.secure();
+  final id = [
+    for (var i = 0; i < 32; i++) random.nextInt(16).toRadixString(16),
+  ].join();
+  final uuid =
+      '${id.substring(0, 8)}-${id.substring(8, 12)}-${id.substring(12, 16)}-'
+      '${id.substring(16, 20)}-${id.substring(20)}';
+  final tmp = Directory('${inbox.path}/.tmp-$uuid')
+    ..createSync(recursive: true);
+  final files = <Map<String, Object>>[];
+  for (final name in names) {
+    final copy = File(
+      'integration_test/share_fixtures/$name',
+    ).copySync('${tmp.path}/$name');
+    files.add({
+      'file': name,
+      'mime': types[name.split('.').last] ?? 'application/octet-stream',
+      'bytes': copy.lengthSync(),
+    });
+  }
+  File('${tmp.path}/share.json').writeAsStringSync(
+    jsonEncode({
+      'version': 1,
+      'files': files,
+      'over': 0,
+      'unread': 0,
+      'tooBig': <String>[],
+    }),
+  );
+  tmp.renameSync('${inbox.path}/$uuid');
+  final told = await Process.run('xcrun', [
+    'simctl',
+    'spawn',
+    device,
+    'notifyutil',
+    '-p',
+    'com.kapybara.kapynotes.shared',
+  ]);
+  return told.exitCode == 0 ? null : 'notifyutil: ${told.stderr}'.trim();
+}
+
+/// Shares a photo with Kapy Notes as a person does on simulator [device],
+/// in one go, since Kapy Notes and the test in it are put away meanwhile:
+/// `share-sheet:FILE|BUTTON` puts integration_test/share_fixtures/FILE in
+/// Photos, opens it there, presses Share and Kapy Notes in the share sheet,
+/// saves the screen as share-sheet-iphone, and presses BUTTON in Kapy Notes'
+/// own sheet, `ask` for Ask Kapy or `note` for Add to Notes, which opens
+/// Kapy Notes. Where Kapy Notes doesn't come to the front by itself, that is
+/// the error, and it is opened again for the test in it to hear. `look`
+/// only looks at the sheet, closes Photos under it, and opens Kapy Notes
+/// again itself. FILE,FILE selects the newest photos in Photos and shares
+/// them together.
+///
+/// `|off` after BUTTON is for Kapy AI switched off, whose sheet has only
+/// Add to Notes, saved as share-sheet-kapy-ai-off-iphone; `|dark` names
+/// the screenshot share-sheet-dark-iphone, for a test that went dark first;
+/// `|largest` shows the sheet at the largest text size, as
+/// share-sheet-largest-iphone, and puts the size back.
+/// Each press in Photos is by its label, through AXe's [answer]; where one
+/// isn't on the screen the run's log gets what the screen holds. In Kapy
+/// Notes' sheet, which AXe can't see into, each is by place.
+Future<String?> _shareFromPhotos(
+  String device,
+  String request,
+  Future<String?> Function(String label) answer,
+  Future<String?> Function(int x, int y) touch,
+) async {
+  final parts = [...request.split('|'), '', ''];
+  final [files, button, mode, ...] = parts;
+  final names = files.split(',');
+  final largest = mode == 'largest';
+  // The buttons sit at the bottom edge, Add to Notes last, whatever height
+  // the sheet is given: each is pressed where it is with the home
+  // indicator's 34 points below the sheet's content or with none.
+  final ({String what, int x, int y})? press = switch (button) {
+    'ask' => (what: 'pressing Ask Kapy', x: 201, y: 754),
+    'note' => (what: 'pressing Add to Notes', x: 201, y: 816),
+    _ => null,
+  };
+  if (press == null && button != 'look') return 'no button "$button"';
+  final shot = switch (mode) {
+    'off' => 'share-sheet-kapy-ai-off-iphone',
+    'dark' => 'share-sheet-dark-iphone',
+    'largest' => 'share-sheet-largest-iphone',
+    _ => 'share-sheet-iphone',
+  };
+  Future<String?> xcrun(List<String> arguments) async {
+    final result = await Process.run('xcrun', arguments);
+    return result.exitCode == 0
+        ? null
+        : 'xcrun ${arguments.join(' ')}: ${result.stderr}'.trim();
+  }
+
+  Future<String?> textSize(String size) =>
+      xcrun(['simctl', 'ui', device, 'content_size', size]);
+  if (largest) {
+    final sized = await textSize('accessibility-extra-extra-extra-large');
+    if (sized != null) return sized;
+  }
+
+  for (final name in names) {
+    final added = await xcrun([
+      'simctl',
+      'addmedia',
+      device,
+      'integration_test/share_fixtures/$name',
+    ]);
+    if (added != null) return added;
+  }
+  final opened = await xcrun([
+    'simctl',
+    'launch',
+    '--terminate-running-process',
+    device,
+    'com.apple.mobileslideshow',
+  ]);
+  if (opened != null) return opened;
+  // Photos' first launch says what's new over the library, until Continue,
+  // and asks to send notifications.
+  for (var attempt = 0; attempt < 12; attempt++) {
+    await Future<void>.delayed(const Duration(seconds: 2));
+    final screen =
+        '${(await Process.run('axe', ['describe-ui', '--udid', device])).stdout}';
+    if (screen.contains('Would Like to Send You Notifications')) {
+      await answer('Don’t Allow');
+    } else if (screen.contains('What’s New')) {
+      await answer('Continue');
+    } else if (screen.contains('"Photo, ')) {
+      break;
+    }
+  }
+
+  Future<String?> step(String what, Future<String?> Function() press) async {
+    for (var attempt = 0; attempt < 5; attempt++) {
+      final error = await press();
+      if (error == null) {
+        await Future<void>.delayed(const Duration(seconds: 2));
+        return null;
+      }
+      // A system question, or Photos' What's New, that came up late is
+      // answered, as a person would.
+      final late =
+          '${(await Process.run('axe', ['describe-ui', '--udid', device])).stdout}';
+      await answer(late.contains('What’s New') ? 'Continue' : 'Don’t Allow');
+      await Future<void>.delayed(const Duration(seconds: 2));
+    }
+    final screen = await Process.run('axe', ['describe-ui', '--udid', device]);
+    final labels = RegExp(
+      r'"AXLabel" : "([^"]*)"',
+    ).allMatches('${screen.stdout}').map((label) => label[1]).toSet();
+    stderr.writeln('The screen when $what failed: ${labels.join(' | ')}');
+    return 'could not $what';
+  }
+
+  final sent = await _sendFromPhotos(
+    device,
+    answer,
+    touch,
+    step,
+    shot: shot,
+    press: press,
+    photos: names.length,
+  );
+  if (press == null) {
+    // Photos going takes its share sheet, and Kapy Notes' in it, along.
+    await xcrun(['simctl', 'terminate', device, 'com.apple.mobileslideshow']);
+    await Future<void>.delayed(const Duration(seconds: 2));
+  }
+  if (largest) await textSize('large');
+  if (press == null) {
+    return await xcrun(['simctl', 'launch', device, _app]) ?? sent;
+  }
+  final error = sent ?? await _waitForKapyNotes(device);
+  if (error == null) return null;
+  await _shareExtensionLog(device);
+  // Kapy Notes is opened again, for the test in it to hear what went wrong.
+  return await xcrun(['simctl', 'launch', device, _app]) ?? error;
+}
+
+/// Waits up to 15 s for Kapy Notes to be the app in front on simulator
+/// [device], as AXe sees it, saying in the log what is in front meanwhile.
+Future<String?> _waitForKapyNotes(String device) async {
+  var front = '';
+  for (var attempt = 0; attempt < 15; attempt++) {
+    await Future<void>.delayed(const Duration(seconds: 1));
+    final screen = await Process.run('axe', ['describe-ui', '--udid', device]);
+    final Object? tree;
+    try {
+      tree = jsonDecode('${screen.stdout}');
+    } on FormatException {
+      continue;
+    }
+    final apps = [
+      for (final node in tree is List ? tree : [tree])
+        if (node is Map && node['type'] == 'Application') '${node['AXLabel']}',
+    ];
+    front = apps.join(', ');
+    stderr.writeln('In front: $front');
+    if (apps.contains('Kapy Notes')) return null;
+  }
+  return 'Kapy Notes did not open from its sheet (in front: $front)';
+}
+
+/// What the Share extension logged on simulator [device], and any crash of
+/// it the host's diagnostic reports hold, for the run's log.
+Future<void> _shareExtensionLog(String device) async {
+  final log = await Process.run('xcrun', [
+    'simctl',
+    'spawn',
+    device,
+    'log',
+    'show',
+    '--last',
+    '5m',
+    '--style',
+    'compact',
+    '--predicate',
+    'process == "ShareExtension" OR eventMessage CONTAINS "ShareExtension"',
+  ]);
+  final lines = '${log.stdout}'.trim().split('\n');
+  stderr.writeln(
+    'The Share extension\'s log:\n'
+    '${lines.skip(lines.length > 80 ? lines.length - 80 : 0).join('\n')}',
+  );
+  final reports = Directory(
+    '${Platform.environment['HOME']}/Library/Logs/DiagnosticReports',
+  );
+  if (!reports.existsSync()) return;
+  for (final report in reports.listSync()) {
+    final name = report.uri.pathSegments.last;
+    if (!name.startsWith('ShareExtension') || report is! File) continue;
+    final text = report.readAsStringSync();
+    stderr.writeln(
+      'Crash report $name:\n'
+      '${text.substring(0, text.length < 6000 ? text.length : 6000)}',
+    );
+  }
+}
+
+Future<String?> _sendFromPhotos(
+  String device,
+  Future<String?> Function(String label) answer,
+  Future<String?> Function(int x, int y) touch,
+  Future<String?> Function(String what, Future<String?> Function() press)
+  step, {
+  required String shot,
+  required ({String what, int x, int y})? press,
+  int photos = 1,
+}) async {
+  // AXe never sees into the extension, so its sheet is given a moment to
+  // come up, and from there everything is pressed by place on CI's
+  // iPhone 17, each step said in the log.
+  Future<String?> byPlace(String what, Future<String?> Function() press) async {
+    stderr.writeln('Kapy Notes\' sheet: $what');
+    final error = await press();
+    await Future<void>.delayed(const Duration(milliseconds: 800));
+    return error == null ? null : 'could not $what: $error';
+  }
+
+  // Photos comes back on the photo shared last, if there was one: back to
+  // the library first, where the newest photo is.
+  if (await answer('Back') == null) {
+    await Future<void>.delayed(const Duration(seconds: 2));
+  }
+  final chosen = photos == 1
+      ? await step('open the photo', () => _tapNewestPhoto(device)) ??
+            // Photos can let the first tap on the photo go while its grid
+            // settles, so a photo that didn't open is tapped again.
+            await step('press Share', () async {
+              if (await answer('Share') == null) return null;
+              await _tapNewestPhoto(device);
+              await Future<void>.delayed(const Duration(seconds: 2));
+              return answer('Share');
+            })
+      : await step('press Select', () => answer('Select')) ??
+            await step(
+              'select the newest $photos photos',
+              () => _tapNewestPhoto(device, count: photos),
+            ) ??
+            await step('press Share', () => answer('Share'));
+  return chosen ??
+      await step('choose Kapy Notes', () => answer('Kapy Notes')) ??
+      await byPlace('waiting for it to come up', () async {
+        await Future<void>.delayed(const Duration(seconds: 4));
+        return null;
+      }) ??
+      await _readScreen(device, shot) ??
+      (press == null
+          // Only looked at: once more, later, for a sheet slow to draw.
+          ? await byPlace('looking again', () async {
+                  await Future<void>.delayed(const Duration(seconds: 8));
+                  return null;
+                }) ??
+                await _readScreen(device, '$shot-later')
+          : await byPlace(press.what, () => touch(press.x, press.y)));
+}
+
+/// Taps the newest photo AXe finds in Photos' library grid on simulator
+/// [device]: one from this year, whose label names no year, or else the last
+/// one listed.
+Future<String?> _tapNewestPhoto(String device, {int count = 1}) async {
+  final screen = await Process.run('axe', ['describe-ui', '--udid', device]);
+  if (screen.exitCode != 0) return 'axe describe-ui: ${screen.stderr}'.trim();
+  final all = <Map<String, dynamic>>[];
+  final thisYear = <Map<String, dynamic>>[];
+  void visit(Object? node) {
+    if (node is List) {
+      node.forEach(visit);
+    } else if (node is Map<String, dynamic>) {
+      final label = '${node['AXLabel'] ?? ''}';
+      final one =
+          label.startsWith('Photo, ') &&
+          'Photo, '.allMatches(label).length == 1 &&
+          node['frame'] is Map;
+      if (one) {
+        all.add(node);
+        if (!RegExp(r', \d{4},').hasMatch(label)) thisYear.add(node);
+      }
+      visit(node['children']);
+    }
+  }
+
+  try {
+    visit(jsonDecode('${screen.stdout}'));
+  } on FormatException {
+    return 'axe describe-ui said no JSON';
+  }
+  final pool = thisYear.length >= count ? thisYear : all;
+  if (pool.length < count) return 'not $count photos on the screen';
+  for (final photo in pool.sublist(pool.length - count)) {
+    final frame = photo['frame'] as Map<String, dynamic>;
+    final x = (frame['x'] as num) + (frame['width'] as num) / 2;
+    final y = (frame['y'] as num) + (frame['height'] as num) / 2;
+    final tapped = await Process.run('axe', [
+      'tap',
+      '-x',
+      '${x.round()}',
+      '-y',
+      '${y.round()}',
+      '--udid',
+      device,
+    ]);
+    if (tapped.exitCode != 0) return 'axe tap: ${tapped.stderr}'.trim();
+    if (count > 1) await Future<void>.delayed(const Duration(seconds: 1));
+  }
+  return null;
+}
+
 Future<String?> _systemLog(String device) async {
   final log = await Process.run('xcrun', [
     'simctl',
@@ -561,6 +1053,7 @@ Future<String?> _record(String device, String name) async {
   if (!_name.hasMatch(name)) return 'not a recording name: $name';
   if (_recording case final going?) return 'already recording ${going.name}';
   await Directory('build/screenshots').create(recursive: true);
+  if (_isSimulator(device)) await _endLeftoverRecorder(device);
   final process = _isSimulator(device)
       ? await Process.start('xcrun', [
           'simctl',
@@ -584,6 +1077,21 @@ Future<String?> _record(String device, String name) async {
   // Both recorders take a moment to begin.
   await Future<void>.delayed(const Duration(seconds: 2));
   return null;
+}
+
+/// Ends a recorder a run stopped part way left going on simulator [device]:
+/// the next one on the same screen would otherwise fail as it ends.
+Future<void> _endLeftoverRecorder(String device) async {
+  final pattern = 'simctl io $device recordVideo';
+  final found = await Process.run('pgrep', ['-f', pattern]);
+  if (found.exitCode != 0) return;
+  stderr.writeln('Ending a recorder an earlier run left going');
+  await Process.run('pkill', ['-INT', '-f', pattern]);
+  for (var i = 0; i < 20; i++) {
+    await Future<void>.delayed(const Duration(milliseconds: 500));
+    if ((await Process.run('pgrep', ['-f', pattern])).exitCode != 0) return;
+  }
+  await Process.run('pkill', ['-KILL', '-f', pattern]);
 }
 
 Future<String?> _stopRecording(String device) async {
@@ -634,6 +1142,8 @@ Future<String?> _readScreen(
 }) async {
   final file = File('build/screenshots/$name-device.png');
   await file.parent.create(recursive: true);
+  if (device == 'macos') return _readMacWindow(file);
+  if (device == 'windows') return _readWindowsWindow(file);
   if (_isSimulator(device)) {
     final simctl = ['simctl', 'io', device, 'screenshot', file.path];
     ProcessResult read;
@@ -662,4 +1172,87 @@ Future<String?> _readScreen(
   if (read.exitCode != 0) return '${read.stderr}'.trim();
   await file.writeAsBytes(read.stdout as List<int>);
   return null;
+}
+
+/// The app's own window on a Mac, as the screen shows it, title bar and
+/// all, without its shadow: what `screencapture -l` reads, given the window's
+/// number, which only CoreGraphics knows.
+Future<String?> _readMacWindow(File file) async {
+  final script = File('${Directory.systemTemp.path}/kapynotes_window.swift');
+  await script.writeAsString(r'''
+import CoreGraphics
+let windows = CGWindowListCopyWindowInfo(
+  [.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+for window in windows where (window[kCGWindowLayer as String] as? Int) == 0
+  && (window[kCGWindowOwnerName as String] as? String) == "Kapy Notes" {
+  print(window[kCGWindowNumber as String]!)
+  break
+}
+''');
+  final found = await Process.run('xcrun', ['swift', script.path]);
+  final number = '${found.stdout}'.trim();
+  if (found.exitCode != 0 || number.isEmpty) {
+    return 'no Kapy Notes window on screen: ${found.stderr}'.trim();
+  }
+  final read = await Process.run('screencapture', [
+    '-x',
+    '-o',
+    '-l$number',
+    file.path,
+  ]);
+  return read.exitCode == 0 ? null : '${read.stderr}'.trim();
+}
+
+/// The app's own window on Windows, as the screen shows it, title bar and
+/// all: the window's frame as Windows draws it (DWM's bounds, without the
+/// invisible resize border), copied off the screen at its own pixels.
+Future<String?> _readWindowsWindow(File file) async {
+  final script = File('${Directory.systemTemp.path}\\kapynotes_window.ps1');
+  await script.writeAsString(r'''
+param([string] $Out)
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.Drawing
+Add-Type @"
+using System;
+using System.Runtime.InteropServices;
+using System.Text;
+public static class KapyWindow {
+  [DllImport("user32.dll")] public static extern bool SetProcessDpiAwarenessContext(IntPtr value);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindow(string cls, string title);
+  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr window);
+  [DllImport("dwmapi.dll")] public static extern int DwmGetWindowAttribute(IntPtr window, int what, out Rect rect, int size);
+  [StructLayout(LayoutKind.Sequential)] public struct Rect { public int Left, Top, Right, Bottom; }
+}
+"@
+[KapyWindow]::SetProcessDpiAwarenessContext([IntPtr](-4)) | Out-Null
+$window = [KapyWindow]::FindWindow($null, 'Kapy Notes')
+if ($window -eq [IntPtr]::Zero) {
+  $app = Get-Process -Name kapy_notes -ErrorAction SilentlyContinue |
+    Where-Object { $_.MainWindowHandle -ne [IntPtr]::Zero } | Select-Object -First 1
+  if ($app) { $window = $app.MainWindowHandle }
+}
+if ($window -eq [IntPtr]::Zero) {
+  $names = Get-Process | Where-Object { $_.MainWindowTitle } | ForEach-Object { "$($_.ProcessName): $($_.MainWindowTitle)" }
+  throw "no Kapy Notes window among: $($names -join '; ')"
+}
+[KapyWindow]::SetForegroundWindow($window) | Out-Null
+Start-Sleep -Milliseconds 500
+$rect = New-Object KapyWindow+Rect
+if ([KapyWindow]::DwmGetWindowAttribute($window, 9, [ref] $rect, 16) -ne 0) { throw 'no frame bounds' }
+$width = $rect.Right - $rect.Left
+$height = $rect.Bottom - $rect.Top
+$image = New-Object System.Drawing.Bitmap $width, $height
+$graphics = [System.Drawing.Graphics]::FromImage($image)
+$graphics.CopyFromScreen($rect.Left, $rect.Top, 0, 0, $image.Size)
+$image.Save($Out, [System.Drawing.Imaging.ImageFormat]::Png)
+''');
+  final read = await Process.run('powershell', [
+    '-NoProfile',
+    '-ExecutionPolicy',
+    'Bypass',
+    '-File',
+    script.path,
+    file.absolute.path,
+  ]);
+  return read.exitCode == 0 ? null : '${read.stdout}${read.stderr}'.trim();
 }

@@ -9,6 +9,7 @@ import '../../data/folders.dart';
 import '../../export/importer.dart' as backup;
 import '../../import/import_model.dart';
 import '../../import/import_writer.dart';
+import '../../sync/device_name.dart' show thisDeviceWord, thisPhoneWord;
 import '../sharing_sheet.dart';
 import '../store_rating_scope.dart';
 
@@ -1093,7 +1094,7 @@ class ImportAppWords {
       short: 'Reminders',
       steps: [
         'Choose Read from Reminders.',
-        'The first time, your ${AppPlatform.isMacOS ? 'Mac' : 'iPhone'} asks '
+        'The first time, your $thisDeviceWord asks '
             'whether Kapy Notes may see your reminders. Allow it.',
       ],
       note:
@@ -1115,10 +1116,10 @@ class ImportAppWords {
         'Click Next step, then Create export. Google emails you when it’s ready.',
         'Download the file, then choose it here.',
       ],
-      phoneSteps: const [
+      phoneSteps: [
         'Open Google Takeout. Keep is already picked.',
         'Tap Next step, then Create export. Google emails you when it’s ready.',
-        'Save the file to your phone, then choose it here.',
+        'Save the file to your $thisPhoneWord, then choose it here.',
       ],
       note: 'Labels become tags. Everything goes in From Google Keep.',
       which:

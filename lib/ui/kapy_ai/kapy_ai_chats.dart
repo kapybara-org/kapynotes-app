@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../ai/kapy_ai.dart';
 import '../../core/platform.dart';
 import '../../core/theme.dart';
+import '../../sync/device_name.dart';
 import '../context_menu.dart';
 import '../editor/editor_context_menu.dart';
 import 'kapy_ai_parts.dart';
@@ -148,8 +149,8 @@ class _KapyAiChatsState extends State<KapyAiChats> {
             widget.kapyAi.chatsSync
                 ? 'Chats sync across your devices'
                 : widget.kapyAi.isPro
-                ? 'Kept on this $kapyDeviceWord. Sign in to sync them'
-                : 'Kept on this $kapyDeviceWord. Pro syncs them',
+                ? 'Kept on this $thisDeviceWord. Sign in to sync them'
+                : 'Kept on this $thisDeviceWord. Pro syncs them',
             textAlign: TextAlign.center,
             style: kapyText(11.5, 16, palette.textTertiary),
           ),

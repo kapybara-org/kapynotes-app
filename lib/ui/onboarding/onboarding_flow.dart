@@ -20,9 +20,11 @@ import '../../data/onboarding.dart';
 import '../../data/tags.dart';
 import '../../sync/account.dart' show Account, AccountState;
 import '../account/sync_pane.dart' show SignInPanel, SignInPanelState, SyncPane;
-import '../kapy_ai/kapy_ai_parts.dart' show kapyDeviceWord;
+import '../../sync/device_name.dart' show thisDeviceWord;
+import '../billing/trial_offer.dart';
 import '../safety_dialogs.dart' show unawaitedLaunch;
 import '../settings_rows.dart' show SettingsSwitch;
+import '../sidebar_timestamp.dart';
 import '../import/import_notes.dart' show showImportNotes;
 import '../theme_cards.dart';
 import '../link/link_join.dart';
@@ -735,6 +737,20 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
       _returning ? OnboardingArt.welcomeBack : OnboardingArt.done,
   };
 
+  /// When the account's Pro trial ends, while one runs.
+  DateTime? get _trialEndsAt {
+    final billing = _billing;
+    if (billing == null || !billing.trialRunning) return null;
+    return billing.entitlements?.trialEndsAt?.toLocal();
+  }
+
+  (String, String) _proIsOn(DateTime ends) => (
+    'Pro is on',
+    'Your account has Pro until ${ends.day} '
+        '${SidebarTimestamp.monthName(ends)}, with no card and nothing to '
+        'cancel. To keep it after that, get Pro Lifetime.',
+  );
+
   int get _freeNoteLimit =>
       _account?.planTerms?.freeNoteLimit ?? PlanTerms.defaultFreeNoteLimit;
 
@@ -759,6 +775,8 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
           'optional, and it reads hidden notes only while you have '
           'Hidden\u00A0Notes open.',
     ),
+    // Signed in along the way, a new account's trial is already running.
+    OnboardingStep.pro when _trialEndsAt != null => _proIsOn(_trialEndsAt!),
     OnboardingStep.pro => (
       'Write without limits',
       'Free has everything for writing and calculating, for up to '
@@ -772,16 +790,16 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
       (
         'Welcome back',
         'Nothing syncs until you choose what happens to the notes on this '
-            '$kapyDeviceWord, in Settings\u00A0›\u00A0Account.',
+            '$thisDeviceWord, in Settings\u00A0›\u00A0Account.',
       ),
     OnboardingStep.done when _returning && !_linked && _locked => (
       'Welcome back',
-      'Your notes stay locked on this $kapyDeviceWord until you enter your '
+      'Your notes stay locked on this $thisDeviceWord until you enter your '
           'passphrase in Settings\u00A0›\u00A0Account.',
     ),
     OnboardingStep.done when _returning => (
       'Welcome back',
-      'Your notes are on their way to this $kapyDeviceWord. They’ll appear '
+      'Your notes are on their way to this $thisDeviceWord. They’ll appear '
           'as they arrive.',
     ),
     OnboardingStep.done when widget.replay => (
@@ -1019,9 +1037,24 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
             textAlign: TextAlign.center,
             style: small,
           ),
+          if (billing.newAccountTrialDays case final days?) ...[
+            const SizedBox(height: 4),
+            Text(
+              newAccountTrialLine(days),
+              key: const ValueKey('onboarding-trial-offer'),
+              textAlign: TextAlign.center,
+              style: small,
+            ),
+          ],
           Wrap(
             alignment: WrapAlignment.center,
             children: [
+              if (billing.newAccountTrialDays != null && _account != null)
+                link(
+                  'Sign in',
+                  _signInFromPro,
+                  key: const ValueKey('onboarding-pro-sign-in'),
+                ),
               if (billing.canRestorePurchases)
                 link(
                   'Restore purchases',
@@ -1043,14 +1076,16 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
     );
   }
 
+  /// Sign in, and back to Pro after it: with a new account's trial running
+  /// by then, the step says so.
+  void _signInFromPro() => setState(() {
+    _proAfterSignIn = true;
+    _way = _Way.choice;
+  });
+
   Future<void> _buyPro() async {
     final billing = _billing!;
-    if (billing.usesWebCheckout && !billing.isSignedIn) {
-      return setState(() {
-        _proAfterSignIn = true;
-        _way = _Way.choice;
-      });
-    }
+    if (billing.usesWebCheckout && !billing.isSignedIn) return _signInFromPro();
     final outcome = await billing.buy(Sku.proLifetime);
     if (!mounted) return;
     switch (outcome) {

@@ -2,8 +2,10 @@ import 'package:flutter/foundation.dart';
 import 'package:kapy_notes/billing/billing.dart';
 import 'package:kapy_notes/billing/billing_api.dart';
 import 'package:kapy_notes/billing/entitlements.dart';
+import 'package:kapy_notes/billing/plan_terms.dart';
 import 'package:kapy_notes/billing/purchase_store.dart';
 import 'package:kapy_notes/data/attachment_limits.dart';
+import 'package:kapy_notes/data/local_store.dart';
 
 Entitlements entitlementsFor({
   bool pro = false,
@@ -40,6 +42,41 @@ Entitlements afterTrial({DateTime? endedAt}) => entitlementsFor(
   noteLimit: 5,
   trialEndsAt: endedAt ?? DateTime.now().subtract(const Duration(days: 1)),
 );
+
+class _TermsStore extends LocalStore {
+  _TermsStore() : super(fileName: 'plan-terms-fake.json');
+  @override
+  Future<void> load() async {}
+  @override
+  Future<void> flush() async {}
+  @override
+  void put(String key, Object? value) => data[key] = value;
+  @override
+  void putNow(String key, Object? value) => data[key] = value;
+}
+
+/// `GET /plans`, answering what it is told to.
+class FakePlanTermsApi implements PlanTermsApi {
+  FakePlanTermsApi({this.enforced = true, this.trialDays = 14});
+
+  bool enforced;
+  int trialDays;
+
+  @override
+  Future<PlanTermsAnswer> fetch() async => PlanTermsAnswer(
+    enforced: enforced,
+    trialDays: trialDays,
+    freeNoteLimit: 20,
+  );
+}
+
+/// This device's plan terms once it has heard [api]'s answer. Inside a
+/// widget test, call it within `tester.runAsync` or before pumping.
+Future<PlanTerms> termsHeard(FakePlanTermsApi api) async {
+  final terms = PlanTerms(store: _TermsStore(), api: api);
+  await terms.refreshIfStale();
+  return terms;
+}
 
 /// An account that is signed in when told to be.
 class FakeSession extends ChangeNotifier {

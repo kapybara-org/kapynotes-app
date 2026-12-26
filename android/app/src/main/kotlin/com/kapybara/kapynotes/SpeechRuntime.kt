@@ -32,6 +32,9 @@ import io.flutter.plugin.common.MethodChannel
  *     calls back on the same channel, and answer when the code is loadable.
  *   * `cancel`, `remove` — hand the same requests on to Play.
  *
+ * `install` and `remove` carry `device`, "phone" or "tablet", which the
+ * words of a failure use.
+ *
  * The libraries loaded here are loaded by name from Dart afterwards. Loading
  * them from Java first is what guarantees that works without a restart: a
  * library already in the process is found by its name from anywhere in it,
@@ -45,6 +48,9 @@ class SpeechRuntime private constructor(
     private val manager: SplitInstallManager = SplitInstallManagerFactory.create(context)
     private var sessionId = 0
     private var pending: MethodChannel.Result? = null
+
+    /** What the app calls this device, "phone" or "tablet", for the words below. */
+    private var device = "phone"
 
     private val listener = SplitInstallStateUpdatedListener { state ->
         if (state.sessionId() != sessionId) return@SplitInstallStateUpdatedListener
@@ -155,8 +161,8 @@ class SpeechRuntime private constructor(
 
     private fun describe(code: Int): String = when (code) {
         SplitInstallErrorCode.NETWORK_ERROR -> "Could not reach Google Play. Check your connection."
-        SplitInstallErrorCode.INSUFFICIENT_STORAGE -> "Not enough room on this phone for the on-device engine."
-        SplitInstallErrorCode.MODULE_UNAVAILABLE -> "Google Play does not offer the on-device engine for this phone."
+        SplitInstallErrorCode.INSUFFICIENT_STORAGE -> "Not enough room on this $device for the on-device engine."
+        SplitInstallErrorCode.MODULE_UNAVAILABLE -> "Google Play does not offer the on-device engine for this $device."
         SplitInstallErrorCode.API_NOT_AVAILABLE, SplitInstallErrorCode.PLAY_STORE_NOT_FOUND,
         SplitInstallErrorCode.APP_NOT_OWNED ->
             "The on-device engine comes from Google Play, and this copy of Kapy Notes was not installed from there."
@@ -178,6 +184,7 @@ class SpeechRuntime private constructor(
             val channel = MethodChannel(messenger, CHANNEL)
             val runtime = SpeechRuntime(context.applicationContext, activity, channel)
             channel.setMethodCallHandler { call, result ->
+                call.argument<String>("device")?.let { runtime.device = it }
                 when (call.method) {
                     "isInstalled" -> result.success(runtime.isInstalled())
                     "install" -> runtime.install(result)

@@ -242,6 +242,7 @@ Future<void> kapyUseQuickOption(
 /// picked in the picker, New note first, with Undo and Open. Nothing
 /// happens when the picker closes without a pick. [put] is what Add to a
 /// note does with the pick: into its note, or a new one when it names none.
+/// [onPicking] runs as the picker comes up.
 Future<void> kapyShareToNote(
   BuildContext context, {
   required KapyAi kapyAi,
@@ -253,6 +254,7 @@ Future<void> kapyShareToNote(
   })
   put,
   required ValueChanged<String> onOpen,
+  VoidCallback? onPicking,
 }) async {
   if (files.isEmpty) return;
   final batch = await kapyAi.attachFiles(files, room: files.length);
@@ -271,11 +273,9 @@ Future<void> kapyShareToNote(
     Toast.show(context, refused, icon: KapyIcons.attachFileRounded);
   }
   if (attached.isEmpty) return;
-  final pick = await showKapyNotePicker(
-    context,
-    source: source(),
-    offerNew: true,
-  );
+  final picking = showKapyNotePicker(context, source: source(), offerNew: true);
+  onPicking?.call();
+  final pick = await picking;
   final done = pick == null || !context.mounted
       ? null
       : await put(attached, into: pick.noteId);
@@ -320,10 +320,8 @@ class KapyQuickOptions extends StatelessWidget {
         explicitChildNodes: true,
         label: 'Quick options for what you attached',
         child: LayoutBuilder(
-          builder: (context, constraints) => Wrap(
-            spacing: 6,
-            runSpacing: 6,
-            children: [
+          builder: (context, constraints) {
+            final children = [
               for (final (i, option) in options.indexed)
                 _QuickOption(
                   key: ValueKey('kapy-ai-quick-$i'),
@@ -334,12 +332,30 @@ class KapyQuickOptions extends StatelessWidget {
                       ? null
                       : () => onPick(option),
                 ),
-            ],
-          ),
+            ];
+            if (!_short(context)) {
+              return Wrap(spacing: 6, runSpacing: 6, children: children);
+            }
+            return SingleChildScrollView(
+              key: const ValueKey('kapy-ai-quick-row'),
+              scrollDirection: Axis.horizontal,
+              child: Row(spacing: 6, children: children),
+            );
+          },
         ),
       ),
     );
   }
+}
+
+/// Whether the screen above the keyboard is too short for the options on
+/// rows of their own, as on a small phone or with large text: there they
+/// go on one row that scrolls sideways, leaving the question in view.
+bool _short(BuildContext context) {
+  final room =
+      MediaQuery.sizeOf(context).height -
+      MediaQuery.viewInsetsOf(context).bottom;
+  return room < MediaQuery.textScalerOf(context).scale(400);
 }
 
 class _QuickOption extends StatelessWidget {

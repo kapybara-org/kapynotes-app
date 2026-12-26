@@ -69,8 +69,7 @@
 # The sign-in and calendar client IDs come from the repository secrets
 # KAPYNOTES_GOOGLE_IOS_CLIENT_ID and KAPYNOTES_MICROSOFT_CLIENT_ID (iOS) and
 # KAPYNOTES_GOOGLE_WEB_CLIENT_ID and KAPYNOTES_MICROSOFT_CLIENT_ID (Android);
-# see calendar_defines in release.sh. Only a TestFlight-only build offers
-# Google Calendar until Google approves it (KAP-946).
+# see calendar_defines in release.sh.
 #
 # The notes files hold the text users see: What's New for the App Store (up to
 # 4000 characters) and the Play release notes (up to 500). Both are paths
@@ -365,7 +364,6 @@ jobs:
           XCODE_AUTH_ISSUER_ID: ${{ secrets.ASC_APPSTORE_ISSUER_ID }}
           KAPYNOTES_GOOGLE_IOS_CLIENT_ID: ${{ secrets.KAPYNOTES_GOOGLE_IOS_CLIENT_ID }}
           KAPYNOTES_MICROSOFT_CLIENT_ID: ${{ secrets.KAPYNOTES_MICROSOFT_CLIENT_ID }}
-          KAPYNOTES_GOOGLE_CALENDAR: ${{ inputs.ios_testflight_only && 'true' || '' }}
         run: |
           set -euo pipefail
           # Absolute, because the preflight checks it with -x.

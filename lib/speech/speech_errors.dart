@@ -1,5 +1,6 @@
 import '../core/platform.dart';
 import '../data/voice_prefs.dart';
+import '../sync/device_name.dart' show thisDeviceWord;
 import '../sync/sync_api.dart';
 import 'speech_api.dart';
 
@@ -54,7 +55,7 @@ String _languageSummaries(Map<String, Object?> body) {
   return name == null ? 'Summaries in this language' : '$name summaries';
 }
 
-String _device() => AppPlatform.isIOS ? 'iPhone' : 'this device';
+String _device() => AppPlatform.isIOS ? thisDeviceWord : 'this device';
 
 /// Says when the minutes come back, because "out of minutes" without a date
 /// reads as "broken" rather than "wait".

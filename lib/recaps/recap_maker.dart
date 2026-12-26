@@ -208,6 +208,7 @@ class RecapMaker extends ChangeNotifier {
 
   CloudUsage? get usage => _ai.cloudUsage;
   bool get onTrial => _ai.onTrial;
+  int? get newAccountTrialDays => _ai.newAccountTrialDays;
 
   /// Whether each Kapy AI answer, as in a chat about a period, uses a
   /// credit: it does on Kapy AI Cloud.

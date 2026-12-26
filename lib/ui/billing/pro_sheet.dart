@@ -11,6 +11,7 @@ import '../../core/toast.dart';
 import '../safety_dialogs.dart' show unawaitedLaunch;
 import '../store_rating_scope.dart';
 import '../touch_sheet.dart';
+import 'trial_offer.dart';
 
 /// Opens what Pro is and the way to buy it: a dialog on desktop, a sheet on a
 /// phone, a card on a wide touch screen, the same split every other panel in
@@ -291,7 +292,13 @@ class _ProSheetState extends State<ProSheet> {
                 const SizedBox(height: 28),
                 const _SectionLabel('Everything included'),
                 const SizedBox(height: 10),
-                _Benefits(detail: _syncDetail(now), focus: widget.focus),
+                _Benefits(
+                  detail: _syncDetail(now),
+                  focus: widget.focus,
+                  trial:
+                      billing.trialRunning ||
+                      billing.newAccountTrialDays != null,
+                ),
                 const SizedBox(height: 12),
                 const _GrowthNote(),
                 if (isPro && billing.canBuyPacks) ...[
@@ -331,6 +338,12 @@ class _ProSheetState extends State<ProSheet> {
     final palette = context.palette;
     final owned = _billing.proOnThisDevice;
     final web = _billing.usesWebCheckout;
+    final trialDays = _billing.newAccountTrialDays;
+    final caption = TextStyle(
+      fontSize: AppTypeScale.caption,
+      height: 1.45,
+      color: palette.textSecondary,
+    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -345,12 +358,17 @@ class _ProSheetState extends State<ProSheet> {
               : 'Unlimited notes unlock on this device immediately. Sign in '
                     'to use Pro and cloud features everywhere.',
           textAlign: TextAlign.center,
-          style: TextStyle(
-            fontSize: AppTypeScale.caption,
-            height: 1.45,
-            color: palette.textSecondary,
-          ),
+          style: caption,
         ),
+        if (trialDays != null) ...[
+          const SizedBox(height: 6),
+          Text(
+            newAccountTrialLine(trialDays),
+            key: const ValueKey('pro-trial-offer'),
+            textAlign: TextAlign.center,
+            style: caption,
+          ),
+        ],
         // On a computer the offer's own button already signs in.
         if (!web) ...[
           const SizedBox(height: 2),
@@ -1052,10 +1070,18 @@ class _SectionLabel extends StatelessWidget {
 }
 
 class _Benefits extends StatelessWidget {
-  const _Benefits({required this.detail, required this.focus});
+  const _Benefits({
+    required this.detail,
+    required this.focus,
+    required this.trial,
+  });
 
   final String detail;
   final ProFocus focus;
+
+  /// Whether a trial is running or on offer, which has fewer credits than
+  /// Pro: said beside Pro's number, so the trial is never read as having it.
+  final bool trial;
 
   @override
   Widget build(BuildContext context) {
@@ -1080,14 +1106,15 @@ class _Benefits extends StatelessWidget {
                       title: 'Unlimited notes, sync and sharing',
                       detail: detail,
                     ),
-                    ProFocus.kapyAi => const _BenefitRow(
-                      key: ValueKey('pro-benefit-kapy-ai'),
+                    ProFocus.kapyAi => _BenefitRow(
+                      key: const ValueKey('pro-benefit-kapy-ai'),
                       icon: KapyIcons.sparklesOutlined,
                       title:
                           'Kapy AI Cloud, $proAiCreditsPerMonth credits a month',
                       detail:
                           'Ask about your notes on your phone, tablet or '
-                          'computer. Most questions take one credit.',
+                          'computer. Most questions take one credit.'
+                          '${trial ? ' The trial has $trialAiCreditsPerMonth a month.' : ''}',
                     ),
                     ProFocus.voice => const _BenefitRow(
                       key: ValueKey('pro-benefit-voice'),

@@ -79,13 +79,7 @@ Future<void> showWhen(
   }
 
   if (phone) {
-    return showTouchSheet<void>(
-      context,
-      builder: (route) => Padding(
-        padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(route).bottom),
-        child: picker(route),
-      ),
-    );
+    return showTouchSheet<void>(context, builder: picker);
   }
   final at = anchor ?? globalRectOf(context);
   return showKapyPopover<void>(

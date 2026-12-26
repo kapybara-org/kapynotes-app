@@ -1,10 +1,13 @@
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kapy_notes/calendar/calendar_model.dart';
+import 'package:kapy_notes/core/permissions.dart';
 import 'package:kapy_notes/data/note.dart';
 import 'package:kapy_notes/ui/calendar/calendar_memory.dart';
 import 'package:kapy_notes/ui/calendar/calendar_page.dart';
 import 'package:kapy_notes/ui/calendar/calendar_when.dart';
+import 'package:kapy_notes/ui/sidebar.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../calendar/agenda_fixtures.dart';
@@ -533,6 +536,63 @@ void main() {
       expect(find.text('Hiring panel'), findsNothing);
     }, variant: onMac);
 
+    for (final (platform, kind, words, screen) in [
+      (TargetPlatform.macOS, CalendarKind.apple, 'On this Mac', null),
+      (TargetPlatform.iOS, CalendarKind.apple, 'On this iPhone', null),
+      (
+        TargetPlatform.iOS,
+        CalendarKind.apple,
+        'On this iPad',
+        const Size(2048, 2732),
+      ),
+      (TargetPlatform.android, CalendarKind.android, 'On this phone', null),
+      (
+        TargetPlatform.android,
+        CalendarKind.android,
+        'On this tablet',
+        const Size(2560, 1600),
+      ),
+    ]) {
+      testWidgets('the device\'s own calendars are under "$words"', (
+        tester,
+      ) async {
+        if (screen != null) {
+          tester.view.display.size = screen;
+          tester.view.display.devicePixelRatio = 2;
+          addTearDown(tester.view.display.reset);
+        }
+        final home = CalendarInfo(
+          kind: kind,
+          accountId: deviceAccountId,
+          id: 'home',
+          name: 'Home',
+          color: const Color(0xFF5FA071),
+        );
+        final device = FakeDeviceCalendar(
+          kind: kind,
+          access: PermissionState.allowed,
+        )..list = [home];
+        final source = fakeSource(
+          keychain: MemorySecureStore(),
+          device: device,
+          now: () => calendarNow,
+        )..prefs.deviceCalendarsOn = true;
+        addTearDown(source.dispose);
+        await pumpCalendarPage(tester, source: source);
+        expect(find.text(words), findsOneWidget);
+        expect(key('calendar-show-home'), findsOneWidget);
+        for (final other in {
+          'On this Mac',
+          'On this iPhone',
+          'On this iPad',
+          'On this phone',
+          'On this tablet',
+        }.difference({words})) {
+          expect(find.text(other), findsNothing);
+        }
+      }, variant: TargetPlatformVariant.only(platform));
+    }
+
     testWidgets('the small month moves the page to the day picked', (
       tester,
     ) async {
@@ -566,4 +626,16 @@ void main() {
     await tester.pumpAndSettle();
     expect(memory.divider, greaterThan(0.3));
   }, variant: onMac);
+
+  testWidgets('the sidebar starts under a tablet\'s status bar, as the notes '
+      'list does, and at the top where there is none', (tester) async {
+    tester.view.padding = const FakeViewPadding(top: 24);
+    addTearDown(tester.view.resetPadding);
+    await pumpCalendarPage(tester);
+    expect(tester.getTopLeft(find.byType(SidebarWindowBar)).dy, 24);
+
+    tester.view.padding = FakeViewPadding.zero;
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(find.byType(SidebarWindowBar)).dy, 0);
+  });
 }

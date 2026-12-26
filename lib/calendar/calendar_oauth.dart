@@ -162,23 +162,6 @@ class CalendarProvider {
   }
 
   static bool _saidMissing = false;
-
-  /// Whether this build offers a new account of [kind]. Google is still
-  /// reviewing the app's calendar access (KAP-946), so only test builds,
-  /// made with KAPYNOTES_GOOGLE_CALENDAR=true (packaging/release.sh), offer
-  /// Google. A Google account already connected keeps reading and can sign
-  /// in again in every build. Once Google approves, this goes, with the
-  /// define.
-  static bool offersNew(CalendarKind kind) =>
-      kind != CalendarKind.google || (debugOffersGoogle ?? _offersGoogle);
-
-  static const bool _offersGoogle = bool.fromEnvironment(
-    'KAPYNOTES_GOOGLE_CALENDAR',
-  );
-
-  /// Stands in for KAPYNOTES_GOOGLE_CALENDAR in a test.
-  @visibleForTesting
-  static bool? debugOffersGoogle;
 }
 
 /// What came back to the redirect: the loopback address on a computer, or

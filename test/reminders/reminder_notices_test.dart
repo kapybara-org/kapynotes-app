@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/ui/reminders/reminder_notices.dart';
 import 'package:material_ui/material_ui.dart';
@@ -191,6 +192,45 @@ void main() {
     await tester.tap(find.text('Allow on-time reminders'));
     expect(allowed, 1);
   });
+
+  for (final (platform, screen, words) in [
+    (TargetPlatform.iOS, const Size(1179, 2556), 'this phone'),
+    (TargetPlatform.iOS, const Size(2048, 2732), 'this iPad'),
+    (TargetPlatform.android, const Size(1080, 2400), 'this phone'),
+    (TargetPlatform.android, const Size(2560, 1600), 'this tablet'),
+  ]) {
+    testWidgets('on ${platform.name} with a ${screen.shortestSide ~/ 2} pt '
+        'screen, the lines say "$words" (KAP-981)', (tester) async {
+      AppPlatform.debugTargetPlatformOverride = platform;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      tester.view.display.size = screen;
+      tester.view.display.devicePixelRatio = 2;
+      addTearDown(tester.view.display.reset);
+      await pumpIn(
+        tester,
+        Column(
+          children: [
+            MayComeLateLine(onAllow: () {}),
+            CantRemindLine(
+              device: ReminderDevice.phone,
+              hasAsked: true,
+              syncOn: false,
+              onAskPermission: () {},
+              onOpenSettings: () {},
+            ),
+          ],
+        ),
+      );
+      expect(find.text('Reminders may come late on $words.'), findsOneWidget);
+      expect(
+        find.text(
+          'Notifications are off for Kapy Notes, so $words won’t show the '
+          'reminder.',
+        ),
+        findsOneWidget,
+      );
+    });
+  }
 
   group('the bell in the info line', () {
     for (final dark in [true, false]) {
