@@ -1336,6 +1336,7 @@ class KapyAiController extends KapyAi {
         fromNotes: ask.fromNotes,
         agreed: ask.agreed,
         change: ask.change,
+        first: !_store.webSearchAgreed,
       );
     } on AnswerFailed catch (failure) {
       failed = KapyFailed(
