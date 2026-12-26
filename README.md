@@ -2,7 +2,7 @@
 
 **Notes, to-dos and your calendar in one app for Mac, Windows, Linux, iPhone and Android. Works offline, with end-to-end encrypted sync.**
 
-A page for every day, with the day's events beside its notes, to-dos and voice notes.
+See the day's events next to your notes and to-dos, on Mac, Windows, Linux, iPhone, iPad and Android.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/kapybara-org/kapynotes-app/main/.github/readme/mac-dark.png">
@@ -21,16 +21,14 @@ A page for every day, with the day's events beside its notes, to-dos and voice n
 
 ## What it does
 
-- A page for every day, with that day's notes side by side
-- The day's events beside your notes and to-dos, and a meeting note from any event, with its time and people already in it
-- Connect Google Calendar or Outlook on Mac, Windows, Linux, iPhone and iPad. On Mac, iPhone and iPad, Apple Calendar shows too, with the accounts you've added to it. On Android, Kapy Notes shows the phone's own calendars, your Google account's included, and connects Outlook. Kapy Notes only reads your events and never changes them
+- The day's events beside your notes and to-dos: Google Calendar and Outlook on Mac, Windows, Linux, iPhone and iPad, Apple Calendar on Mac, iPhone and iPad too, and the phone's own calendars and Outlook on Android
 - To-dos from every note gather in one Tasks list
 - Lines with numbers add up as you type: budgets, splits, currencies and units
 - Voice notes written down for you, with a summary
 - Ask Kapy AI about anything you wrote
 - Drawings, photos and files in any note, and notes you can hide behind a PIN
 
-**Privacy:** it works offline with no account, sync is end-to-end encrypted, and your notes leave your device only for what you turn on or ask for. Each device connects its own calendars, and Kapy Notes doesn't sync your events between devices.
+**Privacy:** it works offline with no account, sync is end-to-end encrypted, and your notes leave your device only for what you turn on or ask for.
 
 **Price:** free for up to 20 notes; Pro is one purchase with no subscription, and new accounts get 14 days of Pro free.
 
