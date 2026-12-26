@@ -880,6 +880,11 @@ Future<String?> _sendFromPhotos(
                     if (at == null) return 'no key for "$key"';
                     final error = await touch(at.x, at.y);
                     if (error != null) return error;
+                    // A key pressed while the last one is still going up
+                    // can be lost.
+                    await Future<void>.delayed(
+                      const Duration(milliseconds: 400),
+                    );
                   }
                   return null;
                 }) ??

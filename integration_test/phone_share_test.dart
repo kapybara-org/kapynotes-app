@@ -245,25 +245,31 @@ void main() {
       // ignore: avoid_print
       print('phone_share: Photos, Share, Kapy Notes, words, Save');
       expect(await deviceAction('record:share-photo-iphone'), isNull);
-      expect(
-        await deviceAction(
-          'share-sheet:beach.jpg|Where was this taken',
-          timeout: const Duration(minutes: 4),
-        ),
-        isNull,
-      );
-      final got = await handed(['a photo from Photos'], 5);
+      // The film is kept whatever the checks find.
+      late final List<_Handed> got;
+      String? stopped;
+      try {
+        expect(
+          await deviceAction(
+            'share-sheet:beach.jpg|Where was this taken',
+            timeout: const Duration(minutes: 4),
+          ),
+          isNull,
+        );
+        got = await handed(['a photo from Photos'], 5);
+        for (var i = 0; i < 50 && tester.view.viewInsets.bottom == 0; i++) {
+          await tester.pump(const Duration(milliseconds: 100));
+        }
+        await tester.pump(const Duration(seconds: 1));
+        await screenshot('share-sheet-question-iphone', device: true);
+      } finally {
+        stopped = await deviceAction('record-stop');
+      }
+      expect(stopped, isNull);
       expect(got, hasLength(1));
       expect(got.single.mime, startsWith('image/'));
       expect(got.single.bytes, greaterThan(1000));
       expect(find.text('Where was this taken'), findsOneWidget);
-      for (var i = 0; i < 50 && tester.view.viewInsets.bottom == 0; i++) {
-        await tester.pump(const Duration(milliseconds: 100));
-      }
-      await tester.pump(const Duration(seconds: 1));
-      // The film is kept whatever the check finds.
-      await screenshot('share-sheet-question-iphone', device: true);
-      expect(await deviceAction('record-stop'), isNull);
       expect(tester.view.viewInsets.bottom, greaterThan(0));
 
       final close = find.byTooltip('Close');
