@@ -17,79 +17,70 @@ void main() {
   Map<String, ({WireTaskRecord record, int seq})> stored(Device d) =>
       server.tasks[d.api.userId] ?? {};
 
-  test(
-    'a task written on one device reaches another with the same id, sealed',
-    () async {
-      final laptop = Device(server, name: 'laptop');
-      final phone = Device(server, name: 'phone');
-      await laptop.boot();
-      await phone.boot();
+  test('a task written on one device reaches another with the same id, sealed', () async {
+    final laptop = Device(server, name: 'laptop');
+    final phone = Device(server, name: 'phone');
+    await laptop.boot();
+    await phone.boot();
 
-      laptop.notes.create(body: 'Errands\n☐ Buy milk\n- [ ] Call mum');
-      await laptop.pass();
+    laptop.notes.create(body: 'Errands\n☐ Buy milk\n- [ ] Call mum');
+    await laptop.pass();
 
-      expect(stored(laptop), hasLength(2));
-      for (final row in stored(laptop).values) {
-        final bytes = utf8.decode(
-          row.record.payload!.cipherText,
-          allowMalformed: true,
-        );
-        expect(bytes, isNot(contains('milk')));
-        expect(bytes, isNot(contains('anchor')));
-      }
-      expect(laptop.tasks.owed, isEmpty);
+    expect(stored(laptop), hasLength(2));
+    for (final row in stored(laptop).values) {
+      final bytes = utf8.decode(row.record.payload!.cipherText, allowMalformed: true);
+      expect(bytes, isNot(contains('milk')));
+      expect(bytes, isNot(contains('anchor')));
+    }
+    expect(laptop.tasks.owed, isEmpty);
 
-      await phone.pass();
-      expect(phone.tasks.entries.toSet(), laptop.tasks.entries.toSet());
-      expect(phone.tasks.entries, hasLength(2));
-      expect(phone.tasks.owed, isEmpty);
-      laptop.dispose();
-      phone.dispose();
-    },
-  );
+    await phone.pass();
+    expect(phone.tasks.entries.toSet(), laptop.tasks.entries.toSet());
+    expect(phone.tasks.entries, hasLength(2));
+    expect(phone.tasks.owed, isEmpty);
+    laptop.dispose();
+    phone.dispose();
+  });
 
-  test(
-    "a task's time reaches the other device, and a tick there keeps it",
-    () async {
-      final laptop = Device(server, name: 'laptop');
-      final phone = Device(server, name: 'phone');
-      await laptop.boot();
-      await phone.boot();
-      final note = laptop.notes.create(body: '☐ Call the bank');
-      await laptop.pass();
-      await phone.pass();
+  test("a task's time reaches the other device, and a tick there keeps it", () async {
+    final laptop = Device(server, name: 'laptop');
+    final phone = Device(server, name: 'phone');
+    await laptop.boot();
+    await phone.boot();
+    final note = laptop.notes.create(body: '☐ Call the bank');
+    await laptop.pass();
+    await phone.pass();
 
-      final at = TaskTime(DateTime(2026, 12, 1), 15 * 60, alert: false);
-      final mine = laptop.tasks.entries.single;
-      laptop.tasks.update(
-        mine.copyWith(time: Stamped(at, laptop.tick().millisecondsSinceEpoch)),
-      );
-      await laptop.pass();
-      await phone.pass();
-      expect(phone.tasks.entries.single.time.v, at);
+    final at = TaskTime(DateTime(2026, 12, 1), 15 * 60, alert: false);
+    final mine = laptop.tasks.entries.single;
+    laptop.tasks.update(
+      mine.copyWith(time: Stamped(at, laptop.tick().millisecondsSinceEpoch)),
+    );
+    await laptop.pass();
+    await phone.pass();
+    expect(phone.tasks.entries.single.time.v, at);
 
-      phone.notes.updateBody(note.id, '☑ Call the bank');
-      await phone.pass();
-      await laptop.pass();
-      for (final device in [laptop, phone]) {
-        final task = device.tasks.entries.single;
-        expect(task.time.v, at, reason: device.name);
-        expect(task.doneAt.v, isNotNull, reason: device.name);
-      }
+    phone.notes.updateBody(note.id, '☑ Call the bank');
+    await phone.pass();
+    await laptop.pass();
+    for (final device in [laptop, phone]) {
+      final task = device.tasks.entries.single;
+      expect(task.time.v, at, reason: device.name);
+      expect(task.doneAt.v, isNotNull, reason: device.name);
+    }
 
-      final cleared = laptop.tasks.entries.single;
-      laptop.tasks.update(
-        cleared.copyWith(
-          time: Stamped<TaskTime?>(null, laptop.tick().millisecondsSinceEpoch),
-        ),
-      );
-      await laptop.pass();
-      await phone.pass();
-      expect(phone.tasks.entries.single.time.v, isNull);
-      laptop.dispose();
-      phone.dispose();
-    },
-  );
+    final cleared = laptop.tasks.entries.single;
+    laptop.tasks.update(
+      cleared.copyWith(
+        time: Stamped<TaskTime?>(null, laptop.tick().millisecondsSinceEpoch),
+      ),
+    );
+    await laptop.pass();
+    await phone.pass();
+    expect(phone.tasks.entries.single.time.v, isNull);
+    laptop.dispose();
+    phone.dispose();
+  });
 
   test('a refused task push shows as failed until one goes through', () async {
     final laptop = Device(server, name: 'laptop');
@@ -142,61 +133,55 @@ void main() {
     phone.dispose();
   });
 
-  test(
-    'the socket tells the other protocol-6 device to pull, and not an older build',
-    () async {
-      final laptop = Device(server, name: 'laptop');
-      final phone = Device(server, name: 'phone');
-      final old = Device(server, name: 'old', protocol: 5);
-      for (final d in [laptop, phone, old]) {
-        await d.boot();
-        d.sync.resume();
-      }
-      await settle(server);
-      server.log.clear();
+  test('the socket tells the other protocol-6 device to pull, and not an older build', () async {
+    final laptop = Device(server, name: 'laptop');
+    final phone = Device(server, name: 'phone');
+    final old = Device(server, name: 'old', protocol: 5);
+    for (final d in [laptop, phone, old]) {
+      await d.boot();
+      d.sync.resume();
+    }
+    await settle(server);
+    server.log.clear();
 
-      laptop.notes.create(body: '☐ Book flights');
-      await laptop.pass();
-      await settle(server);
+    laptop.notes.create(body: '☐ Book flights');
+    await laptop.pass();
+    await settle(server);
 
-      expect(phone.tasks.entries, hasLength(1));
-      final heard = [
-        for (final e in server.log)
-          if (e.device == phone.api.device) e.call,
-      ];
-      expect(heard, contains(startsWith('pullTasks')));
-      final oldHeard = [
-        for (final e in server.log)
-          if (e.device == old.api.device) e.call,
-      ];
-      // Nothing told it the records moved, so it never asked for them.
-      expect(oldHeard.where((c) => c.startsWith('pullTasks')), isEmpty);
-      for (final d in [laptop, phone, old]) {
-        d.dispose();
-      }
-    },
-  );
+    expect(phone.tasks.entries, hasLength(1));
+    final heard = [
+      for (final e in server.log)
+        if (e.device == phone.api.device) e.call,
+    ];
+    expect(heard, contains(startsWith('pullTasks')));
+    final oldHeard = [
+      for (final e in server.log)
+        if (e.device == old.api.device) e.call,
+    ];
+    // Nothing told it the records moved, so it never asked for them.
+    expect(oldHeard.where((c) => c.startsWith('pullTasks')), isEmpty);
+    for (final d in [laptop, phone, old]) {
+      d.dispose();
+    }
+  });
 
-  test(
-    'a server without the task index leaves note sync alone, and the records wait',
-    () async {
-      server.tasksServed = false;
-      final laptop = Device(server, name: 'laptop');
-      await laptop.boot();
-      laptop.notes.create(body: '☐ Renew passport');
-      await laptop.pass();
+  test('a server without the task index leaves note sync alone, and the records wait', () async {
+    server.tasksServed = false;
+    final laptop = Device(server, name: 'laptop');
+    await laptop.boot();
+    laptop.notes.create(body: '☐ Renew passport');
+    await laptop.pass();
 
-      expect(laptop.sync.status, SyncStatus.idle);
-      expect(server.rows, hasLength(1));
-      expect(laptop.tasks.owed, hasLength(1));
+    expect(laptop.sync.status, SyncStatus.idle);
+    expect(server.rows, hasLength(1));
+    expect(laptop.tasks.owed, hasLength(1));
 
-      server.tasksServed = true;
-      await laptop.pass();
-      expect(laptop.tasks.owed, isEmpty);
-      expect(stored(laptop), hasLength(1));
-      laptop.dispose();
-    },
-  );
+    server.tasksServed = true;
+    await laptop.pass();
+    expect(laptop.tasks.owed, isEmpty);
+    expect(stored(laptop), hasLength(1));
+    laptop.dispose();
+  });
 
   test('a deleted note takes its records off the server', () async {
     final laptop = Device(server, name: 'laptop');
@@ -208,10 +193,7 @@ void main() {
     await laptop.pass();
     expect(laptop.tasks.entries, isEmpty);
     expect(stored(laptop), hasLength(2));
-    expect(
-      stored(laptop).values.every((r) => r.record.deletedAt != null),
-      isTrue,
-    );
+    expect(stored(laptop).values.every((r) => r.record.deletedAt != null), isTrue);
     laptop.dispose();
   });
 
@@ -226,11 +208,7 @@ void main() {
     final real = stored(laptop).values.single.record;
     const forged = '00000000-0000-8000-8000-000000000000';
     server.pushTasks(laptop.api.userId, 'mallory', [
-      WireTaskRecord(
-        id: forged,
-        updatedAt: real.updatedAt,
-        payload: real.payload,
-      ),
+      WireTaskRecord(id: forged, updatedAt: real.updatedAt, payload: real.payload),
     ]);
     await phone.pass();
     expect(phone.tasks.byId(forged), isNull);

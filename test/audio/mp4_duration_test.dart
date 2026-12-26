@@ -59,12 +59,11 @@ void main() {
   });
 
   group('box walking', () {
-    Uint8List file(List<int> moovPayload, {List<int>? mdat}) =>
-        Uint8List.fromList([
-          ...box('ftyp', List.filled(20, 0)),
-          ...box('mdat', mdat ?? List.filled(64, 7)),
-          ...box('moov', moovPayload),
-        ]);
+    Uint8List file(List<int> moovPayload, {List<int>? mdat}) => Uint8List.fromList([
+      ...box('ftyp', List.filled(20, 0)),
+      ...box('mdat', mdat ?? List.filled(64, 7)),
+      ...box('moov', moovPayload),
+    ]);
 
     test('a 64-bit mvhd is read at its own offsets', () {
       final bytes = file(box('mvhd', mvhd1(48000, 96000)));
@@ -90,21 +89,13 @@ void main() {
       // returns null instead of walking off the end.
       final bytes = Uint8List.fromList([
         ...box('ftyp', List.filled(12, 0)),
-        0,
-        0,
-        0,
-        0,
-        ...'mdat'.codeUnits,
-        ...List.filled(64, 7),
+        0, 0, 0, 0, ...'mdat'.codeUnits, ...List.filled(64, 7),
       ]);
       expect(mp4DurationMs(bytes), isNull);
     });
 
     test('no moov at all is null, not a crash', () {
-      expect(
-        mp4DurationMs(Uint8List.fromList(box('ftyp', List.filled(12, 0)))),
-        isNull,
-      );
+      expect(mp4DurationMs(Uint8List.fromList(box('ftyp', List.filled(12, 0)))), isNull);
     });
 
     test('a truncated moov is null', () {
@@ -128,15 +119,7 @@ void main() {
 
     test('a box claiming a size past the end stops the walk', () {
       final bytes = Uint8List.fromList([
-        255,
-        255,
-        255,
-        255,
-        ...'mdat'.codeUnits,
-        1,
-        2,
-        3,
-        4,
+        255, 255, 255, 255, ...'mdat'.codeUnits, 1, 2, 3, 4,
       ]);
       expect(mp4DurationMs(bytes), isNull);
     });

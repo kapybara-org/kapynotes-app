@@ -129,19 +129,17 @@ void main() {
       );
       final line =
           (tester
-                          .widget<Container>(
-                            find
-                                .descendant(
-                                  of: find.byKey(
-                                    const ValueKey('task-time-row'),
-                                  ),
-                                  matching: find.byType(Container),
-                                )
-                                .first,
-                          )
-                          .decoration!
-                      as BoxDecoration)
-                  .border!
+                      .widget<Container>(
+                        find
+                            .descendant(
+                              of: find.byKey(const ValueKey('task-time-row')),
+                              matching: find.byType(Container),
+                            )
+                            .first,
+                      )
+                      .decoration!
+                  as BoxDecoration)
+              .border!
               as Border;
       expect(line.bottom.color, palette.pageBorder);
       expect(line.top, BorderSide.none);

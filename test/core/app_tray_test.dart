@@ -42,24 +42,21 @@ void main() {
   Object? frontArgOf(MethodCall call) =>
       (call.arguments as Map)['bringAppToFront'];
 
-  test(
-    'a right-click on Windows opens a menu that a click elsewhere closes',
-    () async {
-      AppPlatform.debugTargetPlatformOverride = TargetPlatform.windows;
+  test('a right-click on Windows opens a menu that a click elsewhere closes', () async {
+    AppPlatform.debugTargetPlatformOverride = TargetPlatform.windows;
 
-      tray().onTrayIconRightMouseDown();
-      await Future<void>.delayed(Duration.zero);
+    tray().onTrayIconRightMouseDown();
+    await Future<void>.delayed(Duration.zero);
 
-      expect(calls.single.method, 'popUpContextMenu');
-      // The whole fix. `TrackPopupMenu` ignores clicks outside itself unless the
-      // owning window is foreground, and this is what asks for that.
-      expect(
-        frontArgOf(calls.single),
-        isTrue,
-        reason: 'without this the Windows tray menu cannot be dismissed',
-      );
-    },
-  );
+    expect(calls.single.method, 'popUpContextMenu');
+    // The whole fix. `TrackPopupMenu` ignores clicks outside itself unless the
+    // owning window is foreground, and this is what asks for that.
+    expect(
+      frontArgOf(calls.single),
+      isTrue,
+      reason: 'without this the Windows tray menu cannot be dismissed',
+    );
+  });
 
   test('macOS is left alone, since the parameter is Windows-only', () async {
     AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
@@ -208,10 +205,7 @@ void main() {
 
       await press();
       expect(clicks, 1);
-      expect(
-        calls.map((call) => call.method),
-        isNot(contains('popUpContextMenu')),
-      );
+      expect(calls.map((call) => call.method), isNot(contains('popUpContextMenu')));
     });
 
     test('opens the menu where there is no panel', () async {

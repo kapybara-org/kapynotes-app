@@ -142,17 +142,18 @@ void main() {
 
     test('words typed inside a stretch the other side deleted survive', () {
       expect(
-        mergeTexts(
-          base: 'hello world',
-          local: 'hello big world',
-          remote: 'hd',
-        ).text,
+        mergeTexts(base: 'hello world', local: 'hello big world', remote: 'hd')
+            .text,
         'hbig d',
       );
     });
 
     test('remote offsets map into the merged text', () {
-      final merge = mergeTexts(base: 'abc', local: 'abc\n\n', remote: 'Xabc');
+      final merge = mergeTexts(
+        base: 'abc',
+        local: 'abc\n\n',
+        remote: 'Xabc',
+      );
       expect(merge.text, 'Xabc\n\n');
       // "abc" in the remote text, [1, 4), is still "abc" here.
       expect(
@@ -201,8 +202,7 @@ void main() {
 
         final here = NoteDoc(replica: 'here');
         type(here, base);
-        final there = NoteDoc(replica: 'there')
-          ..mergeSnapshot(here.toSnapshot());
+        final there = NoteDoc(replica: 'there')..mergeSnapshot(here.toSnapshot());
         final mine = type(here, _edited(base, [local]));
         final theirs = type(there, _edited(base, [remote]));
         here.apply(theirs);

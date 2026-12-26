@@ -41,8 +41,12 @@ void main() {
         iterations: 1,
         parallelism: 1,
         hashLength: 32,
-      ).deriveKey(secretKey: SecretKey(Uint8List(16)), nonce: Uint8List(16));
-      return (await derived.extract()).bytes
+      ).deriveKey(
+        secretKey: SecretKey(Uint8List(16)),
+        nonce: Uint8List(16),
+      );
+      return (await derived.extract())
+          .bytes
           .map((b) => b.toRadixString(16).padLeft(2, '0'))
           .join();
     }
