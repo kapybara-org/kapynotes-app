@@ -42,6 +42,7 @@ import '../speech/transcriber.dart';
 import '../speech/transcription_queue.dart';
 import '../core/app_zoom.dart';
 import '../core/desktop_integration.dart';
+import '../core/mobile_data.dart';
 import '../core/platform.dart';
 import '../core/quick_capture.dart';
 import '../core/share_inbox.dart';
@@ -9070,6 +9071,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         note: note == null ? null : (id: note.id, title: note.name),
         period: period,
         words: words,
+        isOffline: MobileData().offlineNow,
         onManageAccounts: ai == null ? null : () => _manageKapyAccounts(ai),
         onUpgrade: _kapyUpgrade,
         onFilesToNote: _kapyFilesToNote,

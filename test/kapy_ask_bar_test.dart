@@ -56,6 +56,7 @@ Future<Future<KapyAskOutcome?>> _open(
   KapyNamedNote? note,
   KapyAskPeriod? period,
   String words = '',
+  bool offline = false,
   _Matches? seen,
   Future<void> Function()? onUpgrade,
   bool still = false,
@@ -93,6 +94,7 @@ Future<Future<KapyAskOutcome?>> _open(
     note: note,
     period: period,
     words: words,
+    isOffline: () async => offline,
     onUpgrade: onUpgrade,
     matches: (context, field, matches, pick) {
       seen?.field = field;
@@ -504,6 +506,60 @@ void main() {
     await tester.testTextInput.receiveAction(TextInputAction.send);
     await tester.pumpAndSettle();
     expect((await outcome as KapyAskQuestion).text, 'sintra');
+  });
+
+  group('offline', () {
+    final offlineLine = find.byKey(const ValueKey('kapy-ask-offline'));
+
+    testWidgets('with Kapy AI Cloud, the box says so, offers this device, '
+        'and keeps its suggestions', (tester) async {
+      final ai = _ai();
+      await _open(tester, ai: ai, offline: true);
+      expect(offlineLine, findsOneWidget);
+      expect(
+        find.text('You’re offline. Kapy AI Cloud can answer when you’re back.'),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('kapy-ask-suggestions')),
+        findsOneWidget,
+      );
+      await tester.tap(find.byKey(const ValueKey('kapy-ask-offline-device')));
+      await tester.pump();
+      expect(ai.model.kind, KapyModelKind.device);
+      expect(offlineLine, findsNothing);
+    });
+
+    testWidgets('with nothing on this device, no device and no suggestions, '
+        'but finding still works', (tester) async {
+      final ai = FakeKapyAi(
+        pro: true,
+        deviceState: const DeviceModelState(
+          status: DeviceModelStatus.notDownloaded,
+        ),
+      )..set(model: KapyModel.cloud);
+      await _open(tester, ai: ai, offline: true);
+      expect(offlineLine, findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('kapy-ask-offline-device')),
+        findsNothing,
+      );
+      expect(find.byKey(const ValueKey('kapy-ask-suggestions')), findsNothing);
+      await tester.enterText(_field, 'sintra');
+      await tester.pump();
+      expect(find.text('Matches for sintra'), findsOneWidget);
+    });
+
+    testWidgets('online, or with this device answering, it says nothing', (
+      tester,
+    ) async {
+      await _open(tester, ai: _ai());
+      expect(offlineLine, findsNothing);
+      final device = FakeKapyAi(pro: true);
+      await _open(tester, ai: device, offline: true);
+      expect(device.model.kind, KapyModelKind.device);
+      expect(offlineLine, findsNothing);
+    });
   });
 
   group('the model and attaching', () {
