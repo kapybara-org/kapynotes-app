@@ -947,7 +947,12 @@ Future<String?> _sendFromPhotos(
       }) ??
       await _readScreen(device, shot) ??
       (press == null
-          ? null
+          // Only looked at: once more, later, for a sheet slow to draw.
+          ? await byPlace('looking again', () async {
+                  await Future<void>.delayed(const Duration(seconds: 8));
+                  return null;
+                }) ??
+                await _readScreen(device, '$shot-later')
           : await byPlace(press.what, () => touch(press.x, press.y)));
 }
 
