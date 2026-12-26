@@ -1005,9 +1005,13 @@ re-runnable: it signs in, creates or opens the key bundle, accepts the sharing
 terms, and leaves a shared space with a note in it, so sharing can be reviewed
 without the reviewer having to build one out of two accounts and four syncs.
 
-Credentials live in Infisical, `prod`, as `STORE_REVIEW_*`. Both accounts
-share one password and one passphrase deliberately: one thing to paste, one
-thing to get wrong.
+The password and the passphrase live only in Infisical (project KapyNotes,
+environment Production) as `STORE_REVIEW_PASSWORD` and
+`STORE_REVIEW_PASSPHRASE`, with the two addresses beside them as
+`STORE_REVIEW_EMAIL_A` and `STORE_REVIEW_EMAIL_B`. This repository is public,
+so neither value is ever written here, in a test or in a script: copy them from
+Infisical into each store's fields. Both accounts share one password and one
+passphrase deliberately: one thing to paste, one thing to get wrong.
 
 **Google Play → App content → App access → Add new instructions:**
 
@@ -1015,15 +1019,16 @@ thing to get wrong.
 | --- | --- |
 | Name | `Reviewer account (sharing demo)` |
 | Username | `review@kapynotes.com` |
-| Password | `KapyStoreReview!2026` |
+| Password | `STORE_REVIEW_PASSWORD` from Infisical |
 
 Other information required to access the app, 491 of the 500 characters
-allowed, and the same text belongs in Apple's App Review notes:
+allowed once the passphrase from Infisical replaces the bracket, and the same
+text belongs in Apple's App Review notes:
 
 > Sign in with the password: on the sign-in screen tap "Use a password" (a
 > code would have to be emailed to you). You will then be asked for an
-> encryption passphrase, because the notes are encrypted. Enter: kapy store
-> review demo 2026
+> encryption passphrase, because the notes are encrypted. Enter:
+> [STORE_REVIEW_PASSPHRASE]
 >
 > A shared space is already set up. Its other member is a second account with
 > the SAME password and passphrase: review-b@kapynotes.com
@@ -1070,8 +1075,8 @@ is indistinguishable from credentials that do not work.
 
 **Both addresses are on `kapynotes.com`**, so a reviewer reading them sees the
 product they are reviewing rather than a company they have never heard of. A
-reviewer never has to receive mail at either one: the password in the table is
-what they sign in with, and it does not expire.
+reviewer never has to receive mail at either one: the password from Infisical
+is what they sign in with, and it does not expire.
 
 Getting them there took two codes each, and the two addresses are not equal.
 `review@kapynotes.com` is redirected to a mailbox we read, so its codes arrive
