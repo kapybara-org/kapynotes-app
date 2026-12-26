@@ -45,7 +45,9 @@ import 'notes_grouping.dart';
 import 'reminders/reminder_notices.dart' show ReminderIcons;
 import 'reminders/reminder_time.dart' show atMinute, listWhen;
 import 'notes_list.dart';
-import 'notebooks_sidebar.dart' show SidebarMenuButton;
+import 'note_lift.dart';
+import 'notebook_actions.dart' show NotebookNameField, phonePinsShown;
+import 'notebooks_sidebar.dart' show NotebooksSidebar, SidebarMenuButton;
 import 'phone_home_header.dart' show PhoneTitleBar;
 import 'recaps/recap_rail.dart';
 import 'regular_width.dart';
@@ -243,6 +245,9 @@ class Sidebar extends StatelessWidget {
     this.searchField = true,
     this.pinnedOnly = false,
     this.onPinnedOnlyChanged,
+    this.pinnedNotebooks = const [],
+    this.notebookCards = const [],
+    this.liftsNotes = false,
     this.pinFilter = false,
     this.pinnedListed = false,
     this.grouping = NotesGrouping.byDate,
@@ -490,6 +495,17 @@ class Sidebar extends StatelessWidget {
   /// beside the filter, and from View all on a phone and in Drawings.
   final bool pinnedOnly;
   final ValueChanged<bool>? onPinnedOnlyChanged;
+
+  /// The pinned notebooks' cards, which lead a phone Home's Pinned.
+  final List<Widget> pinnedNotebooks;
+
+  /// The cards of the notebooks inside the one a phone has open, over its
+  /// notes.
+  final List<Widget> notebookCards;
+
+  /// Whether a hold that moves lifts a note row, to carry it to a notebook
+  /// (see [NoteLift]).
+  final bool liftsNotes;
 
   /// Whether a desktop list's pin beside the filter shows its pinned notes
   /// alone, which otherwise sit among the rest. A phone on its side, which
@@ -756,6 +772,14 @@ extension on Sidebar {
       folders != null &&
       !_specialMode &&
       !note.isDrawing &&
+      (sharing == null || sidebarTabOf(note, sharing!) == SidebarTab.mine);
+
+  /// Whether [note] may be carried to a notebook: one of the reader's own
+  /// notes, not a drawing, outside Archive, Trash and Hidden.
+  bool _carries(Note note) =>
+      !_specialMode &&
+      !note.isDrawing &&
+      !note.isTrashed &&
       (sharing == null || sidebarTabOf(note, sharing!) == SidebarTab.mine);
 
   Widget _buildEmpty(BuildContext context) {
@@ -1424,6 +1448,7 @@ extension on Sidebar {
     onTap: () => onSelect(note.id),
     onOpenToSide: onOpenToSide == null ? null : () => onOpenToSide!(note.id),
     drag: _dragOf(note),
+    lifts: liftsNotes && _carries(note),
     openElsewhere: openElsewhereIds.contains(note.id),
     changedElsewhere: changedElsewhere?.call(note.id) ?? false,
     revealed: reveals && note.id == revealId,
@@ -1505,7 +1530,7 @@ extension on Sidebar {
   List<Note> _shownPinned(SidebarNoteGroups groups) =>
       pinnedOnly || query.trim().isNotEmpty || onPinnedOnlyChanged == null
       ? groups.pinned
-      : groups.pinned.take(phone ? 5 : _pinnedFit).toList();
+      : groups.pinned.take(phone ? phonePinsShown : _pinnedFit).toList();
 
   /// The pin beside the filter, while the list holds a pinned note: lit
   /// while the list shows only those, and otherwise with how many of them
@@ -2302,7 +2327,23 @@ extension on Sidebar {
       // Home's Pinned, the one list with View all: up to five cards in a
       // sideways row. Elsewhere, Drawings, Shared or a folder, every pinned
       // note sits over the rest as the list draws it.
-      if (onOpenPinned case final onOpenPinned? when pinned.isNotEmpty) {
+      if (notebookCards.isNotEmpty) {
+        rows.add(
+          (_) => Padding(
+            padding: const EdgeInsets.only(top: 12, bottom: 6),
+            child: PhonePinnedCards(
+              key: const ValueKey('phone-notebook-cards'),
+              margin: margin,
+              children: notebookCards,
+            ),
+          ),
+        );
+      }
+      final notebooks = onOpenPinned == null
+          ? const <Widget>[]
+          : pinnedNotebooks.take(phonePinsShown).toList();
+      if (onOpenPinned case final onOpenPinned?
+          when pinned.isNotEmpty || notebooks.isNotEmpty) {
         rows.add(
           (_) => Padding(
             // 16 over it with the list's own 4 at the top.
@@ -2315,15 +2356,16 @@ extension on Sidebar {
                 ),
                 // Grows no further than the header's own controls, so the
                 // heading keeps its word at the largest text (KAP-485).
-                MediaQuery.withClampedTextScaling(
-                  maxScaleFactor: 1.3,
-                  child: ViewAllLink(
-                    key: const ValueKey('sidebar-view-all-pinned'),
-                    phone: true,
-                    count: groups.pinned.length,
-                    onPressed: onOpenPinned,
+                if (groups.pinned.isNotEmpty)
+                  MediaQuery.withClampedTextScaling(
+                    maxScaleFactor: 1.3,
+                    child: ViewAllLink(
+                      key: const ValueKey('sidebar-view-all-pinned'),
+                      phone: true,
+                      count: groups.pinned.length,
+                      onPressed: onOpenPinned,
+                    ),
                   ),
-                ),
               ],
             ),
           ),
@@ -2332,7 +2374,11 @@ extension on Sidebar {
           (_) => PhonePinnedCards(
             key: const ValueKey('phone-pinned-cards'),
             margin: margin,
-            children: [for (final note in pinned) pinnedCard(note)],
+            children: [
+              ...notebooks,
+              for (final note in pinned.take(phonePinsShown - notebooks.length))
+                pinnedCard(note),
+            ],
           ),
         );
       } else if (pinned.isNotEmpty) {
@@ -4216,6 +4262,7 @@ class NoteRow extends StatefulWidget {
     required this.onTap,
     this.onOpenToSide,
     this.drag,
+    this.lifts = false,
     this.openElsewhere = false,
     this.changedElsewhere = false,
     this.onPage = false,
@@ -4347,6 +4394,10 @@ class NoteRow extends StatefulWidget {
   final String deleteLabel;
   final VoidCallback? onTogglePin;
 
+  /// Whether a hold that then moves lifts the note to carry it, its menu
+  /// gone, towards ☰ and a notebook (see [NoteLift]).
+  final bool lifts;
+
   /// The chord that archives the open note, named in the menu beside the
   /// item that does the same thing. Null leaves the item unannotated.
   final ShortcutBinding? archiveShortcut;
@@ -4423,6 +4474,54 @@ class NoteRow extends StatefulWidget {
 
 class _NoteRowState extends State<NoteRow> {
   bool _hovering = false;
+  Offset? _heldAt;
+  bool _lifted = false;
+
+  @override
+  void dispose() {
+    if (_lifted) NoteLift.cancel();
+    super.dispose();
+  }
+
+  /// A hold opens the row's menu, or where the note can be carried, waits
+  /// to see whether the finger moves: let go in place, the menu opens, as
+  /// one opened under the finger would take it from the drag.
+  void _held(BuildContext context, LongPressStartDetails details) {
+    if (!widget.lifts) {
+      unawaited(_showContextMenu(context, details.globalPosition));
+      return;
+    }
+    _heldAt = details.globalPosition;
+  }
+
+  /// Past [NotebooksSidebar.liftAfter] the hold lifts the note, which
+  /// follows the finger.
+  void _heldMoved(BuildContext context, LongPressMoveUpdateDetails details) {
+    final at = details.globalPosition;
+    if (_lifted) return NoteLift.move(at);
+    final from = _heldAt;
+    if (from == null || (at - from).distance <= NotebooksSidebar.liftAfter) {
+      return;
+    }
+    _lifted = true;
+    NoteLift.start(
+      context,
+      noteId: widget.note.id,
+      title: widget.note.name,
+      at: at,
+    );
+  }
+
+  void _letGo(BuildContext context, LongPressEndDetails details) {
+    final held = _heldAt;
+    _heldAt = null;
+    if (!_lifted) {
+      if (held != null) unawaited(_showContextMenu(context, held));
+      return;
+    }
+    _lifted = false;
+    NoteLift.drop();
+  }
 
   @override
   void initState() {
@@ -4890,7 +4989,13 @@ class _NoteRowState extends State<NoteRow> {
               : (details) => _showContextMenu(context, details.globalPosition),
           onLongPressStart: !hasMenu
               ? null
-              : (details) => _showContextMenu(context, details.globalPosition),
+              : (details) => _held(context, details),
+          onLongPressMoveUpdate: !hasMenu || !widget.lifts
+              ? null
+              : (details) => _heldMoved(context, details),
+          onLongPressEnd: !hasMenu || !widget.lifts
+              ? null
+              : (details) => _letGo(context, details),
           behavior: HitTestBehavior.opaque,
           child: Listener(
             // A middle click opens the note in a tab behind, as a
@@ -5679,9 +5784,15 @@ class PhoneListTitle extends StatelessWidget {
     this.handwritten = false,
     this.onMenu,
     this.menuDot = false,
+    this.onMore,
+    this.onRenamed,
   });
 
   final String title;
+
+  /// While set, the title is a field renaming the page's notebook, which
+  /// gets what it says once Return or a tap elsewhere ends it.
+  final ValueChanged<String>? onRenamed;
 
   /// ☰ before the title, which opens the notebooks sidebar, with Shared's
   /// dot on it; null for none.
@@ -5702,10 +5813,27 @@ class PhoneListTitle extends StatelessWidget {
   /// At the row's end, such as the S that opens Settings.
   final Widget? trailing;
 
+  /// ··· before [trailing], with where it sits, for the page's own menu,
+  /// such as a notebook's actions.
+  final ValueChanged<Rect>? onMore;
+
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
-    final onBack = this.onBack;
+    final style = handwritten
+        ? handTitle(size: 30, line: 36, color: palette.textHeading)
+        : uiStyle(
+            AppTypeScale.spaceTitle,
+            32,
+            FontWeight.w600,
+            palette.textHeading,
+          );
+    if (onRenamed case final onRenamed?) {
+      return _bar(
+        palette,
+        NotebookNameField(initial: title, style: style, onDone: onRenamed),
+      );
+    }
     final heading = Semantics(
       header: true,
       label: count == null ? title : '$title, $count',
@@ -5718,16 +5846,9 @@ class PhoneListTitle extends StatelessWidget {
             child: Text(
               title,
               key: const ValueKey('phone-list-title'),
-              maxLines: 1,
+              maxLines: 2,
               overflow: TextOverflow.ellipsis,
-              style: handwritten
-                  ? handTitle(size: 30, line: 36, color: palette.textHeading)
-                  : uiStyle(
-                      AppTypeScale.spaceTitle,
-                      32,
-                      FontWeight.w600,
-                      palette.textHeading,
-                    ),
+              style: style,
             ),
           ),
           if (count != null) ...[
@@ -5746,6 +5867,11 @@ class PhoneListTitle extends StatelessWidget {
         ],
       ),
     );
+    return _bar(palette, heading);
+  }
+
+  Widget _bar(CalcPalette palette, Widget heading) {
+    final onBack = this.onBack;
     final onMenu = this.onMenu;
     final back = onBack == null
         ? null
@@ -5776,7 +5902,24 @@ class PhoneListTitle extends StatelessWidget {
           child: heading,
         ),
       ),
-      trailing: [?trailing],
+      trailing: [
+        if (onMore case final onMore?)
+          Builder(
+            builder: (button) => IconButton(
+              key: const ValueKey('page-list-more'),
+              tooltip: 'More',
+              onPressed: () {
+                final box = button.findRenderObject()! as RenderBox;
+                onMore(box.localToGlobal(Offset.zero) & box.size);
+              },
+              constraints: const BoxConstraints.tightFor(width: 44, height: 44),
+              padding: EdgeInsets.zero,
+              color: palette.textPrimary,
+              icon: KapyIcon(KapyIcons.moreHorizontalRounded, size: 22),
+            ),
+          ),
+        ?trailing,
+      ],
     );
   }
 }

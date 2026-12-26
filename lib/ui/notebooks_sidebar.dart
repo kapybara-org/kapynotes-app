@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
@@ -10,6 +11,8 @@ import 'app_logo.dart';
 import 'back_entry.dart';
 import 'editor/editor_context_menu.dart' show kapyTextFieldMenu;
 import 'folders_ui.dart' show folderRefusalText;
+import 'note_lift.dart';
+import 'notebook_actions.dart' show saveNotebookName;
 import 'notebook_cover.dart';
 import 'page_turn.dart' show EdgePull, SidePull;
 import 'tag_ui.dart' show notesCount;
@@ -482,39 +485,81 @@ class SpiralPainter extends CustomPainter {
 }
 
 /// ☰, left of a phone page's title: opens the sidebar. It carries the dot
-/// for something waiting in Shared.
-class SidebarMenuButton extends StatelessWidget {
+/// for something waiting in Shared. A note carried over it springs the
+/// sidebar open after [spring].
+class SidebarMenuButton extends StatefulWidget {
   const SidebarMenuButton({
     super.key,
     required this.onPressed,
     this.dot = false,
-    this.springing = false,
   });
 
   final VoidCallback onPressed;
   final bool dot;
 
-  /// While a note dragged over it is about to spring the sidebar open.
-  final bool springing;
+  static const spring = Duration(milliseconds: 550);
+
+  @override
+  State<SidebarMenuButton> createState() => _SidebarMenuButtonState();
+}
+
+class _SidebarMenuButtonState extends State<SidebarMenuButton> {
+  Timer? _spring;
+
+  @override
+  void initState() {
+    super.initState();
+    NoteLift.carrying.addListener(_carried);
+  }
+
+  @override
+  void dispose() {
+    NoteLift.carrying.removeListener(_carried);
+    _spring?.cancel();
+    super.dispose();
+  }
+
+  void _carried() {
+    final at = NoteLift.carrying.value?.at;
+    final box = context.findRenderObject();
+    final over =
+        at != null &&
+        box is RenderBox &&
+        box.hasSize &&
+        (box.localToGlobal(Offset.zero) & box.size).contains(at);
+    if (over == (_spring != null)) return;
+    setState(() {
+      _spring?.cancel();
+      _spring = over
+          ? Timer(SidebarMenuButton.spring, () {
+              if (!mounted) return;
+              setState(() => _spring = null);
+              widget.onPressed();
+            })
+          : null;
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
+    final springing = _spring != null;
     return Semantics(
       container: true,
       button: true,
-      label: dot ? 'Notebooks, new in Shared' : 'Notebooks',
+      label: widget.dot ? 'Notebooks, new in Shared' : 'Notebooks',
       excludeSemantics: true,
-      onTap: onPressed,
+      onTap: widget.onPressed,
       child: GestureDetector(
         key: const ValueKey('sidebar-menu'),
         behavior: HitTestBehavior.opaque,
-        onTap: onPressed,
+        onTap: widget.onPressed,
         child: SizedBox(
           width: 44,
           height: 44,
           child: Center(
             child: Container(
+              key: springing ? const ValueKey('sidebar-menu-springing') : null,
               width: 34,
               height: 34,
               decoration: springing
@@ -536,7 +581,7 @@ class SidebarMenuButton extends StatelessWidget {
                     size: 24,
                     color: palette.textHeading,
                   ),
-                  if (dot)
+                  if (widget.dot)
                     Positioned(
                       top: 4,
                       right: 2,
@@ -594,7 +639,7 @@ class NotebooksSidebar extends StatefulWidget {
     this.onHold,
     this.naming,
     this.onNamed,
-    this.rowBuilder,
+    this.onFileNote,
   });
 
   /// The notebooks, or null for a build without them.
@@ -630,8 +675,9 @@ class NotebooksSidebar extends StatefulWidget {
   /// The naming is done, saved or not.
   final VoidCallback? onNamed;
 
-  /// Wraps each notebook's row or cover, as dragging does.
-  final Widget Function(Folder folder, Widget row)? rowBuilder;
+  /// A note carried here let go over a notebook, to go in it; null when the
+  /// sidebar takes no notes.
+  final void Function(String noteId, String folderId)? onFileNote;
 
   static const double placeRow = 44;
   static const double notebookRow = 52;
@@ -640,12 +686,22 @@ class NotebooksSidebar extends StatefulWidget {
   static const double footRow = 56;
   static const double findPast = 10;
 
+  /// How far a held notebook moves before it leaves its menu and follows
+  /// the finger.
+  static const double liftAfter = 10;
+
   /// Free room above the foot that sleeping Kapy needs.
   static const double kapyRoom = 110;
 
   @override
   State<NotebooksSidebar> createState() => NotebooksSidebarState();
 }
+
+/// Where a carried notebook goes on the one under the finger.
+enum DropBand { before, inside, after }
+
+/// The notebook a carried one would go to, and how.
+typedef NotebookDrop = ({String id, DropBand band});
 
 /// A notebook named where it sits.
 @immutable
@@ -665,6 +721,15 @@ class NotebooksSidebarState extends State<NotebooksSidebar> {
   final _nameFocus = FocusNode();
   SidebarNaming? _localNaming;
   NotebookLook? _newLook;
+  final _stackKey = GlobalKey();
+  final _scrollKey = GlobalKey();
+  final _rowKeys = <String, GlobalKey>{};
+  ({String id, Offset at})? _held;
+  String? _dragging;
+  Offset? _dragAt;
+  NotebookDrop? _drop;
+  String? _noteOver;
+  Timer? _edge;
 
   SidebarNaming? get _naming => widget.naming ?? _localNaming;
 
@@ -672,6 +737,8 @@ class NotebooksSidebarState extends State<NotebooksSidebar> {
   void initState() {
     super.initState();
     _nameFocus.addListener(_nameFocusChanged);
+    NoteLift.carrying.addListener(_noteCarried);
+    NoteLift.addDrop(_takeNote);
     _startNaming();
   }
 
@@ -683,6 +750,9 @@ class NotebooksSidebarState extends State<NotebooksSidebar> {
 
   @override
   void dispose() {
+    NoteLift.carrying.removeListener(_noteCarried);
+    NoteLift.removeDrop(_takeNote);
+    _edge?.cancel();
     _find.dispose();
     _scroll.dispose();
     _name.dispose();
@@ -698,8 +768,6 @@ class NotebooksSidebarState extends State<NotebooksSidebar> {
     if (naming.creating) {
       _name.text = '';
       _newLook = nextLook(store.tree);
-      final parentId = naming.parentId;
-      if (parentId != null) widget.onFold(parentId, true);
     } else {
       final folder = store.tree.byId(naming.folderId!);
       _name.text = folder?.name ?? '';
@@ -736,24 +804,7 @@ class NotebooksSidebarState extends State<NotebooksSidebar> {
     final name = _name.text.trim();
     setState(() => _localNaming = null);
     widget.onNamed?.call();
-    if (name.isEmpty) return;
-    final refusal = naming.creating
-        ? store.checkCreate(name, parentId: naming.parentId)
-        : store.checkRename(naming.folderId!, name);
-    if (refusal == FolderRefusal.nameTaken) {
-      return Toast.show(context, 'There’s already a $name here');
-    }
-    if (refusal != null) {
-      return Toast.show(context, folderRefusalText(refusal), isError: true);
-    }
-    if (naming.creating) {
-      final made = store.create(name, parentId: naming.parentId);
-      if (made != null) {
-        store.setLook(made.id, _newLook ?? nextLook(store.tree));
-      }
-    } else {
-      store.rename(naming.folderId!, name);
-    }
+    saveNotebookName(context, store, naming, name, look: _newLook);
   }
 
   @override
@@ -797,8 +848,10 @@ class NotebooksSidebarState extends State<NotebooksSidebar> {
       ],
     ];
     return Stack(
+      key: _stackKey,
       children: [
         Positioned.fill(
+          key: _scrollKey,
           bottom: foot,
           child: CustomScrollView(
             key: const ValueKey('sidebar-scroll'),
@@ -876,8 +929,12 @@ class NotebooksSidebarState extends State<NotebooksSidebar> {
           right: NotebooksSidebar.contentRight,
           bottom: 0,
           height: foot,
-          child: _foot(paper, bottom: bottom, hideSwitch: none || switchUp),
+          // While it is open, toasts sit on it, above its foot.
+          child: ToastClearance.over(
+            child: _foot(paper, bottom: bottom, hideSwitch: none || switchUp),
+          ),
         ),
+        ..._dragMarks(),
       ],
     );
   }
@@ -1229,9 +1286,15 @@ class NotebooksSidebarState extends State<NotebooksSidebar> {
           behavior: HitTestBehavior.opaque,
           excludeFromSemantics: true,
           onTap: renaming ? null : () => widget.onNotebook(folder.id),
-          onLongPress: widget.onHold == null || renaming
+          onLongPressStart: widget.onHold == null || renaming
               ? null
-              : () => _hold(folder, rowContext),
+              : (details) => _holdStart(folder, details),
+          onLongPressMoveUpdate: widget.onHold == null || renaming
+              ? null
+              : _heldMoved,
+          onLongPressEnd: widget.onHold == null || renaming
+              ? null
+              : (_) => _letGo(folder, rowContext),
           child: Container(
             constraints: const BoxConstraints(
               minHeight: NotebooksSidebar.notebookRow,
@@ -1243,9 +1306,10 @@ class NotebooksSidebarState extends State<NotebooksSidebar> {
               bottom: 6,
             ),
             decoration: BoxDecoration(
-              color: here ? paper.here : null,
+              color: here || _held?.id == folder.id ? paper.here : null,
               borderRadius: BorderRadius.circular(13),
             ),
+            foregroundDecoration: _takes(folder.id) ? _dropMark : null,
             child: Row(
               children: [
                 SizedBox(
@@ -1318,15 +1382,294 @@ class NotebooksSidebarState extends State<NotebooksSidebar> {
         ),
       ),
     );
-    return widget.rowBuilder?.call(folder, row) ?? row;
+    return _carried(folder, row);
   }
 
+  /// [folder]'s menu, under its row or cover.
   void _hold(Folder folder, BuildContext row) {
     final box = row.findRenderObject();
     final from = box is RenderBox && box.hasSize
         ? box.localToGlobal(Offset.zero) & box.size
         : Rect.zero;
     widget.onHold?.call(folder, from);
+  }
+
+  /// A hold lifts the notebook, marked: let go where it is, its menu opens;
+  /// moved, it follows the finger. The menu waits for the finger, as a
+  /// menu opened under it would take the finger away from the drag.
+  void _holdStart(Folder folder, LongPressStartDetails details) {
+    setState(() => _held = (id: folder.id, at: details.globalPosition));
+  }
+
+  /// A held notebook moved: past [NotebooksSidebar.liftAfter] it follows
+  /// the finger, to go before, after or inside the notebook under it.
+  void _heldMoved(LongPressMoveUpdateDetails details) {
+    final held = _held;
+    if (held == null) return;
+    final at = details.globalPosition;
+    if (_dragging == null) {
+      if ((at - held.at).distance <= NotebooksSidebar.liftAfter) return;
+      _dragging = held.id;
+    }
+    setState(() {
+      _dragAt = at;
+      _drop = _dropAt(at);
+    });
+    _edgeScroll();
+  }
+
+  void _letGo(Folder folder, BuildContext row) {
+    final id = _dragging;
+    final drop = _drop;
+    _edge?.cancel();
+    _edge = null;
+    setState(() {
+      _held = null;
+      _dragging = null;
+      _dragAt = null;
+      _drop = null;
+    });
+    if (id == null) return _hold(folder, row);
+    if (drop != null) _place(id, drop);
+  }
+
+  /// Puts [id] where [drop] says: at the end inside a notebook, or beside
+  /// one, and says where it went if that is a new place.
+  void _place(String id, NotebookDrop drop) {
+    final store = widget.store;
+    if (store == null) return;
+    final tree = store.tree;
+    final folder = tree.byId(id);
+    final target = tree.byId(drop.id);
+    if (folder == null || target == null) return;
+    final FolderRefusal? refusal;
+    String? movedTo;
+    if (drop.band == DropBand.inside) {
+      refusal = store.place(
+        id,
+        parentId: target.id,
+        index: tree.childrenOf(target.id).length,
+      );
+      if (refusal == null) {
+        widget.onFold(target.id, true);
+        movedTo = target.name;
+      }
+    } else {
+      final parentId = target.parentId;
+      final siblings = [
+        for (final each in tree.childrenOf(parentId))
+          if (each.id != id) each.id,
+      ];
+      refusal = store.place(
+        id,
+        parentId: parentId,
+        index:
+            siblings.indexOf(target.id) + (drop.band == DropBand.after ? 1 : 0),
+      );
+      if (refusal == null && parentId != folder.parentId) {
+        movedTo = parentId == null ? 'Notebooks' : tree.byId(parentId)?.name;
+      }
+    }
+    if (refusal != null) {
+      Toast.show(context, folderRefusalText(refusal), isError: true);
+    } else if (movedTo != null) {
+      Toast.show(context, 'Moved to $movedTo');
+    }
+  }
+
+  /// The notebook under [at], with its rect, its own and its notebooks
+  /// left out while one of them is carried.
+  (Folder, Rect)? _under(Offset at) {
+    final tree = widget.store?.tree;
+    if (tree == null) return null;
+    for (final MapEntry(key: id, value: key) in _rowKeys.entries) {
+      final box = key.currentContext?.findRenderObject();
+      if (box is! RenderBox || !box.attached || !box.hasSize) continue;
+      final rect = box.localToGlobal(Offset.zero) & box.size;
+      if (!rect.contains(at)) continue;
+      final folder = tree.byId(id);
+      if (folder == null) return null;
+      if (_dragging case final dragging? when tree.isWithin(id, dragging)) {
+        return null;
+      }
+      return (folder, rect);
+    }
+    return null;
+  }
+
+  NotebookDrop? _dropAt(Offset at) {
+    final (folder, rect) = _under(at) ?? (null, Rect.zero);
+    if (folder == null) return null;
+    final grid = widget.grid;
+    final share = grid
+        ? (at.dx - rect.left) / rect.width
+        : (at.dy - rect.top) / rect.height;
+    final band = share < (grid ? 0.22 : 0.28)
+        ? DropBand.before
+        : share > (grid ? 0.78 : 0.72)
+        ? DropBand.after
+        : DropBand.inside;
+    return (id: folder.id, band: band);
+  }
+
+  /// Near the list's top or foot, a carried notebook scrolls it.
+  void _edgeScroll() {
+    final at = _dragAt;
+    final box = _scrollKey.currentContext?.findRenderObject();
+    if (at == null || box is! RenderBox || !_scroll.hasClients) return;
+    final top = box.localToGlobal(Offset.zero).dy;
+    final bottom = top + box.size.height;
+    final step = at.dy < top + 100
+        ? -((top + 100 - at.dy) / 7).ceilToDouble()
+        : at.dy > bottom - 60
+        ? ((at.dy - (bottom - 60)) / 7).ceilToDouble()
+        : 0.0;
+    if (step == 0) {
+      _edge?.cancel();
+      _edge = null;
+      return;
+    }
+    _edge ??= Timer.periodic(const Duration(milliseconds: 16), (_) {
+      if (!mounted || _dragAt == null || !_scroll.hasClients) return;
+      final position = _scroll.position;
+      final at = _dragAt!;
+      final step = at.dy < top + 100
+          ? -((top + 100 - at.dy) / 7).ceilToDouble()
+          : at.dy > bottom - 60
+          ? ((at.dy - (bottom - 60)) / 7).ceilToDouble()
+          : 0.0;
+      final to = (position.pixels + step).clamp(
+        position.minScrollExtent,
+        position.maxScrollExtent,
+      );
+      if (to == position.pixels) return;
+      _scroll.jumpTo(to);
+      setState(() => _drop = _dropAt(at));
+    });
+  }
+
+  /// A note carried over the sidebar: the notebook under it is marked.
+  void _noteCarried() {
+    final at = NoteLift.carrying.value?.at;
+    final over = at == null || widget.onFileNote == null
+        ? null
+        : _under(at)?.$1.id;
+    if (over != _noteOver) setState(() => _noteOver = over);
+  }
+
+  /// A note let go over a notebook goes in it.
+  bool _takeNote(NoteLiftState lift) {
+    final onFileNote = widget.onFileNote;
+    final over = _under(lift.at)?.$1;
+    if (mounted) setState(() => _noteOver = null);
+    if (onFileNote == null || over == null) return false;
+    onFileNote(lift.noteId, over.id);
+    return true;
+  }
+
+  /// Whether a note, or a notebook, would go inside [id] if let go now.
+  bool _takes(String id) =>
+      _noteOver == id || _drop == (id: id, band: DropBand.inside);
+
+  static final _dropMark = BoxDecoration(
+    borderRadius: BorderRadius.circular(13),
+    border: Border.all(color: SidebarPaper.accent, width: 2),
+  );
+
+  /// [row], findable under the finger, and faded while it is carried.
+  Widget _carried(Folder folder, Widget row) => KeyedSubtree(
+    key: _rowKeys.putIfAbsent(folder.id, GlobalKey.new),
+    child: Opacity(opacity: _dragging == folder.id ? 0.4 : 1, child: row),
+  );
+
+  /// The line where a carried notebook would go, before or after another,
+  /// and the notebook itself under the finger.
+  List<Widget> _dragMarks() {
+    final at = _dragAt;
+    final id = _dragging;
+    final box = _stackKey.currentContext?.findRenderObject();
+    final folder = id == null ? null : widget.store?.tree.byId(id);
+    if (at == null || folder == null || box is! RenderBox || !box.hasSize) {
+      return const [];
+    }
+    final origin = box.localToGlobal(Offset.zero);
+    final paper = SidebarPaper.of(context);
+    final marks = <Widget>[];
+    if (_drop case (
+      id: final target,
+      band: final band,
+    ) when band != DropBand.inside) {
+      final rowBox = _rowKeys[target]?.currentContext?.findRenderObject();
+      if (rowBox is RenderBox && rowBox.hasSize) {
+        final rect = (rowBox.localToGlobal(Offset.zero) & rowBox.size).shift(
+          -origin,
+        );
+        final before = band == DropBand.before;
+        marks.add(
+          widget.grid
+              ? Positioned(
+                  key: const ValueKey('sidebar-drop-line'),
+                  left: before ? rect.left - 9 : rect.right + 7,
+                  top: rect.top,
+                  width: 2,
+                  height: rect.height,
+                  child: const ColoredBox(color: SidebarPaper.accent),
+                )
+              : Positioned(
+                  key: const ValueKey('sidebar-drop-line'),
+                  left: rect.left + 30,
+                  width: rect.width - 36,
+                  top: (before ? rect.top : rect.bottom) - 1,
+                  height: 2,
+                  child: const ColoredBox(color: SidebarPaper.accent),
+                ),
+        );
+      }
+    }
+    final local = at - origin;
+    marks.add(
+      Positioned(
+        key: const ValueKey('sidebar-drag-card'),
+        left: local.dx - 20,
+        top: local.dy - 58,
+        child: IgnorePointer(
+          child: Transform.rotate(
+            angle: -0.035,
+            child: Container(
+              padding: const EdgeInsets.fromLTRB(10, 8, 14, 8),
+              decoration: BoxDecoration(
+                color: paper.paper,
+                borderRadius: BorderRadius.circular(12),
+                boxShadow: const [
+                  BoxShadow(
+                    color: Color(0x33000000),
+                    blurRadius: 14,
+                    offset: Offset(0, 6),
+                  ),
+                ],
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  NotebookCover(look: lookOf(folder), width: 18, small: true),
+                  const SizedBox(width: 10),
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 180),
+                    child: Text(
+                      folder.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: _rowStyle(paper, 500),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    return marks;
   }
 
   Widget _nameField(SidebarPaper paper, {TextStyle? style}) => TextField(
@@ -1448,14 +1791,26 @@ class NotebooksSidebarState extends State<NotebooksSidebar> {
           behavior: HitTestBehavior.opaque,
           excludeFromSemantics: true,
           onTap: renaming ? null : () => widget.onNotebook(folder.id),
-          onLongPress: widget.onHold == null || renaming
+          onLongPressStart: widget.onHold == null || renaming
               ? null
-              : () => _hold(folder, tileContext),
-          child: ExcludeSemantics(excluding: !renaming, child: cover),
+              : (details) => _holdStart(folder, details),
+          onLongPressMoveUpdate: widget.onHold == null || renaming
+              ? null
+              : _heldMoved,
+          onLongPressEnd: widget.onHold == null || renaming
+              ? null
+              : (_) => _letGo(folder, tileContext),
+          child: ExcludeSemantics(
+            excluding: !renaming,
+            child: Container(
+              foregroundDecoration: _takes(folder.id) ? _dropMark : null,
+              child: cover,
+            ),
+          ),
         ),
       ),
     );
-    return widget.rowBuilder?.call(folder, tile) ?? tile;
+    return _carried(folder, tile);
   }
 
   Widget _namingCover(SidebarPaper paper) {

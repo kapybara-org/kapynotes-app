@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/theme.dart';
 import '../data/folders.dart';
+import 'notes_list.dart' show listCardEdge;
 
 /// A notebook drawn as a book: its colour, a spine down the left, the page
 /// edge down the right, and its pattern or Kapy on the face. Big, it carries
@@ -361,4 +362,105 @@ NotebookLook nextLook(FolderTree tree) {
     }
   }
   return NotebookLook.fallback(tree.folders.length);
+}
+
+/// A notebook as a card, on Home's Pinned ahead of the pinned notes or over
+/// the notes of the notebook it sits in: its cover, its name and how many
+/// notes it holds. A tap opens it and a hold offers its menu.
+class NotebookCard extends StatelessWidget {
+  const NotebookCard({
+    super.key,
+    required this.folder,
+    required this.count,
+    required this.inside,
+    required this.onPressed,
+    this.onHold,
+  });
+
+  final Folder folder;
+  final int count;
+
+  /// Whether it holds notebooks of its own.
+  final bool inside;
+  final VoidCallback onPressed;
+
+  /// A hold, with where the card is.
+  final ValueChanged<Rect>? onHold;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final words = count == 1 ? '1 note' : '$count notes';
+    return Semantics(
+      button: true,
+      label: '${folder.name}, notebook, $words',
+      excludeSemantics: true,
+      onTap: onPressed,
+      onLongPress: onHold == null ? null : () => _hold(context),
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        excludeFromSemantics: true,
+        onTap: onPressed,
+        onLongPress: onHold == null ? null : () => _hold(context),
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 14),
+          decoration: BoxDecoration(
+            color: palette.cardBackground,
+            borderRadius: BorderRadius.circular(AppRadii.card),
+            boxShadow: listCardEdge(palette),
+          ),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              NotebookCover(
+                look: lookOf(folder),
+                width: 30,
+                small: true,
+                stacked: inside,
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      folder.name,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: chromeStyle(
+                        size: 16,
+                        line: 20,
+                        weight: AppWeight.medium,
+                        color: palette.textPrimary,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      words,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: chromeStyle(
+                        size: 13,
+                        line: 18,
+                        weight: AppWeight.regular,
+                        color: palette.textSecondary,
+                        tabular: true,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _hold(BuildContext context) {
+    final box = context.findRenderObject();
+    if (box is RenderBox && box.hasSize) {
+      onHold?.call(box.localToGlobal(Offset.zero) & box.size);
+    }
+  }
 }

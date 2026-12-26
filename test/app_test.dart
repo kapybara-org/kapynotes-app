@@ -17085,9 +17085,17 @@ void main() {
             .length;
 
         await openFolder(tester, work);
+        // Its own notebooks' cards scroll sideways; the list scrolls down.
         await tester.scrollUntilVisible(
           find.widgetWithText(NoteRow, 'Pinned note 1'),
           200,
+          scrollable: find
+              .byWidgetPredicate(
+                (widget) =>
+                    widget is Scrollable &&
+                    widget.axisDirection == AxisDirection.down,
+              )
+              .last,
         );
         expect(viewAll, findsNothing);
         expect(cards, findsNothing);

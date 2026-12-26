@@ -200,6 +200,8 @@ import 'storage_full_sheet.dart';
 import 'settings/sharing_section.dart' show SharingStart;
 import 'tag_colours.dart';
 import 'tag_ui.dart';
+import 'notebook_actions.dart';
+import 'notebook_cover.dart' show NotebookCard, nextLook;
 import 'notebooks_sidebar.dart';
 import 'touch_sheet.dart';
 import 'regular_width.dart';
@@ -540,6 +542,14 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 
   /// The notebooks sidebar a phone's ☰ opens (KAP-1004).
   final _sidebar = NotebooksSidebarController();
+
+  /// A notebook being named in the sidebar, from its menu.
+  SidebarNaming? _sidebarNaming;
+
+  /// A notebook being named on its page, from its menu, and a new one's
+  /// cover.
+  SidebarNaming? _pageNaming;
+  NotebookLook? _pageLook;
 
   /// Phone Tasks' scroll, which a second tap on its tab takes to the top.
   final _tasksScroll = ScrollController();
@@ -6660,8 +6670,160 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         onPlace: _openSidebarPlace,
         onNotebook: _openNotebook,
         onClose: _sidebar.close,
+        onHold: (folder, from) =>
+            unawaited(_notebookMenu(folder, from, hold: true)),
+        naming: _sidebarNaming,
+        onNamed: () => setState(() => _sidebarNaming = null),
+        onFileNote: folders == null ? null : _fileCarriedNote,
       ),
     );
+  }
+
+  /// Cards for [folders], each opening its page and offering its menu on a
+  /// hold: Home's pinned notebooks, or those inside the one open.
+  List<Widget> _notebookCards(List<Folder> folders, {required String key}) {
+    final tree = widget.folders?.tree;
+    if (tree == null) return const [];
+    return [
+      for (final folder in folders)
+        NotebookCard(
+          key: ValueKey('$key-notebook-${folder.id}'),
+          folder: folder,
+          count: tree.countIn(_folderNotes, folder.id),
+          inside: tree.childrenOf(folder.id).isNotEmpty,
+          onPressed: () => _openNotebook(folder.id),
+          onHold: (from) => unawaited(_notebookMenu(folder, from, hold: true)),
+        ),
+    ];
+  }
+
+  /// A note carried onto a notebook in the sidebar goes in it, and the
+  /// sidebar closes behind it.
+  void _fileCarriedNote(String noteId, String folderId) {
+    final store = widget.folders;
+    if (store == null) return;
+    final folder = store.tree.byId(folderId);
+    if (folder == null) return;
+    if (store.tree.folderOf(noteId) == folderId) {
+      Toast.show(context, 'Already in ${folder.name}');
+    } else {
+      fileNotes(context, store, [noteId], folderId);
+    }
+    Future<void>.delayed(const Duration(milliseconds: 450), () {
+      if (mounted) _sidebar.close();
+    });
+  }
+
+  /// A notebook's menu: from a hold on it in the sidebar, under it, or from
+  /// its page's ···, under that.
+  Future<void> _notebookMenu(
+    Folder folder,
+    Rect from, {
+    required bool hold,
+  }) async {
+    final at = hold
+        ? Offset(from.left + 48, from.bottom)
+        : Offset(from.right, from.bottom + 4);
+    final action = await showNotebookMenu(context, at, folder, hold: hold);
+    if (action == null || !mounted) return;
+    _runNotebookAction(action, folder);
+  }
+
+  /// Does one of [notebookActions] to [folder]. A notebook is named where
+  /// it shows: in the sidebar while that is open and holds it, and
+  /// otherwise on its page, in its title or among its own notebooks.
+  void _runNotebookAction(String action, Folder folder) {
+    final store = widget.folders!;
+    final inSidebar = _sidebar.isOpen;
+    switch (action) {
+      case 'open':
+        _openNotebook(folder.id);
+      case 'inside':
+        if (inSidebar && !_notebooksGrid) {
+          _nameInSidebar(SidebarNaming.create(parentId: folder.id));
+        } else {
+          _nameOnPage(folder, SidebarNaming.create(parentId: folder.id));
+        }
+      case 'rename':
+        if (inSidebar && (!_notebooksGrid || folder.parentId == null)) {
+          _nameInSidebar(SidebarNaming.rename(folderId: folder.id));
+        } else {
+          _nameOnPage(folder, SidebarNaming.rename(folderId: folder.id));
+        }
+      case 'cover':
+        unawaited(showCoverSheet(context, store, folder.id));
+      case 'move':
+        unawaited(
+          showMoveNotebookSheet(
+            context,
+            store,
+            folder.id,
+            onMoved: (parentId) => widget.prefs.setFolderOpen(parentId, true),
+          ),
+        );
+      case 'pin':
+        togglePinnedNotebook(
+          context,
+          store,
+          folder,
+          pinsBefore:
+              widget.notes.pinnedNoteIds.length + store.tree.pinned.length,
+        );
+      case 'add':
+        unawaited(_openAddNotes(folder));
+      case 'delete':
+        unawaited(
+          confirmDeleteNotebook(
+            context,
+            store,
+            _folderNotes,
+            folder,
+            onDeleted: () => _leaveDeleted(folder),
+          ),
+        );
+    }
+  }
+
+  void _nameInSidebar(SidebarNaming naming) {
+    if (naming.parentId case final parentId?) {
+      widget.prefs.setFolderOpen(parentId, true);
+    }
+    setState(() => _sidebarNaming = naming);
+    _sidebar.open();
+  }
+
+  /// Names on [folder]'s page, opening it first if another is open.
+  void _nameOnPage(Folder folder, SidebarNaming naming) {
+    if (_phoneFolderShown?.id != folder.id) _openNotebook(folder.id);
+    _sidebar.close();
+    setState(() {
+      _pageNaming = naming;
+      _pageLook = naming.creating ? nextLook(widget.folders!.tree) : null;
+    });
+  }
+
+  /// The page's naming ends with [name]: saved, or nothing if empty.
+  void _namedOnPage(String name) {
+    if (!mounted) return;
+    final naming = _pageNaming;
+    final store = widget.folders;
+    final look = _pageLook;
+    setState(() {
+      _pageNaming = null;
+      _pageLook = null;
+    });
+    if (naming == null || store == null) return;
+    saveNotebookName(context, store, naming, name, look: look);
+  }
+
+  /// [folder] deleted while its page is open: the page goes up to the
+  /// notebook it sat in, or to Notes. What was inside it moves up with it.
+  void _leaveDeleted(Folder folder) {
+    if (_phoneFolder != folder.id) return;
+    if (widget.folders!.tree.byId(folder.parentId ?? '') != null) {
+      return setState(() => _phoneFolder = folder.parentId);
+    }
+    _leaveNotebooks();
   }
 
   /// A place from the sidebar, which closes as it opens.
@@ -9891,6 +10053,14 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                   ? _listedByDay(notes).length
                   : _matchingCount(phone: true),
               onBack: page ? _leaveNotebooksLevel : null,
+              onMore: folder != null && page && !regular
+                  ? (from) =>
+                        unawaited(_notebookMenu(folder, from, hold: false))
+                  : null,
+              onRenamed:
+                  folder != null && page && _pageNaming?.folderId == folder.id
+                  ? _namedOnPage
+                  : null,
               trailing: page ? _phoneAccount() : null,
               onMenu: page ? _sidebarMenu : null,
               menuDot: _invitationsWaiting > 0,
@@ -9969,6 +10139,26 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
               setState(() => _pinnedOnly = value);
             }
           : null,
+      pinnedNotebooks: _phoneHome && !regular && widget.folders != null
+          ? _notebookCards(widget.folders!.tree.pinned, key: 'pinned')
+          : const [],
+      notebookCards: folder != null && page && !regular
+          ? [
+              ..._notebookCards(
+                widget.folders!.tree.childrenOf(folder.id),
+                key: 'page',
+              ),
+              if (_pageNaming case SidebarNaming(
+                creating: true,
+                :final parentId,
+              ) when parentId == folder.id)
+                NotebookNamingCard(
+                  look: _pageLook ?? const NotebookLook('slate'),
+                  onDone: _namedOnPage,
+                ),
+            ]
+          : const [],
+      liftsNotes: !regular && widget.folders != null,
       folders: tree
           ? (
               store: widget.folders!,

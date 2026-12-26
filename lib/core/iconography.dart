@@ -441,6 +441,10 @@ class KapyIcons {
   );
   static const playRounded = KapyIconData(0xE04A, HugeIcons.strokeRoundedPlay);
   static const pinOutlined = KapyIconData(0xE04C, HugeIcons.strokeRoundedPin);
+  static const pinOffOutlined = KapyIconData(
+    0xE10D,
+    HugeIcons.strokeRoundedPinOff,
+  );
   static const radioCheckedRounded = KapyIconData(
     0xE04E,
     HugeIcons.strokeRoundedRadioButton,
