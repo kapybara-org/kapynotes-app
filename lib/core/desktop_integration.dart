@@ -163,12 +163,7 @@ class DesktopIntegration extends ChangeNotifier with WindowListener {
             countdown == null ||
                 _calendarPrefs?.menuBarMeetings != MenuBarMeetings.timeOnly
             ? countdown
-            : (
-                name: null,
-                count: countdown.count,
-                when: countdown.when,
-                now: countdown.now,
-              ),
+            : countdownNaming(countdown, null),
         rows: [
           for (final event in rows)
             '${cutName(meetingTitle(event), AppTray.rowName)} · '

@@ -61,43 +61,58 @@ void main() {
       CalendarRegion region = _clock24,
     }) => meetingCountdown(meetings, now, region);
 
-    test(
-      '19 hours away: the time it starts, which stays still all evening',
-      () {
-        final standup = _meeting('Standup', DateTime(2027, 1, 8, 9, 30));
-        final evening = DateTime(2027, 1, 7, 14, 30);
-        expect(at(evening, [standup]), (
-          name: 'Standup',
-          count: 1,
-          when: 'tomorrow 9:30',
-          now: false,
-        ));
-        expect(
-          at(evening.add(const Duration(hours: 5)), [standup])?.when,
-          'tomorrow 9:30',
-        );
-        expect(
-          at(evening, [standup], region: _clock12)?.when,
-          'tomorrow 9:30 AM',
-        );
-        expect(
-          at(DateTime(2027, 1, 8, 7, 30), [standup])?.when,
-          '9:30',
-          reason: 'the same day says only the time',
-        );
-      },
-    );
+    test('more than three hours away: whole hours to the nearest, with the '
+        'exact time where there is room for it', () {
+      final standup = _meeting('Standup', DateTime(2027, 1, 8, 9, 30));
+      final evening = DateTime(2027, 1, 7, 14, 30);
+      expect(at(evening, [standup]), (
+        name: 'Standup',
+        count: 1,
+        when: 'in 19 h',
+        at: 'tomorrow 9:30',
+        now: false,
+      ));
+      expect(
+        at(evening.add(const Duration(minutes: 29)), [standup])?.when,
+        'in 19 h',
+      );
+      expect(
+        at(evening.add(const Duration(minutes: 31)), [standup])?.when,
+        'in 18 h',
+      );
+      expect(
+        at(evening.add(const Duration(hours: 5)), [standup])?.when,
+        'in 14 h',
+      );
+      expect(at(evening, [standup], region: _clock12)?.at, 'tomorrow 9:30 AM');
+      expect(
+        at(DateTime(2027, 1, 8, 5, 30), [standup])?.at,
+        '9:30',
+        reason: 'the same day says only the time',
+      );
+    });
 
-    test('2 hours 10 minutes away: still the time it starts', () {
+    test('one to three hours away: hours and minutes', () {
       final review = _meeting('Design review', DateTime(2027, 1, 8, 12, 30));
-      expect(at(DateTime(2027, 1, 8, 10, 20), [review])?.when, '12:30');
+      expect(at(DateTime(2027, 1, 8, 10, 20), [review]), (
+        name: 'Design review',
+        count: 1,
+        when: 'in 2 h 10 min',
+        at: '12:30',
+        now: false,
+      ));
+      expect(at(DateTime(2027, 1, 8, 9, 30), [review])?.when, 'in 3 h');
+      expect(at(DateTime(2027, 1, 8, 9, 31), [review])?.when, 'in 2 h 59 min');
+      expect(at(DateTime(2027, 1, 8, 10, 30), [review])?.when, 'in 2 h');
     });
 
     test('the last hour counts down a minute at a time, part of a minute '
         'counting as a minute', () {
       final standup = _meeting('Standup', DateTime(2027, 1, 8, 10, 30));
-      expect(at(DateTime(2027, 1, 8, 9, 30), [standup])?.when, '10:30');
+      expect(at(DateTime(2027, 1, 8, 9, 30), [standup])?.when, 'in 1 h');
+      expect(at(DateTime(2027, 1, 8, 9, 30), [standup])?.at, '10:30');
       expect(at(DateTime(2027, 1, 8, 9, 31), [standup])?.when, 'in 59 min');
+      expect(at(DateTime(2027, 1, 8, 9, 31), [standup])?.at, 'in 59 min');
       expect(at(morning, [standup])?.when, 'in 12 min');
       expect(at(DateTime(2027, 1, 8, 10, 29), [standup])?.when, 'in 1 min');
       expect(at(DateTime(2027, 1, 8, 10, 29, 30), [standup])?.when, 'in 1 min');
@@ -110,6 +125,7 @@ void main() {
         name: 'Standup',
         count: 1,
         when: 'now',
+        at: 'now',
         now: true,
       ));
       expect(at(DateTime(2027, 1, 8, 10, 39, 59), [standup])?.when, 'now');
@@ -117,7 +133,8 @@ void main() {
       expect(at(DateTime(2027, 1, 8, 10, 40), [standup, review]), (
         name: 'Design review',
         count: 1,
-        when: '14:00',
+        when: 'in 3 h',
+        at: '14:00',
         now: false,
       ));
     });
@@ -138,7 +155,13 @@ void main() {
         _meeting('Hiring sync', DateTime(2027, 1, 8, 10, 30)),
         _meeting('Design review', DateTime(2027, 1, 8, 14)),
       ]);
-      expect(countdown, (name: null, count: 2, when: 'in 12 min', now: false));
+      expect(countdown, (
+        name: null,
+        count: 2,
+        when: 'in 12 min',
+        at: 'in 12 min',
+        now: false,
+      ));
       expect(meetingCountdownSentence(countdown!), '2 meetings in 12 min');
       expect(meetingCountdownSpoken(countdown), '2 meetings, in 12 minutes');
     });
@@ -170,16 +193,41 @@ void main() {
     );
 
     test('the sentence for a tooltip or a label, and what VoiceOver reads', () {
-      const soon = (name: 'Standup', count: 1, when: 'in 1 min', now: false);
-      const later = (name: 'Standup', count: 1, when: '9:30', now: false);
+      const soon = (
+        name: 'Standup',
+        count: 1,
+        when: 'in 1 min',
+        at: 'in 1 min',
+        now: false,
+      );
+      const later = (
+        name: 'Standup',
+        count: 1,
+        when: '9:30',
+        at: '9:30',
+        now: false,
+      );
       const tomorrow = (
         name: 'Standup',
         count: 1,
         when: 'tomorrow 9:30',
+        at: 'tomorrow 9:30',
         now: false,
       );
-      const started = (name: 'Standup', count: 1, when: 'now', now: true);
-      const unnamed = (name: null, count: 1, when: 'in 12 min', now: false);
+      const started = (
+        name: 'Standup',
+        count: 1,
+        when: 'now',
+        at: 'now',
+        now: true,
+      );
+      const unnamed = (
+        name: null,
+        count: 1,
+        when: 'in 12 min',
+        at: 'in 12 min',
+        now: false,
+      );
       expect(meetingCountdownSentence(soon), 'Standup in 1 min');
       expect(meetingCountdownSentence(later), 'Standup at 9:30');
       expect(meetingCountdownSentence(started), 'Standup now');
@@ -281,17 +329,19 @@ void main() {
       },
     );
 
-    test('far away, nothing changes for hours, so it tells no one', () {
+    test('far away, it tells its listeners once an hour', () {
       fakeAsync((async) {
         calendars.meetings = [_meeting('Standup', DateTime(2027, 1, 9, 9, 30))];
         on.value = true;
         final meetings = next()..start();
         async.flushMicrotasks();
+        expect(meetings.countdown?.when, 'in 19 h');
         var told = 0;
         meetings.addListener(() => told++);
         async.elapse(const Duration(hours: 3));
-        expect(told, 0);
-        expect(meetings.countdown?.when, 'tomorrow 9:30');
+        expect(told, 3);
+        expect(meetings.countdown?.when, 'in 16 h');
+        expect(meetings.countdown?.at, 'tomorrow 9:30');
         meetings.dispose();
       }, initialTime: DateTime(2027, 1, 8, 14, 30));
     });

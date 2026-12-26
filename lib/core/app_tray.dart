@@ -93,10 +93,10 @@ class AppTray with TrayListener {
   /// stand beside the icon, the countdown after it.
   String get _shownToolTip => switch (_meetings.countdown) {
     final countdown? when AppPlatform.isWindows =>
-      '$_toolTip · ${meetingCountdownSentence((name: switch (countdown.name) {
+      '$_toolTip · ${meetingCountdownSentence(countdownNaming(countdown, switch (countdown.name) {
         final name? => cutName(name, rowName),
         null => null,
-      }, count: countdown.count, when: countdown.when, now: countdown.now))}',
+      }))}',
     _ => _toolTip,
   };
 
@@ -241,9 +241,9 @@ class AppTray with TrayListener {
     } else if (AppPlatform.isLinux) {
       await trayManager.setTitle(switch (countdown) {
         null => '',
-        (name: final name?, count: 1, when: final at, now: _) =>
+        (name: final name?, count: 1, when: final at, at: _, now: _) =>
           '${cutName(name, labelName)} · $at',
-        (name: _, :final count, when: final at, now: _) =>
+        (name: _, :final count, when: final at, at: _, now: _) =>
           count > 1 ? '$count meetings · $at' : at,
       });
     }

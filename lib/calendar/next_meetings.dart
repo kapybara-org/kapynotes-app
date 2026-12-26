@@ -8,9 +8,26 @@ import 'calendar_region.dart';
 
 /// The meeting beside Kapy's icon, as the menu bar or tray shows it: its
 /// [name], or null when [count] meetings start in the same minute or the
-/// person asked for only the time, and [when] it starts, "9:30", "in 12 min"
-/// or "now".
-typedef MeetingCountdown = ({String? name, int count, String when, bool now});
+/// person asked for only the time; [when] it starts as a countdown, "in 19 h",
+/// "in 2 h 10 min", "in 12 min" or "now", for beside the icon; and [at], the
+/// same where there's room for the exact time, "tomorrow 9:30", "12:30",
+/// "in 12 min" or "now", for the tooltip and VoiceOver.
+typedef MeetingCountdown = ({
+  String? name,
+  int count,
+  String when,
+  String at,
+  bool now,
+});
+
+/// [countdown] naming [name] instead.
+MeetingCountdown countdownNaming(MeetingCountdown countdown, String? name) => (
+  name: name,
+  count: countdown.count,
+  when: countdown.when,
+  at: countdown.at,
+  now: countdown.now,
+);
 
 /// The meetings on now and in the next 24 hours, for the menu bar panel, the
 /// tray's menu and the countdown beside the icon.
@@ -253,9 +270,26 @@ MeetingCountdown? meetingCountdown(
   return (
     name: together.length > 1 ? null : meetingTitle(shown),
     count: together.length,
-    when: meetingWhen(shown, now, region),
+    when: meetingCountdownWhen(shown, now),
+    at: meetingWhen(shown, now, region),
     now: onNow != null,
   );
+}
+
+/// How long until [event] starts, seen from [now], as it stands beside the
+/// icon: "now" once it has; "in 12 min" in the last hour and "in 2 h 10 min"
+/// up to three hours, part of a minute counting as a minute; then whole hours
+/// to the nearest, "in 19 h", which change once an hour.
+String meetingCountdownWhen(CalendarEvent event, DateTime now) {
+  final left = event.start.difference(now);
+  if (left <= Duration.zero) return 'now';
+  final minutes = (left.inSeconds + 59) ~/ 60;
+  if (minutes < 60) return 'in $minutes min';
+  if (minutes < 180) {
+    final rest = minutes % 60;
+    return 'in ${minutes ~/ 60} h${rest == 0 ? '' : ' $rest min'}';
+  }
+  return 'in ${(left.inSeconds / 3600).round()} h';
 }
 
 /// When [event] starts, seen from [now]: "now" once it has, "in 12 min" in
@@ -286,22 +320,23 @@ String _at(String when) {
   return 'at $when';
 }
 
-/// [countdown] as one line for the tray's tooltip or an indicator's label:
-/// "Standup in 12 min", "Standup at 9:30", "2 meetings now"; with no name,
-/// "Meeting in 12 min".
+/// [countdown] as one line for the tray's tooltip, with the exact time:
+/// "Standup in 12 min", "Standup tomorrow at 9:30", "2 meetings now"; with
+/// no name, "Meeting in 12 min".
 String meetingCountdownSentence(MeetingCountdown countdown) {
   final who =
       countdown.name ??
       (countdown.count > 1 ? '${countdown.count} meetings' : 'Meeting');
-  return '$who ${_at(countdown.when)}';
+  return '$who ${_at(countdown.at)}';
 }
 
-/// [countdown] as VoiceOver reads the icon: "Standup, in 12 minutes".
+/// [countdown] as VoiceOver reads the icon, with the exact time: "Standup,
+/// in 12 minutes", "Standup, tomorrow at 9:30".
 String meetingCountdownSpoken(MeetingCountdown countdown) {
   final who =
       countdown.name ??
       (countdown.count > 1 ? '${countdown.count} meetings' : 'Next meeting');
-  final when = countdown.when;
+  final when = countdown.at;
   final minutes = RegExp(r'^in (\d+) min$').firstMatch(when)?.group(1);
   final spoken = minutes != null
       ? 'in $minutes ${minutes == '1' ? 'minute' : 'minutes'}'

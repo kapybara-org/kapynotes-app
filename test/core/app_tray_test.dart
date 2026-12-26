@@ -262,7 +262,13 @@ void main() {
           .setMockMethodCallHandler(icon, null);
     });
 
-    const soon = (name: 'Standup', count: 1, when: 'in 12 min', now: false);
+    const soon = (
+      name: 'Standup',
+      count: 1,
+      when: 'in 12 min',
+      at: 'in 12 min',
+      now: false,
+    );
     const TrayMeetings meetings = (
       countdown: soon,
       rows: ['Standup · in 12 min', 'R&D review · 14:00'],
@@ -344,6 +350,7 @@ void main() {
           name: 'Quarterly planning with the whole design team',
           count: 1,
           when: 'now',
+          at: 'now',
           now: true,
         ),
         rows: meetings.rows,
@@ -355,14 +362,14 @@ void main() {
       );
 
       await subject.setMeetings((
-        countdown: (name: null, count: 2, when: '9:30', now: false),
+        countdown: (name: null, count: 2, when: '9:30', at: '9:30', now: false),
         rows: meetings.rows,
         join: meetings.join,
       ));
       expect((calls.last.arguments as Map)['title'], '2 meetings · 9:30');
 
       await subject.setMeetings((
-        countdown: (name: null, count: 1, when: '9:30', now: false),
+        countdown: (name: null, count: 1, when: '9:30', at: '9:30', now: false),
         rows: meetings.rows,
         join: meetings.join,
       ));

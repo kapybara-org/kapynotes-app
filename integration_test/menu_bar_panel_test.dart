@@ -302,6 +302,7 @@ void main() {
       name: 'Standup',
       count: 1,
       when: 'in 12 min',
+      at: 'in 12 min',
       now: false,
     ));
     expect(now['title'], 'Standup · in 12 min');
@@ -312,13 +313,20 @@ void main() {
       name: 'Quarterly planning with the whole design team and friends',
       count: 1,
       when: 'in 12 min',
+      at: 'in 12 min',
       now: false,
     ));
     expect(now['title'], allOf(contains('…'), endsWith(' · in 12 min')));
     expect(now['width'] as double, lessThanOrEqualTo(164.5));
     expect(now['covered'], isTrue);
 
-    now = await shown((name: null, count: 2, when: '9:30', now: false));
+    now = await shown((
+      name: null,
+      count: 2,
+      when: '9:30',
+      at: '9:30',
+      now: false,
+    ));
     expect(now['title'], '2 meetings · 9:30');
 
     now = await shown(null);
