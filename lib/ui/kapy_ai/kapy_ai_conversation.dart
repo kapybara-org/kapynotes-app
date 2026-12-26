@@ -774,7 +774,8 @@ class _KapyAiConversationState extends State<KapyAiConversation> {
   /// The quiet line under an answer: whether it was stopped or cut off, what
   /// wrote it, and for Kapy AI Cloud what it cost: "Kapy AI Cloud · 1
   /// credit". What is left is the composer's ring to say. The device's model and
-  /// the person's own accounts cost nothing, so their line names them alone.
+  /// the person's own accounts cost nothing, so their line names them alone,
+  /// and so does a talk's answer, which talk time paid for.
   String? _source(KapyMessage message) {
     final model = message.model;
     if (model == null) return null;
@@ -791,7 +792,7 @@ class _KapyAiConversationState extends State<KapyAiConversation> {
     return [
       ?ended,
       named,
-      credits == 1 ? '1 credit' : '$credits credits',
+      if (credits > 0) credits == 1 ? '1 credit' : '$credits credits',
     ].join(' · ');
   }
 }

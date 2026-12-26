@@ -415,6 +415,7 @@ void main() {
           text: 'The pricing page by Friday.',
           at: _now.add(const Duration(minutes: 3, seconds: 20)),
           model: KapyModel.cloud,
+          credits: 0,
         ),
       ],
     );
@@ -451,6 +452,9 @@ void main() {
     await tester.pump();
     expect(find.text('Talk · 3 min'), findsOneWidget);
     expect(find.text('Talked · 3 min'), findsOneWidget);
+    // Talk time pays for a talk's answers, not credits.
+    expect(find.textContaining('credit'), findsNothing);
+    expect(find.text('Kapy AI Cloud'), findsOneWidget);
   });
 
   test('what stops a talk says what still works, with at most one way on', () {

@@ -2860,6 +2860,7 @@ class KapyAiController extends KapyAi {
       text: said,
       at: _now(),
       model: KapyModel.cloud,
+      credits: 0,
       act: changed,
     );
     final chat = host.chatId == null ? null : _chat(host.chatId!);

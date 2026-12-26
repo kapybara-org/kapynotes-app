@@ -123,7 +123,7 @@ void main() {
         kapyAi: ai,
       ),
     );
-    await wait(1500);
+    await wait(2500);
 
     final bar = find.byKey(const ValueKey('kapy-ask-bar-open'));
     if (bar.evaluate().isNotEmpty) {
@@ -133,7 +133,7 @@ void main() {
     }
     await wait(900);
     await tester.tap(find.byKey(const ValueKey('kapy-talk')));
-    await wait(900);
+    await wait(2500);
     await screenshot('talk-first-time');
     await tester.tap(find.byKey(const ValueKey('kapy-talk-intro-start')));
     await wait(600);
@@ -191,7 +191,7 @@ void main() {
 
     await turn('1-', 0);
     await screenshot('talk-answered');
-    await wait(1200);
+    await wait(2500);
 
     await turn('2-', 1);
     await until(
@@ -199,10 +199,15 @@ void main() {
       'the task card',
       ms: 10000,
     );
+    bool inNote() => notes.allNotes.any(
+      (note) => note.body.contains('Send Arjun the pricing page'),
+    );
+    expect(inNote(), isTrue);
     await screenshot('talk-task-added');
-    await wait(1500);
+    await wait(3500);
     await tester.tap(find.byKey(const ValueKey('kapy-ai-undo')));
-    await wait(1500);
+    await wait(3000);
+    expect(inNote(), isFalse);
     await screenshot('talk-task-undone');
 
     await until(() => talk().phase == TalkPhase.listening, 'listening');
@@ -220,7 +225,7 @@ void main() {
     await cut?.exitCode;
     await until(() => answered() >= 4, 'Kapy to answer the cut-in');
     await until(() => talk().phase == TalkPhase.listening, 'listening');
-    await wait(2500);
+    await wait(3000);
     await screenshot('talk-before-end');
 
     for (final line in talk().lines) {
@@ -238,6 +243,6 @@ void main() {
     }
     expect(kept.messages.where((m) => m.role == KapyRole.user), hasLength(4));
     await screenshot('talk-ended');
-    await wait(1500);
+    await wait(4000);
   });
 }

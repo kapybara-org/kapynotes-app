@@ -129,6 +129,7 @@ void main() {
         (KapyRole.assistant, 'Done, I added it.'),
       ]);
       expect(chat.messages.last.act?.status, KapyActStatus.applied);
+      expect(chat.messages.last.credits, 0);
       expect(talk.lines.last.answerId, chat.messages.last.id);
 
       connection.say({'t': 'final', 'turn': 2, 'text': 'Thanks.'});
