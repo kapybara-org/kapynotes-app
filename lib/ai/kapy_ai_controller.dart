@@ -1988,6 +1988,23 @@ class KapyAiController extends KapyAi {
   }
 
   /// Puts [act] on the answer with [id], wherever its chat is.
+  /// A talk's answer cut in on once whole keeps only what was heard of it,
+  /// trailing off; what it made stays made, with its card and Undo.
+  void _talkHeardOnly(String id, String heard) {
+    for (final chat in _book.chats) {
+      final at = chat.messages.indexWhere((message) => message.id == id);
+      if (at < 0) continue;
+      _replace(
+        _edit(
+          chat,
+          messages: [...chat.messages]
+            ..[at] = chat.messages[at].withText(trailedOff(heard)),
+        ),
+      );
+      return;
+    }
+  }
+
   void _record(String id, KapyAct act) {
     for (final chat in _book.chats) {
       final at = chat.messages.indexWhere((message) => message.id == id);
@@ -2949,4 +2966,8 @@ class _KapyTalkHost implements TalkHost {
   @override
   Future<String?> answered(String question, TalkDone done) =>
       _ai._talkAnswered(question, done, this);
+
+  @override
+  Future<void> heardOnly(String answerId, String heard) async =>
+      _ai._talkHeardOnly(answerId, heard);
 }

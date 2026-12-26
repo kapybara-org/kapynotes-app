@@ -24,6 +24,10 @@ abstract class TalkHost {
   /// chat. Returns the id of the answer kept, whose card and Undo the talk
   /// shows.
   Future<String?> answered(String question, TalkDone done);
+
+  /// The person cut in on the answer kept as [answerId] after it was whole:
+  /// it keeps only [heard] of its words, and what it made stays made.
+  Future<void> heardOnly(String answerId, String heard);
 }
 
 /// Where a talk is.
@@ -276,12 +280,21 @@ class KapyTalk extends ChangeNotifier {
           }),
         );
       case TalkDone(:final turn, :final cut, :final reply):
-        final question = _questions.remove(turn) ?? '';
         final line = _kapyLine(turn);
         line.cut = cut || line.cut;
         line.text = reply;
-        if (!cut || reply.trim().isNotEmpty) {
-          unawaited(_answer(line, question, message));
+        final kept = _answers[turn];
+        if (kept != null) {
+          // Cut in on once whole: what was heard of the answer kept.
+          if (cut) unawaited(_heardOnly(kept, reply));
+        } else if (!cut || reply.trim().isNotEmpty) {
+          _answers[turn] = _answer(
+            line,
+            _questions.remove(turn) ?? '',
+            message,
+          );
+        } else {
+          _questions.remove(turn);
         }
       case TalkTurnFailed(:final turn):
         _questions.remove(turn);
@@ -324,10 +337,19 @@ class KapyTalk extends ChangeNotifier {
     _audio.showOutside(state, began: began);
   }
 
-  Future<void> _answer(TalkLine line, String question, TalkDone done) async {
+  /// Each turn's answer as it is kept, by turn.
+  final Map<int, Future<String?>> _answers = {};
+
+  Future<String?> _answer(TalkLine line, String question, TalkDone done) async {
     final id = await _host.answered(question, done);
     line.answerId = id;
     notifyListeners();
+    return id;
+  }
+
+  Future<void> _heardOnly(Future<String?> kept, String heard) async {
+    final id = await kept;
+    if (id != null) await _host.heardOnly(id, heard);
   }
 
   TalkLine? _kapyLineOrNull(int turn) {

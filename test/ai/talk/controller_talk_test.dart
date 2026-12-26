@@ -200,6 +200,58 @@ void main() {
     },
   );
 
+  test(
+    'an answer cut in on once whole keeps what was heard, its change kept',
+    () async {
+      final ai = await build();
+      await started(ai);
+      connection.say({
+        't': 'final',
+        'turn': 1,
+        'text': 'Add buy a rail pass to my Kyoto note.',
+      });
+      connection.say({
+        't': 'done',
+        'turn': 1,
+        'reply': 'Done, I added it. Anything else for Kyoto?',
+        'changes': [],
+        'newNote': null,
+        'actions': [
+          {
+            'do': 'add_task',
+            'input':
+                '{"note":"Kyoto in April","text":"Buy a rail pass","when":null}',
+          },
+        ],
+        'cut': false,
+      });
+      await pumpEventQueue();
+      connection.say({'t': 'stop', 'turn': 1});
+      connection.say({
+        't': 'done',
+        'turn': 1,
+        'reply': 'Done, I added it.',
+        'changes': [],
+        'newNote': null,
+        'actions': [],
+        'cut': true,
+      });
+      await pumpEventQueue();
+      final chat = ai.chats.firstWhere((chat) => chat.talk != null);
+      expect(chat.messages.map((message) => (message.role, message.text)), [
+        (KapyRole.user, 'Add buy a rail pass to my Kyoto note.'),
+        (KapyRole.assistant, 'Done, I added it…'),
+      ]);
+      expect(chat.messages.last.act?.status, KapyActStatus.applied);
+      expect(
+        'Buy a rail pass'.allMatches(
+          notes.allNotes.firstWhere((note) => note.id == 'kyoto').body,
+        ),
+        hasLength(1),
+      );
+    },
+  );
+
   test('closing the talk ends it and puts it away', () async {
     final ai = await build();
     final talk = await started(ai);

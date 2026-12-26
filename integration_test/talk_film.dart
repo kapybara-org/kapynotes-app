@@ -34,7 +34,10 @@ import 'package:kapy_notes/data/notes_store.dart';
 import 'package:kapy_notes/data/onboarding.dart';
 import 'package:kapy_notes/data/shortcut_prefs.dart';
 import 'package:kapy_notes/data/tags.dart';
+import 'package:kapy_notes/data/task_index.dart';
+import 'package:kapy_notes/data/task_library.dart';
 import 'package:kapy_notes/mcp/mcp_library.dart';
+import 'package:kapy_notes/sync/doc_store.dart';
 import 'package:kapy_notes/sync/key_store.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -88,6 +91,14 @@ void main() {
             'Call with Arjun\nPricing page by Friday, annual plan shown first.\n'
             'His first invoice can be split over two months.\n- [x] Send the deck',
       );
+    // Tasks, as the app has them, so a task Kapy adds gets its day and time.
+    final tasks = TaskLibrary(
+      notes: notes,
+      store: store,
+      storage: MemoryDocStorage(),
+    );
+    await tasks.reconcileNow();
+    addTearDown(tasks.dispose);
     final ai = KapyAiController(
       store: store,
       notes: notes,
@@ -120,6 +131,7 @@ void main() {
         prefs: prefs,
         shortcuts: ShortcutPrefs(store)..load(),
         tags: tags,
+        tasks: tasks,
         kapyAi: ai,
       ),
     );
@@ -210,6 +222,14 @@ void main() {
       (note) => note.body.contains('Send Arjun the pricing page'),
     );
     expect(inNote(), isTrue);
+    // Tomorrow at nine, as Kapy said: the task's time, not only its words.
+    final now = DateTime.now();
+    final tomorrow = DateTime(now.year, now.month, now.day + 1);
+    final timed = tasks.index.entries.where(
+      (entry) => entry.words.v == wordsDigest('Send Arjun the pricing page'),
+    );
+    expect(timed.single.time.v?.day, tomorrow);
+    expect(timed.single.time.v?.minute, 9 * 60);
     await screenshot('talk-task-added');
     await wait(3500);
     await tester.tap(find.byKey(const ValueKey('kapy-ai-undo')));

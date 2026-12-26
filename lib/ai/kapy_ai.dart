@@ -701,23 +701,29 @@ class KapyMessage {
   /// nothing of it could show.
   String get shown => end == null ? text : finishedAnswer(text);
 
-  KapyMessage withAct(KapyAct act) => KapyMessage(
-    id: id,
-    role: role,
-    text: text,
-    at: at,
-    read: read,
-    matching: matching,
-    latest: latest,
-    model: model,
-    readTo: readTo,
-    leftOut: leftOut,
-    credits: credits,
-    act: act,
-    mentions: mentions,
-    attached: attached,
-    end: end,
-  );
+  KapyMessage withAct(KapyAct act) => _with(text: text, act: act);
+
+  /// The same answer with only [text] of its words, its changes kept.
+  KapyMessage withText(String text) => _with(text: text, act: act);
+
+  KapyMessage _with({required String text, required KapyAct? act}) =>
+      KapyMessage(
+        id: id,
+        role: role,
+        text: text,
+        at: at,
+        read: read,
+        matching: matching,
+        latest: latest,
+        model: model,
+        readTo: readTo,
+        leftOut: leftOut,
+        credits: credits,
+        act: act,
+        mentions: mentions,
+        attached: attached,
+        end: end,
+      );
 }
 
 /// Why an answer stopped short: the person stopped it, or the connection or

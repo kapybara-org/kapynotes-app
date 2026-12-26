@@ -29,6 +29,9 @@ class _Host implements TalkHost {
 
   @override
   Future<String?> answered(String question, TalkDone done) async => 'answer-1';
+
+  @override
+  Future<void> heardOnly(String answerId, String heard) async {}
 }
 
 const _usage = {

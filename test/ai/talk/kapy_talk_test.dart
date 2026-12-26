@@ -39,6 +39,12 @@ class FakeHost implements TalkHost {
     answers.add((question, done));
     return 'answer-${answers.length}';
   }
+
+  final heard = <(String, String)>[];
+
+  @override
+  Future<void> heardOnly(String answerId, String heard) async =>
+      this.heard.add((answerId, heard));
 }
 
 const usage = {
@@ -382,5 +388,44 @@ void main() {
     await it.start();
     expect(it.stopped, TalkStop.microphoneDenied);
     expect(audio.outside, isEmpty);
+  });
+
+  test('cut in on once whole, the answer kept keeps only what was heard, and '
+      'nothing is made again', () async {
+    final it = talk();
+    await it.start();
+    connection
+      ..say({'t': 'ready', 'usage': usage})
+      ..say({'t': 'final', 'turn': 1, 'text': 'Add eggs.'})
+      ..say({'t': 'say', 'turn': 1, 'text': 'Done, I added eggs.'})
+      ..say({
+        't': 'done',
+        'turn': 1,
+        'reply': 'Done, I added eggs. That is the whole list.',
+        'changes': [],
+        'newNote': null,
+        'actions': [
+          {'do': 'add_task', 'input': '{"note":"Groceries","text":"eggs"}'},
+        ],
+        'cut': false,
+      });
+    await pumpEventQueue();
+    expect(host.answers, hasLength(1));
+    connection.say({'t': 'stop', 'turn': 1});
+    expect(audio.stopped, [1]);
+    connection.say({
+      't': 'done',
+      'turn': 1,
+      'reply': 'Done, I added eggs. That is',
+      'changes': [],
+      'newNote': null,
+      'actions': [],
+      'cut': true,
+    });
+    await pumpEventQueue();
+    expect(host.answers, hasLength(1));
+    expect(host.heard, [('answer-1', 'Done, I added eggs. That is')]);
+    expect(it.lines.last.cut, isTrue);
+    expect(it.lines.last.text, 'Done, I added eggs. That is');
   });
 }
