@@ -6,10 +6,13 @@ import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/data/layout_prefs.dart';
 import 'package:kapy_notes/data/local_store.dart';
 import 'package:kapy_notes/data/notes_store.dart';
+import 'package:kapy_notes/data/shortcut_prefs.dart';
 import 'package:kapy_notes/data/writing_streak.dart';
 import 'package:kapy_notes/sync/auth_api.dart';
 import 'package:kapy_notes/sync/sync_service.dart';
+import 'package:kapy_notes/ui/app_logo.dart';
 import 'package:kapy_notes/ui/spaces_rail.dart';
+import 'package:kapy_notes/ui/window_drag_area.dart';
 import 'package:kapy_notes/ui/window_pane.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -48,6 +51,7 @@ SpacesRail rail({
   VoidCallback? onAccountPressed,
   AccountUser? user,
   SyncStatus? syncStatus,
+  Map<LibrarySpace, ShortcutBinding> spaceShortcuts = const {},
 }) => SpacesRail(
   space: space,
   onSelected: onSelected ?? (_) {},
@@ -58,6 +62,7 @@ SpacesRail rail({
   onAccountPressed: onAccountPressed,
   user: user,
   syncStatus: syncStatus,
+  spaceShortcuts: spaceShortcuts,
 );
 
 /// The rail's semantics for the space called [name].
@@ -243,6 +248,98 @@ void main() {
 
     await tester.pumpWidget(harness(rail(invitations: 0)));
     expect(find.byKey(const ValueKey('rail-shared-badge')), findsNothing);
+  });
+
+  testWidgets('each tooltip names its keys after the name, and after what '
+      'waits under Shared', (tester) async {
+    final notes = ShortcutPrefs.defaultFor(ShortcutAction.showNotes)!;
+    final shared = ShortcutPrefs.defaultFor(ShortcutAction.showShared)!;
+    await tester.pumpWidget(
+      harness(
+        rail(
+          invitations: 1,
+          spaceShortcuts: {
+            LibrarySpace.notes: notes,
+            LibrarySpace.shared: shared,
+          },
+        ),
+      ),
+    );
+    String tooltip(String name) => tester
+        .widget<Tooltip>(
+          find.descendant(
+            of: find.byKey(ValueKey('rail-$name')),
+            matching: find.byType(Tooltip),
+          ),
+        )
+        .message!;
+    expect(notes.keycapLabel, isNotEmpty);
+    expect(tooltip('notes'), 'Notes  ${notes.keycapLabel}');
+    expect(tooltip('drawings'), 'Drawings');
+    expect(
+      tooltip('shared'),
+      'Shared · 1 invitation waiting  ${shared.keycapLabel}',
+    );
+    expect(
+      find.bySemanticsLabel('Shared with me, 1 invitation'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('a square fills in desk.selected while open and desk.hover '
+      'under the pointer, and is bare otherwise', (tester) async {
+    final palette = KapyTheme.darkPalette;
+    await tester.pumpWidget(harness(rail()));
+    Color? fill(String name) =>
+        (tester
+                    .widget<AnimatedContainer>(
+                      find.descendant(
+                        of: find.byKey(ValueKey('rail-$name')),
+                        matching: find.byType(AnimatedContainer),
+                      ),
+                    )
+                    .decoration!
+                as BoxDecoration)
+            .color;
+    expect(fill('notes'), palette.desk.selected);
+    expect(fill('drawings'), isNull);
+
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    addTearDown(mouse.removePointer);
+    await mouse.addPointer(
+      location: tester.getCenter(find.byKey(const ValueKey('rail-drawings'))),
+    );
+    await tester.pumpAndSettle();
+    expect(fill('drawings'), palette.desk.hover);
+    expect(fill('notes'), palette.desk.selected);
+
+    await mouse.moveTo(const Offset(400, 700));
+    await tester.pumpAndSettle();
+    expect(fill('drawings'), isNull);
+  });
+
+  testWidgets('the Kapy mark heads the rail in the accent, 24 across, and '
+      'drags the window', (tester) async {
+    await tester.pumpWidget(harness(rail()));
+    final markArea = find.byKey(const ValueKey('rail-mark'));
+    final mark = find.descendant(of: markArea, matching: find.byType(KapyMark));
+    expect(mark, findsOneWidget);
+    expect(tester.widget<KapyMark>(mark).color, KapyTheme.darkPalette.accent);
+    expect(tester.getSize(mark).width, 24);
+    expect(
+      find.ancestor(of: markArea, matching: find.byType(WindowDragArea)),
+      findsWidgets,
+    );
+    expect(
+      tester.getRect(mark).bottom,
+      lessThanOrEqualTo(
+        tester.getRect(find.byKey(const ValueKey('rail-notes'))).top,
+      ),
+    );
+    expect(
+      tester.getCenter(mark).dx,
+      moreOrLessEquals(tester.getCenter(find.byType(SpacesRail)).dx),
+    );
   });
 
   testWidgets('Hidden and the archive are filter choices, not places', (
