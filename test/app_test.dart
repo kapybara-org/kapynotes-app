@@ -15516,13 +15516,14 @@ void main() {
         WidgetTester tester, {
         TagStore? tags,
         String? also,
+        Size size = const Size(393, 852),
       }) async {
         await notes.load();
         groceriesId = notes.create(body: 'Groceries\nOat milk').id;
         if (also != null) notes.create(body: also);
         await pumpApp(
           tester,
-          size: const Size(393, 852),
+          size: size,
           tags: tags,
           tasks: TaskLibrary(
             notes: notes,
@@ -15584,7 +15585,8 @@ void main() {
           'at 500, each a 44 pt target, with the count in the system face', (
         tester,
       ) async {
-        await pumpHome(tester);
+        // 430 wide, where Notes' count fits beside Notebooks and the streak.
+        await pumpHome(tester, size: const Size(430, 932));
         void expectHand(Finder title) {
           final words = tester
               .widgetList<Text>(
@@ -16161,7 +16163,8 @@ void main() {
         await pumpHome(tester);
         expect(
           find.descendant(of: notesTitle, matching: find.text('2')),
-          findsOneWidget,
+          findsNothing,
+          reason: "at 393 with a streak, Notes' count gives Notebooks the room",
         );
 
         await tester.tap(barTasks);

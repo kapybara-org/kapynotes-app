@@ -1,3 +1,4 @@
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/core/platform.dart';
@@ -89,7 +90,8 @@ void main() {
   for (final count in [1, 37, 999]) {
     testWidgets('Notes $count starts at the 20 pt inset and Folders sits '
         '16 pt after its count, as the board draws it', (tester) async {
-      await pumpHeader(tester, notesCount: count);
+      // 430 wide, where the count fits beside Notebooks and the streak.
+      await pumpHeader(tester, notesCount: count, width: 430);
 
       final notes = tester.getRect(notesTitle);
       final figures = tester.getRect(notesCount);
@@ -106,14 +108,14 @@ void main() {
   testWidgets('the heading on screen is bright and the other waits quieter; '
       "on Folders, Notes keeps its count beside it, dimmed with it, so the "
       'headings sit close and neither moves', (tester) async {
-    await pumpHeader(tester);
+    await pumpHeader(tester, width: 430);
     expect(ink(tester, notesTitle, 'Notes'), palette().textHeading);
     expect(ink(tester, foldersTitle, 'Notebooks'), palette().textQuiet);
     expect(countOpacity(tester), 1);
     final notesLeft = tester.getRect(notesTitle).left;
     final foldersLeft = tester.getRect(foldersTitle).left;
 
-    await pumpHeader(tester, heading: PhoneHeading.folders);
+    await pumpHeader(tester, heading: PhoneHeading.folders, width: 430);
     expect(ink(tester, foldersTitle, 'Notebooks'), palette().textHeading);
     expect(ink(tester, notesTitle, 'Notes'), palette().textQuiet);
     expect(tester.widget<Text>(notesCount).data, '37');
@@ -143,7 +145,7 @@ void main() {
       'is plain 13 / 16 figures in the quiet grey, as 2MND-0 draws them', (
     tester,
   ) async {
-    await pumpHeader(tester);
+    await pumpHeader(tester, width: 430);
     final box = tester.getRect(notesTitle);
     expect(box.height, 44);
     final words = tester.getRect(
@@ -159,7 +161,7 @@ void main() {
   testWidgets('each heading is at least 44 pt tall to tap, and a tap asks '
       'for it', (tester) async {
     final semantics = tester.ensureSemantics();
-    final taps = await pumpHeader(tester);
+    final taps = await pumpHeader(tester, width: 430);
     expect(tester.getSize(notesTitle).height, greaterThanOrEqualTo(44));
     expect(tester.getSize(foldersTitle).height, greaterThanOrEqualTo(44));
     await tester.tap(foldersTitle);
@@ -184,6 +186,22 @@ void main() {
         hasTapAction: true,
       ),
     );
+
+    await pumpHeader(tester);
+    expect(notesCount, findsNothing);
+    expect(
+      tester.getSemantics(notesTitle),
+      matchesSemantics(
+        label: 'Notes',
+        isButton: true,
+        hasSelectedState: true,
+        isSelected: true,
+        hasTapAction: true,
+      ),
+      reason: 'a count with no room is gone from what is heard too',
+    );
+    expect(tester.getSize(notesTitle).height, greaterThanOrEqualTo(44));
+    expect(tester.getSize(foldersTitle).height, greaterThanOrEqualTo(44));
     semantics.dispose();
   });
 
@@ -256,9 +274,46 @@ void main() {
         .getRect(find.descendant(of: title, matching: find.text(label)))
         .size;
 
+    /// Notes before Notebooks before the streak, none over another, and each
+    /// name on one line with every letter laid out.
+    void expectApartAndWhole(WidgetTester tester) {
+      for (final (title, label) in [
+        (notesTitle, 'Notes'),
+        (foldersTitle, 'Notebooks'),
+      ]) {
+        final words = tester.renderObject<RenderParagraph>(
+          find.descendant(of: title, matching: find.text(label)),
+        );
+        expect(words.didExceedMaxLines, isFalse, reason: label);
+        expect(
+          words.size.width,
+          greaterThanOrEqualTo(
+            words.getMaxIntrinsicWidth(double.infinity) - 0.01,
+          ),
+          reason: '$label is cut',
+        );
+      }
+      expect(
+        tester.getRect(notesTitle).right,
+        lessThanOrEqualTo(tester.getRect(foldersTitle).left),
+      );
+      if (streakMark.evaluate().isNotEmpty) {
+        expect(
+          tester.getRect(foldersTitle).right,
+          lessThanOrEqualTo(tester.getRect(streakMark).left),
+        );
+      }
+    }
+
     testWidgets('at 393 pt, 1,284 notes and a 12-day streak, the streak '
-        'stays a number, and the headings keep their size', (tester) async {
-      await pumpHeader(tester);
+        'stays a number, the count goes, and the headings shrink together, '
+        'whole and apart, only as far as they must', (tester) async {
+      await pumpHeader(
+        tester,
+        width: 1000,
+        streak: const WritingStreak(days: 12, wroteToday: true),
+      );
+      final notesNatural = wordsOf(tester, notesTitle, 'Notes');
       final natural = wordsOf(tester, foldersTitle, 'Notebooks');
 
       await pumpHeader(
@@ -270,12 +325,16 @@ void main() {
         find.descendant(of: streakMark, matching: find.text('12')),
         findsOne,
       );
-      expect(tester.widget<Text>(notesCount).data, '1284');
-      expect(wordsOf(tester, foldersTitle, 'Notebooks'), natural);
+      expect(notesCount, findsNothing);
+      final shrunk =
+          wordsOf(tester, foldersTitle, 'Notebooks').width / natural.width;
+      expect(shrunk, lessThan(1));
+      expect(shrunk, greaterThan(0.98));
       expect(
-        tester.getRect(streakMark).left,
-        greaterThanOrEqualTo(tester.getRect(foldersTitle).right),
+        wordsOf(tester, notesTitle, 'Notes').width / notesNatural.width,
+        moreOrLessEquals(shrunk, epsilon: 0.001),
       );
+      expectApartAndWhole(tester);
       expect(tester.takeException(), isNull);
     });
 
@@ -324,27 +383,125 @@ void main() {
       );
     });
 
-    testWidgets('narrower still, the notes count goes next, and the headings '
-        'still keep their size', (tester) async {
-      await pumpHeader(tester, width: 375, streak: null);
+    testWidgets('narrower still, at 375 pt with a 365-day streak, the count '
+        'is gone and the headings shrink further, together, whole and '
+        'apart', (tester) async {
+      const streak = WritingStreak(days: 365, wroteToday: true);
+      await pumpHeader(tester, width: 1000, streak: streak);
+      final notesNatural = wordsOf(tester, notesTitle, 'Notes');
       final natural = wordsOf(tester, foldersTitle, 'Notebooks');
-      await pumpHeader(
-        tester,
-        width: 375,
-        notesCount: 1284,
-        streak: const WritingStreak(days: 365, wroteToday: true),
-      );
+      await pumpHeader(tester, width: 375, notesCount: 1284, streak: streak);
       expect(
         find.descendant(of: streakMark, matching: find.text('365')),
         findsOne,
       );
       expect(notesCount, findsNothing);
-      expect(wordsOf(tester, foldersTitle, 'Notebooks'), natural);
+      final shrunk =
+          wordsOf(tester, foldersTitle, 'Notebooks').width / natural.width;
+      expect(shrunk, lessThan(0.9));
       expect(
-        tester.getRect(streakMark).left,
-        greaterThanOrEqualTo(tester.getRect(foldersTitle).right),
+        wordsOf(tester, notesTitle, 'Notes').width / notesNatural.width,
+        moreOrLessEquals(shrunk, epsilon: 0.001),
       );
+      expectApartAndWhole(tester);
     });
+
+    for (final (days, from) in [
+      (null, 378.0),
+      (1, 410.0),
+      (12, 418.0),
+      (365, 426.0),
+    ]) {
+      testWidgets("Notes' count shows from $from pt with "
+          "${days == null ? 'no' : 'a $days-day'} streak, and 2 pt narrower "
+          'it goes while both headings keep their size', (tester) async {
+        final streak = days == null
+            ? null
+            : WritingStreak(days: days, wroteToday: true);
+        await pumpHeader(tester, width: 1000, streak: streak);
+        final natural = wordsOf(tester, foldersTitle, 'Notebooks');
+
+        await pumpHeader(tester, width: from, streak: streak);
+        expect(tester.widget<Text>(notesCount).data, '37');
+        expect(wordsOf(tester, foldersTitle, 'Notebooks'), natural);
+        expectApartAndWhole(tester);
+
+        await pumpHeader(tester, width: from - 2, streak: streak);
+        expect(notesCount, findsNothing);
+        expect(wordsOf(tester, foldersTitle, 'Notebooks'), natural);
+        expectApartAndWhole(tester);
+      });
+    }
+
+    testWidgets('from 320 to 440 pt the count is always the first to go: '
+        'wherever it shows, both headings are at their full size', (
+      tester,
+    ) async {
+      for (final days in [null, 1, 12, 365]) {
+        final streak = days == null
+            ? null
+            : WritingStreak(days: days, wroteToday: true);
+        await pumpHeader(tester, width: 1000, streak: streak);
+        final notes = wordsOf(tester, notesTitle, 'Notes');
+        final notebooks = wordsOf(tester, foldersTitle, 'Notebooks');
+        var shown = false;
+        for (var width = 320.0; width <= 440; width++) {
+          await pumpHeader(tester, width: width, streak: streak);
+          final counted = notesCount.evaluate().isNotEmpty;
+          expect(
+            counted || !shown,
+            isTrue,
+            reason: 'once shown, wider keeps it ($days days, $width)',
+          );
+          shown = counted;
+          if (!counted) continue;
+          expect(
+            wordsOf(tester, notesTitle, 'Notes'),
+            notes,
+            reason: '$days days, $width',
+          );
+          expect(
+            wordsOf(tester, foldersTitle, 'Notebooks'),
+            notebooks,
+            reason: '$days days, $width',
+          );
+        }
+        expect(shown, isTrue, reason: 'it fits by 440 ($days days)');
+      }
+    });
+
+    for (final scale in [1.0, 1.3, 3.1]) {
+      for (final width in [320.0, 375.0, 393.0]) {
+        for (final days in [12, 365]) {
+          testWidgets('at $width pt, $scale× text and a $days-day streak, '
+              'Notes and Notebooks never overlap, wrap or get cut, and '
+              'shrink by the same amount', (tester) async {
+            final streak = WritingStreak(days: days, wroteToday: true);
+            await pumpHeader(tester, width: 1000, scale: scale, streak: streak);
+            final notes = wordsOf(tester, notesTitle, 'Notes');
+            final notebooks = wordsOf(tester, foldersTitle, 'Notebooks');
+            await pumpHeader(
+              tester,
+              width: width,
+              scale: scale,
+              notesCount: 1284,
+              streak: streak,
+            );
+            expect(tester.takeException(), isNull);
+            expectApartAndWhole(tester);
+            expect(
+              wordsOf(tester, notesTitle, 'Notes').width / notes.width,
+              moreOrLessEquals(
+                wordsOf(tester, foldersTitle, 'Notebooks').width /
+                    notebooks.width,
+                epsilon: 0.001,
+              ),
+            );
+            expect(tester.getRect(notesTitle).left, moreOrLessEquals(20));
+          });
+        }
+      }
+    }
   });
 
   testWidgets('S ends the row at the 20 pt inset, opens Settings, and the '
