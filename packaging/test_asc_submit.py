@@ -819,6 +819,27 @@ class ReleaseTest(unittest.TestCase):
         self.assertIn("1.35.0 is out", printed)
         self.assertEqual(self.clock[0], 3 * asc_submit.POLL_SECONDS)
 
+    def test_release_waits_through_the_states_apple_passes_on_the_way_out(self):
+        sequence = [("PENDING_APPLE_RELEASE", "PENDING_APPLE_RELEASE"),
+                    ("READY_FOR_SALE", "PROCESSING_FOR_DISTRIBUTION"),
+                    ("READY_FOR_SALE", "READY_FOR_DISTRIBUTION")]
+        self.asc.release_polls = 10 ** 6
+        answer = self.asc.answer
+
+        def stepping(method, path, query, body):
+            version = self.asc.versions["v135"]
+            if method == "GET" and path == "/v1/appStoreVersions/v135" and version.get("releasing") is not None:
+                version["state"] = sequence.pop(0)
+                version["releasing"] = None if not sequence else version["releasing"] + 1
+            return answer(method, path, query, body)
+
+        self.patch(self.asc, "answer", stepping)
+        code, printed = self.run_modes("release")
+        self.assertIsNone(code, printed)
+        self.assertEqual(sequence, [])
+        self.assertIn("1.35.0 is out", printed)
+        self.assertEqual(self.asc.writes(), [("POST", "/v1/appStoreVersionReleaseRequests")])
+
     def test_release_changes_nothing_in_any_other_state(self):
         self.asc.set_state("v135", "WAITING_FOR_REVIEW")
         code, _ = self.run_modes("release")
