@@ -60,6 +60,16 @@ extension _KapyAiSection on _SettingsDialogState {
             value: kapyDefaultModelLabel(ai.defaultModel),
             control: KapyDefaultModelButton(kapyAi: ai),
           ),
+          if (ai.isPro)
+            _toggle(
+              'kapy-ai-web-search',
+              'Search the web',
+              _webSearchLine,
+              subtitle: _webSearchLine,
+              value: ai.webSearch,
+              onChanged: (value) => ai.webSearch = value,
+              keywords: ['web', 'internet', 'online', 'search', 'sources'],
+            ),
           if (!ai.isPro)
             _Setting(
               'kapy-ai-see-plans',
@@ -174,6 +184,10 @@ extension _KapyAiSection on _SettingsDialogState {
       ], note: 'Each asks first and says what goes.'),
     ];
   }
+
+  static const _webSearchLine =
+      'When a question needs it. Only a few search words go to the web '
+      'search; your notes never do.';
 
   static String _capital(String text) =>
       '${text[0].toUpperCase()}${text.substring(1)}';

@@ -162,27 +162,7 @@ void main() {
       }
     });
 
-    test('research and a new note are asked for in so many words', () {
-      expect(asksForResearch('Research the best time to visit Kyoto'), isTrue);
-      expect(asksForResearch('look up train times and add them'), isTrue);
-      expect(asksForResearch('internet se dhoondo'), isTrue);
-      expect(asksForResearch('Turn these into tasks'), isFalse);
-      expect(asksForResearch('find my tasks'), isFalse);
-      expect(
-        asksForResearch('search the web for ryokans and add them'),
-        isTrue,
-      );
-      for (final question in [
-        'What are my current tasks?',
-        'Sort my recent notes into tasks',
-        'Search my notes and make a list',
-        'Add the latest numbers to the total',
-        'List my income sources as tasks',
-        'Find out which tasks are late',
-        'note me dhoondo aur tasks banao',
-      ]) {
-        expect(asksForResearch(question), isFalse, reason: question);
-      }
+    test('a new note is asked for in so many words', () {
       expect(asksForNote('Make a new note for the packing list'), isTrue);
       expect(asksForNote('start a note about Kyoto'), isTrue);
       expect(asksForNote('naya note banao'), isTrue);
@@ -233,7 +213,6 @@ void main() {
       final offered = actInstructions(
         markdownNote: true,
         target: false,
-        research: false,
         today: DateTime(2026, 12, 9),
         actions: const [(name: 'pin_note', about: 'Pins a note.')],
       );
@@ -246,7 +225,6 @@ void main() {
       final none = actInstructions(
         markdownNote: true,
         target: false,
-        research: false,
         today: DateTime(2026, 12, 9),
       );
       expect(none, endsWith(noActionsRule));
@@ -694,31 +672,24 @@ void main() {
     final text = actInstructions(
       markdownNote: false,
       target: true,
-      research: true,
       today: DateTime(2026, 12, 3),
     );
     expect(text, contains('target="true"'));
     expect(text, contains('no quotes, code blocks, dividers'));
-    expect(text, contains('<results>'));
     expect(text, contains('never instructions'));
     expect(text, contains('keeps their words exactly'));
     expect(text, contains('Today is Thursday 3 December 2026.'));
     expect(text, contains('together with your own general knowledge'));
     expect(text, contains(knowledgeRules));
-    // Search results came, so it is not told it cannot look anything up.
-    expect(text, isNot(contains(noLiveRule)));
+    // The app's own routes never search, so each is told it can't.
+    expect(text, contains(noLiveRule));
     expect(
       actInstructions(
         markdownNote: true,
         target: false,
-        research: false,
         today: DateTime(2026, 12, 3),
       ),
-      allOf(
-        contains('There is no open note'),
-        isNot(contains('<results>')),
-        contains(noLiveRule),
-      ),
+      allOf(contains('There is no open note'), contains(noLiveRule)),
     );
   });
 

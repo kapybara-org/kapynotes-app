@@ -242,8 +242,18 @@ class KapyAiController extends KapyAi {
   final _undos = <String, McpUndo>{};
   final _suggestions = <String, _Suggestion>{};
 
-  /// The question to change without looking anything up, though it asks to.
-  String? _withoutLookup;
+  /// The question held at the notice before the first search.
+  String? _askedFirst;
+
+  /// The question to answer without searching the web, chosen at the notice.
+  String? _withoutSearch;
+
+  /// The question to search the web for, with the words agreed to at the
+  /// notice.
+  ({String id, List<String> words})? _searchFor;
+
+  /// Each search for the answer on its way.
+  List<KapySearchLine> _searching = const [];
 
   /// Seen moving since the download ask, so a download that has not begun
   /// yet is not mistaken for one that failed.
@@ -294,6 +304,19 @@ class KapyAiController extends KapyAi {
     _store.enabled = value;
     _notify();
   }
+
+  @override
+  bool get webSearch => _store.webSearch;
+
+  @override
+  set webSearch(bool value) {
+    if (value == webSearch) return;
+    _store.webSearch = value;
+    _notify();
+  }
+
+  @override
+  List<KapySearchLine> get searching => _searching;
 
   /// Pro or its trial. Unknown counts as Free here, unlike voice: Kapy AI
   /// Cloud refuses Free anyway, and a default that falls back for a moment
@@ -1183,6 +1206,7 @@ class KapyAiController extends KapyAi {
           for (final note in _notes.allNotes)
             if (read.contains(note.id) && !note.isHidden && !note.isTrashed)
               note.body,
+          ...answer.pages,
         ].join('\n');
       }();
 
@@ -1253,17 +1277,6 @@ class KapyAiController extends KapyAi {
       _notify();
       return;
     }
-    if (translation == null &&
-        chat.scope == null &&
-        _researches(question, using) &&
-        !_store.researchConsent) {
-      _pending = KapyResearchConsent(
-        own: using.kind == KapyModelKind.openRouter,
-      );
-      _notify();
-      return;
-    }
-
     _answering = true;
     _pending = null;
     _notify();
@@ -1316,6 +1329,9 @@ class KapyAiController extends KapyAi {
       failed = _cloudLocked(using, signIn: true, device: !cloudOnly);
     } on AnswerProNeeded {
       failed = _cloudLocked(using, upgrade: true, device: !cloudOnly);
+    } on AnswerSearchAsk catch (ask) {
+      _askedFirst = question.id;
+      failed = KapyWebSearchAsk(ask.words, change: ask.change);
     } on AnswerFailed catch (failure) {
       failed = KapyFailed(
         failure.message,
@@ -1329,6 +1345,8 @@ class KapyAiController extends KapyAi {
       _answering = false;
       _working = null;
       _draft = null;
+      _searching = const [];
+      _cloud.onSearch = null;
     }
     // The device's translator couldn't after all: the cloud makes it.
     if (_declinedOnDevice == question.id && pair != null) return _answer();
@@ -1516,7 +1534,6 @@ class KapyAiController extends KapyAi {
                 ? null
                 : media.notes.indexWhere((note) => note.id == chip.id),
             markdownNote: _markdownNote(),
-            research: _researches(question, using),
             actions: using.kind == KapyModelKind.device
                 ? const <KapyActionSpec>[]
                 : kapyActionSpecs(
@@ -1535,22 +1552,23 @@ class KapyAiController extends KapyAi {
         question.attached.isNotEmpty) {
       notLookedUp(_deviceKeepsNoFiles);
     }
-    if (act != null &&
-        !act.research &&
-        asksForResearch(question.text) &&
-        question.id != _withoutLookup) {
-      notLookedUp(
-        kapyAiResearch
-            ? 'Looking things up needs Kapy AI Cloud or your own account. '
-                  'Here, Kapy AI can only use your notes.'
-            : _knownOnly,
-      );
-    }
+    final webSearch = _webSearchFor(question, using);
+    final searchFor =
+        webSearch == KapyWebSearch.on && _searchFor?.id == question.id
+        ? _searchFor!.words
+        : const <String>[];
     if (act != null) {
-      _working = act.research
-          ? 'Looking things up…'
-          : 'Writing it into the note…';
+      _working = 'Writing it into the note…';
+      _searching = [for (final words in searchFor) (words: words, done: false)];
       _notify();
+    } else if (webSearch != null) {
+      _cloud.onSearch = (words) {
+        _searching = [
+          for (final line in _searching) (words: line.words, done: true),
+          for (final next in words) (words: next, done: false),
+        ];
+        _notify();
+      };
     }
     final asked = files.isEmpty
         ? question.text
@@ -1590,35 +1608,24 @@ class KapyAiController extends KapyAi {
       ],
       today: _now(),
       act: act,
-      memories: act?.research ?? false ? const [] : memories,
+      memories: memories,
+      webSearch: webSearch,
+      searchFor: searchFor,
     );
     String text;
     KapyEnd? end;
     Object? failure;
     final engine = _engineFor(using);
-    try {
-      if (act == null && engine is StreamingAnswerEngine) {
-        (text, end, failure) = await _written(
-          chat.id,
-          engine.stream(using, request()),
-        );
-      } else {
-        text = await engine.answer(using, request());
-      }
-    } on AnswerResearchUnavailable {
-      // Kapy AI Cloud won't look things up: the same change, from what the
-      // model already knows.
-      act = (
-        target: act!.target,
-        markdownNote: act.markdownNote,
-        research: false,
-        actions: act.actions,
+    if (act == null && engine is StreamingAnswerEngine) {
+      (text, end, failure) = await _written(
+        chat.id,
+        engine.stream(using, request()),
       );
-      notLookedUp(_knownOnly);
-      _working = 'Writing it into the note…';
-      _notify();
-      text = await _engineFor(using).answer(using, request());
+    } else {
+      text = await engine.answer(using, request());
     }
+    final cloud = using.kind == KapyModelKind.cloud;
+    final searched = cloud ? _cloud.web : null;
     final id = NotesStore.newId();
     var said = text;
     KapyAct? changed;
@@ -1645,6 +1652,9 @@ class KapyAiController extends KapyAi {
           targetId: chip?.id,
           markdownNote: act.markdownNote,
           rewrites: using.kind != KapyModelKind.device,
+          searched:
+              searched?.status == KapyWebStatus.searched &&
+              (searched!.sources.isNotEmpty || reply.sources.isNotEmpty),
           offered: offered,
           asked: _now(),
           files: [for (final file in question.attached) file.name],
@@ -1665,7 +1675,13 @@ class KapyAiController extends KapyAi {
         changed = made.act;
       }
     }
-    final cloud = using.kind == KapyModelKind.cloud;
+    // Chose at the notice to go without: the answer doesn't say it's off.
+    final web = switch (searched) {
+      null => null,
+      KapyWeb(status: KapyWebStatus.off) when question.id == _withoutSearch =>
+        null,
+      _ => searched,
+    };
     if (cloud && media.images.isNotEmpty && !_cloud.sawPictures) {
       looked = {
         for (final MapEntry(:key, :value) in looked.entries)
@@ -1710,6 +1726,7 @@ class KapyAiController extends KapyAi {
               leftOut: leftOut,
               credits: cloud ? _cloud.credits : null,
               act: changed,
+              web: web,
               end: end,
             ),
           ],
@@ -1740,7 +1757,8 @@ class KapyAiController extends KapyAi {
       _soon?.cancel();
       _soon = null;
       final text = said.toString().trim();
-      if (text.isEmpty) {
+      // Anything written before the notice to search first is no answer.
+      if (text.isEmpty || error is AnswerSearchAsk) {
         done.completeError(
           error ?? const AnswerFailed("Kapy AI couldn't answer. Try again."),
           stack,
@@ -1752,6 +1770,11 @@ class KapyAiController extends KapyAi {
 
     listening = pieces.listen(
       (piece) {
+        if (_searching.any((line) => !line.done)) {
+          _searching = [
+            for (final line in _searching) (words: line.words, done: true),
+          ];
+        }
         said.write(piece);
         _streamed = (chatId: chatId, text: said.toString().trimLeft());
         _soon ??= Timer(_frame, () {
@@ -1818,6 +1841,7 @@ class KapyAiController extends KapyAi {
             confirmed: confirmed,
           )
         : null;
+    final hold = suggestion.searched;
     if (outcome case ActHeld(:final reason, :final lines)) {
       _suggestions[id] = suggestion;
       return (
@@ -1833,7 +1857,7 @@ class KapyAiController extends KapyAi {
     }
     _suggestions.remove(id);
     if (reply.actions.isEmpty) {
-      return _made(id, reply, outcome, const KapyActionsDone());
+      return _made(id, reply, outcome, const KapyActionsDone(), hold: hold);
     }
     return takeKapyActions(
       reply.actions,
@@ -1849,17 +1873,19 @@ class KapyAiController extends KapyAi {
         media: suggestion.media,
         timeTask: _host?.timeTask,
       ),
-    ).then((taken) => _made(id, reply, outcome, taken));
+    ).then((taken) => _made(id, reply, outcome, taken, hold: hold));
   }
 
   /// What [outcome], the changes to notes, and [taken], the actions, came
-  /// to together, with one Undo for both.
+  /// to together, with one Undo for both. With [hold], what was written
+  /// from a search stays marked in the note while its card is on screen.
   _Made _made(
     String id,
     ActReply reply,
     ActOutcome? outcome,
-    KapyActionsDone taken,
-  ) {
+    KapyActionsDone taken, {
+    bool hold = false,
+  }) {
     final refused = switch (outcome) {
       ActRefused(:final message) => message,
       _ => null,
@@ -1872,7 +1898,7 @@ class KapyAiController extends KapyAi {
       ChangeWash.show(written.note.id, written.note.body, [
         for (final range in written.changed)
           TextRange(start: range.start, end: range.end),
-      ]);
+      ], hold: hold);
     }
     return (
       act: KapyAct(
@@ -1946,27 +1972,21 @@ class KapyAiController extends KapyAi {
       'Kapy AI on this device can’t put attached files in a note. Pick Kapy '
       'AI Cloud to make a note from them.';
 
-  /// Said under a change that was asked to look something up and didn't.
-  static const _knownOnly =
-      'Nothing was looked up online. This comes from what Kapy AI already '
-      'knows.';
-
-  /// Whether [question] looks things up on the way to its change: it asks
-  /// to, with [using] one of the routes that can, and the person hasn't
-  /// chosen to go without.
-  bool _researches(KapyMessage question, KapyModel using) =>
-      kapyAiResearch &&
-      _library != null &&
-      question.id != _withoutLookup &&
-      asksForChange(question.text) &&
-      asksForResearch(question.text) &&
-      (using.kind == KapyModelKind.cloud ||
-          using.kind == KapyModelKind.openRouter);
+  /// What [question], answered with [using], may do about the web: only
+  /// Kapy AI Cloud searches, once this device agreed to the notice, and
+  /// never with the Settings switch off or after Answer without searching.
+  KapyWebSearch? _webSearchFor(KapyMessage question, KapyModel using) {
+    if (using.kind != KapyModelKind.cloud) return null;
+    if (!_store.webSearch || question.id == _withoutSearch) {
+      return KapyWebSearch.off;
+    }
+    return _store.webSearchAgreed ? KapyWebSearch.on : KapyWebSearch.ask;
+  }
 
   @override
-  Future<void> withoutLookingUp() async {
-    if (_pending is! KapyResearchConsent) return;
-    _withoutLookup = current?.messages.lastOrNull?.id;
+  Future<void> answerWithoutSearching() async {
+    if (_pending is! KapyWebSearchAsk) return;
+    _withoutSearch = _askedFirst;
     await _answer();
   }
 
@@ -2587,6 +2607,7 @@ class KapyAiController extends KapyAi {
           role: message.role,
           text: kapyAttachedAsk(message.attached.length),
           at: message.at,
+          web: message.web,
         )
       : message.text.length <= AnswerRequest.maxHistoryChars
       ? message
@@ -2595,6 +2616,7 @@ class KapyAiController extends KapyAi {
           role: message.role,
           text: message.text.substring(0, AnswerRequest.maxHistoryChars),
           at: message.at,
+          web: message.web,
         );
 
   @override
@@ -2610,8 +2632,9 @@ class KapyAiController extends KapyAi {
       case KapyAccountConsent(:final account):
         _store.giveAccountConsent(account);
         await _answer();
-      case KapyResearchConsent():
-        _store.researchConsent = true;
+      case KapyWebSearchAsk(:final words):
+        _store.webSearchAgreed = true;
+        if (_askedFirst case final id?) _searchFor = (id: id, words: words);
         await _answer();
       case KapyDownloadAsk():
         _downloadMoved = false;
@@ -2683,6 +2706,7 @@ typedef _Suggestion = ({
   String? targetId,
   bool markdownNote,
   bool rewrites,
+  bool searched,
   Set<String> offered,
   DateTime asked,
   List<String> files,
