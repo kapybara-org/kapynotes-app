@@ -145,6 +145,25 @@ void main() {
       expect(meetingStartFor(teams, prefs), MeetingStart.ask);
     });
 
+    test('a browser on Linux, named by its program, counts only during a '
+        'meeting; a call app there counts without one', () {
+      const chrome = CallApp(pid: 4120, bundleId: 'chrome', name: 'Chrome');
+      const firefox = CallApp(pid: 4121, bundleId: 'firefox', name: 'Firefox');
+      const zoom = CallApp(
+        pid: 5230,
+        bundleId: 'zoom',
+        name: 'ZOOM VoiceEngine',
+      );
+      for (final browser in [chrome, firefox]) {
+        expect(meetingStartFor(browser, prefs), isNull);
+        expect(
+          meetingStartFor(browser, prefs, meeting: sync),
+          MeetingStart.ask,
+        );
+      }
+      expect(meetingStartFor(zoom, prefs), MeetingStart.ask);
+    });
+
     test('calendar meetings only: no meeting, no call', () {
       prefs.calendarOnly = true;
       expect(meetingStartFor(_zoom, prefs), isNull);

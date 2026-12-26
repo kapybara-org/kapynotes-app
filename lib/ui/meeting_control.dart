@@ -107,6 +107,49 @@ List<String> meetingPeople(CalendarEvent? meeting) {
   return [?named, if (count > 1) '$count people'];
 }
 
+/// The question's title: the meeting on, or the app holding the
+/// microphone. Linux's notification asks with the same words.
+String askingTitle(String app, CalendarEvent? meeting) =>
+    meeting?.title.trim().isNotEmpty ?? false
+    ? meeting!.title.trim()
+    : app.isEmpty
+    ? 'A call'
+    : 'A call in $app';
+
+/// The question's lines under its title: who is in the meeting, and where
+/// its words are written down.
+List<String> askingLines(
+  CalendarEvent? meeting, {
+  required bool writtenOnDevice,
+}) {
+  final where = writtenOnDevice ? 'written down on $kapyThisDevice' : '';
+  final people = meetingPeople(meeting);
+  return [
+    for (final one in people)
+      [one, where].where((part) => part.isNotEmpty).join(' · '),
+    if (people.isEmpty) where,
+  ];
+}
+
+/// Why a recording couldn't start, and what was kept.
+String failureWords(MeetingAudioError error, {required bool splitKept}) {
+  final why = switch (error) {
+    MeetingAudioError.microphoneRefused when AppPlatform.isLinux =>
+      'Kapy Notes couldn’t use the microphone.',
+    MeetingAudioError.microphoneRefused =>
+      'Kapy Notes isn’t allowed to use the microphone.',
+    MeetingAudioError.noMicrophone =>
+      'There’s no microphone on $kapyThisDevice to record from.',
+    MeetingAudioError.noSpace =>
+      'There isn’t enough space left on $kapyThisDevice.',
+    MeetingAudioError.other => 'Something on $kapyThisDevice stopped it.',
+  };
+  final kept = splitKept
+      ? 'What was recorded before the split is kept.'
+      : 'Nothing was recorded.';
+  return '$why $kept';
+}
+
 /// The live control in its view: the panel's size is whatever this
 /// measures.
 class MeetingControlView extends StatelessWidget {
@@ -218,6 +261,9 @@ class _Measured extends StatelessWidget {
   @override
   Widget build(BuildContext context) => UnconstrainedBox(
     alignment: Alignment.topCenter,
+    // Until a window that resizes on its own time (X11's) has taken a new
+    // face's size, what doesn't fit yet is cut off rather than overflowing.
+    clipBehavior: Clip.hardEdge,
     child: _SizeReporter(onSize: onSize, child: child),
   );
 }
@@ -337,17 +383,8 @@ class MeetingControlFace extends StatelessWidget {
   };
 
   Widget _asking(String app, CalendarEvent? meeting) {
-    final where = writtenOnDevice ? 'written down on $kapyThisDevice' : '';
-    final subs = [
-      for (final people in meetingPeople(meeting))
-        [people, where].where((part) => part.isNotEmpty).join(' · '),
-      if (meetingPeople(meeting).isEmpty) where,
-    ];
-    final title = meeting?.title.trim().isNotEmpty ?? false
-        ? meeting!.title.trim()
-        : app.isEmpty
-        ? 'A call'
-        : 'A call in $app';
+    final subs = askingLines(meeting, writtenOnDevice: writtenOnDevice);
+    final title = askingTitle(app, meeting);
     return Row(
       children: [
         const AppLogo(size: _logoSize),
@@ -626,20 +663,6 @@ class MeetingControlFace extends StatelessWidget {
   );
 
   Widget _failed(MeetingAudioError error, bool splitKept) {
-    final why = switch (error) {
-      MeetingAudioError.microphoneRefused when AppPlatform.isLinux =>
-        'Kapy Notes couldn’t use the microphone.',
-      MeetingAudioError.microphoneRefused =>
-        'Kapy Notes isn’t allowed to use the microphone.',
-      MeetingAudioError.noMicrophone =>
-        'There’s no microphone on $kapyThisDevice to record from.',
-      MeetingAudioError.noSpace =>
-        'There isn’t enough space left on $kapyThisDevice.',
-      MeetingAudioError.other => 'Something on $kapyThisDevice stopped it.',
-    };
-    final kept = splitKept
-        ? 'What was recorded before the split is kept.'
-        : 'Nothing was recorded.';
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -668,7 +691,7 @@ class MeetingControlFace extends StatelessWidget {
             Expanded(
               child: _Words(
                 title: 'Couldn’t start recording',
-                sub: '$why $kept',
+                sub: failureWords(error, splitKept: splitKept),
                 wraps: true,
               ),
             ),

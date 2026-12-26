@@ -7,6 +7,7 @@
 
 #include "desktop_session.h"
 #include "flutter/generated_plugin_registrant.h"
+#include "meeting_control_panel.h"
 #include "rich_clipboard.h"
 #include "system_region.h"
 #include "system_shutdown.h"
@@ -22,6 +23,7 @@ struct _MyApplication {
   FlMethodChannel* links_channel;
   DesktopSession* session;
   RichClipboard* clipboard;
+  MeetingControlPanel* meeting_control;
   SystemRegion* region;
   SystemShutdown* shutdown;
   TitleBar* title_bar;
@@ -128,6 +130,8 @@ static void my_application_activate(GApplication* application) {
   self->region = system_region_new(messenger);
   self->shutdown = system_shutdown_new(messenger, application, window);
   self->title_bar = title_bar_new(messenger, use_header_bar);
+  self->meeting_control =
+      meeting_control_panel_new(messenger, fl_view_get_engine(view));
 
   gtk_widget_grab_focus(GTK_WIDGET(view));
 }

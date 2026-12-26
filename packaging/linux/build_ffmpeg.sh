@@ -17,6 +17,7 @@
 #
 #   capture  ffmpeg -f pulse -sample_rate R -channels C -i default -c:a copy -f s16le pipe:1
 #   record   ffmpeg -f s16le -ar R -ac C -i pipe:0 -c:a aac -b:a B -f ipod out.m4a
+#   meeting  ffmpeg -f s16le -ar 16000 -ac 1 -i pipe:0 -c:a aac -b:a 32000 -flush_packets 1 -f adts call-001.aac
 #   read     ffmpeg -ss S -i in.m4a -map 0:a:0 -af atempo=X -ac 1 -ar 48000 -f s16le pipe:1
 #   play     ffmpeg -f s16le -ar 48000 -ac 1 -i pipe:0 -f pulse -buffer_duration 200 "Voice note"
 #   decode   ffmpeg -i in.m4a -map 0:a:0 -ac 1 -ar 16000 -c:a pcm_s16le -f s16le out.pcm
@@ -59,6 +60,9 @@ self_test() {
     >"$dir/tone.pcm"
   "$ffmpeg" -nostdin -v error -f s16le -ar 48000 -ac 1 -i - -c:a aac -b:a 48k "$dir/note.m4a" <"$dir/tone.pcm"
   "$ffmpeg" -nostdin -v error -i "$dir/note.m4a" -ac 1 -ar 16000 -f s16le "$dir/speech.pcm"
+  "$ffmpeg" -nostdin -v error -f s16le -ar 16000 -ac 1 -i - -c:a aac -b:a 32000 -flush_packets 1 -f adts "$dir/piece.aac" <"$dir/speech.pcm"
+  [[ "$(head -c 2 "$dir/piece.aac" | od -An -tx1 | tr -d ' ')" == fff1 ]] ||
+    { echo "error: the meeting piece is not ADTS" >&2; exit 1; }
   "$ffmpeg" -nostdin -v error -ss 0.5 -i "$dir/note.m4a" -af atempo=1.5 -f wav "$dir/fast.wav"
   "$ffmpeg" -nostdin -v error -f s16le -ar 16000 -ac 1 -i - -c:a pcm_s16le -f wav "$dir/note.wav" <"$dir/speech.pcm"
   "$ffmpeg" -nostdin -v error -i "$dir/note.wav" -f s16le - | cmp -s - "$dir/speech.pcm" ||
@@ -114,7 +118,7 @@ src="$WORK/ffmpeg-$FFMPEG_VERSION"
 # the app starts using another piece of ffmpeg.
 protocols=(file pipe fd)
 demuxers=(pcm_s16le mov wav)
-muxers=(ipod mp4 mov pcm_s16le wav)
+muxers=(adts ipod mp4 mov pcm_s16le wav)
 decoders=(aac pcm_s16le)
 encoders=(aac pcm_s16le)
 parsers=(aac)

@@ -1,0 +1,447 @@
+import 'dart:async';
+
+import 'package:dbus/dbus.dart';
+import 'package:flutter/foundation.dart';
+
+import '../meetings/meeting_control.dart';
+import 'meeting_control.dart';
+
+/// How much a notice asks for attention.
+enum NoticeUrgency { low, normal, critical }
+
+/// One notification as the desktop shows it: words, buttons, and whether it
+/// stays.
+@immutable
+class DesktopNotice {
+  const DesktopNotice({
+    required this.title,
+    this.body = '',
+    this.actions = const [],
+    this.urgency = NoticeUrgency.normal,
+    this.resident = false,
+    this.transient = false,
+  });
+
+  final String title;
+  final String body;
+
+  /// Each button's key and its words, in order.
+  final List<(String, String)> actions;
+  final NoticeUrgency urgency;
+
+  /// Stays up, through a button pressed, until it is replaced or closed:
+  /// a recording's. Never expires.
+  final bool resident;
+
+  /// Says something once and goes: kept out of the notification list.
+  final bool transient;
+
+  @override
+  bool operator ==(Object other) =>
+      other is DesktopNotice &&
+      other.title == title &&
+      other.body == body &&
+      listEquals(other.actions, actions) &&
+      other.urgency == urgency &&
+      other.resident == resident &&
+      other.transient == transient;
+
+  @override
+  int get hashCode =>
+      Object.hash(title, body, Object.hashAll(actions), urgency, resident);
+
+  @override
+  String toString() => 'DesktopNotice($title | $body | $actions)';
+}
+
+/// Why the desktop closed a notification, as the spec numbers them.
+enum NoticeClosed {
+  expired,
+  dismissed,
+  closedByApp,
+  other;
+
+  static NoticeClosed from(int reason) => switch (reason) {
+    1 => expired,
+    2 => dismissed,
+    3 => closedByApp,
+    _ => other,
+  };
+}
+
+/// The desktop's notification server: org.freedesktop.Notifications.
+abstract class DesktopNotifications {
+  /// What the server can do: "actions", "persistence", "body-markup"… Empty
+  /// when there is no server.
+  Future<Set<String>> capabilities();
+
+  /// Shows [notice] in place of [replaces], or as a new one, and answers its
+  /// number. Throws when it can't be shown.
+  Future<int> show(DesktopNotice notice, {int replaces = 0});
+
+  Future<void> close(int id);
+
+  /// A button pressed: the notice's number and the button's key.
+  Stream<(int, String)> get actions;
+
+  Stream<(int, NoticeClosed)> get closed;
+}
+
+/// The notification server on the session bus.
+class DbusNotifications implements DesktopNotifications {
+  DbusNotifications({DBusClient? client})
+    : _client = client ?? DBusClient.session();
+
+  final DBusClient _client;
+  static const _interface = 'org.freedesktop.Notifications';
+  late final _server = DBusRemoteObject(
+    _client,
+    name: _interface,
+    path: DBusObjectPath('/org/freedesktop/Notifications'),
+  );
+  bool? _markup;
+
+  @override
+  Future<Set<String>> capabilities() async {
+    try {
+      final reply = await _server.callMethod(
+        _interface,
+        'GetCapabilities',
+        const [],
+        replySignature: DBusSignature('as'),
+      );
+      final capabilities = reply.values.first.asStringArray().toSet();
+      _markup = capabilities.contains('body-markup');
+      return capabilities;
+    } catch (_) {
+      return const {};
+    }
+  }
+
+  @override
+  Future<int> show(DesktopNotice notice, {int replaces = 0}) async {
+    _markup ??= (await capabilities()).contains('body-markup');
+    final body = _markup!
+        ? notice.body
+              .replaceAll('&', '&amp;')
+              .replaceAll('<', '&lt;')
+              .replaceAll('>', '&gt;')
+        : notice.body;
+    final reply = await _server.callMethod(_interface, 'Notify', [
+      const DBusString('Kapy Notes'),
+      DBusUint32(replaces),
+      const DBusString('com.kapybara.kapynotes'),
+      DBusString(notice.title),
+      DBusString(body),
+      DBusArray.string([
+        for (final (key, words) in notice.actions) ...[key, words],
+      ]),
+      DBusDict.stringVariant({
+        'urgency': DBusByte(notice.urgency.index),
+        'desktop-entry': const DBusString('com.kapybara.kapynotes'),
+        if (notice.resident) 'resident': const DBusBoolean(true),
+        if (notice.transient) 'transient': const DBusBoolean(true),
+      }),
+      DBusInt32(notice.resident ? 0 : -1),
+    ], replySignature: DBusSignature('u'));
+    return reply.values.first.asUint32();
+  }
+
+  @override
+  Future<void> close(int id) async {
+    try {
+      await _server.callMethod(_interface, 'CloseNotification', [
+        DBusUint32(id),
+      ], replySignature: DBusSignature(''));
+    } catch (_) {
+      // Already gone.
+    }
+  }
+
+  @override
+  late final Stream<(int, String)> actions =
+      DBusRemoteObjectSignalStream(
+            object: _server,
+            interface: _interface,
+            name: 'ActionInvoked',
+            signature: DBusSignature('us'),
+          )
+          .map(
+            (signal) =>
+                (signal.values[0].asUint32(), signal.values[1].asString()),
+          )
+          .asBroadcastStream();
+
+  @override
+  late final Stream<(int, NoticeClosed)> closed =
+      DBusRemoteObjectSignalStream(
+            object: _server,
+            interface: _interface,
+            name: 'NotificationClosed',
+            signature: DBusSignature('uu'),
+          )
+          .map(
+            (signal) => (
+              signal.values[0].asUint32(),
+              NoticeClosed.from(signal.values[1].asUint32()),
+            ),
+          )
+          .asBroadcastStream();
+}
+
+/// Where the live control can show on this computer: its own window placed
+/// at the top edge or in the corner, a notification, or nowhere. Nowhere
+/// means Kapy Notes neither asks about calls nor records one by itself,
+/// since nothing would show that it does.
+enum MeetingSurface { panel, notification, none }
+
+/// The one switch: the control's window wherever [panel] says the desktop
+/// lets it be placed, else a notification where the server has buttons and
+/// keeps a notification up ([MeetingNotification.canShow]), else nowhere.
+Future<MeetingSurface> meetingSurface({
+  required Future<bool> Function() panel,
+  DesktopNotifications? notifications,
+}) async {
+  if (await panel()) return MeetingSurface.panel;
+  if (notifications != null &&
+      await MeetingNotification.canShow(notifications)) {
+    return MeetingSurface.notification;
+  }
+  return MeetingSurface.none;
+}
+
+/// The live control as a desktop notification, where the desktop won't let
+/// Kapy Notes place a window of its own: GNOME on Wayland. The same faces
+/// and words as the control (lib/ui/meeting_control.dart), as a notification
+/// with buttons:
+///
+/// - the question, with Not now and Record, which goes into the list like
+///   any notification;
+/// - while recording, one that stays up and never expires, with the time
+///   and Off the record or Resume, and Stop. Dismissed, it comes straight
+///   back. If it can't be shown, a recording that started by itself is
+///   thrown away and one the person started is stopped and kept: nothing is
+///   recorded without something on screen saying so.
+class MeetingNotification {
+  MeetingNotification({
+    required this.control,
+    required this.notifications,
+    required this.writtenOnDevice,
+  }) {
+    _actions = notifications.actions.listen(_onAction);
+    _closed = notifications.closed.listen(_onClosed);
+    control.addListener(_follow);
+    _follow();
+  }
+
+  final MeetingControl control;
+  final DesktopNotifications notifications;
+  final bool Function() writtenOnDevice;
+
+  late final StreamSubscription<(int, String)> _actions;
+  late final StreamSubscription<(int, NoticeClosed)> _closed;
+
+  /// What is on screen, and its number.
+  DesktopNotice? _shown;
+  int _id = 0;
+
+  /// Notices a button was pressed on: some desktops close a notice then,
+  /// which is no Not now.
+  final _acted = <int>{};
+
+  /// Notices showing one after another, in order.
+  Future<void> _last = Future.value();
+  bool _disposed = false;
+
+  /// Whether this desktop's notifications can stand in for the control:
+  /// buttons, and notifications kept until closed.
+  static Future<bool> canShow(DesktopNotifications notifications) async {
+    final capabilities = await notifications.capabilities();
+    return capabilities.contains('actions') &&
+        capabilities.contains('persistence');
+  }
+
+  /// What [face] shows as a notification; null for nothing.
+  DesktopNotice? noticeFor(ControlFace face) => switch (face) {
+    ControlHidden() => null,
+    ControlAsking(:final call, :final meeting) => DesktopNotice(
+      title: askingTitle(call.name, meeting),
+      body: askingLines(
+        meeting,
+        writtenOnDevice: writtenOnDevice(),
+      ).where((line) => line.isNotEmpty).join('\n'),
+      actions: const [('not-now', 'Not now'), ('record', 'Record')],
+    ),
+    ControlFirstTime() => const DesktopNotice(
+      title: 'Before your first recording',
+      body:
+          'In many places everyone on a call has to agree to be '
+          'recorded. Kapy can copy a short line for you to paste in '
+          'the chat, each time.',
+      actions: [
+        ('record-without-line', 'Record without it'),
+        ('copy-and-record', 'Copy the line and record'),
+      ],
+    ),
+    ControlStarted(byItself: true, :final meeting, :final line) =>
+      DesktopNotice(
+        title: meeting?.title.trim().isNotEmpty ?? false
+            ? 'Recording ${meeting!.title.trim()}'
+            : 'Recording',
+        body: line == null
+            ? 'Started by itself: this meeting is set to record'
+            : 'Started by itself: this meeting is set to record · Line copied',
+        actions: const [
+          ('dont-record', 'Don’t record'),
+          ('off-the-record', 'Off the record'),
+          ('stop', 'Stop'),
+        ],
+        urgency: NoticeUrgency.critical,
+        resident: true,
+      ),
+    ControlStarted(:final recorded, :final line) => DesktopNotice(
+      title: 'Recording, ${controlTime(recorded)}',
+      body: line == null ? '' : 'Line copied',
+      actions: const [('off-the-record', 'Off the record'), ('stop', 'Stop')],
+      urgency: NoticeUrgency.critical,
+      resident: true,
+    ),
+    final ControlLive live => DesktopNotice(
+      title: live.offTheRecord
+          ? 'Off the record, ${controlTime(live.time)}'
+          : 'Recording, ${controlTime(live.time)}',
+      body: [
+        if (live.offTheRecord) 'Nothing is recorded',
+        if (live.lineCopied) 'Line copied',
+        if (live.roomOnly)
+          'Only your microphone is recorded'
+        else if (live.callSilent)
+          'Not hearing the call yet',
+      ].join('\n'),
+      actions: live.offTheRecord
+          ? const [('resume', 'Resume'), ('stop', 'Stop')]
+          : const [('off-the-record', 'Off the record'), ('stop', 'Stop')],
+      urgency: NoticeUrgency.critical,
+      resident: true,
+    ),
+    ControlFailed(:final error, :final splitKept) => DesktopNotice(
+      title: 'Couldn’t start recording',
+      body: failureWords(error, splitKept: splitKept),
+      transient: true,
+    ),
+    ControlDeleted() => const DesktopNotice(
+      title: 'Deleted',
+      body: 'Nothing from this call is kept: no sound, no words, no notes.',
+      transient: true,
+    ),
+  };
+
+  void _follow() => _run(_update);
+
+  Future<void> _update() async {
+    if (_disposed) return;
+    final face = control.face;
+    final notice = noticeFor(face);
+    if (notice == _shown) return;
+    if (notice == null) {
+      final id = _id;
+      _shown = null;
+      _id = 0;
+      if (id != 0) await notifications.close(id);
+      return;
+    }
+    try {
+      _id = await notifications.show(notice, replaces: _id);
+      _shown = notice;
+      _acted.clear();
+    } catch (_) {
+      _shown = null;
+      _id = 0;
+      await _unseen(face);
+    }
+  }
+
+  /// The notification couldn't be shown, or was taken away and couldn't
+  /// come back: nothing goes on unseen.
+  Future<void> _unseen(ControlFace face) async {
+    switch (face) {
+      case ControlAsking() || ControlFirstTime():
+        control.notNow();
+      case ControlStarted(byItself: true):
+        await control.dontRecord();
+      case ControlStarted() || ControlLive():
+        await control.stop();
+      case ControlFailed():
+        control.dismiss();
+      case ControlHidden() || ControlDeleted():
+        break;
+    }
+  }
+
+  void _onAction((int, String) action) {
+    final (id, key) = action;
+    if (id != _id || _id == 0) return;
+    _acted.add(id);
+    switch (key) {
+      case 'not-now':
+        control.notNow();
+      case 'record':
+        unawaited(_quietly(control.record));
+      case 'record-without-line':
+        unawaited(_quietly(control.recordWithoutLine));
+      case 'copy-and-record':
+        unawaited(_quietly(control.copyLineAndRecord));
+      case 'dont-record':
+        unawaited(control.dontRecord());
+      case 'off-the-record':
+        unawaited(control.offTheRecord());
+      case 'resume':
+        unawaited(control.resume());
+      case 'stop':
+        unawaited(control.stop());
+    }
+  }
+
+  /// Closed by the person or the desktop. A question closed is Not now; a
+  /// recording's comes straight back, as does whatever shows now after a
+  /// button closed it.
+  void _onClosed((int, NoticeClosed) closed) {
+    final (id, why) = closed;
+    final acted = _acted.remove(id);
+    if (id != _id || _id == 0 || why == NoticeClosed.closedByApp) return;
+    final face = control.face;
+    _shown = null;
+    _id = 0;
+    if (acted) return _run(_update);
+    switch (face) {
+      case ControlAsking() || ControlFirstTime():
+        control.notNow();
+      case ControlFailed():
+        control.dismiss();
+      case ControlStarted() || ControlLive():
+        _run(_update);
+      case ControlHidden() || ControlDeleted():
+        break;
+    }
+  }
+
+  /// A failure to start shows as its own face.
+  static Future<void> _quietly(Future<void> Function() action) async {
+    try {
+      await action();
+    } catch (_) {}
+  }
+
+  void _run(Future<void> Function() step) {
+    _last = _last.then((_) => step()).catchError((Object _) {});
+  }
+
+  void dispose() {
+    _disposed = true;
+    control.removeListener(_follow);
+    unawaited(_actions.cancel());
+    unawaited(_closed.cancel());
+    final id = _id;
+    if (id != 0) unawaited(notifications.close(id));
+  }
+}
