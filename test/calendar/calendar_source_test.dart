@@ -688,6 +688,31 @@ void main() {
     source.dispose();
   });
 
+  test("events aren't read while an account's first read fails, and are "
+      'once it reads; a later failure keeps them read', () async {
+    final source = fakeSource(
+      keychain: keychain,
+      store: MemoryLocalStore(),
+      device: apple,
+      readers: {googleAccount().key: google, outlookAccount.key: outlook},
+      now: () => now,
+    );
+    google.fail = const CalendarReadException(CalendarReadProblem.offline);
+    source.open();
+    await source.refresh();
+    expect(source.eventsRead, isFalse);
+
+    google.fail = null;
+    await source.refresh();
+    expect(source.eventsRead, isTrue);
+
+    google.fail = const CalendarReadException(CalendarReadProblem.offline);
+    await source.refresh();
+    expect(source.eventsRead, isTrue);
+    source.close();
+    source.dispose();
+  });
+
   test('a token refreshed while the notes were being removed brings no '
       'account back', () async {
     final source = fakeSource(
