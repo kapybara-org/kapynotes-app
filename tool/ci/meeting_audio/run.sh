@@ -46,8 +46,10 @@ echo "== input $(SwitchAudioSource -c -t input), output $(SwitchAudioSource -c -
 app() { # $1 variant, $2 sandboxed
   local id="com.kapybara.kapynotes.kapy292check.$1" dir="$build/Check-$1.app"
   mkdir -p "$dir/Contents/MacOS"
+  # Top-level code is allowed only in a file named main.swift.
+  cp "$here/Check.swift" "$build/main.swift"
   xcrun swiftc -O -o "$dir/Contents/MacOS/Check" \
-    "$here/Check.swift" "$runner/MeetingRecorder.swift" "$runner/CallWatcher.swift" || return 1
+    "$build/main.swift" "$runner/MeetingRecorder.swift" "$runner/CallWatcher.swift" || return 1
   cp "$build/tone" "$dir/Contents/MacOS/tone"
   cat > "$dir/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?><!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
