@@ -40,7 +40,7 @@
     <!-- A talk with Kapy carrying on with the screen locked or another app
          open, and the setting it is listed under. Never what was said. -->
     <string name="talk_channel">Talking with Kapy</string>
-    <string name="talk_channel_description">Shows a talk with Kapy while it carries on with the screen locked or another app open.</string>
+    <string name="talk_channel_description">Shows your talk with Kapy while the screen is locked or another app is open.</string>
     <string name="talk_title">Talking with Kapy</string>
     <string name="talk_listening">Listening</string>
     <string name="talk_thinking">Thinking</string>
